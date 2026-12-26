@@ -57,6 +57,10 @@
 
 **Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Migration `00004_doi_chieu_ioc.sql` thêm cột `ioc_keys` để đối chiếu IoC. (2) Cột `ioc_ids` giữ nguyên, không dùng; việc này giải quyết phần "Chưa sửa theo" của dòng 23/12/2026. Sửa theo: mục 4. Chưa sửa theo: DDL mẫu ở mục 4 chưa gồm cột của migration sau `00001`, như cũ; tệp migration thêm ở ticket 40.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3](09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Thêm đường kết quả lệnh qua `agent.cmdresult`, và Agent Management đọc `agent.scan`. Sửa theo: mục 1 (bảng nguồn, bảng quyền), việc mở 5. (2) Báo cáo quét mang nguồn và mã lệnh, vào `scan.type_id` và `command_uid`. Sửa theo: mục 3 (mẫu đối chiếu 2B, đoạn đối chiếu OCSF). Chưa sửa theo: khối Protobuf "lịch sử bảo vệ SCAN" và VRL, đổi cùng mã ở ticket 04 của Phase 4.
+
+**Thay đổi 25/12/2026** Đợt 1 của Phase 4 đã có mã (ticket 02–12), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh. Sửa theo: mục 1 (bảng nguồn, bảng quyền), mục 3. Chưa sửa theo: không có.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -66,7 +70,8 @@
 | Tiến trình, DLL, mạng, tệp | Cùng nhánh telemetry | Giữ trường được mô tả ở 04.2 mục 11, gồm quan hệ tiến trình, hash và địa chỉ. Mỗi class có fixture riêng trước khi bật hỗ trợ. |
 | Service và scheduled task | Cùng nhánh telemetry | Giữ tên, đường dẫn thực thi và tài khoản theo 04.2. Xem mẫu 7045 và 4698 ở mục 3. |
 | Phát hiện tại máy | `ALERT → agent.events.raw → events.norm` | Detection Finding class 2004. Giữ loại phát hiện, độ nghiêm trọng, đối tượng và hành động. Phase 2 lưu lịch sử với hạn 90 ngày. Detection engine có nhánh chuyển tiếp sang `alert` theo 9.10 ở Phase 3. |
-| Quét, cách ly, bị can thiệp | `SCAN → agent.scan` | Hai consumer group độc lập. Event normalize lưu lịch sử qua `events.norm`. Agent Management đọc riêng từ Phase 4 để giữ trạng thái hiện tại. |
+| Quét, cách ly, bị can thiệp | `SCAN → agent.scan` | Hai consumer group độc lập. Event normalize lưu lịch sử qua `events.norm`. Agent Management đọc riêng từ Phase 4 để giữ trạng thái hiện tại: lần quét gần nhất ở Đợt 1, tệp đang cách ly ở Đợt 3. |
+| Kết quả lệnh (Phase 4) | `COMMAND_RESULT → agent.cmdresult → Agent Management` | Trạng thái, giờ, lý do và số liệu của từng lệnh ([LLD 9.3 mục 6.1](09-03-gui-xuong-agent.md#61-agent-và-agent-gateway)). Không đi qua OCSF và không vào kho sự kiện. |
 | Gỡ cài đặt | `SCAN → agent.scan` | Thuộc việc 4.3, chưa đưa vào các fixture 2B. |
 
 Topic `agent.events.raw`, `agent.scan` và `events.norm` đều dùng key `agent_id`. Thứ tự có ý nghĩa trong một partition; các nhánh và các topic có thể xử lý khác tốc độ. Trạng thái lệnh và cảnh báo nghiệp vụ tiếp tục thuộc PostgreSQL theo mục 12.2.
@@ -77,12 +82,13 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 
 | Topic | Ghi | Đọc | Giữ trong lab |
 | --- | --- | --- | --- |
-| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục; danh tính `dlq-rewind` khi lùi offset (ticket 21) | 72 giờ |
+| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục; danh tính `dlq-rewind` khi lùi offset (ticket 21). Riêng `agent.scan`, từ Phase 4 thêm Agent Management với group `edr-agent-management-scan-v1` | 72 giờ |
 | `events.norm` | Event normalize | Event sink; danh tính `dlq-rewind` khi lùi offset (ticket 21) | 72 giờ |
 | `events.raw.dlq`, `agent.scan.dlq` | Event normalize | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
+| `agent.cmdresult` (Phase 4) | Agent Gateway | Agent Management, group `edr-agent-management-cmdresult-v1` | 7 ngày, `segment.ms` 1 ngày; 1 partition, key `agent_id` ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)) |
 | `alert` | Agent Management, Identity & Access, Detection engine | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
 | `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access; công cụ DLQ | Identity & Access | 7 ngày, `segment.ms` 1 ngày ([06.23 mục 8.2](23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) |
 
@@ -205,7 +211,7 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 | Windows 7045, `LabSvc` chạy `C:\Lab\a.exe` bằng SYSTEM | [Windows Service Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/extensions/windows/events/windows_service_activity.json) 201004, Create 1 | `ServiceName → win_service.name`, `ImagePath → win_service.cmd_line`, `AccountName → win_service.service_start_name`. Cần tên và ít nhất một chi tiết thực thi/tài khoản. `metadata.extensions=[{"name":"win","uid":"2","version":"1.4.0"}]`, `edr.windows_event_id=7045`. |
 | [Windows 4698](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4698), An tạo `LabJob` chạy `C:\Lab\a.exe` bằng SYSTEM | Scheduled Job Activity 1006, Create 1 | `TaskName → job.name`, `Exec/Command → job.file.path`, dòng lệnh đầy đủ nếu có vào `job.cmd_line` (mặc định dùng đường dẫn thực thi). `Subject → job.user` và `actor.user` khi có tên hoặc SID. Thiếu Subject thì bỏ `job.user` và `actor`. `Principal → edr.run_as`; OCSF 1.4.0 không có trường riêng cho tài khoản chạy tác vụ. `edr.windows_event_id=4698`. |
 | Cảnh báo tại Máy `A1` trên ALERT | Detection Finding 2004, Create 1 | `uid → finding_info.uid`, `detection_type → finding_info.types[]`, `severity_id → severity_id` (0–6), `is_alert=true`. Có ít nhất tệp hoặc PID trong `evidences[]`. Profile `security_control` giữ `(action_id, disposition_id)`: chưa biết (0,0), quan sát (3,15), chặn (2,2), cách ly (2,3), xoá (4,5). |
-| `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1` |
+| `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1`. Từ Phase 4: `source → scan.type_id` (lệnh 1, lịch 2, không biết 0), `command_id → command_uid` khi quét theo lệnh |
 | `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác |
 | `TamperEvent` T1, PID 81 can thiệp Agent | Detection Finding 2004, Create 1 | `finding_info.uid=T1`, `edr.tamper_type` và tiến trình gây ra. Phân biệt với cảnh báo tại máy bằng luồng SCAN; trang Sự kiện chưa tách được hai nguồn (việc mở 13). Chỉ tạo hồ sơ cảnh báo từ Phase 3. |
 
@@ -250,6 +256,8 @@ message ScanReport {
   uint32 num_files = 2;
   // Số phát hiện trong lần quét, có thể bằng 0.
   uint32 num_detections = 3;
+  ScanSource source = 4; // Nguồn của lần quét (Q27).
+  string command_id = 5; // Mã lệnh khi source là COMMAND; rỗng ở các nguồn khác.
 }
 
 // Kết quả thao tác đã được thực hiện tại Máy.
@@ -298,9 +306,16 @@ message TamperEvent {
   // PID Agent quan sát, 0 nếu chưa biết.
   uint32 process_id = 3;
 }
+
+// Cái gì đã khởi động lần quét.
+enum ScanSource {
+  SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
+  SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
+  SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
+}
 ```
 
-Đối chiếu OCSF v1.4.0: [Scan Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/application/scan_activity.json) yêu cầu `scan`, lab đặt `scan.type_id=0` khi chưa biết nguồn kích hoạt. [File Remediation Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/file_remediation_activity.json) yêu cầu `file` và kế thừa `command_uid` của Remediation Activity. Lab lấy `command_uid` từ mã thao tác Agent, `file.type_id=1` cho tệp thường, `status_id=1/2` theo kết quả. [Detection Finding](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/findings/detection_finding.json) dùng `finding_info.uid`, `status_id=1` (New); khi chỉ biết PID, giữ ở `edr.tamper_process_id` cùng `edr.tamper_type`. Chi tiết chỉ chiếu các trường đã định nghĩa cho tra cứu.
+Đối chiếu OCSF v1.4.0: [Scan Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/application/scan_activity.json) yêu cầu `scan`, lab đặt `scan.type_id=0` khi chưa biết nguồn kích hoạt. Từ Phase 4, quét theo lệnh là 1 (Manual) kèm `command_uid` là mã lệnh, quét theo lịch là 2 (Scheduled), còn báo cáo của Agent bản cũ vẫn là 0 ([LLD 9.3 mục 6.2](09-03-gui-xuong-agent.md#62-báo-cáo-quét)). Sau này thêm nguồn mới thì nâng Event normalize trước Agent, vì Vector coi số lạ là hỏng cả lô. [File Remediation Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/file_remediation_activity.json) yêu cầu `file` và kế thừa `command_uid` của Remediation Activity. Lab lấy `command_uid` từ mã thao tác Agent, `file.type_id=1` cho tệp thường, `status_id=1/2` theo kết quả. [Detection Finding](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/findings/detection_finding.json) dùng `finding_info.uid`, `status_id=1` (New); khi chỉ biết PID, giữ ở `edr.tamper_process_id` cùng `edr.tamper_type`. Chi tiết chỉ chiếu các trường đã định nghĩa cho tra cứu.
 
 ### Lỗi dữ liệu và phát lại
 
@@ -506,7 +521,7 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 2 | **Dòng kết quả khớp luật trong `events`.** Detection engine ghi kết quả khớp vào `events` (04.3 mục 9.10 bước 12, mục 12.2). Schema mẫu chưa có chỗ cho loại dòng này. Cần: trường phân biệt nguồn (telemetry, cảnh báo tại máy, kết quả khớp); `event_id` ổn định cho dòng kết quả khớp, ví dụ hash của luật, phiên bản luật và `event_id` nguồn; loại các dòng này khỏi view luật, vì "luật trên kết quả khớp" là việc để sau; cấp quyền ghi cho Detection engine (mục 4 đang ghi chỉ Event sink ghi bảng đầu vào). **Cuối Phase 2 (ticket 20, 20/12/2026):** Chuyển Phase 3 (việc 3.1, 06.16; spec Phase 2, Out of Scope). **Đã chốt** (người dùng, 22/12/2026): không ghi kết quả khớp vào `events`. Kết quả nằm trong PostgreSQL của Detection engine, nên schema và quyền ghi ở mục 4 giữ nguyên ([06.16 mục 1.3](16-detection-engine-va-luat.md), ADR 0013). | 04.3, mục 9.10 và 12.2 | Dev backend | Trước khi viết 06.16 |
 | 3 | **Tên máy trong sự kiện.** 04.3 mục 9.9 có cột "tên máy"; mục 9.12 cho tìm cảnh báo theo tên máy. `RawUplinkBatch` chỉ có `agent_id` và `group_id`, nên Event normalize không điền được cột này. Đề xuất: Gateway chụp hostname từ kết quả `OpenSession` vào envelope, cùng cách đã làm với nhóm. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q41) lấy từ hồ sơ khi Agent Management giữ chỗ lần đầu, đưa vào envelope và kho. | 04.3, mục 9.9 và 9.12 | Dev backend | Trước khi viết mã 2.2 |
 | 4 | **`ingest_time` không phải lúc dòng đọc được.** `now64()` tính khi view chạy, còn dòng chỉ đọc được khi lần INSERT xong. Luật theo lịch đọc tới "hiện tại trừ vài giây" (04.3 mục 9.10 bước 8). Lần ghi chậm hơn khoảng lùi đó thì dòng hiện ra sau mốc và bị bỏ sót, không có lỗi nào báo. Ghi cho 06.16: khoảng lùi gắn với thời gian INSERT lớn nhất đo được, có metric và cảnh báo khi vượt. **Cuối Phase 2 (ticket 20, 20/12/2026):** Chuyển Phase 3 (06.16). **Đã chốt** (người dùng, 22/12/2026): bỏ khoảng lùi đoán trước. Luật đọc tới mốc đọc an toàn, lấy từ giờ bắt đầu của lần INSERT cũ nhất còn chạy, có metric và cảnh báo khi mốc chậm ([06.16 mục 4.1](16-detection-engine-va-luat.md)). | 04.3, mục 9.10 | Dev backend | Khi viết 06.16 |
-| 5 | **Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management.** Bảng ở mục 1 thiếu sự kiện gỡ cài đặt đi qua `agent.scan` (04.3 mục 9.7 bước 6–7, mục 12.1). 04.3 mục 9.4 bước 5 ghi Agent Management bỏ trùng theo `(agent_id, số thứ tự)`, tức theo cả lô. Đề xuất bỏ trùng theo `event_id` của từng bản ghi, để xử lý lại an toàn khi tiến trình dừng giữa chừng một lô. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) phạm vi 2B (Q42) và định danh từng bản ghi theo 04.3 mục 9.4. Bổ sung hợp đồng gỡ cài đặt và kiểm trạng thái hiện hành ở Phase 4. **Cuối Phase 2 (ticket 20, 20/12/2026):** Ba loại bản ghi SCAN đã triển khai (ticket 18) và kiểm qua HTTPS (ticket 20). Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management chuyển Phase 4 (spec Phase 2, Out of Scope). | 04.3, mục 9.4, 9.7 và 12.1 | Dev backend | Khi bổ sung schema SCAN |
+| 5 | **Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management.** Bảng ở mục 1 thiếu sự kiện gỡ cài đặt đi qua `agent.scan` (04.3 mục 9.7 bước 6–7, mục 12.1). 04.3 mục 9.4 bước 5 ghi Agent Management bỏ trùng theo `(agent_id, số thứ tự)`, tức theo cả lô. Đề xuất bỏ trùng theo `event_id` của từng bản ghi, để xử lý lại an toàn khi tiến trình dừng giữa chừng một lô. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) phạm vi 2B (Q42) và định danh từng bản ghi theo 04.3 mục 9.4. Bổ sung hợp đồng gỡ cài đặt và kiểm trạng thái hiện hành ở Phase 4. **Cuối Phase 2 (ticket 20, 20/12/2026):** Ba loại bản ghi SCAN đã triển khai (ticket 18) và kiểm qua HTTPS (ticket 20). Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management chuyển Phase 4 (spec Phase 2, Out of Scope). **Đã chốt cho lần quét gần nhất** (người dùng, 25/12/2026, [LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)): so giờ nhận rồi số bản ghi với dòng đang có, không cần nhớ `event_id`. Còn mở: tệp cách ly (LLD Đợt 3) và sự kiện gỡ (LLD Đợt 4 của Phase 4). | 04.3, mục 9.4, 9.7 và 12.1 | Dev backend | Khi bổ sung schema SCAN |
 | 6 | **Định danh phụ thuộc 06.1.** Công thức `event_id` ở mục 2 dùng số thứ tự theo lô và chưa có `stream_epoch`. Cập nhật theo kết quả của 06.1 việc mở 2 và 3. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RawUplinkBatch.queue_epoch`, công thức và fixture ở mục 2, ca kiểm thử ở mục 6. Còn chờ 06.1 việc mở 2, 3 được chốt; nếu chốt khác thì sửa lại mục 2. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q2, Q4, Q10) dùng Agent, epoch, luồng và số bản ghi trước khi lọc. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) | Dev backend | Sau khi chốt 06.1 việc mở 2, 3 |
 | 7 | **Mã 06.4 đã được dẫn với nội dung khác.** 04.2 coi 06.4 là schema telemetry phía agent: agent "chuẩn hoá theo schema 06.4"; cách bật audit policy của Windows và giới hạn kích thước khi tính hash "chốt ở 06.4" (04.2 mục 8.1, 11). Tài liệu này là schema kho phía backend. Hỏi Techlead nên đặt mã gì, hoặc tách phần dùng chung với agent. | 04.2, mục 8.1 và 11 | Techlead | Trước khi review bản nháp |
 | 8 | **Trường kiểu đăng nhập.** OCSF có sẵn `logon_type` và `logon_type_id` trong class Authentication. Kiểm ở v1.4.0 rồi dùng trường chuẩn thay cho `edr.logon_type`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) ưu tiên trường chuẩn (Q43). Đã đối chiếu Authentication v1.4.0 và từ điển cho kiểu 3 ở mục 3. | [OCSF v1.4.0, Authentication](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/iam/authentication.json) | Dev backend | Trước khi chốt fixture KT-05 |

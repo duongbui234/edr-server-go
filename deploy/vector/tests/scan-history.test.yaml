@@ -1,5 +1,6 @@
 # Hai kết quả cách ly và phục hồi có cùng mã mục nhưng hoạt động khác nhau.
 # Phần tử quét thiếu giờ đi DLQ SCAN và giữ vị trí gốc.
+# Báo cáo quét giữ nguồn của lần quét và mã lệnh (LLD 9.3 mục 6.2).
 tests:
   - name: SCAN giữ thao tác lịch sử và đưa bản ghi thiếu giờ vào DLQ riêng
     inputs:
@@ -34,3 +35,43 @@ tests:
         conditions:
           - type: vrl
             source: .dlq_headers."edr-item-index" == "1" && .dlq_headers."edr-record-seq" == "43" && .dlq_headers."edr-error-code" == "MISSING_EVENT_TIME"
+
+  # Nguồn lần quét (LLD 9.3 mục 6.2): lệnh là 1 Manual kèm mã lệnh, lịch là
+  # 2 Scheduled. Agent bản cũ không gửi hai trường source và command_id: báo
+  # cáo vẫn được nhận, type_id là 0 Unknown và không có command_uid.
+  - name: SCAN ghi nguồn lần quét vào type_id và mã lệnh vào command_uid
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.scan"
+          .partition = 0
+          .offset = 6
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "scan_report": {"scan_id": "S-LENH", "num_files": 12, "num_detections": 1, "source": "SCAN_SOURCE_COMMAND", "command_id": "3f0c5a52-7a1e-4c55-9d0b-2f6a1f8e4b01"}},
+            {"event_time_unix_ms": 1764576001000, "scan_report": {"scan_id": "S-LICH", "num_files": 7, "source": "SCAN_SOURCE_SCHEDULE"}},
+            {"event_time_unix_ms": 1764576001000, "scan_report": {"scan_id": "S-CU", "num_files": 3, "num_detections": 2}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+          .message = encode_proto!({
+            "agent_id": .message_key, "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_SCAN", "first_seq": 45, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      # Nguồn là lệnh.
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .type_uid == 600702 && .scan.uid == "S-LENH" && .scan.type_id == 1 && .command_uid == "3f0c5a52-7a1e-4c55-9d0b-2f6a1f8e4b01" && .num_files == 12 && .num_detections == 1 && .edr.record_seq == "45"
+      # Nguồn là lịch: không có lệnh nào nên không thêm command_uid.
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .type_uid == 600702 && .scan.uid == "S-LICH" && .scan.type_id == 2 && !exists(.command_uid) && .num_files == 7 && .num_detections == 0 && .edr.record_seq == "46"
+      # Không có nguồn: báo cáo của Agent bản cũ.
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .type_uid == 600702 && .scan.uid == "S-CU" && .scan.type_id == 0 && !exists(.command_uid) && .num_files == 3 && .num_detections == 2 && .edr.record_seq == "47"

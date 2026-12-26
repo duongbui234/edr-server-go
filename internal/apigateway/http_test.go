@@ -37,7 +37,7 @@ func (c authClient) Login(_ context.Context, in *iam.LoginRequest, _ ...grpc.Cal
 	return &iam.LoginResponse{
 		SessionToken: make([]byte, 32),
 		Session: &iam.Session{
-			UserId: "8767b332-a783-46d3-a8b8-1a2755469109", Role: "administrator",
+			UserId: "8767b332-a783-46d3-a8b8-1a2755469109", Role: "administrator", Username: "admin",
 			CsrfToken:     []byte("32-byte-csrf-token-for-test-only"),
 			IdleExpiresAt: timestamppb.New(testExpiry), AbsoluteExpiresAt: timestamppb.New(testExpiry.Add(time.Hour)),
 		},
@@ -146,7 +146,7 @@ func TestConsoleAuthHTTPS(t *testing.T) {
 		t.Fatalf("cookie không đúng hợp đồng: %+v", cookie)
 	}
 	var fields map[string]any
-	if err := json.Unmarshal(resp.Body, &fields); err != nil || fields["user_id"] == nil || fields["csrf_token"] == nil || fields["idle_expires_at"] != "2026-12-19T12:00:00Z" || len(fields) != 6 {
+	if err := json.Unmarshal(resp.Body, &fields); err != nil || fields["user_id"] == nil || fields["csrf_token"] == nil || fields["idle_expires_at"] != "2026-12-19T12:00:00Z" || fields["username"] != "admin" || len(fields) != 7 {
 		t.Fatalf("phiên không đúng OpenAPI: %+v (%v)", fields, err)
 	}
 	csrf := base64.RawURLEncoding.EncodeToString([]byte("32-byte-csrf-token-for-test-only"))

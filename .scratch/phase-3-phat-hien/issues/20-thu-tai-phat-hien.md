@@ -24,7 +24,7 @@
 | Số đo và trần trong LLD | [06.16 mục 4.7](../../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md): thêm lượt đo ở đúng trần 200 và 50, lớn nhất 9,97 giây; trần giữ nguyên |
 | Bài thử trong `lab-load` | bài `detection` của `scripts/lab-load.sh`; `TestLoadReportDetectionPasses`, `TestLoadReportDetectionFails` |
 
-Số đo chạy tại commit `adbefe1`; báo cáo và tệp thô ở `.lab-load/ticket20/` và `.lab-load/ticket20-cap/` trên máy phát triển, không vào git. Chạy lại lượt ở trần: `EDR_LOAD_TESTS=detection EDR_LOAD_FILTER_RULES=195 EDR_LOAD_COUNT_RULES=50 make lab-load`.
+Số đo chạy tại commit `99e15af`; báo cáo và tệp thô ở `.lab-load/ticket20/` và `.lab-load/ticket20-cap/` trên máy phát triển, không vào git. Chạy lại lượt ở trần: `EDR_LOAD_TESTS=detection EDR_LOAD_FILTER_RULES=195 EDR_LOAD_COUNT_RULES=50 make lab-load`.
 
 Còn lại:
 

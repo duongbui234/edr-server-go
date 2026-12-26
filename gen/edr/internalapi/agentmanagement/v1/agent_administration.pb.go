@@ -1130,6 +1130,8 @@ type GetMachineResponse struct {
 	UninstallSecretStatus string                 `protobuf:"bytes,5,opt,name=uninstall_secret_status,json=uninstallSecretStatus,proto3" json:"uninstall_secret_status,omitempty"` // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
 	Installations         []*MachineInstallation `protobuf:"bytes,6,rep,name=installations,proto3" json:"installations,omitempty"`                                                // Lịch sử được cấp quyền, mới nhất trước.
 	ConnectionIp          string                 `protobuf:"bytes,7,opt,name=connection_ip,json=connectionIp,proto3" json:"connection_ip,omitempty"`                              // IP kết nối gần nhất của Agent hiện hành hoặc bản cài gần nhất; rỗng khi chưa biết.
+	SupportsScan          bool                   `protobuf:"varint,8,opt,name=supports_scan,json=supportsScan,proto3" json:"supports_scan,omitempty"`                             // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
+	LastScan              *LastScan              `protobuf:"bytes,9,opt,name=last_scan,json=lastScan,proto3" json:"last_scan,omitempty"`                                          // Vắng khi chưa có báo cáo quét nào.
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1211,6 +1213,20 @@ func (x *GetMachineResponse) GetConnectionIp() string {
 		return x.ConnectionIp
 	}
 	return ""
+}
+
+func (x *GetMachineResponse) GetSupportsScan() bool {
+	if x != nil {
+		return x.SupportsScan
+	}
+	return false
+}
+
+func (x *GetMachineResponse) GetLastScan() *LastScan {
+	if x != nil {
+		return x.LastScan
+	}
+	return nil
 }
 
 type GetConnectionIpsRequest struct {
@@ -2915,6 +2931,83 @@ func (x *ReceiveGapCount) GetUnknownGaps() uint64 {
 	return 0
 }
 
+// Lần quét gần nhất của Agent hiện hành.
+type LastScan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FinishedAt    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`           // Giờ quét xong.
+	NumFiles      uint64                 `protobuf:"varint,2,opt,name=num_files,json=numFiles,proto3" json:"num_files,omitempty"`                // Số tệp đã quét.
+	NumDetections uint64                 `protobuf:"varint,3,opt,name=num_detections,json=numDetections,proto3" json:"num_detections,omitempty"` // Số phát hiện.
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`                                     // unknown, command hoặc schedule.
+	CommandId     string                 `protobuf:"bytes,5,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`              // Lệnh đã gây ra lần quét; rỗng ở nguồn khác.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LastScan) Reset() {
+	*x = LastScan{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LastScan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LastScan) ProtoMessage() {}
+
+func (x *LastScan) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LastScan.ProtoReflect.Descriptor instead.
+func (*LastScan) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *LastScan) GetFinishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishedAt
+	}
+	return nil
+}
+
+func (x *LastScan) GetNumFiles() uint64 {
+	if x != nil {
+		return x.NumFiles
+	}
+	return 0
+}
+
+func (x *LastScan) GetNumDetections() uint64 {
+	if x != nil {
+		return x.NumDetections
+	}
+	return 0
+}
+
+func (x *LastScan) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *LastScan) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
 var File_edr_internal_agentmanagement_v1_agent_administration_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = "" +
@@ -3027,7 +3120,7 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\x11GetMachineRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
-	"machine_id\x18\x02 \x01(\tR\tmachineId\"\xcf\x03\n" +
+	"machine_id\x18\x02 \x01(\tR\tmachineId\"\xbc\x04\n" +
 	"\x12GetMachineResponse\x12B\n" +
 	"\amachine\x18\x01 \x01(\v2(.edr.internal.agentmanagement.v1.MachineR\amachine\x12\x1d\n" +
 	"\n" +
@@ -3036,7 +3129,9 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\vcertificate\x18\x04 \x01(\v23.edr.internal.agentmanagement.v1.MachineCertificateR\vcertificate\x126\n" +
 	"\x17uninstall_secret_status\x18\x05 \x01(\tR\x15uninstallSecretStatus\x12Z\n" +
 	"\rinstallations\x18\x06 \x03(\v24.edr.internal.agentmanagement.v1.MachineInstallationR\rinstallations\x12#\n" +
-	"\rconnection_ip\x18\a \x01(\tR\fconnectionIp\"y\n" +
+	"\rconnection_ip\x18\a \x01(\tR\fconnectionIp\x12#\n" +
+	"\rsupports_scan\x18\b \x01(\bR\fsupportsScan\x12F\n" +
+	"\tlast_scan\x18\t \x01(\v2).edr.internal.agentmanagement.v1.LastScanR\blastScan\"y\n" +
 	"\x17GetConnectionIpsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1b\n" +
 	"\tagent_ids\x18\x02 \x03(\tR\bagentIds\"_\n" +
@@ -3173,7 +3268,15 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\x04kind\x18\x01 \x01(\rR\x04kind\x12\x12\n" +
 	"\x04gaps\x18\x02 \x01(\x04R\x04gaps\x12#\n" +
 	"\rknown_records\x18\x03 \x01(\x04R\fknownRecords\x12!\n" +
-	"\funknown_gaps\x18\x04 \x01(\x04R\vunknownGaps*\xa0\x01\n" +
+	"\funknown_gaps\x18\x04 \x01(\x04R\vunknownGaps\"\xc2\x01\n" +
+	"\bLastScan\x12;\n" +
+	"\vfinished_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishedAt\x12\x1b\n" +
+	"\tnum_files\x18\x02 \x01(\x04R\bnumFiles\x12%\n" +
+	"\x0enum_detections\x18\x03 \x01(\x04R\rnumDetections\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x05 \x01(\tR\tcommandId*\xa0\x01\n" +
 	"\x0eReceiveGapKind\x12 \n" +
 	"\x1cRECEIVE_GAP_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eRECEIVE_GAP_KIND_AGENT_DROPPED\x10\x01\x12$\n" +
@@ -3211,7 +3314,7 @@ func file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP
 }
 
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_goTypes = []any{
 	(ReceiveGapKind)(0),                        // 0: edr.internal.agentmanagement.v1.ReceiveGapKind
 	(*GetUplinkHoldsRequest)(nil),              // 1: edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
@@ -3257,104 +3360,107 @@ var file_edr_internal_agentmanagement_v1_agent_administration_proto_goTypes = []
 	(*GetReceiveGapCountsRequest)(nil),         // 41: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
 	(*GetReceiveGapCountsResponse)(nil),        // 42: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
 	(*ReceiveGapCount)(nil),                    // 43: edr.internal.agentmanagement.v1.ReceiveGapCount
-	(v1.Stream)(0),                             // 44: edr.lab.uplink.v1.Stream
-	(*timestamppb.Timestamp)(nil),              // 45: google.protobuf.Timestamp
-	(v1.GapReason)(0),                          // 46: edr.lab.uplink.v1.GapReason
+	(*LastScan)(nil),                           // 44: edr.internal.agentmanagement.v1.LastScan
+	(v1.Stream)(0),                             // 45: edr.lab.uplink.v1.Stream
+	(*timestamppb.Timestamp)(nil),              // 46: google.protobuf.Timestamp
+	(v1.GapReason)(0),                          // 47: edr.lab.uplink.v1.GapReason
 }
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_depIdxs = []int32{
 	3,  // 0: edr.internal.agentmanagement.v1.GetUplinkHoldsResponse.holds:type_name -> edr.internal.agentmanagement.v1.UplinkHold
-	44, // 1: edr.internal.agentmanagement.v1.UplinkHold.stream:type_name -> edr.lab.uplink.v1.Stream
+	45, // 1: edr.internal.agentmanagement.v1.UplinkHold.stream:type_name -> edr.lab.uplink.v1.Stream
 	6,  // 2: edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	45, // 3: edr.internal.agentmanagement.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
-	45, // 4: edr.internal.agentmanagement.v1.Machine.last_seen_at:type_name -> google.protobuf.Timestamp
-	45, // 5: edr.internal.agentmanagement.v1.MachineCertificate.not_before:type_name -> google.protobuf.Timestamp
-	45, // 6: edr.internal.agentmanagement.v1.MachineCertificate.not_after:type_name -> google.protobuf.Timestamp
-	45, // 7: edr.internal.agentmanagement.v1.MachineCertificate.revoked_at:type_name -> google.protobuf.Timestamp
-	45, // 8: edr.internal.agentmanagement.v1.MachineInstallation.enrolled_at:type_name -> google.protobuf.Timestamp
+	46, // 3: edr.internal.agentmanagement.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
+	46, // 4: edr.internal.agentmanagement.v1.Machine.last_seen_at:type_name -> google.protobuf.Timestamp
+	46, // 5: edr.internal.agentmanagement.v1.MachineCertificate.not_before:type_name -> google.protobuf.Timestamp
+	46, // 6: edr.internal.agentmanagement.v1.MachineCertificate.not_after:type_name -> google.protobuf.Timestamp
+	46, // 7: edr.internal.agentmanagement.v1.MachineCertificate.revoked_at:type_name -> google.protobuf.Timestamp
+	46, // 8: edr.internal.agentmanagement.v1.MachineInstallation.enrolled_at:type_name -> google.protobuf.Timestamp
 	9,  // 9: edr.internal.agentmanagement.v1.MachineInstallation.certificate:type_name -> edr.internal.agentmanagement.v1.MachineCertificate
 	11, // 10: edr.internal.agentmanagement.v1.MachineInstallation.receive_gaps:type_name -> edr.internal.agentmanagement.v1.ReceiveGap
-	45, // 11: edr.internal.agentmanagement.v1.MachineInstallation.last_seen_at:type_name -> google.protobuf.Timestamp
-	45, // 12: edr.internal.agentmanagement.v1.MachineInstallation.last_event_received_at:type_name -> google.protobuf.Timestamp
-	44, // 13: edr.internal.agentmanagement.v1.ReceiveGap.stream:type_name -> edr.lab.uplink.v1.Stream
+	46, // 11: edr.internal.agentmanagement.v1.MachineInstallation.last_seen_at:type_name -> google.protobuf.Timestamp
+	46, // 12: edr.internal.agentmanagement.v1.MachineInstallation.last_event_received_at:type_name -> google.protobuf.Timestamp
+	45, // 13: edr.internal.agentmanagement.v1.ReceiveGap.stream:type_name -> edr.lab.uplink.v1.Stream
 	0,  // 14: edr.internal.agentmanagement.v1.ReceiveGap.kind:type_name -> edr.internal.agentmanagement.v1.ReceiveGapKind
-	46, // 15: edr.internal.agentmanagement.v1.ReceiveGap.agent_reason:type_name -> edr.lab.uplink.v1.GapReason
-	45, // 16: edr.internal.agentmanagement.v1.ReceiveGap.recorded_at:type_name -> google.protobuf.Timestamp
+	47, // 15: edr.internal.agentmanagement.v1.ReceiveGap.agent_reason:type_name -> edr.lab.uplink.v1.GapReason
+	46, // 16: edr.internal.agentmanagement.v1.ReceiveGap.recorded_at:type_name -> google.protobuf.Timestamp
 	6,  // 17: edr.internal.agentmanagement.v1.ListMachinesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	8,  // 18: edr.internal.agentmanagement.v1.ListMachinesResponse.items:type_name -> edr.internal.agentmanagement.v1.Machine
 	7,  // 19: edr.internal.agentmanagement.v1.ListMachinesResponse.groups:type_name -> edr.internal.agentmanagement.v1.AgentGroup
 	6,  // 20: edr.internal.agentmanagement.v1.GetMachineRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	8,  // 21: edr.internal.agentmanagement.v1.GetMachineResponse.machine:type_name -> edr.internal.agentmanagement.v1.Machine
-	45, // 22: edr.internal.agentmanagement.v1.GetMachineResponse.session_opened_at:type_name -> google.protobuf.Timestamp
+	46, // 22: edr.internal.agentmanagement.v1.GetMachineResponse.session_opened_at:type_name -> google.protobuf.Timestamp
 	9,  // 23: edr.internal.agentmanagement.v1.GetMachineResponse.certificate:type_name -> edr.internal.agentmanagement.v1.MachineCertificate
 	10, // 24: edr.internal.agentmanagement.v1.GetMachineResponse.installations:type_name -> edr.internal.agentmanagement.v1.MachineInstallation
-	6,  // 25: edr.internal.agentmanagement.v1.GetConnectionIpsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	18, // 26: edr.internal.agentmanagement.v1.GetConnectionIpsResponse.items:type_name -> edr.internal.agentmanagement.v1.ConnectionIp
-	45, // 27: edr.internal.agentmanagement.v1.EnrollmentToken.created_at:type_name -> google.protobuf.Timestamp
-	45, // 28: edr.internal.agentmanagement.v1.EnrollmentToken.expires_at:type_name -> google.protobuf.Timestamp
-	45, // 29: edr.internal.agentmanagement.v1.EnrollmentToken.revoked_at:type_name -> google.protobuf.Timestamp
-	6,  // 30: edr.internal.agentmanagement.v1.ListAgentGroupsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	7,  // 31: edr.internal.agentmanagement.v1.ListAgentGroupsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	6,  // 32: edr.internal.agentmanagement.v1.CreateAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	7,  // 33: edr.internal.agentmanagement.v1.CreateAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	6,  // 34: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 35: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	6,  // 36: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	45, // 37: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 38: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	6,  // 39: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 40: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	7,  // 41: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	7,  // 42: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	45, // 43: edr.internal.agentmanagement.v1.EnrollmentRequest.created_at:type_name -> google.protobuf.Timestamp
-	45, // 44: edr.internal.agentmanagement.v1.EnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
-	45, // 45: edr.internal.agentmanagement.v1.EnrollmentRequest.decided_at:type_name -> google.protobuf.Timestamp
-	30, // 46: edr.internal.agentmanagement.v1.EnrollmentRequest.previous:type_name -> edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
-	31, // 47: edr.internal.agentmanagement.v1.EnrollmentRequest.incoming:type_name -> edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
-	6,  // 48: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 49: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 50: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 51: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 52: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 53: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 54: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 55: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 56: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	43, // 57: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse.counts:type_name -> edr.internal.agentmanagement.v1.ReceiveGapCount
-	1,  // 58: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:input_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
-	4,  // 59: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:input_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest
-	12, // 60: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:input_type -> edr.internal.agentmanagement.v1.ListMachinesRequest
-	14, // 61: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:input_type -> edr.internal.agentmanagement.v1.GetMachineRequest
-	16, // 62: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:input_type -> edr.internal.agentmanagement.v1.GetConnectionIpsRequest
-	41, // 63: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:input_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
-	20, // 64: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:input_type -> edr.internal.agentmanagement.v1.ListAgentGroupsRequest
-	22, // 65: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:input_type -> edr.internal.agentmanagement.v1.CreateAgentGroupRequest
-	24, // 66: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
-	26, // 67: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
-	28, // 68: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
-	33, // 69: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
-	35, // 70: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
-	37, // 71: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
-	39, // 72: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
-	2,  // 73: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:output_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
-	5,  // 74: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:output_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateResponse
-	13, // 75: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:output_type -> edr.internal.agentmanagement.v1.ListMachinesResponse
-	15, // 76: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:output_type -> edr.internal.agentmanagement.v1.GetMachineResponse
-	17, // 77: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:output_type -> edr.internal.agentmanagement.v1.GetConnectionIpsResponse
-	42, // 78: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:output_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
-	21, // 79: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:output_type -> edr.internal.agentmanagement.v1.ListAgentGroupsResponse
-	23, // 80: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:output_type -> edr.internal.agentmanagement.v1.CreateAgentGroupResponse
-	25, // 81: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
-	27, // 82: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
-	29, // 83: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
-	34, // 84: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
-	36, // 85: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
-	38, // 86: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
-	40, // 87: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
-	73, // [73:88] is the sub-list for method output_type
-	58, // [58:73] is the sub-list for method input_type
-	58, // [58:58] is the sub-list for extension type_name
-	58, // [58:58] is the sub-list for extension extendee
-	0,  // [0:58] is the sub-list for field type_name
+	44, // 25: edr.internal.agentmanagement.v1.GetMachineResponse.last_scan:type_name -> edr.internal.agentmanagement.v1.LastScan
+	6,  // 26: edr.internal.agentmanagement.v1.GetConnectionIpsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	18, // 27: edr.internal.agentmanagement.v1.GetConnectionIpsResponse.items:type_name -> edr.internal.agentmanagement.v1.ConnectionIp
+	46, // 28: edr.internal.agentmanagement.v1.EnrollmentToken.created_at:type_name -> google.protobuf.Timestamp
+	46, // 29: edr.internal.agentmanagement.v1.EnrollmentToken.expires_at:type_name -> google.protobuf.Timestamp
+	46, // 30: edr.internal.agentmanagement.v1.EnrollmentToken.revoked_at:type_name -> google.protobuf.Timestamp
+	6,  // 31: edr.internal.agentmanagement.v1.ListAgentGroupsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 32: edr.internal.agentmanagement.v1.ListAgentGroupsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	6,  // 33: edr.internal.agentmanagement.v1.CreateAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 34: edr.internal.agentmanagement.v1.CreateAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	6,  // 35: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 36: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	6,  // 37: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	46, // 38: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 39: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	6,  // 40: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 41: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	7,  // 42: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	7,  // 43: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	46, // 44: edr.internal.agentmanagement.v1.EnrollmentRequest.created_at:type_name -> google.protobuf.Timestamp
+	46, // 45: edr.internal.agentmanagement.v1.EnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
+	46, // 46: edr.internal.agentmanagement.v1.EnrollmentRequest.decided_at:type_name -> google.protobuf.Timestamp
+	30, // 47: edr.internal.agentmanagement.v1.EnrollmentRequest.previous:type_name -> edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
+	31, // 48: edr.internal.agentmanagement.v1.EnrollmentRequest.incoming:type_name -> edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
+	6,  // 49: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 50: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 51: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 52: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 53: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 54: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 55: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 56: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 57: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	43, // 58: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse.counts:type_name -> edr.internal.agentmanagement.v1.ReceiveGapCount
+	46, // 59: edr.internal.agentmanagement.v1.LastScan.finished_at:type_name -> google.protobuf.Timestamp
+	1,  // 60: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:input_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
+	4,  // 61: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:input_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest
+	12, // 62: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:input_type -> edr.internal.agentmanagement.v1.ListMachinesRequest
+	14, // 63: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:input_type -> edr.internal.agentmanagement.v1.GetMachineRequest
+	16, // 64: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:input_type -> edr.internal.agentmanagement.v1.GetConnectionIpsRequest
+	41, // 65: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:input_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
+	20, // 66: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:input_type -> edr.internal.agentmanagement.v1.ListAgentGroupsRequest
+	22, // 67: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:input_type -> edr.internal.agentmanagement.v1.CreateAgentGroupRequest
+	24, // 68: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
+	26, // 69: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
+	28, // 70: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
+	33, // 71: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
+	35, // 72: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
+	37, // 73: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
+	39, // 74: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
+	2,  // 75: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:output_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
+	5,  // 76: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:output_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateResponse
+	13, // 77: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:output_type -> edr.internal.agentmanagement.v1.ListMachinesResponse
+	15, // 78: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:output_type -> edr.internal.agentmanagement.v1.GetMachineResponse
+	17, // 79: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:output_type -> edr.internal.agentmanagement.v1.GetConnectionIpsResponse
+	42, // 80: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:output_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
+	21, // 81: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:output_type -> edr.internal.agentmanagement.v1.ListAgentGroupsResponse
+	23, // 82: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:output_type -> edr.internal.agentmanagement.v1.CreateAgentGroupResponse
+	25, // 83: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
+	27, // 84: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
+	29, // 85: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
+	34, // 86: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
+	36, // 87: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
+	38, // 88: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
+	40, // 89: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
+	75, // [75:90] is the sub-list for method output_type
+	60, // [60:75] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_administration_proto_init() }
@@ -3368,7 +3474,7 @@ func file_edr_internal_agentmanagement_v1_agent_administration_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   43,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

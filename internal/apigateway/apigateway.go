@@ -157,6 +157,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		detection = dev1.NewDetectionEngineServiceClient(detectionConn)
 	}
 	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
+		WithAgentCommands(am.NewAgentCommandServiceClient(adminConn)), // Cùng cổng, cùng danh tính với phần quản trị.
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection))
 	if err != nil {
 		return err

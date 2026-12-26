@@ -90,6 +90,10 @@
 
 **Thay đổi 25/12/2026** Theo vòng hỏi Phase 4 (người dùng, 25/12/2026, Q8). (1) Bảng quyền thêm mười dòng của Phase 4. Sửa theo: mục 1.2. Chưa sửa theo: mục 3 (tuyến và RPC), sửa cùng LLD và mã của từng đợt.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 mục 5.4, 6.5 và 8](09-03-gui-xuong-agent.md#65-rest) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Tên `commands.read`, `commands.write` đã chốt; huỷ được là "lệnh chưa gửi", không phải "lệnh Agent chưa nhận". Sửa theo: mục 1.2. (2) Bốn tuyến `/commands` và hai trường mới của `GET /machines/{machine_id}`. Sửa theo: mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml); giải quyết phần lệnh trong "Chưa sửa theo" của dòng trên. (3) Thu hồi khẩn cấp kết thúc lệnh của bản cài, và worker phục hồi ghi bù cả kiểm toán của các lệnh bị huỷ. Sửa theo: mục 4. Chưa sửa theo: bảng RPC ở mục 1.1, sửa cùng mã ở ticket 03 của Phase 4.
+
+**Thay đổi 25/12/2026** Ticket 08 của Phase 4, người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) `Login` và `GetSession` trả thêm `username`, để nút "Của tôi" ở trang Lệnh ghi được tên người xem lên địa chỉ. Trường này chỉ để hiển thị và lọc, không cấp quyền; Identity & Access bản cũ không trả thì API là chuỗi rỗng và Console ẩn nút. Sửa theo: khối Protobuf mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -101,11 +105,11 @@ Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận t
 | Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
 | --- | --- | --- |
 | API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. Từ Phase 3 thêm `ListAuditRecords` (mục 8.7). |
-| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
+| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 4 thêm `CreateScanCommands`, `ListCommands`, `GetCommand`, `CancelCommand` ([LLD 9.3 mục 6.3](09-03-gui-xuong-agent.md)). Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
 | API Gateway | Event Search | Từ Phase 2, đọc danh sách, chi tiết và lần ghi kho cuối trong phạm vi cho phép. Đọc số liệu thu thập bằng truy vấn định sẵn. |
 | API Gateway | Alert Management | Từ Phase 3, danh sách, chi tiết, đếm, đổi trạng thái và xuất cảnh báo theo [06.19 mục 9](19-alert-management.md). |
 | API Gateway | Detection engine | Từ Phase 3, quản lý luật và đọc sổ khớp theo [06.16 mục 10](16-detection-engine-va-luat.md). |
-| Agent Gateway | Agent Management | Từ Phase 2, đối chiếu mốc trong `OpenSession`, giữ chỗ và xác nhận từng lô, khai báo khoảng theo 06.1. Đăng ký, phiên Agent, cấp bí mật cho Agent đã xác thực và lấy danh sách thu hồi, theo 06.11. |
+| Agent Gateway | Agent Management | Từ Phase 4, `FetchCommands` lấy lệnh của phiên đang giữ (LLD 9.3). Từ Phase 2, đối chiếu mốc trong `OpenSession`, giữ chỗ và xác nhận từng lô, khai báo khoảng theo 06.1. Đăng ký, phiên Agent, cấp bí mật cho Agent đã xác thực và lấy danh sách thu hồi, theo 06.11. |
 
 Các đường nội bộ được xác thực hai chiều bằng Internal CA. Client kiểm CA, tên dịch vụ nhận và mục đích chứng chỉ; server kiểm CA, định danh client, mục đích chứng chỉ và danh sách RPC mà định danh đó được gọi. Lab đề xuất khai báo SAN riêng theo tên mỗi dịch vụ trong cấu hình phát hành chứng chỉ, khớp chính xác với tên được cho phép. Chỉ bước cấp và thay chứng chỉ đọc được khoá ký Internal CA. Agent Gateway giữ riêng cặp khoá 8443 do Agent CA cấp và cặp khoá nội bộ. Mỗi tiến trình chỉ nhận khoá riêng của mình. Chứng chỉ nội bộ lab có hạn một năm. Khởi động cấp lại khi hết hạn, sai CA hoặc còn dưới 30 ngày, giữ chứng chỉ còn đúng 30 ngày. Lab chạy liên tục phải có cảnh báo trước hạn. Cổng nội bộ và PostgreSQL ở mạng riêng. Quyết định Go Gateway, CA và quyền PostgreSQL đã có ADR. Ba đường nội bộ Phase 1 đã chốt ở 04.3 v0.8. Đề xuất dùng cùng biên mTLS cho RPC tới Event Search. [ADR 0004](../adr/0004-api-gateway-bang-go.md) · [ADR 0007](../adr/0007-mtls-noi-bo-cho-danh-tinh-va-quan-tri.md) · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) · [ADR 0009](../adr/0009-tach-role-migration-va-runtime.md)
 
@@ -158,7 +162,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` | Có | Không | Không |
 | Phase 3 · Xuất bản ghi kiểm toán | `audit.export` | Có | Không | Không |
 | Phase 4 · Xem lệnh và kết quả | `commands.read` | Có | Có | Có |
-| Phase 4 · Ra lệnh quét, huỷ lệnh Agent chưa nhận | `commands.write` | Có | Có | Không |
+| Phase 4 · Ra lệnh quét, huỷ lệnh chưa gửi | `commands.write` | Có | Có | Không |
 | Phase 4 · Xem policy, lịch sử phiên bản, tình trạng áp dụng | `policies.read` | Có | Có | Có |
 | Phase 4 · Sửa policy, khoá mục, quay về bản cũ | `policies.write` | Có | Không | Không |
 | Phase 4 · Đổi tên, dời, xoá nhóm | `groups.write` | Có | Không | Không |
@@ -168,7 +172,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Huỷ đăng ký | `agents.unenroll` | Có | Không | Không |
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
 
-Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên hành động là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
+Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên các hành động còn lại của Phase 4 là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
@@ -263,6 +267,21 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
 - Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, bốn tuyến tệp xuất và tuyến cây tiến trình): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+
+### Phần bổ sung Phase 4
+
+Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest), đã duyệt (người dùng, 25/12/2026). **Chưa có mã**; cột cuối ghi ticket làm tuyến đó.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
+| --- | --- | --- | --- |
+| `POST /commands` | `commands.write`, có CSRF | Tạo lệnh quét cho 1–100 bản cài. Trả 200 với `batch_id` và `targets`: một kết quả cho mỗi bản cài, kể cả khi không tạo được lệnh nào. Gửi lại cùng `batch_id` và cùng nội dung thì nhận lại kết quả cũ. Thân tối đa 64 KiB. | 03, 09 |
+| `GET /commands` | `commands.read` | Một trang lệnh trong phạm vi, mới nhất trước. Lọc `machine_id`, `group_id`, `states` (cách nhau bằng dấu phẩy), `created_by_name`, `created_from`, `created_to`, `batch_id`, `alert_id`. `limit` 1–100, mặc định 50. | 08 |
+| `GET /commands/{command_id}` | `commands.read` | Một lệnh. Không có, đã xoá theo hạn hay ngoài phạm vi đều trả 404, không nói rõ là trường hợp nào. | 03 |
+| `POST /commands/{command_id}/cancel` | `commands.write`, có CSRF | Huỷ lệnh ở Chờ gửi, trả lệnh sau khi huỷ. Không cần thân yêu cầu. | 07 |
+
+`GET /machines/{machine_id}` có thêm hai trường: `supports_scan` (phiên gần nhất của Agent hiện hành có khai nhận lệnh quét, ticket 03) và `last_scan` (lần quét gần nhất, `null` khi chưa có báo cáo, ticket 04).
+
+Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `COMMAND_ALREADY_SENT`, `COMMAND_ENDED` (409). Khi nào trả mã nào: [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -717,6 +736,7 @@ message Session {
   bytes csrf_token = 4; // 32 byte độc lập với mã phiên.
   google.protobuf.Timestamp idle_expires_at = 5;
   google.protobuf.Timestamp absolute_expires_at = 6;
+  string username = 7; // Tên đăng nhập, để Console lọc "của tôi" và hiển thị; không cấp quyền.
 }
 
 // Ngữ cảnh Gateway quan sát và đối chiếu với tuyến do server đăng ký.
@@ -983,6 +1003,8 @@ Outbox thuộc database ghi quyết định, gồm ID lần phát sinh duy nhấ
 **Thu hồi khẩn cấp.** Agent Management xác thực lại biên mTLS, thao tác từ ngữ cảnh đã kiểm, chuỗi Máy → Agent → chứng chỉ và nhóm thật. Administrator chọn lý do thuộc danh sách `suspected_key_exposure`, `confirmed_key_exposure`, `other_security_incident`. Không áp dụng ngoại lệ khi thiếu quyết định `Check` hoặc khi duyệt thay thế. Khoá hàng chứng chỉ, tạo một ID kiểm toán cho lần thu hồi và ghi quyết định. Nếu chứng chỉ đã bị thu hồi, trả trạng thái đã thu hồi theo hợp đồng 06.11, giữ bằng chứng của lần thu hồi ban đầu. Thử ghi audit sau savepoint. Nếu lỗi, rollback tới savepoint và lưu bằng chứng dự phòng gồm cùng ID, người thực hiện, IP, thời điểm, Máy, Agent, số sê-ri, lý do, kết quả. Commit quyết định và bằng chứng trong cùng giao dịch. Nếu bước dự phòng hoặc commit lỗi, rollback và trả 503. Nếu commit bằng đường dự phòng, trả kết quả thu hồi, phát log/metric không chứa bí mật. Agent Gateway đón trạng thái qua cơ chế thu hồi của 06.11, đóng phiên liên quan, từ chối mở phiên lại và tải gói bằng chứng chỉ thu hồi khi danh sách đã cập nhật.
 
 **Phục hồi.** Worker đọc bằng chứng chưa phục hồi trong database Agent Management, khoá hàng bằng chứng, thực thi `INSERT INTO audit_events (...) VALUES (...) ON CONFLICT DO NOTHING` rồi đánh dấu phục hồi trong cùng giao dịch. Audit ID được cấp trước lần thu hồi, có khoá duy nhất và dùng lại trong mọi lượt phục hồi. Runtime không đọc bảng audit, kể cả dùng `RETURNING`. SQL minh hoạ dùng `ON CONFLICT DO NOTHING` không nêu conflict target để tránh đòi `SELECT` trên cột ID; bảng audit chỉ có khoá duy nhất là ID. Nếu audit hoặc đánh dấu lỗi thì rollback, giữ bằng chứng để thử lại.
+
+**Lệnh của bản cài bị thu hồi** (Phase 4). Hai đoạn trên thêm phần lệnh. Lần thu hồi kết thúc luôn các lệnh chưa xong của bản cài trong cùng giao dịch, trước savepoint, nên kiểm toán hỏng vẫn không để lại lệnh chờ. Mỗi lệnh bị huỷ có bản ghi kiểm toán riêng, nên một lần thu hồi có thể có nhiều bản ghi. Worker phục hồi ghi bù cả các bản ghi đó, không chỉ bản ghi của lần thu hồi. Chi tiết ở [06.11, "Kết thúc lệnh khi thu hồi hoặc thay bản cài"](11-dang-ky-agent.md#kết-thúc-lệnh-khi-thu-hồi-hoặc-thay-bản-cài) và [LLD 9.3 mục 5.4](09-03-gui-xuong-agent.md#54-lấy-lệnh-và-huỷ-lệnh).
 
 **Quyền.** Mỗi database độc lập. Role migration sở hữu database/schema/bảng và cấp đúng quyền sau mỗi migration, kể cả đối tượng Phase 0. Tiến trình và lệnh quản trị dùng role runtime với `CONNECT`, `USAGE` schema, quyền nghiệp vụ theo bảng và chỉ `INSERT` trên bảng kiểm toán, không dùng `RETURNING` trên đó. Audit ID do service cấp nên không cần cấp sequence cho audit. Thu hồi `CONNECT` của `PUBLIC` và quyền tạo trong schema. Runtime không là thành viên role migration, không đọc chéo DB, không thể tự cấp quyền đọc, sửa, xoá, truncate hoặc DDL trên audit. [ADR 0002](../adr/0002-database-va-role-rieng-cho-tung-service.md) · [ADR 0009](../adr/0009-tach-role-migration-va-runtime.md) · [PostgreSQL 16 GRANT](https://www.postgresql.org/docs/16/sql-grant.html)
 

@@ -56,6 +56,16 @@ type machineGapJSON struct {
 	RecordCount *string    `json:"record_count"` // Số bản ghi đã bỏ hoặc cần đối soát, dạng chuỗi để giữ đủ int64.
 }
 
+// machineLastScanJSON là lần quét gần nhất của Agent hiện hành, theo báo cáo Agent gửi
+// (LLD 9.3 mục 6.2).
+type machineLastScanJSON struct {
+	FinishedAt    *time.Time `json:"finished_at"`    // Giờ quét xong theo Máy, đã kẹp ở server.
+	NumFiles      uint64     `json:"num_files"`      // Số tệp đã quét.
+	NumDetections uint64     `json:"num_detections"` // Số phát hiện.
+	Source        string     `json:"source"`         // unknown, command hoặc schedule.
+	CommandID     *string    `json:"command_id"`     // Lệnh đã gây ra lần quét; null ở nguồn khác.
+}
+
 // listMachines nhận query sau Check và chuyển danh tính từ identity. Agent
 // Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11.
 func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
@@ -117,13 +127,16 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 		SessionOpenedAt       *time.Time                `json:"session_opened_at"`
 		Certificate           *machineCertificateJSON   `json:"certificate"`
 		UninstallSecretStatus *string                   `json:"uninstall_secret_status"`
+		SupportsScan          bool                      `json:"supports_scan"` // Agent hiện hành có nhận lệnh quét không; không xét chứng chỉ.
+		LastScan              *machineLastScanJSON      `json:"last_scan"`     // null khi chưa có báo cáo quét nào.
 		Installations         []machineInstallationJSON `json:"installations"`
 	}{
 		machineJSON: toMachineJSON(out.GetMachine()), OSVersion: out.GetOsVersion(),
 		ConnectionIP:    optionalMachineText(out.GetConnectionIp()),
 		SessionOpenedAt: optionalTime(out.GetSessionOpenedAt()), Certificate: toMachineCertificateJSON(out.GetCertificate()),
 		UninstallSecretStatus: optionalMachineText(out.GetUninstallSecretStatus()),
-		Installations:         make([]machineInstallationJSON, 0, len(out.GetInstallations())),
+		SupportsScan:          out.GetSupportsScan(), LastScan: toMachineLastScanJSON(out.GetLastScan()),
+		Installations: make([]machineInstallationJSON, 0, len(out.GetInstallations())),
 	}
 	for _, install := range out.GetInstallations() {
 		gaps := make([]machineGapJSON, 0, len(install.GetReceiveGaps()))
@@ -176,6 +189,17 @@ func toMachineCertificateJSON(cert *am.MachineCertificate) *machineCertificateJS
 	return &machineCertificateJSON{
 		SerialHex: cert.GetSerialHex(), NotBefore: cert.GetNotBefore().AsTime(),
 		NotAfter: cert.GetNotAfter().AsTime(), RevokedAt: optionalTime(cert.GetRevokedAt()),
+	}
+}
+
+// toMachineLastScanJSON chuyển lần quét gần nhất, giữ null khi chưa có báo cáo nào.
+func toMachineLastScanJSON(scan *am.LastScan) *machineLastScanJSON {
+	if scan == nil {
+		return nil
+	}
+	return &machineLastScanJSON{
+		FinishedAt: optionalTime(scan.GetFinishedAt()), NumFiles: scan.GetNumFiles(), NumDetections: scan.GetNumDetections(),
+		Source: scan.GetSource(), CommandID: optionalMachineText(scan.GetCommandId()),
 	}
 }
 

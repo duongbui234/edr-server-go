@@ -46,13 +46,17 @@ type sessionServer struct {
 	// am: client gRPC nội bộ của Agent Management: mở phiên, giữ chỗ và xác
 	// nhận lô. Mốc nhận thuộc Agent Management (ADR 0010); Gateway không lưu.
 	am amv1.AgentManagementServiceClient
+	// commands: client của đường lệnh, cùng kết nối với am; chỉ gọi
+	// FetchCommands (deliverCommands).
+	commands amv1.AgentCommandServiceClient
 	// heartbeat: chu kỳ heartbeat báo cho agent trong HelloResult; Gateway
 	// đóng phiên sau missedHeartbeats chu kỳ không nhận frame nào.
 	heartbeat time.Duration
 	// amTimeout: hạn chờ mỗi lời gọi tới Agent Management của phiên:
-	// OpenSession, ReserveUplink, CommitUplink, DeclareGap và các RPC mã gỡ
-	// (Options.AgentManagementTimeout). Thiếu thì agent treo ở bước mở phiên
-	// hay chờ Ack mãi khi Agent Management treo.
+	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands và các
+	// RPC mã gỡ (Options.AgentManagementTimeout). Thiếu thì agent treo ở bước mở
+	// phiên hay chờ Ack mãi khi Agent Management treo. Riêng FetchCommands quá
+	// hạn chỉ ghi log, lần đối chiếu sau hỏi lại (deliverCommands).
 	amTimeout time.Duration
 	// instanceID: ID của bản Gateway này, gửi trong OpenSessionRequest.
 	instanceID string
@@ -73,6 +77,15 @@ type sessionServer struct {
 	// statuses: bộ ghi Status lên agent.status (06.1 việc mở 14); nil thì
 	// lô STATUS bị từ chối UNSUPPORTED_VERSION như kiểu chưa hỗ trợ.
 	statuses StatusWriter
+	// commandResults: bộ ghi kết quả lệnh lên agent.cmdresult (LLD 9.3 mục 3);
+	// nil thì lô COMMAND_RESULT bị từ chối UNSUPPORTED_VERSION.
+	commandResults CommandResultWriter
+	// commandResultLimit: trần bản ghi COMMAND_RESULT của từng Agent, dùng chung
+	// cho mọi phiên để nối lại không xoá trần.
+	commandResultLimit *commandResultLimiter
+	// commandResultThrottled: bộ đếm edr_agent_gateway_command_result_throttled_total,
+	// tăng mỗi lô bị trả RETRY_LATER vì quá trần đó.
+	commandResultThrottled prometheus.Counter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
 	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
@@ -113,12 +126,23 @@ type inbound struct {
 	observedAt int64 // Giờ UTC lúc Recv trả về, trước khi chờ handler nhận frame.
 }
 
+// read đổi kết quả Recv thành giá trị trả của next.
+//
+// Trả frame và giờ quan sát; (nil, 0, nil) khi agent đóng chiều gửi (EOF); lỗi
+// của stream khi đọc hỏng.
+func (in inbound) read() (*uplinkv1.AgentFrame, int64, error) {
+	if errors.Is(in.err, io.EOF) {
+		return nil, 0, nil
+	}
+	return in.frame, in.observedAt, in.err
+}
+
 // Connect phục vụ một phiên của agent (06.1). Kết nối đã qua requireCertStream
 // nên chắc chắn có chứng chỉ do CA nội bộ ký.
 //
 // Trình tự: lấy agent_id từ chứng chỉ → chờ Hello → OpenSession ở Agent
 // Management (trả cả mốc từng luồng) → HelloResult → vòng nhận lô (giữ chỗ và
-// xác nhận ở Agent Management) và heartbeat.
+// xác nhận ở Agent Management), heartbeat, và đẩy lệnh khi có (LLD 9.3 mục 3).
 //
 // Tham số:
 //   - stream: stream hai chiều do thư viện gRPC cấp; Context() mang TLS của kết nối.
@@ -170,7 +194,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 	}()
 
-	first, observedAt, err := s.next(ctx, frames, helloTimeout, nil, nil)
+	helloDeadline := time.NewTimer(helloTimeout)
+	defer helloDeadline.Stop()
+	first, observedAt, err := s.next(ctx, frames, helloDeadline.C, nil, nil, nil)
 	if err != nil || first == nil {
 		return endSession(stream, err)
 	}
@@ -179,7 +205,10 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		log.WarnContext(ctx, "frame đầu không phải Hello")
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 	}
-	if _, err := uuid.Parse(hello.GetInstallId()); err != nil || len(hello.GetQueueEpoch()) != uplinkcontract.QueueEpochBytes {
+	// installID: dạng chuẩn của install_id. Agent có thể khai chữ hoa hay ngoặc
+	// nhọn, còn bên đọc agent.status và agent.cmdresult bỏ mọi dạng khác chuẩn.
+	installID, err := uuid.Parse(hello.GetInstallId())
+	if err != nil || len(hello.GetQueueEpoch()) != uplinkcontract.QueueEpochBytes {
 		log.WarnContext(ctx, "Hello sai khuôn dạng")
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 	}
@@ -283,8 +312,30 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	}
 	log.InfoContext(ctx, "mở phiên")
 
+	// commands: tín hiệu có lệnh chờ. Kênh nil không bao giờ sẵn sàng, nên Agent
+	// chưa khai hỗ trợ không bao giờ nhận frame Command. Tín hiệu của lần đối
+	// chiếu ở trên và của OpenSession chờ sẵn trong kênh tới đây, nên lệnh luôn
+	// đi sau HelloResult và bí mật mã gỡ (LLD 9.3 mục 3).
+	var commands <-chan struct{}
+	if acceptsCommands(hello) {
+		commands = checked.commands
+		if opened.GetCommandsWaiting() {
+			checked.wakeCommands()
+		}
+	}
+	// silence: hạn đóng phiên im lặng. Chỉ frame của Agent đặt lại nó, ở cuối
+	// vòng dưới. Đánh thức để lấy lệnh thì không: một Agent treo có lệnh đã gửi
+	// bị đánh thức mỗi 60 giây, và đặt lại hạn sẽ giữ phiên chết tới hết hạn lệnh.
+	silence := time.NewTimer(missedHeartbeats * s.heartbeat)
+	defer silence.Stop()
 	for {
-		f, observedAt, err := s.next(ctx, frames, missedHeartbeats*s.heartbeat, revoked, checked.closed)
+		f, observedAt, err := s.next(ctx, frames, silence.C, revoked, checked.closed, commands)
+		if errors.Is(err, errCommandsWaiting) {
+			if err := s.deliverCommands(ctx, stream, ref, log); err != nil {
+				return err
+			}
+			continue // Không đặt lại silence.
+		}
 		if err != nil || f == nil {
 			if errors.Is(err, errCertRevoked) {
 				log.InfoContext(ctx, "đóng phiên vì chứng chỉ bị thu hồi")
@@ -293,15 +344,17 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 		switch body := f.GetBody().(type) {
 		case *uplinkv1.AgentFrame_Heartbeat:
-			// Heartbeat chỉ để Gateway biết agent còn sống: next đã đặt lại
-			// hạn chờ, Gateway không trả lời. Log ở mức debug để lần theo
-			// phiên bị đóng vì im lặng mà không làm đầy log thường.
+			// Heartbeat chỉ để Gateway biết agent còn sống, Gateway không trả
+			// lời. Hạn im lặng được đặt lại bằng silence.Reset ở cuối vòng, nên
+			// nhánh này không được continue: phiên khoẻ sẽ bị đóng sau ba chu kỳ.
+			// Log ở mức debug để lần theo phiên bị đóng vì im lặng mà không làm
+			// đầy log thường.
 			if s.presence != nil {
 				s.presence.observed(sessionID, observedAt)
 			}
 			log.DebugContext(ctx, "nhận heartbeat")
 		case *uplinkv1.AgentFrame_Batch:
-			reply, reason := s.handleBatch(ctx, ref, hello.GetInstallId(), epoch, body.Batch, observedAt, log)
+			reply, reason := s.handleBatch(ctx, ref, installID.String(), epoch, body.Batch, observedAt, log)
 			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
@@ -334,36 +387,46 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
 			return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 		}
+		silence.Reset(missedHeartbeats * s.heartbeat) // Agent vừa gửi frame: tính lại từ đầu.
 	}
 }
 
 // next chờ frame tiếp theo của agent.
 //
 // Tham số:
-//   - ctx:     context của stream; huỷ khi agent ngắt kết nối.
-//   - frames:  kênh của goroutine đọc stream trong Connect.
-//   - timeout: hạn chờ frame (Hello, hoặc missedHeartbeats chu kỳ).
-//   - revoked: kênh của RevocationList.watch, đóng khi chứng chỉ bị thu
+//   - ctx:      context của stream; huỷ khi agent ngắt kết nối.
+//   - frames:   kênh của goroutine đọc stream trong Connect.
+//   - expired:  kênh của timer hết hạn chờ frame (Hello, hoặc
+//     missedHeartbeats chu kỳ). Phía gọi giữ timer, vì next còn trả về do
+//     đánh thức mà không được đặt lại hạn.
+//   - revoked:  kênh của RevocationList.watch, đóng khi chứng chỉ bị thu
 //     hồi; nil khi chờ Hello (chưa theo dõi).
-//   - checked: tín hiệu kết thúc cặp đang giữ; nil khi chờ Hello.
+//   - checked:  tín hiệu kết thúc cặp đang giữ; nil khi chờ Hello.
+//   - commands: tín hiệu có lệnh chờ gửi; nil khi chờ Hello và với Agent chưa
+//     khai hỗ trợ lệnh.
 //
 // Trả frame và giờ quan sát khi có frame, hoặc (nil, 0, nil) khi agent đóng chiều gửi (EOF);
+// errCommandsWaiting khi cần lấy lệnh (phiên vẫn mở);
 // errGatewayStopping khi Gateway bắt đầu dừng; errCertRevoked khi chứng
 // chỉ bị thu hồi; lỗi khác khi stream lỗi hoặc quá hạn.
-func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, timeout time.Duration, revoked <-chan struct{}, checked <-chan uplinkv1.CloseReason) (*uplinkv1.AgentFrame, int64, error) {
+func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired <-chan time.Time, revoked <-chan struct{}, checked <-chan uplinkv1.CloseReason, commands <-chan struct{}) (*uplinkv1.AgentFrame, int64, error) {
 	if err := pendingSessionClose(revoked, checked); err != nil {
 		return nil, 0, err
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 	select {
 	case in := <-frames:
-		if errors.Is(in.err, io.EOF) {
-			return nil, 0, nil
+		return in.read()
+	case <-expired:
+		// Vòng phiên có thể vừa bận vài giây lấy lệnh, và frame của Agent tới
+		// trong lúc đó đang chờ ở frames. Đọc nó trước khi kết luận Agent im lặng.
+		select {
+		case in := <-frames:
+			return in.read()
+		default:
+			return nil, 0, status.Error(codes.DeadlineExceeded, "agent không gửi frame trong hạn")
 		}
-		return in.frame, in.observedAt, in.err
-	case <-timer.C:
-		return nil, 0, status.Error(codes.DeadlineExceeded, "agent không gửi frame trong hạn")
+	case <-commands:
+		return nil, 0, errCommandsWaiting
 	case <-s.stopping:
 		return nil, 0, errGatewayStopping
 	case <-revoked:
@@ -405,6 +468,7 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 		HelloObservedAtUnixMs:   observedAt,                         // Dùng làm lần thấy đầu của phiên.
 		QueueEpoch:              hello.GetQueueEpoch(),              // Hàng đợi Agent Management đối chiếu trước khi trả mốc.
 		LastSeenAck:             hello.GetLastSeenAck(),             // Mốc Agent báo, đầu vào của đối chiếu mốc (06.1).
+		SupportedCommands:       hello.GetSupportedCommands(),       // Chép nguyên; Agent Management bỏ trùng và cắt còn 32 (LLD 9.3 mục 6.3).
 	})
 	if err == nil {
 		// Thiếu mốc nào thì HelloResult không đủ để Agent bỏ bản ghi đã nhận:
@@ -443,7 +507,8 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 //   - ctx:        context của stream.
 //   - ref:        Agent (từ chứng chỉ, không từ nội dung lô) và phiên do
 //     OpenSession cấp.
-//   - installID:  install_id trong Hello mở phiên; chỉ Status mang theo.
+//   - installID:  install_id trong Hello mở phiên, dạng chuẩn; chỉ Status và
+//     kết quả lệnh mang theo.
 //   - epoch:      queue_epoch của Hello mở phiên.
 //   - b:          lô agent gửi.
 //   - observedAt: giờ UTC (mili giây) từ Recv; chỉ ghi sau khi kiểm khuôn dạng.
@@ -455,7 +520,8 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 // expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi
 // Gateway hết chỗ xử lý lô (1 giây, chưa kiểm hay ghi gì), khi giữ chỗ lỗi
 // tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn nguyên, mốc
-// không đổi), hoặc khi phần chưa xác nhận giao phạm vi chặn sau khôi phục
+// không đổi), khi Agent vượt trần kết quả lệnh (chờ tới khi đủ chỗ, chưa giữ
+// chỗ gì), hoặc khi phần chưa xác nhận giao phạm vi chặn sau khôi phục
 // (60 giây, Q50; mốc không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
@@ -474,10 +540,9 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 	if code := checkBatch(b); code != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
 		return rejectFrame(b, code, 0, 0), keep
 	}
-	// Không có chỗ ghi Status thì Gateway này chưa đọc được Status: từ chối
-	// như kiểu chưa hỗ trợ trước khi giữ chỗ, để số không bị giữ mà không
-	// bao giờ ghi được.
-	if b.GetStream() == uplinkv1.Stream_STREAM_STATUS && s.statuses == nil {
+	// Không có chỗ ghi thì Gateway này chưa đọc được luồng đó: từ chối như kiểu
+	// chưa hỗ trợ trước khi giữ chỗ, để số không bị giữ mà không bao giờ ghi được.
+	if !s.hasBusWriter(b.GetStream()) {
 		return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION, 0, 0), keep
 	}
 	// Byte gốc của từng phần tử, không giải mã rồi mã hoá lại (06.1 bước 1).
@@ -487,6 +552,27 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 	}
 	if s.presence != nil {
 		s.presence.observed(ref.GetSessionId(), observedAt)
+	}
+	reachedBus := false // Lô đã tới bước ghi bus chưa; đặt ngay trước khi ghi.
+	// Trần kết quả lệnh của một Agent, sau khi biết lô đúng khuôn dạng và trước
+	// khi tốn lời gọi Agent Management (LLD 9.3 mục 6.4). Chỉ luồng này có trần
+	// riêng: consumer của nó cập nhật từng lệnh trong PostgreSQL nên đọc chậm hơn
+	// Gateway ghi nhiều lần.
+	if b.GetStream() == uplinkv1.Stream_STREAM_COMMAND_RESULT {
+		if wait := s.commandResultLimit.take(ref.GetAgentId(), len(elements)); wait > 0 {
+			s.commandResultThrottled.Inc()
+			// Mức debug: Agent gửi dồn không được làm đầy log; bộ đếm báo cho vận hành.
+			log.DebugContext(ctx, "Agent vượt trần kết quả lệnh", "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
+			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, commandResultRetryAfterMs(wait)), keep
+		}
+		// Mọi lối ra trước bước ghi bus đều trả lại phần vừa trừ, vì Gateway chưa
+		// nhận bản ghi nào. Đã ghi mà broker không xác nhận thì vẫn tính: một phần
+		// có thể đã lên bus, và consumer vẫn phải đọc phần đó.
+		defer func() {
+			if !reachedBus {
+				s.commandResultLimit.refund(ref.GetAgentId(), len(elements))
+			}
+		}()
 	}
 	// Cùng hàm với công cụ đối soát của Agent Management (khớp từng byte).
 	fingerprints := uplinkcontract.Fingerprints(b.GetPayloadVersion(), elements)
@@ -540,27 +626,15 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng")
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 		}
-		// write ghi phần đã giữ chỗ lên bus: Status lên agent.status cho
-		// Agent Management, các luồng sự kiện thành envelope lên
-		// agent.events.raw hoặc agent.scan.
-		var write func(context.Context) error
-		if b.GetStream() == uplinkv1.Stream_STREAM_STATUS {
-			statuses, err := agentStatuses(s.instanceID, ref, installID, epoch, b, elements, runs)
-			if err != nil {
-				log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
-				return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
-			}
-			write = func(ctx context.Context) error { return s.statuses.WriteAgentStatuses(ctx, statuses) }
-		} else {
-			envelopes, err := rawEnvelopes(ref, epoch, b, elements, runs)
-			if err != nil {
-				log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
-				return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
-			}
-			write = func(ctx context.Context) error { return s.raw.WriteRawBatches(ctx, envelopes) }
+		// write ghi phần đã giữ chỗ lên topic của luồng.
+		write, err := s.prepareBusWrite(ref, installID, epoch, b, elements, runs)
+		if err != nil {
+			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
+			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 		}
 		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
 		// broker xác nhận đủ trong hạn riêng của bus.
+		reachedBus = true // Từ đây lô tính vào trần kết quả lệnh, dù ghi có lỗi.
 		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
 		err = write(writeCtx)
 		cancelWrite()
@@ -838,6 +912,14 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 		// lệ (Agent chưa đo được), Agent Management xử lý từng trường.
 		var payload uplinkv1.StatusBatchV1
 		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_COMMAND_RESULT && b.GetPayloadVersion() == uplinkcontract.CommandResultPayloadV1:
+		// Chỉ kiểm giải mã được và đủ số phần tử. Mã lệnh sai dạng hay trạng thái
+		// lạ đi tiếp để Agent Management đếm rồi bỏ qua: từ chối ở đây làm Agent
+		// dừng cả luồng (LLD 9.3 mục 6.4).
+		var payload uplinkv1.CommandResultBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetResults()) != int(b.GetCount()) {
 			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 		}
 	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV1:

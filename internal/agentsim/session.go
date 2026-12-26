@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -90,6 +89,11 @@ type Session struct {
 	cancel context.CancelFunc
 	// st: trạng thái của máy giả lập, để bỏ bản ghi đã nhận Ack.
 	st *State
+	// frames: chỗ duy nhất đọc frame của Gateway; nil khi stream chưa mở được.
+	frames *frameReader
+	// callMu: mỗi lúc chỉ một lời gọi Send chờ trả lời, nên trả lời kế tiếp
+	// luôn thuộc về nó.
+	callMu sync.Mutex
 	// sendMu: grpc-go không cho gọi Send song song trên một stream; vòng
 	// heartbeat và Send/Flush cùng gửi nên phải lấy khoá này.
 	sendMu sync.Mutex
@@ -118,6 +122,12 @@ type Session struct {
 	replyTimeout time.Duration
 	// onAck: Config.OnAck; nil thì không quan sát.
 	onAck func(AckObservation)
+	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
+	// Chỉ vòng gửi đọc và ghi.
+	resultsUnsupported bool
+	// beforeTelemetry: việc chen vào ngay trước mỗi lô telemetry, để luồng gấp
+	// không chờ hết hàng dồn. nil thì không có. Lỗi của nó dừng lần gửi.
+	beforeTelemetry func(context.Context) error
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -163,9 +173,16 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
 		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
 	}
+	var onCommand func(context.Context, *uplinkv1.Command)
+	var commands []uplinkv1.CommandKind
+	if cfg.runner != nil {
+		onCommand, commands = cfg.runner.accept, cfg.Commands.supported()
+	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	var reply *uplinkv1.GatewayFrame
 	if err == nil {
+		// Đọc trước khi gửi Hello: từ đây mọi frame đi qua một chỗ.
+		s.frames = startFrameReader(s.stream, cfg.logger(), onCommand)
 		// Hello đi qua cùng hạn chờ như lô: mạng đứt đúng lúc mở phiên thì
 		// Agent không treo chờ HelloResult.
 		reply, err = s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -175,11 +192,14 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			LastSeenAck:             acks,
 			QueueEpoch:              epoch,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
+			SupportedCommands:       commands,                    // Rỗng thì server không gửi lệnh.
 		}}})
 	}
 	if err == nil {
 		if s.Hello = reply.GetHelloResult(); s.Hello == nil {
 			err = fmt.Errorf("cổng agent trả %T thay vì HelloResult", reply.GetBody())
+		} else if cfg.runner != nil {
+			cfg.runner.opened(s.Hello)
 		}
 	}
 	for _, c := range s.Hello.GetReceived() {
@@ -248,16 +268,33 @@ func (s *Session) startHeartbeat(interval time.Duration) {
 	}()
 }
 
-// send gửi một frame, giữ sendMu để không chạy song song với vòng heartbeat.
+// send gửi một frame mà không chờ trả lời, giữ sendMu để không chạy song song
+// với vòng heartbeat. Mọi frame của phiên đi qua đây, nên frame không có trả
+// lời (Heartbeat, báo cáo bí mật mã gỡ) cũng báo đúng lý do phiên đóng.
+//
+// Không gọi từ goroutine đọc (frameReader.route): send có thể chờ chính
+// goroutine đó.
 //
 // Tham số:
 //   - f: frame gửi đi.
 //
-// Trả lỗi của stream.Send (io.EOF khi Gateway đã kết thúc stream).
+// Trả nil khi frame đã giao cho grpc-go. Phiên đã kết thúc thì trả lý do như
+// frameReader.err: *SessionClosedError, errStreamEndedWithoutClose hay status
+// gRPC. Lỗi khác của stream.Send được bọc nguyên.
 func (s *Session) send(f *uplinkv1.AgentFrame) error {
 	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	return s.stream.Send(f)
+	err := s.stream.Send(f)
+	s.sendMu.Unlock()
+	if errors.Is(err, io.EOF) {
+		// grpc-go: io.EOF chỉ nghĩa là stream đã kết thúc; lý do thật do
+		// goroutine đọc nhận. Nó đọc tới cuối stream nên lần chờ này ngắn.
+		<-s.frames.ended
+		return s.frames.err
+	}
+	if err != nil {
+		return fmt.Errorf("gửi frame: %w", err)
+	}
+	return nil
 }
 
 // ErrReplyTimeout: Gateway không trả lời trong Config.ReplyTimeout sau khi
@@ -265,8 +302,9 @@ func (s *Session) send(f *uplinkv1.AgentFrame) error {
 // thời và nối lại theo lịch Q34.
 var ErrReplyTimeout = errors.New("cổng agent không trả lời trong hạn chờ")
 
-// Send gửi một frame bất kỳ rồi chờ frame trả lời. Kịch bản thường dùng
-// Flush; test dùng Send để gửi lô sai mà Flush không bao giờ tạo.
+// Send gửi một frame bất kỳ rồi chờ trả lời: HelloResult, Ack hay Reject. Các
+// loại frame khác tới trong lúc chờ đi nơi khác (frameReader). Kịch bản
+// thường dùng Flush; test dùng Send để gửi lô sai mà Flush không bao giờ tạo.
 //
 // Khi Config.ReplyTimeout dương, cả lúc gửi (có thể nghẽn khi mạng đứt và cửa
 // sổ gửi của HTTP/2 đã đầy) lẫn lúc chờ trả lời nằm trong hạn đó. Quá hạn thì
@@ -276,52 +314,68 @@ var ErrReplyTimeout = errors.New("cổng agent không trả lời trong hạn ch
 //   - f: frame gửi đi.
 //
 // Trả frame Gateway trả lời; *SessionClosedError khi Gateway đóng phiên;
-// ErrReplyTimeout khi quá hạn chờ; lỗi của stream.
+// ErrReplyTimeout khi quá hạn chờ; lỗi của stream. Phiên đã đóng từ trước thì
+// trả ngay lý do đóng.
 func (s *Session) Send(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
-	if s.replyTimeout <= 0 {
-		return s.sendAndReceive(f)
-	}
-	var timedOut atomic.Bool
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-s.clock.After(s.replyTimeout):
-			// Huỷ context của stream: Send hay Recv đang chặn trả lỗi ngay,
-			// không phải chờ TCP tự bỏ kết nối.
-			timedOut.Store(true)
-			s.cancel()
-		case <-done:
-		}
-	}()
-	reply, err := s.sendAndReceive(f)
-	close(done)
-	if timedOut.Load() {
+	s.callMu.Lock()
+	defer s.callMu.Unlock()
+	expired := s.limitReply()
+	reply, err := s.sendAndWait(f)
+	if expired() {
 		// Trả lời về đúng lúc hết hạn cũng bỏ: stream đã bị huỷ.
 		return nil, ErrReplyTimeout
 	}
 	return reply, err
 }
 
-// sendAndReceive là thân của Send, không có hạn chờ.
+// limitReply đặt hạn Config.ReplyTimeout cho một lần chờ Gateway, đo bằng
+// Config.Clock. Quá hạn thì huỷ context của stream: Send hay lần chờ frame
+// đang chặn trả lỗi ngay, không phải chờ TCP tự bỏ kết nối.
+//
+// Trả hàm kết thúc lần chờ, phải gọi đúng một lần: nó dừng goroutine canh
+// hạn, chờ goroutine đó thoát rồi cho biết đã quá hạn chưa.
+func (s *Session) limitReply() (expired func() bool) {
+	if s.replyTimeout <= 0 {
+		return func() bool { return false }
+	}
+	timer := s.clock.After(s.replyTimeout)
+	timedOut := false // Chỉ đọc sau khi stopped đóng.
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-timer:
+			timedOut = true
+			s.cancel()
+		case <-done:
+		}
+	}()
+	return func() bool {
+		close(done)
+		<-stopped
+		return timedOut
+	}
+}
+
+// sendAndWait là thân của Send, không có hạn chờ.
 //
 // Tham số:
 //   - f: frame gửi đi.
 //
 // Trả frame trả lời hoặc lỗi như Send (trừ ErrReplyTimeout).
-func (s *Session) sendAndReceive(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
-	// grpc-go: Send trả io.EOF khi server đã kết thúc stream; lý do thật
-	// (status hay SessionClosed) phải đọc bằng Recv.
-	if err := s.send(f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("gửi frame: %w", err)
+func (s *Session) sendAndWait(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
+	s.frames.discard(s.frames.replies)
+	if err := s.send(f); err != nil {
+		return nil, err
 	}
-	return s.recv()
+	return s.frames.wait(s.frames.replies)
 }
 
 // Heartbeat gửi một Heartbeat để Gateway biết agent còn sống (06.1). Vòng
 // của startHeartbeat gọi theo chu kỳ; test gọi tay khi cần. Gateway không
 // trả lời Heartbeat.
 //
-// Trả lỗi khi gửi thất bại.
+// Trả lỗi như send, gồm lý do đóng khi phiên đã kết thúc.
 func (s *Session) Heartbeat() error {
 	return s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Heartbeat{Heartbeat: &uplinkv1.Heartbeat{}}})
 }
@@ -382,14 +436,22 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 // Trả và lỗi như Flush, với mốc và Ack của chính luồng stream.
 func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, payloadVersion uint32) (FlushResult, error) {
 	var res FlushResult
-	progress, err := s.st.Progress(ctx, stream)
-	if err != nil {
+	if err := s.st.checkRunning(ctx, stream); err != nil {
 		return res, err
 	}
-	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
-		return res, &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
+	if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && s.resultsUnsupported {
+		return res, nil
 	}
 	for {
+		// Đọc lô trước, khoảng sau: Enqueue chạy song song có thể bỏ bản ghi
+		// cũ và ghi khoảng mới giữa hai lần đọc. Khoảng chỉ mất đi khi vòng
+		// này lưu Ack, nên lần đọc sau không thấy khoảng nghĩa là lúc đọc lô
+		// cũng chưa có, và lô bắt đầu ngay sau mốc. Đọc ngược lại thì lô có
+		// thể nhảy qua khoảng chưa khai và bị SEQ_GAP.
+		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
+		if err != nil {
+			return res, err
+		}
 		gap, err := s.st.pendingGap(ctx, stream)
 		if err != nil {
 			return res, err
@@ -400,15 +462,20 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			}
 			continue // Khoảng đã cắt khỏi tệp; vòng sau gửi lô từ ngay sau khoảng.
 		}
-		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
-		if err != nil || len(items) == 0 {
-			return res, err
+		if len(items) == 0 {
+			return res, nil
 		}
 		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
-		// Status không phải dữ liệu gửi bù mà là ảnh chụp hiện tại một bản
-		// ghi, nên không tính vào nhịp 100 bản ghi/giây (kế hoạch Q22).
-		if stream != uplinkv1.Stream_STREAM_STATUS {
+		// Status và kết quả lệnh không phải dữ liệu gửi bù mà là ảnh chụp hiện
+		// tại, vài bản ghi một lần, nên không tính vào nhịp 100 bản ghi/giây
+		// (kế hoạch Q22).
+		if stream != uplinkv1.Stream_STREAM_STATUS && stream != uplinkv1.Stream_STREAM_COMMAND_RESULT {
 			if err := s.pace.reserve(ctx, len(items)); err != nil {
+				return res, err
+			}
+		}
+		if stream == uplinkv1.Stream_STREAM_TELEMETRY && s.beforeTelemetry != nil {
+			if err := s.beforeTelemetry(ctx); err != nil {
 				return res, err
 			}
 		}
@@ -431,6 +498,12 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
+			if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION {
+				// Gateway bị lùi về bản chưa nhận kết quả lệnh (LLD 9.3 mục 7
+				// quy tắc 11): giữ bản ghi, thử lại ở phiên sau.
+				s.resultsUnsupported = true
+				return res, nil
+			}
 			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì
 			// lần chạy sau vẫn không gửi lại lô lỗi.
 			if stopsStream(r.GetCode()) {
@@ -526,7 +599,8 @@ func (s *Session) declareGap(ctx context.Context, gap *uplinkv1.GapNotice, res *
 }
 
 // Close dừng vòng heartbeat, đóng chiều gửi, chờ Gateway kết thúc stream rồi
-// đóng kết nối. Gọi nhiều lần cũng chỉ đóng một lần.
+// đóng kết nối. Khi Close trả về, phiên không còn goroutine nào. Gọi nhiều
+// lần cũng chỉ đóng một lần.
 func (s *Session) Close() {
 	s.closeOnce.Do(s.close)
 }
@@ -537,41 +611,15 @@ func (s *Session) close() {
 		close(s.stopHeartbeat)
 		<-s.heartbeatDone
 	}
-	if s.stream != nil {
+	if s.frames != nil {
 		_ = s.stream.CloseSend()
-		// Đọc tới EOF để Gateway kịp kết thúc handler trước khi kết nối đóng.
-		for {
-			if _, err := s.stream.Recv(); err != nil {
-				break
-			}
-		}
+		// Goroutine đọc thoát ở EOF: Gateway kịp kết thúc handler trước khi
+		// kết nối đóng.
+		<-s.frames.stopped
+		s.frames.discard(s.frames.offers) // Offer không ai đọc vẫn mang bí mật.
 	}
 	s.cancel()
 	_ = s.conn.Close()
-}
-
-// errStreamEndedWithoutClose: Gateway kết thúc stream mà không gửi
-// SessionClosed (ví dụ tiến trình Gateway bị giết). Deliver coi là lỗi tạm
-// thời và nối lại theo lịch Q34.
-var errStreamEndedWithoutClose = errors.New("cổng agent đóng stream mà không gửi SessionClosed")
-
-// recv đọc một frame của Gateway.
-//
-// Trả frame; *SessionClosedError khi frame là SessionClosed; lỗi khi
-// Gateway kết thúc stream không gửi SessionClosed, hoặc lỗi của stream
-// (status gRPC, ví dụ DEADLINE_EXCEEDED khi Gateway đóng phiên im lặng).
-func (s *Session) recv() (*uplinkv1.GatewayFrame, error) {
-	f, err := s.stream.Recv()
-	if errors.Is(err, io.EOF) {
-		return nil, errStreamEndedWithoutClose
-	}
-	if err != nil {
-		return nil, err
-	}
-	if c := f.GetSessionClosed(); c != nil {
-		return nil, &SessionClosedError{Reason: c.GetReason(), RetryAfter: time.Duration(c.GetRetryAfterMs()) * time.Millisecond}
-	}
-	return f, nil
 }
 
 // telemetryPayload ghép các TelemetryItemV1 đã mã hoá thành một

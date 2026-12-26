@@ -42,6 +42,10 @@
 
 **Thay đổi 24/12/2026** Ticket 36 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (Q32, người dùng, 24/12/2026). (1) `ProcessActivityV1` thêm trường tuỳ chọn `parent_created_time_unix_ms = 10`: giờ tạo của tiến trình cha, để cây tiến trình chọn đúng cha khi PID bị dùng lại. Agent cũ không gửi vẫn được nhận như trước. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/`, `lab/mtls/uplink.proto`. Chưa sửa theo: hợp đồng thật của Agent (đội Agent).
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3](09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Luồng `STREAM_COMMAND_RESULT` mang kết quả lệnh. Gặp `UNSUPPORTED_VERSION` trên luồng này thì Agent giữ bản ghi và thử lại ở phiên sau; Gateway nhận tối đa 600 bản ghi mỗi phút cho mỗi Agent. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ), "Lỗi và hành vi reconnect", "Đối chiếu với các mục 06.1 được dẫn". (2) `last_command_seq` không dùng nữa; Agent bỏ trùng theo mã lệnh. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ). (3) Khôi phục database của Agent Management thì phải chọn trước cách xử lý lệnh đang chờ. Sửa theo: mục "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" bước 1. (4) Thông báo có lệnh chờ đánh thức thẳng phiên, không qua `CheckSessions`. Sửa theo: mục "Protobuf: thông báo thay đổi và đối chiếu phiên" (phần chữ). Chưa sửa theo: khối `uplink.proto` (gồm chú thích của `last_command_seq`), khối `agent_downlink.proto` và `lab/mtls/uplink.proto`, đổi cùng mã ở ticket 03 của Phase 4; `scripts/lab-restore.sh`, ở ticket 11.
+
+**Thay đổi 25/12/2026** Đợt 1 của Phase 4 đã có mã (ticket 02–12), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh. Sửa theo: phần lệnh ở "Protobuf tối thiểu cho lab", "Lỗi và hành vi reconnect", "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" và "Đối chiếu với các mục 06.1 được dẫn". Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -101,7 +105,7 @@ enum Stream {
   STREAM_SCAN = 3;
   // Trạng thái agent (Status); giữ chỗ.
   STREAM_STATUS = 4;
-  // Kết quả lệnh (CommandResult); giữ chỗ.
+  // Kết quả lệnh (CommandResultBatchV1).
   STREAM_COMMAND_RESULT = 5;
 }
 
@@ -133,8 +137,8 @@ message Hello {
   string machine_guid = 2;
   // Phiên bản EDR Agent, dạng semver. Server dùng để biết bản nào cần nâng cấp.
   string agent_version = 3;
-  // Số thứ tự lệnh cuối agent đã nhận; server gửi tiếp từ sau số này (LLD
-  // luồng 9.3).
+  // Không dùng (LLD 9.3 Đ2): Agent bỏ trùng theo command_id. Agent gửi 0, server
+  // không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   int64 last_command_seq = 4;
   // Phiên bản từng mục policy đang áp; server đẩy mục nào lệch.
   repeated PolicySectionVersion policy_versions = 5;
@@ -148,6 +152,9 @@ message Hello {
   bytes queue_epoch = 8;
   // Agent có thể lưu và xác nhận bí mật mã gỡ trên phiên này.
   bool supports_uninstall_secret = 9;
+  // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
+  // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
+  repeated CommandKind supported_commands = 10;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -348,10 +355,12 @@ message GatewayFrame {
     SessionClosed session_closed = 4;
     // Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
     UninstallSecretOffer uninstall_secret_offer = 5;
+    // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
+    Command command = 10;
   }
-  // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
-  // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).
-  reserved 10 to 19;
+  // 11–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // (PolicyUpdate, PackageNotice, thông báo thu hồi).
+  reserved 11 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -639,15 +648,95 @@ message StatusRejectedV1 {
   // Tổng số bản ghi đã từ chối.
   uint64 records = 3;
 }
+
+// Loại lệnh server gửi được. Agent khai các loại mình làm được trong Hello.
+enum CommandKind {
+  COMMAND_KIND_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua khi Agent khai.
+  COMMAND_KIND_SCAN = 1; // Quét Máy. Số 2 dành cho khôi phục tệp cách ly (Đợt 3).
+}
+
+// Một lệnh gửi xuống. Có thể tới nhiều lần với cùng command_id.
+message Command {
+  // UUID của lệnh. Agent ghi xuống đĩa trước khi làm; gặp lại thì chỉ báo lại trạng thái.
+  string command_id = 1;
+  // Hạn theo giờ server, mili giây UTC. Quá hạn mà chưa bắt đầu thì không làm nữa (LLD 9.3 mục 7).
+  int64 expires_at_unix_ms = 2;
+  // Việc phải làm.
+  oneof body {
+    // Quét Máy.
+    ScanCommand scan = 10;
+  }
+}
+
+// Kiểu quét.
+enum ScanMode {
+  SCAN_MODE_UNSPECIFIED = 0; // Không hợp lệ; Agent báo Lỗi, lý do UNSUPPORTED.
+  SCAN_MODE_QUICK = 1; // Quét nhanh.
+  SCAN_MODE_FULL = 2; // Quét toàn bộ.
+}
+
+// Tham số của lệnh quét.
+message ScanCommand {
+  ScanMode mode = 1; // Kiểu quét người dùng chọn.
+}
+
+// Payload của STREAM_COMMAND_RESULT, payload_version = 1.
+message CommandResultBatchV1 {
+  repeated CommandResultItemV1 results = 1; // Phần tử thứ i là bản ghi first_seq + i.
+}
+
+// Trạng thái của lệnh trên Máy.
+enum CommandState {
+  COMMAND_STATE_UNSPECIFIED = 0; // Không hợp lệ, server đếm và bỏ qua.
+  COMMAND_STATE_RECEIVED = 1; // Đã ghi mã lệnh xuống đĩa, chưa bắt đầu.
+  COMMAND_STATE_RUNNING = 2; // Đang quét.
+  COMMAND_STATE_SUCCEEDED = 3; // Quét xong.
+  COMMAND_STATE_FAILED = 4; // Không quét được hoặc quét hỏng.
+  COMMAND_STATE_INTERRUPTED = 5; // Dừng dở, không tự chạy lại.
+}
+
+// Vì sao lệnh Lỗi hoặc Bị gián đoạn. Server lưu tên bỏ tiền tố, viết thường. Số chưa biết, hoặc 0 khi FAILED hay INTERRUPTED, được lưu là other; Console hiện "Lý do khác".
+enum CommandResultReason {
+  COMMAND_RESULT_REASON_UNSPECIFIED = 0; // Không có lý do, dùng cho RECEIVED, RUNNING và SUCCEEDED.
+  COMMAND_RESULT_REASON_UNSUPPORTED = 1; // Agent không làm được loại lệnh hoặc kiểu quét này.
+  COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
+  COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
+  COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
+}
+
+// Ảnh chụp đầy đủ của một lệnh trên Máy.
+message CommandResultItemV1 {
+  string command_id = 1; // Mã lệnh từ frame Command.
+  CommandState state = 2; // Trạng thái hiện tại.
+  int64 started_at_unix_ms = 3; // Giờ bắt đầu theo đồng hồ Máy; 0 khi chưa bắt đầu.
+  int64 finished_at_unix_ms = 4; // Giờ xong hoặc dừng theo đồng hồ Máy; 0 khi chưa xong.
+  CommandResultReason reason = 5; // Lý do khi FAILED hoặc INTERRUPTED.
+  // Lời giải thích ngắn bằng UTF-8, Agent cắt còn 1.000 ký tự. Kiểu bytes chứ không phải string: một chuỗi
+  // sai UTF-8 làm Gateway không giải mã được cả lô và Agent phải dừng luồng.
+  bytes detail = 6;
+  // Kết quả riêng của từng loại lệnh.
+  oneof result {
+    ScanCommandResult scan = 10; // Chỉ có khi state là SUCCEEDED của lệnh quét.
+  }
+}
+
+// Kết quả của một lần quét theo lệnh (Đ3).
+message ScanCommandResult {
+  string scan_id = 1; // Trùng ScanReport.scan_id của cùng lần quét; 1–128 ký tự ASCII in được.
+  uint32 num_files = 2; // Số tệp đã quét.
+  uint32 num_detections = 3; // Số phát hiện.
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
+
+Từ Phase 4, `STREAM_COMMAND_RESULT` mang `CommandResultBatchV1`, phiên bản 1, theo [LLD 9.3 mục 6.1](09-03-gui-xuong-agent.md#61-agent-và-agent-gateway). Gateway chỉ kiểm lô giải mã được và số phần tử bằng `count`. Mã lệnh sai dạng hay trạng thái lạ vẫn được nhận, rồi Agent Management đếm và bỏ qua: từ chối cả lô ở Gateway thì Agent dừng luồng và mất đường báo mọi kết quả sau đó.
 
 Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn lab Phase 2 là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên. Đề xuất của người viết, chưa chốt: trần frame là 512 KiB (gấp đôi trần payload, để lô vượt trần payload vẫn tới bước kiểm lô và nhận `INVALID_BATCH`); gRPC của Gateway đọc tối đa 1 MiB một message, dài hơn thì từ chối trước khi cấp phát.
 
 **Khi hết số.** Kiểm `count - 1 ≤ MaxInt64 - first_seq` sau khi kiểm hai cận dưới, trước khi cộng. Tại `acked_seq = 9223372036854775807`, không tính số kế tiếp ở bất kỳ nhánh nào. Vẫn xác nhận lại lô cũ bằng mốc tối đa. Từ chối `GapNotice` bằng `INVALID_GAP`, để `expected_seq` bằng 0 vì không còn số kế tiếp. Simulator báo hết số và dừng luồng đó. Khi đổi hàng đợi, vẫn chuyển epoch và đối chiếu mốc mới, bỏ qua khoảng loại 2 trên luồng đã hết số.
 
-`queue_epoch` dài đúng 16 byte. `policy_versions` dùng tên mục policy của LLD luồng 9.3; lab gửi danh sách rỗng. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Bản dùng để sinh code nằm ở `proto/edr/lab/uplink/v1/uplink.proto` (thay đổi 09/12/2026; [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md)); `go_package` do `buf.gen.yaml` đặt, nên tệp `.proto` không có tuỳ chọn riêng của Go. Bản đó, khối proto ở đây và `lab/mtls/uplink.proto` phải khớp nhau; `make proto-sync` báo đỏ khi lệch. Đề xuất của người viết, chưa chốt: `buf lint` theo quy tắc STANDARD, trừ ba ngoại lệ ở việc mở 8. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
+`queue_epoch` dài đúng 16 byte. `policy_versions` dùng tên mục policy của LLD luồng 9.3; lab gửi danh sách rỗng. `last_command_seq` không dùng nữa: Agent gửi 0 và server không đọc ([LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld), Đ2). Agent bỏ trùng theo mã lệnh đã ghi xuống đĩa, vì khôi phục database làm số thứ tự lùi và lệnh mới có thể bị bỏ nhầm. Chú thích của trường này trong khối ở trên còn ghi cách cũ, sửa cùng mã ở ticket 03 của Phase 4. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Bản dùng để sinh code nằm ở `proto/edr/lab/uplink/v1/uplink.proto` (thay đổi 09/12/2026; [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md)); `go_package` do `buf.gen.yaml` đặt, nên tệp `.proto` không có tuỳ chọn riêng của Go. Bản đó, khối proto ở đây và `lab/mtls/uplink.proto` phải khớp nhau; `make proto-sync` báo đỏ khi lệch. Đề xuất của người viết, chưa chốt: `buf lint` theo quy tắc STANDARD, trừ ba ngoại lệ ở việc mở 8. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
 
 **Hàng đợi simulator (Q20–Q22, Q34, Q46–Q47).** Trước khi cấp số, đo cả payload protobuf của lô một phần tử. Nếu lớn hơn 256 KiB, từ chối riêng bản ghi đó, tăng bộ đếm và báo lỗi theo loại, không cắt hay tạo `GapNotice`. Các bản hợp lệ cùng lần xếp hàng vẫn được cấp số liền mạch. Hàng đợi giữ tối đa 64 MiB payload mỗi Agent, cảnh báo ở 80% và 95%. Đo riêng tệp SQLite. Khi đầy, bỏ telemetry cũ nhất trước, bảo toàn cảnh báo và bản ghi bảo vệ. Nếu vẫn thiếu chỗ thì từ chối bản ghi mới trước khi cấp số, tăng bộ đếm và báo lỗi. Thử riêng với 64 KiB.
 
@@ -723,6 +812,8 @@ message AgentStatus {
 
 Thông báo agent.downlink chỉ cho Gateway biết Agent nào đổi. Gateway dùng mTLS gọi CheckSessions với từng cặp Agent và phiên đang giữ trước khi thực thi.
 
+Từ Phase 4, loại `AGENT_DOWNLINK_KIND_COMMAND_PENDING` đi đường khác: Gateway đánh thức thẳng phiên đang giữ và phiên đó gọi `FetchCommands`, không gọi `CheckSessions` trước. `FetchCommands` tự kiểm cặp Agent và phiên, nên gọi thêm chỉ tốn một lượt ([LLD 9.3 mục 3](09-03-gui-xuong-agent.md#3-đường-đi-của-một-lệnh)).
+
 ```proto
 // 06.1 bổ sung: đối soát phiên và thông báo thay đổi trên agent.downlink.
 syntax = "proto3";
@@ -751,6 +842,7 @@ enum SessionStanding {
 message SessionCheck {
   SessionRef session = 1; // Cặp nguyên văn từ yêu cầu.
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
+  bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -763,6 +855,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_UNSPECIFIED = 0; // Mặc định, bỏ qua.
   AGENT_DOWNLINK_KIND_SESSION_REPLACED = 1; // Hỏi lại hiệu lực phiên đang giữ.
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
+  AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.
@@ -892,6 +985,7 @@ Ví dụ, 44 đã lên bus nhưng cả bản sao PostgreSQL và Agent đều có
    - Với epoch hiện hành và epoch chưa xác định của từng luồng, lập khoảng chặn từ mốc của epoch đó trong bản sao + 1 (bằng 1 nếu bản sao không có mốc của epoch này) đến số lớn nhất còn thấy trong ba kho. Số không vượt mốc trong bản sao đã được xác nhận trước khi sao lưu, nên không thể bị giữ chỗ lại. Số lớn hơn cận trên chưa có bản nào trong kho, nên nhận mới không làm lộ dữ liệu. Không suy ra cận trên từ mốc Agent báo. Epoch đã nghỉ không cần chặn, vì `OpenSession` từ chối nên số của nó không thể được giữ chỗ lại.
    - Nếu không đọc được kho cho một Agent, chặn mọi epoch của Agent đó (epoch NULL) từ 1 đến MaxInt64; các Agent khác vẫn mở. Nếu cả một kho không đọc được, chưa mở dịch vụ. **Đã chốt** (người dùng, 20/12/2026): khi đang phục vụ, `receive-hold reconcile` đọc lại kho cho Agent đó. Đọc được thì thay khoảng mọi epoch bằng các khoảng theo epoch, tính như bước này với cận dưới là mốc lúc lập phạm vi; nếu `Hello` đã dời mốc trong lúc bị chặn, lệnh lấy lại mốc lúc lập phạm vi từ các khoảng loại 3 ghi khi dời mốc. Việc thay nằm trong cùng giao dịch có khoá hàng chặn và ghi kiểm toán `receive_hold.replace`. Các khoảng mới nằm trong khoảng cũ, nên đây là thu hẹp phạm vi. Kho vẫn không đọc được thì giữ nguyên khoảng mọi epoch.
    - Ghi các khoảng vào `agent_receive_hold`, kiểm lại rồi mới khởi động dịch vụ. Khi đang phục vụ chỉ được thu hẹp phạm vi. Muốn mở rộng phải dừng dịch vụ và làm lại bước này.
+   - **Lệnh đang chờ trong bản sao** (từ Phase 4; [LLD 9.3 mục 10.3](09-03-gui-xuong-agent.md#103-khôi-phục-database)). Người vận hành chọn trước khi dừng dịch vụ; chưa chọn thì quy trình không bắt đầu. `cancel` kết thúc mọi lệnh Chờ gửi và Đã gửi. `keep` gửi tiếp lệnh còn hạn, kể cả lệnh đã bị huỷ sau lúc sao lưu. Sau khi lập phạm vi chặn và trước khi mở dịch vụ, đưa hai consumer group đọc `agent.cmdresult` và `agent.scan` của Agent Management về đầu topic, rồi xử lý lệnh theo lựa chọn. Cách nạp bản sao cũng đổi, vì `pg_restore --clean` không nạp được bản sao chụp trước migration tạo bảng lệnh.
 2. **Khi nhận.** Sau kiểm phiên, khoá tiến độ rồi kiểm các khoảng chặn cùng Agent, luồng và epoch tương ứng hoặc epoch NULL. Hai khoảng giao nhau nếu đầu mỗi khoảng không vượt cuối khoảng kia. Trước khi thêm, xoá chỗ giữ hoặc dời mốc do lô hay khai báo bỏ, `ReserveUplink`, `CommitUplink` và `DeclareGap` kiểm toàn bộ phần chưa xác nhận. Nếu giao với một khoảng chặn thì rollback, trả `RETRY_LATER` kèm thời gian chờ, không gửi thêm lên bus. Agent giữ dữ liệu trong hàng đợi. Các luồng khác vẫn hoạt động. `OpenSession` đối chiếu mốc như trên nhưng không gỡ chặn.
 3. **Khi đọc.** Mỗi lượt đọc, API Gateway lấy toàn bộ phạm vi chặn sự kiện từ Agent Management theo [06.23 mục 3](23-danh-tinh-va-quan-tri.md). Event Search loại bằng khoá nguồn trước khi áp nhóm theo [06.4 mục 5](04-luoc-do-su-kien.md). Detection engine tự lấy phạm vi trước mỗi lượt quét và loại theo cùng quy tắc ([06.16 mục 4.6](16-detection-engine-va-luat.md)). Bản sao đến muộn cũng bị loại. Không cấp quyền đọc PostgreSQL chéo.
 4. **Khi đối soát.** Đối chiếu mọi bản sao theo Agent, epoch, luồng và số gốc. Xác minh nhóm, tên Máy (kể cả giá trị chưa biết đã ghi nhận) và giờ nhận đầu. Với số còn có thể gửi lại, cần cả fingerprint đã lưu hoặc phiên bản và byte phần tử gốc từ envelope hay DLQ để tính lại. JSON chuẩn hoá không đủ để dựng fingerprint. Topic nguồn chỉ giữ 72 giờ, nên đối soát muộn hơn có thể thiếu byte gốc. Không dùng hồ sơ hiện tại hoặc lần gửi lại làm bằng chứng duy nhất. Chỉ xác nhận một số chưa từng nhận nếu chứng minh được nguồn đối chiếu đầy đủ. Mỗi lần chạy, lệnh đối soát xét tối đa 2^20 số đầu của mỗi khoảng theo epoch, để bộ nhớ và thời gian có trần; phần sau giữ chặn và được xét ở lần chạy kế tiếp, nên khoảng dài vẫn thu hẹp dần khi đủ bằng chứng.
@@ -927,6 +1021,8 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | `GapNotice` không bắt đầu ở mốc + 1 hoặc khoảng sai | `Reject` `INVALID_GAP` và `expected_seq` nếu còn số | Hết số thì dừng luồng, còn số thì sửa khoảng theo `expected_seq`. Lặp lại là lỗi phần mềm. |
 | Cùng số đang giữ chỗ, khác fingerprint dù lô đổi khoảng | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
 | Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
+| Lô `STREAM_COMMAND_RESULT` bị từ chối vì Gateway chưa nhận luồng hoặc phiên bản này, ví dụ khi Gateway bị lùi về bản cũ | `Reject` `UNSUPPORTED_VERSION` | Khác hàng trên: giữ bản ghi và thử lại ở phiên sau, không coi là lỗi phần mềm ([LLD 9.3 mục 7](09-03-gui-xuong-agent.md#7-quy-tắc-phía-agent), quy tắc 11). |
+| Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT` trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
 | Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
@@ -997,7 +1093,7 @@ Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make prot
 | --- | --- | --- | --- |
 | 3 | 04.3 mục 10.1 | Agent tự thử lần lượt danh sách địa chỉ gateway | Chưa có. Danh sách địa chỉ trả trong `EnrollResult` (06.11). |
 | 4.1 | 04.3 mục 9.2 | Giao thức đăng ký | Thuộc 06.11. Chỉ có quy tắc dùng chung cổng ở mục "Một cổng cho đăng ký, phiên và tải gói". |
-| 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống chưa có; giữ chỗ số trường 10–19. |
+| 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống: phần lệnh ở [LLD 9.3](09-03-gui-xuong-agent.md), đã có mã; phần policy viết ở Đợt 2 của Phase 4. Số trường 10–19 đang giữ chỗ. |
 | 5.2 | 04.3 mục 10.2 | Thử lại với thời gian chờ tăng dần; mã lỗi tạm thời | `SERVER_UNAVAILABLE`, `RETRY_LATER` kèm `retry_after_ms`. Tham số thử lại của simulator ở mục “Protobuf tối thiểu cho lab”, đoạn “Hàng đợi simulator”. Còn đối chiếu với EDR Agent. |
 | 7 | 04.2 mục 11 | Báo số telemetry bị bỏ khi hàng đợi đầy | `GapNotice`, mục "Khai báo khoảng đã bỏ". |
 | 9.2, 9.3 | 04.3 mục 9.7 | Vòng đời agent; cách tính mã gỡ từ `uninstall_secret` | Chưa có (LLD luồng 9.7). |

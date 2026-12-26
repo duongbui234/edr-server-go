@@ -1,10 +1,15 @@
 import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type RowSelectionState } from "@tanstack/react-table";
-import { Monitor, RefreshCw, Search } from "lucide-react";
+import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
+import { Monitor, RefreshCw, ScanSearch, Search } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
+import { useSearchParams } from "react-router";
+import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
+import { useCanSendCommands } from "../commands/access";
+import { ScanDialog, type ScanMachine } from "../commands/scan-dialog";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -39,6 +44,9 @@ const hostnameColumn: ColumnDef<Machine> = {
   </>,
 };
 
+// Bộ chọn CSS của nút tên Máy (button) hoặc ô chọn (input) ở dòng của một Máy, để trả lại tiêu điểm khi bảng đổi.
+const rowControl = (tag: string, machineID: string) => `${tag}[data-machine-id="${machineID}"]`;
+
 // Bộ nhớ truy vấn theo vòng đời của trang đã đăng nhập, tự bỏ khi rời trang.
 export function MachinesPage() {
   const [queryClient] = useState(() => {
@@ -55,6 +63,7 @@ export function MachinesPage() {
     const refresh = { refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
+    client.setQueryDefaults(["machines", "commands"], refresh);
     // "Lần ghi kho cuối" không theo nhịp: mỗi lần tải là một lượt đọc kho của Event Search, chiếm
     // ngân sách truy vấn của người dùng và ghi kiểm toán. Chỉ tải khi mở chi tiết và khi bấm "Làm mới".
     return client;
@@ -63,22 +72,38 @@ export function MachinesPage() {
 }
 
 // Tải danh sách theo bộ lọc và cursor của API, giữ lựa chọn bằng machine_id.
+//
+// Ngăn chi tiết mở theo một trong hai cách: bấm một dòng (pickedID), hoặc địa chỉ có machine_id (linkedID, để trang
+// khác dẫn tới được, LLD 9.3 mục 9). Máy mở bằng địa chỉ có thể không nằm trong trang danh sách đang tải, nên ngăn chỉ
+// cần ID; bấm dòng thì bỏ machine_id khỏi địa chỉ.
 function MachineList() {
   const { request, session } = useAuth();
   const { recordActivity, signalActivity } = useSessionActivity();
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState(emptyFilters);
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [params, setParams] = useSearchParams();
+  const [pickedID, setPickedID] = useState("");
   const [selectionNotice, setSelectionNotice] = useState("");
   const [activityError, setActivityError] = useState("");
   const [review, setReview] = useState<{ machineID?: string } | null>(null);
+  // Các Máy của hộp thoại Quét đang mở, null là đóng. Giữ ở đây chứ không ở ngăn chi tiết: danh sách tải lại có thể
+  // đóng ngăn, mà hộp giữ lựa chọn, lỗi vừa nhận và mã đợt để gửi lại không tạo thêm lệnh.
+  const [scanning, setScanning] = useState<ScanMachine[] | null>(null);
+  // Các Máy đã đánh dấu để quét, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom được Máy từ
+  // nhiều lần tìm; bản cài ở đây là của lần cuối thấy Máy trong danh sách.
+  const [marked, setMarked] = useState<ReadonlyMap<string, ScanMachine>>(new Map());
+  const canScan = useCanSendCommands();
   const reviewTab = useRef<HTMLButtonElement>(null);
   const canReview = session?.role === "administrator";
   const reviewing = canReview && review !== null;
   const tableRegion = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<string>(null);
-  const focusedRow = useRef<string>(null);
+  const focusedRow = useRef<string>(null); // Bộ chọn CSS của nút hoặc ô chọn đang có tiêu điểm trong bảng.
   const q = filters.q.trim();
+  // Kiểm dạng trước khi ghép vào đường dẫn API: địa chỉ có thể do người khác gửi tới.
+  const wantedID = params.get("machine_id");
+  const linkedID = z.uuid().safeParse(wantedID).data?.toLowerCase() ?? "";
+  const openID = linkedID || pickedID;
 
   const list = useInfiniteQuery({
     queryKey: ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle],
@@ -128,32 +153,43 @@ function MachineList() {
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.machine_id,
     enableMultiRowSelection: false,
-    state: { rowSelection },
-    onRowSelectionChange: setRowSelection,
+    state: { rowSelection: openID ? { [openID]: true } : {} },
   });
   const selected = table.getSelectedRowModel().flatRows[0]?.original;
-  const selectedId = Object.keys(rowSelection)[0];
+  const panelID = selected?.machine_id ?? linkedID;
 
   // Khi đóng ngăn hoặc trình duyệt mất tiêu điểm lúc chuyển hàng, trả lại mà không cuộn bảng.
   useLayoutEffect(() => {
-    if (!selected && selectedId && !loading) {
-      setRowSelection({});
+    // Máy mở bằng địa chỉ không cần nằm trong danh sách, nên không tự đóng.
+    const left = !selected && pickedID && !linkedID && !loading;
+    if (left) {
+      setPickedID("");
       setSelectionNotice(blocked ? "" : "Máy đã rời kết quả hiện tại.");
     }
-    const id = restoreFocus.current ?? (document.activeElement === document.body ? focusedRow.current : null);
-    if (id) {
+    const target = restoreFocus.current ?? (document.activeElement === document.body ? focusedRow.current : null);
+    if (target) {
       const region = tableRegion.current;
-      const rowButton = region?.querySelector<HTMLButtonElement>(`button[data-machine-id="${id}"]`);
-      (rowButton ?? region)?.focus({ preventScroll: true });
+      (region?.querySelector<HTMLElement>(target) ?? region)?.focus({ preventScroll: true });
       restoreFocus.current = null;
-    } else if (!selected && selectedId && !loading && document.activeElement === document.body) {
+    } else if (left && document.activeElement === document.body) {
       tableRegion.current?.focus({ preventScroll: true });
     }
-  }, [blocked, loading, rows, selected, selectedId]);
+  }, [blocked, linkedID, loading, pickedID, rows, selected]);
 
   useLayoutEffect(() => {
     if (reviewing) reviewTab.current?.focus({ preventScroll: true });
   }, [reviewing]);
+
+  // Mở ngăn chi tiết của một Máy, hoặc đóng ngăn khi machineID rỗng. Địa chỉ thôi trỏ tới Máy cũ; replace để nút quay
+  // lại của trình duyệt không mở lại ngăn vừa đóng.
+  function openMachine(machineID: string) {
+    setPickedID(machineID);
+    setSelectionNotice("");
+    if (wantedID === null) return;
+    const next = new URLSearchParams(params);
+    next.delete("machine_id");
+    setParams(next, { replace: true });
+  }
 
   // Ghi thao tác bấm trước, rồi làm mới các truy vấn Máy đang mở bằng GET thụ động.
   async function refresh(event: MouseEvent<HTMLButtonElement>) {
@@ -169,7 +205,7 @@ function MachineList() {
     await queryClient.refetchQueries({
       queryKey: ["machines"],
       type: "active",
-      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail" || view === "last-ingest",
+      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail" || view === "commands" || view === "last-ingest",
     }, { cancelRefetch: false });
   }
 
@@ -178,26 +214,55 @@ function MachineList() {
     setFilters(next);
     if (next.q.trim() === q && next.group_id === filters.group_id
       && next.connection === filters.connection && next.lifecycle === filters.lifecycle) return;
-    setRowSelection({});
-    setSelectionNotice("");
+    openMachine("");
     tableRegion.current?.scrollTo(0, 0);
   }
 
   // Ghi lại dòng đang mở để cả nút đóng và Escape cùng trả tiêu điểm về đó.
   function closeDetail() {
-    restoreFocus.current = selected?.machine_id ?? null;
-    setRowSelection({});
+    restoreFocus.current = rowControl("button", panelID);
+    openMachine("");
   }
 
+  // Đóng hộp thoại Quét. Trình duyệt trả tiêu điểm về nút Quét ngay; nút đó đã mất hoặc đã tắt thì đưa về bảng.
+  // flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
+  function closeScan() {
+    flushSync(() => setScanning(null));
+    if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
+  }
+
+  // Đánh dấu hoặc bỏ đánh dấu các Máy trong machines.
+  function mark(machines: Machine[], checked: boolean) {
+    const next = new Map(marked);
+    for (const { machine_id, agent_id, hostname } of machines) {
+      if (checked) next.set(machine_id, { agentID: agent_id, hostname });
+      else next.delete(machine_id);
+    }
+    setMarked(next);
+  }
+
+  // Mở hộp thoại Quét với các Máy đã đánh dấu. Máy đang hiện thì lấy bản cài mới nhất: Máy có thể vừa cài lại Agent.
+  function scanMarked() {
+    const shown = new Map(rows.map(({ machine_id, agent_id, hostname }) => [machine_id, { agentID: agent_id, hostname }]));
+    setScanning([...marked].map(([id, machine]) => shown.get(id) ?? machine));
+  }
+
+  function clearMarked() {
+    setMarked(new Map());
+    tableRegion.current?.focus({ preventScroll: true }); // Nút Bỏ chọn vừa biến mất.
+  }
+
+  const markedShown = rows.filter(({ machine_id }) => marked.has(machine_id)).length;
   const filtered = Boolean(q || filters.group_id || filters.connection || filters.lifecycle);
   const lastUpdated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
   return <section aria-labelledby="page-heading" onClick={signalActivity} onChangeCapture={signalActivity} onFocus={(event) => {
-    focusedRow.current = (event.target as HTMLElement).dataset.machineId ?? null;
+    const { localName, dataset } = event.target as HTMLElement;
+    focusedRow.current = dataset.machineId ? rowControl(localName, dataset.machineId) : null;
   }} onBlur={(event) => {
     // Khi chuyển hàng trong DOM, trình duyệt có thể bỏ tiêu điểm mà không có đích mới.
     if (event.relatedTarget) focusedRow.current = null;
   }} onKeyDown={(event) => {
-    if (event.key === "Escape" && selected && !reviewing) {
+    if (event.key === "Escape" && panelID && !reviewing) {
       event.preventDefault();
       signalActivity(event);
       closeDetail();
@@ -222,7 +287,7 @@ function MachineList() {
     </nav>
     {reviewing && <EnrollmentRequests key={review.machineID ?? "all"} machineID={review.machineID}
       onDecided={(machineID, decision) => {
-        if (decision === "approve") setRowSelection({ [machineID]: true });
+        if (decision === "approve") openMachine(machineID);
         setReview(null);
       }} />}
     <div hidden={reviewing} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,2fr)_repeat(3,minmax(0,1fr))]">
@@ -256,15 +321,22 @@ function MachineList() {
         </select>
       </FormField>
     </div>
-    <div hidden={reviewing} className={`mt-4 grid items-start gap-4 ${selected ? "lg:grid-cols-[minmax(0,1fr)_minmax(21rem,27rem)]" : ""}`}>
+    <div hidden={reviewing} className={`mt-4 grid items-start gap-4 ${panelID ? "lg:grid-cols-[minmax(0,1fr)_minmax(21rem,27rem)]" : ""}`}>
       <div className="min-w-0">
         {activityError && <div className="mb-2"><FormAlert>{activityError}</FormAlert></div>}
+        {wantedID !== null && !linkedID && <div className="mb-2"><FormAlert>Mã Máy trên địa chỉ không hợp lệ.</FormAlert></div>}
         {selectionNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{selectionNotice}</p>}
         <div ref={tableRegion} role="region" aria-label="Danh sách Máy" tabIndex={0} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
           <table className="w-full min-w-[650px] border-separate border-spacing-0 text-left text-sm">
             <caption className="sr-only">Danh sách Máy</caption>
             <thead className="sticky top-0 z-1 bg-muted text-muted-foreground">
               {table.getHeaderGroups().map((group) => <tr key={group.id}>
+                {canScan && <th scope="col" className="w-10 border-b border-border px-3 py-3">
+                  <input type="checkbox" aria-label="Chọn mọi Máy đang hiện" disabled={rows.length === 0}
+                    checked={rows.length > 0 && markedShown === rows.length}
+                    ref={(box) => { if (box) box.indeterminate = markedShown > 0 && markedShown < rows.length; }}
+                    onChange={(event) => mark(rows, event.target.checked)} />
+                </th>}
                 {group.headers.map((header) => <th key={header.id} scope="col" className="border-b border-border px-3 py-3 text-xs font-semibold">
                   {flexRender(header.column.columnDef.header, header.getContext())}
                 </th>)}
@@ -274,15 +346,19 @@ function MachineList() {
               {table.getRowModel().rows.map((row) => <tr key={row.id}
                 data-selected={row.getIsSelected()}
                 className="cursor-pointer hover:bg-muted data-[selected=true]:bg-primary/10 [&:not(:last-child)>td]:border-b"
-                onClick={() => {
-                  setSelectionNotice("");
-                  row.toggleSelected(true);
-                }}>
+                onClick={() => openMachine(row.id)}>
+                {/* Bấm vào cả ô là đánh dấu, không mở ngăn chi tiết: ô chọn nhỏ, bấm trượt là chuyện thường. */}
+                {canScan && <td className="border-border p-0" onClick={(event) => event.stopPropagation()}>
+                  <label className="flex cursor-pointer px-3 py-3.5">
+                    <input type="checkbox" data-machine-id={row.id} aria-label={`Chọn ${machineHostname(row.original.hostname)} · ID Máy ${row.id}`}
+                      checked={marked.has(row.id)} onChange={(event) => mark([row.original], event.target.checked)} />
+                  </label>
+                </td>}
                 {row.getVisibleCells().map((cell) => <td key={cell.id} className="border-border px-3 py-2.5 wrap-anywhere">
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </td>)}
               </tr>)}
-              {rows.length === 0 && <tr><td colSpan={columns.length} className="p-0">
+              {rows.length === 0 && <tr><td colSpan={columns.length + (canScan ? 1 : 0)} className="p-0">
                 <div className="sticky left-0 flex min-h-44 w-[min(100%,calc(100vw-2rem))] flex-col items-center justify-center gap-3 px-4 py-6 text-center">
                   {loading ? <p role="status">Đang tải danh sách Máy…</p> : blocked ? <>
                     <FormAlert>{apiErrorMessage(list.error)}</FormAlert>
@@ -304,10 +380,20 @@ function MachineList() {
             {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
           </Button>}
         </footer>}
+        {/* Dính đáy màn hình để thấy bộ đếm khi đang cuộn danh sách dài. Lời đếm chỉ đọc khi số Máy đổi. */}
+        {canScan && marked.size > 0 && <div role="region" aria-label="Máy đã chọn"
+          className="sticky bottom-0 z-2 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 shadow-md">
+          <p role="status" className="text-sm font-semibold">Đã chọn {marked.size.toLocaleString("vi-VN")} Máy</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={clearMarked}>Bỏ chọn</Button>
+            <Button onClick={scanMarked}><ScanSearch aria-hidden="true" />Quét ngay</Button>
+          </div>
+        </div>}
       </div>
-      {selected && !reviewing && <MachinePanel machine={selected} groups={groups} onClose={closeDetail}
-        onRefresh={refresh} activityError={activityError}
-        onReview={canReview ? () => setReview({ machineID: selected.machine_id }) : undefined} />}
+      {panelID && !reviewing && <MachinePanel machineID={panelID} hostname={selected?.hostname} groups={groups} onClose={closeDetail}
+        onScan={(machine) => setScanning([machine])} onRefresh={refresh} activityError={activityError}
+        onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
+    {scanning && <ScanDialog machines={scanning} onClose={closeScan} />}
   </section>;
 }

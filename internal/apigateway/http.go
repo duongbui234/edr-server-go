@@ -41,8 +41,10 @@ type gateway struct {
 	events es.EventSearchServiceClient           // Kho sự kiện nội bộ, vắng khi chưa cấu hình.
 	auth   iam.IdentityAccessServiceClient
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
-	origin string
-	mux    *http.ServeMux
+	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
+	commands am.AgentCommandServiceClient
+	origin   string
+	mux      *http.ServeMux
 
 	// Ngân sách đăng nhập theo giây (admitLogin). now là đồng hồ, tiêm qua
 	// WithClock để test không phụ thuộc giờ thật.
@@ -116,6 +118,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.protected("PUT", contract.SecurityPolicyPath, contract.SecurityPolicyWriteAction, g.updateSecurityPolicy)
 
 	g.registerAgentAdministration()
+	g.registerCommands()
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
@@ -421,6 +424,7 @@ func validSession(s *iam.Session) bool {
 func writeSession(w http.ResponseWriter, s *iam.Session) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user_id": s.UserId, "role": s.Role, "password_change_required": s.PasswordChangeRequired,
+		"username":        s.Username, // Rỗng khi Identity & Access còn là bản cũ; Console khi đó ẩn nút "Của tôi".
 		"csrf_token":      base64.RawURLEncoding.EncodeToString(s.CsrfToken),
 		"idle_expires_at": s.IdleExpiresAt.AsTime(), "absolute_expires_at": s.AbsoluteExpiresAt.AsTime(),
 	})

@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, ScanSearch } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
+import { useCanSendCommands } from "../commands/access";
+import { ScanDialog } from "../commands/scan-dialog";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
@@ -21,8 +23,9 @@ import { SampleEvents } from "./source-events";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
 
 // Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
-// trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
-function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: GroupNames; actions: ReactNode }) {
+// trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem. onScan mở hộp thoại
+// Quét với các Máy của cảnh báo; vắng khi người xem không được ra lệnh.
+function AlertRecord({ detail, groups, actions, onScan }: { detail: Detail; groups: GroupNames; actions: ReactNode; onScan?: () => void }) {
   const entity = alertEntity(detail, groups);
   const closed = sinceClosed(detail);
   const fields: [string, ReactNode][] = [
@@ -74,7 +77,10 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     </section>
     <AlertPulses pulses={detail.pulses} />
     <section aria-labelledby="alert-machines" className="space-y-3 rounded-lg border border-border bg-card p-4">
-      <h2 id="alert-machines" className="text-base font-semibold">Máy</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="alert-machines" className="text-base font-semibold">Máy</h2>
+        {onScan && detail.agents.length > 0 && <Button onClick={onScan}><ScanSearch aria-hidden="true" />Quét ngay</Button>}
+      </div>
       {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài"
         columns={["Tên Máy", "Nhóm", "ID bản cài", "IP kết nối", "Lần thấy cuối", "Sự kiện"]}
         rows={detail.agents.map((agent) => ({ key: agent.agent_id, cells: [
@@ -116,6 +122,8 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
   const client = useQueryClient();
   const record = showsOldData(detail.error) ? detail.data : undefined;
   const canChange = useCanChangeStatus();
+  const canScan = useCanSendCommands();
+  const [scanning, setScanning] = useState<Detail | null>(null); // Hồ sơ lúc bấm Quét ngay; hộp thoại dùng danh sách Máy của nó.
   const [notice, setNotice] = useState<{ text: string } | null>(null);
 
   // Nút Thử lại biến mất khi đọc được, nên đưa tiêu điểm về tiêu đề trước.
@@ -139,7 +147,9 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
         {!record && <Button variant="outline" onClick={retry}>Thử lại</Button>}
       </div>}
       {notice && <ChangedNotice notice={notice} />}
-      {record && <AlertRecord detail={record} groups={groups} actions={canChange && <StatusForm heading="Đổi trạng thái"
+      {scanning && <ScanDialog machines={scanning.agents.map(({ agent_id, hostname }) => ({ agentID: agent_id, hostname }))}
+        alert={{ id: scanning.alert_id, outsideScope: scanning.agents_outside_scope }} onClose={() => setScanning(null)} />}
+      {record && <AlertRecord detail={record} groups={groups} onScan={canScan ? () => setScanning(record) : undefined} actions={canChange && <StatusForm heading="Đổi trạng thái"
         targets={[{ alert_id: record.alert_id, status_seq: record.status_seq, label: record.title }]}
         options={nextStatuses(record.status)}
         onSend={() => setNotice(null)}

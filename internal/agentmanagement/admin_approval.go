@@ -135,7 +135,8 @@ func (s *administrationService) ApproveEnrollmentRequest(ctx context.Context, re
 		return nil, adminUnavailable()
 	}
 	agentID := uuid.New()
-	if err := s.replaceEnrollmentAgent(ctx, tx, in, token, machineID, expected, agentID, id, event); err != nil {
+	ended, err := s.replaceEnrollmentAgent(ctx, tx, in, token, machineID, expected, agentID, id, event)
+	if err != nil {
 		return nil, adminUnavailable()
 	}
 	// Dùng cùng phép chiếu với lần đọc lại, kể cả nếu phiên trước vừa cập
@@ -147,6 +148,7 @@ func (s *administrationService) ApproveEnrollmentRequest(ctx context.Context, re
 	if err := tx.Commit(); err != nil {
 		return nil, adminUnavailable()
 	}
+	ended.count(s.enrollment.opts.CommandMetrics)
 	// Gợi ý Gateway kiểm chứng chỉ của bản cài cũ sau khi đã commit thu hồi.
 	publishAgentDownlink(ctx, s.enrollment.opts.Downlink, s.enrollment.opts.Log, expected, am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED)
 	return &am.ApproveEnrollmentRequestResponse{Request: stored.request}, nil
@@ -186,46 +188,54 @@ func approvalTokenError(reason string) error {
 
 // replaceEnrollmentAgent ghi quyết định trong tx đã khoá Máy, hồ sơ, Agent
 // cũ và token. agentID do server cấp. event mang Administrator đã xác thực.
+// Lệnh chưa xong của Agent cũ kết thúc cùng giao dịch và được trả về để đếm.
 // Lỗi DB, ký, bí mật, kiểm toán hay outbox buộc caller rollback toàn bộ.
-func (s *administrationService) replaceEnrollmentAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, token enrollToken, machineID, previousID, agentID, requestID uuid.UUID, event audit.Event) error {
+func (s *administrationService) replaceEnrollmentAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, token enrollToken, machineID, previousID, agentID, requestID uuid.UUID, event audit.Event) (endedCommands, error) {
 	if _, err := tx.ExecContext(ctx, `SET CONSTRAINTS agent_replaced_by_fkey DEFERRED`); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	// Bản cũ rời chỉ mục Agent hiện hành trước lúc cấp bản mới. Khoá ngoại
 	// ở trên kiểm rằng Agent mới thực sự tồn tại khi commit.
 	if _, err := tx.ExecContext(ctx, `UPDATE agent SET lifecycle = 'replaced', replaced_by = $2 WHERE agent_id = $1`,
 		previousID, agentID); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_token SET used_count = used_count + 1 WHERE token_id = $1`, token.id); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	if _, err := s.enrollment.issueAgent(ctx, tx, in, token, machineID, agentID); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE agent_session SET is_current = false,
 		    ended_at = COALESCE(ended_at, $2), ended_reason = COALESCE(ended_reason, 'replaced')
 		WHERE agent_id = $1 AND is_current`, previousID, token.now); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE enrollment_request SET status = 'approved', decided_at = $2, decided_by = $3, issued_agent_id = $4
 		WHERE request_id = $1`, requestID, token.now, event.ActorID, agentID); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	// Khoá Máy bao phủ các ứng viên còn lại. Không lấy khoá install ID của
 	// họ vì một lượt hỏi có thể giữ khoá đó trong lúc đang chờ khoá Máy.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE enrollment_request SET status = CASE WHEN expires_at <= $3 THEN 'expired' ELSE 'stale' END, decided_at = $3
 		WHERE machine_id = $1 AND target_agent_id = $2 AND status = 'pending'`, machineID, previousID, token.now); err != nil {
-		return err
+		return endedCommands{}, err
 	}
 	if _, err := revokeAgentCertificates(ctx, tx, previousID, "", token.now); err != nil {
-		return fmt.Errorf("thu hồi chứng chỉ Agent bị thay: %w", err)
+		return endedCommands{}, fmt.Errorf("thu hồi chứng chỉ Agent bị thay: %w", err)
+	}
+	ended, err := endAgentCommands(ctx, tx, previousID, contract.CommandReasonAgentReplaced, token.now)
+	if err != nil {
+		return endedCommands{}, err
 	}
 	if err := s.audit.Write(ctx, tx, event); err != nil {
-		return err
+		return endedCommands{}, err
 	}
-	return enqueueAgentAlert(ctx, tx, alertcontract.KindAgentReplaced, machineID, agentID, token.now)
+	if err := ended.audit(ctx, tx, s.audit, event); err != nil {
+		return endedCommands{}, err
+	}
+	return ended, enqueueAgentAlert(ctx, tx, alertcontract.KindAgentReplaced, machineID, agentID, token.now)
 }

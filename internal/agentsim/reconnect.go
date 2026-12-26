@@ -3,12 +3,14 @@ package agentsim
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // Connect mở phiên như OpenSession và tự xử lý lý do đóng phiên mà Agent sửa
@@ -43,7 +45,7 @@ func Connect(ctx context.Context, cfg Config, id Identity, st *State) (*Session,
 	}
 	schedule := newRetrySchedule(cfg.random())
 	step := schedule.failed(closed.RetryAfter)
-	if _, err := waitRetry(ctx, cfg.clock(), cfg.NetworkUp, cfg.random(), step, closed.RetryAfter); err != nil {
+	if _, err := waitRetry(ctx, cfg.clock(), cfg.NetworkUp, nil, cfg.random(), step, closed.RetryAfter); err != nil {
 		return nil, err
 	}
 	return OpenSession(ctx, cfg, id, st)
@@ -116,8 +118,10 @@ type DeliverReport struct {
 // SERVER_UNAVAILABLE hoặc SERVER_SHUTDOWN, QUEUE_EPOCH_RETIRED (tạo hàng
 // đợi mới), lỗi kết nối gRPC, Gateway kết thúc stream không báo lý do, quá
 // hạn chờ trả lời (Config.ReplyTimeout) (nối lại phiên mới). Mỗi lần chờ
-// không dưới retry_after_ms server gửi kèm. Lần thất bại thứ 10 liên tiếp của
-// một đợt ghi log suy giảm (trường degraded_after_failures) rồi nghỉ 5 phút.
+// không dưới retry_after_ms server gửi kèm. Phiên đóng trong lúc chờ gửi lại
+// thì làm theo lý do đóng ngay: dừng, hoặc tính một lần thất bại mới rồi chờ
+// nối lại. Lần thất bại thứ 10 liên tiếp của một đợt ghi log suy giảm (trường
+// degraded_after_failures) rồi nghỉ 5 phút.
 // Lô được Ack hoặc tín hiệu mạng phục hồi đưa lịch về đầu đợt.
 //
 // Tham số:
@@ -140,11 +144,7 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 	if err := sender.send(ctx, true); err != nil {
 		return sender.report, err
 	}
-	// Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc HelloResult báo khi lần
-	// Flush cuối không còn gì để gửi.
-	progress, err := st.Progress(ctx, uplinkv1.Stream_STREAM_TELEMETRY)
-	sender.report.Flush.AckedSeq = progress.AckedSeq
-	return sender.report, err
+	return sender.total(ctx)
 }
 
 // uplinkSender là vòng gửi của một Agent, giữ phiên, lịch thử lại Q34 và
@@ -173,10 +173,13 @@ type uplinkSender struct {
 	// report: số đã làm cộng dồn qua mọi lần send.
 	report DeliverReport
 	// extra: các luồng sự kiện gửi thêm sau telemetry trên cùng phiên, theo
-	// thứ tự (lệnh protection gửi ALERT rồi SCAN). nil với Deliver và chế độ
+	// thứ tự (RunProtection và Hold đặt protectionStreams). nil với Deliver và chế độ
 	// tải: chỉ gửi telemetry như trước. Số của các luồng này không cộng vào
 	// report.Flush (báo cáo telemetry); phía gọi đọc mốc qua State.Progress.
 	extra []payloadStream
+	// resultsAfter: chưa gửi lại kết quả lệnh trước giờ này, theo hẹn của
+	// Gateway (RETRY_LATER). Giờ 0 là không có hẹn.
+	resultsAfter time.Time
 }
 
 // payloadStream là một luồng sự kiện cùng payload_version của kiểu lô trên
@@ -187,6 +190,52 @@ type payloadStream struct {
 	stream uplinkv1.Stream
 	// version: payload_version Gateway dùng để chọn kiểu lô (06.1).
 	version uint32
+}
+
+// protectionStreams: hai luồng ngoài telemetry mà Agent giả lập có bản ghi để
+// gửi: cảnh báo tại máy trước, lịch sử bảo vệ sau.
+var protectionStreams = []payloadStream{
+	{stream: uplinkv1.Stream_STREAM_ALERT, version: uplinkcontract.AlertPayloadV1},
+	{stream: uplinkv1.Stream_STREAM_SCAN, version: uplinkcontract.ScanPayloadV1},
+}
+
+// holdStreams: các luồng Hold gửi sau telemetry: như protectionStreams, thêm
+// kết quả lệnh. Có luồng kết quả lệnh thì nó còn được chen trước mỗi lô telemetry
+// (LLD 9.3 mục 7 quy tắc 12).
+var holdStreams = append(slices.Clone(protectionStreams),
+	payloadStream{stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, version: uplinkcontract.CommandResultPayloadV1})
+
+// isCommandResults cho biết p là luồng kết quả lệnh.
+func isCommandResults(p payloadStream) bool {
+	return p.stream == uplinkv1.Stream_STREAM_COMMAND_RESULT
+}
+
+// flushResults gửi các kết quả lệnh đang chờ. Gateway đã hẹn gửi lại (RETRY_LATER) mà
+// chưa tới giờ thì không gửi, và trả lại chính lời hẹn đó với phần thời gian còn
+// lại. Trả và lỗi như Session.Flush.
+func (u *uplinkSender) flushResults(ctx context.Context) (FlushResult, error) {
+	if left := u.resultsAfter.Sub(u.cfg.clock().Now()); left > 0 {
+		return FlushResult{}, &RejectError{Reject: &uplinkv1.Reject{
+			Stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, Code: uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER,
+			RetryAfterMs: uint32(left.Milliseconds()), // #nosec G115 -- không vượt lời hẹn 32 bit của Gateway
+		}}
+	}
+	res, err := u.session.flushStream(ctx, uplinkv1.Stream_STREAM_COMMAND_RESULT, uplinkcontract.CommandResultPayloadV1)
+	if wait, action := classifyDeliverError(ctx, err); err != nil && action == deliverResend {
+		u.resultsAfter = u.cfg.clock().Now().Add(wait)
+	}
+	return res, err
+}
+
+// sendResultsFirst là Session.beforeTelemetry của Hold: Máy vừa nối lại có thể còn
+// dồn telemetry nhiều phút, mà server chờ biết Agent đã nhận lệnh trong vài giây.
+// Kết quả bị hẹn gửi lại thì telemetry vẫn đi; lỗi khác trả nguyên.
+func (u *uplinkSender) sendResultsFirst(ctx context.Context) error {
+	_, err := u.flushResults(ctx)
+	if _, action := classifyDeliverError(ctx, err); err != nil && action != deliverResend {
+		return err
+	}
+	return nil
 }
 
 // newUplinkSender tạo vòng gửi chưa mở phiên.
@@ -210,6 +259,15 @@ func (u *uplinkSender) close() {
 	}
 }
 
+// total trả số đã làm cộng dồn. Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc
+// HelloResult báo khi lần Flush cuối không còn gì để gửi. Lỗi khi đọc tệp
+// trạng thái lỗi.
+func (u *uplinkSender) total(ctx context.Context) (DeliverReport, error) {
+	progress, err := u.st.Progress(ctx, uplinkv1.Stream_STREAM_TELEMETRY)
+	u.report.Flush.AckedSeq = progress.AckedSeq
+	return u.report, err
+}
+
 // send gửi hết bản ghi telemetry đang chờ trên phiên đang mở (mở phiên mới
 // nếu cần), rồi các luồng trong u.extra, rồi một Status khi withStatus, theo
 // đúng cách xử lý lỗi Deliver mô tả. Phiên còn mở sau khi send trả nil, để
@@ -222,6 +280,10 @@ func (u *uplinkSender) close() {
 // Trả nil khi hàng đợi telemetry và các luồng thêm đều rỗng (và Status đã
 // gửi nếu được yêu cầu); lỗi vĩnh viễn như Deliver; ctx.Err() khi bị huỷ.
 func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
+	// notBefore: mốc sớm nhất được thử lại theo retry_after_ms đã nhận. Lần
+	// chờ dừng giữa chừng vì phiên đóng thì phần còn lại chuyển sang lần chờ
+	// nối lại (06.1 "Hàng đợi simulator": luôn chờ đủ retry_after_ms).
+	var notBefore time.Time
 	for {
 		var err error
 		if u.session == nil {
@@ -235,12 +297,19 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			if err == nil {
 				u.session.pace = u.pace
 				u.session.firstSends = u.firstSends
+				if slices.ContainsFunc(u.extra, isCommandResults) {
+					u.session.beforeTelemetry = u.sendResultsFirst
+				}
 				u.report.Sessions++
 				if !u.opened {
 					u.opened = true
 					u.report.Received, _ = ReceivedOf(u.session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
 				}
 			}
+		} else {
+			// Phiên có thể đã đóng từ lần send trước, lúc không gửi gì. Hàng
+			// đợi rỗng thì Flush không chạm tới stream nên phải hỏi ở đây.
+			err = u.session.frames.endedErr()
 		}
 		if err == nil {
 			var flushed FlushResult
@@ -259,7 +328,11 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 					break
 				}
 				var sent FlushResult
-				sent, err = u.session.flushStream(ctx, more.stream, more.version)
+				if isCommandResults(more) {
+					sent, err = u.flushResults(ctx)
+				} else {
+					sent, err = u.session.flushStream(ctx, more.stream, more.version)
+				}
 				if sent.Acked > 0 {
 					u.schedule.succeeded()
 				}
@@ -281,6 +354,7 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			}
 		}
 		retryAfter, action := classifyDeliverError(ctx, err)
+		var ended <-chan struct{} // Phiên còn mở trong lúc chờ; nil khi phải nối lại.
 		switch action {
 		case deliverStop:
 			return err
@@ -288,7 +362,12 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			u.close()
 		case deliverResend:
 			// Phiên vẫn mở (06.1: Reject không đóng phiên); gửi lại trên nó.
+			// Nó đóng giữa lúc chờ thì về đầu vòng để làm theo lý do đóng.
+			ended = u.session.frames.ended
 		}
+		now := u.cfg.clock().Now()
+		retryAfter = max(retryAfter, notBefore.Sub(now))
+		notBefore = now.Add(retryAfter)
 		u.report.Retries++
 		step := u.schedule.failed(retryAfter)
 		if step.Degraded {
@@ -296,7 +375,7 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			u.cfg.logger().WarnContext(ctx, "gửi dữ liệu suy giảm: thất bại liên tiếp, nghỉ trước đợt thử mới",
 				"agent_id", u.id.AgentID, "degraded_after_failures", retryRoundAttempts, "rest", step.Wait, "err", err)
 		}
-		woke, err := waitRetry(ctx, u.cfg.clock(), u.cfg.NetworkUp, u.cfg.random(), step, retryAfter)
+		woke, err := waitRetry(ctx, u.cfg.clock(), u.cfg.NetworkUp, ended, u.cfg.random(), step, retryAfter)
 		if err != nil {
 			return err
 		}

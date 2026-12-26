@@ -633,6 +633,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		RawWriter: rawWriter,
 		// StatusWriter: ghi Status lên agent.status trước khi xác nhận lô STATUS.
 		StatusWriter: statusWriter,
+		// CommandResultWriter: ghi kết quả lệnh lên agent.cmdresult, cùng broker với lô sự kiện.
+		CommandResultWriter: kafkaWriter,
 		// BusWriteTimeout: 5 giây như mặc định của cấu hình; test giữ lần ghi
 		// bus lâu đặt dài hơn.
 		BusWriteTimeout: cmp.Or(opts.busWriteTimeout, 5*time.Second),
@@ -689,8 +691,16 @@ func serveLabGateway(t *testing.T, opts agentgateway.Options) (string, func()) {
 // callback báo shutdown của Gateway. Caller tắt publisher khi mô phỏng kill.
 func serveLabGatewayWithCrash(t *testing.T, opts agentgateway.Options) (string, func(), func()) {
 	t.Helper()
+	return serveLabGatewayAt(t, opts, "127.0.0.1:0")
+}
+
+// serveLabGatewayAt mở cổng Agent ở đúng địa chỉ addr, để test dựng lại
+// Gateway tại chỗ cũ sau crashGateway như container được khởi động lại. Trả
+// như serveLabGatewayWithCrash.
+func serveLabGatewayAt(t *testing.T, opts agentgateway.Options, addr string) (string, func(), func()) {
+	t.Helper()
 	gw := agentgateway.NewServer(opts)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,9 +750,9 @@ const revocationPollForTests = 200 * time.Millisecond
 func (l *lab) revoke(t *testing.T, agentID string) {
 	t.Helper()
 	revoked, err := agentmanagement.RevokeCertificates(context.Background(), sharedDB,
-		agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID)})
-	if err != nil || len(revoked) != 1 {
-		t.Fatalf("thu hồi chứng chỉ của %s: %d chứng chỉ, lỗi %v", agentID, len(revoked), err)
+		agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID), RequestedBy: "cli:0"})
+	if err != nil || len(revoked.Certificates) != 1 {
+		t.Fatalf("thu hồi chứng chỉ của %s: %d chứng chỉ, lỗi %v", agentID, len(revoked.Certificates), err)
 	}
 }
 

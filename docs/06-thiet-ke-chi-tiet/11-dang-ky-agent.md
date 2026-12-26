@@ -38,6 +38,8 @@
 
 **Thay đổi 25/12/2026** Theo vòng hỏi Phase 4 (người dùng, 25/12/2026). (1) Chốt một phần cách tính mã gỡ và nhóm Máy. Sửa theo: việc mở 7, 8. Chưa sửa theo: lược đồ và hợp đồng, viết ở LLD Đợt 2 và Đợt 4 của Phase 4.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 mục 5.4](09-03-gui-xuong-agent.md#54-lấy-lệnh-và-huỷ-lệnh) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Thu hồi chứng chỉ hoặc thay bản cài thì kết thúc luôn các lệnh chưa xong của bản cài đó. (2) `cert revoke` ghi kiểm toán cho từng lệnh bị huỷ. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Kết thúc lệnh khi thu hồi hoặc thay bản cài"). Chưa sửa theo: khối `agent_management.proto` và `agent_administration.proto`, đổi cùng mã ở ticket 03 và 04 của Phase 4.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -315,6 +317,7 @@ message OpenSessionRequest {
   // Mốc từng luồng Agent báo trong Hello.last_seen_ack, chép nguyên văn.
   // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
   repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
+  repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
 }
 
 // Kết quả mở phiên.
@@ -328,6 +331,7 @@ message OpenSessionResponse {
   // Management quyết định trong cùng giao dịch mở phiên (ADR 0010); Gateway
   // chép nguyên vào HelloResult.received.
   repeated edr.lab.uplink.v1.Cursor received = 3;
+  bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -717,6 +721,8 @@ message GetMachineResponse {
   string uninstall_secret_status = 5; // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
   repeated MachineInstallation installations = 6; // Lịch sử được cấp quyền, mới nhất trước.
   string connection_ip = 7; // IP kết nối gần nhất của Agent hiện hành hoặc bản cài gần nhất; rỗng khi chưa biết.
+  bool supports_scan = 8; // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
+  LastScan last_scan = 9; // Vắng khi chưa có báo cáo quét nào.
 }
 
 message GetConnectionIpsRequest {
@@ -895,6 +901,15 @@ message ReceiveGapCount {
   uint64 gaps = 2; // Số khoảng loại này.
   uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
   uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.
+}
+
+// Lần quét gần nhất của Agent hiện hành.
+message LastScan {
+  google.protobuf.Timestamp finished_at = 1; // Giờ quét xong.
+  uint64 num_files = 2; // Số tệp đã quét.
+  uint64 num_detections = 3; // Số phát hiện.
+  string source = 4; // unknown, command hoặc schedule.
+  string command_id = 5; // Lệnh đã gây ra lần quét; rỗng ở nguồn khác.
 }
 ```
 
@@ -1096,6 +1111,25 @@ RETURNING serial_hex, agent_id, revocation_seq;
 ```
 
 Số thứ tự cấp bằng sequence nên có thể có lỗ (giao dịch rollback sau khi lấy số). Gateway đọc theo `> after_seq` nên lỗ không làm sót dòng. Một giao dịch lấy số nhỏ hơn nhưng commit muộn hơn có thể bị Gateway bỏ qua nếu Gateway đã đọc qua số lớn hơn; lần nạp lại toàn bộ định kỳ (`after_seq = 0`) bù chỗ này (việc mở 3).
+
+### Kết thúc lệnh khi thu hồi hoặc thay bản cài
+
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 5.4](09-03-gui-xuong-agent.md#54-lấy-lệnh-và-huỷ-lệnh)). Chưa có mã, làm ở ticket 07 của Phase 4.
+
+Mỗi bản cài chỉ có một chứng chỉ còn hiệu lực. Thu hồi xong thì nó không nhận lệnh và không báo kết quả được nữa, nên mọi lệnh chưa xong của nó phải kết thúc trong cùng giao dịch, ngay sau câu thu hồi:
+
+- Lệnh Chờ gửi thành Đã huỷ.
+- Lệnh Đã gửi, Đã nhận hoặc Đang chạy thành Không rõ kết quả. Không gọi là đã huỷ, vì Agent có thể đã làm việc đó.
+
+Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked` khi thu hồi. Mỗi lệnh bị huỷ có một bản ghi kiểm toán `agent_command.cancel`. Ba đường thu hồi khác nhau khi kiểm toán không ghi được:
+
+| Đường thu hồi | Người thực hiện trong bản ghi | Kiểm toán không ghi được |
+| --- | --- | --- |
+| Duyệt thay bản cài | Người duyệt | Huỷ cả giao dịch, như hiện nay |
+| Thu hồi khẩn cấp | Người thu hồi | Vẫn thu hồi và kết thúc lệnh. Vòng phục hồi bằng chứng đang có ghi bù cả bản ghi của các lệnh |
+| CLI `cert revoke` | `operator`, `cli:<uid>` | Vẫn thu hồi và kết thúc lệnh, rồi in cảnh báo kèm mã các lệnh ra stderr |
+
+`cert revoke` hiện chưa ghi kiểm toán nào và chạy được cả khi kiểm toán hỏng, nên phần kiểm toán thêm vào không được làm nó thất bại.
 
 ## CA nội bộ và hồ sơ chứng chỉ
 

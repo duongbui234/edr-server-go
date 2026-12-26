@@ -10,6 +10,7 @@ import { Button } from "./components/ui/button";
 import { AlertsPage } from "./pages/alerts";
 import { ChangePasswordPage } from "./pages/change-password";
 import { CollectionPage } from "./pages/collection";
+import { CommandsPage } from "./pages/commands";
 import { EventsPage } from "./pages/events";
 import { ExportsPage } from "./pages/exports";
 import { IocPage } from "./pages/ioc";
@@ -71,6 +72,7 @@ export function App() {
             <Route element={<RequireFullSession />}>
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
+              <Route path="/commands/:commandID?" element={<CommandsPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/events/:eventID/tree" element={<EventsPage />} />
               <Route path="/events/exports" element={<ExportsPage />} />

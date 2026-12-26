@@ -12,8 +12,16 @@
 # Biến môi trường:
 #   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định)
 #                        hoặc alert-management.
+#   EDR_RESTORE_COMMANDS bắt buộc khi restore Agent Management (LLD 9.3 mục
+#                        10.3): cancel huỷ mọi lệnh đang chờ trong bản sao, dùng
+#                        khi không chắc; keep gửi tiếp lệnh còn hạn, KỂ CẢ lệnh
+#                        đã bị huỷ sau lúc sao lưu. Chọn trước để script chạy một
+#                        mạch: dừng giữa chừng hỏi thì mọi Agent mất kết nối.
 #
 # backup: pg_dump database của dịch vụ đó (định dạng custom) ra tệp.
+#
+# restore, trước khi dừng dịch vụ nào: đọc thử hết tệp (bản sao bị cụt) và so tên
+# database trong tệp (bản sao của dịch vụ khác). Sai thì thoát, lab còn nguyên.
 #
 # restore của Alert Management: dừng dịch vụ, nạp bản sao, chạy migration, chạy
 # lại. Không có phạm vi chặn: vị trí đọc nằm trong chính database nên lùi theo,
@@ -24,16 +32,19 @@
 #   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
 #      không còn lô đang ghi dở, phiên cũ hay lượt đọc. Detection engine còn
 #      chạy sẽ báo động từ phần dữ liệu sắp bị chặn (ADR 0011).
-#   2. Khôi phục edr_agent_management từ tệp trong một giao dịch (pg_restore
-#      --clean --single-transaction): lỗi thì database giữ nguyên.
+#   2. Khôi phục edr_agent_management từ tệp trong một giao dịch: lỗi SQL thì
+#      database giữ nguyên.
 #   3. Chạy migration của Agent Management: bản sao có thể ở phiên bản cũ hơn
 #      code, và quyền của role phục hồi phải có trước bước 4.
 #   4. Lập phạm vi chặn bằng job agent-management-restore (role
 #      agent_management_restore, danh tính chỉ đọc của Redpanda và
 #      ClickHouse). Lệnh tự kiểm Agent Management đã dừng, đọc topic nguồn,
 #      DLQ và ClickHouse, ghi khoảng chặn và kiểm lại sau khi commit.
-#   5. Chỉ khi bước 4 thoát 0 mới khởi động lại các dịch vụ. Lỗi ở bất kỳ bước
-#      nào thì script dừng, dịch vụ vẫn dừng để người vận hành xử lý.
+#   5. Đưa hai consumer của Agent Management về đầu topic: database vừa lùi đã quên
+#      kết quả lệnh và báo cáo quét nhận sau lúc sao lưu, nên phải đọc lại.
+#   6. Giữ hay huỷ lệnh đang chờ theo EDR_RESTORE_COMMANDS; in từng lệnh.
+#   7. Chỉ khi các bước trên đều xong mới khởi động lại các dịch vụ. Lỗi ở bất kỳ
+#      bước nào thì script dừng, dịch vụ vẫn dừng để người vận hành xử lý.
 # Sau đó chạy "scripts/compose.sh run --rm agent-management-restore reconcile"
 # để thu hẹp phạm vi khi đủ bằng chứng; phần thiếu bằng chứng còn chặn.
 set -euo pipefail
@@ -77,10 +88,28 @@ if [[ "$mode" == backup ]]; then
   exit 0
 fi
 
+# Bước 6 mới dùng tới, nhưng phải biết trước khi dừng dịch vụ.
+commands="${EDR_RESTORE_COMMANDS:-}"
+if [[ "$service" == agent-management && "$commands" != keep && "$commands" != cancel ]]; then
+  echo "✘ đặt EDR_RESTORE_COMMANDS=cancel (huỷ lệnh đang chờ) hoặc keep (gửi tiếp lệnh còn hạn, kể cả lệnh đã huỷ sau lúc sao lưu)" >&2
+  exit 2
+fi
 if [[ ! -s "$file" ]]; then
   echo "✘ không có tệp sao lưu $file" >&2
   exit 1
 fi
+# Đọc thử hết tệp: pg_restore gặp tệp cụt thì lỗi ở giữa, lúc đó psql ở bước nạp đã
+# nhận phần đầu và vẫn commit. Hai lệnh chạy trong container để đúng phiên bản.
+if ! "${compose[@]}" exec -T postgres pg_restore -f /dev/null <"$file"; then
+  echo "✘ không đọc được hết $file: tệp hỏng, bị cụt, hoặc PostgreSQL chưa chạy" >&2
+  exit 1
+fi
+dumped="$("${compose[@]}" exec -T postgres pg_restore -l <"$file" | sed -n 's/^; *dbname: //p')"
+if [[ "$dumped" != "$db" ]]; then
+  echo "✘ $file là bản sao của database ${dumped:-không rõ}, không phải $db" >&2
+  exit 1
+fi
+
 "${compose[@]}" stop "${services[@]}"
 for svc in "${services[@]}"; do
   if [[ -n "$("${compose[@]}" ps -q --status running "$svc")" ]]; then
@@ -90,20 +119,70 @@ for svc in "${services[@]}"; do
 done
 echo "✔ đã dừng ${services[*]}"
 
-# pg_restore đọc tệp từ stdin; --clean --if-exists xoá đối tượng hiện có
-# trước khi tạo lại, --single-transaction để lỗi giữa chừng không để lại
-# database nửa cũ nửa mới. Quyền (GRANT) của các role đi cùng bản sao.
-# shellcheck disable=SC2016
-"${compose[@]}" exec -T postgres sh -c \
-  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres --clean --if-exists --single-transaction --exit-on-error -d "$1"' \
-  sh "$db" <"$file"
+if [[ "$service" == agent-management ]]; then
+  # Xoá cả schema rồi nạp lại, trong một giao dịch. pg_restore --clean chỉ xoá thứ
+  # nó có trong bản sao, nên bản sao chụp trước khi có bảng lệnh không nạp được:
+  # bảng lệnh giữ khoá ngoại tới bảng agent. AUTHORIZATION trả schema về chủ mặc
+  # định của PostgreSQL, là chủ database, để role migration còn tạo bảng được.
+  # COMMIT chỉ được gửi khi pg_restore đọc xong tệp: nó chết giữa chừng thì psql gặp hết
+  # đầu vào, ngắt kết nối và PostgreSQL bỏ cả giao dịch. pipefail để script thấy lỗi đó.
+  # shellcheck disable=SC2016
+  "${compose[@]}" exec -T postgres bash -o pipefail -c '
+    {
+      echo "BEGIN; SET LOCAL client_min_messages = warning;"
+      echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner;"
+      pg_restore -f - && echo "COMMIT;"
+    } | PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1" >/dev/null' \
+    bash "$db" <"$file"
+else
+  # pg_restore đọc tệp từ stdin; --clean --if-exists xoá đối tượng hiện có
+  # trước khi tạo lại, --single-transaction để lỗi giữa chừng không để lại
+  # database nửa cũ nửa mới. Quyền (GRANT) của các role đi cùng bản sao.
+  # shellcheck disable=SC2016
+  "${compose[@]}" exec -T postgres sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres --clean --if-exists --single-transaction --exit-on-error -d "$1"' \
+    sh "$db" <"$file"
+fi
 echo "✔ đã khôi phục $db từ $file"
+
+# rewind đưa consumer group $1 về đầu topic $2, bằng danh tính cấp quyền của
+# redpanda-config. Group chưa từng đọc bản tin nào cũng được đặt vị trí. Chờ tối đa
+# 60 giây cho group hết thành viên: dịch vụ bị tắt đột ngột còn tên trong group tới
+# khi hết hạn phiên. rpk thoát 0 kể cả khi broker từ chối, nên phải đọc lại vị trí.
+rewind() {
+  "${compose[@]}" run --rm -T --no-deps --entrypoint /bin/sh redpanda-config -s "$1" "$2" <<'SH'
+deadline=$(($(date +%s) + 60))
+while :; do
+  if rpk group describe "$1" | grep -Eq '^MEMBERS +0$'; then
+    rpk group seek "$1" --to start --topics "$2" --allow-new-topics
+    # Mọi partition phải có CURRENT-OFFSET (cột 3) bằng LOG-START-OFFSET (cột 4).
+    rpk group describe "$1" | awk -v topic="$2" '
+      $1 == topic { n++; if ($3 != $4) bad = 1 }
+      END { exit !(n > 0 && !bad) }' && exit 0
+  fi
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "✘ không đưa được group $1 về đầu topic $2 trong 60 giây" >&2
+    rpk group describe "$1" >&2
+    exit 1
+  fi
+  sleep 1
+done
+SH
+}
 
 "${compose[@]}" run --rm -T "$service-migrate"
 if [[ "$service" == agent-management ]]; then
   # Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.
   "${compose[@]}" run --rm -T agent-management-restore restore
   echo "✔ đã lập và kiểm phạm vi chặn"
+  # Tên group và topic khớp agentcommandcontract; đổi ở đó thì sửa cả ở đây.
+  rewind edr-agent-management-cmdresult-v1 agent.cmdresult
+  rewind edr-agent-management-scan-v1 agent.scan
+  echo "✔ Agent Management sẽ đọc lại kết quả lệnh và báo cáo quét từ đầu topic"
+  # Chạy bằng cấu hình của chính dịch vụ (role runtime); --no-deps vì các bước trên
+  # đã chạy migration, và lệnh chỉ cần PostgreSQL.
+  "${compose[@]}" run --rm -T --no-deps agent-management command restored "$commands"
+  echo "✔ đã áp lựa chọn $commands cho lệnh đang chờ"
 fi
 
 "${compose[@]}" up -d --wait "${services[@]}"

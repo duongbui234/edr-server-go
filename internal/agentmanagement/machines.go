@@ -175,7 +175,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 	defer func() { _ = tx.Rollback() }()
 
 	var osVersion, uninstallStatus, connectionIP string
-	var current bool
+	var current, scannable bool
 	var opened sql.NullTime
 	machine, err := scanMachine(tx.QueryRowContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, a.os_version, a.lifecycle IN ('active', 'lost'), state.session_opened_at,
@@ -183,17 +183,17 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		            WHEN a.uninstall_secret_stored_at IS NOT NULL THEN 'stored'
 		            WHEN a.uninstall_secret_supported THEN 'pending_confirmation'
 		            ELSE 'unsupported' END,
-		       COALESCE(host(a.connection_ip), '')
+		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`
 		FROM machine m
 		JOIN LATERAL (
 			SELECT agent_id, group_id, hostname, os_version, agent_version, lifecycle, connection_ip,
-			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at
+			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at, supported_commands
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
 		) a ON true`+machineConnectionJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
-		&osVersion, &current, &opened, &uninstallStatus, &connectionIP)
+		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, adminNotFound()
 	}
@@ -210,6 +210,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		out.SessionOpenedAt = machineTimestamp(opened)
 		// Chỉ công bố trạng thái của Agent hiện hành từ cùng ảnh chụp với chi tiết Máy.
 		out.UninstallSecretStatus = uninstallStatus
+		// Khả năng khai ở phiên gần nhất; chứng chỉ thu hồi hay hết hạn thì Console
+		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
+		out.SupportsScan = scannable
 	} else {
 		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
 	}
@@ -217,6 +220,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 	if err == nil {
 		// Cùng snapshot với lịch sử: khoảng chỉ của bản cài người gọi được xem.
 		err = installationGaps(ctx, tx, out.Installations)
+	}
+	if err == nil && current {
+		out.LastScan, err = lastScanOf(ctx, tx, machine.GetAgentId())
 	}
 	if err != nil || tx.Commit() != nil {
 		return nil, adminUnavailable()
@@ -515,4 +521,26 @@ func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter 
 		return uuid.Nil, nil, adminInvalid()
 	}
 	return id, &hostname, nil
+}
+
+// lastScanOf đọc lần quét gần nhất của bản cài agentID trong ảnh chụp tx. Trả nil
+// khi chưa có báo cáo quét nào; lỗi khi đọc PostgreSQL lỗi.
+func lastScanOf(ctx context.Context, tx *sql.Tx, agentID string) (*am.LastScan, error) {
+	var (
+		finishedAt              sql.NullTime
+		numFiles, numDetections uint64
+		out                     am.LastScan
+	)
+	err := tx.QueryRowContext(ctx, `
+		SELECT finished_at, num_files, num_detections, source, COALESCE(command_id::text, '')
+		FROM agent_last_scan WHERE agent_id = $1`, agentID).
+		Scan(&finishedAt, &numFiles, &numDetections, &out.Source, &out.CommandId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // Vắng mặt là một câu trả lời hợp lệ: Console ghi "Chưa có báo cáo quét".
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.FinishedAt, out.NumFiles, out.NumDetections = machineTimestamp(finishedAt), numFiles, numDetections
+	return &out, nil
 }

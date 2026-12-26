@@ -106,6 +106,7 @@ message OpenSessionRequest {
   // Mốc từng luồng Agent báo trong Hello.last_seen_ack, chép nguyên văn.
   // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
   repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
+  repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
 }
 
 // Kết quả mở phiên.
@@ -119,6 +120,7 @@ message OpenSessionResponse {
   // Management quyết định trong cùng giao dịch mở phiên (ADR 0010); Gateway
   // chép nguyên vào HelloResult.received.
   repeated edr.lab.uplink.v1.Cursor received = 3;
+  bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:

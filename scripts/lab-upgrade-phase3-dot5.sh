@@ -14,7 +14,7 @@ set -euo pipefail
 
 project="edr-upgrade-p3d5-$$"
 # Commit cuối của Đợt 5 (nhánh phase3/dot-5), trước mọi thay đổi code của Đợt 6.
-old_commit=ac3286f82c0672a47f59481ede2d25c75aecb850
+old_commit=20af3f80c92a5609973c1008eee272125d1c981c
 old_phase=dot5 # Nhãn image của lab cũ.
 new_phase=new  # Nhãn image sau nâng cấp.
 # shellcheck source=scripts/lib-lab-upgrade-p3.sh
@@ -23,26 +23,6 @@ source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 # Hai luật hệ thống do job detection-engine-seed tạo, ID cố định.
 certutil_rule="6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301" # Luật mẫu certutil.
 ioc_rule="b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84"      # Luật "Đối chiếu IoC", có từ Đợt 6.
-
-# Image chọn theo biến UPGRADE_PHASE chứ không theo tệp compose, nên mỗi lệnh dựng lại
-# hay chạy container đặt biến đó của bản mình muốn.
-#
-# old_run chạy một job của bản cũ. new_job chạy một job một lần của bản mới. new_up và
-# old_up dựng lại đúng các service được nêu bằng bản đó, không đụng service khác.
-old_run() { UPGRADE_PHASE="$old_phase" "${old[@]}" run --rm -T --no-deps "$@"; }
-new_job() { UPGRADE_PHASE="$new_phase" "${new[@]}" run --rm -T --no-deps "$@"; }
-new_up() { UPGRADE_PHASE="$new_phase" "${new[@]}" up -d --no-deps --wait --wait-timeout 240 "$@"; }
-old_up() { UPGRADE_PHASE="$old_phase" "${old[@]}" up -d --no-deps --wait --wait-timeout 240 "$@"; }
-
-# enroll_sim đăng ký một bản cài mới có tệp trạng thái tên $1 bằng Agent giả lập của bản
-# cũ (hợp đồng công khai không đổi giữa hai đợt) và in agent_id.
-enroll_sim() {
-  local token enrolled
-  token="$("${old[@]}" exec -T agent-management /app/edr-agent-management token create --group upgrade --max-uses 1 --ttl 10m)"
-  enrolled="$(old_run -e EDR_AGENT_SIM_STATE_FILE="/var/lib/edr-agent-sim/upgrade-$1.db" \
-    -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enroll)"
-  echo "${enrolled#enrolled agent_id=}"
-}
 
 # sim_certutil đăng ký một bản cài mới tên $1, gửi ba lần chạy certutil cùng chuỗi cha và
 # in agent_id. Lỗi khi không đủ sáu Ack.
@@ -88,12 +68,6 @@ ioc_task() {
 # ioc_alerts in số cảnh báo IoC của mã băm $1.
 ioc_alerts() {
   psql_admin edr_alert_management "SELECT count(*) FROM alert WHERE source = 'ioc' AND ioc_value = '$1'"
-}
-
-# api_post gửi JSON ($2) tới tuyến $1 bằng phiên đang giữ.
-api_post() {
-  curl -sk --max-time 30 -b "$tmp/jar" -H "Origin: $upgrade_origin" -H "X-CSRF-Token: $csrf" \
-    -H 'Content-Type: application/json' --data-binary "$2" "$upgrade_origin/api/v1$1"
 }
 
 echo "Dựng lab cuối Đợt 5"

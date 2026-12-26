@@ -25,7 +25,7 @@
 
 **24/12/2026 · bằng chứng theo nhóm ô.**
 
-1. Review và tài liệu: commit `e74dc73`, trước khi viết mã.
+1. Review và tài liệu: commit `e32561a`, trước khi viết mã.
 2. SQL mục 3.3 và 3.4 (phần nhập): test tích hợp `test/integration/detectionengine/ioc_test.go` chạy migration `00006_ioc.sql` và việc đối chiếu lùi trên PostgreSQL 16; `Down` rồi `Up` lại chạy được trên database dùng một lần. SQL của thu hồi, loại trừ, xoá là ticket 39.
 3. Bộ đọc CSV: `TestParseIocFile*` và `FuzzParseIocFile` (chạy 90 giây).
 4. Kiểm và nhập: `TestIocImport*`, `TestIocEntriesAreFilteredAndPaged`, `TestIocAccessAndArguments`; tuyến REST ở `internal/apigateway/ioc_test.go`; trang ở `web/console/tests/ioc.spec.ts`.

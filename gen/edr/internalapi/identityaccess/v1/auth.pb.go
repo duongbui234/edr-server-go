@@ -210,6 +210,7 @@ type Session struct {
 	CsrfToken              []byte                 `protobuf:"bytes,4,opt,name=csrf_token,json=csrfToken,proto3" json:"csrf_token,omitempty"` // 32 byte độc lập với mã phiên.
 	IdleExpiresAt          *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=idle_expires_at,json=idleExpiresAt,proto3" json:"idle_expires_at,omitempty"`
 	AbsoluteExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=absolute_expires_at,json=absoluteExpiresAt,proto3" json:"absolute_expires_at,omitempty"`
+	Username               string                 `protobuf:"bytes,7,opt,name=username,proto3" json:"username,omitempty"` // Tên đăng nhập, để Console lọc "của tôi" và hiển thị; không cấp quyền.
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -284,6 +285,13 @@ func (x *Session) GetAbsoluteExpiresAt() *timestamppb.Timestamp {
 		return x.AbsoluteExpiresAt
 	}
 	return nil
+}
+
+func (x *Session) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
 }
 
 // Ngữ cảnh Gateway quan sát và đối chiếu với tuyến do server đăng ký.
@@ -2713,7 +2721,7 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"request_id\x18\x04 \x01(\tR\trequestId\"w\n" +
 	"\rLoginResponse\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\fR\fsessionToken\x12A\n" +
-	"\asession\x18\x02 \x01(\v2'.edr.internal.identityaccess.v1.SessionR\asession\"\x9f\x02\n" +
+	"\asession\x18\x02 \x01(\v2'.edr.internal.identityaccess.v1.SessionR\asession\"\xbb\x02\n" +
 	"\aSession\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x128\n" +
@@ -2721,7 +2729,8 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"csrf_token\x18\x04 \x01(\fR\tcsrfToken\x12B\n" +
 	"\x0fidle_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\ridleExpiresAt\x12J\n" +
-	"\x13absolute_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x11absoluteExpiresAt\"\xda\x01\n" +
+	"\x13absolute_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x11absoluteExpiresAt\x12\x1a\n" +
+	"\busername\x18\a \x01(\tR\busername\"\xda\x01\n" +
 	"\x0eSessionRequest\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\fR\fsessionToken\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x16\n" +

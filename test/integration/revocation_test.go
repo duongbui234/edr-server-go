@@ -245,11 +245,12 @@ func TestListRevokedCertificatesPages(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Thu hồi theo số sê-ri, đường còn lại của lệnh "cert revoke".
-		revoked, err := agentmanagement.RevokeCertificates(context.Background(), sharedDB,
-			agentmanagement.RevokeSpec{SerialHex: agentmanagementcontract.SerialHex(leaf.SerialNumber)})
-		if err != nil || len(revoked) != 1 {
+		out, err := agentmanagement.RevokeCertificates(context.Background(), sharedDB,
+			agentmanagement.RevokeSpec{SerialHex: agentmanagementcontract.SerialHex(leaf.SerialNumber), RequestedBy: "cli:0"})
+		if err != nil || len(out.Certificates) != 1 {
 			t.Fatalf("thu hồi: %v", err)
 		}
+		revoked := out.Certificates
 		want[revoked[0].SerialHex] = true
 		if firstSeq == 0 {
 			firstSeq = revoked[0].RevocationSeq

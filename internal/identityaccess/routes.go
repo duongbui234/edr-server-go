@@ -67,6 +67,10 @@ var routeActions = map[string]string{
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
+	"POST " + am.CommandsPath:                 am.CommandsWriteAction, // Ra lệnh quét; tuyến ghi nên Check đòi Origin và CSRF.
+	"GET " + am.CommandsPath:                  am.CommandsReadAction,  // Danh sách lệnh; Agent Management lọc theo nhóm được cấp.
+	"GET " + am.CommandPath:                   am.CommandsReadAction,  // Biết ID vẫn phải Check phiên và nhóm.
+	"POST " + am.CancelCommandPath:            am.CommandsWriteAction, // Huỷ lệnh chưa gửi, kể cả lệnh của người khác (LLD 9.3 mục 8).
 	"GET " + contract.SessionPath:             contract.SessionReadAction,
 	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
 	"POST " + contract.LogoutPath:             contract.SessionLogoutAction,
@@ -109,6 +113,8 @@ var actionRoles = map[string][]string{
 	am.GroupsWriteAction:               {contract.RoleAdministrator},
 	am.TokensReadAction:                {contract.RoleAdministrator},
 	am.TokensWriteAction:               {contract.RoleAdministrator},
+	am.CommandsReadAction:              everyRole,                                             // Ba vai trò theo dõi lệnh trong phạm vi được cấp.
+	am.CommandsWriteAction:             {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không ra lệnh, không huỷ.
 	contract.SessionReadAction:         everyRole,
 	contract.SessionActivityAction:     everyRole,
 	contract.SessionLogoutAction:       everyRole,

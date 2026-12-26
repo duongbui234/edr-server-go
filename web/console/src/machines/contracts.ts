@@ -80,6 +80,15 @@ export const machineDetailSchema = machineSchema.extend({
   session_opened_at: time.nullable(),
   certificate: certificate.nullable(),
   uninstall_secret_status: z.enum(["unsupported", "pending_confirmation", "stored", "needs_attention"]).nullable(),
+  supports_scan: z.boolean(), // Agent hiện hành khai nhận lệnh quét ở phiên gần nhất; không xét chứng chỉ.
+  // Lần quét gần nhất của Agent hiện hành; null khi chưa có báo cáo nào.
+  last_scan: z.object({
+    finished_at: time,
+    num_files: z.number().int().nonnegative(),
+    num_detections: z.number().int().nonnegative(),
+    source: z.enum(["unknown", "command", "schedule"]), // Agent bản cũ không báo nguồn nên là unknown.
+    command_id: z.uuid().nullable(),
+  }).nullable(),
   installations: z.array(z.object({
     agent_id: z.uuid(),
     install_id: z.uuid(),
@@ -123,3 +132,10 @@ export const receiveGapLabels: Readonly<Record<1 | 2 | 3, string>> = {
   2: "Tạo lại hàng đợi, số mất chưa biết",
   3: "Cần đối soát vì dữ liệu có thể còn trong kho",
 };
+
+// Nguồn của lần quét gần nhất (LLD 9.3 mục 9).
+export const scanSourceLabels = {
+  unknown: "Agent không báo nguồn",
+  command: "Lệnh từ Console",
+  schedule: "Theo lịch",
+} as const;

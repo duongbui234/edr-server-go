@@ -33,7 +33,15 @@
 #      sai, chạy lại rồi chọn quét bù thì cảnh báo của đoạn đó vẫn tới.
 #  13. Sự kiện gốc của cảnh báo (Phase 3, LLD 06.19 mục 6.4): đặt hạn lưu
 #      telemetry 150 giây, sự kiện mẫu "đọc được" rồi thành "đã quá hạn lưu".
-#      Ca này đổi hạn lưu của cả kho nên phải đứng cuối.
+#      Ca này đổi hạn lưu của cả kho nên phải đứng cuối, sau ca 14.
+#  14. Khôi phục PostgreSQL khi có lệnh quét (Phase 4, LLD 9.3 mục 10.3), một lần
+#      keep và một lần cancel: lệnh Agent đã quét về Xong và không quét lại, lệnh
+#      đang chờ được giữ hoặc huỷ, lệnh mới chạy được. Thiếu lựa chọn, bản sao bị
+#      cụt hoặc của dịch vụ khác thì dịch vụ không bị dừng.
+#  15. Thời gian tới Agent (Phase 4, Q32): 200 lệnh cho Agent đang online, p95 không
+#      quá 5 giây; mất thông báo trên agent.downlink thì không quá 90 giây. Dừng Alert
+#      Management, Vector và ClickHouse thì vẫn quét được; dừng Agent Management thì
+#      trang Lệnh báo lỗi tạm thời.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -69,6 +77,7 @@ if [[ "$project" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$project" == edr-lab 
 fi
 port="${EDR_EVENTS_LAB_PORT:-16443}"
 base="https://127.0.0.1:$port"
+lab_api="$base" # Cho lib-lab-commands.sh.
 env_file="$tmp/deploy/compose/.env"
 override="$tmp/override.yaml"
 sim_log="$tmp/sim.log"
@@ -139,6 +148,9 @@ psql_super() {
   "${compose[@]}" exec -T -e PGPASSWORD="$EDR_POSTGRES_PASSWORD" postgres \
     psql -h 127.0.0.1 -U postgres -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"
 }
+
+# shellcheck source=scripts/lib-lab-commands.sh
+source "$root/scripts/lib-lab-commands.sh"
 
 # redpanda_rpk chạy rpk bằng danh tính cấp quyền của lab qua TLS và SCRAM.
 redpanda_rpk() {
@@ -220,6 +232,7 @@ declare -A hostnames=(
   [kt05]=KT-05 [store]=KT-STORE [q15]=KT-Q15 [image]=KT-IMAGE
   [q50]=KT-05 [q50miss]=KT-MISS [q49]=KT-Q49 [q49zero]=KT-Q49-ZERO
   [prot]=KT-PROT [count]=KT-COUNT [gap]=KT-GAP [han]=KT-HAN
+  [lenh1]=KT-LENH-1 [lenh2]=KT-LENH-2 [lenh3]=KT-LENH-3 [lenh4]=KT-LENH-4
 )
 
 # sim chạy agent giả lập trên mạng Compose. $1 = tệp trạng thái (tên ngắn),
@@ -605,7 +618,8 @@ check "KT-05 (Q50): 44 lên bus cho Kế toán, Agent mất Ack" grep -q 'ack_dr
 q50_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50'")" 44; }
 check "kho có 44 của KT-05 (Q50)" eventually 90 q50_in_store
 restore_started="$(date -u +%s)"
-restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+# Chưa có lệnh nào, nên lựa chọn không đổi gì; ca 14 thử phần lệnh.
+restored="$(EDR_RESTORE_COMMANDS=cancel "$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
 require "khôi phục: dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
 require "mọi service sẵn sàng sau khi khôi phục" wait_ready
@@ -902,6 +916,180 @@ backfilled() {
   same "$(paused_gap | jq -r '"\(.state) \(.matches)"')" "done 3" && same "$(gap_alerts)" 3
 }
 check "quét bù xong: đoạn đã quét và có một cảnh báo số lần 3" eventually 60 backfilled
+
+echo "14. Khôi phục PostgreSQL khi có lệnh quét (LLD 9.3 mục 10.3)"
+# lenh in mã lệnh quét vừa tạo cho Agent $1; xong là command_is trên hồ sơ của nó.
+lenh() { scan_one "$admin_jar" "$admin_csrf" "$1"; }
+xong() { command_is "$admin_jar" "$1" '.state == "succeeded" and .num_files == 48213'; }
+la() { command_is "$admin_jar" "$1" ".state == \"$2\""; }
+# scans_of in số lần quét khác nhau của Agent $1 mà kho đã nhận (OCSF Scan Activity).
+scans_of() { clickhouse_sql "SELECT uniqExact(event_id) FROM edr.events WHERE agent_id = '$1' AND class_uid = 6007"; }
+scans_are() { same "$(scans_of "$1")" "$2"; }
+am_running() { [[ -n "$("${compose[@]}" ps -q --status running agent-management)" ]]; }
+restore_am() { "$root/scripts/lab-restore.sh" restore "$@" "${compose[@]}" 2>&1; }
+for name in lenh1 lenh2 lenh3 lenh4; do
+  out="$(sim "$name" enroll || true)"
+  [[ "$out" =~ ^enrolled\ agent_id=([0-9a-f-]{36})$ ]] || { echo "  ✘ $name không đăng ký được: $out"; exit 1; }
+  declare "$name=${BASH_REMATCH[1]}"
+  agent_up "$name" -e EDR_AGENT_SIM_HOSTNAME="${hostnames[$name]}"
+done
+# Agent phải mở phiên một lần để server biết nó nhận được lệnh.
+# shellcheck disable=SC2154 # lenh1…lenh4 gán bằng declare ở vòng trên.
+ready_for_scan() { same "$(psql_super edr_agent_management "SELECT count(*) FROM agent WHERE agent_id IN ('$lenh1', '$lenh2', '$lenh3', '$lenh4') AND supported_commands <> '{}'")" 4; }
+require "bốn Agent mở phiên và khai nhận lệnh quét" eventually 60 ready_for_scan
+truoc="$(lenh "$lenh1")"
+require "lệnh trước lúc sao lưu chạy xong" eventually 30 xong "$truoc"
+agent_down lenh2
+agent_down lenh3
+agent_down lenh4
+cho="$(lenh "$lenh2")"     # Chờ gửi lúc sao lưu, quét xong sau đó.
+bi_huy="$(lenh "$lenh3")"  # Chờ gửi lúc sao lưu, bị người dùng huỷ sau đó.
+dang_chay="$(lenh "$lenh4")" # Đang chạy lúc sao lưu, quét xong sau đó.
+agent_up lenh4 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-4 -e EDR_AGENT_SIM_SCAN_DURATION=20s
+require "lệnh của KT-LENH-4 đang chạy" eventually 20 la "$dang_chay" running
+command_backup="$tmp/lenh-1.dump"
+require "sao lưu khi có lệnh chờ gửi và lệnh đang chạy" "$root/scripts/lab-restore.sh" backup "$command_backup" "${compose[@]}"
+
+agent_up lenh2 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-2
+check "sau sao lưu: KT-LENH-2 quét xong" eventually 30 xong "$cho"
+check "sau sao lưu: người dùng huỷ lệnh của KT-LENH-3" same \
+  "$(console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -X POST "$base/api/v1/commands/$bi_huy/cancel" | jq -r '.state')" cancelled
+sau="$(lenh "$lenh1")"
+check "sau sao lưu: lệnh mới của KT-LENH-1 chạy xong" eventually 30 xong "$sau"
+check "sau sao lưu: KT-LENH-4 quét xong" eventually 60 xong "$dang_chay"
+
+restored="$(restore_am "$command_backup" || true)"
+check "thiếu EDR_RESTORE_COMMANDS: script nêu hai lựa chọn, dịch vụ còn chạy" \
+  test "$(grep -c 'EDR_RESTORE_COMMANDS=cancel' <<<"$restored")" = 1 -a -n "$(am_running && echo co)"
+head -c "$(($(stat -c %s "$command_backup") / 2))" "$command_backup" >"$tmp/cut.dump"
+restored="$(EDR_RESTORE_COMMANDS=keep restore_am "$tmp/cut.dump" || true)"
+check "bản sao bị cụt: script thoát, dịch vụ còn chạy" \
+  test "$(grep -c 'không đọc được hết' <<<"$restored")" = 1 -a -n "$(am_running && echo co)"
+restored="$(EDR_RESTORE_COMMANDS=keep restore_am "$alert_backup" || true)"
+check "bản sao của Alert Management: script thoát, dịch vụ còn chạy" \
+  test "$(grep -c 'edr_alert_management, không phải edr_agent_management' <<<"$restored")" = 1 -a -n "$(am_running && echo co)"
+check "ba lần từ chối không đổi dữ liệu" la "$bi_huy" cancelled
+
+# Cắt đầu topic: vị trí "về đầu" không còn là 0. Tắt đột ngột Agent Management: tên
+# nó còn trong consumer group tới khi hết hạn phiên, script phải chờ.
+check "cắt đầu agent.cmdresult" redpanda_rpk topic trim-prefix agent.cmdresult -p 0 -o 1 --no-confirm
+"${compose[@]}" kill agent-management >/dev/null 2>&1
+restored="$(EDR_RESTORE_COMMANDS=keep restore_am "$command_backup" || true)"
+require "khôi phục với keep chạy tới cuối" grep -q '✔ đã khởi động lại agent-gateway agent-management' <<<"$restored"
+check "keep in từng lệnh được gửi tiếp" test "$(grep -c "^command_id=.* state=pending$" <<<"$restored")" = 2
+require "mọi service sẵn sàng sau khi khôi phục với keep" wait_ready
+check "lệnh chờ gửi mà Agent đã quét về Xong" eventually 60 xong "$cho"
+check "lệnh đang chạy mà Agent đã quét về Xong" eventually 60 xong "$dang_chay"
+check "lệnh xong trước sao lưu giữ nguyên" xong "$truoc"
+check "lệnh tạo sau sao lưu không còn (404)" same \
+  "$(console_curl -b "$admin_jar" -o /dev/null -w '%{http_code}' "$base/api/v1/commands/$sau")" 404
+check "Prometheus đếm kết quả của lệnh không còn" \
+  eventually 60 prom_has 'edr_agent_command_records_skipped_total{reason="unknown_command"}>0'
+check "keep: lệnh đã huỷ sau sao lưu sống lại" la "$bi_huy" pending
+agent_up lenh3 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-3
+check "keep: lệnh sống lại được gửi và chạy xong" eventually 60 xong "$bi_huy"
+moi="$(lenh "$lenh1")"
+check "lệnh tạo sau khi khôi phục chạy xong" eventually 60 xong "$moi"
+check "KT-LENH-1 quét đúng ba lần" eventually 30 scans_are "$lenh1" 3
+check "KT-LENH-2 quét đúng một lần" scans_are "$lenh2" 1
+check "KT-LENH-4 quét đúng một lần" scans_are "$lenh4" 1
+
+agent_down lenh1
+agent_down lenh2
+agent_down lenh3
+cho="$(lenh "$lenh2")"    # Chờ gửi lúc sao lưu, quét xong sau đó.
+bi_bo="$(lenh "$lenh3")"  # Chờ gửi cho tới lúc khôi phục.
+bi_huy="$(lenh "$lenh1")" # Chờ gửi lúc sao lưu, bị người dùng huỷ sau đó.
+dang_chay="$(lenh "$lenh4")" # Đang chạy lúc sao lưu (KT-LENH-4 còn quét 20 giây một lần), quét xong sau đó.
+require "lệnh lần hai của KT-LENH-4 đang chạy" eventually 20 la "$dang_chay" running
+command_backup="$tmp/lenh-2.dump"
+require "sao lưu lần hai với ba lệnh chờ gửi và một lệnh đang chạy" "$root/scripts/lab-restore.sh" backup "$command_backup" "${compose[@]}"
+agent_up lenh2 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-2
+check "sau sao lưu lần hai: KT-LENH-2 quét xong" eventually 30 xong "$cho"
+check "sau sao lưu lần hai: KT-LENH-4 quét xong" eventually 60 xong "$dang_chay"
+console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -X POST -o /dev/null "$base/api/v1/commands/$bi_huy/cancel"
+# Một consumer lạ giữ chỗ trong group của Agent Management: script phải dừng, không mở lại
+# dịch vụ, vì group chưa về đầu topic thì kết quả đã nhận sẽ mất. Bỏ consumer rồi chạy lại.
+"${compose[@]}" run -d --no-deps --name "$project-chiem-group" --entrypoint rpk redpanda-config \
+  topic consume agent.cmdresult -g edr-agent-management-cmdresult-v1 >/dev/null 2>>"$sim_log"
+restored="$(EDR_RESTORE_COMMANDS=cancel restore_am "$command_backup" || true)"
+check "group còn thành viên: script dừng, dịch vụ chưa mở lại" \
+  test "$(grep -c 'không đưa được group edr-agent-management-cmdresult-v1' <<<"$restored")" = 1 -a -z "$(am_running && echo co)"
+docker rm -f "$project-chiem-group" >/dev/null
+restored="$(EDR_RESTORE_COMMANDS=cancel restore_am "$command_backup" || true)"
+require "khôi phục với cancel chạy tới cuối" grep -q '✔ đã khởi động lại agent-gateway agent-management' <<<"$restored"
+check "cancel in từng lệnh bị huỷ" test "$(grep -c "^command_id=.* state=cancelled$" <<<"$restored")" = 3
+require "mọi service sẵn sàng sau khi khôi phục với cancel" wait_ready
+check "cancel: lệnh Agent đã quét vẫn về Xong" eventually 60 xong "$cho"
+check "cancel: lệnh đang chạy mà Agent đã quét về Xong" eventually 60 xong "$dang_chay"
+for id in "$bi_bo" "$bi_huy"; do
+  check "cancel: lệnh chưa gửi là Đã huỷ, lý do khôi phục" \
+    command_is "$admin_jar" "$id" '.state == "cancelled" and .cancel_reason == "database_restored"'
+done
+agent_up lenh3 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-3
+moi="$(lenh "$lenh3")"
+check "cancel: lệnh mới của KT-LENH-3 chạy xong" eventually 60 xong "$moi"
+check "KT-LENH-3 chỉ quét lệnh sống lại và lệnh mới" eventually 30 scans_are "$lenh3" 2
+check "KT-LENH-2 quét đúng hai lần" scans_are "$lenh2" 2
+check "kiểm toán ghi lựa chọn của người vận hành" same "$(psql_super edr_agent_management \
+  "SELECT count(*) FROM audit_events WHERE actor_type = 'operator' AND action = 'agent_command.cancel' AND details->>'reason' = 'database_restored'")" 3
+for name in lenh2 lenh3 lenh4; do agent_down "$name"; done
+
+echo "15. Thời gian từ lúc bấm tới lúc Agent nhận lệnh (Phase 4, Q32)"
+# receive_buckets in "số lệnh nhận trong 5 giây" và "tổng số lệnh" từ histogram của
+# Agent Management, cách nhau một dấu cách. Số đo bắt đầu lại ở lần khôi phục trên.
+receive_buckets() {
+  "${compose[@]}" exec -T prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=edr_agent_command_receive_seconds_bucket' |
+    jq -r '[.data.result[] | {le: .metric.le, n: (.value[1] | tonumber)}] | # Prometheus ghi mốc 5 thành "5.0".
+      "\(map(select((.le | tonumber?) == 5))[0].n // 0) \(map(select(.le == "+Inf"))[0].n // 0)"'
+}
+received_all() { local fast total; read -r fast total <<<"$(receive_buckets)" && ((total >= receive_before + 200)); }
+for name in lenh1 lenh2 lenh3 lenh4; do
+  agent_up "$name" -e EDR_AGENT_SIM_HOSTNAME="${hostnames[$name]}" -e EDR_AGENT_SIM_SCAN_DURATION=0s
+done
+online() { same "$(console_curl -b "$admin_jar" "$base/api/v1/machines?connection=online&q=KT-LENH" | jq '.items | length')" 4; }
+require "bốn Agent online" eventually 60 online
+# Prometheus thu 15 giây một lần: chờ một lượt để mốc đầu gồm mọi lệnh trước đó.
+sleep 16
+read -r fast_before receive_before <<<"$(receive_buckets)"
+# Mỗi vòng một đợt bốn Máy: một Máy chỉ có một lệnh quét chưa kết thúc.
+rounds=0
+for ((round = 1; round <= 50; round++)); do
+  batch="$(scan_agents "$admin_jar" "$admin_csrf" "" "$lenh1" "$lenh2" "$lenh3" "$lenh4")"
+  same "$(jq -r '[.targets[].result] | unique | join(",")' <<<"$batch")" created || break
+  batch_id="$(jq -r '.batch_id' <<<"$batch")"
+  batch_done() { same "$(console_curl -b "$admin_jar" "$base/api/v1/commands?batch_id=$batch_id&states=succeeded&limit=100" | jq '.items | length')" 4; }
+  deadline=$((SECONDS + 30))
+  until batch_done; do ((SECONDS < deadline)) || break 2; sleep 0.2; done
+  rounds=$round
+done
+check "200 lệnh chạy xong ($((rounds * 4)))" same "$rounds" 50
+require "Prometheus thu đủ 200 lệnh" eventually 60 received_all
+read -r fast total <<<"$(receive_buckets)"
+check "p95 không quá 5 giây: $((fast - fast_before))/$((total - receive_before)) lệnh tới Agent trong 5 giây" \
+  test $(((fast - fast_before) * 100)) -ge $(((total - receive_before) * 95))
+# Chặn Agent Management ghi agent.downlink: lệnh vẫn được tạo, chỉ mất thông báo.
+downlink_acl=(--deny-principal User:agent-management --operation write --topic agent.downlink)
+require "chặn thông báo trên agent.downlink" redpanda_rpk security acl create "${downlink_acl[@]}"
+mat="$(lenh "$lenh1")"
+sent_at=$SECONDS
+check "mất thông báo: Agent vẫn nhận lệnh và quét xong trong 90 giây" eventually 90 xong "$mat"
+echo "    nhận sau tối đa $((SECONDS - sent_at)) giây"
+check "thông báo đã mất thật: Agent Management không ghi được agent.downlink" \
+  grep -q 'không phát được thông báo Agent' <<<"$("${compose[@]}" logs --since 2m --no-log-prefix agent-management 2>/dev/null)"
+redpanda_rpk security acl delete "${downlink_acl[@]}" --no-confirm >/dev/null
+
+# Đường lệnh không đi qua kho sự kiện và cảnh báo (LLD 9.3 mục 10.2).
+"${compose[@]}" stop alert-management detection-engine event-normalize event-sink clickhouse >/dev/null 2>&1
+khong_kho="$(lenh "$lenh2")"
+check "Alert Management, Vector và ClickHouse dừng: lệnh vẫn quét xong" eventually 60 xong "$khong_kho"
+"${compose[@]}" up -d --wait clickhouse event-normalize event-sink detection-engine alert-management >/dev/null 2>&1
+"${compose[@]}" stop agent-management >/dev/null 2>&1
+check "Agent Management dừng: trang Lệnh nhận lỗi tạm thời, không phải danh sách trống" same \
+  "$(console_curl -b "$admin_jar" -w ' %{http_code}' "$base/api/v1/commands" | tr -d '\n' | jq -Rr 'capture("\"code\":\"(?<c>[A-Z_]+)\".* (?<h>[0-9]+)$") | "\(.c) \(.h)"')" "TEMPORARILY_UNAVAILABLE 503"
+"${compose[@]}" up -d --wait agent-management >/dev/null 2>&1
+require "mọi service sẵn sàng sau hai lần dừng" wait_ready
+for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
 
 echo "13. Sự kiện gốc của cảnh báo: đọc được rồi đã quá hạn lưu (LLD 06.19 mục 6.4)"
 # Hạn mới chỉ áp cho dòng ghi sau đó (06.4 mục 4), nên các ca trước không đổi. 150

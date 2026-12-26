@@ -27,7 +27,7 @@ import (
 // commandGroups là các nhóm lệnh con của Agent Management (từ đầu của
 // os.Args[1:]); Command rẽ nhánh theo nhóm rồi theo lệnh. Thêm nhóm mới thì
 // thêm vào đây, vào Command và vào chuỗi hướng dẫn bên dưới.
-var commandGroups = []string{"ca", "group", "token", "cert", "migrate", "uninstall-key", "receive-cursor", "receive-hold"}
+var commandGroups = []string{"ca", "group", "token", "cert", "migrate", "uninstall-key", "receive-cursor", "receive-hold", "command"}
 
 // IsCommand báo args (os.Args[1:]) có phải lệnh con của Agent Management
 // không, để hàm main chọn chạy lệnh con thay cho service.
@@ -59,6 +59,9 @@ func IsCommand(args []string) bool {
 //	                      dịch vụ còn dừng (06.1 Q50); role agent_management_restore.
 //	receive-hold reconcile
 //	                      đối soát và thu hẹp phạm vi chặn; --agent giới hạn Agent.
+//	command restored keep|cancel
+//	                      giữ hay huỷ lệnh đang chờ sau khi restore PostgreSQL,
+//	                      khi các dịch vụ còn dừng (LLD 9.3 mục 10.3).
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -71,7 +74,7 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		return postgres.RunMigrationCommand(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL", Migrate)
 	}
 	if len(args) < 2 {
-		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke | receive-cursor import | receive-hold restore | receive-hold reconcile")
+		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke | receive-cursor import | receive-hold restore | receive-hold reconcile | command restored")
 	}
 	if args[0] == "receive-hold" {
 		return receiveHoldCommand(ctx, args[1:], stdout)
@@ -105,6 +108,8 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		// Tài liệu đi qua stdin để người vận hành nối thẳng hai lệnh hoặc
 		// đọc từ tệp, không cần mount chung thư mục giữa hai container.
 		return importCommand(ctx, os.Stdin, stdout)
+	case "command restored":
+		return commandRestoredCommand(ctx, args[2:], stdout)
 	default:
 		return fmt.Errorf("không có lệnh con %q", args[0]+" "+args[1])
 	}
@@ -308,6 +313,8 @@ func tokenCreateCommand(ctx context.Context, args []string, stdout io.Writer) er
 //     "revoked serial=… agent_id=… revocation_seq=…"; đã thu hồi từ trước thì
 //     một dòng "already revoked".
 //
+// Lệnh bị huỷ theo mà không ghi được kiểm toán thì in mã các lệnh đó ra stderr.
+//
 // Trả lỗi khi cờ sai, thiếu EDR_AGENT_MANAGEMENT_DATABASE_URL, không có
 // chứng chỉ nào khớp, hay database lỗi.
 func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) error {
@@ -331,9 +338,16 @@ func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) err
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	revoked, err := RevokeCertificates(ctx, db, spec)
+	spec.RequestedBy = cliActorID()
+	revocation, err := RevokeCertificates(ctx, db, spec)
 	if err != nil {
 		return err
+	}
+	revoked := revocation.Certificates
+	if ids := revocation.UnauditedCommands; len(ids) > 0 {
+		// stderr, để script đọc stdout không gặp dòng lạ. Không in được cảnh báo thì vẫn phải
+		// in kết quả thu hồi, nên bỏ qua lỗi.
+		_, _ = fmt.Fprintf(os.Stderr, "đã thu hồi và huỷ các lệnh %v, nhưng không ghi được kiểm toán của chúng\n", ids)
 	}
 	if len(revoked) == 0 {
 		_, err = fmt.Fprintln(stdout, "already revoked")

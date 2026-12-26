@@ -1,10 +1,20 @@
 # LLD luồng 9.3 · Gửi xuống Agent
 
-**Trạng thái** Đã duyệt (người dùng, 25/12/2026), chưa có mã. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
+**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-1`, chờ người dùng xem PR. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
 
 **Thay đổi 25/12/2026** Bản đầu, viết theo Q1–Q13, Q25, Q27, Q29, Q32 của Phase 4 (người dùng, 25/12/2026). Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 13, chờ duyệt.
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt LLD này, gồm cả mười điểm Đ1–Đ10 và ba điều nêu dưới bảng ở mục 1.2. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.2, việc mở 1; các tài liệu ở mục 13. Chưa sửa theo: khối Protobuf ở 06.1, 06.4, 06.11, `lab/mtls/uplink.proto`, `buf.yaml` và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 03 và 04; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 12.
+
+**Thay đổi 25/12/2026** Ticket 02 và 03, không đổi quyết định nào ở mục 1; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) Các khối Protobuf chuyển sang 06.1, 06.4, 06.11; mục 6.1–6.3 giữ bảng tóm tắt và khối `agent_command.proto`. (2) Gửi lại cùng `batch_id` mà đổi thứ tự `agent_ids` thì coi là yêu cầu khác. (3) Agent Gateway tính trần 600 bản ghi cả với lô broker chưa xác nhận, nên số đo bị chặn cũng tăng khi Redpanda dừng. (4) Lọc theo nhóm ngoài phạm vi mà không ghi được kiểm toán thì trả 503, như mở một lệnh. (5) Trang Máy có thêm lý do tắt nút: Máy chưa có Agent hiện hành. Sửa theo: mục 6; 06.1, 06.4, 06.11, 06.23 mục 1.1, `lab/mtls/uplink.proto`, `buf.yaml`, `scripts/proto-sync.sh`. Chưa sửa theo: không có. Dòng này giải quyết phần Protobuf ở "Chưa sửa theo" của dòng trên.
+
+**Thay đổi 25/12/2026** Ticket 04 và 06, không đổi quyết định nào ở mục 1. (1) "Lần quét gần nhất" đọc cả báo cáo do Agent bản cũ gửi, ghi nguồn là "Agent không báo nguồn". (2) Mốc hoạt động liền 1 giờ ở mục 5.3 còn đặt lại khi consumer `agent.cmdresult` phải vào lại group, ví dụ lúc topic bị tạo lại. (3) Số đo `edr_agent_command_ended_total` đếm cả lệnh cũ bị kết thúc lúc tạo lệnh mới. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
+**Thay đổi 25/12/2026** Ticket 05, 07 và 08, không đổi quyết định nào ở mục 1. (1) Danh sách lệnh chỉ tự làm mới khi trang đang hiện lệnh chưa kết thúc, đúng mục 9; muốn thấy lệnh người khác vừa tạo thì bấm **Làm mới**. (2) "Của tôi" ghi tên đăng nhập lên địa chỉ, nên gửi địa chỉ cho người khác vẫn ra đúng các lệnh đó; phiên đăng nhập trả thêm `username` (06.23 mục 3). Sửa theo: mục 9. Chưa sửa theo: không có.
+
+**Thay đổi 25/12/2026** Ticket 09, 10 và 11, không đổi quyết định nào ở mục 1. (1) Trang Máy giữ Máy đã chọn cả khi đổi bộ lọc, để gom Máy từ nhiều lần tìm. (2) `keep` chỉ in và ghi kiểm toán lệnh còn hạn; lệnh quá hạn thì bộ dọn kết thúc như thường. `cancel` tính cả lệnh quá hạn. (3) Bước đọc thử tệp và so tên database áp cho cả bản sao của Alert Management; cách nạp của Alert Management giữ nguyên. Sửa theo: mục 9, 10.3. Chưa sửa theo: không có.
+
+**Thay đổi 25/12/2026** Sau review cả đợt (ticket 12), không đổi quyết định nào ở mục 1; các điểm dưới đây là đề xuất của người viết, chờ người dùng xem ở PR Đợt 1. (1) Agent gửi kết quả lệnh trước lô telemetry kế tiếp. (2) Mốc hoạt động liền 1 giờ đặt lại cả khi broker không trả lời lúc topic yên, và khi kết quả không áp được. (3) Huỷ một lệnh hệ thống vừa tự huỷ cũng trả thành công. (4) Hạn chứng chỉ lúc tạo lệnh so bằng đồng hồ PostgreSQL, như lúc kiểm phiên. (5) Nạp bản sao chỉ `COMMIT` khi `pg_restore` đọc xong tệp. Sửa theo: mục 5.3, 5.4, 7, 10.3, 12, 16. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -330,7 +340,7 @@ WITH due AS (
 UPDATE agent_command c SET state = 'unknown', ended_at = $1 FROM due WHERE c.command_id = due.command_id;
 ```
 
-**Không tính lúc Agent Management ngừng là Agent im lặng.** Câu thứ hai chỉ chạy khi Agent Management đã hoạt động liền 1 giờ. Mốc này đặt lại lúc tiến trình khởi động, khi một lượt quét hạn lỗi, và khi consumer `agent.cmdresult` gặp lỗi đọc khác với hết hạn chờ. Lỗi của các consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không làm lệnh kẹt. Không có mốc này thì Agent Management ngừng 25 giờ rồi mở lại sẽ ghi Không rõ kết quả cho mọi lệnh đang chạy, trước khi Agent kịp nối lại.
+**Không tính lúc Agent Management ngừng là Agent im lặng.** Câu thứ hai chỉ chạy khi Agent Management đã hoạt động liền 1 giờ. Mốc này đặt lại lúc tiến trình khởi động, khi một lượt quét hạn lỗi, và khi consumer `agent.cmdresult` không đọc được hoặc không áp được kết quả. Hết hạn chờ mà không có bản tin nào thì consumer hỏi broker: broker trả lời mới là topic yên, không trả lời là không đọc được, vì thư viện Kafka báo hai trường hợp giống nhau khi dịch vụ mở lên lúc Redpanda dừng. Lỗi của các consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không làm lệnh kẹt. Không có mốc này thì Agent Management ngừng 25 giờ rồi mở lại sẽ ghi Không rõ kết quả cho mọi lệnh đang chạy, trước khi Agent kịp nối lại.
 
 `FetchCommands` tự kiểm `expires_at`, nên lệnh quá hạn không được gửi dù lượt quét chưa kịp chạy. Server kiểm hạn chỉ bằng đồng hồ của Agent Management. Agent kiểm lại trước khi quét bằng giờ của Agent Gateway, có dung sai (mục 7). Đồng hồ Agent Management lùi thì hạn tới muộn hơn; nhảy tới thì hạn tới sớm, và lệnh đã Hết hạn không sống lại.
 
@@ -356,7 +366,7 @@ SET state = 'cancelled', ended_at = $2, cancel_reason = 'user', cancelled_by = $
 WHERE command_id = $1 AND state = 'pending';
 ```
 
-Hai việc này khoá cùng một dòng nên chỉ có hai kết cục. Huỷ trước thì lệnh không còn gửi được và Agent không nhận. Gửi trước thì huỷ nhận `COMMAND_ALREADY_SENT`. Huỷ lại một lệnh đã huỷ trả thành công, không ghi thêm kiểm toán.
+Hai việc này khoá cùng một dòng nên chỉ có hai kết cục. Huỷ trước thì lệnh không còn gửi được và Agent không nhận. Gửi trước thì huỷ nhận `COMMAND_ALREADY_SENT`. Huỷ lại một lệnh đã huỷ, kể cả lệnh hệ thống vừa tự huỷ, trả thành công và không ghi thêm kiểm toán.
 
 **Khi Agent không còn nhận lệnh được.** Ba nơi gọi `revokeAgentCertificates` (duyệt thay bản cài, thu hồi khẩn cấp, CLI `cert revoke`) kết thúc mọi lệnh chưa xong của bản cài ngay sau khi thu hồi, trong cùng giao dịch. Mỗi bản cài chỉ có một chứng chỉ còn hiệu lực, nên thu hồi xong là nó không nhận lệnh và không báo kết quả được nữa.
 
@@ -382,105 +392,17 @@ Kiểm toán hỏng thì ba nơi xử lý như sau:
 
 ### 6.1 Agent và Agent Gateway
 
-Thêm vào `proto/edr/lab/uplink/v1/uplink.proto`. Khi viết mã, khối này chuyển sang bản chép ở 06.1 và `lab/mtls/uplink.proto`.
+Protobuf nằm ở [06.1, "Protobuf tối thiểu cho lab"](01-giao-tiep-agent-server.md#protobuf-tối-thiểu-cho-lab) (`uplink.proto`). Phần dành cho lệnh:
 
-```protobuf
-// Loại lệnh server gửi được. Agent khai các loại mình làm được trong Hello.
-enum CommandKind {
-  COMMAND_KIND_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua khi Agent khai.
-  COMMAND_KIND_SCAN = 1; // Quét Máy. Số 2 dành cho khôi phục tệp cách ly (Đợt 3).
-}
+| Phần | Việc |
+| --- | --- |
+| `Hello.supported_commands` = 10 | Các loại lệnh Agent nhận được trong phiên, tối đa 32 giá trị khác nhau. Rỗng thì server không gửi `Command`. `last_command_seq` không dùng nữa (Đ2) |
+| `GatewayFrame.command` = 10 | Một lệnh: mã, hạn theo giờ server, kiểu quét. Có thể tới nhiều lần với cùng mã |
+| `CommandResultBatchV1` | Payload v1 của `STREAM_COMMAND_RESULT`. Mỗi bản ghi là ảnh chụp đầy đủ của một lệnh: trạng thái, giờ bắt đầu và xong theo đồng hồ Máy, lý do, chi tiết, kết quả quét (Đ3) |
+| `CommandState` | `RECEIVED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED` |
+| `CommandResultReason` | `UNSUPPORTED`, `SCAN_ENGINE`, `AGENT_STOPPED`, `EXPIRED_BEFORE_START`. Server lưu tên viết thường; số lạ, hoặc thiếu lý do khi Lỗi hay Bị gián đoạn, lưu `other` |
 
-message Hello {
-  // … các trường 1–9 giữ nguyên.
-  // Trường 4, last_command_seq: không dùng nữa (LLD 9.3 Đ2). Agent gửi 0, server không đọc.
-  // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
-  // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
-  repeated CommandKind supported_commands = 10;
-}
-
-message GatewayFrame {
-  oneof body {
-    // … các trường 1–5 giữ nguyên.
-    // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
-    Command command = 10;
-  }
-  // 11–19: chiều xuống, dành cho policy và các phần sau của LLD 9.3, 9.5 và 9.7.
-  reserved 11 to 19;
-}
-
-// Một lệnh gửi xuống. Có thể tới nhiều lần với cùng command_id.
-message Command {
-  // UUID của lệnh. Agent ghi xuống đĩa trước khi làm; gặp lại thì chỉ báo lại trạng thái.
-  string command_id = 1;
-  // Hạn theo giờ server, mili giây UTC. Quá hạn mà chưa bắt đầu thì không làm nữa (mục 7).
-  int64 expires_at_unix_ms = 2;
-  // Việc phải làm.
-  oneof body {
-    // Quét Máy.
-    ScanCommand scan = 10;
-  }
-}
-
-// Kiểu quét.
-enum ScanMode {
-  SCAN_MODE_UNSPECIFIED = 0; // Không hợp lệ; Agent báo Lỗi, lý do UNSUPPORTED.
-  SCAN_MODE_QUICK = 1; // Quét nhanh.
-  SCAN_MODE_FULL = 2; // Quét toàn bộ.
-}
-
-// Tham số của lệnh quét.
-message ScanCommand {
-  ScanMode mode = 1; // Kiểu quét người dùng chọn.
-}
-
-// Payload của STREAM_COMMAND_RESULT, payload_version = 1.
-message CommandResultBatchV1 {
-  repeated CommandResultItemV1 results = 1; // Phần tử thứ i là bản ghi first_seq + i.
-}
-
-// Trạng thái của lệnh trên Máy.
-enum CommandState {
-  COMMAND_STATE_UNSPECIFIED = 0; // Không hợp lệ, server đếm và bỏ qua.
-  COMMAND_STATE_RECEIVED = 1; // Đã ghi mã lệnh xuống đĩa, chưa bắt đầu.
-  COMMAND_STATE_RUNNING = 2; // Đang quét.
-  COMMAND_STATE_SUCCEEDED = 3; // Quét xong.
-  COMMAND_STATE_FAILED = 4; // Không quét được hoặc quét hỏng.
-  COMMAND_STATE_INTERRUPTED = 5; // Dừng dở, không tự chạy lại.
-}
-
-// Vì sao lệnh Lỗi hoặc Bị gián đoạn. Server lưu tên bỏ tiền tố, viết thường. Số chưa biết, hoặc 0 khi FAILED hay INTERRUPTED, được lưu là other; Console hiện "Lý do khác".
-enum CommandResultReason {
-  COMMAND_RESULT_REASON_UNSPECIFIED = 0; // Không có lý do, dùng cho RECEIVED, RUNNING và SUCCEEDED.
-  COMMAND_RESULT_REASON_UNSUPPORTED = 1; // Agent không làm được loại lệnh hoặc kiểu quét này.
-  COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
-  COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
-  COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
-}
-
-// Ảnh chụp đầy đủ của một lệnh trên Máy.
-message CommandResultItemV1 {
-  string command_id = 1; // Mã lệnh từ frame Command.
-  CommandState state = 2; // Trạng thái hiện tại.
-  int64 started_at_unix_ms = 3; // Giờ bắt đầu theo đồng hồ Máy; 0 khi chưa bắt đầu.
-  int64 finished_at_unix_ms = 4; // Giờ xong hoặc dừng theo đồng hồ Máy; 0 khi chưa xong.
-  CommandResultReason reason = 5; // Lý do khi FAILED hoặc INTERRUPTED.
-  // Lời giải thích ngắn bằng UTF-8, Agent cắt còn 1.000 ký tự. Kiểu bytes chứ không phải string: một chuỗi
-  // sai UTF-8 làm Gateway không giải mã được cả lô và Agent phải dừng luồng.
-  bytes detail = 6;
-  // Kết quả riêng của từng loại lệnh.
-  oneof result {
-    ScanCommandResult scan = 10; // Chỉ có khi state là SUCCEEDED của lệnh quét.
-  }
-}
-
-// Kết quả của một lần quét theo lệnh (Đ3).
-message ScanCommandResult {
-  string scan_id = 1; // Trùng ScanReport.scan_id của cùng lần quét; 1–128 ký tự ASCII in được.
-  uint32 num_files = 2; // Số tệp đã quét.
-  uint32 num_detections = 3; // Số phát hiện.
-}
-```
+`detail` có kiểu `bytes` chứ không phải `string`: một chuỗi sai UTF-8 làm Gateway không giải mã được cả lô, và Agent phải dừng luồng.
 
 **Vì sao cần thêm một ngoại lệ trong `buf.yaml`.** Lấy số 10 ra khỏi dải `reserved 10 to 19` làm `buf breaking` báo quy tắc `RESERVED_MESSAGE_NO_DELETE`, dù dải này đặt ra chính là để dùng dần. Thêm `breaking.ignore_only` cho đúng quy tắc đó và đúng tệp `uplink.proto`. Các quy tắc cấm xoá trường, đổi số và đổi kiểu vẫn áp dụng cho tệp này.
 
@@ -496,22 +418,7 @@ message ScanCommandResult {
 
 ### 6.2 Báo cáo quét
 
-Thêm vào `proto/edr/lab/scan/v1/scan.proto` (bản chép ở 06.4). Hai trường tuỳ chọn; báo cáo của Agent bản cũ vẫn được nhận.
-
-```protobuf
-// Cái gì đã khởi động lần quét.
-enum ScanSource {
-  SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
-  SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
-  SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
-}
-
-message ScanReport {
-  // … các trường 1–3 giữ nguyên.
-  ScanSource source = 4; // Nguồn của lần quét (Q27).
-  string command_id = 5; // Mã lệnh khi source là COMMAND; rỗng ở các nguồn khác.
-}
-```
+Protobuf nằm ở [06.4, "Protobuf: lịch sử bảo vệ SCAN"](04-luoc-do-su-kien.md#protobuf-lịch-sử-bảo-vệ-scan). `ScanReport` thêm hai trường tuỳ chọn: `source` (không biết, lệnh, lịch) và `command_id`. Báo cáo của Agent bản cũ vẫn được nhận.
 
 Event normalize đổi hai trường này sang OCSF Scan Activity: `scan.type_id` là 1 (Manual) khi nguồn là lệnh, 2 (Scheduled) khi là lịch, 0 như hiện nay khi không biết; `command_uid` là mã lệnh. Đoạn dưới thay phần dựng sự kiện của `scan_report` trong `event-normalize-scan.vrl`:
 
@@ -534,29 +441,15 @@ Sau này thêm một giá trị `ScanSource` thì phải nâng Event normalize *
 
 ### 6.3 Agent Gateway và Agent Management
 
-Thêm vào các tệp đang có trong `proto/edr/internal/agentmanagement/v1/`:
+Các trường thêm vào hợp đồng đang có, khối đầy đủ ở [06.11](11-dang-ky-agent.md) và [06.1](01-giao-tiep-agent-server.md):
 
-```protobuf
-// agent_management.proto
-message OpenSessionRequest {
-  // … các trường 1–10 giữ nguyên.
-  repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
-}
-message OpenSessionResponse {
-  // … các trường 1–3 giữ nguyên.
-  bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
-}
-
-// agent_downlink.proto
-message SessionCheck {
-  // … các trường 1–2 giữ nguyên.
-  bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
-}
-enum AgentDownlinkKind {
-  // … các giá trị 0–2 giữ nguyên.
-  AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
-}
-```
+| Trường | Việc |
+| --- | --- |
+| `OpenSessionRequest.supported_commands` = 11 | Chép từ `Hello`. Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu |
+| `OpenSessionResponse.commands_waiting` = 4 | Có lệnh gửi được; Gateway gọi `FetchCommands` sau `HelloResult` và bí mật mã gỡ nếu có |
+| `SessionCheck.commands_waiting` = 3 | Chỉ có nghĩa khi phiên còn hiện hành; bù cho thông báo bị mất |
+| `AGENT_DOWNLINK_KIND_COMMAND_PENDING` = 3 | Có lệnh mới; Gateway gọi `FetchCommands` nếu đang giữ Agent |
+| `GetMachineResponse.supports_scan` = 8, `last_scan` = 9 | Khả năng Agent khai ở phiên gần nhất, không xét chứng chỉ; lần quét gần nhất |
 
 Phần còn lại nằm ở tệp mới `agent_command.proto` với service riêng, chạy trên cùng cổng gRPC của Agent Management. LLD này giữ bản chép:
 
@@ -707,25 +600,6 @@ message CancelCommandResponse {
 }
 ```
 
-`GetMachineResponse` thêm hai trường, message `LastScan` nằm cạnh nó trong `agent_administration.proto`:
-
-```protobuf
-message GetMachineResponse {
-  // … các trường 1–7 giữ nguyên.
-  bool supports_scan = 8; // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
-  LastScan last_scan = 9; // Vắng khi chưa có báo cáo quét nào.
-}
-
-// Lần quét gần nhất của Agent hiện hành.
-message LastScan {
-  google.protobuf.Timestamp finished_at = 1; // Giờ quét xong.
-  uint64 num_files = 2; // Số tệp đã quét.
-  uint64 num_detections = 3; // Số phát hiện.
-  string source = 4; // unknown, command hoặc schedule.
-  string command_id = 5; // Lệnh đã gây ra lần quét; rỗng ở nguồn khác.
-}
-```
-
 Cả năm RPC phải có trong bảng quyền theo danh tính mTLS của Agent Management (`mtls.RPCPolicy`); thiếu thì mọi lời gọi bị từ chối.
 
 ### 6.4 Topic và hai consumer
@@ -828,6 +702,7 @@ Lệnh đã nhận mà ghi sổ lỗi (đĩa đầy) thì giữ trạng thái m�
 9. **Tạo hàng đợi mới** thì xếp lại ảnh chụp của 100 lệnh gần nhất, vì bản ghi chưa `Ack` của hàng đợi cũ đã mất.
 10. **Giữ ít nhất 1.000 mã lệnh gần nhất**, không xoá theo giờ. Mỗi bản cài chỉ có một lệnh quét chưa kết thúc, nên 1.000 mã đủ cho nhiều năm.
 11. Luồng `COMMAND_RESULT` bị từ chối `UNSUPPORTED_VERSION` thì giữ bản ghi và thử lại ở phiên sau. Các luồng khác giữ quy tắc cũ của 06.1.
+12. **Kết quả lệnh không xếp sau telemetry.** Còn telemetry chưa gửi thì gửi kết quả lệnh trước lô telemetry kế tiếp. Máy vừa nối lại có thể còn dồn nhiều phút dữ liệu; chờ hết mới báo thì Console hiện Đã gửi dù Agent đang quét, và server gửi lại lệnh mỗi phút. Kết quả lệnh bị hẹn gửi lại thì telemetry vẫn đi.
 
 ## 8. Quyền và kiểm toán
 
@@ -874,11 +749,11 @@ Người không có `commands.write` không thấy nút **Quét ngay**, ô chọ
 - `/machines?machine_id=<id>` mở thẳng ngăn chi tiết của Máy đó, để các trang khác dẫn tới được.
 - "Lần quét gần nhất": giờ xong, số tệp, số phát hiện, nguồn. Chưa có thì ghi "Chưa có báo cáo quét".
 - "Lịch sử lệnh": 10 lệnh mới nhất của Máy, kèm liên kết sang trang Lệnh đã lọc theo Máy.
-- Danh sách Máy có ô chọn từng dòng, giữ lựa chọn khi sang trang.
+- Danh sách Máy có ô chọn từng dòng, giữ lựa chọn khi sang trang và khi đổi bộ lọc.
 
 **Trang Lệnh** (`/commands`, `/commands/{id}`)
 
-- Bộ lọc: Máy, nhóm, trạng thái, người tạo (có nút "Của tôi"), khoảng giờ tạo. Bộ lọc nằm trên URL. Lọc theo đợt thì tải 100 dòng một trang nên thấy trọn đợt, kèm dòng đếm theo trạng thái.
+- Bộ lọc: Máy, nhóm, trạng thái, người tạo (có nút "Của tôi"), khoảng giờ tạo. Bộ lọc nằm trên URL; "Của tôi" ghi tên đăng nhập của người xem lên đó. Lọc theo đợt thì tải 100 dòng một trang nên thấy trọn đợt, kèm dòng đếm theo trạng thái.
 - Chi tiết: người tạo, hạn, từng mốc giờ, "Tin cuối của Agent" (chưa có xác nhận thì ghi "Lần gửi gần nhất", chưa gửi lần nào thì không hiện), kết quả hoặc lý do, liên kết sang Máy, sang cảnh báo và sang các lệnh cùng đợt. Lệnh ở Chờ gửi có nút **Huỷ lệnh**, hỏi lại một lần.
 - Huỷ không kịp: "Lệnh đã được gửi tới Agent nên không huỷ được nữa", rồi tải lại trạng thái mới.
 - Không rõ kết quả: thêm dòng "Kết quả tới sau vẫn được ghi vào lệnh này". Lý do là thu hồi hoặc thay bản cài thì ghi "Agent đã bị thu hồi" hoặc "đã bị thay, không báo kết quả được nữa"; lý do là khôi phục thì ghi "Lệnh bị đóng khi khôi phục database".
@@ -936,12 +811,12 @@ Agent chỉ quét hai lần cùng một mã khi Máy bị khôi phục về ản
 Người vận hành phải chọn trước cách xử lý lệnh đang chờ, bằng biến `EDR_RESTORE_COMMANDS` của `scripts/lab-restore.sh` (Đ9). Thiếu biến này thì script thoát ngay, chưa dừng dịch vụ nào. Biến chỉ bắt buộc khi khôi phục Agent Management; sao lưu và khôi phục Alert Management giữ nguyên cách hiện nay.
 
 - `cancel`: Chờ gửi thành Đã huỷ, Đã gửi thành Không rõ kết quả vì có thể Agent đã quét, đều kèm lý do `database_restored`. Dùng khi không chắc; muốn quét thì tạo lại lệnh.
-- `keep`: gửi tiếp mọi lệnh còn hạn, **kể cả lệnh đã bị huỷ sau lúc sao lưu**.
+- `keep`: gửi tiếp mọi lệnh còn hạn, **kể cả lệnh đã bị huỷ sau lúc sao lưu**. Lệnh quá hạn không được giữ, bộ dọn kết thúc nó như thường (mục 5.3).
 
 Chọn trước để script chạy một mạch tới cuối. Nếu dừng giữa chừng chờ người chọn thì trong lúc đó mọi Agent mất kết nối. Phần đổi so với quy trình đang có, theo thứ tự:
 
-1. **Nạp bản sao.** Trước khi dừng dịch vụ, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên.
-   - Phải đọc thử trước vì tệp bị cụt làm `pg_restore` lỗi giữa chừng mà `psql` vẫn commit phần đã nhận.
+1. **Nạp bản sao.** Trước khi dừng dịch vụ, với cả bản sao của Alert Management, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên. Lệnh `COMMIT` chỉ được gửi sau khi `pg_restore` đọc xong tệp, nên nó chết giữa chừng thì cả giao dịch bị bỏ.
+   - Đọc thử trước để tệp bị cụt bị phát hiện khi dịch vụ còn chạy.
    - Thiếu `AUTHORIZATION` thì role migration mất quyền trên schema.
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
 2. **Migration và phạm vi chặn** như hiện nay.
@@ -1011,7 +886,7 @@ Hai seam đã chốt ở spec: **(1)** lab, Agent giả lập vào, API Gateway 
 | 2 | Dừng Agent Management, Gateway, Agent ở từng dòng của mục 10.1 | Đúng một lần quét, đúng trạng thái cuối |
 | 2 | Bỏ thông báo `agent.downlink`; Redpanda dừng lúc tạo | Agent nhận trong 90 giây |
 | 2 | Phiên bị thay giữa lúc lấy lệnh | Phiên cũ bị từ chối, phiên mới nhận lệnh |
-| 2 | 200 lượt huỷ chạy đua với `FetchCommands` | Mỗi lượt là "đã huỷ, Agent không nhận" hoặc "409, Agent nhận" |
+| 2 | Huỷ và `FetchCommands` cùng chờ một khoá dòng, theo cả hai thứ tự | Huỷ tới trước: đã huỷ, Agent không nhận. Lấy lệnh tới trước: 409, Agent nhận |
 | 2 | Bản ghi kết quả đảo thứ tự, trùng, tới sau Không rõ kết quả, Hết hạn, Đã huỷ | Kết quả thật đầu tiên thắng (mục 5.2) |
 | 2 | Bản tin sai header, sai Protobuf, mã không có, mã của Agent khác, `detail` không phải UTF-8, có byte NUL và dài 5.000 ký tự, `scan_id` dài 200 KiB, `command_id` của báo cáo quét không phải UUID | Bản tin sau vẫn được đọc; số đo đúng loại; trạng thái và số tệp vẫn được áp; phiên và luồng không dừng |
 | 2 | PostgreSQL dừng 5 phút khi có kết quả chờ (Đ8) | Không mất bản tin; tiếp tục khi có lại |
@@ -1114,4 +989,11 @@ Trường `last_command_seq` (Đ2) có một ca: Agent gửi số bất kỳ, se
 - Vòng hai: bản sao bị cụt làm database bị ghi dở, group chưa từng đọc làm script dừng nhầm, lệnh kết thúc vì thu hồi không nói lý do, lỗi của consumer khác chặn lượt quét im lặng.
 - Vòng ba: không còn lỗi mất dữ liệu, sai quyền hay kẹt ở mức vừa trở lên. Đã sửa: Máy ngủ khi đang quét bị báo Lỗi, đĩa đầy lúc quét xong, nạp nhầm bản sao của dịch vụ khác, và 12 chỗ chữ không khớp nhau.
 
-**Chưa chạy:** mọi thứ cần mã chưa có: vòng phiên của Gateway, hai consumer, quy tắc phía Agent ở mục 7, cả quy trình khôi phục trên lab, trần 600 bản ghi, ngưỡng 5 giây và 90 giây. Ticket đầu tiên dùng tới phần nào thì chạy phần đó.
+**Đã chạy với mã thật (25/12/2026, ticket 05–12)**, trên lab Compose với Agent giả lập:
+
+- **Thời gian** (Q32): 200 lệnh cho bốn Agent online, cả 200 tới Agent trong 5 giây. Chặn quyền ghi `agent.downlink` để mất thông báo: ba lần đo, Agent nhận sau tối đa 22, 18 và 18 giây, ngưỡng là 90.
+- **Khôi phục** (mục 10.3): `keep` và `cancel`, mỗi lần có lệnh chờ gửi, đang chạy, đã huỷ và tạo sau lúc sao lưu. Không Máy nào quét lần hai. Script thoát khi thiếu lựa chọn, bản sao bị cụt hoặc của dịch vụ khác, và dừng khi group còn thành viên. Tắt đột ngột Agent Management thì script chờ group hết hạn phiên rồi đi tiếp.
+- **Nâng cấp** (mục 11) từ cuối Phase 3: Agent bản cũ gửi sự kiện được sau từng bước, cả lúc nâng và lúc lùi. Bản sao chụp ở Phase 3 nạp được. Agent giữ kết quả qua lúc Gateway và Agent Management lùi về bản cũ.
+- **Kho dừng**: Alert Management, Vector và ClickHouse dừng thì lệnh vẫn quét xong.
+
+**Chưa chạy:** EDR Agent thật trên Windows (việc mở 2).

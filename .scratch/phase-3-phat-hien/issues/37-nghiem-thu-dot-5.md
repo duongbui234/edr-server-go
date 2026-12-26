@@ -20,7 +20,7 @@
 
 1. `make lab-smoke` đạt: `certutil` của Agent giả lập được thấy khi tìm, đếm, trong cây tiến trình và trong tệp JSON Lines; Prometheus giữ `edr_event_export_stored_bytes`.
 2. `make lab-console` đạt 18/18. Ca 18 đi qua trang Sự kiện, cây tiến trình, tệp xuất, truy vấn đã lưu, Read-only và người bị giới hạn nhóm Máy.
-3. `make lab-upgrade` đạt, thêm `scripts/lab-upgrade-phase3-dot4.sh` bắt đầu ở `241a594` (Đợt 4): sau nâng cấp, sự kiện chờ luật thành một cảnh báo số lần 3, cảnh báo cũ không bị đếm lại, sáu sự kiện cũ tìm được bằng `process.cmd_line`.
+3. `make lab-upgrade` đạt, thêm `scripts/lab-upgrade-phase3-dot4.sh` bắt đầu ở `26428a5` (Đợt 4): sau nâng cấp, sự kiện chờ luật thành một cảnh báo số lần 3, cảnh báo cũ không bị đếm lại, sáu sự kiện cũ tìm được bằng `process.cmd_line`.
 4. LLD 9.9 mục 3, 6, 9 và việc mở 4: đo lại trên 17,28 triệu sự kiện qua API của lab. Lượt đo phát hiện đếm mọi sự kiện của 24 giờ quá hạn 30 giây vì lát đếm cứ giãn ra rồi hết bộ nhớ; đã sửa, còn 17,3–17,8 giây.
 5. 04.3 v1.5: mục 8.1, 9.9, 11.5. Không có khung nét đứt nào phải đổi.
 6. Code review hai hướng (chuẩn và spec) trên toàn bộ Đợt 5. Đã sửa, có bài thử đỏ trước cho các lỗi hành vi:

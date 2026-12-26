@@ -65,6 +65,8 @@ locked_alert_counts() {
 
 # container_id in ID container của service $1 trong lab.
 container_id() { "${compose[@]}" ps -q "$1"; }
+# shellcheck source=scripts/lib-lab-commands.sh
+source "$root/scripts/lib-lab-commands.sh"
 
 # health in trạng thái healthcheck Docker của service $1 (healthy, unhealthy…).
 health() { docker inspect --format '{{.State.Health.Status}}' "$(container_id "$1")"; }
@@ -929,6 +931,44 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "đối chiếu sự kiện mới: lần chạy sau cũng thành cảnh báo IoC" eventually 60 ioc_alerted "$ioc_new"
   check "trang IoC cho thấy lần khớp gần nhất của mã" grep -qE '"last_match_at":"[0-9]' \
     <(console_curl -b "$jar" "$console_base/api/v1/ioc/entries?value=$ioc_hash")
+  # Quét theo lệnh (LLD 9.3): từ lúc bấm tới lúc có kết quả. Bản cài riêng, tên Máy vẫn là
+  # KT-05, để các ca đếm số thứ tự của bản cài chính giữ nguyên.
+  lab_api="$console_base" # Cho lib-lab-commands.sh.
+  scan_state="smoke-quet-$(date +%s)"
+  scan_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  scan_agent="$(sim_state="/var/lib/edr-agent-sim/$scan_state.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$scan_token" || true)"
+  scan_agent="${scan_agent#enrolled agent_id=}"
+  scan_ready() {
+    test "$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+      "SELECT supported_commands <> '{}' FROM agent WHERE agent_id = '$scan_agent'")" = t
+  }
+  # scan_stored đạt khi kho có đúng một báo cáo quét của bản cài, nguồn là lệnh (type_id 1)
+  # và mang mã lệnh.
+  scan_stored() {
+    test "$(clickhouse_sql "SELECT uniqExact(event_id), any(JSONExtractInt(raw, 'scan', 'type_id')), any(JSONExtractString(raw, 'command_uid'))
+      FROM edr.events WHERE agent_id = '$scan_agent' AND class_uid = 6007 FORMAT CSV")" = "1,1,\"$scan_command\""
+  }
+  # scan_alerted đạt khi phát hiện của lần quét thành đúng một cảnh báo "Cảnh báo tại máy".
+  scan_alerted() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(title || ':' || source || ':' || event_count, ' ') FROM alert WHERE entity_value LIKE '%$scan_agent%'")" = "Cảnh báo tại máy:endpoint:1"
+  }
+  agent_up "$scan_state"
+  check "KT-05 giữ phiên và khai nhận lệnh quét" eventually 30 scan_ready
+  scan_command="$(scan_one "$jar" "$csrf" "$scan_agent" || true)"
+  check "bấm quét KT-05 qua HTTPS tạo một lệnh" test -n "$scan_command"
+  check "lệnh quét xong, đủ các mốc, 48.213 tệp và 1 phát hiện" eventually 30 command_is "$jar" "${scan_command:-khong-co}" \
+    '.state == "succeeded" and .sent_at and .received_at and .started_at and .finished_at and .num_files == 48213 and .num_detections == 1'
+  check "báo cáo quét trong kho ghi nguồn là lệnh và mã lệnh" eventually 60 scan_stored
+  check "phát hiện của lần quét thành một cảnh báo" eventually 90 scan_alerted
+  check "chi tiết Máy có lần quét gần nhất, nguồn là lệnh" grep -q '"last_scan":{[^}]*"source":"command"' \
+    <(console_curl -b "$jar" "$console_base/api/v1/machines/$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" \
+      edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$scan_agent'")")
+  # Lệnh cho Máy đang tắt: chờ tới bước khôi phục PostgreSQL ở cuối bài, nơi lựa chọn cancel huỷ nó.
+  agent_down "$scan_state"
+  waiting_command="$(scan_one "$jar" "$csrf" "$scan_agent" || true)"
+  check "lệnh cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${waiting_command:-khong-co}" '.state == "pending"'
+
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
@@ -1063,13 +1103,18 @@ check "role phục hồi không đọc được hồ sơ Agent" fails_with 'perm
   psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
 check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
   restore_tool restore
-restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+restored="$(EDR_RESTORE_COMMANDS=cancel "$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
 check "khôi phục dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
 restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
 check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
   test "$(holds_of "$agent_id")" = "1:7-9"
 check "mọi service sẵn sàng sau khi khôi phục" wait_ready
+if [[ -n "${waiting_command:-}" ]]; then # Chỉ có khi luồng Administrator ở trên đã chạy.
+  check "khôi phục với cancel huỷ lệnh đang chờ, lý do khôi phục" \
+    test "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
+      "SELECT state || ':' || cancel_reason FROM agent_command WHERE command_id = '$waiting_command'")" = cancelled:database_restored
+fi
 # Agent báo mốc 9 còn bản sao có 6: Hello ghi khoảng loại 3 và nhận mốc 9,
 # không gỡ chặn; lô 10–12 không giao khoảng chặn nên nhận bình thường.
 check "KT-05 sau khi khôi phục nhận Ack tới 12 (10–12 không giao khoảng chặn)" \

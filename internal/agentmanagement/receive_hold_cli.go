@@ -123,8 +123,9 @@ func receiveHoldCommand(ctx context.Context, args []string, stdout io.Writer) er
 //
 // Tham số:
 //   - ctx: hạn của lệnh CLI.
-//   - db:  pool đăng nhập bằng agent_management_restore vào database của
-//     Agent Management.
+//   - db:  pool vào database của Agent Management, đăng nhập bằng
+//     agent_management_restore, hoặc bằng chính role runtime khi pool chỉ có
+//     một kết nối: kết nối đang hỏi không được đếm.
 //
 // Trả nil khi không còn phiên runtime; lỗi nêu số phiên còn mở khi Agent
 // Management (hay dịch vụ khác dùng role runtime) chưa dừng; lỗi khi đọc
@@ -132,12 +133,12 @@ func receiveHoldCommand(ctx context.Context, args []string, stdout io.Writer) er
 func refuseWhileServing(ctx context.Context, db *sql.DB) error {
 	var sessions int
 	if err := db.QueryRowContext(ctx, `
-		SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND datname = current_database()`,
+		SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND datname = current_database() AND pid <> pg_backend_pid()`,
 		runtimeRole).Scan(&sessions); err != nil {
 		return fmt.Errorf("kiểm Agent Management đã dừng: %w", err)
 	}
 	if sessions > 0 {
-		return fmt.Errorf("còn %d phiên PostgreSQL của %s: dừng Agent Gateway, Agent Management, Event Search và Detection engine trước khi lập phạm vi chặn", sessions, runtimeRole)
+		return fmt.Errorf("còn %d phiên PostgreSQL của %s: dừng Agent Gateway, Agent Management, Event Search và Detection engine rồi chạy lại", sessions, runtimeRole)
 	}
 	return nil
 }

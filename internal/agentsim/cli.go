@@ -72,6 +72,12 @@ type CLIConfig struct {
 	// ngắt sau khi server đã lưu mốc (kế hoạch mục 4, "Mất Ack sau khi lưu
 	// mốc"). Mặc định tắt: gửi hết hàng đợi như kt05.
 	DropAck bool `env:"EDR_AGENT_SIM_DROP_ACK"`
+	// Commands: vai của máy khi lệnh session nhận lệnh từ server: on, off
+	// (Agent bản cũ, không khai hỗ trợ) hoặc fail (bộ quét luôn lỗi).
+	Commands CommandMode `env:"EDR_AGENT_SIM_COMMANDS" envDefault:"on"`
+	// ScanDuration: một lần quét theo lệnh kéo dài bao lâu. Lab tăng lên để kịp
+	// dừng Agent giữa lúc quét. Không được âm.
+	ScanDuration time.Duration `env:"EDR_AGENT_SIM_SCAN_DURATION" envDefault:"2s"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -80,7 +86,7 @@ const (
 	cmdEnroll = "enroll"
 	// cmdKT05: chạy kịch bản KT-05 tới khi nhận Ack.
 	cmdKT05 = "kt05"
-	// cmdSession giữ phiên và heartbeat để Console quan sát kết nối.
+	// cmdSession: giữ phiên lâu dài, nối lại khi mất kết nối (Hold).
 	cmdSession = "session"
 	// cmdHello: mở phiên, in mốc telemetry trong HelloResult rồi đóng.
 	cmdHello = "hello"
@@ -142,7 +148,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	kt05     chạy kịch bản KT-05: đăng ký nếu chưa, xếp ba lần đăng nhập sai
 //	         vào hàng đợi, mở phiên, gửi mọi bản ghi chưa Ack (kể cả của lần
 //	         chạy trước bị tắt giữa chừng) và chờ Ack.
-//	session  giữ phiên và in Agent ID khi nhận HelloResult.
+//	session  đăng ký nếu chưa, gửi phần hàng đợi còn lại rồi giữ phiên tới khi
+//	         nhận tín hiệu dừng: báo Status mỗi phút, nối lại khi mất kết nối,
+//	         thoát với lỗi khi Gateway đóng phiên và không cho nối lại.
 //	hello    mở phiên bằng định danh đã lưu, in mốc telemetry server báo
 //	         trong HelloResult rồi đóng, không gửi lô.
 //	fetch-package
@@ -178,6 +186,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //   - stdout: nơi in kết quả, một dòng để script đọc được:
 //     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
+//     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp);
 //     "hello agent_id=… telemetry=…" (hello);
 //     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
 //     "run-file agent_id=… sha256=… batches=… acked=… acked_seq=…" (run-file);
@@ -222,6 +231,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// hình trước khi mở tệp trạng thái hay kết nối.
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
+	if cfg.ScanDuration < 0 { // 0 là quét xong ngay, dùng khi đo thời gian.
+		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
 	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
@@ -275,35 +287,33 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	})
 }
 
-// runSessionCommand gửi hàng đợi đã lưu rồi giữ phiên để Console quan sát. ctx điều
-// khiển vòng đời, env chứa cấu hình và định danh lưu trên đĩa. Trả lỗi
-// đăng ký, mở phiên, in kết quả hoặc lý do Gateway đóng phiên.
+// sessionReplyTimeout: hạn chờ trả lời của lệnh session. Lệnh giữ phiên lâu
+// dài nên không có hạn thì mạng đứt im lặng làm nó chờ Ack mãi. Bằng mặc định
+// của chế độ tải: lâu hơn nhiều so với một Ack bình thường.
+const sessionReplyTimeout = 30 * time.Second
+
+// runSessionCommand là lệnh con session: giữ phiên lâu dài (Hold) để Console
+// quan sát kết nối. In một dòng sau khi gửi hết phần hàng đợi có sẵn, rồi tiếp
+// tục giữ phiên và nối lại khi mất kết nối.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình, trạng thái và stdout do Main dựng.
+//
+// Trả nil khi được yêu cầu dừng; lỗi đăng ký, lỗi in kết quả, hoặc lý do
+// Gateway đóng phiên mà Agent không được nối lại.
 func runSessionCommand(ctx context.Context, env cliEnv) error {
 	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
 	if err != nil {
 		return err
 	}
-	// Connect thay hàng đợi đã nghỉ (QUEUE_EPOCH_RETIRED) bằng hàng đợi mới
-	// rồi nối lại, như Agent thật sau khi Máy khôi phục ảnh đĩa cũ.
-	session, err := Connect(ctx, env.sim, id, env.st)
-	if err != nil {
-		return rememberRevocation(ctx, env.st, err)
-	}
-	defer session.Close()
-	flushed, err := session.Flush(ctx)
-	if err != nil {
-		return rememberRevocation(ctx, env.st, err)
-	}
-	if _, err := fmt.Fprintf(env.stdout, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, flushed.Acked, flushed.AckedSeq); err != nil {
+	cfg := env.sim
+	cfg.ReplyTimeout = sessionReplyTimeout
+	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
+	return Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
+		_, err := fmt.Fprintf(env.stdout, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
 		return err
-	}
-	// Đọc để nhận SessionClosed ngay cả khi bài thử không gửi telemetry.
-	for ctx.Err() == nil {
-		if _, err := session.recv(); err != nil && ctx.Err() == nil {
-			return rememberRevocation(ctx, env.st, err)
-		}
-	}
-	return nil
+	})
 }
 
 // runHello là lệnh con hello: mở phiên bằng định danh đã lưu, in mốc
