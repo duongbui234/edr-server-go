@@ -24,3 +24,5 @@
 Giới hạn của ô thứ tư: một lần đọc gọn giữ tối đa 5.000 sự kiện. Nhiều hơn 5.000 cặp (IoC, bản cài) trong đoạn tối đa 5 phút thì có cặp không được báo ngay; khoảng trống `overflow` phủ đoạn đó và chờ người quyết quét bù. Cùng trần với đọc gọn của luật lọc (06.16 mục 4.2).
 
 Sửa thêm ngoài phạm vi: `TestPreviewContinuesAfterTheEngineRestarts` thỉnh thoảng đỏ khi kho dùng chung có phát hiện của Agent do test khác ghi; test nay tạm dừng luật chuyển thẳng.
+
+25/12/2026, **đã chốt** (người dùng, 25/12/2026) cả hai đề xuất của ticket này ở 06.17: đọc gọn chọn sự kiện theo cặp (bộ khoá khớp, bản cài), và lượt dọn xoá số đếm ngày cũ của từng IoC.
