@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
@@ -83,8 +84,8 @@ func TestUninstallSecretRotationKeepsBothSidesInStep(t *testing.T) {
 	require.NoError(t, a.report(reportStored, next))
 	usable() // Server đã ghi nhận, Agent chưa nghe.
 	require.NoError(t, a.report(reportStored, next), "báo lặp là thành công")
-	require.NoError(t, a.report(reportStored, 1), "báo muộn về bí mật cũ không đổi gì")
-	require.NoError(t, a.report(reportLost, 1), "báo mất muộn về bí mật cũ không đổi gì")
+	requireCommandError(t, a.report(reportStored, 1), codes.FailedPrecondition, "SECRET_VERSION_MISMATCH") // Báo muộn về bí mật cũ.
+	requireCommandError(t, a.report(reportLost, 1), codes.FailedPrecondition, "SECRET_VERSION_MISMATCH")
 	a.requireSecretState(t, secretAcknowledged, next, next)
 	require.False(t, a.secretWaiting(t))
 	requireCommandError(t, a.report(reportStored, next+1), codes.FailedPrecondition, "SECRET_VERSION_MISMATCH")
@@ -104,6 +105,52 @@ func TestUninstallSecretRotationKeepsBothSidesInStep(t *testing.T) {
 	require.NoError(t, a.report(reportStored, again))
 	a.requireSecretState(t, secretAcknowledged, again, again)
 	usable()
+}
+
+// TestUninstallSecretReportAcceptance: Gateway nói với Agent là đã ghi nhận hay đã mất chỉ dựa vào việc báo cáo được nhận, nên OK
+// chỉ có nghĩa đúng như vậy (LLD 9.7 mục 6.2 bước 6): đã lưu là phiên bản server đang dùng và chưa bị báo mất, đã mất là đúng
+// phiên bản đang dùng. Nhận nhầm một báo cáo thì Agent bỏ bí mật mà server còn dùng.
+func TestUninstallSecretReportAcceptance(t *testing.T) {
+	t.Parallel()
+	l := startUninstallLab(t)
+	refused := func(a *uninstallAgent, kind uplink.UninstallSecretReportKind, version uint64, reason string) {
+		t.Helper()
+		requireCommandError(t, a.report(kind, version), codes.FailedPrecondition, reason)
+	}
+
+	a := l.enrollForUninstall(t)
+	a.connect(t, 1)
+	refused(a, reportStored, 1, "SECRET_NOT_OFFERED")
+	refused(a, reportLost, 1, "SECRET_NOT_STORED")
+	a.receive(t)
+	refused(a, reportStored, 2, "SECRET_VERSION_MISMATCH")
+	require.NoError(t, a.report(reportStored, 1))
+	require.NoError(t, a.report(reportStored, 1))
+	require.NoError(t, a.report(reportLost, 1))
+	require.NoError(t, a.report(reportLost, 1))
+	refused(a, reportStored, 1, "SECRET_LOST") // Trả OK thì Gateway nói "đã ghi nhận" trong khi server không cấp mã được.
+	a.requireSecretState(t, secretLost, 1, 1)
+
+	next := l.mustRotate(t, a)
+	refused(a, reportStored, next, "SECRET_NOT_OFFERED")
+	a.receive(t)
+	refused(a, reportLost, next, "SECRET_NOT_STORED") // Bí mật chờ giao chưa phải là cái server đang dùng.
+	refused(a, reportStored, 1, "SECRET_LOST")
+	require.NoError(t, a.report(reportLost, 1))
+	a.requireSecretState(t, secretPending, next, 1)
+	require.NoError(t, a.report(reportStored, next))
+	refused(a, reportLost, 1, "SECRET_VERSION_MISMATCH")
+	refused(a, reportStored, 1, "SECRET_VERSION_MISMATCH")
+	a.requireSecretState(t, secretAcknowledged, next, next)
+
+	// Agent bản cũ không nhận tin trạng thái giữa phiên, nên giữ hành vi trước đây: báo đã lưu sau khi báo mất vẫn là OK.
+	legacy := l.enrollForUninstall(t)
+	legacy.openWith(t, nil)
+	legacy.receive(t)
+	require.NoError(t, legacy.report(reportStored, 1))
+	require.NoError(t, legacy.report(reportLost, 1))
+	require.NoError(t, legacy.report(reportStored, 1))
+	legacy.requireSecretState(t, secretLost, 1, 1)
 }
 
 // TestUninstallSecretRotationWaitsForCapableSession: phiên không biết kiểm mã, hoặc phiên qua Gateway bản cũ, không bao giờ nhận

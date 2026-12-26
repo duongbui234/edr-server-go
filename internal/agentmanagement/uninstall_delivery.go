@@ -28,7 +28,7 @@ type uninstallDelivery struct {
 	now                time.Time     // Giờ PostgreSQL sau khi giữ khoá.
 
 	// codeVersion là phiên bản mã gỡ Agent khai ở chính phiên này, 0 là chưa biết. Chỉ phiên biết kiểm mã mới nhận bí mật thay
-	// thế và mới gặp cách xử lý báo cáo muộn; Agent bản cũ giữ nguyên hành vi trước đây.
+	// thế và mới nghe trả lời cho báo cáo của nó; Agent bản cũ giữ nguyên hành vi trước đây.
 	codeVersion int
 	// waiting là bí mật Administrator vừa cấp lại, đang chờ Agent nhận; nil khi không có hoặc phiên này không nhận được.
 	waiting *deliverable
@@ -137,6 +137,7 @@ const (
 	markSecretLost   = `UPDATE agent SET uninstall_secret_lost_at = $2 WHERE agent_id = $1`
 	// promoteSecret đưa bí mật đang chờ lên làm hiện tại (LLD 9.7 mục 6.2 bước 5). $3 là phiên bản Agent báo đã lưu. Từ đây mã
 	// mới tính theo nó, và dấu báo mất của bí mật cũ hết ý nghĩa.
+	// #nosec G101 -- Câu SQL, không chứa bí mật nào.
 	promoteSecret = `
 		WITH ready AS (
 			DELETE FROM agent_secret_rotation WHERE agent_id = $1 AND secret_version = $3
@@ -206,12 +207,18 @@ type secretChange struct {
 
 // assess xét một báo cáo của Agent với trạng thái đang có.
 //
+// Gateway trả lời Agent chỉ dựa vào việc báo cáo có được nhận không, nên nhận nghĩa là đúng như báo cáo nói: đã lưu thì phiên
+// bản đó vừa thành, hoặc đang là, bí mật server dùng và chưa bị báo mất; đã mất thì đó là bí mật server đang dùng. Nhận nhầm
+// thì Agent bỏ bí mật mà server còn dùng, và không mã nào gỡ được Máy nữa. Mọi trường hợp khác là lỗi, kể cả báo cáo muộn về
+// một bí mật đã bị thay.
+//
 // Tham số:
 //   - version: phiên bản bí mật Agent nói tới, lớn hơn 0.
 //   - stored:  true là báo đã lưu, false là báo mất.
 //
-// Trả FAILED_PRECONDITION: SECRET_VERSION_MISMATCH khi server không biết phiên bản đó, SECRET_NOT_OFFERED khi phiên này chưa
-// từng được giao nó, SECRET_NOT_STORED khi báo mất một bí mật chưa từng xác nhận.
+// Trả thay đổi cần ghi, rỗng khi đã ghi từ trước. Lỗi là FAILED_PRECONDITION: SECRET_VERSION_MISMATCH khi phiên bản đó không
+// phải cái đang dùng hay đang chờ, SECRET_NOT_OFFERED khi phiên này chưa từng được giao nó, SECRET_NOT_STORED khi báo mất một
+// bí mật chưa từng xác nhận, SECRET_LOST khi báo đã lưu một bí mật đã báo mất.
 func (d uninstallDelivery) assess(version int64, stored bool) (secretChange, error) {
 	offered := d.offered.Valid && d.offered.Int64 == version
 	switch {
@@ -223,13 +230,13 @@ func (d uninstallDelivery) assess(version int64, stored bool) (secretChange, err
 			return secretChange{}, uninstallDeliveryError(codes.FailedPrecondition, "SECRET_NOT_OFFERED")
 		}
 		return secretChange{action: "agent.uninstall_secret.stored", update: promoteSecret, args: []any{version}}, nil
-	case d.knowsCodes() && version < d.current.version:
-		// Báo cáo muộn về bí mật đã bị thay: Agent báo lại nhiều lần nên một lần có thể tới sau khi bí mật mới đã được ghi nhận.
-		// Báo mất cái cũ không nói gì về cái đang dùng.
-		return secretChange{}, nil
 	case version != d.current.version:
 		return secretChange{}, uninstallDeliveryError(codes.FailedPrecondition, "SECRET_VERSION_MISMATCH")
 	case stored:
+		// Agent bản cũ không nghe trả lời giữa phiên, nên với nó báo đã lưu sau khi báo mất vẫn là một báo cáo lặp như trước.
+		if d.lostAt.Valid && d.knowsCodes() {
+			return secretChange{}, uninstallDeliveryError(codes.FailedPrecondition, "SECRET_LOST")
+		}
 		// STORED lặp không ghi đè thời điểm cũ, kể cả sau khi đã báo LOST.
 		if d.storedAt.Valid {
 			return secretChange{}, nil
