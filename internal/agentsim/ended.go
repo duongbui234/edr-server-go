@@ -107,20 +107,14 @@ func dropUplinkData(ctx context.Context, tx *sql.Tx) error {
 	if err := dropRestoreTemps(ctx, tx); err != nil {
 		return err
 	}
-	for _, query := range []string{
+	return deleteAll(ctx, tx,
 		`DELETE FROM queue_record`, // Trước stream_progress mà nó tham chiếu.
 		`DELETE FROM queue_gap`,
 		`DELETE FROM stream_progress`,
 		`DELETE FROM queue`,
 		`DELETE FROM owed_record`,
 		`DELETE FROM record_rejection`,
-		`DELETE FROM command`,
-	} {
-		if _, err := tx.ExecContext(ctx, query); err != nil {
-			return fmt.Errorf("xoá hàng đợi và sổ lệnh: %w", err)
-		}
-	}
-	return nil
+		`DELETE FROM command`)
 }
 
 // dropRestoreTemps xoá bản tạm của các lệnh khôi phục đang làm dở. Bình thường lần chạy sau của Agent dọn chúng
