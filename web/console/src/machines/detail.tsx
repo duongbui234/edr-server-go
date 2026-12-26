@@ -25,6 +25,7 @@ import {
   policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 import { awaitsSecret, shownInstallation } from "./lifecycle";
+import { ChangedNotice } from "../alerts/status";
 import { InstallationUninstall, type LifecycleNotice, type LifecycleTarget } from "./uninstall";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -273,6 +274,8 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove, s
     <section>
       <h3>Huỷ đăng ký và gỡ</h3>
       {shown && !current && <p className="text-sm text-muted-foreground">Nói về bản cài gần nhất, đăng ký lúc {machineTime(shown.enrolled_at)}.</p>}
+      {/* Bản cài đang chờ có thể vào ngay sau lần huỷ, nên ngăn đã chuyển sang nó; lời báo nói về bản cài cũ vẫn phải còn. */}
+      {settled && settled.agentID !== shown?.agent_id && <ChangedNotice notice={settled} />}
       {shown ? <InstallationUninstall detail={detail} installation={shown} notice={settled} onAct={onLifecycle} />
         : <p className="text-sm text-muted-foreground">Chưa có bản cài.</p>}
     </section>

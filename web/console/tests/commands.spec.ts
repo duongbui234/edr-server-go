@@ -248,7 +248,7 @@ for (const [name, items, reloaded] of [
     await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items, next_cursor: null } }));
     await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: reloaded }));
     await page.clock.runFor(30_000);
-    await expect(page.getByText(items.length ? "Máy không còn Agent hiện hành." : "Máy đã rời kết quả hiện tại.")).toBeAttached();
+    await expect(page.getByText(items.length ? "Máy không còn Agent hiện hành." : /^Máy đã rời kết quả hiện tại\./)).toBeAttached();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await dialog.getByRole("button", { name: "Thử lại" }).click();
     await expect.poll(() => sent.length).toBe(2);

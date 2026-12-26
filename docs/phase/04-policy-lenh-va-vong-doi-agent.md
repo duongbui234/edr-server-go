@@ -211,13 +211,13 @@ Mở <https://localhost> (chứng chỉ lab tự ký nên trình duyệt cảnh 
 2. Bấm **Khôi phục** tệp đó, rồi quét lại: tệp không bị cách ly nữa, và mục **Ngoại lệ tệp** nói ai đã khôi phục.
 3. Trang **Nhóm**, chọn Kế toán, đặt lịch quét. Trang Máy chuyển sang **Đã áp dụng** trong vài giây.
 4. Ở KT-05, bấm **Lấy mã gỡ**, ghi lý do, chép mã. Đóng hộp rồi tải lại trang: không còn thấy mã.
-5. Gõ mã ở "Máy". Lệnh dưới hỏi mã trên bàn phím; Agent đang chạy nền tự nhường cho nó:
+5. Gõ mã ở "Máy". Lệnh dưới đọc mã từ bàn phím mà không in câu hỏi: màn hình đứng yên thì gõ mã rồi Enter. Agent đang chạy nền tự nhường cho nó:
 
 ```sh
 scripts/compose.sh run --rm agent-sim uninstall
 ```
 
-Kết quả là `uninstalled agent_id=… report=acked`, có thể là `report=session-ended` khi server xử lý xong trước. Trang KT-05 ghi **Đã gỡ lúc…, bằng mã server đã cấp**, và trang **Cảnh báo** có một dòng mức Thấp. Muốn thử gõ sai thì gõ vài mã bất kỳ trước; mỗi lần chạy lại lệnh khi đang khoá thì khoá lại đủ 15 phút.
+Kết quả là `uninstalled agent_id=… report=acked`, có thể là `report=session-ended` khi server xử lý xong trước. KT-05 rời danh sách Máy, vì mặc định chỉ có Máy đang quản lý. Chọn **Đã kết thúc** ở ô Vòng đời Agent rồi mở nó: mục **Huỷ đăng ký và gỡ** ghi "Đã gỡ lúc… bằng mã server đã cấp". Trang **Cảnh báo** có một dòng mức Thấp. Muốn thử gõ sai thì gõ vài mã bất kỳ trước; mỗi lần chạy lại lệnh khi đang khoá thì khoá lại đủ 15 phút.
 
 Khi học xong, kiểm `echo "$COMPOSE_PROJECT_NAME"` vẫn in tên project tạm, rồi chạy `docker rm -f "$COMPOSE_PROJECT_NAME-kt05"`, `make lab-clean` và `unset COMPOSE_PROJECT_NAME token`.
 

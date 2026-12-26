@@ -1,14 +1,16 @@
 # LLD luồng 9.7 · Huỷ đăng ký và mã gỡ
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, chưa có mã ([ticket 34](../../.scratch/phase-4-policy-lenh/issues/34-lld-huy-dang-ky-va-ma-go.md)). HLD cha là [04.3 mục 9.7](../03-kien-truc-backend.md). Thu hồi khẩn cấp, danh sách thu hồi và đăng ký đã có ở [06.11](11-dang-ky-agent.md); đường cấp bí mật mã gỡ đã có theo [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md). Bản này chỉ thêm phần còn thiếu.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, đã có mã trên nhánh `phase4/dot-4`, chờ gộp PR ([ticket 34](../../.scratch/phase-4-policy-lenh/issues/34-lld-huy-dang-ky-va-ma-go.md)). HLD cha là [04.3 mục 9.7](../03-kien-truc-backend.md). Thu hồi khẩn cấp, danh sách thu hồi và đăng ký đã có ở [06.11](11-dang-ky-agent.md); đường cấp bí mật mã gỡ đã có theo [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md). Bản này chỉ thêm phần còn thiếu.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q6, Q7, Q8, Q22, Q23, Q24, Q25, Q30 của Phase 4 (người dùng, 25/12/2026), [ADR 0015](../adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md) và [ADR 0016](../adr/0016-ma-go-tu-mang-gio-het-han.md). Mười hai điểm Đ1–Đ12 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt cả mười hai điểm Đ1–Đ12. Sửa theo: mục 1.2, việc mở 1, [04.3](../03-kien-truc-backend.md) v1.16, [06.11](11-dang-ky-agent.md) việc mở 7, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, [LLD 9.3](09-03-gui-xuong-agent.md) mục 4.3 và 10.3, ADR 0016, kế hoạch, `GLOSSARY.md`, `CODING_STANDARDS.md`, spec và ticket 34, 36–39 của Phase 4. Chưa sửa theo: các mục còn lại ở mục 14, đổi cùng mã.
 
+**Thay đổi 26/12/2026** Ticket 35–40, viết mã và review cả đợt. Không đổi điểm nào trong Đ1–Đ12. Các điểm dưới đây là **đề xuất của người viết, chưa chốt**, chờ người dùng xem ở PR Đợt 4. (1) Trang nói được mã đã dùng hết hạn từ lúc nào và lần khôi phục nào làm mất hồ sơ, như mục 10 đòi: thêm `used_code_expires_at`, `unverified_restored_at`. Sửa theo: mục 8.3. (2) Danh sách Máy đã kết thúc để trống cả `agent_id`, để trang không cho quét hay chuyển nhóm. Sửa theo: mục 8.4. (3) Bí mật đang chờ mà server không mở được nữa thì lần Cấp lại sau thay nó; mất khoá mã hoá thì Cấp lại vẫn chạy và là lối ra. Sửa theo: mục 11. (4) Gateway hỏi lại mỗi 60 giây cả khi lần lấy bí mật giữa phiên lỗi. Sửa theo: mục 6.2 bước 3. (5) Agent: trần 4 bí mật không bỏ cái vừa nhận; bí mật trùng số mà khác nội dung thì giữ cái cũ; đĩa không ghi được thì vẫn gỡ; mỗi lúc một tiến trình gỡ. Sửa theo: mục 5.1, 6.1. (6) Khoá 15 phút tính theo từng lần khoá, nên mở sẵn nhiều lệnh gỡ không thêm lượt gõ. Sửa theo: mục 4.3. (7) Báo `STORED` cho bí mật đã báo mất thì bị từ chối. Sửa theo: mục 6.2 bước 4. (8) Áp tin gỡ không phát thông báo thu hồi, để Agent còn nhận được `Ack`. Sửa theo: mục 5.2. (9) Hai câu ở mục 10 đổi cho đúng hơn khi Máy đã có bản cài mới, và khi mã vừa bị huỷ vừa quá hạn. Sửa theo: mục 10. Các mục của tài liệu khác nêu ở mục 14 đã sửa cùng mã. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
-Hôm nay cách duy nhất để cắt một Máy là thu hồi chứng chỉ khẩn cấp, vốn dành cho nghi lộ khoá. Phần mềm trên Máy thì không gỡ được đúng cách: bí mật mã gỡ đã cấp từ Phase 1 nhưng chưa có mã nào lấy ra được. LLD này thêm bốn thứ:
+Trước Đợt 4, cách duy nhất để cắt một Máy là thu hồi chứng chỉ khẩn cấp, vốn dành cho nghi lộ khoá. Phần mềm trên Máy thì không gỡ được đúng cách: bí mật mã gỡ đã cấp từ Phase 1 nhưng không có mã nào lấy ra được. LLD này thêm bốn thứ:
 
 | Phần | Người dùng làm được gì | Mục |
 | --- | --- | --- |
@@ -215,7 +217,7 @@ Làm theo thứ tự, dừng ở bước đầu tiên không đạt:
 5. **Khớp mà đã hết hạn** theo giờ của Máy thì báo "Mã đã hết hạn lúc…; giờ của Máy này đang là…", để người ở đó nhận ra đồng hồ Máy sai. Bỏ lần sai vừa ghi, vì mã đúng là mã thật.
 6. **Khớp và còn hạn** thì gỡ (mục 5.1).
 
-15 phút khoá đo bằng thời gian Agent chạy, không bằng đồng hồ của Máy, nên chỉnh giờ không rút ngắn được. Agent khởi động lại khi đang khoá thì khoá lại đủ 15 phút. Hết khoá thì đếm lại từ đầu.
+15 phút khoá đo bằng thời gian Agent chạy, không bằng đồng hồ của Máy, nên chỉnh giờ không rút ngắn được. Agent khởi động lại khi đang khoá thì khoá lại đủ 15 phút. Hết khoá thì đếm lại từ đầu. Nhiều tiến trình cùng nhận mã thì dùng chung số lần sai trên đĩa, và mỗi bên chỉ mở được đúng lần khoá nó đã đo đủ 15 phút: thiếu điều này thì mở sẵn mười cửa sổ gỡ là có thêm mười lần năm lượt gõ.
 
 Agent chỉ xét đồng hồ của Máy, kể cả khi đang có mạng (ADR 0016). Dùng giờ server khi có mạng không chặn thêm được ai: người muốn dùng mã cũ chỉ cần rút dây mạng.
 
@@ -248,7 +250,7 @@ Bí mật dạng rõ được xoá khỏi bộ nhớ ở mọi nhánh thoát. M�
 
 Mã đúng thì Agent làm lần lượt:
 
-1. Ghi "đang gỡ" kèm giờ hết hạn của mã. Từ đây không gì dừng được việc gỡ, và Máy khởi động lại thì Agent làm tiếp, không hỏi mã lần nữa. Rồi xếp **tin gỡ** vào hàng đợi luồng SCAN, bỏ bớt telemetry cũ nếu đầy. Vẫn không có chỗ, không còn chứng chỉ, hoặc Gateway cũ chưa nhận tin này (mục 8.1), thì bỏ tin và đi thẳng sang bước 3: mã đúng thì phải gỡ được.
+1. Ghi "đang gỡ" kèm giờ hết hạn của mã. Từ đây không gì dừng được việc gỡ, và Máy khởi động lại thì Agent làm tiếp, không hỏi mã lần nữa. Rồi xếp **tin gỡ** vào hàng đợi luồng SCAN, bỏ bớt telemetry cũ nếu đầy. Vẫn không có chỗ, đĩa không ghi được, không còn chứng chỉ, hoặc Gateway cũ chưa nhận tin này (mục 8.1), thì bỏ tin và đi thẳng sang bước 3: mã đúng thì phải gỡ được.
 2. Gửi luồng SCAN, **tối đa 30 giây**, kể cả thời gian nối lại nếu đang mất kết nối. Dừng chờ khi có một trong ba thứ:
    - `Ack` của tin gỡ.
    - Phiên bị đóng với `UNENROLLED` hoặc `CERT_REVOKED`. Đây là chuyện thường: server có thể áp tin gỡ và thu hồi chứng chỉ **trước khi** Gateway kịp trả `Ack`. Agent không dọn theo mục 3.3 mà gỡ tiếp.
@@ -256,6 +258,8 @@ Mã đúng thì Agent làm lần lượt:
 
    Máy tắt giữa lúc này mà bật lại khi mã đã hết hạn theo giờ của Máy thì bỏ tin, gỡ luôn. Gửi đi thì server thấy một mã hết hạn và báo mức Cao cho một lần gỡ đúng quy trình.
 3. Dừng phần bảo vệ, xoá khu cách ly, khoá, chứng chỉ, bí mật, hàng đợi, rồi phần mềm. Tệp trạng thái xoá sau cùng, để mất điện giữa chừng thì còn biết mà làm tiếp.
+
+Mỗi lúc chỉ một tiến trình làm ba bước trên. Bên tới sau, như dịch vụ được bật lại đúng lúc người ở Máy đang gỡ, thì chờ, rồi dừng khi thấy bên trước đã gỡ xong. Hai bên cùng mở phiên thì phiên sau thay phiên trước và tin gỡ có thể mất; bên về sau còn có thể xoá nhầm bản cài mới vừa đăng ký.
 
 Sự kiện chưa gửi thì mất. Chờ gửi hết hàng đợi có thể mất hàng giờ.
 
@@ -910,6 +914,8 @@ Bước 2 và 3 đều cần bước 1 và làm song song được. Bước 4 v�
 
 ## 17. Kiểm tra bản nháp
 
+**Đã chạy với mã thật (26/12/2026)**, ở [ticket 40](../../.scratch/phase-4-policy-lenh/issues/40-nghiem-thu-dot-4-va-dong-phase-4.md): các dòng của mục 13. Chưa có bài riêng cho hai dòng: giữ `CommitUplink` lại tới khi consumer áp xong tin gỡ (mới thử từng phía, với cổng giả và với consumer thật), và từng dịch vụ ở mục 11 dừng đúng lúc đang gỡ. EDR Agent thật chưa có (việc mở 2, 3). Phần dưới đây là lần kiểm trước khi viết mã.
+
 **Đã chạy (26/12/2026)**, SQL và Protobuf trích thẳng từ tài liệu này, trên container dùng một lần:
 
 - **Mã gỡ** (mục 4), bản mẫu bằng Go: ví dụ ở mục 4.2 ra đúng `10G7-0RD7-XVR3-5Z0Y`, và phần HMAC khớp với `openssl`. Đổi một ký tự bất kỳ của mã, 496 biến thể, lần nào cũng bị từ chối; mã của Agent khác và mã đúng giờ hết hạn cũng vậy. Fuzz 20 giây, 7,5 triệu chuỗi: không panic, không nhận chuỗi nào ngoài đúng mã đó.
@@ -925,5 +931,3 @@ Bước 2 và 3 đều cần bước 1 và làm song song được. Bước 4 v�
 - **Lùi bản:** mã hiện tại (cuối Đợt 3) chạy trên lược đồ đã có `00027`: 134 bài tích hợp về đăng ký, duyệt, thu hồi, bí mật mã gỡ, lệnh, tệp cách ly, chuyển Máy và danh sách Máy đều đạt. Một bài phải chạy lại vì dịch vụ chưa kịp mở cổng khi máy đang bận; chạy riêng ba lần đều đạt.
 
 **Review độc lập** hai vòng, đối chiếu với mã. Vòng một: 3 lỗi nặng, 11 vừa, 10 nhẹ. Vòng hai kiểm lại các chỗ sửa và thêm 1 nặng, 5 vừa, 9 nhẹ. Vòng ba chỉ kiểm phần sửa cuối: không còn lỗi nặng, 3 vừa, 5 nhẹ. Tất cả đã sửa trong bản này; phần sửa sau vòng ba chưa có ai review lại, mới kiểm bằng mô phỏng và các bài SQL ở trên. Bốn lỗi nặng: `UNENROLLED` hôm nay tới cả Agent chưa kết thúc (nay là Đ10); tin gỡ làm mất `Ack` của chính nó (mục 5.1 bước 2); kiểm toán lỗi giữ cả partition (nay là Đ12); Gateway mới gửi tin lạ cho Agent bản cũ (mục 6.2 bước 6). Ca kiểm của từng điểm nằm ở mục 13.
-
-**Chưa chạy**, vì chưa có mã: bước dọn và bước gỡ của Agent, bước khoá sau 5 lần sai, bảng ở mục 6.1, `NOT_RECOGNIZED`, ba hộp thoại. EDR Agent thật (việc mở 2, 3).

@@ -137,6 +137,7 @@ func TestEndedMachineShowsNewestInstallation(t *testing.T) {
 			// Trang chi tiết: vòng đời của bản cài mới nhất, không còn trạng thái của Agent hiện hành.
 			require.Equal(t, newest.GetLifecycle(), detail.GetMachine().GetLifecycle())
 			require.Equal(t, []string{"", "", ""}, []string{detail.GetMachine().GetAgentId(), detail.GetMachine().GetConnection(), detail.GetMachine().GetPolicyState()})
+			require.Equal(t, page.GetItems()[0].GetLastSeenAt(), detail.GetMachine().GetLastSeenAt(), "danh sách và chi tiết nói cùng một giờ")
 			require.Nil(t, detail.GetCertificate())
 			for _, installation := range detail.GetInstallations() {
 				unenrollment := installation.GetUnenrollment()

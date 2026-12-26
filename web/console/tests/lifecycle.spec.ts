@@ -164,7 +164,7 @@ test("huỷ đăng ký bằng bàn phím: nói trước điều gì xảy ra, d�
   await expect(notice).toBeFocused();
   await expect(row(page)).toHaveCount(0);
   await expect(row(page, "KT-05")).toBeVisible();
-  await expect(page.getByText("Máy đã rời kết quả hiện tại.")).toHaveCount(0);
+  await expect(page.getByText(/Máy đã rời kết quả hiện tại\./)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Máy đã chọn" })).toHaveCount(0); // Máy đã huỷ thôi được đánh dấu.
   // Lý do do người dùng nhập chỉ là chữ.
   await expect(section(page)).toContainText(`Đã huỷ đăng ký ở server lúc 09:20 04/01 bởi hoa: chuyển phòng <b>Kinh doanh</b>. ${stays}`);
@@ -351,7 +351,7 @@ test("cấp lại bí mật: nói bao nhiêu mã bị huỷ, chỉ báo đang ch
   await expect(dialog).toContainText("2 mã còn hạn của KT-12 bị huỷ. Tới khi Máy nhận bí mật mới, chúng vẫn có thể gỡ được Máy, và SOC sẽ có cảnh báo mức Cao.");
   await dialog.getByLabel("Lý do").fill("nghi lộ");
   await button(dialog, "Cấp lại bí mật").click();
-  await expect(section(page).getByRole("status")).toHaveText("Đã yêu cầu cấp lại bí mật mã gỡ của KT-12, đang chờ Agent nhận.");
+  await expect(section(page).getByRole("status")).toHaveText("Đã yêu cầu cấp lại bí mật mã gỡ của KT-12.");
   expect(server.sent).toEqual([{ path: `${machine.agent_id}/uninstall-secret/rotate`, body: { reason: "nghi lộ" } }]);
   await expect(section(page)).toContainText("Đang chờ Agent nhận bí mật mới từ 12:00 04/01. Trong lúc chờ, mã gỡ vẫn theo bí mật cũ.");
   await expect(section(page)).toContainText("Mã đã bị huỷ lúc 12:00 04/01, nhưng vẫn gỡ được Máy cho tới khi Máy nhận bí mật mới.");
@@ -404,7 +404,7 @@ test("bộ lọc Đã kết thúc: Máy chỉ còn lịch sử vẫn mở đư�
   expect(server.sent).toEqual([{ path: `${machine.agent_id}/uninstall-codes`, body: { reason: "thanh lý", expires_in_seconds: 86_400 } }]);
   await button(issueDialog(page), "Đóng").click();
 
-  await page.getByLabel("Vòng đời Agent").selectOption("Tất cả vòng đời");
+  await page.getByLabel("Vòng đời Agent").selectOption("Đang quản lý");
   await expect(page.getByLabel("Kết nối")).toBeEnabled();
   await expect(row(page, "KT-05")).toBeVisible();
 });
@@ -526,3 +526,92 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await page.getByText(exampleCode, { exact: true }).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 }
+
+test("bấm hai lần thật nhanh chỉ gửi một yêu cầu", async ({ page }) => {
+  const server = await open(page);
+  server.write = () => ({ status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } });
+  await page.goto("/machines");
+  await row(page).click();
+  await button(section(page), "Lấy mã gỡ").click();
+  await issueDialog(page).getByLabel("Lý do").fill("thanh lý");
+  // Hai lần bấm trong cùng một lượt xử lý của trình duyệt, trước khi nút kịp khoá.
+  await button(issueDialog(page), "Lấy mã").evaluate((submit: HTMLButtonElement) => { submit.click(); submit.click(); });
+  await expect(issueDialog(page)).toContainText(exampleCode);
+  expect(server.sent).toHaveLength(1);
+});
+
+test("mã lấy trong lúc Máy chờ bí mật mới: hộp nói mã có thể hết dùng được sớm hơn", async ({ page }) => {
+  const server = await open(page);
+  server.detail = detail({ installations: [{ ...installation, uninstall: uninstall({ rotation: { requested_at: now, requested_by_name: "hoa", reason: "nghi lộ" } }) }] });
+  server.write = () => ({ status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } });
+  await page.goto("/machines");
+  await row(page).click();
+  await button(section(page), "Lấy mã gỡ").click();
+  await issueDialog(page).getByLabel("Lý do").fill("thanh lý");
+  await button(issueDialog(page), "Lấy mã").click();
+  await expect(issueDialog(page)).toContainText("Mã hết dùng được sớm hơn nếu Máy nhận xong bí mật mới trước giờ đó.");
+});
+
+test("Máy gỡ xong lúc đang mở ngăn và đang được đánh dấu: trang chỉ chỗ tìm nó, và thôi đánh dấu", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const server = await open(page);
+  let gone = false;
+  server.list = (query) => query.get("lifecycle") === "ended" ? gone ? [ended(machine, "uninstalled")] : [] : gone ? [other] : [machine, other];
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: "Chọn KT-12" }).check();
+  await row(page).click();
+  await expect(panel(page)).toBeVisible();
+  gone = true;
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByText('Máy vừa gỡ hoặc vừa bị huỷ đăng ký nằm ở bộ lọc "Đã kết thúc".')).toBeVisible();
+  await expect(page.getByRole("region", { name: "Máy đã chọn" })).toBeVisible(); // Danh sách này không nói Máy đã đi đâu.
+  await page.getByLabel("Vòng đời Agent").selectOption("Đã kết thúc");
+  await expect(row(page)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Máy đã chọn" })).toHaveCount(0);
+});
+
+test("Tải thêm khi Máy cuối trang vừa rời danh sách thì đọc lại từ đầu", async ({ page }) => {
+  const server = await open(page);
+  const cursors: (string | null)[] = [];
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    cursors.push(cursor);
+    if (cursor) return route.fulfill({ status: 400, json: { code: "INVALID_REQUEST", message: "Fixture", request_id: "fixture" } });
+    return route.fulfill({ json: { items: cursors.length > 1 ? [other] : [machine], next_cursor: cursors.length > 1 ? null : "moc-cu" } });
+  });
+  await page.goto("/machines");
+  await expect(row(page)).toBeVisible();
+  cursors.splice(0, cursors.length, null);
+  await page.getByRole("button", { name: "Tải thêm" }).click();
+  await expect(row(page, "KT-05")).toBeVisible();
+  await expect(row(page)).toHaveCount(0);
+  await expect(page.getByText("Danh sách vừa đổi nên đã tải lại từ đầu.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(cursors).toEqual([null, "moc-cu", null]);
+  expect(server.sent).toEqual([]);
+});
+
+test("bản cài đang chờ vào thẳng ngay sau lần huỷ: lời báo vẫn còn, và không hiện lại khi quay về từ Chờ xác nhận", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const server = await open(page);
+  const next: MachineInstallation = { ...installation, agent_id: "7b1f0c52-3f8e-4a43-9d57-2f6f0a9b1c11", enrolled_at: "2027-01-04T04:59:00Z" };
+  server.write = () => {
+    server.detail = detail({ agent_id: next.agent_id, installations: [next, unenrolled] });
+    return { status: 200, json: { unenrolled_at: unenrollment.unenrolled_at, unenrolled_by: "hoa", reason: unenrollment.reason, existing: false, closed_requests: 1 } };
+  };
+  await page.goto("/machines");
+  await row(page).click();
+  await button(section(page), "Huỷ đăng ký").click();
+  await unenrollDialog(page).getByLabel("Lý do").fill("chuyển phòng");
+  await button(unenrollDialog(page), "Huỷ đăng ký").click();
+  const notice = section(page).getByText("Đã huỷ đăng ký KT-12. Đã đóng 1 yêu cầu cài lại.");
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeFocused();
+  await expect(section(page)).toContainText("Có thể lấy mã gỡ."); // Phần dưới nói về bản cài mới.
+  await page.route(/\/api\/v1\/enrollment-requests(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } })); // Mục này đọc của mọi Máy.
+  await page.getByRole("button", { name: "Chờ xác nhận" }).click();
+  await page.getByRole("button", { name: "Danh sách Máy" }).click();
+  await expect(section(page)).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});

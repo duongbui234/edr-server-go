@@ -596,7 +596,7 @@ test("Máy rời bộ lọc Online đóng ngăn dứt điểm, 403 danh sách d�
   phase = "offline";
   await page.getByRole("button", { name: "Làm mới", exact: true }).click();
   await lateRequest;
-  await expect(page.getByRole("status")).toHaveText("Máy đã rời kết quả hiện tại.");
+  await expect(page.getByRole("status")).toHaveText('Máy đã rời kết quả hiện tại. Máy vừa gỡ hoặc vừa bị huỷ đăng ký nằm ở bộ lọc "Đã kết thúc".');
   await expect(panel).toHaveCount(0);
   await expect(nextRow).toHaveAttribute("aria-expanded", "false");
   const lateResponse = page.waitForResponse((response) => response.url().endsWith(firstURL));
@@ -1111,7 +1111,7 @@ test("địa chỉ có machine_id mở thẳng ngăn chi tiết, đóng hoặc c
   await page.getByRole("button", { name: "Làm mới", exact: true }).click();
   await expect.poll(() => lists).toBe(2);
   await expect(panel).toBeVisible();
-  await expect(page.getByText("Máy đã rời kết quả hiện tại.")).toHaveCount(0);
+  await expect(page.getByText(/Máy đã rời kết quả hiện tại\./)).toHaveCount(0);
 
   await row.click();
   await expect(page.getByRole("dialog", { name: "KT-05" }).getByText(first.agent_id, { exact: true }).first()).toBeVisible();

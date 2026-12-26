@@ -533,6 +533,9 @@ async function issueCode(page: Page, host: string, reason: string) {
 const typeCode = (host: string, code: string) => compose(["run", "--rm", "-T", "--no-deps",
   "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`, "-e", "EDR_AGENT_SIM_UNINSTALL_CODE", "agent-sim", "uninstall"],
 { EDR_AGENT_SIM_UNINSTALL_CODE: code }).catch((error: { stdout?: string }) => String(error.stdout ?? "").trim());
+// installState đọc tình trạng bản cài trên đĩa của Máy host: còn khoá không, đang giữ các bí mật phiên bản nào.
+const installState = async (host: string) => JSON.parse(await compose(["run", "--rm", "-T", "--no-deps",
+  "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`, "agent-sim", "install-state"]));
 
 // Nghiệm thu Đợt 4 (LLD 9.7 mục 13): ba thao tác vòng đời đi hết đường thật, từ trang tới Agent giả lập và về.
 test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí mật và quyền của ba vai trò", async ({ page, context, browser, baseURL }) => {
@@ -571,7 +574,9 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
     await expect(page.getByRole("dialog", { name: `Cấp lại bí mật mã gỡ của ${scrapped}?` })).toContainText(`1 mã còn hạn của ${scrapped} bị huỷ.`);
     await confirmWithReason(page, `Cấp lại bí mật mã gỡ của ${scrapped}?`, "lộ mã", "Cấp lại bí mật");
     await expect(lifecycleSection(page, scrapped)).toContainText("Mã không dùng được nữa: Máy đã nhận bí mật mới", { timeout: 90_000 });
-    await expect(async () => expect(await typeCode(scrapped, first)).toBe("Mã không đúng cho Máy này")).toPass({ timeout: 30_000 });
+    // Server biết trước Agent một chút. Gõ mã cũ khi Agent còn giữ bí mật cũ thì mã đó vẫn gỡ được Máy.
+    await expect(async () => expect((await installState(scrapped)).secret_versions).toHaveLength(1)).toPass({ timeout: 60_000 });
+    expect(await typeCode(scrapped, first)).toBe("Mã không đúng cho Máy này");
 
     // SOC Analyst và Read-only đọc đủ chữ, không có nút nào; gọi thẳng ba tuyến thì bị từ chối và được ghi lại.
     const machine = (await (await context.request.get(`/api/v1/machines?q=${scrapped}`)).json()).items[0];
@@ -588,10 +593,12 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
         ["uninstall-codes", "uninstall_codes.write", { reason: "thử", expires_in_seconds: 3_600 }],
         ["uninstall-secret/rotate", "uninstall_codes.write", { reason: "thử" }],
       ] as const) {
+        // Hai tuyến dùng chung một quyền, nên đếm phần tăng thêm chứ không chỉ xem đã có dòng nào chưa.
+        const refusals = () => auditRows(`event_type = 'access_denied' AND action = '${action}' AND actor_id = '${user.userID}' AND outcome = 'failure'`);
+        const before = Number(await refusals());
         const denied = await user.context.request.post(`${target}/${route}`, { headers, data });
         expect(denied.status()).toBe(403);
-        expect(Number(await auditRows(`event_type = 'access_denied' AND action = '${action}' AND actor_id = '${user.userID}' AND outcome = 'failure'`)))
-          .toBeGreaterThan(0);
+        expect(Number(await refusals())).toBe(before + 1);
       }
     }
 
@@ -606,6 +613,8 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
 
     // Huỷ đăng ký: dòng rời danh sách, ngăn vẫn mở với kết quả, và Agent dừng hẳn.
     await openMachine(page, leaving);
+    await expect(panel(page, leaving).getByText("Online", { exact: true })).toBeVisible();
+    const left = (await (await context.request.get(`/api/v1/machines?q=${leaving}`)).json()).items[0].agent_id as string;
     await lifecycleSection(page, leaving).getByRole("button", { name: "Huỷ đăng ký", exact: true }).click();
     await expect(page.getByRole("dialog", { name: `Huỷ đăng ký ${leaving}?` })).toContainText("Việc này không gỡ phần mềm khỏi Máy.");
     await confirmWithReason(page, `Huỷ đăng ký ${leaving}?`, "chuyển phòng Kinh doanh", "Huỷ đăng ký");
@@ -614,13 +623,15 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
     await expect(async () => {
       expect(await docker(["inspect", "-f", "{{.State.Status}}", `${env.EDR_PHASE1_COMPOSE_PROJECT}-${leaving}`])).toBe("exited");
     }).toPass({ timeout: 60_000 });
+    expect(await installState(leaving)).toMatchObject({ state: "unenrolled", agent_id: left, has_key: false, queued_records: 0 });
 
     // Bộ lọc Đã kết thúc có cả hai Máy, và mỗi thao tác có đúng một dòng kiểm toán.
     await page.goto("/machines");
     await page.getByLabel("Vòng đời Agent").selectOption({ label: "Đã kết thúc" });
     for (const host of [leaving, scrapped]) await expect(machineList(page).getByRole("button", { name: new RegExp(host) })).toBeVisible();
-    for (const [action, count] of [["agent.unenroll", "1"], ["agent.uninstall_code.issue", "2"], ["agent.uninstall_secret.rotate", "1"], ["agent.uninstall", "1"]]) {
-      expect(await auditRows(`action = '${action}' AND outcome = 'success'`, "edr_agent_management")).toBe(count);
+    for (const [action, agentID, count] of [["agent.unenroll", left, "1"], ["agent.uninstall_code.issue", machine.agent_id, "2"],
+      ["agent.uninstall_secret.rotate", machine.agent_id, "1"], ["agent.uninstall", machine.agent_id, "1"]]) {
+      expect(await auditRows(`action = '${action}' AND object_id = '${agentID}' AND outcome = 'success'`, "edr_agent_management")).toBe(count);
     }
   } finally {
     for (const host of [leaving, scrapped]) await stopSession(host);

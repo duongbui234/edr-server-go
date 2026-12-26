@@ -2516,9 +2516,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
-                - $ref: '#/components/schemas/AgentEndedError'
-                - $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/LifecycleUnavailable'
   /machines/{machine_id}/agents/{agent_id}/uninstall-secret/rotate:

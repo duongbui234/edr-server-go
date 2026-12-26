@@ -156,8 +156,9 @@ function MachineList() {
   const linkedID = z.uuid().safeParse(wantedID).data?.toLowerCase() ?? "";
   const openID = linkedID || pickedID;
 
+  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow];
   const list = useInfiniteQuery({
-    queryKey: ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow],
+    queryKey: listKey,
     enabled: !reviewing,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
@@ -177,6 +178,22 @@ function MachineList() {
   const loading = list.isPending || list.isPlaceholderData;
   const rows = useMemo(() => blocked || loading ? [] : list.data?.pages.flatMap((page) => page.items) ?? [], [blocked, loading, list.data]);
   const markable = useMemo(() => rows.filter(hasCurrentAgent), [rows]); // Máy đã kết thúc không quét, không chuyển nhóm được.
+  // Máy cuối trang vừa rời danh sách (huỷ đăng ký, gỡ, đổi tên) thì API không nhận mốc của nó nữa: đọc lại từ trang đầu, vì gửi lại
+  // đúng yêu cầu đó thì lần nào cũng bị từ chối.
+  const lostPlace = list.isFetchNextPageError && list.error instanceof ApiError && list.error.status === 400;
+  useEffect(() => {
+    if (!lostPlace) return;
+    setSelectionNotice("Danh sách vừa đổi nên đã tải lại từ đầu.");
+    void queryClient.resetQueries({ queryKey: listKey, exact: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listKey là mảng mới ở mỗi lần dựng; bộ lọc đổi thì lỗi này cũng mất.
+  }, [lostPlace, queryClient]);
+  // Máy đã đánh dấu mà nay hiện là đã kết thúc thì bỏ dấu: ô chọn của nó bị khoá nên người dùng không tự bỏ được.
+  const endedMarks = rows.some((machine) => marked.has(machine.machine_id) && !hasCurrentAgent(machine));
+  useEffect(() => {
+    if (!endedMarks) return;
+    const ended = new Set(rows.filter((machine) => !hasCurrentAgent(machine)).map(({ machine_id }) => machine_id));
+    setMarked((before) => new Map([...before].filter(([id]) => !ended.has(id))));
+  }, [endedMarks, rows]);
   const groups = useGroupNames();
   // Danh sách tự tải lại mỗi 30 giây còn cây nhóm thì không. Máy vừa vào một nhóm mới tạo sẽ hiện ID, nên đọc lại cây; mỗi
   // lần danh sách tải xong chỉ đọc một lần, vì có nhóm không bao giờ có tên.
@@ -217,6 +234,7 @@ function MachineList() {
   });
   const selected = table.getSelectedRowModel().flatRows[0]?.original;
   const kept = pickedID !== "" && pickedID === keptID;
+  const viewingEnded = filters.lifecycle === endedLifecycle;
   const panelID = selected?.machine_id ?? (linkedID || (kept ? pickedID : ""));
 
   // Khi đóng ngăn hoặc trình duyệt mất tiêu điểm lúc chuyển hàng, trả lại mà không cuộn bảng.
@@ -225,7 +243,8 @@ function MachineList() {
     const left = !selected && pickedID && !linkedID && !kept && !loading;
     if (left) {
       setPickedID("");
-      setSelectionNotice(blocked ? "" : "Máy đã rời kết quả hiện tại.");
+      // Hay gặp nhất là Máy vừa gỡ xong trong lúc người trực còn mở ngăn để chờ.
+      setSelectionNotice(blocked ? "" : `Máy đã rời kết quả hiện tại.${viewingEnded ? "" : ` Máy vừa gỡ hoặc vừa bị huỷ đăng ký nằm ở bộ lọc "Đã kết thúc".`}`);
       setRemoved(null);
       setSettled(null);
     }
@@ -237,7 +256,7 @@ function MachineList() {
     } else if (left && document.activeElement === document.body) {
       tableRegion.current?.focus({ preventScroll: true });
     }
-  }, [blocked, kept, linkedID, loading, pickedID, rows, selected]);
+  }, [blocked, kept, linkedID, loading, pickedID, rows, selected, viewingEnded]);
 
   useLayoutEffect(() => {
     if (reviewing) reviewTab.current?.focus({ preventScroll: true });
@@ -255,6 +274,14 @@ function MachineList() {
     const next = new URLSearchParams(params);
     next.delete("machine_id");
     setParams(next, { replace: true });
+  }
+
+  // Mở mục Chờ xác nhận, chỉ của Máy machineID nếu có. Lời báo của thao tác vừa rồi đã được đọc: để lại thì lúc quay về nó hiện
+  // lại và giành tiêu điểm.
+  function openReview(machineID?: string) {
+    setRemoved(null);
+    setSettled(null);
+    setReview({ machineID });
   }
 
   // Ghi thao tác bấm trước, rồi làm mới các truy vấn Máy đang mở bằng GET thụ động.
@@ -366,7 +393,6 @@ function MachineList() {
   }
 
   const markedShown = markable.filter(({ machine_id }) => marked.has(machine_id)).length;
-  const viewingEnded = filters.lifecycle === endedLifecycle;
   const filtered = Boolean(q) || filterNames.some((name) => name !== "q" && filters[name]);
   const lastUpdated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
   return <section aria-labelledby="page-heading" onClick={signalActivity} onChangeCapture={signalActivity} onFocus={(event) => {
@@ -395,7 +421,7 @@ function MachineList() {
       {canReview ? <>
         <button type="button" aria-pressed={!reviewing} onClick={() => setReview(null)}
           className="border-b-2 border-transparent px-0.5 pb-2.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:text-primary">Danh sách Máy</button>
-        <button ref={reviewTab} type="button" aria-pressed={reviewing} onClick={() => setReview({})}
+        <button ref={reviewTab} type="button" aria-pressed={reviewing} onClick={() => openReview()}
           className="border-b-2 border-transparent px-0.5 pb-2.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:text-primary">Chờ xác nhận</button>
       </> : <span className="inline-block border-b-2 border-primary px-0.5 pb-2.5 text-sm font-semibold text-primary">Danh sách Máy</span>}
     </nav>
@@ -424,7 +450,7 @@ function MachineList() {
       <FormField id="machine-lifecycle" label="Vòng đời Agent">
         <select id="machine-lifecycle" className={selectClass} value={filters.lifecycle}
           onChange={(event) => changeFilters({ ...filters, lifecycle: event.target.value, ...(event.target.value === endedLifecycle && noCurrentFilters) })}>
-          <option value="">Tất cả vòng đời</option>
+          <option value="">Đang quản lý</option>
           {currentLifecycles.map((id) => <option key={id} value={id}>{lifecycleLabels[id]}</option>)}
           <option value={endedLifecycle}>Đã kết thúc</option>
         </select>
@@ -527,7 +553,7 @@ function MachineList() {
           setSettled(null);
           setActing(target);
         }} onRefresh={refresh} activityError={activityError}
-        onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
+        onReview={canReview ? () => openReview(panelID) : undefined} />}
     </div>
     {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
     {restoring && <RestoreDialog target={restoring} onClose={closeDialog} />}
@@ -538,7 +564,7 @@ function MachineList() {
     {acting && <LifecycleDialog target={acting} onClose={closeDialog} onDone={(notice) => settle(acting, notice)} onReview={() => {
       const { machineID } = acting;
       closeDialog();
-      setReview({ machineID });
+      openReview(machineID);
     }} />}
     {moving && <MoveDialog machines={moving} onClose={closeDialog} onMoved={applyMoved} />}
   </section>;

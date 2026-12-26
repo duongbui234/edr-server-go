@@ -72,11 +72,20 @@ function LifecycleForm({ action, busy, error, submit, busyText, extra, onSend, o
   const alert = useRef<HTMLDivElement>(null);
   const { register, handleSubmit, formState: { errors } } = useForm({ resolver: zodResolver(reasonForm), defaultValues: { reason: "" } });
   const refused = isFinalRefusal(error);
+  // Bấm hai lần thật nhanh thì lần sau tới trước khi nút kịp khoá. Với Lấy mã, mỗi yêu cầu là thêm một mã có hiệu lực.
+  const sending = useRef(false);
+  useEffect(() => {
+    if (!busy) sending.current = false;
+  }, [busy]);
   // Nút vừa bấm bị khoá trong lúc chờ nên mất tiêu điểm; đưa tiêu điểm tới lời giải thích.
   useEffect(() => {
     if (error) alert.current?.focus();
   }, [error]);
-  return <form noValidate className="space-y-4" aria-busy={busy} onSubmit={handleSubmit(({ reason }) => { if (!busy && !refused) onSend(reason); })}>
+  return <form noValidate className="space-y-4" aria-busy={busy} onSubmit={handleSubmit(({ reason }) => {
+    if (sending.current || refused) return;
+    sending.current = true;
+    onSend(reason);
+  })}>
     {children}
     <FormField id={reasonID} label="Lý do" error={errors.reason?.message}>
       {/* readOnly thay cho disabled: chữ đã gõ còn nguyên và ô không mất tiêu điểm trong lúc gửi. */}
@@ -133,7 +142,7 @@ function UnenrollDialog({ target, onDone, onReview, onClose }: {
       <Warnings id={warningsID} items={unenrollWarnings(name, installation.uninstall?.code_availability)} />
       {/* Vùng này đứng yên để trình đọc màn hình đọc cảnh báo khi câu trả lời tới sau lúc hộp đã mở. */}
       <div role="status" className="space-y-1 font-semibold empty:hidden">
-        {pending.data ? <p>{pendingRequestsText(pending.data)}</p> : pending.isError
+        {pending.isPending ? <p>Đang kiểm yêu cầu cài lại của Máy này…</p> : pending.data ? <p>{pendingRequestsText(pending.data)}</p> : pending.isError
           ? <p>Chưa đọc được yêu cầu cài lại của Máy này, nên chưa biết có bản cài nào đang chờ duyệt. {apiErrorMessage(pending.error)}</p> : null}
       </div>
       {Boolean(pending.data) && <Button variant="outline" disabled={send.isPending} onClick={onReview}>Xem yêu cầu cài lại</Button>}
@@ -163,7 +172,7 @@ function IssueCodeDialog({ target, onClose }: { target: LifecycleTarget; onClose
   });
   return <ModalDialog labelledBy={titleID} describedBy={issued ? undefined : warningsID} busy={send.isPending} onClose={onClose} className={dialogClass}>
     <h3 id={titleID} className="text-base font-semibold">Lấy mã gỡ cho {name}</h3>
-    {issued ? <IssuedResult issued={issued} name={name} onClose={onClose} /> : <LifecycleForm action="issue" busy={send.isPending} error={send.error}
+    {issued ? <IssuedResult issued={issued} name={name} replacing={Boolean(uninstall?.rotation)} onClose={onClose} /> : <LifecycleForm action="issue" busy={send.isPending} error={send.error}
       submit="Lấy mã" busyText="Đang lấy mã…" onSend={(reason) => send.mutate(reason)} onClose={onClose}
       extra={<TTLField label="Hạn của mã" choices={codeTTLChoices} value={ttlSeconds} disabled={send.isPending} onChange={setTTL}
         hint="Tính theo giờ của Máy. Quá hạn thì lấy mã mới." />}>
@@ -178,7 +187,8 @@ function IssueCodeDialog({ target, onClose }: { target: LifecycleTarget; onClose
 }
 
 // Mã vừa cấp, đủ lớn để đọc qua điện thoại.
-function IssuedResult({ issued: { code, expires_at }, name, onClose }: { issued: IssuedCode; name: string; onClose: () => void }) {
+// replacing: Máy đang chờ nhận bí mật mới, nên mã có thể hết dùng được trước giờ hết hạn.
+function IssuedResult({ issued: { code, expires_at }, name, replacing, onClose }: { issued: IssuedCode; name: string; replacing: boolean; onClose: () => void }) {
   const region = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState("");
   // Biểu mẫu vừa biến mất cùng nút đang có tiêu điểm.
@@ -197,7 +207,7 @@ function IssuedResult({ issued: { code, expires_at }, name, onClose }: { issued:
       <Button variant="outline" onClick={() => void copy()}><Copy aria-hidden="true" />Chép mã</Button>
       <p role="status">{copied}</p>
     </div>
-    <p>Chỉ dùng được trên {name}, tới {shortMoment(expires_at, new Date())} theo giờ của Máy.</p>
+    <p>Chỉ dùng được trên {name}, tới {shortMoment(expires_at, new Date())} theo giờ của Máy.{replacing && " Mã hết dùng được sớm hơn nếu Máy nhận xong bí mật mới trước giờ đó."}</p>
     <p className="font-semibold">Đóng hộp này là không xem lại được mã.</p>
     <div className="flex justify-end"><Button onClick={onClose}>Đóng</Button></div>
   </div>;
@@ -214,8 +224,9 @@ function RotateSecretDialog({ target, onDone, onClose }: { target: LifecycleTarg
     mutationFn: async (reason: string) => rotatedSchema.parse(
       await request<unknown>(`${agentPath(target)}/uninstall-secret/rotate`, { method: "POST", body: { reason } })),
     onSuccess: () => {
-      // Chưa phải là xong: bí mật mới chỉ có hiệu lực khi Agent xác nhận đã lưu, và trang nói đang chờ tới lúc đó.
-      onDone({ agentID: installation.agent_id, text: `Đã yêu cầu cấp lại bí mật mã gỡ của ${name}, đang chờ Agent nhận.` });
+      // Chưa phải là xong: bí mật mới chỉ có hiệu lực khi Agent xác nhận đã lưu. Việc đang chờ là câu của trang, vì chỉ trang biết
+      // lúc nào hết chờ; lời báo này thì đứng yên.
+      onDone({ agentID: installation.agent_id, text: `Đã yêu cầu cấp lại bí mật mã gỡ của ${name}.` });
       refresh("detail");
     },
     onError: (error) => { if (isFinalRefusal(error)) refresh("detail"); },

@@ -289,8 +289,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
 		out.SupportsScan = scannable
 	} else {
-		machine.LastSeenAt = nil // Giờ thấy cuối của từng bản cài nằm trong lịch sử.
-		clearLiveState(machine)
+		clearLiveState(machine) // Giữ giờ thấy cuối của bản cài mới nhất, như ở danh sách.
 	}
 	out.Installations, err = machineInstallations(ctx, tx, scope, id)
 	if err == nil {
