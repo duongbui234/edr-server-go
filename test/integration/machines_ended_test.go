@@ -86,8 +86,9 @@ func TestEndedMachinesAreListedOnRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.GetItems(), 2)
 	first := page.GetItems()[0]
-	require.Equal(t, []string{agents["MAY-1"], "MAY-1", group, "unenrolled"}, []string{first.GetAgentId(), first.GetHostname(), first.GetGroupId(), first.GetLifecycle()})
-	require.Equal(t, []string{"", ""}, []string{first.GetConnection(), first.GetPolicyState()})
+	require.Equal(t, []string{"MAY-1", group, "unenrolled"}, []string{first.GetHostname(), first.GetGroupId(), first.GetLifecycle()})
+	// Không còn Agent hiện hành: Console dựa vào agent_id trống để không cho chọn Máy này khi quét hay chuyển nhóm.
+	require.Equal(t, []string{"", "", ""}, []string{first.GetAgentId(), first.GetConnection(), first.GetPolicyState()})
 	require.False(t, first.GetPolicySlow())
 	require.Empty(t, l.endedMachines(t, &am.ListMachinesRequest{Actor: commandActor("read_only", uuid.NewString()), Lifecycle: "ended"}), "ngoài phạm vi")
 
@@ -130,7 +131,7 @@ func TestEndedMachineShowsNewestInstallation(t *testing.T) {
 			page, err := l.admin.ListMachines(t.Context(), &am.ListMachinesRequest{Actor: commandActor("read_only"), GroupId: group, Lifecycle: "ended"})
 			require.NoError(t, err)
 			require.Len(t, page.GetItems(), 1)
-			require.Equal(t, newest.GetAgentId(), page.GetItems()[0].GetAgentId())
+			require.Equal(t, machineID, page.GetItems()[0].GetMachineId())
 			require.Equal(t, newest.GetLifecycle(), page.GetItems()[0].GetLifecycle())
 
 			// Trang chi tiết: vòng đời của bản cài mới nhất, không còn trạng thái của Agent hiện hành.

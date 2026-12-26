@@ -16,7 +16,7 @@ const other: CurrentMachine = { ...machine, machine_id: "eb60f17c-dba4-458e-ac64
 const ended = (item: Machine, lifecycle: "unenrolled" | "uninstalled"): Machine => ({ ...item, agent_id: null, connection: null, policy_state: null, lifecycle });
 const uninstall = (change: Partial<InstallationUninstall> = {}): InstallationUninstall => ({
   code_availability: "available", rotation: null, last_code: null, usable_codes: 0, uninstalled_at: null, verdict: null,
-  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, ...change,
+  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, ...change,
 });
 const certificate = { serial_hex: "1a2b", not_before: "2026-12-01T00:00:00Z", not_after: "2030-12-25T00:00:00Z", revoked_at: null };
 const installation: MachineInstallation = {
@@ -41,7 +41,7 @@ const historyOnly = (item: MachineInstallation): MachineDetail => detail({
   uninstall_secret_status: null, installations: [item],
 });
 const unenrolled = { ...installation, lifecycle: "unenrolled" as const, unenrollment, certificate: { ...certificate, revoked_at: "2027-01-04T02:20:00Z" } };
-const secretCode = "10G7-0RD7-XVR3-5Z0Y";
+const exampleCode = "10G7-0RD7-XVR3-5Z0Y"; // Ví dụ kiểm tay ở LLD 9.7 mục 4.2, không phải mã thật.
 
 type Reply = { status: number; json?: unknown } | "mất mạng";
 const problem = (status: number, code: string, more: object = {}): Reply => ({ status, json: { code, message: "Fixture", request_id: "fixture", ...more } });
@@ -265,7 +265,7 @@ test("mã gỡ hiện đúng một lần: chép được, đóng hộp hoặc t�
   }) }] });
   server.write = () => {
     server.detail = detail({ installations: [{ ...installation, uninstall: uninstall({ last_code: code, usable_codes: 1 }) }] });
-    return { status: 201, json: { code: secretCode, issued_at: code.issued_at, expires_at: code.expires_at } };
+    return { status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } };
   };
   const address = `/machines?machine_id=${machine.machine_id}`;
   await page.goto(address);
@@ -283,45 +283,45 @@ test("mã gỡ hiện đúng một lần: chép được, đóng hộp hoặc t�
 
   const result = dialog.getByRole("group", { name: "Mã gỡ của KT-12" });
   await expect(result).toBeFocused();
-  await expect(result.getByText(secretCode, { exact: true })).toBeVisible();
+  await expect(result.getByText(exampleCode, { exact: true })).toBeVisible();
   await expect(result).toContainText("Chỉ dùng được trên KT-12, tới 09:00 05/01 theo giờ của Máy.");
   await expect(result).toContainText("Đóng hộp này là không xem lại được mã.");
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   expect(server.sent).toEqual([{ path: `${machine.agent_id}/uninstall-codes`, body: { reason: "thanh lý, biên bản 12", expires_in_seconds: 14_400 } }]);
   await button(dialog, "Chép mã").click();
   await expect(dialog.getByRole("status")).toHaveText("Đã chép mã.");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secretCode);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(exampleCode);
 
   // Tìm mã ở mọi nơi trình duyệt có thể giữ lại: trang, địa chỉ, lịch sử, cookie, các kho.
   const traces = () => page.evaluate(async () => JSON.stringify([
     document.documentElement.outerHTML, location.href, window.history.state, document.cookie, { ...localStorage }, { ...sessionStorage },
     await indexedDB.databases(), await caches.keys(),
   ]));
-  expect(await traces()).toContain(secretCode); // Phép tìm này thấy được mã khi mã đang hiện.
+  expect(await traces()).toContain(exampleCode); // Phép tìm này thấy được mã khi mã đang hiện.
   await button(dialog, "Đóng").click();
   await expect(dialog).toHaveCount(0);
   await expect(button(section(page), "Lấy mã gỡ")).toBeFocused();
   await expect(section(page)).toContainText("Đã cấp mã gỡ lúc 09:00 04/01, dùng tới 09:00 05/01, chưa có xác nhận đã gỡ.");
   await expect(section(page)).toContainText("Người lấy mã: hoa. Lý do: thanh lý, biên bản 12.");
-  expect(await traces()).not.toContain(secretCode);
+  expect(await traces()).not.toContain(exampleCode);
   await expect(page).toHaveURL(address);
 
   // Mở lại hộp là một biểu mẫu trống, không phải mã cũ.
   await button(section(page), "Lấy mã gỡ").click();
   await expect(dialog.getByLabel("Lý do")).toHaveValue("");
-  await expect(dialog).not.toContainText(secretCode);
+  await expect(dialog).not.toContainText(exampleCode);
   await dialog.getByLabel("Lý do").fill("lần hai");
   await button(dialog, "Lấy mã").click();
-  await expect(result).toContainText(secretCode);
+  await expect(result).toContainText(exampleCode);
   await page.reload();
   await expect(section(page)).toContainText("Đã cấp mã gỡ lúc");
-  expect(await traces()).not.toContain(secretCode);
+  expect(await traces()).not.toContain(exampleCode);
   expect(server.sent).toHaveLength(2); // Tải lại trang không tự lấy mã.
 });
 
 test("trình duyệt không cho chép thì nói cách khác, mã vẫn còn đó", async ({ page }) => {
   const server = await open(page);
-  server.write = () => ({ status: 201, json: { code: secretCode, issued_at: code.issued_at, expires_at: code.expires_at } });
+  server.write = () => ({ status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } });
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("cấm")) } }));
   await page.goto("/machines");
   await row(page).click();
@@ -330,7 +330,7 @@ test("trình duyệt không cho chép thì nói cách khác, mã vẫn còn đó
   await page.keyboard.press("Enter");
   await button(issueDialog(page), "Chép mã").click();
   await expect(issueDialog(page).getByRole("status")).toHaveText("Trình duyệt không cho chép. Hãy chọn mã rồi chép tay.");
-  await expect(issueDialog(page)).toContainText(secretCode);
+  await expect(issueDialog(page)).toContainText(exampleCode);
 });
 
 test("cấp lại bí mật: nói bao nhiêu mã bị huỷ, chỉ báo đang chờ, rồi tự thấy khi Agent nhận xong", async ({ page }) => {
@@ -396,11 +396,11 @@ test("bộ lọc Đã kết thúc: Máy chỉ còn lịch sử vẫn mở đư�
   await expect(section(page)).toContainText("Nói về bản cài gần nhất, đăng ký lúc");
   await expect(section(page)).toContainText(`bởi hoa: chuyển phòng <b>Kinh doanh</b>. ${stays}`);
   await expect(section(page).getByRole("button")).toHaveText(["Lấy mã gỡ"]);
-  server.write = () => ({ status: 201, json: { code: secretCode, issued_at: code.issued_at, expires_at: code.expires_at } });
+  server.write = () => ({ status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } });
   await button(section(page), "Lấy mã gỡ").click();
   await issueDialog(page).getByLabel("Lý do").fill("thanh lý");
   await page.keyboard.press("Enter");
-  await expect(issueDialog(page)).toContainText(secretCode);
+  await expect(issueDialog(page)).toContainText(exampleCode);
   expect(server.sent).toEqual([{ path: `${machine.agent_id}/uninstall-codes`, body: { reason: "thanh lý", expires_in_seconds: 86_400 } }]);
   await button(issueDialog(page), "Đóng").click();
 
@@ -457,7 +457,7 @@ for (const role of ["soc_analyst", "read_only"]) {
     const rotation = { requested_at: "2027-01-04T03:00:00Z", requested_by_name: "minh", reason: "nghi lộ" };
     server.detail = detail({ installations: [
       { ...installation, uninstall: uninstall({ last_code: { ...code, status: "voided", voided_at: rotation.requested_at }, rotation }) },
-      { ...replaced, unenrollment, lifecycle: "uninstalled", replaced_by: null, uninstall: uninstall({ uninstalled_at: "2027-01-04T02:12:00Z", verdict: "expired", last_code: code }) },
+      { ...replaced, unenrollment, lifecycle: "uninstalled", replaced_by: null, uninstall: uninstall({ uninstalled_at: "2027-01-04T02:12:00Z", verdict: "expired", used_code_expires_at: "2027-01-03T02:00:00Z", last_code: code }) },
     ] });
     await page.goto("/machines");
     await row(page).click();
@@ -468,7 +468,7 @@ for (const role of ["soc_analyst", "read_only"]) {
     await expect(section(page).getByRole("button")).toHaveCount(0);
     const old = panel(page).locator("details").filter({ has: page.locator("summary", { hasText: replaced.agent_id }) });
     await old.locator("summary").click();
-    await expect(old).toContainText("Đã gỡ lúc 09:12 04/01 bằng mã đã hết hạn.");
+    await expect(old).toContainText("Đã gỡ lúc 09:12 04/01 bằng mã đã hết hạn từ 09:00 03/01.");
     await expect(old).toContainText("Đã huỷ đăng ký ở server lúc 09:20 04/01 bởi hoa: chuyển phòng <b>Kinh doanh</b>.");
     await expect(old).toContainText("Đã cấp mã gỡ lúc 09:00 04/01, dùng tới 09:00 05/01.");
     await expect(old.getByRole("button")).toHaveCount(0);
@@ -517,12 +517,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectAccessible(page, "dialog:modal:not(#machine-detail)");
       if (name !== "Lấy mã gỡ") await page.keyboard.press("Escape");
     }
-    server.write = () => ({ status: 201, json: { code: secretCode, issued_at: code.issued_at, expires_at: code.expires_at } });
+    server.write = () => ({ status: 201, json: { code: exampleCode, issued_at: code.issued_at, expires_at: code.expires_at } });
     await button(issueDialog(page), "Thử lại").click();
-    await expect(issueDialog(page)).toContainText(secretCode);
+    await expect(issueDialog(page)).toContainText(exampleCode);
     await expectAccessible(page, "dialog:modal:not(#machine-detail)");
     // Mã phải đọc được trọn trên màn hình hẹp, không bị cắt hay phải cuộn ngang.
     expect(await issueDialog(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-    expect(await page.getByText(secretCode, { exact: true }).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await page.getByText(exampleCode, { exact: true }).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 }

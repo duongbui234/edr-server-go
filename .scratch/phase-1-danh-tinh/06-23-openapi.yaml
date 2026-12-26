@@ -3772,7 +3772,7 @@ components:
     InstallationUninstall:
       type: object
       required: [code_availability, rotation, last_code, usable_codes, uninstalled_at, verdict, secret_doubtful_since,
-        quarantined_files, quarantine_incomplete]
+        quarantined_files, quarantine_incomplete, used_code_expires_at]
       properties:
         code_availability: {type: string, enum: [available, unsupported, not_stored, lost]}
         rotation:
@@ -3791,6 +3791,7 @@ components:
         secret_doubtful_since: {type: [string, 'null'], format: date-time, description: Giờ khôi phục database mà Máy chưa nối lại từ đó.}
         quarantined_files: {type: integer, minimum: 0}
         quarantine_incomplete: {type: boolean, description: Số tệp cách ly ở trên có thể thiếu.}
+        used_code_expires_at: {type: [string, 'null'], format: date-time, description: Giờ hết hạn của mã đã dùng để gỡ; null khi chưa có tin gỡ hoặc tin không nói giờ dùng được.}
     AgentEndedError:
       type: object
       required: [code, message, request_id, ended_reason]

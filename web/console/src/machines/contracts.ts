@@ -103,6 +103,7 @@ const uninstallSchema = z.object({
   secret_doubtful_since: time.nullable(), // Giờ khôi phục database mà Máy chưa nối lại từ đó.
   quarantined_files: z.number().int().nonnegative(), // Số tệp cách ly sẽ mất khi gỡ.
   quarantine_incomplete: z.boolean(), // Số trên có thể thiếu.
+  used_code_expires_at: time.nullable(), // Giờ hết hạn của mã đã dùng để gỡ, không phải của mã cấp gần nhất.
 });
 export type InstallationUninstall = z.infer<typeof uninstallSchema>;
 

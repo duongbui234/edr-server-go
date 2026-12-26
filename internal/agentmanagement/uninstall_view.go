@@ -53,7 +53,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 		                              AND s.last_seen_at > s.opened_at + make_interval(secs => $2))
 		            THEN mark.at END,
 		       (SELECT count(*) FROM agent_quarantine_item q WHERE q.agent_id = a.agent_id AND q.present),
-		       COALESCE(i.skipped, false)
+		       COALESCE(i.skipped, false), u.code_expires_at
 		FROM mark CROSS JOIN agent a`+agentValidCertificate+`
 		LEFT JOIN agent_secret_rotation r ON r.agent_id = a.agent_id AND `+agentEndedReason+` = ''
 		LEFT JOIN agent_uninstall u ON u.agent_id = a.agent_id
@@ -80,6 +80,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 			stored, lost                    bool
 			requested, issued, expires      sql.NullTime
 			voided, uninstalled, doubtSince sql.NullTime
+			usedExpiry                      sql.NullTime
 			rotation                        am.SecretRotation
 			code                            am.UninstallCodeRecord
 			out                             am.InstallationUninstall
@@ -87,7 +88,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 		if err := rows.Scan(&agentID, &codeVersion, &stored, &lost,
 			&requested, &rotation.RequestedByName, &rotation.Reason,
 			&issued, &expires, &code.IssuedByName, &code.Reason, &code.Status, &voided, &out.UsableCodes,
-			&uninstalled, &out.Verdict, &doubtSince, &out.QuarantinedFiles, &out.QuarantineIncomplete); err != nil {
+			&uninstalled, &out.Verdict, &doubtSince, &out.QuarantinedFiles, &out.QuarantineIncomplete, &usedExpiry); err != nil {
 			return fmt.Errorf("đọc tình trạng gỡ của một bản cài: %w", err)
 		}
 		out.CodeAvailability = codeAvailability(codeVersion, stored, lost)
@@ -99,7 +100,8 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 			code.IssuedAt, code.ExpiresAt, code.VoidedAt = machineTimestamp(issued), machineTimestamp(expires), machineTimestamp(voided)
 			out.LastCode = &code
 		}
-		out.UninstalledAt, out.SecretDoubtfulSince = machineTimestamp(uninstalled), machineTimestamp(doubtSince)
+		out.UninstalledAt, out.UsedCodeExpiresAt = machineTimestamp(uninstalled), machineTimestamp(usedExpiry)
+		out.SecretDoubtfulSince = machineTimestamp(doubtSince)
 		byAgent[agentID].Uninstall = &out
 	}
 	if err := rows.Err(); err != nil {

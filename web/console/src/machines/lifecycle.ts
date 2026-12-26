@@ -79,8 +79,7 @@ const verdictTexts = {
   unknown: " bằng mã server không có hồ sơ",
 } as const;
 
-// Câu "Đã gỡ lúc…" kèm kết luận về mã; null khi chưa có tin gỡ. Server không trả giờ hết hạn của mã đã dùng, nên câu của mã hết
-// hạn không có giờ.
+// Câu "Đã gỡ lúc…" kèm kết luận về mã; null khi chưa có tin gỡ.
 function uninstalledText({ lifecycle, uninstall }: MachineInstallation, now: Date): string | null {
   const at = uninstall?.uninstalled_at;
   if (!at) return lifecycle === "uninstalled" ? "Đã gỡ." : null;
@@ -91,7 +90,9 @@ function uninstalledText({ lifecycle, uninstall }: MachineInstallation, now: Dat
     const since = restored && Date.parse(restored) <= Date.parse(at) ? ` lúc ${shortMoment(restored, now)}` : "";
     return `${gone}, chưa đối chiếu được mã, vì database vừa khôi phục${since}.`;
   }
-  return `${gone}${uninstall.verdict ? verdictTexts[uninstall.verdict] : ""}.`;
+  // Mã hết hạn bao lâu rồi giúp phân biệt đồng hồ Máy chạy chậm với người cố dùng lại mã cũ.
+  const expiry = uninstall.verdict === "expired" && uninstall.used_code_expires_at ? ` từ ${shortMoment(uninstall.used_code_expires_at, now)}` : "";
+  return `${gone}${uninstall.verdict ? verdictTexts[uninstall.verdict] : ""}${expiry}.`;
 }
 
 // Câu nói vì sao bản cài không còn được quản lý hoặc không nối về được; null khi nó đang hoạt động bình thường.

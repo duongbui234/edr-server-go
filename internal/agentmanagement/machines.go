@@ -114,8 +114,8 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 // chứa actor, phân trang và bộ lọc. Lọc theo một nhóm gồm cả các nhóm bên dưới,
 // trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
 // Mặc định chỉ có Máy đang quản lý. lifecycle là ended, unenrolled hoặc uninstalled thì
-// trả các Máy đã kết thúc, mỗi Máy một dòng của bản cài mới nhất, với connection và
-// policy_state rỗng: server không còn theo dõi hai thứ đó, nên lọc kèm một trong hai thì
+// trả các Máy đã kết thúc, mỗi Máy một dòng của bản cài mới nhất, với agent_id, connection
+// và policy_state rỗng: Máy không còn Agent hiện hành. Lọc kèm kết nối hoặc policy thì
 // không có Máy nào (LLD 9.7 mục 7, 8.4).
 // Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
@@ -222,10 +222,11 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 	return out, nil
 }
 
-// clearLiveState bỏ các trạng thái chỉ có nghĩa với Agent hiện hành khỏi hàng của một Máy đã kết thúc: nó không nối vào và
-// không nhận policy nữa, nên giá trị tính được chỉ là của phiên cuối và sẽ gây hiểu lầm.
+// clearLiveState bỏ mọi thứ chỉ có nghĩa với Agent hiện hành khỏi hàng của một Máy đã kết thúc. Nó không nối vào và không nhận
+// policy nữa, nên giá trị tính được chỉ là của phiên cuối và sẽ gây hiểu lầm. agent_id trống để bên gọi không quét hay chuyển nhóm
+// một bản cài đã kết thúc; ID của từng bản cài nằm trong lịch sử ở trang chi tiết.
 func clearLiveState(machine *am.Machine) {
-	machine.Connection, machine.PolicyState, machine.PolicySlow = "", "", false
+	machine.AgentId, machine.Connection, machine.PolicyState, machine.PolicySlow = "", "", "", false
 }
 
 // GetMachine đọc chi tiết theo Machine ID trong req. Nhóm của Agent hiện
@@ -288,7 +289,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
 		out.SupportsScan = scannable
 	} else {
-		machine.AgentId, machine.LastSeenAt = "", nil // Giờ thấy cuối của từng bản cài nằm trong lịch sử.
+		machine.LastSeenAt = nil // Giờ thấy cuối của từng bản cài nằm trong lịch sử.
 		clearLiveState(machine)
 	}
 	out.Installations, err = machineInstallations(ctx, tx, scope, id)

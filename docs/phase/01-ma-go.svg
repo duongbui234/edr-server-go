@@ -60,7 +60,7 @@
 <circle class="step" cx="22" cy="529" r="11"/>
 <text x="22" y="534" class="number">7</text>
 <path class="wire reply" d="M598 529 H822" marker-end="url(#p1-ma-go-tip)"/>
-<text x="710.5" y="517">Đã xác nhận lưu</text>
+<text x="710.5" y="517">Có thể lấy mã gỡ</text>
 <text x="710.5" y="550" class="sub">Trả qua API Gateway</text>
 <rect x="42" y="564" width="876" height="34" rx="8" class="note-box"/>
 <text x="480" y="586" class="summary">Khi mất xác nhận, gửi lại cùng bí mật. Mất sau khi đã xác nhận cần xử lý.</text>

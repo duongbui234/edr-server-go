@@ -650,6 +650,8 @@ message InstallationUninstall {
   google.protobuf.Timestamp secret_doubtful_since = 7;
   int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
   bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
+  // Giờ hết hạn ghi trong mã đã dùng để gỡ, theo tin gỡ. Vắng khi chưa có tin gỡ, hoặc tin không nói giờ dùng được.
+  google.protobuf.Timestamp used_code_expires_at = 10;
 }
 ```
 
@@ -663,7 +665,7 @@ Ba tuyến ghi, đều `POST`, có CSRF, thân tối đa 4 KiB:
 | `/machines/{machine_id}/agents/{agent_id}/uninstall-codes` | `uninstall_codes.write` | `{"reason", "expires_in_seconds"}`, hạn 3.600–604.800. Trả 201 với `code`, `issued_at`, `expires_at` |
 | `/machines/{machine_id}/agents/{agent_id}/uninstall-secret/rotate` | `uninstall_codes.write` | `{"reason"}`. Trả 202 với `requested_at`, `requested_by`, `existing` |
 
-`GET /machines` nhận thêm `lifecycle=ended`; với bộ lọc này `connection` và `policy_state` là `null`. `GET /machines/{machine_id}`: mỗi bản cài thêm `unenrollment` và `uninstall`; `lifecycle` của Máy là của bản cài mới nhất, không còn là `null` khi Máy chỉ còn lịch sử.
+`GET /machines` nhận thêm `lifecycle=ended`; với bộ lọc này `agent_id`, `connection` và `policy_state` là `null`. `GET /machines/{machine_id}`: mỗi bản cài thêm `unenrollment` và `uninstall`; `lifecycle` của Máy là của bản cài mới nhất, không còn là `null` khi Máy chỉ còn lịch sử.
 
 | Mã lỗi | HTTP | Khi nào |
 | --- | --- | --- |

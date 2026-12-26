@@ -67,5 +67,5 @@
 <text x="710.5" y="517">Ack 9</text>
 <text x="710.5" y="550" class="sub">Token vẫn dùng một lượt</text>
 <rect x="42" y="564" width="876" height="34" rx="8" class="note-box"/>
-<text x="480" y="586" class="summary">Console hiển thị một bản cài của KT-05 và trạng thái mã gỡ “Đã xác nhận lưu”.</text>
+<text x="480" y="586" class="summary">Console hiển thị một bản cài của KT-05 và câu “Có thể lấy mã gỡ.”.</text>
 </svg>

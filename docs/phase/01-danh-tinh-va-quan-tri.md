@@ -225,7 +225,7 @@ Administrator chọn **Máy** rồi **Chờ xác nhận**, đối chiếu Agent 
 
 `EnrollResponse` giữ trường tương thích và để trống bí mật mã gỡ. Agent cũ không báo khả năng vẫn mở phiên, gửi lô và nhận `Ack`. Console hiện **Chưa hỗ trợ mã gỡ**. Khi nâng cấp Agent và giữ tệp trạng thái của chính bản cài, lần `Hello` có hỗ trợ cho phép Gateway gọi `GetUninstallSecret` theo phiên vừa xác thực. Agent Management kiểm cặp phiên, chứng chỉ và quyền của Gateway, ghi audit rồi mới cho gửi bí mật. Nếu không ghi được audit, Gateway trả trạng thái `DEFERRED` trong `HelloResult`. [`TestUninstallSecretAuditFailureDefersDelivery`](../../test/integration/uninstall_secret_test.go) kiểm rằng phiên vẫn nhận `Ack` đến mốc 3. Khi kiểm toán hoạt động lại, lần mở phiên sau mới nhận bí mật. [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md) · [Mã phía Agent Management](../../internal/agentmanagement/uninstall_delivery.go)
 
-Agent lưu giá trị rồi báo đã lưu. Nếu mất kết nối trước khi server ghi nhận, phiên hợp lệ sau nhận lại cùng bí mật và xác nhận lại. Trong ngăn Máy, **Chờ xác nhận lưu** chuyển thành **Đã xác nhận lưu** khi server ghi nhận phản hồi. Nếu Agent báo mất sau xác nhận, Console hiện **Cần xử lý**. Khởi tạo lại thuộc việc 4.3. Xác nhận đã lưu và ACK telemetry là hai tín hiệu riêng. [Mã phía Agent](../../internal/agentsim/uninstall_delivery.go) · [Kiểm thử qua mTLS](../../test/integration/uninstall_secret_test.go)
+Agent lưu giá trị rồi báo đã lưu. Nếu mất kết nối trước khi server ghi nhận, phiên hợp lệ sau nhận lại cùng bí mật và xác nhận lại. Trong ngăn Máy, câu "Agent chưa xác nhận đã lưu bí mật" chuyển thành "Có thể lấy mã gỡ." khi server ghi nhận phản hồi. Nếu Agent báo mất sau xác nhận, Console hiện "Cần xử lý" và Administrator cấp lại bí mật ([Phase 4](04-policy-lenh-va-vong-doi-agent.md), Đợt 4). Xác nhận đã lưu và ACK telemetry là hai tín hiệu riêng. [Mã phía Agent](../../internal/agentsim/uninstall_delivery.go) · [Kiểm thử qua mTLS](../../test/integration/uninstall_secret_test.go)
 
 ### 4.6. Thu hồi khẩn cấp và kiểm toán
 
@@ -245,7 +245,7 @@ Ca 11 dùng **một bản cài riêng** trong mạng `proxy-client`. [Lab Consol
 2. Dừng proxy rồi chạy `kt05` lần hai. Agent đã xếp 4–6 trước khi mở phiên thất bại. Lệnh báo lỗi, hàng đợi còn nguyên và Gateway vẫn giữ mốc 3.
 3. Bật lại proxy và chạy [`session`](../../internal/agentsim/cli.go) với cùng tệp SQLite. Agent giữ Agent ID và `queue_epoch`. [`Flush`](../../internal/agentsim/session.go) gửi phần tồn 4–6. Kết quả `acked=3 acked_seq=6` nghĩa là lần này có ba bản ghi được xác nhận và mốc cộng dồn đã tới 6. Chạy `kt05` ở bước này sẽ tạo thêm ba bản ghi.
 
-[Ca 11 trên Console](../../web/console/tests/phase1.spec.ts) kiểm nhật ký CONNECT, trạng thái **Online** và **Đã xác nhận lưu**. [`TestAgentThroughHTTPConnect`](../../test/integration/http_proxy_test.go) kiểm thêm mốc trong PostgreSQL, từ chối sai CA hoặc tên Gateway, lỗi khi proxy tắt dù có đường trực tiếp, và tải tiếp gói bị ngắt bằng Range. Cả hai ca dùng proxy lab.
+[Ca 11 trên Console](../../web/console/tests/phase1.spec.ts) kiểm nhật ký CONNECT, trạng thái **Online** và câu "Có thể lấy mã gỡ.". [`TestAgentThroughHTTPConnect`](../../test/integration/http_proxy_test.go) kiểm thêm mốc trong PostgreSQL, từ chối sai CA hoặc tên Gateway, lỗi khi proxy tắt dù có đường trực tiếp, và tải tiếp gói bị ngắt bằng Range. Cả hai ca dùng proxy lab.
 
 ### 4.8. Nâng cấp từ Phase 0 mà vẫn giữ bản cài
 

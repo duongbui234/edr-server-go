@@ -256,6 +256,7 @@ type installationUninstallJSON struct {
 	SecretDoubtfulSince  *time.Time          `json:"secret_doubtful_since"` // Giờ khôi phục database mà Máy chưa nối lại đủ lâu từ đó; mã có thể sai.
 	QuarantinedFiles     int32               `json:"quarantined_files"`     // Số tệp cách ly sẽ mất khi gỡ.
 	QuarantineIncomplete bool                `json:"quarantine_incomplete"` // Số trên có thể thiếu.
+	UsedCodeExpiresAt    *time.Time          `json:"used_code_expires_at"`  // Giờ hết hạn của mã đã dùng để gỡ; null khi chưa gỡ hoặc tin gỡ không nói.
 }
 
 // toUnenrollmentJSON chuyển lần huỷ đăng ký; nil khi bản cài chưa bị huỷ hoặc Agent Management bản cũ chưa gửi.
@@ -276,6 +277,7 @@ func toUninstallJSON(in *am.InstallationUninstall) *installationUninstallJSON {
 		CodeAvailability: in.GetCodeAvailability(), UsableCodes: in.GetUsableCodes(), UninstalledAt: optionalTime(in.GetUninstalledAt()),
 		Verdict: optionalMachineText(in.GetVerdict()), SecretDoubtfulSince: optionalTime(in.GetSecretDoubtfulSince()),
 		QuarantinedFiles: in.GetQuarantinedFiles(), QuarantineIncomplete: in.GetQuarantineIncomplete(),
+		UsedCodeExpiresAt: optionalTime(in.GetUsedCodeExpiresAt()),
 	}
 	if rotation := in.GetRotation(); rotation != nil {
 		out.Rotation = &secretRotationJSON{

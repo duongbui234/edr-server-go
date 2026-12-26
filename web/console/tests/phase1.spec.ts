@@ -56,7 +56,7 @@ test("12. Nâng cấp hai lượt giữ Administrator, lịch sử và mã gỡ 
   const panel = page.getByRole("dialog", { name: "KT-05", exact: true });
   await expect(panel.getByText(id!, { exact: true }).first()).toBeVisible();
   await expect(panel.locator("summary")).toHaveCount(1);
-  await expect(panel.getByText("Đã xác nhận lưu", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Có thể lấy mã gỡ.", { exact: true })).toBeVisible();
 });
 
 async function stop(name: string) {
@@ -460,7 +460,7 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     await expect(button).toHaveAttribute("data-machine-id", machineID);
     await button.click();
     await state("online", "Online");
-    await expect(panel.getByText("Đã xác nhận lưu", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Có thể lấy mã gỡ.", { exact: true })).toBeVisible();
   });
 
   await test.step("10. Tải nền qua HTTPS không giữ phiên Console", async () => {
