@@ -185,11 +185,13 @@ export function commandNotes(command: Command): string[] {
   }
 }
 
-// Tệp ở đâu khi lệnh khôi phục bị đóng lúc còn Chờ gửi. Bình thường Agent chưa hề nhận lệnh. Hai lý do dưới đây thì server
-// không biết: Agent có thể đã làm lệnh sau lúc sao lưu, hoặc khu cách ly đã mất theo bản cài cũ.
+// Tệp ở đâu khi lệnh khôi phục bị đóng lúc còn Chờ gửi. Bình thường Agent chưa hề nhận lệnh. Hai lý do đầu dưới đây thì server
+// không biết: Agent có thể đã làm lệnh sau lúc sao lưu, hoặc khu cách ly đã mất theo bản cài cũ. Huỷ đăng ký thì Agent vẫn giữ
+// khu cách ly, còn gỡ thì xoá nó.
 function restoreLeftover({ cancel_reason }: Command): string {
   if (cancel_reason === "database_restored") return "Chưa biết tệp đang ở đâu: Agent có thể đã khôi phục nó sau lúc sao lưu.";
   if (cancel_reason === "agent_replaced") return "Chưa biết tệp đang ở đâu: bản cài giữ nó không còn.";
+  if (cancel_reason === "agent_uninstalled") return "Tệp đã bị xoá cùng khu cách ly khi gỡ Agent."; // LLD 9.7 Đ9.
   return "Tệp vẫn nằm trong khu cách ly.";
 }
 
@@ -201,13 +203,17 @@ function stateNotes(command: Command): string[] {
     case "received":
       return waitingText(command) ? [`${waitingText(command)}.`] : [];
     case "unknown":
-      // Hai lý do đầu nghĩa là Agent không báo được nữa, nên không hứa có kết quả tới sau.
+      // Bốn lý do đầu nghĩa là Agent không báo được nữa, nên không hứa có kết quả tới sau.
       if (reason === "certificate_revoked") return ["Agent đã bị thu hồi, không báo kết quả được nữa."];
       if (reason === "agent_replaced") return ["Agent đã bị thay, không báo kết quả được nữa."];
+      if (reason === "agent_unenrolled") return ["Agent đã bị huỷ đăng ký, không báo kết quả được nữa."];
+      if (reason === "agent_uninstalled") return ["Agent đã được gỡ, không báo kết quả được nữa."];
       return reason === "database_restored" ? [restored, lateResult] : [lateResult];
     case "cancelled":
       if (cancel_reason === "agent_replaced") return ["Lệnh tự huỷ vì Agent đã bị thay."];
       if (cancel_reason === "certificate_revoked") return ["Lệnh tự huỷ vì Agent đã bị thu hồi."];
+      if (cancel_reason === "agent_unenrolled") return ["Lệnh tự huỷ vì Agent đã bị huỷ đăng ký."];
+      if (cancel_reason === "agent_uninstalled") return ["Lệnh tự huỷ vì Agent đã được gỡ."];
       if (cancel_reason === "database_restored") return [restored];
       return cancelled_by_name ? [`${cancelled_by_name} đã huỷ lệnh này.`] : [];
     case "succeeded":
@@ -272,7 +278,8 @@ export function scanOutcome(targets: CommandTarget[]): ScanOutcome {
 const unsupported = "Agent chưa hỗ trợ nhận lệnh";
 const revoked = "Chứng chỉ của Agent đã bị thu hồi";
 const expired = "Chứng chỉ của Agent đã hết hạn";
-const endedLabels: Readonly<Record<string, string>> = {
+// Vì sao một bản cài không còn nhận được gì từ server, theo ended_reason của API. Hộp Huỷ đăng ký và hộp Cấp lại bí mật dùng chung.
+export const endedLabels: Readonly<Record<string, string>> = {
   replaced: "Bản cài này đã bị thay",
   unenrolled: "Agent đã huỷ đăng ký",
   uninstalled: "Agent đã gỡ",
@@ -311,7 +318,7 @@ const expirySkewMs = 5 * 60_000;
 // mới là nơi quyết định. Xét chứng chỉ trước khả năng của Agent, cùng thứ tự với server (LLD 9.3 mục 4.2).
 // now là đồng hồ của trình duyệt, mili giây.
 export function scanBlock({ agent_id, supports_scan, certificate }: Pick<MachineDetail, "agent_id" | "supports_scan" | "certificate">, now: number): string | null {
-  if (!agent_id) return "Máy chưa có Agent hiện hành";
+  if (!agent_id) return "Máy không còn Agent hiện hành";
   if (certificate?.revoked_at) return revoked;
   if (certificate && Date.parse(certificate.not_after) <= now - expirySkewMs) return expired;
   return supports_scan ? null : unsupported;

@@ -67,6 +67,11 @@ describe("lời của trang chi tiết lệnh", () => {
       .toEqual(["Agent đã bị thu hồi, không báo kết quả được nữa."]);
     expect(commandNotes(command({ state: "unknown", reason: "agent_replaced" })))
       .toEqual(["Agent đã bị thay, không báo kết quả được nữa."]);
+    // LLD 9.7 mục 10: hai lý do này cũng không hứa kết quả tới sau.
+    expect(commandNotes(command({ state: "unknown", reason: "agent_unenrolled" })))
+      .toEqual(["Agent đã bị huỷ đăng ký, không báo kết quả được nữa."]);
+    expect(commandNotes(command({ state: "unknown", reason: "agent_uninstalled" })))
+      .toEqual(["Agent đã được gỡ, không báo kết quả được nữa."]);
     expect(commandNotes(command({ state: "unknown", reason: "database_restored" })))
       .toEqual(["Lệnh bị đóng khi khôi phục database.", "Kết quả tới sau vẫn được ghi vào lệnh này."]);
   });
@@ -81,6 +86,8 @@ describe("lời của trang chi tiết lệnh", () => {
     expect(commandNotes(command({ state: "cancelled", cancel_reason: "agent_replaced" }))).toEqual(["Lệnh tự huỷ vì Agent đã bị thay."]);
     expect(commandNotes(command({ state: "cancelled", cancel_reason: "certificate_revoked" }))).toEqual(["Lệnh tự huỷ vì Agent đã bị thu hồi."]);
     expect(commandNotes(command({ state: "cancelled", cancel_reason: "database_restored" }))).toEqual(["Lệnh bị đóng khi khôi phục database."]);
+    expect(commandNotes(command({ state: "cancelled", cancel_reason: "agent_unenrolled" }))).toEqual(["Lệnh tự huỷ vì Agent đã bị huỷ đăng ký."]);
+    expect(commandNotes(command({ state: "cancelled", cancel_reason: "agent_uninstalled" }))).toEqual(["Lệnh tự huỷ vì Agent đã được gỡ."]);
   });
 
   it("đổi mã lý do của lệnh Lỗi và Bị gián đoạn thành câu, mã lạ thì hiện nguyên", () => {
@@ -126,6 +133,11 @@ describe("lời của trang chi tiết lệnh", () => {
       .toEqual(["Lệnh bị đóng khi khôi phục database.", "Chưa biết tệp đang ở đâu: Agent có thể đã khôi phục nó sau lúc sao lưu."]);
     expect(commandNotes(restore({ state: "cancelled", cancel_reason: "agent_replaced" })))
       .toEqual(["Lệnh tự huỷ vì Agent đã bị thay.", "Chưa biết tệp đang ở đâu: bản cài giữ nó không còn."]);
+    // LLD 9.7: gỡ Agent xoá luôn khu cách ly (Đ9); huỷ đăng ký thì Agent vẫn giữ nó.
+    expect(commandNotes(restore({ state: "cancelled", cancel_reason: "agent_uninstalled" })))
+      .toEqual(["Lệnh tự huỷ vì Agent đã được gỡ.", "Tệp đã bị xoá cùng khu cách ly khi gỡ Agent."]);
+    expect(commandNotes(restore({ state: "cancelled", cancel_reason: "agent_unenrolled" })))
+      .toEqual(["Lệnh tự huỷ vì Agent đã bị huỷ đăng ký.", "Tệp vẫn nằm trong khu cách ly."]);
     // Đ7: giữ ngoại lệ, và nói rõ để người trực quyết định.
     expect(commandNotes(restore({ state: "unknown", reason: null })))
       .toEqual(["Chưa biết tệp đã về chỗ cũ hay chưa. Ngoại lệ tệp còn tới khi có người gỡ.", "Kết quả tới sau vẫn được ghi vào lệnh này."]);
@@ -220,7 +232,7 @@ describe("lý do tắt nút Quét ngay", () => {
     expect(scanBlock({ ...machine, supports_scan: false }, now)).toBe("Agent chưa hỗ trợ nhận lệnh");
     expect(scanBlock({ ...machine, certificate: { ...certificate, revoked_at: "2026-12-24T00:00:00Z" } }, now)).toBe("Chứng chỉ của Agent đã bị thu hồi");
     expect(scanBlock({ ...machine, certificate: { ...certificate, not_after: "2026-12-25T07:55:00Z" } }, now)).toBe("Chứng chỉ của Agent đã hết hạn");
-    expect(scanBlock({ agent_id: null, supports_scan: false, certificate: null }, now)).toBe("Máy chưa có Agent hiện hành");
+    expect(scanBlock({ agent_id: null, supports_scan: false, certificate: null }, now)).toBe("Máy không còn Agent hiện hành");
   });
 
   // Hạn do server ghi còn now là đồng hồ của trình duyệt: máy người xem chạy nhanh vài phút thì không được tự tắt nút.

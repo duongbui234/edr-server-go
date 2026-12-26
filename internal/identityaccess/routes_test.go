@@ -153,3 +153,28 @@ func TestCommandRoutePermissions(t *testing.T) {
 		})
 	}
 }
+
+// Huỷ đăng ký, lấy mã gỡ và cấp lại bí mật chỉ dành cho Administrator (LLD 9.7 mục 9, Q8). SOC Analyst và Read-only chỉ xem
+// trạng thái, qua machines.read. Mỗi tuyến phải ra đúng tên hành động đã chốt (Đ11), vì API Gateway từ chối khi hai bên hiểu
+// khác nhau.
+func TestAgentLifecycleRoutePermissions(t *testing.T) {
+	const installation = "/api/v1/machines/{machine_id}/agents/{agent_id}"
+	for _, tt := range []struct {
+		template, action string
+	}{
+		{installation + "/unenroll", "agents.unenroll"},
+		{installation + "/uninstall-codes", "uninstall_codes.write"},
+		{installation + "/uninstall-secret/rotate", "uninstall_codes.write"},
+	} {
+		t.Run(tt.template, func(t *testing.T) {
+			action, ok := routeAction("POST", tt.template)
+			require.True(t, ok)
+			require.Equal(t, tt.action, action)
+			require.True(t, roleAllowed(contract.RoleAdministrator, action))
+			require.False(t, roleAllowed(contract.RoleSOCAnalyst, action))
+			require.False(t, roleAllowed(contract.RoleReadOnly, action))
+			_, ok = routeAction("GET", tt.template)
+			require.False(t, ok, "không có tuyến nào đọc lại được mã")
+		})
+	}
+}

@@ -22,13 +22,6 @@ export const identityLabels = {
   legacy_duplicate_guid: "Cần xác minh định danh Máy",
 } as const;
 
-export const uninstallSecretLabels = {
-  unsupported: "Chưa hỗ trợ mã gỡ",
-  pending_confirmation: "Chờ xác nhận lưu",
-  stored: "Đã xác nhận lưu",
-  needs_attention: "Cần xử lý",
-} as const;
-
 // Hợp đồng đọc của 06.11 mục 4. Kết nối và vòng đời do Agent Management tính.
 const time = z.iso.datetime({ offset: true });
 const identity = z.enum(["verified", "legacy_missing_guid", "legacy_duplicate_guid"]);
@@ -54,17 +47,19 @@ const certificate = z.object({
   revoked_at: time.nullable(),
 });
 const policyState = z.enum(Object.keys(policyStateLabels) as [PolicyState, ...PolicyState[]]);
+// Máy chỉ còn lịch sử (bộ lọc Đã kết thúc) thì agent_id, connection và policy_state là null; lifecycle là của bản cài mới nhất
+// (LLD 9.7 mục 8.4).
 const machineSchema = z.object({
   machine_id: z.uuid(),
   identity_status: identity,
   hostname: z.string(),
   group_id: z.uuid(),
-  agent_id: z.uuid(),
+  agent_id: z.uuid().nullable(),
   agent_version: z.string(),
-  connection,
+  connection: connection.nullable(),
   lifecycle,
   last_seen_at: time.nullable(),
-  policy_state: policyState, // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
+  policy_state: policyState.nullable(), // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
 });
 
@@ -85,12 +80,34 @@ export const machineListSchema = z.object({
   next_cursor: z.string().min(1).nullable(),
 });
 
-// Khi Máy chỉ còn lịch sử, các trường của Agent hiện hành có thể là null.
+// Một lần huỷ đăng ký (LLD 9.7 mục 8.3). Lý do ở ba khuôn dưới do Administrator nhập, chỉ hiện như chữ thường.
+const unenrollmentSchema = z.object({ unenrolled_at: time, unenrolled_by_name: z.string(), reason: z.string() });
+// Mọi điều về việc gỡ một bản cài. Không có trường nào chứa mã gỡ.
+const uninstallSchema = z.object({
+  code_availability: z.enum(["available", "unsupported", "not_stored", "lost"]), // Lấy được mã không, và vì sao không.
+  // Bí mật mới đang chờ Agent nhận; null khi không có.
+  rotation: z.object({ requested_at: time, requested_by_name: z.string(), reason: z.string() }).nullable(),
+  last_code: z.object({ // Lần cấp mã gần nhất.
+    issued_at: time,
+    expires_at: time,
+    issued_by_name: z.string(),
+    reason: z.string(),
+    // superseded: Máy đã nhận bí mật mới. voided: đã bấm Cấp lại mà Máy chưa nhận. Server xét theo đúng thứ tự này, nên mã
+    // voided có thể đã quá hạn.
+    status: z.enum(["superseded", "voided", "expired", "usable"]),
+    voided_at: time.nullable(), // Lần Cấp lại đã huỷ mã.
+  }).nullable(),
+  usable_codes: z.number().int().nonnegative(), // Số mã sẽ bị huỷ khi bấm Cấp lại.
+  uninstalled_at: time.nullable(), // null là chưa có xác nhận; server không bao giờ tự suy ra là đã gỡ.
+  verdict: z.enum(["valid", "expired", "voided", "unknown", "unverified"]).nullable(), // Kết luận về mã đã dùng (LLD 9.7 mục 5.3).
+  secret_doubtful_since: time.nullable(), // Giờ khôi phục database mà Máy chưa nối lại từ đó.
+  quarantined_files: z.number().int().nonnegative(), // Số tệp cách ly sẽ mất khi gỡ.
+  quarantine_incomplete: z.boolean(), // Số trên có thể thiếu.
+});
+export type InstallationUninstall = z.infer<typeof uninstallSchema>;
+
 export const machineDetailSchema = machineSchema.extend({
-  agent_id: machineSchema.shape.agent_id.nullable(),
-  connection: connection.nullable(),
-  lifecycle: lifecycle.nullable(),
-  policy_state: policyState.nullable(),
+  lifecycle: lifecycle.nullable(), // null khi API Gateway hoặc Agent Management là bản cũ và Máy chỉ còn lịch sử.
   policy: z.array(policySectionSchema), // Rỗng khi không có Agent hiện hành.
   os_version: z.string(),
   // IP mà Gateway thấy ở đường nối gần nhất của bản cài hiện hành; null khi chưa biết.
@@ -119,10 +136,15 @@ export const machineDetailSchema = machineSchema.extend({
     last_seen_at: time.nullable().default(null),
     last_event_received_at: time.nullable().default(null),
     receive_gaps: z.array(receiveGap).default([]),
+    unenrollment: unenrollmentSchema.nullable().default(null), // null khi chưa huỷ đăng ký.
+    uninstall: uninstallSchema.nullable().default(null), // null khi server là bản cũ, chưa gửi phần này.
   })),
 });
 
 export type Machine = z.infer<typeof machineSchema>;
+// Máy còn Agent hiện hành. Ba trường này cùng có hoặc cùng là null.
+export type CurrentMachine = Machine & { [K in "agent_id" | "connection" | "policy_state"]: NonNullable<Machine[K]> };
+export const hasCurrentAgent = (machine: Machine): machine is CurrentMachine => machine.agent_id !== null;
 export type MachineDetail = z.infer<typeof machineDetailSchema>;
 // Một bản cài trong lịch sử của Máy, kèm mốc nhận và các khoảng mất của nó.
 export type MachineInstallation = MachineDetail["installations"][number];
@@ -132,6 +154,16 @@ const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeSt
 // Hiển thị giờ API theo múi giờ trình duyệt và giữ nhãn riêng cho mốc chưa có.
 export function machineTime(value: string | null): string {
   return value ? dateFormat.format(new Date(value)) : "Chưa có";
+}
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+// Giờ viết gọn để đặt giữa câu, như "09:00 04/01", theo múi giờ của trình duyệt. Thêm năm khi khác năm của now: lần cấp mã và
+// lần gỡ phải đọc được sau nhiều năm.
+export function shortMoment(value: string, now: Date): string {
+  const at = new Date(value);
+  const year = at.getFullYear() === now.getFullYear() ? "" : `/${at.getFullYear()}`;
+  return `${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())} ${twoDigits(at.getDate())}/${twoDigits(at.getMonth() + 1)}${year}`;
 }
 
 // Tên Máy để hiển thị. hostname là tên Agent gửi trong Status (06.1 khối StatusV1); Agent Management
