@@ -9,6 +9,6 @@
 - [ ] Agent không báo phát hiện với tệp đã loại trừ, và vẫn báo với tệp cùng nội dung nằm ngoài đường dẫn loại trừ.
 - [ ] `C:\`, `C:\*`, đường dẫn tương đối và mục thiếu ghi chú bị từ chối; policy giữ nguyên.
 - [ ] Lưu làm một Máy có hơn 500 mục sau khi cộng dồn thì bị từ chối, nêu nhóm nào vượt.
-- [ ] Dời nhóm hoặc chuyển Máy làm vượt 500 mục cũng bị từ chối theo cách nói ở LLD.
+- [ ] Dời nhóm làm vượt 500 mục cũng bị từ chối. Trần xét ở mọi nhóm, kể cả nhóm chưa có Máy, nên chuyển Máy không bao giờ vượt (LLD 9.4 mục 4.2).
 - [ ] Console phân biệt mục của nhóm này với mục kế thừa. Khoá, lịch sử và quay về dùng được cho mục này.
 - [ ] Agent báo lỗi mục loại trừ thì lịch quét vẫn lên bản mới, và Console chỉ ra đúng mục lỗi.

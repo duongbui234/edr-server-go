@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Danh sách dựng từ sự kiện cách ly. Sự kiện trùng hoặc tới ngược thứ tự ra cùng một danh sách.
+- [ ] Danh sách dựng từ sự kiện cách ly. Sự kiện trùng hoặc tới ngược thứ tự ra cùng một danh sách, theo vị trí tin (LLD 9.4 mục 5).
 - [ ] Sự kiện của Agent bản cũ, thiếu đường dẫn hay mã băm, vẫn hiện và ghi rõ thiếu gì.
 - [ ] Lịch sử bảo vệ và cảnh báo của Phase 2 và 3 chạy như cũ.
 - [ ] Tên và đường dẫn do Agent gửi hiện dưới dạng chữ thường, không chạy được mã trong trang.

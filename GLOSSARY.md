@@ -185,10 +185,10 @@ Giá trị mà một **nhóm Máy** tự đặt thay cho giá trị kế thừa 
 Việc một **nhóm Máy** giữ cố định một phần **policy**, để các nhóm bên dưới không **ghi đè** hay thêm mục được. Nhóm chưa **ghi đè** cũng khoá được; khi đó phần được giữ là giá trị nó đang kế thừa. Giá trị riêng và khoá riêng mà nhóm bên dưới đã đặt sẽ bị xoá, và không tự trở lại khi mở khoá.
 
 **Loại trừ quét**
-Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét, khai trong **policy**. Khác với **loại trừ**, vốn áp dụng cho **IoC** ở phía server.
+Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét và cả lúc tệp được mở, khai trong **policy** bằng đường dẫn hoặc nội dung tệp. Danh sách của nhóm con cộng thêm vào danh sách của nhóm cha. Khác với **loại trừ**, vốn áp dụng cho **IoC** ở phía server.
 
 **Chặn ứng dụng**
-Phần **policy** nêu những chương trình **Agent** không cho chạy trên **Máy**.
+Phần **policy** nêu những chương trình **Agent** không cho chạy trên **Máy**. Các chương trình Windows cần để khởi động và chính **Agent** thì không bao giờ bị chặn.
 
 **Policy đích**
 **Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**. Mỗi bản được nhận ra bằng chuỗi băm của chính nội dung, không bằng số đếm: cùng nội dung là cùng một bản.
@@ -221,7 +221,7 @@ Tình trạng của một **lệnh** đã gửi xuống mà server thôi chờ k
 Tệp mà **Agent** đã chuyển khỏi chỗ cũ vào khu riêng trên **Máy** để không chạy được. Tệp nằm trên **Máy**, EDR Server chỉ biết thông tin về nó.
 
 **Bản kê cách ly**
-Danh sách đầy đủ các **tệp cách ly** đang có trên **Máy**, do **Agent** gửi định kỳ để EDR Server sửa lại những chỗ đã bỏ sót.
+Danh sách đầy đủ các **tệp cách ly** đang có trên **Máy**, do **Agent** gửi định kỳ để EDR Server sửa lại những chỗ đã bỏ sót. Bản kê dài thì chia thành nhiều phần, mỗi phần kể đủ một khoảng.
 
 **Ngoại lệ tệp**
 Quyết định rằng một nội dung tệp cụ thể được phép tồn tại trên một **Máy**, sinh ra khi khôi phục **tệp cách ly**. Hẹp hơn **loại trừ quét**, vốn áp dụng cho cả **nhóm Máy**. Giữ nguyên khi **Máy** chuyển nhóm, mất khi cài lại **Agent**. Không cho phép chạy một tệp đang bị **chặn ứng dụng**.
