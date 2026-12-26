@@ -202,13 +202,13 @@ func TestTicket19GatewayIdentityMatrix(t *testing.T) {
 	exec(`UPDATE agent SET lifecycle = 'unenrolled' WHERE agent_id = $1`, id.AgentID)
 	call(id.InstallID, "", uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED)
 	l.revoke(t, id.AgentID)
-	call(uuid.NewString(), "", uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED)
 	_, err := amv1.NewAgentManagementServiceClient(l.agentManagement).OpenSession(ctx, &amv1.OpenSessionRequest{
 		AgentId: id.AgentID, InstallId: uuid.NewString(), CertificateSerialHex: stored.serialHex, GatewayInstanceId: "ticket19",
-		QueueEpoch: newQueueEpoch(), // Khuôn dạng đúng để tới bước kiểm thu hồi.
+		QueueEpoch: newQueueEpoch(), // Khuôn dạng đúng để tới bước kiểm vòng đời.
 	})
-	if status.Code(err) != codes.PermissionDenied || rpcerr.Reason(err) != "CERT_REVOKED" {
-		t.Fatalf("AM phải ưu tiên thu hồi: %v", err)
+	// Vòng đời đứng trước thu hồi (LLD 9.7 mục 3.3), và cả hai đứng trước việc so bản cài.
+	if status.Code(err) != codes.PermissionDenied || rpcerr.Reason(err) != "UNENROLLED" {
+		t.Fatalf("AM phải ưu tiên vòng đời đã kết thúc: %v", err)
 	}
 }
 
@@ -225,8 +225,9 @@ func TestTicket19ShortCertificateLifetime(t *testing.T) {
 		t.Fatalf("chứng chỉ test quá dài: %v", wait)
 	}
 	time.Sleep(wait)
-	// TLS của kết nối cũ đã bắt tay khi chứng chỉ còn hạn. AM chặn stream mới.
-	if err := ticket19Hello(t, conn, id, st, id.InstallID, stored.machineGUID, uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED); err != nil {
+	// TLS của kết nối cũ đã bắt tay khi chứng chỉ còn hạn. AM chặn stream mới, nhưng không nói UNENROLLED: ngoài thời hạn
+	// theo giờ server có thể chỉ là đồng hồ server sai (LLD 9.7 Đ10).
+	if err := ticket19Hello(t, conn, id, st, id.InstallID, stored.machineGUID, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE); err != nil {
 		t.Fatal(err)
 	}
 	// Bắt tay mới bị chặn tại TLS, trước khi đọc Hello.

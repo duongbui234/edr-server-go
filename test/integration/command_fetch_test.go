@@ -145,7 +145,7 @@ func TestFetchCommandsRefusesOtherSessions(t *testing.T) {
 	refuse(as(old, func(g *gatewayCaller) { g.instance = "gateway-khac" }), codes.PermissionDenied, "FORBIDDEN")
 	refuse(as(old, func(g *gatewayCaller) { g.session.SessionId = uuid.NewString() }), codes.PermissionDenied, "SESSION_CLOSED")
 	refuse(as(old, func(g *gatewayCaller) { g.session.AgentId = neighbor.AgentID }), codes.PermissionDenied, "SESSION_CLOSED")
-	refuse(as(old, func(g *gatewayCaller) { g.session.AgentId = uuid.NewString() }), codes.PermissionDenied, "UNENROLLED")
+	refuse(as(old, func(g *gatewayCaller) { g.session.AgentId = uuid.NewString() }), codes.PermissionDenied, "SESSION_CLOSED")
 	refuse(as(old, func(g *gatewayCaller) { g.session.AgentId = "KT-05" }), codes.InvalidArgument, "INVALID_REQUEST")
 
 	// Phiên khác của Agent khác lấy được phần của nó, không thấy lệnh này.

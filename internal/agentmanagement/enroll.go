@@ -63,6 +63,9 @@ type ServerOptions struct {
 	LostAfter time.Duration
 	// RevocationEvidence đếm kết quả đường dự phòng thu hồi khẩn cấp.
 	RevocationEvidence *prometheus.CounterVec
+	// UnrecognizedSessions đếm lần mở phiên bị từ chối vì server không nhận ra Agent, xem NewUnrecognizedSessions; lab dựng
+	// gRPC riêng có thể để nil.
+	UnrecognizedSessions *prometheus.CounterVec
 	// CommandMetrics đếm lệnh kết thúc vì có lệnh mới, bị huỷ, bị thu hồi hoặc thay
 	// bản cài; lab dựng gRPC riêng có thể để nil.
 	CommandMetrics *CommandMetrics

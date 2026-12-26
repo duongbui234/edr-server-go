@@ -36,9 +36,11 @@ type lockedSession struct {
 //
 // Trả lỗi gRPC có reason khi phiên không dùng được:
 //   - INVALID_ARGUMENT INVALID_REQUEST: ID sai dạng;
-//   - PERMISSION_DENIED UNENROLLED: không có Agent, Agent đã kết thúc hoặc chứng
-//     chỉ ngoài thời hạn;
-//   - PERMISSION_DENIED SESSION_CLOSED: không có phiên, hoặc phiên đã đóng;
+//   - PERMISSION_DENIED UNENROLLED: bản cài đã kết thúc. Xét trước thu hồi và phiên
+//     bị thay, sau bước kiểm phiên có thật và thuộc Gateway này;
+//   - PERMISSION_DENIED SESSION_CLOSED: không có phiên, phiên đã đóng, không có hồ sơ
+//     Agent, hoặc chứng chỉ ngoài thời hạn. Hai ca sau không phải bằng chứng bản cài
+//     đã kết thúc: Agent nối lại và nghe NOT_RECOGNIZED (LLD 9.7 mục 3.3, 8.2);
 //   - PERMISSION_DENIED FORBIDDEN: phiên thuộc Gateway khác;
 //   - PERMISSION_DENIED CERT_REVOKED, REPLACED: chứng chỉ đã thu hồi, phiên đã bị thay.
 //
@@ -55,7 +57,7 @@ func lockCurrentSession(ctx context.Context, tx *sql.Tx, ref *am.SessionRef, gat
 	err := tx.QueryRowContext(ctx, `
 		SELECT lifecycle IN ('active', 'lost') FROM agent WHERE agent_id = $1 FOR NO KEY UPDATE`, agentID).Scan(&live)
 	if errors.Is(err, sql.ErrNoRows) {
-		return session, sessionError(codes.PermissionDenied, "UNENROLLED")
+		return session, sessionError(codes.PermissionDenied, "SESSION_CLOSED")
 	}
 	if err != nil {
 		return session, fmt.Errorf("khoá Agent: %w", err)
@@ -78,13 +80,13 @@ func lockCurrentSession(ctx context.Context, tx *sql.Tx, ref *am.SessionRef, gat
 		return session, fmt.Errorf("đọc phiên: %w", err)
 	case owner != mtls.AgentGateway || instance != gatewayID:
 		return session, sessionError(codes.PermissionDenied, "FORBIDDEN")
+	case !live:
+		return session, sessionError(codes.PermissionDenied, "UNENROLLED")
 	case revoked:
 		return session, sessionError(codes.PermissionDenied, "CERT_REVOKED")
 	case ended.String == "replaced":
 		return session, sessionError(codes.PermissionDenied, "REPLACED")
-	case !live || session.now.Before(notBefore) || !session.now.Before(notAfter):
-		return session, sessionError(codes.PermissionDenied, "UNENROLLED")
-	case !current || ended.Valid:
+	case !current || ended.Valid || session.now.Before(notBefore) || !session.now.Before(notAfter):
 		return session, sessionError(codes.PermissionDenied, "SESSION_CLOSED")
 	}
 	return session, nil

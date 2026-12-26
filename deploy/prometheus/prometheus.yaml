@@ -64,10 +64,11 @@ scrape_configs:
       # các số đo đường lệnh (LLD 9.3 mục 11: thời gian Agent nhận lệnh, bản tin
       # bị bỏ, số lần chờ PostgreSQL) và đường policy (mục 28: số Máy theo trạng
       # thái áp dụng, số Máy chậm, thời gian áp, báo cáo sai) và tệp cách ly (LLD 9.4
-      # mục 12: mục bị bỏ, số Agent có bản kê quá 48 giờ); các số đo nội bộ khác
-      # của service không cần lưu ở đây.
+      # mục 12: mục bị bỏ, số Agent có bản kê quá 48 giờ) và vòng đời Agent (LLD
+      # 9.7 mục 12: tin gỡ, tin gỡ thiếu kiểm toán, bí mật mã gỡ chờ giao, phiên
+      # server không nhận ra); các số đo nội bộ khác của service không cần lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy|quarantine)_.*
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy|quarantine)_.*|edr_agent_uninstall_reports_total|edr_agent_uninstall_unaudited_total|edr_agent_secret_rotations_waiting|edr_agent_unrecognized_sessions_total
         action: keep
   # Agent Gateway (LLD 9.3 mục 11): số lô kết quả lệnh bị hẹn lại vì một Agent
   # gửi quá 600 bản ghi mỗi phút. Số này cũng tăng ở Agent bình thường khi
