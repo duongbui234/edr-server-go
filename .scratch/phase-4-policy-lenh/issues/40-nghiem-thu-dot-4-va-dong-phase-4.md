@@ -71,3 +71,5 @@ Ca của Đợt 1–3 nằm ở biên bản của [ticket 12](12-nghiem-thu-dot-
 1. Bấm Cấp lại đúng lúc tin gỡ đã tới bus mà chưa được áp thì lần gỡ hợp lệ đó thành mức Cao. Sai về phía báo động, và chỉ trong vài giây (LLD 9.7 mục 11).
 2. Chưa có bài riêng cho việc giữ `CommitUplink` lại tới khi server áp xong tin gỡ, và cho từng dịch vụ dừng đúng lúc đang gỡ.
 3. Bản cài đã gỡ vẫn có nút **Lấy mã gỡ**, vì LLD 9.7 mục 4.4 cho phép.
+
+**26/12/2026 · đã chốt** (người dùng, 26/12/2026): duyệt cả chín điểm phát sinh khi viết mã, ghi ở dòng Thay đổi "Ticket 35–40" của [LLD 9.7](../../../docs/06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md), và gộp PR #16–#24 vào `main` theo thứ tự.
