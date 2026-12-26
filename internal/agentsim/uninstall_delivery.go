@@ -73,7 +73,7 @@ type secretDesk struct {
 // owedReport là một báo cáo đã gửi mà server có thể chưa ghi nhận.
 type owedReport struct {
 	version int64 // Phiên bản báo cáo nói tới; 0 khi không nợ gì.
-	left    int   // Số lần còn được báo lại.
+	left    int   // Số lần còn được báo lại; 0 là không phải báo nữa.
 }
 
 // newSecretDesk dựng sổ báo cáo cho phiên vừa mở.
@@ -185,11 +185,14 @@ func (d *secretDesk) serverUses(ctx context.Context, current int64, knownLost bo
 	if err != nil {
 		return nil, err
 	}
-	if held || knownLost {
+	switch {
+	case held:
 		d.lost = owedReport{}
 		return nil, nil
-	}
-	if d.lost.version == current {
+	case knownLost:
+		d.lost = owedReport{version: current} // Hết nợ, nhưng nhớ để tin sau nói lại phiên bản này thì không báo nữa.
+		return nil, nil
+	case d.lost.version == current:
 		return nil, nil // Đã báo trong phiên này; nhịp báo lại lo phần còn lại.
 	}
 	d.lost = owedReport{version: current, left: d.repeats}

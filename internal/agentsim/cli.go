@@ -46,6 +46,14 @@ type CLIConfig struct {
 	MachineGUID string `env:"EDR_AGENT_SIM_MACHINE_GUID"`
 	// SupportsUninstallSecret mô phỏng Agent Phase 1; tắt để thử đường Phase 0.
 	SupportsUninstallSecret bool `env:"EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET" envDefault:"true"`
+	// SupportsUninstallCode: khai biết kiểm mã gỡ (Hello.uninstall_code_version); tắt để đóng vai Agent cuối Đợt 3, khi đó
+	// server không cấp mã và không giao bí mật giữa phiên. SupportsUninstallSecret tắt thì phần này cũng tắt theo.
+	SupportsUninstallCode bool `env:"EDR_AGENT_SIM_SUPPORTS_UNINSTALL_CODE" envDefault:"true"`
+	// UninstallCode: mã gỡ cho lệnh uninstall. Đọc từ biến môi trường như token; rỗng thì lệnh đọc mã từ stdin.
+	UninstallCode string `env:"EDR_AGENT_SIM_UNINSTALL_CODE"`
+	// ClockOffset: đồng hồ của Máy lệch bao nhiêu, ví dụ "-120h" là Máy bị lùi năm ngày. Chỉ ảnh hưởng việc xét hạn mã gỡ
+	// và giờ ghi trong tin gỡ.
+	ClockOffset time.Duration `env:"EDR_AGENT_SIM_CLOCK_OFFSET"`
 	// Seed: hạt giống sinh bản ghi của kịch bản KT-05 và mã băm tệp của run-file;
 	// cùng seed cho cùng dữ liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
@@ -156,11 +164,17 @@ const (
 	// cmdOpenFile, cmdRunProgram: mở hoặc chạy một tệp qua lệnh session đang chạy.
 	cmdOpenFile   = "open-file"
 	cmdRunProgram = "run-program"
+	// cmdUninstall: gỡ Agent bằng mã gỡ, hoặc gỡ tiếp lần gỡ dở.
+	cmdUninstall = "uninstall"
+	// cmdReenroll: đăng ký một bản cài mới bằng token trên Máy đã có Agent.
+	cmdReenroll = "reenroll"
+	// cmdInstallState: in tình trạng bản cài đang lưu trên đĩa, không nối Gateway.
+	cmdInstallState = "install-state"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
 		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdPolicyLists +
 		" | " + cmdDiskPut + " | " + cmdDiskLink + " | " + cmdDiskRemove + " | " + cmdDiskList + " | " + cmdQuarantineList +
-		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -173,6 +187,8 @@ type cliEnv struct {
 	st *State
 	// stdout: nơi in một dòng kết quả.
 	stdout io.Writer
+	// stdin: chỗ lệnh uninstall đọc mã khi biến môi trường không có.
+	stdin io.Reader
 }
 
 // commands ánh xạ tên lệnh con dùng tệp trạng thái đơn sang hàm chạy nó.
@@ -201,12 +217,17 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdQuarantineList: runQuarantineListCommand,
 	cmdOpenFile:       runOpenFileCommand,
 	cmdRunProgram:     runProgramCommand,
+
+	cmdUninstall:    runUninstallCommand,
+	cmdReenroll:     runReenrollCommand,
+	cmdInstallState: runInstallStateCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
 //
 //	enroll   đăng ký nếu chưa đăng ký, rồi in agent_id. Chạy lại thì dùng
-//	         định danh đã lưu, không Enroll nữa.
+//	         định danh đã lưu, không Enroll nữa. Bản cài đã kết thúc (bị huỷ
+//	         đăng ký, bị thu hồi) mà có token thì đăng ký một bản cài mới.
 //	kt05     chạy kịch bản KT-05: đăng ký nếu chưa, xếp ba lần đăng nhập sai
 //	         vào hàng đợi, mở phiên, gửi mọi bản ghi chưa Ack (kể cả của lần
 //	         chạy trước bị tắt giữa chừng) và chờ Ack.
@@ -244,6 +265,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	quarantine-list, open-file, run-program
 //	         đĩa giả và khu cách ly của Máy; xem "Tệp, cách ly và chặn ứng
 //	         dụng" dưới đây. Không nối Gateway.
+//	uninstall, reenroll, install-state
+//	         gỡ bằng mã, đăng ký lại và xem tình trạng bản cài; xem "Gỡ và
+//	         đăng ký lại" dưới đây.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -322,11 +346,36 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // isolate-moved hay restore-renamed (hằng FileStep); chạy lại không đặt biến này để
 // xem Agent làm tiếp.
 //
+// # Gỡ và đăng ký lại (LLD 9.7)
+//
+//	uninstall      kiểm mã gỡ rồi gỡ Agent. Mã ở EDR_AGENT_SIM_UNINSTALL_CODE,
+//	               hoặc ở stdin, mỗi dòng một mã:
+//	               printf '%s\n' "$code" | scripts/compose.sh run --rm -T agent-sim uninstall
+//	               Mã bị từ chối thì in một câu tiếng Việt và thoát mã 1. Gõ sai
+//	               năm lần liên tiếp thì khoá 15 phút; mỗi lần chạy lệnh là một
+//	               lần Agent khởi động nên khoá lại từ đầu.
+//	reenroll       đăng ký bản cài mới bằng EDR_AGENT_SIM_ENROLL_TOKEN trên Máy
+//	               đã có Agent, kể cả khi server không nhận ra Agent đó. Danh
+//	               tính và hàng đợi cũ chỉ mất sau khi đã có chứng chỉ mới.
+//	install-state  in tình trạng bản cài (InstallState), gồm các phiên bản bí
+//	               mật đang giữ, thành một dòng JSON.
+//
+// EDR_AGENT_SIM_CLOCK_OFFSET cho Máy chạy lệch giờ, ví dụ "-120h" để dùng lại mã đã hết
+// hạn. EDR_AGENT_SIM_SUPPORTS_UNINSTALL_CODE=false đóng vai Agent cuối Đợt 3.
+//
+// Lệnh session đang chạy trên cùng tệp trạng thái thì tự dừng khi thấy dấu "đang gỡ", in
+// "session stopped reason=uninstalling" và thoát mã 0; lệnh uninstall chờ nó dừng. Lần gỡ
+// bị ngắt giữa chừng thì lệnh session hoặc uninstall kế tiếp gỡ tiếp, không hỏi mã; mọi
+// lệnh cần nối Gateway khác báo lỗi. Gỡ xong thì tệp trạng thái mất, kể cả đĩa giả.
+//
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
 //   - args:   os.Args[1:].
 //   - stdout: nơi in kết quả, một dòng để script đọc được:
-//     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
+//     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll, reenroll);
+//     "uninstalled agent_id=… report=acked|session-ended|timed-out|…"
+//     (uninstall, và session khi gỡ tiếp; giá trị là UninstallOutcome), hoặc
+//     "not-installed" khi Máy không có Agent nào (uninstall);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
 //     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp và
 //     in thêm các dòng policy, schedule ở trên);
@@ -414,6 +463,14 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			return err
 		}
 	}
+	if args[0] == cmdUninstall {
+		if gone, err := removeLeftovers(cfg.StateFile); err != nil {
+			return err
+		} else if gone {
+			_, err := fmt.Fprintln(stdout, "not-installed")
+			return err
+		}
+	}
 	caPEM, err := os.ReadFile(cfg.CAFile)
 	if err != nil {
 		return fmt.Errorf("đọc CA: %w", err)
@@ -444,10 +501,13 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			Hostname:                cfg.Hostname,
 			MachineGUID:             cfg.MachineGUID,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret,
+			SupportsUninstallCode:   cfg.SupportsUninstallCode,
+			ClockOffset:             cfg.ClockOffset,
 			DeliverTimeout:          cfg.DeliverTimeout, // Lệnh kt05 không treo khi Gateway hỏng hẳn.
 		},
 		st:     st,
 		stdout: stdout,
+		stdin:  os.Stdin,
 	})
 }
 
@@ -464,10 +524,21 @@ const sessionReplyTimeout = 30 * time.Second
 //   - ctx: huỷ khi nhận tín hiệu dừng.
 //   - env: cấu hình, trạng thái và stdout do Main dựng.
 //
-// Trả nil khi được yêu cầu dừng; lỗi đăng ký, lỗi in kết quả, hoặc lý do
-// Gateway đóng phiên mà Agent không được nối lại.
+// Máy đang gỡ Agent dở thì lệnh chỉ làm một việc là gỡ nốt, không hỏi mã. Lệnh
+// uninstall bắt đầu trong lúc phiên đang chạy thì phiên tự dừng để nhường.
+//
+// Trả nil khi được yêu cầu dừng hoặc khi nhường cho lệnh uninstall; lỗi đăng ký,
+// lỗi in kết quả, lỗi của lần gỡ nốt, hoặc lý do Gateway đóng phiên mà Agent
+// không được nối lại.
 func runSessionCommand(ctx context.Context, env cliEnv) error {
 	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if errors.Is(err, ErrUninstalling) {
+		u, err := NewUninstaller(ctx, env.sim, env.st)
+		if err != nil {
+			return err
+		}
+		return finishUninstall(ctx, env, u)
+	}
 	if err != nil {
 		return err
 	}
@@ -484,10 +555,14 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 		env.cfg.PolicyFail.apply(cfg.Policy)
 		cfg.Files = SimulatedFiles(env.cfg.Files, env.cfg.FilesCrashAt, crash)
 	}
-	return Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
+	err = Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
 		_, err := fmt.Fprintf(out, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
 		return err
 	})
+	if errors.Is(err, ErrUninstalling) {
+		_, err = fmt.Fprintln(out, "session stopped reason=uninstalling")
+	}
+	return err
 }
 
 // crashExitCode là mã thoát của các vai chết giữa chừng (áp policy, cách ly, khôi
@@ -555,7 +630,9 @@ func runHello(ctx context.Context, env cliEnv) error {
 	return err
 }
 
-// runEnroll là lệnh con enroll: đăng ký nếu chưa, in agent_id.
+// runEnroll là lệnh con enroll: đăng ký nếu chưa, in agent_id. Bản cài đã kết
+// thúc mà có token thì đăng ký lại, như người ở Máy chạy lại bộ cài (LLD 9.7 mục
+// 3.4).
 //
 // Tham số:
 //   - ctx: huỷ khi nhận tín hiệu dừng.
@@ -564,14 +641,16 @@ func runHello(ctx context.Context, env cliEnv) error {
 // Trả lỗi khi Enroll thất bại hay in không được.
 func runEnroll(ctx context.Context, env cliEnv) error {
 	id, enrolled, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if env.sim.Token != "" && (errors.Is(err, ErrUnenrolled) || errors.Is(err, ErrCertRevoked)) {
+		return runReenrollCommand(ctx, env)
+	}
 	if err != nil {
 		return err
 	}
-	verb := "reused"
 	if enrolled {
-		verb = "enrolled"
+		return printEnrolled(env.stdout, id)
 	}
-	_, err = fmt.Fprintf(env.stdout, "%s agent_id=%s\n", verb, id.AgentID)
+	_, err = fmt.Fprintf(env.stdout, "reused agent_id=%s\n", id.AgentID)
 	return err
 }
 
