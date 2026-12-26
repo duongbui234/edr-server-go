@@ -22,9 +22,10 @@ import { EmergencyRevocation } from "./emergency-revocation";
 import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
 import {
   awaitsPolicy, connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
-  policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels, uninstallSecretLabels, type MachineDetail,
-  type MachineInstallation,
+  policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels, type MachineDetail, type MachineInstallation,
 } from "./contracts";
+import { awaitsSecret, shownInstallation } from "./lifecycle";
+import { InstallationUninstall, type LifecycleNotice, type LifecycleTarget } from "./uninstall";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
 function DetailFields({ fields }: { fields: [string, ReactNode][] }) {
@@ -132,13 +133,16 @@ function InstallationCollection({ machineID, installation }: { machineID: string
 }
 
 // Dòng lịch sử chỉ tra kho khi được mở. current cho biết mốc của bản cài
-// đã hiện phía trên; href luôn dùng ID của chính dòng lịch sử.
-function InstallationHistory({ installation, machineID, groups, current }: {
+// đã hiện phía trên; href luôn dùng ID của chính dòng lịch sử. onAct mở hộp thoại của phần Huỷ đăng ký và gỡ; vắng khi phần đó
+// của bản cài này đã có mục riêng trong ngăn.
+function InstallationHistory({ installation, detail, groups, current, onAct }: {
   installation: MachineInstallation;
-  machineID: string;
+  detail: MachineDetail;
   groups: ReadonlyMap<string, string>;
   current: boolean;
+  onAct?: (target: LifecycleTarget) => void;
 }) {
+  const machineID = detail.machine_id;
   const [open, setOpen] = useState(false);
   const params = new URLSearchParams({ machine_id: machineID, agent_id: installation.agent_id });
   return <details name={`installations-${machineID}`} className="rounded-lg border border-border bg-muted p-3"
@@ -161,22 +165,30 @@ function InstallationHistory({ installation, machineID, groups, current }: {
         <DetailFields fields={[["Lần thấy cuối", machineTime(installation.last_seen_at)]]} />
         <InstallationCollection installation={installation} machineID={machineID} />
       </>}
+      {onAct && <>
+        <h4 className="text-xs font-semibold">Huỷ đăng ký và gỡ</h4>
+        <InstallationUninstall inHistory detail={detail} installation={installation} onAct={onAct} />
+      </>}
       <Link className={buttonVariants({ variant: "outline" })} to={`/events?${params}`}>Xem sự kiện</Link>
     </div>
   </details>;
 }
 
 // Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan, onRestore và onRemove mở hộp thoại Quét,
-// hộp khôi phục và hộp gỡ ngoại lệ của trang; removed là lời báo của lần gỡ gần nhất.
-function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }: {
+// hộp khôi phục và hộp gỡ ngoại lệ của trang; removed là lời báo của lần gỡ gần nhất. onLifecycle mở hộp Huỷ đăng ký, Lấy mã gỡ
+// hoặc Cấp lại bí mật; settled là lời báo của lần huỷ hoặc cấp lại gần nhất.
+function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove, settled, onLifecycle }: {
   detail: MachineDetail;
   groups: ReadonlyMap<string, string>;
   onScan: (machine: ScanMachine) => void;
   onRestore: (target: RestoreTarget) => void;
   removed: RemovedNotice | null;
   onRemove: (target: ExceptionTarget) => void;
+  settled: LifecycleNotice | null;
+  onLifecycle: (target: LifecycleTarget) => void;
 }) {
   const current = detail.installations.find((installation) => installation.agent_id === detail.agent_id);
+  const shown = shownInstallation(detail); // Là current, hoặc bản cài mới nhất khi Máy chỉ còn lịch sử.
   return <div className="divide-y divide-border [&>section]:space-y-2.5 [&>section]:px-4 [&>section]:py-4 [&_h3]:text-sm [&_h3]:font-semibold">
     <section>
       <h3>Tổng quan</h3>
@@ -200,7 +212,7 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }:
     <section>
       <h3>Kết nối</h3>
       <DetailFields fields={[
-        ["Tình trạng kết nối", detail.connection ? connectionLabels[detail.connection] : "Chưa có"],
+        ["Tình trạng kết nối", detail.connection ? connectionLabels[detail.connection] : "Không còn"],
         ["Vòng đời Agent", detail.lifecycle ? lifecycleLabels[detail.lifecycle] : "Chưa có"],
         ["Lần thấy cuối", machineTime(detail.last_seen_at)],
         ["Mở phiên", machineTime(detail.session_opened_at)],
@@ -239,7 +251,7 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }:
       {detail.identity_status !== "verified" && <p className="text-sm font-semibold text-primary">{identityLabels[detail.identity_status]}</p>}
       <DetailFields fields={[
         ["ID Máy", <code>{detail.machine_id}</code>],
-        ["Agent ID", detail.agent_id ? <code>{detail.agent_id}</code> : "Chưa có Agent hiện hành"],
+        ["Agent ID", detail.agent_id ? <code>{detail.agent_id}</code> : "Không còn Agent hiện hành"],
       ]} />
       <CertificateFields certificate={detail.certificate} />
       {detail.agent_id && detail.certificate && <EmergencyRevocation
@@ -255,11 +267,14 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }:
       <h3>Lịch sử bản cài</h3>
       {detail.installations.length === 0 && <p className="text-sm text-muted-foreground">Chưa có bản cài.</p>}
       {detail.installations.map((installation) => <InstallationHistory key={installation.agent_id}
-        installation={installation} machineID={detail.machine_id} groups={groups} current={installation === current} />)}
+        installation={installation} detail={detail} groups={groups} current={installation === current}
+        onAct={installation === shown ? undefined : onLifecycle} />)}
     </section>
     <section>
-      <h3>Trạng thái mã gỡ</h3>
-      <p className="text-sm">{detail.uninstall_secret_status ? uninstallSecretLabels[detail.uninstall_secret_status] : "Chưa có"}</p>
+      <h3>Huỷ đăng ký và gỡ</h3>
+      {shown && !current && <p className="text-sm text-muted-foreground">Nói về bản cài gần nhất, đăng ký lúc {machineTime(shown.enrolled_at)}.</p>}
+      {shown ? <InstallationUninstall detail={detail} installation={shown} notice={settled} onAct={onLifecycle} />
+        : <p className="text-sm text-muted-foreground">Chưa có bản cài.</p>}
     </section>
   </div>;
 }
@@ -267,8 +282,10 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }:
 // Ngăn chi tiết của Máy machineID. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn. hostname là tên ở dòng danh sách,
 // để tiêu đề có ngay; vắng khi Máy mở bằng địa chỉ mà không nằm trong danh sách, lúc đó tên lấy từ hồ sơ.
 // onScan mở hộp thoại Quét của trang cho Máy này, onRestore mở hộp khôi phục cho một tệp cách ly của nó, onRemove mở hộp gỡ
-// một ngoại lệ tệp. removed là lời báo của lần gỡ gần nhất.
-export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRestore, removed, onRemove, onRefresh, activityError, onReview }: {
+// một ngoại lệ tệp. removed là lời báo của lần gỡ gần nhất. onLifecycle và settled như ở DetailContent.
+export function MachinePanel({
+  machineID, hostname, groups, onClose, onScan, onRestore, removed, onRemove, settled, onLifecycle, onRefresh, activityError, onReview,
+}: {
   machineID: string;
   hostname?: string;
   groups: ReadonlyMap<string, string>;
@@ -277,6 +294,8 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
   onRestore: (target: RestoreTarget) => void;
   removed: RemovedNotice | null;
   onRemove: (target: ExceptionTarget) => void;
+  settled: LifecycleNotice | null;
+  onLifecycle: (target: LifecycleTarget) => void;
   onRefresh: MouseEventHandler<HTMLButtonElement>;
   activityError: string;
   onReview?: () => void;
@@ -284,7 +303,8 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
   const { request } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  // Mốc của nhịp 3 giây khi chờ Agent áp policy; tính lại khi xem Máy khác, Máy sang nhóm khác, hoặc hết chờ rồi lại chờ.
+  // Mốc của nhịp 3 giây khi chờ Agent áp policy hoặc nhận bí mật mã gỡ mới; tính lại khi xem Máy khác, Máy sang nhóm khác, có lần
+  // cấp lại mới, hoặc hết chờ rồi lại chờ.
   const waiting = useRef({ key: "", since: 0 });
   const detail = useQuery({
     queryKey: ["machines", "detail", machineID],
@@ -295,11 +315,11 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
     },
     refetchInterval: ({ state: { data, error } }) => {
       if (!showsOldData(error)) return false; // Bị từ chối thì ngừng, như các phần khác của trang Máy.
-      if (!data || !awaitsPolicy(data)) {
-        waiting.current.key = ""; // Lần chờ sau là của một policy khác, nên lại được 2 phút hỏi dày.
+      if (!data || !awaitsPolicy(data) && !awaitsSecret(data)) {
+        waiting.current.key = ""; // Lần chờ sau là của một thứ khác, nên lại được 2 phút hỏi dày.
         return 30_000;
       }
-      const key = `${data.machine_id}/${data.group_id}`;
+      const key = `${data.machine_id}/${data.group_id}/${shownInstallation(data)?.uninstall?.rotation?.requested_at ?? ""}`;
       if (waiting.current.key !== key) waiting.current = { key, since: Date.now() };
       return pollInterval(waiting.current.since, Date.now());
     },
@@ -359,7 +379,8 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
     {activityError && <div className="px-4 py-2 lg:hidden"><FormAlert>{activityError}</FormAlert></div>}
     {detail.isPending && <p role="status" className="p-4 text-sm text-muted-foreground">Đang tải chi tiết Máy…</p>}
     {/* Dữ liệu còn hợp lệ vẫn giữ ngăn và mục lịch sử đang mở khi lỗi tạm thời. */}
-    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} onRestore={onRestore} removed={removed} onRemove={onRemove} />}
+    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} onRestore={onRestore} removed={removed} onRemove={onRemove}
+      settled={settled} onLifecycle={onLifecycle} />}
     {onReview && detail.data?.agent_id && !missing && <div className="border-t border-border p-4">
       <Button variant="outline" onClick={onReview}>Xem yêu cầu cài lại</Button>
     </div>}

@@ -3,7 +3,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { AlertDetail } from "../src/alerts/contracts";
 import type { GroupPolicy } from "../src/groups/contracts";
-import type { Machine, MachineDetail } from "../src/machines/contracts";
+import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
 import type { FileException, QuarantineItem, QuarantinePage } from "../src/quarantine/contracts";
 import { emptyLists, groupNode, rootGroup, serveTree } from "./groups";
 
