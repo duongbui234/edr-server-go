@@ -417,6 +417,42 @@ func TestUninstallResumesAfterACrash(t *testing.T) {
 	}
 }
 
+// Agent chết ngay sau khi nhận Ack của tin gỡ: bật lại thì biết là đã báo xong, không chờ mạng và không báo lại, kể cả khi
+// mã đã hết hạn trong lúc tắt.
+func TestUninstallRemembersTheAck(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	u := l.authorized()
+	mark, _, err := l.st.uninstallMark(t.Context())
+	require.NoError(t, err)
+	queued, err := u.queueEvent(t.Context(), mark)
+	require.NoError(t, err)
+	require.True(t, queued)
+	require.NoError(t, l.st.ack(t.Context(), &uplinkv1.Cursor{Stream: uplinkv1.Stream_STREAM_SCAN, AckedSeq: 1}))
+	l.clock.advance(2 * time.Hour)
+	report, err := u.Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallAcked, report.Outcome)
+	require.Zero(t, l.g.sessionCount())
+}
+
+// Lệnh session bị giết để lại dấu "đang chạy" trong tệp: bên gỡ chờ nó một lúc có hạn rồi gỡ như thường.
+func TestUninstallDoesNotWaitForeverForKilledSession(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	_, err := l.st.holdSession(t.Context())
+	require.NoError(t, err)
+	u := l.authorized()
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.Remove(t.Context())
+		done <- err
+	}()
+	l.clock.await(t, holderPoll)
+	require.Zero(t, l.g.sessionCount())
+	l.clock.advance(holderTimeout)
+	require.NoError(t, receive(t, done))
+	require.Equal(t, 1, l.g.sessionCount())
+}
+
 // Chưa gõ mã đúng thì không gỡ được gì.
 func TestRemoveNeedsAnAcceptedCode(t *testing.T) {
 	l := newUninstallLab(t, true, nil)
@@ -456,6 +492,13 @@ func TestHoldStepsAsideForUninstall(t *testing.T) {
 	u, err := NewUninstaller(t.Context(), l.cfg, other)
 	require.NoError(t, err)
 	require.NoError(t, u.Authorize(t.Context(), codeFor(t, secretOf(1), l.id.AgentID, time.Now().Add(time.Hour).Truncate(time.Minute))))
+	u.Step = func(at UninstallStep) {
+		if at == UninstallQueued {
+			running, err := other.sessionHeld(t.Context())
+			require.NoError(t, err)
+			require.False(t, running, "phải chờ session dừng hẳn rồi mới xếp và gửi tin gỡ")
+		}
+	}
 	report, err := u.Remove(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, UninstallAcked, report.Outcome)

@@ -133,36 +133,44 @@ func (u *Uninstaller) erase(ctx context.Context) error {
 		return err
 	}
 	for _, part := range []struct {
-		done    UninstallStep
-		what    string
-		queries []string
+		done UninstallStep // Mốc sau khi phần này đã xoá.
+		what string        // Tên việc, để bọc lỗi.
+		do   func(context.Context, *sql.Tx) error
 	}{
-		{UninstallQuarantineRemoved, "xoá khu cách ly", []string{`DELETE FROM quarantine_file`, `DELETE FROM quarantine_item`}},
-		{UninstallKeysRemoved, "xoá khoá và bí mật", []string{`DELETE FROM identity`, `DELETE FROM uninstall_secret`}},
-		{UninstallQueueRemoved, "xoá hàng đợi", nil}, // dropUplinkData dưới đây.
+		{UninstallQuarantineRemoved, "xoá khu cách ly", dropQuarantine},
+		{UninstallKeysRemoved, "xoá khoá và bí mật", dropKeys},
+		{UninstallQueueRemoved, "xoá hàng đợi", dropUplinkData},
 	} {
-		if err := u.st.inTx(ctx, part.what, func(tx *sql.Tx) error {
-			switch part.done {
-			case UninstallQuarantineRemoved:
-				// Bản tạm của lần khôi phục dở cũng là tệp từng bị cách ly; tìm nó thì cần sổ cách ly còn nguyên.
-				if err := dropRestoreTemps(ctx, tx); err != nil {
-					return err
-				}
-			case UninstallQueueRemoved:
-				return dropUplinkData(ctx, tx)
-			}
-			for _, query := range part.queries {
-				if _, err := tx.ExecContext(ctx, query); err != nil {
-					return fmt.Errorf("%s: %w", part.what, err)
-				}
-			}
-			return nil
-		}); err != nil {
+		if err := u.st.inTx(ctx, part.what, func(tx *sql.Tx) error { return part.do(ctx, tx) }); err != nil {
 			return err
 		}
 		u.step(part.done)
 	}
 	u.st.truncateLog(ctx)
+	return nil
+}
+
+// dropQuarantine xoá mọi tệp trong khu cách ly cùng sổ của nó, và bản tạm của lần khôi phục đang dở: bản đó cũng là tệp
+// từng bị cách ly, và tìm nó thì cần sổ còn nguyên. Không tệp nào về chỗ cũ (Đ9). Trả lỗi khi ghi tệp lỗi.
+func dropQuarantine(ctx context.Context, tx *sql.Tx) error {
+	if err := dropRestoreTemps(ctx, tx); err != nil {
+		return err
+	}
+	return deleteAll(ctx, tx, `DELETE FROM quarantine_file`, `DELETE FROM quarantine_item`)
+}
+
+// dropKeys xoá khoá riêng, chứng chỉ và mọi bí mật mã gỡ, của cả bản cài đang xin đăng ký. Trả lỗi khi ghi tệp lỗi.
+func dropKeys(ctx context.Context, tx *sql.Tx) error {
+	return deleteAll(ctx, tx, `DELETE FROM identity`, `DELETE FROM uninstall_secret`)
+}
+
+// deleteAll chạy lần lượt các câu DELETE viết sẵn trong mã. Trả lỗi của câu đầu tiên hỏng.
+func deleteAll(ctx context.Context, tx *sql.Tx, queries ...string) error {
+	for _, query := range queries {
+		if _, err := tx.ExecContext(ctx, query); err != nil {
+			return fmt.Errorf("xoá dữ liệu của Agent: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -194,11 +202,16 @@ func (u *Uninstaller) waitForHolder(ctx context.Context) error {
 //
 // Trả việc báo đã kết thúc thế nào. Lỗi khi đọc, ghi tệp trạng thái lỗi; mọi lỗi mạng thành một UninstallOutcome.
 func (u *Uninstaller) report(ctx context.Context, mark uninstallMark) (UninstallOutcome, error) {
+	// Đọc và ghi tệp thì không theo hạn 30 giây: hết hạn không phải là lỗi đĩa.
+	diskCtx := context.WithoutCancel(ctx)
+	if acked, err := u.st.uninstallAcked(diskCtx); err != nil {
+		return "", err
+	} else if acked {
+		return UninstallAcked, nil // Lần chạy trước chết ngay sau khi nhận Ack.
+	}
 	if !u.machineNow().Before(mark.expiresAt) {
 		return UninstallCodeExpired, nil
 	}
-	// Đọc và ghi tệp thì không theo hạn 30 giây: hết hạn không phải là lỗi đĩa.
-	diskCtx := context.WithoutCancel(ctx)
 	stored, _, err := u.st.loadIdentity(diskCtx, currentInstall)
 	if err != nil {
 		return "", err
@@ -334,15 +347,18 @@ func (u *Uninstaller) sendEvent(ctx context.Context, id Identity, mark uninstall
 // lỗi; lỗi như Session.Flush.
 func (u *Uninstaller) flushEvent(ctx context.Context, session *Session) (bool, error) {
 	_, sendErr := session.flushStream(ctx, uplinkv1.Stream_STREAM_SCAN, uplinkcontract.ScanPayloadV1)
-	mark, _, err := u.st.uninstallMark(context.WithoutCancel(ctx))
-	if err != nil {
+	acked, err := u.st.uninstallAcked(context.WithoutCancel(ctx))
+	return acked, errors.Join(sendErr, err)
+}
+
+// uninstallAcked cho biết tin gỡ đã được xếp và mốc server nhận đã tới nó chưa. Trả lỗi khi đọc tệp lỗi.
+func (s *State) uninstallAcked(ctx context.Context) (bool, error) {
+	mark, _, err := s.uninstallMark(ctx)
+	if err != nil || mark.eventSeq == 0 {
 		return false, err
 	}
-	progress, err := u.st.Progress(context.WithoutCancel(ctx), uplinkv1.Stream_STREAM_SCAN)
-	if err != nil {
-		return false, err
-	}
-	return mark.eventSeq > 0 && progress.AckedSeq >= mark.eventSeq, sendErr
+	progress, err := s.Progress(ctx, uplinkv1.Stream_STREAM_SCAN)
+	return err == nil && progress.AckedSeq >= mark.eventSeq, err
 }
 
 // cancelAfter trả một context con bị huỷ khi clock đã qua d. Khác context.WithTimeout ở chỗ dùng đồng hồ tiêm vào.
