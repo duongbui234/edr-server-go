@@ -34,6 +34,9 @@ import (
 //   - req: Agent ID và số sê-ri từ chứng chỉ mTLS; định danh bản cài và dữ
 //     liệu quan sát từ Hello; ID tiến trình Gateway từ chính Gateway.
 //
+// Phiên bản mã gỡ Agent biết kiểm được lưu vào bản cài và phiên theo persistSession
+// (LLD 9.7 mục 8.2).
+//
 // Khả năng nhận lệnh Agent khai ghi đè khả năng đã lưu (LLD 9.3 mục 6.3), và
 // tình trạng từng mục policy cũng vậy (mục 21). Cả hai là lời Agent tự khai: giá
 // trị lạ bị làm sạch trước khi mở giao dịch chứ không làm hỏng lần mở phiên, vì
@@ -169,7 +172,8 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	}
 	observed := observationTime(req.GetHelloObservedAtUnixMs(), now, s.opts.RejectedObservations)
 	kinds := storedCommandKinds(req.GetSupportedCommands())
-	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret(), kinds); err != nil {
+	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret(), kinds,
+		storedCodeVersion(req.UninstallCodeVersion)); err != nil {
 		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}

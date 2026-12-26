@@ -173,6 +173,7 @@ func endRevokedAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID,
 // revokeAgentCertificates thu hồi chứng chỉ chưa thu hồi của Agent đã được
 // bên gọi khoá trong tx. serial rỗng chọn mọi chứng chỉ của Agent, now là
 // giờ quyết định từ DB. Trả các chứng chỉ vừa đổi hoặc lỗi cần rollback.
+// Xoá luôn bí mật mã gỡ đang chờ giao: mọi đường thu hồi đều đi qua đây.
 // Giữ khoá chứng chỉ trước bộ đếm. Giao dịch sau chỉ cấp số sau giao dịch
 // trước commit, nên Gateway có thể tiến after_seq qua từng trang.
 func revokeAgentCertificates(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, serial string, now time.Time) ([]RevokedCertificate, error) {
@@ -205,6 +206,10 @@ func revokeAgentCertificates(ctx context.Context, tx *sql.Tx, agentID uuid.UUID,
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("thu hồi chứng chỉ: %w", err)
+	}
+	// Agent không nối về được nữa thì không giao được bí mật mới. Mã theo bí mật hiện tại vẫn lấy được (LLD 9.7 mục 3.2).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_secret_rotation WHERE agent_id = $1`, agentID); err != nil {
+		return nil, fmt.Errorf("xoá bí mật mã gỡ đang chờ giao: %w", err)
 	}
 	return revoked, nil
 }
