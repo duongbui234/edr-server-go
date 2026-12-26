@@ -44,6 +44,8 @@
 
 **Thay đổi 26/12/2026** Ticket 21 (phần đăng ký) và 22 của Phase 4, đã có mã; không đổi quyết định nào đã duyệt. Hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Nhóm của token được khoá ngay sau dòng token rồi mới đọc giờ, nên token của nhóm đã xoá luôn là `TOKEN_INVALID`, kể cả khi token cũng hết hạn hay hết lượt. Sửa theo: mục "Giao dịch đăng ký" bước 3. (2) Duyệt khi Máy vừa chuyển nhóm mà token cũng không dùng được thì báo thẳng lỗi token và đóng yêu cầu, vì xem lại nhóm rồi vẫn không duyệt được. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Yêu cầu chờ duyệt khi Máy chuyển nhóm"). Dòng này giải quyết "chưa có mã" và phần OpenAPI nháp của dòng 25/12/2026 ở trên. Chưa sửa theo: [bản bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mục 3 bước 5, như dòng đó đã nêu.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.7](09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026). (1) Việc mở 7 đóng: khuôn mã gỡ. (2) Danh sách thu hồi có `agent_ended` để Gateway phân biệt bản cài đã kết thúc với chứng chỉ bị thu hồi khẩn cấp; `OpenSession` thêm `NOT_RECOGNIZED`. Sửa theo: việc mở 7, hai khối Protobuf, mục "Danh sách thu hồi ở Gateway", "Mã lỗi và hành vi của agent". (3) Huỷ đăng ký và gỡ cũng kết thúc lệnh của bản cài. Sửa theo: mục "Kết thúc lệnh khi thu hồi hoặc thay bản cài". Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -1007,6 +1009,7 @@ message LastScan {
 | `RATE_LIMITED` | `RESOURCE_EXHAUSTED` + `RetryInfo` | Agent Gateway | Thử lại sau thời gian trong `RetryInfo`, tăng dần (04.3 mục 9.2 bước 5). |
 | `SERVER_UNAVAILABLE` | `UNAVAILABLE` + `RetryInfo` | Agent Gateway | Thử lại, thời gian chờ tăng dần, có nhiễu ngẫu nhiên, không ngắn hơn `RetryInfo` (như `SERVER_UNAVAILABLE` của 06.1). Gateway trả mã này khi Agent Management không trả lời trong hạn, hoặc trả lỗi hạ tầng không kèm `reason` (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `UNIMPLEMENTED`…); lỗi khác chuyển nguyên. |
 | `INSTALL_ID_CONFLICT` | `ALREADY_EXISTS` | Agent Management | Sinh `install_id` mới và khoá mới, rồi thử lại một lần (việc mở 1). |
+| `APPROVAL_STALE` | `FAILED_PRECONDITION` | Agent Management | Bản cài cần thay đã đổi hoặc đã bị huỷ đăng ký. Tự sinh `install_id` và khoá mới rồi đăng ký lại bằng đúng token đó, một lần; lần thứ hai thì dừng ([LLD 9.7 mục 3.4](09-07-vong-doi-agent.md#34-cài-lại)). |
 
 Lỗi `DEADLINE_EXCEEDED` hoặc mất kết nối khi chưa nhận kết quả: agent gửi lại **cùng** `install_id` và **cùng** CSR. Nhờ quy tắc chống trùng, lần gửi lại nhận đúng kết quả của lần trước nếu lần trước đã commit (việc 1.3).
 
@@ -1201,13 +1204,15 @@ Mỗi bản cài chỉ có một chứng chỉ còn hiệu lực. Thu hồi xong
 - Lệnh Chờ gửi thành Đã huỷ.
 - Lệnh Đã gửi, Đã nhận hoặc Đang chạy thành Không rõ kết quả. Không gọi là đã huỷ, vì Agent có thể đã làm việc đó.
 
-Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked` khi thu hồi. Mỗi lệnh bị huỷ có một bản ghi kiểm toán `agent_command.cancel`. Ba đường thu hồi khác nhau khi kiểm toán không ghi được:
+Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked` khi thu hồi, `agent_unenrolled` khi huỷ đăng ký, `agent_uninstalled` khi Agent báo đã gỡ. Mỗi lệnh bị huỷ có một bản ghi kiểm toán `agent_command.cancel`. Các đường khác nhau khi kiểm toán không ghi được:
 
 | Đường thu hồi | Người thực hiện trong bản ghi | Kiểm toán không ghi được |
 | --- | --- | --- |
 | Duyệt thay bản cài | Người duyệt | Huỷ cả giao dịch, như hiện nay |
 | Thu hồi khẩn cấp | Người thu hồi | Vẫn thu hồi và kết thúc lệnh. Vòng phục hồi bằng chứng đang có ghi bù cả bản ghi của các lệnh |
 | CLI `cert revoke` | `operator`, `cli:<uid>` | Vẫn thu hồi và kết thúc lệnh, rồi in cảnh báo kèm mã các lệnh ra stderr |
+| Huỷ đăng ký | Administrator | Huỷ cả giao dịch |
+| Áp tin gỡ | Chính Agent | Vẫn áp, đếm và ghi log (LLD 9.7 Đ12) |
 
 `cert revoke` hiện chưa ghi kiểm toán nào và chạy được cả khi kiểm toán hỏng, nên phần kiểm toán thêm vào không được làm nó thất bại.
 
@@ -1265,7 +1270,7 @@ Hạn chứng chỉ CA và chứng chỉ agent theo 04.3 mục 9.7. Đề xuất
 Agent Management là nguồn sự thật. Mỗi bản Gateway giữ tập số sê-ri đã thu hồi trong bộ nhớ và mốc `last_seq` (04.3 mục 9.7 bước 8, 11.2):
 
 - Khởi động: nạp toàn bộ (`after_seq = 0`, theo trang) trước khi nhận kết nối. Không nạp được thì `/readyz` trả 503.
-- Khi có thông báo loại "thu hồi" trên topic `agent.downlink`: gọi `ListRevokedCertificates(after_seq = last_seq)`, đóng phiên của chứng chỉ vừa thu hồi nếu đang giữ.
+- Khi có thông báo loại "thu hồi" trên topic `agent.downlink`: gọi `ListRevokedCertificates(after_seq = last_seq)`, đóng phiên của chứng chỉ vừa thu hồi nếu đang giữ: `UNENROLLED` khi `agent_ended`, `CERT_REVOKED` khi không.
 - Định kỳ khoảng 5 phút: nạp lại toàn bộ, phòng mất thông báo.
 
 **Phase 0** chưa đọc `agent.downlink`. **Đã đưa vào bản nháp, chưa chốt** (việc mở 12): Gateway gọi `ListRevokedCertificates(after_seq = last_seq)` định kỳ, chu kỳ cấu hình được (`EDR_AGENT_GATEWAY_REVOCATION_POLL_INTERVAL`, mặc định 10 giây), và nạp lại toàn bộ theo `EDR_AGENT_GATEWAY_REVOCATION_RELOAD_INTERVAL` (mặc định 5 phút). Độ trễ từ lúc thu hồi tới lúc Gateway từ chối chứng chỉ:

@@ -56,6 +56,8 @@
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): trần luồng SCAN ở dòng trên. Sửa theo: không cần sửa chỗ nào khác. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.7](09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026). (1) `UNENROLLED` chỉ khi bản cài đã kết thúc; chứng chỉ ngoài thời hạn và Agent không có hồ sơ nhận `SERVER_UNAVAILABLE` 5 phút. Sửa theo: bảng lỗi khi nối lại. (2) `Hello.uninstall_code_version`, `HelloResult.accepts_uninstall_event`, `current_version` trong hai message về bí mật mã gỡ, `GatewayFrame.uninstall_secret_session`, thông báo và cờ đối chiếu cho bí mật mới. Sửa theo: khối "Protobuf tối thiểu cho lab", khối đối chiếu phiên. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -1166,8 +1168,9 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT`, hoặc quá 600 bản ghi `STREAM_SCAN`, trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer), [LLD 9.4 mục 5.4](09-04-ket-qua-bao-ve-tai-may.md#54-một-agent-gửi-dồn)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
-| Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
-| Agent đã huỷ đăng ký | `SessionClosed` `UNENROLLED` | Như trên. |
+| Chứng chỉ bị thu hồi khẩn cấp mà bản cài vẫn là Agent hiện hành | `SessionClosed` `CERT_REVOKED` | Dọn như hàng dưới. Cài lại phải chờ duyệt. |
+| Bản cài đã kết thúc: huỷ đăng ký, đã gỡ hoặc bị thay | `SessionClosed` `UNENROLLED` | Xoá khoá, chứng chỉ, hàng đợi; giữ bí mật mã gỡ, khu cách ly và policy cuối; không nối lại. Đang gỡ thì gỡ tiếp ([LLD 9.7 mục 3.3](09-07-vong-doi-agent.md#33-agent-nghe-gì-và-dọn-gì)). |
+| Server không có hồ sơ của Agent, hoặc chứng chỉ ngoài thời hạn theo giờ server | `SessionClosed` `SERVER_UNAVAILABLE` với `retry_after_ms` 5 phút | Giữ danh tính và hàng đợi, nối lại sau thời gian đó. Không phải bằng chứng bản cài đã kết thúc (LLD 9.7 Đ10). |
 | Gateway dừng có kế hoạch | `SessionClosed` `SERVER_SHUTDOWN`, có thể kèm `retry_after_ms` | Nối lại địa chỉ gateway khác, hoặc cùng địa chỉ sau thời gian chờ. |
 | Frame đầu không phải `Hello`, `Hello` sai khuôn dạng, frame quá lớn | `SessionClosed` `PROTOCOL_ERROR`; frame vượt cả trần đọc 1 MiB của gRPC nhận status `RESOURCE_EXHAUSTED` vì stream đã kết thúc trước khi Gateway gửi được `SessionClosed` | Báo lỗi phần mềm. |
 | Trong lô có một bản ghi hợp lệ về wire nhưng sai quy tắc ánh xạ | `Ack` theo kết quả ghi bus | Phần chuẩn hoá xử lý bản ghi đó qua DLQ, còn bản ghi hợp lệ đi tiếp. |

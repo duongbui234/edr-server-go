@@ -20,9 +20,10 @@ import (
 // HelloResult. Giữa phiên, ba nguồn báo có bí mật mới là CheckSessions, thông báo UNINSTALL_SECRET_CHANGED và lần hẹn
 // hỏi lại; cả ba chỉ đánh thức vòng Connect, cùng cách với lệnh và policy, nên không có hai goroutine cùng ghi một stream.
 
-// deferredSecretRetry: phiên mở lúc chưa lấy được bí mật (DEFERRED) thì cứ sau khoảng này Gateway hỏi lại, tới khi được
-// hoặc phiên đóng. Thiếu thì Agent mới cài phải chờ tới phiên sau mới có bí mật, và trong lúc đó không gỡ được bằng mã.
-const deferredSecretRetry = time.Minute
+// secretRetryAfter: chưa lấy được bí mật, lúc mở phiên (DEFERRED) hay giữa phiên, thì cứ sau khoảng này Gateway hỏi lại,
+// tới khi được hoặc phiên đóng. Thiếu ở lúc mở thì Agent mới cài phải chờ tới phiên sau mới gỡ được bằng mã. Thiếu ở giữa
+// phiên thì phải chờ một giờ: Agent Management đã ghi là giao rồi, nên cờ đối chiếu tắt trong khoảng đó.
+const secretRetryAfter = time.Minute
 
 // errSecretWaiting: next thức dậy vì cần hỏi bí mật mã gỡ, không phải vì Agent gửi frame. Đây là tín hiệu cho vòng
 // Connect, không phải lỗi của phiên.
@@ -134,26 +135,26 @@ func (s *sessionServer) sendSecretOffer(stream uplink.AgentSession_ConnectServer
 //   - wake:   các tín hiệu đóng phiên, xem sendSecretOffer.
 //   - log:    logger đã gắn agent_id và session_id.
 //
-// Trả trạng thái phiên giữ sau lần gọi: trạng thái mới, hoặc đúng held khi chưa lấy được. Lỗi khác nil thì phiên phải kết
-// thúc qua endSession.
-func (s *sessionServer) deliverUninstallSecret(ctx context.Context, stream uplink.AgentSession_ConnectServer, ref *am.SessionRef, held *uplink.UninstallSecretSession, wake wakeups, log *slog.Logger) (*uplink.UninstallSecretSession, error) {
+// Trả trạng thái phiên giữ sau lần gọi: trạng thái mới, hoặc đúng held khi chưa lấy được. again là true khi chưa lấy được
+// và bên gọi phải hỏi lại sau secretRetryAfter. Lỗi khác nil thì phiên phải kết thúc qua endSession.
+func (s *sessionServer) deliverUninstallSecret(ctx context.Context, stream uplink.AgentSession_ConnectServer, ref *am.SessionRef, held *uplink.UninstallSecretSession, wake wakeups, log *slog.Logger) (state *uplink.UninstallSecretSession, again bool, err error) {
 	meta, offer, reason := s.fetchUninstallSecret(ctx, ref, log)
 	switch {
 	case reason != uplink.CloseReason_CLOSE_REASON_UNSPECIFIED:
-		return held, sessionCheckClosed(reason)
+		return held, false, sessionCheckClosed(reason)
 	case meta == nil:
-		return held, nil
+		return held, true, nil
 	case offer != nil:
 		if err := s.sendSecretOffer(stream, offer, wake); err != nil {
-			return held, err
+			return held, false, err
 		}
 	default:
 		if err := sendSecretState(stream, meta); err != nil {
-			return held, err
+			return held, false, err
 		}
 	}
 	log.InfoContext(ctx, "đã báo Agent trạng thái bí mật mã gỡ", "state", meta.GetState().String(), "secret_version", meta.GetSecretVersion())
-	return meta, nil
+	return meta, false, nil
 }
 
 // sendSecretState gửi trạng thái bí mật meta xuống Agent trong một frame UninstallSecretSession. Bên gọi phải chắc phiên

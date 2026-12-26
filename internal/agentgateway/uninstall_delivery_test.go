@@ -286,8 +286,10 @@ func TestMidSessionSecretFailureKeepsState(t *testing.T) {
 				agent.reportSecret(t, reportLost, 1)
 				agent.requireLast(t, 3, stateFrame(secretLost, 1))
 
-				h.management.set(func(f *fakeManagement) { f.checkSecret, f.getSecret = true, answerSecret(pendingSecret(2, 1)) })
-				time.Sleep(agentpresencecontract.Interval)
+				// Agent Management có thể đã ghi là giao rồi mới mất câu trả lời. Lúc đó cờ đối chiếu tắt một giờ, nên
+				// Gateway phải tự hỏi lại.
+				h.setSecret(answerSecret(pendingSecret(2, 1)))
+				time.Sleep(secretRetryAfter)
 				agent.requireLast(t, 4, offerFrame(2, 1))
 			})
 		})

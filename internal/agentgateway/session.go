@@ -334,9 +334,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	if acceptsSecretUpdates(hello) {
 		wake.secrets = checked.secrets
 	}
-	// secretRetry: lần hẹn hỏi lại bí mật, đánh thức vòng dưới như một thông báo. Chỉ chạy khi phiên còn ở
-	// DEFERRED và Agent nhận được bí mật giữa phiên. Hẹn từng lần một: lần sau chỉ hẹn khi lần trước đã hỏi xong.
-	secretRetry := time.AfterFunc(deferredSecretRetry, checked.wakeSecret)
+	// secretRetry: lần hẹn hỏi lại bí mật, đánh thức vòng dưới như một thông báo. Chỉ chạy khi lần hỏi gần nhất
+	// không lấy được và Agent nhận được bí mật giữa phiên. Hẹn từng lần một: lần sau chỉ hẹn khi lần trước đã hỏi xong.
+	secretRetry := time.AfterFunc(secretRetryAfter, checked.wakeSecret)
 	defer secretRetry.Stop()
 	if wake.secrets == nil || secretSession.GetState() != uplinkv1.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED {
 		secretRetry.Stop()
@@ -380,11 +380,12 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 		if errors.Is(err, errSecretWaiting) {
 			secretRetry.Stop() // Lần hỏi này thay cho lần đã hẹn.
-			if secretSession, err = s.deliverUninstallSecret(ctx, stream, ref, secretSession, wake, log); err != nil {
+			var again bool
+			if secretSession, again, err = s.deliverUninstallSecret(ctx, stream, ref, secretSession, wake, log); err != nil {
 				return endSession(stream, err)
 			}
-			if secretSession.GetState() == uplinkv1.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED {
-				secretRetry.Reset(deferredSecretRetry)
+			if again {
+				secretRetry.Reset(secretRetryAfter)
 			}
 			continue // Không đặt lại silence.
 		}
