@@ -87,7 +87,12 @@ func (s *administrationService) revokeWithEvidence(ctx context.Context, scope ad
 		return adminUnavailable()
 	}
 	if alreadyRevoked {
-		return nil // Giữ bằng chứng và lý do của quyết định đã commit trước đó.
+		// Giữ bằng chứng và lý do của quyết định đã commit trước đó. Vẫn gọi hàm thu hồi để xoá bí mật mã gỡ đang chờ mà
+		// Agent Management bản cũ để lại.
+		if _, err := revokeAgentCertificates(ctx, tx, agentID, event.ObjectID, now); err != nil || tx.Commit() != nil {
+			return adminUnavailable()
+		}
+		return nil
 	}
 	event.ID = uuid.New()
 	event.OccurredAt = now.UTC().Truncate(time.Second) // Cùng độ chính xác ở audit và bằng chứng.
