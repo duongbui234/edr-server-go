@@ -537,6 +537,21 @@ const typeCode = (host: string, code: string) => compose(["run", "--rm", "-T", "
 const installState = async (host: string) => JSON.parse(await compose(["run", "--rm", "-T", "--no-deps",
   "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`, "agent-sim", "install-state"]));
 
+// afterAgentLeaves chờ check đúng trên trang Máy, sau một thao tác làm Agent tự dừng.
+//
+// Agent dừng thì container và card mạng của nó biến mất, và Chromium huỷ mọi yêu cầu đang chạy (network.ts). Bài thử không biết
+// trước lúc đó, nên lượt đọc lại ngay sau thao tác có thể bị huỷ: trang báo mất kết nối và giữ dữ liệu cũ tới nhịp 30 giây kế tiếp.
+// Hàm bấm Làm mới như người dùng, nhưng chỉ khi trang đang báo mất kết nối. Trang quên đọc lại thì không có lời báo đó, và ca vẫn
+// đỏ vì hạn 20 giây ngắn hơn nhịp 30 giây.
+async function afterAgentLeaves(page: Page, check: () => Promise<void>) {
+  await expect(async () => {
+    if (await page.getByText("Chưa thể kết nối với EDR Server. Vui lòng thử lại.").first().isVisible()) {
+      await page.getByRole("button", { name: "Làm mới", exact: true }).click();
+    }
+    await check();
+  }).toPass({ timeout: 20_000 });
+}
+
 // Nghiệm thu Đợt 4 (LLD 9.7 mục 13): ba thao tác vòng đời đi hết đường thật, từ trang tới Agent giả lập và về.
 test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí mật và quyền của ba vai trò", async ({ page, context, browser, baseURL }) => {
   test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
@@ -618,8 +633,10 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
     await lifecycleSection(page, leaving).getByRole("button", { name: "Huỷ đăng ký", exact: true }).click();
     await expect(page.getByRole("dialog", { name: `Huỷ đăng ký ${leaving}?` })).toContainText("Việc này không gỡ phần mềm khỏi Máy.");
     await confirmWithReason(page, `Huỷ đăng ký ${leaving}?`, "chuyển phòng Kinh doanh", "Huỷ đăng ký");
-    await expect(lifecycleSection(page, leaving)).toContainText(/Đã huỷ đăng ký ở server lúc .+: chuyển phòng Kinh doanh\./);
-    await expect(machineList(page).getByRole("button", { name: new RegExp(leaving) })).toHaveCount(0);
+    await afterAgentLeaves(page, async () => {
+      await expect(lifecycleSection(page, leaving)).toContainText(/Đã huỷ đăng ký ở server lúc .+: chuyển phòng Kinh doanh\./, { timeout: 2_000 });
+      await expect(machineList(page).getByRole("button", { name: new RegExp(leaving) })).toHaveCount(0, { timeout: 2_000 });
+    });
     await expect(async () => {
       expect(await docker(["inspect", "-f", "{{.State.Status}}", `${env.EDR_PHASE1_COMPOSE_PROJECT}-${leaving}`])).toBe("exited");
     }).toPass({ timeout: 60_000 });

@@ -73,3 +73,5 @@ Ca của Đợt 1–3 nằm ở biên bản của [ticket 12](12-nghiem-thu-dot-
 3. Bản cài đã gỡ vẫn có nút **Lấy mã gỡ**, vì LLD 9.7 mục 4.4 cho phép.
 
 **26/12/2026 · đã chốt** (người dùng, 26/12/2026): duyệt cả chín điểm phát sinh khi viết mã, ghi ở dòng Thay đổi "Ticket 35–40" của [LLD 9.7](../../../docs/06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md), và gộp PR #16–#24 vào `main` theo thứ tự.
+
+**26/12/2026** Khi gộp, `lab-console` đỏ một lượt trên CI ở ca huỷ đăng ký (`1f6a0c1`). Lỗi của bài thử: Agent bị cắt thì container dừng, card mạng ảo biến mất, và Chromium huỷ luôn lượt đọc lại của trang. Trang báo mất kết nối và chờ nhịp 30 giây như thiết kế, còn bài thử chỉ đợi 5 giây. Nay bài thử bấm **Làm mới** khi trang đang báo mất kết nối (`afterAgentLeaves` ở `phase4.spec.ts`). Đã chạy trên lab với cả hai lượt đọc lại bị cắt cố ý: đạt.
