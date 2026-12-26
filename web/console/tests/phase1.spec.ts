@@ -359,7 +359,7 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     await state("online", "Online");
   });
 
-  await test.step("08. Duyệt thay thế, Agent mới nhận kết quả, bản cài cũ bị thu hồi", async () => {
+  await test.step("08. Duyệt thay thế, Agent mới nhận kết quả, bản cài cũ bị huỷ đăng ký", async () => {
     await panel.getByRole("button", { name: "Xem yêu cầu cài lại" }).click();
     await page.getByRole("button", { name: "Duyệt thay thế", exact: true }).click();
     await page.getByRole("button", { name: "Xác nhận thay thế" }).click();
@@ -371,9 +371,13 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     await expect(panel.locator("summary")).toHaveCount(2);
     await expect(panel.locator("summary").filter({ hasText: agentID })).toContainText("Đã thay thế");
     await expect.poll(async () => (await execute("docker", ["inspect", "--format", "{{.State.Running}}", original])).stdout.trim()).toBe("false");
+    // Bản cài bị thay thế đã kết thúc hẳn, nên Gateway đóng phiên bằng UNENROLLED
+    // và Agent giả lập báo "đã bị huỷ đăng ký" (LLD 9.7 mục 3.3). CERT_REVOKED chỉ
+    // còn dành cho bản cài bị thu hồi khẩn cấp. So cả câu lỗi để khi hỏng thấy ngay
+    // Agent đã nói gì.
     const reopen = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("original"), "agent-sim", "kt05"])
-      .then(() => false, ({ stderr }: { stderr: string }) => /thu hồi|CERT_REVOKED/i.test(stderr));
-    expect(reopen).toBe(true);
+      .then(({ stdout }) => `lệnh chạy được: ${stdout}`, ({ stderr }: { stderr: string }) => stderr);
+    expect(reopen).toContain("agent đã bị huỷ đăng ký ở server");
     await session("replacement", replacement);
     await state("online", "Online");
     await expect(panel.getByText(nextID, { exact: true }).first()).toBeVisible();
