@@ -16,6 +16,8 @@
 
 **Thay đổi 25/12/2026** Nghiệm thu Đợt 6 (ticket 44). Sửa theo: Trạng thái, mục 15. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026), giữ nguyên như mã đang chạy: (1) Bổ sung cho Đ8: kết quả đầu tiên của mỗi cảnh báo không bao giờ bị bỏ. Giải quyết phần "chờ người dùng xem ở PR Đợt 6" của dòng ticket 38. (2) Cả bốn đề xuất của dòng ticket 39: lý do khi bỏ loại trừ, `IOC_NOT_FOUND` khi thu hồi giá trị không còn danh sách nào giữ, chia trang danh sách loại trừ, tên `AddIocExclusionResponse`. (3) Cả hai đề xuất của dòng ticket 41: đọc gọn chọn sự kiện theo cặp, dọn số đếm ngày của từng IoC. (4) Cả hai đề xuất của dòng ticket 43: "lần khớp gần nhất" là giờ phát sinh, bộ lọc `value`. Dòng này giải quyết phần "chưa chốt" của ba dòng đó. Sửa theo: mục 1.2, 5.4, 7, việc mở 3; [06.19](19-alert-management.md) (cách gộp tên danh sách). Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -46,7 +48,7 @@ Phase 5 thêm việc kéo từ nguồn TAXII và đọc STIX, nạp vào cùng �
 | Đ5 | **Thu hồi** có hiệu lực ở mọi danh sách, tới lần nhập kế tiếp có lại giá trị đó. **Loại trừ** là vĩnh viễn (mục 3.4) | Thu hồi từng danh sách một thì dễ tưởng đã tắt mà chưa |
 | Đ6 | Dòng đã hết hạn và dòng trùng không làm từ chối tệp; kết quả nhập nói có bao nhiêu (mục 3.2) | Nhiều danh sách của hãng không nhập được |
 | Đ7 | Xoá được cả danh sách (mục 3.4) | Muốn bỏ một danh sách phải thu hồi từng IoC |
-| Đ8 | Một IoC khớp quá 5.000 lần trong ngày thì giảm số kết quả lưu của riêng nó (mục 5.4) | Một IoC ồn chiếm hết trần 100.000 của ngày, làm các IoC khác im lặng |
+| Đ8 | Một IoC khớp quá 5.000 lần trong ngày thì giảm số kết quả lưu của riêng nó (mục 5.4). **Bổ sung** (người dùng, 25/12/2026): kết quả đầu tiên của mỗi cảnh báo không bao giờ bị bỏ | Một IoC ồn chiếm hết trần 100.000 của ngày, làm các IoC khác im lặng |
 
 ## 2. Ví dụ xuyên suốt
 
@@ -315,7 +317,7 @@ Riêng mã băm, mỗi sự kiện chỉ tính **một** kết quả, ưu tiên 
 Trần của 06.16 mục 4.2 (1.000 một cảnh báo, 50.000 và 100.000 một luật một ngày) giữ nguyên, nhưng cả nghìn IoC chung một luật nên cần thêm hai mức:
 
 - **Một IoC quá 5.000 kết quả trong một ngày phát hiện thì mỗi cảnh báo của nó chỉ giữ thêm tới 20 kết quả** (Đ8). Máy mới đụng tới IoC đó vẫn có cảnh báo.
-- **Kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ**, ở quét mới lẫn quét lùi, kể cả khi luật đã qua trần ngày. Không có mức này thì một IoC rất ồn ăn hết trần 100.000 chung và mọi IoC khác im tới hết ngày. **Đề xuất của người viết, chưa chốt**: đổi so với Đ8 đã duyệt.
+- **Kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ**, ở quét mới lẫn quét lùi, kể cả khi luật đã qua trần ngày. Không có mức này thì một IoC rất ồn ăn hết trần 100.000 chung và mọi IoC khác im tới hết ngày. **Đã chốt** (người dùng, 25/12/2026), bổ sung cho Đ8.
 
 - Số đếm riêng từng IoC là dòng `rule_day` có `scope = 'alert:<giá trị>'`. Dòng `scope = 'alert'` ở `rule_day` và `rule_day_group` vẫn là số của cả luật, nên trang Luật không đổi. Quét bù cũng cộng vào số riêng của IoC, vì mức này chỉ giảm chi tiết chứ không làm im lặng.
 - Lát quá nặng thì chia đôi như 06.16. Lát 1 giây vẫn quá thì đọc gọn: gộp ứng viên theo cặp (bộ khoá khớp, bản cài) trước khi đọc `raw`, giữ 5 sự kiện phát sinh mới nhất mỗi cặp, tối đa 5.000 sự kiện và ba phần tư trần phản hồi, mỗi cặp một sự kiện trước khi cặp nào được sự kiện thứ hai. Vượt trần thì cắt, không báo quá nặng: đọc gọn là mức cuối, báo lỗi thì luật đứng yên ở đó. Đoạn đã đọc gọn thành khoảng trống `overflow` chờ người quyết (06.16 mục 7).
@@ -359,7 +361,7 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 
 IoC áp cho mọi nhóm Máy như luật, nên danh sách không lọc theo nhóm. Cảnh báo sinh ra vẫn theo phạm vi nhóm của người xem. "Lần khớp gần nhất" chỉ tính các bản cài trong phạm vi của người gọi, cùng lý do với số đếm của luật (06.16 mục 10).
 
-"Lần khớp gần nhất" là giờ phát sinh muộn nhất của các dòng sổ khớp (`rule_match`, `scope = 'alert:<giá trị>'`) còn giữ, không phải giờ EDR Server tìm ra: đối chiếu lùi tìm thấy sự kiện 6 ngày trước thì ô ghi 6 ngày trước (**đề xuất của người viết, chưa chốt**). Sổ khớp dọn theo hạn lưu của sự kiện, và dừng ghi phần vượt trần của mục 5.4, nên với IoC quá ồn giá trị này có thể cũ hơn lần khớp thật.
+"Lần khớp gần nhất" là giờ phát sinh muộn nhất của các dòng sổ khớp (`rule_match`, `scope = 'alert:<giá trị>'`) còn giữ, không phải giờ EDR Server tìm ra: đối chiếu lùi tìm thấy sự kiện 6 ngày trước thì ô ghi 6 ngày trước (**đã chốt**: người dùng, 25/12/2026). Sổ khớp dọn theo hạn lưu của sự kiện, và dừng ghi phần vượt trần của mục 5.4, nên với IoC quá ồn giá trị này có thể cũ hơn lần khớp thật.
 
 Kiểm toán: `ioc.import` (tên danh sách, tên và SHA-256 của tệp, số thêm, giữ, bỏ), `ioc.revoke`, `ioc.exclude`, `ioc.unexclude`, `ioc.delete_list`. Lần kiểm không ghi.
 
@@ -483,7 +485,7 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 | --- | --- | --- | --- | --- |
 | 1 | **Tám điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả tám. | Mục 1.2 | Người dùng | Trước khi chia ticket |
 | 2 | **Danh sách thật lớn cỡ nào.** Trần 50.000 IoC là quyết định, chưa phải số đo từ nguồn thật. Mỗi giây gửi 400 KB khoá tới kho khi danh sách đầy. | 04.3 việc mở 11 | Người dùng | Trước Phase 5 |
-| 3 | **Không bỏ kết quả đầu của mỗi cảnh báo IoC** (mục 5.4). **Đã đưa vào bản nháp, chưa chốt**: đổi so với Đ8 đã duyệt. | Review trước khi viết mã (ticket 38) | Người dùng | Khi duyệt PR Đợt 6 |
+| 3 | **Không bỏ kết quả đầu của mỗi cảnh báo IoC** (mục 5.4). **Đã chốt** (người dùng, 25/12/2026): giữ mức này, bổ sung cho Đ8. | Review trước khi viết mã (ticket 38) | Người dùng | Khi duyệt PR Đợt 6 |
 
 ## 15. Kiểm tra bản nháp
 
