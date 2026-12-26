@@ -302,7 +302,7 @@ Hộp thoại gửi `agent_id`, không gửi `machine_id`: lệnh gắn với b�
 
 ### 4.3 Thứ tự khoá
 
-Mọi đường ghi khoá theo thứ tự: đợt lệnh, `agent`, chứng chỉ, `agent_command`. Consumer kết quả, huỷ lệnh và lượt quét hạn chỉ khoá `agent_command`, không khoá ngược lên trên, nên không có vòng chờ. Lượt quét hạn và lượt xoá dùng `SKIP LOCKED`. Ngoại lệ tệp đứng sau `agent_command`; đường nào đụng tới ngoại lệ thì khoá bản cài trước ([LLD 9.4 mục 6](09-04-ket-qua-bao-ve-tai-may.md#6-khôi-phục-và-ngoại-lệ-tệp)).
+Mọi đường ghi khoá theo thứ tự: đợt lệnh, `agent`, chứng chỉ, `agent_command`. Consumer kết quả, huỷ lệnh và lượt quét hạn chỉ khoá `agent_command`, không khoá ngược lên trên, nên không có vòng chờ. Lượt quét hạn và lượt xoá dùng `SKIP LOCKED`. Ngoại lệ tệp đứng sau `agent_command`; đường nào đụng tới ngoại lệ thì khoá bản cài trước ([LLD 9.4 mục 6](09-04-ket-qua-bao-ve-tai-may.md#6-khôi-phục-và-ngoại-lệ-tệp)). Huỷ đăng ký và áp tin gỡ lấy khoá của Máy trước khi khoá `agent`, như đăng ký và duyệt cài lại ([LLD 9.7 mục 3.2](09-07-vong-doi-agent.md#32-giao-dịch-huỷ-đăng-ký)).
 
 Role `agent_management_runtime` đặt `idle_in_transaction_session_timeout = '30s'` trong bước cấp quyền của database, cho **mọi** giao dịch chứ không riêng phần lệnh. Máy chạy Agent Management mất điện giữa giao dịch thì PostgreSQL nhả khoá sau 30 giây, thay vì chờ TCP báo chết hơn 2 giờ. Nếu chỉ đặt cho giao dịch mới thì một lần `OpenSession` bỏ dở vẫn khoá một Máy và làm cả yêu cầu 100 Máy nhận 503. Các vòng outbox giữ giao dịch lúc gửi Redpanda có hạn 5 và 10 giây mỗi lần nên không bị cắt nhầm.
 
@@ -876,7 +876,7 @@ Chọn trước để script chạy một mạch tới cuối. Nếu dừng gi�
 
 Với `keep`, server có thể gửi lại một lệnh Agent đã quét trước khi consumer đọc tới kết quả. Agent đã có mã nên chỉ báo lại kết quả cũ.
 
-Bản ghi kiểm toán của lệnh đã biến mất vẫn còn ở Identity & Access (ADR 0014), nên tra được ai đã tạo. Sau khi khôi phục, người vận hành lọc trang Kiểm toán theo `agent_command.create` và `agent_command.cancel` từ giờ sao lưu để biết lệnh nào cần tạo lại.
+Bản ghi kiểm toán của lệnh đã biến mất vẫn còn ở Identity & Access (ADR 0014), nên tra được ai đã tạo. Sau khi khôi phục, người vận hành lọc trang Kiểm toán theo `agent_command.create` và `agent_command.cancel` từ giờ sao lưu để biết lệnh nào cần tạo lại. Huỷ đăng ký, thu hồi, cấp lại bí mật và thu hồi token cũng phải làm lại: bảy hành động ở [LLD 9.7 mục 11](09-07-vong-doi-agent.md#11-hành-vi-khi-lỗi). `command restored` ghi thêm giờ khôi phục vào `agent_restore_mark` để đối chiếu mã gỡ.
 
 Database trở về bản cũ khi dịch vụ **vẫn chạy** là trái quy trình ở ADR 0011. Khi đó không có bước 3 nên lệnh đang chạy trong bản sao thành Không rõ kết quả sau 24 giờ; Agent vẫn không quét lần hai.
 

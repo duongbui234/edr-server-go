@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.15 |
+| Phiên bản | 1.16 |
 | Ngày | 26/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0016](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -42,6 +42,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 26/12/2026 (v1.14).** Nghiệm thu Đợt 3 của [Phase 4](../.scratch/phase-4-policy-lenh/spec.md) (ticket 33). (1) Loại trừ quét, chặn ứng dụng, danh sách tệp cách ly, khôi phục tệp và ngoại lệ tệp chạy từ Console tới Agent và về. Sửa theo: dòng Hiện trạng của mục 9.3, 9.4 và 9.12, cột Hiện trạng ở mục 1, 8.1 và 11.3, mục 18. Sơ đồ của 9.3 đổi dòng ghi phần đã có. (2) Agent Gateway nhận tối đa 600 bản ghi luồng SCAN mỗi phút từ một Agent, là **đề xuất của người viết, chưa chốt** (LLD 9.4 Đ12). Sửa theo: mục 9.4 bước 2. Dòng này giải quyết phần "Chưa sửa theo" của v1.13. Chưa sửa theo: không có.
 
 **Thay đổi 26/12/2026 (v1.15).** **Đã chốt** (người dùng, 26/12/2026): trần 600 bản ghi luồng SCAN mỗi phút của một Agent (v1.14 điểm 2). Sửa theo: không cần sửa chỗ nào khác. Chưa sửa theo: không có.
+
+**Thay đổi 26/12/2026 (v1.16).** Theo [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026); chưa có mã. (1) Agent chỉ dọn danh tính khi server có bằng chứng; nó xoá cả hàng đợi và giữ khu cách ly, policy, bí mật mã gỡ. Sửa theo: mục 9.7 bước 3. (2) Mã gỡ 16 ký tự; server đối chiếu đúng mã đã dùng, thêm mức Trung bình trong 7 ngày sau khôi phục database. Sửa theo: mục 9.7 bước 5–7. (3) Gateway đóng phiên của bản cài đã kết thúc bằng `UNENROLLED`, của chứng chỉ bị thu hồi khẩn cấp bằng `CERT_REVOKED`. Sửa theo: mục 9.7 bước 8. (4) Sau khi khôi phục có bảy hành động phải xem lại. Sửa theo: mục 16. (5) Thêm LLD 9.7 vào danh mục. Sửa theo: mục 11.3, 18. Chưa sửa theo: dòng Hiện trạng và sơ đồ của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3, sửa khi mã xong (ticket 40 của Phase 4); hợp đồng trong `proto/`, đổi cùng mã.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -307,22 +309,22 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 | --- | --- | --- |
 | 1 | Quản trị viên → Agent Management | Bấm huỷ đăng ký, bắt buộc ghi lý do. Máy online hay offline đều như nhau. |
 | 2 | Agent Management | Trong một giao dịch: chuyển sang "đã huỷ đăng ký", thu hồi chứng chỉ, huỷ các lệnh đang chờ, ghi kiểm toán và cảnh báo. Gateway đóng phiên theo bước 8. |
-| 3 | Agent | Nhận lý do đóng phiên, hoặc nhận ở lần nối lại nếu đang offline. Xoá chứng chỉ và khoá, thôi nối lại, nhưng giữ bí mật mã gỡ. Phần bảo vệ tại máy vẫn chạy. |
+| 3 | Agent | Nhận lý do đóng phiên, hoặc nhận ở lần nối lại nếu đang offline. Xoá chứng chỉ, khoá và hàng đợi, thôi nối lại, nhưng giữ bí mật mã gỡ, khu cách ly và policy cuối cùng. Phần bảo vệ tại máy vẫn chạy. Server chỉ trả lý do này khi có bằng chứng: không có hồ sơ của Agent, hoặc thấy chứng chỉ ngoài thời hạn, thì chỉ bảo nối lại sau 5 phút ([LLD 9.7 mục 3.3](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#33-agent-nghe-gì-và-dọn-gì)). |
 | 4 | Quản trị viên → Agent Management | Nghi lộ khoá riêng thì thu hồi chứng chỉ khẩn cấp, bắt buộc ghi lý do. Agent dọn như ở bước 3, nhưng vẫn là Agent hiện hành nên lần cài lại phải chờ duyệt. Kiểm toán ghi cùng giao dịch; kiểm toán đang hỏng thì vẫn thu hồi được nhưng phải có bằng chứng dự phòng ([06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md)). |
 
 **B. Gỡ bằng mã**
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 5 | Quản trị viên → Agent Management | Lấy **mã gỡ** cho một bản cài, ghi lý do. Hạn mặc định 24 giờ, chọn được 1 giờ–7 ngày. Mã mang sẵn giờ hết hạn, xác thực bằng bí mật riêng của Agent ([ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md)), hiện một lần, ghi kiểm toán. Agent đã huỷ đăng ký, bị thu hồi hoặc bị thay thế vẫn cấp được mã nếu từng xác nhận đã lưu bí mật. |
-| 6 | Agent | Tự kiểm mã, không cần mạng. Sai 5 lần thì khoá 15 phút. Đúng thì gửi sự kiện gỡ qua luồng SCAN rồi gỡ. |
-| 7 | Agent Management | Đọc `agent.scan`, chuyển sang "đã gỡ", thu hồi chứng chỉ, ghi cảnh báo mức Thấp; không có mã nào còn hạn thì mức Cao. Không nhận được tin thì giữ trạng thái đang có và hiện giờ đã cấp mã. |
+| 5 | Quản trị viên → Agent Management | Lấy **mã gỡ** cho một bản cài, ghi lý do. Hạn mặc định 24 giờ, chọn được 1 giờ–7 ngày. Mã có 16 ký tự, mang sẵn giờ hết hạn, xác thực bằng bí mật riêng của Agent ([ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md)), hiện một lần, ghi kiểm toán. Agent đã huỷ đăng ký, bị thu hồi hoặc bị thay thế vẫn cấp được mã nếu từng xác nhận đã lưu bí mật và biết kiểm mã. Nghi lộ thì cấp lại bí mật: mọi mã cũ bị huỷ ([LLD 9.7 mục 6](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#6-cấp-lại-bí-mật)). |
+| 6 | Agent | Tự kiểm mã, không cần mạng. Sai 5 lần thì khoá 15 phút. Đúng thì gửi sự kiện gỡ qua luồng SCAN, chờ tối đa 30 giây rồi gỡ, xoá cả khu cách ly. Không còn chứng chỉ thì gỡ mà không báo được. |
+| 7 | Agent Management | Đọc `agent.scan`, chuyển sang "đã gỡ", thu hồi chứng chỉ, ghi cảnh báo. Đúng mã đã cấp và còn hạn thì mức Thấp; mã hết hạn, đã bị huỷ hoặc server không biết thì mức Cao; không đối chiếu được vì database vừa khôi phục thì mức Trung bình ([LLD 9.7 mục 5.3](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#53-đối-chiếu-mã-đã-dùng)). Không nhận được tin thì giữ trạng thái đang có và hiện giờ đã cấp mã. |
 
 **C. Phần chung**
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 8 | Agent Management → mọi Agent Gateway | Thông báo có thu hồi qua `agent.downlink`. Gateway nạp phần mới của **danh sách thu hồi**, đóng phiên đang mở với `CERT_REVOKED`. Phòng mất thông báo, Gateway còn hỏi mỗi 10 giây và nạp lại toàn bộ mỗi 5 phút. |
+| 8 | Agent Management → mọi Agent Gateway | Thông báo có thu hồi qua `agent.downlink`. Gateway nạp phần mới của **danh sách thu hồi**, đóng phiên đang mở với `UNENROLLED` khi bản cài đã kết thúc, `CERT_REVOKED` khi chỉ bị thu hồi. Phòng mất thông báo, Gateway còn hỏi mỗi 10 giây và nạp lại toàn bộ mỗi 5 phút. |
 | 9 | Agent Management | Không thấy Agent quá 30 ngày thì chuyển "mất liên lạc lâu". Nối lại thì về "hoạt động". |
 | 10 | Agent Management | Mọi thay đổi vòng đời sinh cảnh báo qua outbox ([ADR 0005](adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md)). |
 
@@ -558,7 +560,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Lệnh | Quét, khôi phục tệp cách ly. Có hạn và hàng chờ cho Agent đang tắt. Mỗi bản cài có tối đa một lệnh quét chưa kết thúc; lệnh chưa gửi thì huỷ được. Thu hồi hoặc thay bản cài thì kết thúc các lệnh của nó trong cùng giao dịch ([LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md)) | Đã có |
 | Lần quét gần nhất | Một dòng cho mỗi bản cài, lấy từ `agent.scan`, gồm cả quét theo lệnh, theo lịch và của Agent bản cũ | Đã có |
 | Tệp cách ly | Danh sách đang cách ly, tối đa 10.000 tệp mỗi bản cài; ngoại lệ tệp theo SHA-256 trên từng bản cài, tối đa 1.000 ([LLD 9.4 mục 5–6](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#5-danh-sách-tệp-cách-ly)) | Đã có |
-| Mã gỡ | Giữ bí mật (mã hoá trong database), cấp mã có hạn | Bí mật đã có; cấp mã ở Phase 4 |
+| Mã gỡ | Giữ bí mật (mã hoá trong database), cấp mã có hạn, cấp lại bí mật, đối chiếu mã khi Agent báo đã gỡ ([LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md)) | Bí mật đã có; cấp mã ở Phase 4 |
 | Agent CA | Ký chứng chỉ Agent và chứng chỉ của cổng 8443. Khoá nằm trong tệp ngoài image, chỉ container này đọc được | Đã có |
 
 ### 11.4 Xử lý log và phát hiện
@@ -723,6 +725,8 @@ Server EDR là mục tiêu đáng giá: chiếm được nó là thấy mọi m�
 
 **Từ Phase 4, quy trình trên thêm phần lệnh** ([LLD 9.3 mục 10.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#103-khôi-phục-database)). Trước khi dừng dịch vụ, người vận hành phải chọn cách xử lý lệnh đang chờ trong bản sao: huỷ hết, hoặc gửi tiếp lệnh còn hạn, kể cả lệnh đã bị huỷ sau lúc sao lưu. Sau bước khoanh phạm vi bị chặn, khi dịch vụ còn dừng, đưa hai consumer group của lệnh và báo cáo quét về đầu topic, rồi xử lý lệnh theo lựa chọn đó. Mở lại thì Agent Management đọc lại 7 ngày kết quả lệnh và 72 giờ báo cáo quét. Agent bỏ trùng theo mã lệnh nên không quét lần hai.
 
+**Huỷ đăng ký, thu hồi, cấp lại bí mật và thu hồi token** sau lúc sao lưu đều mất, và phải làm lại bằng tay theo trang Kiểm toán: bảy hành động ở [LLD 9.7 mục 11](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#11-hành-vi-khi-lỗi).
+
 ## 17. Quyết định và việc còn mở
 
 Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ giữ việc còn mở ở mức kiến trúc; việc của từng LLD nằm trong LLD đó. Số được giữ cố định để dẫn. Các số 5–7, 10, 12 và 13 để trống.
@@ -755,9 +759,10 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
 | [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp. Đã có mã | 9.3, 9.4 |
+| [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã duyệt, chưa có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: 06.20 (chữ ký), 06.21 (nâng cấp Agent), huỷ đăng ký và mã gỡ (9.7), báo cáo.
+Chưa viết: 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 
