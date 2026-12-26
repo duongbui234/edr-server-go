@@ -99,7 +99,8 @@ func (g *gateway) unenrollAgent(w http.ResponseWriter, r *http.Request, session 
 
 // issueUninstallCode lấy một mã gỡ (LLD 9.7 mục 4.4) và trả 201. Đây là phản hồi duy nhất có mã: nó mang Cache-Control:
 // no-store do ServeHTTP đặt cho mọi phản hồi API, và mã không vào log, header hay thông điệp lỗi. Mất phản hồi thì người dùng
-// lấy mã mới; Gateway không tự gọi lại. Tham số như unenrollAgent.
+// lấy mã mới; Gateway không tự gọi lại. Mã tới đây là chuỗi trong message protobuf nên không xoá được khỏi bộ nhớ; nó chỉ sống
+// tới khi yêu cầu xong, không được chép vào chỗ nào sống lâu hơn. Tham số như unenrollAgent.
 func (g *gateway) issueUninstallCode(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	var body struct {
 		reasonBody

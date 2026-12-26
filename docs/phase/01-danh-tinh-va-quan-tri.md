@@ -95,7 +95,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm bên gửi, dữ li�
 31. [Cấu hình trên Console](../../web/console/src/pages/security-policy.tsx) đọc `SecurityPolicyPage` và đối chiếu hạn phiên gửi lên với cấu hình đã lưu.
 32. [Trang Máy](../../web/console/src/pages/machines.tsx) đọc `MachineList` theo một giá trị `machine_id`, từ hàng được chọn đến yêu cầu tải lại.
 33. [Ngăn chi tiết](../../web/console/src/machines/detail.tsx) đọc `MachinePanel`, dùng cùng ID Máy để đối chiếu phản hồi và xem năm phần chi tiết.
-34. [Nhãn trên Console](../../web/console/src/machines/contracts.ts) đối chiếu `connectionLabels`, `lifecycleLabels` và `uninstallSecretLabels` với giá trị gốc của API.
+34. [Nhãn trên Console](../../web/console/src/machines/contracts.ts) đối chiếu `connectionLabels` và `lifecycleLabels` với giá trị gốc của API. Từ Đợt 4 của Phase 4, câu chữ về mã gỡ nằm ở [lifecycle.ts](../../web/console/src/machines/lifecycle.ts).
 
 ### 3.3. Đăng ký Agent và quản trị Máy
 
@@ -255,7 +255,7 @@ Ca 11 dùng **một bản cài riêng** trong mạng `proxy-client`. [Lab Consol
 
 - **Trước nâng cấp**, Agent Phase 0 dùng một lượt token và gửi 1–3. Script ghi lại dấu kiểm tra dữ liệu nhóm, token, Agent, chứng chỉ và mốc nhận rồi dừng project, giữ volume.
 - **Hai lần dựng backend Phase 1** đều phải giữ các giá trị trên. Script kiểm role migration sở hữu database và các đối tượng cũ, role cũ bị khoá đăng nhập. Lượt đầu tạo Administrator. Lượt hai phải đọc lại đúng tài khoản đó.
-- **Nâng cấp Agent sau cùng** để tách hai phép thử. Binary cũ dùng chứng chỉ cũ gửi 4–6 tới backend mới, chưa xác nhận bí mật mã gỡ. Binary mới mở cùng SQLite, in `reused agent_id=…`, gửi 7–9 và xác nhận đã lưu bí mật. Token vẫn chỉ dùng một lượt. Trên Console, mở đúng Agent ID và kiểm **Lịch sử bản cài** cùng **Trạng thái mã gỡ**.
+- **Nâng cấp Agent sau cùng** để tách hai phép thử. Binary cũ dùng chứng chỉ cũ gửi 4–6 tới backend mới, chưa xác nhận bí mật mã gỡ. Binary mới mở cùng SQLite, in `reused agent_id=…`, gửi 7–9 và xác nhận đã lưu bí mật. Token vẫn chỉ dùng một lượt. Trên Console, mở đúng Agent ID và kiểm **Lịch sử bản cài** cùng **Huỷ đăng ký và gỡ** (trước Đợt 4 của Phase 4 mục này tên là **Trạng thái mã gỡ**).
 
 ## 5. Chạy thử và đối chiếu
 
