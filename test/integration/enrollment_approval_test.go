@@ -322,11 +322,11 @@ func checkEnrollmentApprovalHTTPS(t *testing.T, l *lab, admin tokenConsoleSessio
 
 	// Chủ động gửi frame để đọc SessionClosed do lần đồng bộ thu hồi phát.
 	_, err = oldSession.Send(&uplink.AgentFrame{Body: &uplink.AgentFrame_Heartbeat{Heartbeat: &uplink.Heartbeat{}}})
-	require.ErrorIs(t, err, agentsim.ErrCertRevoked)
+	require.ErrorIs(t, err, agentsim.ErrUnenrolled)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	_, err = agentsim.OpenSession(ctx, l.simConfig(""), old, oldState)
-	require.ErrorIs(t, err, agentsim.ErrCertRevoked)
+	require.ErrorIs(t, err, agentsim.ErrUnenrolled)
 	next := agentsim.Identity{AgentID: issued.GetAgentId(), InstallID: in.GetInstallId(), CertificateDER: issued.GetCertificateDer(), PrivateKey: key}
 	require.NoError(t, ticket19Hello(t, ticket19Dial(t, l, next), next, openState(t), next.InstallID, guid, uplink.CloseReason_CLOSE_REASON_UNSPECIFIED))
 }

@@ -163,7 +163,8 @@ message InstallationUninstall {
   google.protobuf.Timestamp uninstalled_at = 5; // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
   string verdict = 6; // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
   // Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
-  // chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai.
+  // chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai. Vắng với bản cài đăng ký sau lần khôi phục đó
+  // hoặc đã bị thu hồi từ trước: bí mật của chúng không thể đã đổi.
   google.protobuf.Timestamp secret_doubtful_since = 7;
   int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
   bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.

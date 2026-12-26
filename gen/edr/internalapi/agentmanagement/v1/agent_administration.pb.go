@@ -1086,7 +1086,8 @@ type InstallationUninstall struct {
 	UninstalledAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=uninstalled_at,json=uninstalledAt,proto3" json:"uninstalled_at,omitempty"` // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
 	Verdict       string                 `protobuf:"bytes,6,opt,name=verdict,proto3" json:"verdict,omitempty"`                                  // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
 	// Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
-	// chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai.
+	// chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai. Vắng với bản cài đăng ký sau lần khôi phục đó
+	// hoặc đã bị thu hồi từ trước: bí mật của chúng không thể đã đổi.
 	SecretDoubtfulSince  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=secret_doubtful_since,json=secretDoubtfulSince,proto3" json:"secret_doubtful_since,omitempty"`
 	QuarantinedFiles     int32                  `protobuf:"varint,8,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"`             // Số tệp server biết đang nằm trong khu cách ly của bản cài.
 	QuarantineIncomplete bool                   `protobuf:"varint,9,opt,name=quarantine_incomplete,json=quarantineIncomplete,proto3" json:"quarantine_incomplete,omitempty"` // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
