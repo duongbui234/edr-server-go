@@ -2212,7 +2212,7 @@ paths:
     get:
       summary: Danh sách Máy trong phạm vi nhóm
       description: Tuyến đã có. Tệp này chỉ ghi phần Phase 4 thêm vào; các tham số và trường còn lại ở ban-nhap-06-11-dang-ky-agent.md
-        mục 4. LLD 9.3 mục 23.3, 23.4.
+        mục 4. LLD 9.3 mục 23.3, 23.4; LLD 9.7 mục 8.4.
       operationId: listMachines
       x-internal-rpc: ListMachines
       x-edr-action: machines.read
@@ -2231,9 +2231,15 @@ paths:
         in: query
         description: Chỉ Máy online quá 5 phút mà chưa áp policy mới. Thiếu là không lọc.
         schema: {type: boolean, enum: [true]}
+      - name: lifecycle
+        in: query
+        description: Thiếu là mọi Máy còn Agent hiện hành. ended là Máy chỉ còn bản cài đã huỷ đăng ký hoặc đã gỡ; unenrolled và
+          uninstalled là từng loại.
+        schema: {type: string, enum: [active, lost, ended, unenrolled, uninstalled]}
       responses:
         '200':
-          description: MachinePage. Mỗi phần tử của items có thêm hai trường dưới đây.
+          description: MachinePage. Mỗi phần tử của items có thêm policy_state và policy_slow. Máy đã kết thúc có agent_id,
+            connection và policy_state là null, và lifecycle của bản cài mới nhất.
           content:
             application/json:
               schema:
@@ -2244,10 +2250,19 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [policy_state, policy_slow]
+                      required: [agent_id, connection, lifecycle, policy_state, policy_slow]
                       properties:
+                        agent_id: {type: [string, 'null'], format: uuid, description: null khi Máy đã kết thúc.}
+                        connection:
+                          type: [string, 'null']
+                          enum: [awaiting_first_session, online, offline, null]
+                          description: null khi Máy đã kết thúc.
+                        lifecycle: {type: string, enum: [active, lost, unenrolled, uninstalled]}
                         policy_state:
-                          $ref: '#/components/schemas/PolicyState'
+                          description: null khi Máy đã kết thúc.
+                          oneOf:
+                          - $ref: '#/components/schemas/PolicyState'
+                          - type: 'null'
                         policy_slow: {type: boolean, description: 'Đã nằm trong pending.'}
                   next_cursor: {type: [string, 'null'], description: Gắn với đúng bộ lọc.}
                   groups:
@@ -2336,8 +2351,29 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [policy, supports_scan, last_scan]
+                required: [policy, supports_scan, last_scan, lifecycle, installations]
                 properties:
+                  lifecycle:
+                    type: [string, 'null']
+                    enum: [active, lost, replaced, unenrolled, uninstalled, null]
+                    description: Của Agent hiện hành, hoặc của bản cài mới nhất khi Máy chỉ còn lịch sử.
+                  installations:
+                    type: array
+                    description: Mỗi bản cài có thêm hai trường dưới đây (LLD 9.7 mục 8.3).
+                    items:
+                      type: object
+                      required: [unenrollment, uninstall]
+                      properties:
+                        unenrollment:
+                          description: null khi chưa huỷ đăng ký.
+                          oneOf:
+                          - $ref: '#/components/schemas/AgentUnenrollment'
+                          - type: 'null'
+                        uninstall:
+                          description: null khi Agent Management là bản cũ, chưa gửi phần này.
+                          oneOf:
+                          - $ref: '#/components/schemas/InstallationUninstall'
+                          - type: 'null'
                   policy:
                     type: array
                     description: Từng mục policy của Agent hiện hành; rỗng khi Máy chỉ còn lịch sử. Lịch có hiệu lực và
@@ -2362,6 +2398,189 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /machines/{machine_id}/agents/{agent_id}/unenroll:
+    post:
+      summary: Huỷ đăng ký một bản cài, có hiệu lực ngay ở server
+      description: Phase 4. LLD 9.7 mục 3.2, 8.4. Đã huỷ từ trước thì trả lại lần huỷ đó, không ghi gì thêm.
+      operationId: unenrollAgent
+      x-internal-rpc: UnenrollAgent
+      x-edr-action: agents.unenroll
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/MachinePathID'
+      - $ref: '#/components/parameters/InstallationPathID'
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  $ref: '#/components/schemas/LifecycleReason'
+      responses:
+        '200':
+          description: Lần huỷ có hiệu lực.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unenrolled_at, unenrolled_by, reason, existing, closed_requests]
+                properties:
+                  unenrolled_at: {type: string, format: date-time}
+                  unenrolled_by: {type: string, description: Tên đăng nhập của người huỷ.}
+                  reason: {type: string, description: Lý do đã lưu. Hiện như văn bản thường.}
+                  existing: {type: boolean, description: true khi đã huỷ từ trước và lần gọi này không đổi gì.}
+                  closed_requests: {type: integer, minimum: 0, description: Số yêu cầu cài lại lần huỷ đã đóng.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có cặp Máy và bản cài này.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: AGENT_ENDED. Bản cài đã gỡ hoặc đã bị thay thế.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/AgentEndedError'
+                - $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/LifecycleUnavailable'
+  /machines/{machine_id}/agents/{agent_id}/uninstall-codes:
+    post:
+      summary: Lấy một mã gỡ
+      description: Phase 4. LLD 9.7 mục 4.4, 8.4. Lấy được cả cho bản cài đã kết thúc. Mã chỉ có trong phản hồi này, không tuyến nào đọc lại được.
+      operationId: issueUninstallCode
+      x-internal-rpc: IssueUninstallCode
+      x-edr-action: uninstall_codes.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/MachinePathID'
+      - $ref: '#/components/parameters/InstallationPathID'
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expires_in_seconds]
+              additionalProperties: false
+              properties:
+                reason:
+                  $ref: '#/components/schemas/LifecycleReason'
+                expires_in_seconds: {type: integer, minimum: 3600, maximum: 604800}
+      responses:
+        '201':
+          description: Mã và hạn của nó, với Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, issued_at, expires_at]
+                properties:
+                  code: {type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$', description: Bí mật có hạn. Không ghi log, không lưu đệm.}
+                  issued_at: {type: string, format: date-time}
+                  expires_at: {type: string, format: date-time, description: Giờ hết hạn ghi trong mã, làm tròn lên phút.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có cặp Máy và bản cài này.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: AGENT_UNSUPPORTED; UNINSTALL_SECRET_NOT_STORED; UNINSTALL_SECRET_LOST. Không có mã nào được cấp.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/AgentEndedError'
+                - $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/LifecycleUnavailable'
+  /machines/{machine_id}/agents/{agent_id}/uninstall-secret/rotate:
+    post:
+      summary: Cấp lại bí mật mã gỡ và huỷ mọi mã đã cấp
+      description: Phase 4. LLD 9.7 mục 6.2, 8.4. Bí mật mới chỉ có hiệu lực sau khi Agent xác nhận đã lưu.
+      operationId: rotateUninstallSecret
+      x-internal-rpc: RotateUninstallSecret
+      x-edr-action: uninstall_codes.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/MachinePathID'
+      - $ref: '#/components/parameters/InstallationPathID'
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  $ref: '#/components/schemas/LifecycleReason'
+      responses:
+        '202':
+          description: Đang chờ Agent nhận bí mật mới.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested_at, requested_by, existing]
+                properties:
+                  requested_at: {type: string, format: date-time}
+                  requested_by: {type: string, description: Tên đăng nhập của người yêu cầu.}
+                  existing: {type: boolean, description: true khi giữ lại bí mật đang chờ; các mã đã cấp vẫn vừa bị huỷ.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có cặp Máy và bản cài này.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: AGENT_ENDED khi Agent không nối về được nữa; AGENT_UNSUPPORTED; UNINSTALL_SECRET_NOT_STORED.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/AgentEndedError'
+                - $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/LifecycleUnavailable'
   /machines/{machine_id}/installations/{agent_id}/last-ingest:
     get:
       summary: Xem lần ghi kho cuối của bản cài
@@ -3336,6 +3555,18 @@ components:
       schema:
         type: string
         minLength: 1
+    MachinePathID:
+      name: machine_id
+      in: path
+      required: true
+      description: Máy của bản cài.
+      schema: {type: string, format: uuid}
+    InstallationPathID:
+      name: agent_id
+      in: path
+      required: true
+      description: Bản cài, phải thuộc Máy trên đường dẫn.
+      schema: {type: string, format: uuid}
     InstallationQuery:
       name: agent_id
       in: query
@@ -3483,14 +3714,15 @@ components:
         num_detections: {type: [integer, 'null'], minimum: 0, description: null khác với 0.}
         reason:
           type: [string, 'null']
-          description: Ba giá trị cuối do server kết luận, còn lại do Agent báo. waiting_scan chỉ có khi state là received. Sáu giá trị
+          description: Năm giá trị cuối do server kết luận, còn lại do Agent báo. waiting_scan chỉ có khi state là received. Sáu giá trị
             từ item_not_found chỉ có ở lệnh khôi phục (LLD 9.4 mục 7).
           enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, waiting_scan, item_not_found, path_occupied,
-            content_mismatch, exception_missing, storage, path_changed, agent_replaced, certificate_revoked, database_restored, null]
+            content_mismatch, exception_missing, storage, path_changed, agent_replaced, certificate_revoked, database_restored,
+            agent_unenrolled, agent_uninstalled, null]
         detail: {type: [string, 'null'], maxLength: 1000, description: Lời của Agent. Hiện như văn bản thường.}
         cancel_reason:
           type: [string, 'null']
-          enum: [user, agent_replaced, certificate_revoked, database_restored, null]
+          enum: [user, agent_replaced, certificate_revoked, database_restored, agent_unenrolled, agent_uninstalled, null]
         cancelled_by_name: {type: [string, 'null'], description: null khi hệ thống tự huỷ.}
         alert_id: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$'}
         restore:
@@ -3507,6 +3739,68 @@ components:
         num_detections: {type: integer, minimum: 0}
         source: {type: string, enum: [unknown, command, schedule], description: Agent bản cũ là unknown.}
         command_id: {type: [string, 'null'], format: uuid, description: Lệnh đã gây ra lần quét; null ở nguồn khác.}
+    LifecycleReason:
+      type: string
+      minLength: 1
+      maxLength: 500
+      description: Một dòng, không có ký tự điều khiển; khoảng trắng hai đầu bị cắt. Nằm trong kiểm toán và hiện trên trang Máy.
+    AgentUnenrollment:
+      type: object
+      required: [unenrolled_at, unenrolled_by_name, reason]
+      properties:
+        unenrolled_at: {type: string, format: date-time}
+        unenrolled_by_name: {type: string}
+        reason: {type: string, description: Hiện như văn bản thường.}
+    SecretRotation:
+      type: object
+      required: [requested_at, requested_by_name, reason]
+      properties:
+        requested_at: {type: string, format: date-time}
+        requested_by_name: {type: string}
+        reason: {type: string, description: Hiện như văn bản thường.}
+    UninstallCodeRecord:
+      type: object
+      description: Hồ sơ một lần cấp mã. Không bao giờ chứa mã.
+      required: [issued_at, expires_at, issued_by_name, reason, status, voided_at]
+      properties:
+        issued_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        issued_by_name: {type: string}
+        reason: {type: string, description: Hiện như văn bản thường.}
+        status: {type: string, enum: [superseded, voided, expired, usable], description: Xét theo đúng thứ tự này.}
+        voided_at: {type: [string, 'null'], format: date-time, description: Lần Cấp lại đã huỷ mã này.}
+    InstallationUninstall:
+      type: object
+      required: [code_availability, rotation, last_code, usable_codes, uninstalled_at, verdict, secret_doubtful_since,
+        quarantined_files, quarantine_incomplete]
+      properties:
+        code_availability: {type: string, enum: [available, unsupported, not_stored, lost]}
+        rotation:
+          description: Bí mật mới đang chờ Agent nhận; null khi không có.
+          oneOf:
+          - $ref: '#/components/schemas/SecretRotation'
+          - type: 'null'
+        last_code:
+          description: Lần cấp mã gần nhất; null khi chưa cấp.
+          oneOf:
+          - $ref: '#/components/schemas/UninstallCodeRecord'
+          - type: 'null'
+        usable_codes: {type: integer, minimum: 0, description: Số mã còn dùng được và chưa bị huỷ.}
+        uninstalled_at: {type: [string, 'null'], format: date-time, description: Giờ nhận tin gỡ; null khi chưa có xác nhận.}
+        verdict: {type: [string, 'null'], enum: [valid, expired, voided, unknown, unverified, null], description: LLD 9.7 mục 5.3.}
+        secret_doubtful_since: {type: [string, 'null'], format: date-time, description: Giờ khôi phục database mà Máy chưa nối lại từ đó.}
+        quarantined_files: {type: integer, minimum: 0}
+        quarantine_incomplete: {type: boolean, description: Số tệp cách ly ở trên có thể thiếu.}
+    AgentEndedError:
+      type: object
+      required: [code, message, request_id, ended_reason]
+      properties:
+        code: {type: string, enum: [AGENT_ENDED]}
+        message: {type: string}
+        request_id: {type: string, format: uuid}
+        ended_reason:
+          type: [string, 'null']
+          enum: [replaced, unenrolled, uninstalled, certificate_revoked, certificate_expired, null]
     GroupName:
       type: string
       description: Bỏ khoảng trắng hai đầu. Duy nhất trong các nhóm đang dùng, phân biệt hoa thường.
@@ -4502,6 +4796,13 @@ components:
     CommandUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, hoặc không ghi được kiểm toán.
         Không có lệnh nào được tạo hay huỷ.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    LifecycleUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, không ghi được kiểm toán, hoặc
+        không mở được bí mật. Mất kết nối giữa chừng thì thao tác có thể đã lưu; mã trong phản hồi bị mất thì lấy mã mới.
       content:
         application/json:
           schema:
