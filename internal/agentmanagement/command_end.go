@@ -17,7 +17,7 @@ import (
 // endedCommands là các lệnh vừa kết thúc vì bản cài không nhận lệnh được nữa.
 type endedCommands struct {
 	agentID   uuid.UUID   // Bản cài.
-	reason    string      // contract.CommandReasonAgentReplaced hoặc CommandReasonCertificateRevoked.
+	reason    string      // Một trong các hằng contract.CommandReason* nói vì sao bản cài không nhận lệnh nữa.
 	cancelled []uuid.UUID // Lệnh Chờ gửi, nay Đã huỷ; mỗi lệnh cần một dòng kiểm toán.
 	unknown   int         // Số lệnh Agent có thể đã nhận, nay Không rõ kết quả.
 }
@@ -63,22 +63,41 @@ func endAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, reason
 	return ended, nil
 }
 
-// audit ghi một dòng cho mỗi lệnh Chờ gửi bị huỷ, với người thực hiện, IP, giờ và
-// ID yêu cầu của by: đó là thao tác thu hồi hoặc duyệt đã gây ra việc huỷ.
+// audit ghi một dòng cho mỗi lệnh Chờ gửi bị huỷ, xem event. Trả lỗi ghi đầu tiên;
+// bên gọi quyết định bỏ cả giao dịch hay chỉ bỏ phần kiểm toán.
 func (e endedCommands) audit(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, by audit.Event) error {
 	for _, id := range e.cancelled {
-		event := audit.Event{ActorType: by.ActorType, ActorID: by.ActorID, ActorIP: by.ActorIP, RequestID: by.RequestID, OccurredAt: by.OccurredAt}
-		event = operationEvent(event, contract.AuditCommandCancel, contract.AuditCommandObject, id.String())
-		raw, err := json.Marshal(commandAuditDetails{AgentID: e.agentID.String(), Reason: e.reason})
+		event, err := e.event(by, id)
 		if err != nil {
-			return fmt.Errorf("đóng gói bằng chứng kiểm toán: %w", err)
+			return err
 		}
-		event.Details = raw
 		if err := recorder.Write(ctx, tx, event); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// event dựng dòng kiểm toán cho lệnh id bị huỷ theo.
+//
+// by là bản ghi của thao tác đã gây ra việc huỷ: thu hồi, duyệt cài lại, huỷ đăng ký
+// hay tin gỡ. Dòng này chép người thực hiện, IP, giờ và ID yêu cầu của nó, để tra ra
+// được là cùng một lần. AgentID chỉ có khi người thực hiện là chính Agent, và bảng
+// kiểm toán từ chối dòng của Agent mà thiếu nó.
+//
+// Trả lỗi khi không đóng gói được details.
+func (e endedCommands) event(by audit.Event, id uuid.UUID) (audit.Event, error) {
+	event := audit.Event{
+		ActorType: by.ActorType, ActorID: by.ActorID, ActorIP: by.ActorIP, AgentID: by.AgentID,
+		RequestID: by.RequestID, OccurredAt: by.OccurredAt,
+	}
+	event = operationEvent(event, contract.AuditCommandCancel, contract.AuditCommandObject, id.String())
+	raw, err := json.Marshal(commandAuditDetails{AgentID: e.agentID.String(), Reason: e.reason})
+	if err != nil {
+		return audit.Event{}, fmt.Errorf("đóng gói bằng chứng kiểm toán: %w", err)
+	}
+	event.Details = raw
+	return event, nil
 }
 
 // count cộng các lệnh vào số đo. Gọi sau khi giao dịch đã commit.
