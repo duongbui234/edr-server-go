@@ -108,6 +108,10 @@ func TestEmergencyRevocationEvidenceFailureReported(t *testing.T) {
 
 // startObservedManagement chạy agentmanagement.Run với cfg, ghi log vào log
 // và metric vào registry do ca thử giữ. Trả hàm dừng; t.Cleanup cũng dừng.
+//
+// Bài gọi hàm này trên database dùng chung thì không được chạy song song. Lúc khởi
+// động, Run tính lại policy đích của mọi nhóm, tức xoá nội dung mà các bài policy vừa đặt
+// thẳng vào bảng cho nhóm của chúng.
 func startObservedManagement(t *testing.T, cfg agentmanagement.Config, log *slog.Logger, registry *prometheus.Registry) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())

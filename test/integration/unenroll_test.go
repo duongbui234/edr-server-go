@@ -376,8 +376,9 @@ func TestRevocationDropsWaitingSecret(t *testing.T) {
 
 // TestUnenrollReachesTheBus chạy cả tiến trình Agent Management: huỷ xong thì có đúng một thông báo thu hồi cho Gateway, một
 // cảnh báo mức Thấp gộp theo nhóm, và số đo phiên không nhận ra tăng đúng nhãn (LLD 9.7 mục 3.2, 5.4, 12).
+//
+// Không song song, xem startObservedManagement.
 func TestUnenrollReachesTheBus(t *testing.T) {
-	t.Parallel()
 	bus := startResultBus(t)
 	base := startLab(t)
 	id, _ := enrolledAgent(t, base, base.createToken(t, 1))

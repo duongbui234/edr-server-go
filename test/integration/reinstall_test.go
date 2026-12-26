@@ -28,18 +28,17 @@ func TestReinstallAfterUnenrollNeedsNoApproval(t *testing.T) {
 	wantEnrollError(t, err, codes.FailedPrecondition, "ENROLLMENT_AGENT_TERMINATED")
 
 	admin, actor := pendingAdmin(t, l.lab)
-	group, err := admin.CreateAgentGroup(t.Context(), &am.CreateAgentGroupRequest{Actor: actor, Name: "Kinh doanh " + uuid.NewString()})
-	require.NoError(t, err)
+	group := machineMoveGroup(t)
 	token := l.createToken(t, 2)
 	execOwner(t, `UPDATE enrollment_token SET group_id = $1 WHERE token_hash = sha256(decode(translate($2, '-_', '+/') || '=', 'base64'))`,
-		group.GetGroup().GetGroupId(), token[len("edrenr_"):])
+		group, token[len("edrenr_"):])
 	next, err := l.enrollRaw(t, pendingEnrollInput(t, token, guid))
 	require.NoError(t, err, "vào thẳng, không chờ duyệt")
 	require.NotEqual(t, old.GetAgentId(), next.GetAgentId())
 	require.Equal(t, machineID, machineOf(t, next.GetAgentId()))
 	detail, err := admin.GetMachine(t.Context(), &am.GetMachineRequest{Actor: actor, MachineId: machineID})
 	require.NoError(t, err)
-	require.Equal(t, []string{next.GetAgentId(), group.GetGroup().GetGroupId(), "active"},
+	require.Equal(t, []string{next.GetAgentId(), group, "active"},
 		[]string{detail.GetMachine().GetAgentId(), detail.GetMachine().GetGroupId(), detail.GetMachine().GetLifecycle()})
 	require.Len(t, detail.GetInstallations(), 2)
 	require.Equal(t, []string{old.GetAgentId(), "unenrolled", "", "chuyển phòng Kinh doanh"}, []string{
