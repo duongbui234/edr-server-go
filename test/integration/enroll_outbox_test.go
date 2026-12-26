@@ -126,12 +126,18 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 // Hàm trả về dừng service và đợi các kết nối PostgreSQL, Kafka đóng xong.
 func startEnrollmentAlertService(t *testing.T, cfg agentmanagement.Config) func() {
 	t.Helper()
+	return startManagementService(t, cfg, slog.New(slog.DiscardHandler)) // Giữ thông tin lab trong tiến trình thử.
+}
+
+// startManagementService như startEnrollmentAlertService, ghi log vận hành của service vào log.
+func startManagementService(t *testing.T, cfg agentmanagement.Config, log *slog.Logger) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	rt := &app.Runtime{
-		Log:     slog.New(slog.DiscardHandler), // Giữ thông tin lab trong tiến trình thử.
-		Health:  health.New(),                  // Run đăng ký kiểm tra PostgreSQL.
-		Metrics: prometheus.NewRegistry(),      // Mỗi lần khởi động có metric riêng.
+		Log:     log,
+		Health:  health.New(),             // Run đăng ký kiểm tra PostgreSQL.
+		Metrics: prometheus.NewRegistry(), // Mỗi lần khởi động có metric riêng.
 	}
 	go func() {
 		defer close(done)

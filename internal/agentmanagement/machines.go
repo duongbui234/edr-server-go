@@ -296,6 +296,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// Cùng snapshot với lịch sử: khoảng chỉ của bản cài người gọi được xem.
 		err = installationGaps(ctx, tx, out.Installations)
 	}
+	if err == nil {
+		err = installationUninstalls(ctx, tx, out.Installations)
+	}
 	if err == nil && current {
 		out.LastScan, err = lastScanOf(ctx, tx, machine.GetAgentId())
 	}

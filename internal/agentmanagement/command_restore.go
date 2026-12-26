@@ -47,6 +47,9 @@ type restoredCommand struct {
 // Lệnh khôi phục tệp theo cùng lựa chọn; ngoại lệ của lệnh bị huỷ do QuarantineSweeper
 // gỡ khi dịch vụ mở lại (LLD 9.4 mục 11).
 //
+// Cả hai lựa chọn đều ghi một dòng agent_restore_mark, để biết hồ sơ cấp mã gỡ có thể
+// thiếu từ lúc nào (LLD 9.7 mục 11).
+//
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
 //   - stdout: mỗi lệnh một dòng rồi một dòng tổng, in sau khi đã commit.
@@ -84,7 +87,7 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 }
 
 // settleRestored giữ hoặc kết thúc các lệnh đang chờ, kèm một dòng kiểm toán cho
-// mỗi lệnh, trong một giao dịch.
+// mỗi lệnh và dấu khôi phục, trong một giao dịch.
 //
 // Tham số:
 //   - keep:  true để giữ lệnh còn hạn; false để kết thúc mọi lệnh Chờ gửi, Đã gửi.
@@ -140,6 +143,11 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 		if err := recorder.Write(ctx, tx, e); err != nil {
 			return nil, err
 		}
+	}
+	// Dấu khôi phục, dù giữ hay huỷ lệnh: hồ sơ cấp mã gỡ sau lúc sao lưu đã mất theo bản cũ, nên tin gỡ bằng các mã đó không đối
+	// chiếu được chứ không phải là đáng ngờ (LLD 9.7 Đ8). Giờ của PostgreSQL, cùng đồng hồ với các mốc sẽ so với nó.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_restore_mark (restored_at) VALUES (clock_timestamp())`); err != nil {
+		return nil, fmt.Errorf("ghi dấu khôi phục: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit lựa chọn sau khôi phục: %w", err)

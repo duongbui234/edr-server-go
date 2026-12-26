@@ -10,6 +10,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uninstallcodecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -24,6 +25,11 @@ import (
 // Kết quả của mỗi cặp xét vòng đời trước, thu hồi sau, như lockCurrentSession
 // (LLD 9.7 mục 3.3). Không có hồ sơ hoặc chứng chỉ ngoài thời hạn là CLOSED: Agent
 // nối lại và nghe NOT_RECOGNIZED ở OpenSession.
+//
+// uninstall_secret_waiting là true khi có bí mật mã gỡ chờ giao mà phiên này nhận
+// được và chưa được giao đúng phiên bản đó trong SecretOfferRetry (LLD 9.7 mục 6.2
+// bước 2). Máy đầy đĩa không lưu được mà cứ giao lại mỗi phút là 1.440 dòng kiểm
+// toán một ngày.
 //
 // Trả INVALID_ARGUMENT cho lô sai, PERMISSION_DENIED nếu có cặp của Gateway
 // khác, INTERNAL nếu không đọc được. Không trả kết quả một phần.
@@ -60,21 +66,24 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		         AND statement_timestamp() >= c.not_before AND statement_timestamp() < c.not_after, false),
 		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`),
 		       EXISTS (SELECT 1 FROM agent a`+policyTargets+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
-		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6)))
+		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6))),
+		       EXISTS (SELECT 1 FROM agent_secret_rotation sr WHERE sr.agent_id = s.agent_id AND s.supports_uninstall_secret AND s.uninstall_code_version >= $7
+		               AND (s.uninstall_secret_offered_version IS DISTINCT FROM sr.secret_version OR s.uninstall_secret_offered_at IS NULL
+		                    OR s.uninstall_secret_offered_at <= statement_timestamp() - make_interval(secs => $8)))
 		FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS r(agent_id, session_id, position)
 		LEFT JOIN agent_session s ON s.agent_id = r.agent_id AND s.session_id = r.session_id
 		LEFT JOIN agent a ON a.agent_id = s.agent_id
 		LEFT JOIN agent_certificate c ON c.serial_hex = s.certificate_serial_hex
 		ORDER BY r.position`, s.opts.PresenceNow(), agents, sessions, mtls.AgentGateway, instanceID,
-		agentmanagementcontract.PolicyRetryFailed.Seconds())
+		agentmanagementcontract.PolicyRetryFailed.Seconds(), uninstallcodecontract.Version, agentmanagementcontract.SecretOfferRetry.Seconds())
 	if err != nil {
 		return nil, s.checkSessionsError(ctx, err)
 	}
 	defer func() { _ = rows.Close() }()
 	checks := make([]*am.SessionCheck, 0, len(refs))
 	for rows.Next() {
-		var owned, ended, revoked, replaced, current, waiting, policyDue bool
-		if err := rows.Scan(&owned, &ended, &revoked, &replaced, &current, &waiting, &policyDue); err != nil {
+		var owned, ended, revoked, replaced, current, waiting, policyDue, secretDue bool
+		if err := rows.Scan(&owned, &ended, &revoked, &replaced, &current, &waiting, &policyDue, &secretDue); err != nil {
 			return nil, s.checkSessionsError(ctx, err)
 		}
 		if !owned {
@@ -97,6 +106,8 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 			// Phiên đã hết hiệu lực không được lấy lệnh hay policy, nên không báo có.
 			CommandsWaiting: waiting && standing == am.SessionStanding_SESSION_STANDING_CURRENT,
 			PolicyWaiting:   policyDue && standing == am.SessionStanding_SESSION_STANDING_CURRENT,
+			// Gateway gọi GetUninstallSecret rồi giao bí mật giữa phiên.
+			UninstallSecretWaiting: secretDue && standing == am.SessionStanding_SESSION_STANDING_CURRENT,
 		})
 	}
 	if err := rows.Err(); err != nil {

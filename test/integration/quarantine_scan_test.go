@@ -31,6 +31,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
 // Danh sách tệp cách ly dựng từ agent.scan (LLD 9.4 mục 5), với Redpanda và PostgreSQL thật.
@@ -51,21 +53,31 @@ func startFileReportLab(t *testing.T, db *breakablePool) *fileReportLab {
 	createTopic(t, l.bus.broker, rawcontract.ScanTopic)
 	markers, _ := l.scanAgents(t, 1)
 	l.marker = markers[0]
-	commands, err := agentmanagement.NewCommandMetrics(l.registry)
-	require.NoError(t, err)
-	quarantine, err := agentmanagement.NewQuarantineMetrics(l.registry)
-	require.NoError(t, err)
 	pool := sharedDB
 	if db != nil {
 		pool = db.DB
 	}
+	runScanConsumer(t, pool, l.bus.broker, l.registry, slog.New(slog.DiscardHandler))
+	return l
+}
+
+// runScanConsumer chạy consumer agent.scan với đủ số đo và kiểm toán trên pool, đọc từ broker, tới khi bài thử xong. log nhận log
+// của cả consumer và bộ ghi kiểm toán.
+func runScanConsumer(t *testing.T, pool *sql.DB, broker string, registry *prometheus.Registry, log *slog.Logger) {
+	t.Helper()
+	commands, err := agentmanagement.NewCommandMetrics(registry)
+	require.NoError(t, err)
+	quarantine, err := agentmanagement.NewQuarantineMetrics(registry)
+	require.NoError(t, err)
+	uninstalls, err := agentmanagement.NewUninstallMetrics(registry)
+	require.NoError(t, err)
 	consumer, err := agentmanagement.NewLastScanConsumer(pool, agentmanagement.CommandConsumerOptions{
-		Brokers: []string{l.bus.broker}, Topic: rawcontract.ScanTopic, Group: agentcommandcontract.ScanGroup,
-		LeaveTimeout: 5 * time.Second, Now: time.Now, Log: slog.New(slog.DiscardHandler), Metrics: commands, Quarantine: quarantine,
+		Brokers: []string{broker}, Topic: rawcontract.ScanTopic, Group: agentcommandcontract.ScanGroup,
+		LeaveTimeout: 5 * time.Second, Now: time.Now, Log: log, Metrics: commands, Quarantine: quarantine,
+		Audit: audit.New(mtls.AgentManagement, log, registry), Uninstalls: uninstalls,
 	})
 	require.NoError(t, err)
 	runUntilStopped(t, consumer.Run)
-	return l
 }
 
 // scanBatchRecord dựng một bản tin agent.scan như Gateway ghi. version là payload_version: 1 cho sự kiện, 2 cho bản kê.

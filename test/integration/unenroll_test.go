@@ -74,20 +74,20 @@ func waitingSecrets(t *testing.T, agentID string) int {
 	return countRows(t, managementOwnerDB, `SELECT count(*) FROM agent_secret_rotation WHERE agent_id = $1`, agentID)
 }
 
-// lifecycleAudit là một dòng kiểm toán agent.unenroll, phần test cần so.
-type lifecycleAudit struct{ ObjectType, ObjectID, Outcome, Reason, Details string }
+// unenrollAudit là một dòng kiểm toán agent.unenroll, phần test cần so.
+type unenrollAudit struct{ ObjectType, ObjectID, Outcome, Reason, Details string }
 
 // unenrollAudits đọc các dòng agent.unenroll của một người dùng, cũ trước.
-func unenrollAudits(t *testing.T, actor *am.AdminActor) []lifecycleAudit {
+func unenrollAudits(t *testing.T, actor *am.AdminActor) []unenrollAudit {
 	t.Helper()
 	rows, err := managementOwnerDB.QueryContext(t.Context(), `
 		SELECT object_type, COALESCE(object_id, ''), outcome, COALESCE(reason_code, ''), COALESCE(details::text, '')
 		FROM audit_events WHERE actor_id = $1 AND action = 'agent.unenroll' ORDER BY occurred_at, id`, actor.GetUserId())
 	require.NoError(t, err)
 	defer func() { _ = rows.Close() }()
-	var out []lifecycleAudit
+	var out []unenrollAudit
 	for rows.Next() {
-		var a lifecycleAudit
+		var a unenrollAudit
 		require.NoError(t, rows.Scan(&a.ObjectType, &a.ObjectID, &a.Outcome, &a.Reason, &a.Details))
 		out = append(out, a)
 	}
@@ -138,7 +138,7 @@ func TestUnenrollEndsInstallation(t *testing.T) {
 	require.Equal(t, 1, unenrollAlerts(t, agentID))
 	audits := unenrollAudits(t, actor)
 	require.Len(t, audits, 1)
-	require.Equal(t, lifecycleAudit{"agent", agentID, "success", "", audits[0].Details}, audits[0])
+	require.Equal(t, unenrollAudit{"agent", agentID, "success", "", audits[0].Details}, audits[0])
 	require.JSONEq(t, `{"machine_id":"`+req.GetMachineId()+`","reason":"`+reason+`","cancelled_commands":1,"closed_requests":1}`, audits[0].Details)
 	commands := commandAudits(t, actor)
 	require.Len(t, commands, 1)

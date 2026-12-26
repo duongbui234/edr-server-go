@@ -217,6 +217,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	uninstallMetrics, err := NewUninstallMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	// Báo Agent Gateway sau khi sửa policy hoặc chuyển Máy (LLD 9.3 mục 19 bước 2).
 	policyNotices := NewPolicyNotices(db, producer, time.Now, rt.Log)
 	commandConsumer := CommandConsumerOptions{
@@ -237,6 +241,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	commandConsumer.Topic, commandConsumer.Group = rawcontract.ScanTopic, agentcommandcontract.ScanGroup
 	commandConsumer.Quarantine = quarantineMetrics // Consumer này còn giữ danh sách tệp cách ly (LLD 9.4 mục 5).
+	// Và áp tin gỡ Agent, có kiểm toán (LLD 9.7 mục 5.2).
+	commandConsumer.Audit, commandConsumer.Uninstalls = recorder, uninstallMetrics
 	lastScans, err := NewLastScanConsumer(db, commandConsumer)
 	if err != nil {
 		return err
@@ -288,6 +294,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})
 	workers.Go(func() { NewPolicyCounter(db, time.Now, rt.Log, policyMetrics).Run(workerCtx) })
+	workers.Go(func() { NewSecretRotationCounter(db, time.Now, rt.Log, uninstallMetrics).Run(workerCtx) })
 	workers.Go(func() {
 		policyNotices.Run(workerCtx) // Bỏ ngay phần chưa phát khi huỷ, nên không kéo dài quá trình tắt.
 	})
