@@ -148,6 +148,11 @@ func TestSweepEndsCommandsNobodyAnswers(t *testing.T) {
 		ids[name] = l.insert(sweepAt, c)
 	}
 
+	// Lệnh này đang chờ lần quét theo lịch thì Agent im: thành Không rõ kết quả thì trang không được còn ghi là
+	// đang chờ.
+	_, err := l.super.ExecContext(t.Context(), `UPDATE agent_command SET reason = 'waiting_scan' WHERE command_id = $1`, ids["đã nhận, im 25 giờ"])
+	require.NoError(t, err)
+
 	// Vừa mở lại 30 phút: giờ quét sớm hơn sweepAt nên chưa lệnh nào quá hạn, và
 	// lệnh im lặng chưa bị kết luận.
 	l.at = started.Add(h / 2)
@@ -159,6 +164,7 @@ func TestSweepEndsCommandsNobodyAnswers(t *testing.T) {
 	for name, c := range cases {
 		require.Equal(t, c.want, l.state(ids[name]), name)
 	}
+	require.Zero(t, countRows(t, l.super, `SELECT count(*) FROM agent_command WHERE reason IS NOT NULL`), "lý do chờ bị xoá khi lệnh kết thúc")
 	require.Equal(t, 1, commandStateMetric(t, l.metrics, "edr_agent_command_ended_total", "expired"))
 	require.Equal(t, 3, commandStateMetric(t, l.metrics, "edr_agent_command_ended_total", "unknown"))
 	require.Equal(t, 2, commandStateMetric(t, l.metrics, "edr_agent_command_open", "sent"))

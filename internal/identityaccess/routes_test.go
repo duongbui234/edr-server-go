@@ -96,6 +96,37 @@ func TestIocRoutePermissions(t *testing.T) {
 	}
 }
 
+// Ba vai trò cùng xem cây nhóm, policy và lịch sử; chỉ Administrator sửa cây, sửa policy và chuyển Máy (LLD 9.3
+// Đ12, mục 25). Mỗi tuyến phải ra đúng tên hành động đã chốt, vì API Gateway từ chối khi hai bên hiểu khác nhau.
+func TestGroupAndPolicyRoutePermissions(t *testing.T) {
+	for _, tt := range []struct {
+		method, template, action string
+		everyone                 bool // Cả ba vai trò; false là chỉ Administrator.
+	}{
+		{"GET", "/api/v1/agent-groups", "groups.read", true},
+		{"GET", "/api/v1/agent-groups/tree", "groups.read", true},
+		{"POST", "/api/v1/agent-groups", "groups.write", false},
+		{"POST", "/api/v1/agent-groups/{group_id}/rename", "groups.write", false},
+		{"POST", "/api/v1/agent-groups/{group_id}/move", "groups.write", false},
+		{"POST", "/api/v1/agent-groups/{group_id}/delete", "groups.write", false},
+		{"GET", "/api/v1/agent-groups/{group_id}/policy", "policies.read", true},
+		{"PUT", "/api/v1/agent-groups/{group_id}/policy", "policies.write", false},
+		{"GET", "/api/v1/agent-groups/{group_id}/policy/versions", "policies.read", true},
+		{"GET", "/api/v1/agent-groups/{group_id}/policy/versions/{version}", "policies.read", true},
+		{"POST", "/api/v1/agent-groups/{group_id}/policy/versions/{version}/restore", "policies.write", false},
+		{"POST", "/api/v1/machines/move", "machines.move", false},
+	} {
+		t.Run(tt.method+" "+tt.template, func(t *testing.T) {
+			action, ok := routeAction(tt.method, tt.template)
+			require.True(t, ok)
+			require.Equal(t, tt.action, action)
+			require.True(t, roleAllowed(contract.RoleAdministrator, action))
+			require.Equal(t, tt.everyone, roleAllowed(contract.RoleSOCAnalyst, action))
+			require.Equal(t, tt.everyone, roleAllowed(contract.RoleReadOnly, action))
+		})
+	}
+}
+
 // Read-only xem lệnh mà không ra lệnh hay huỷ được (LLD 9.3 mục 8). Mỗi tuyến phải ra
 // đúng tên hành động đã chốt, vì API Gateway từ chối khi hai bên hiểu khác nhau.
 func TestCommandRoutePermissions(t *testing.T) {

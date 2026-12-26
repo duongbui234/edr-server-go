@@ -72,7 +72,7 @@ describe("dòng Đang lọc", () => {
 
   it("gọi tên trạng thái, mức độ, nguồn, Máy, nhóm và chuỗi tìm", () => {
     expect(summary(`status=all&severity=4%2C5&source=rule&q=certutil&machine_id=m&group_id=${groupID}`, "KT-05")).toEqual([
-      "Mọi trạng thái", "Mức Cao, Nghiêm trọng", "Nơi phát hiện: Luật phát hiện", "Tìm “certutil”", "Máy KT-05", "Nhóm Kế toán",
+      "Mọi trạng thái", "Mức Cao, Nghiêm trọng", "Nơi phát hiện: Luật phát hiện", "Tìm “certutil”", "Máy KT-05", "Nhóm Kế toán và nhóm con",
     ]);
     expect(summary("status=resolved&rule_id=r&machine_id=m")).toEqual(["Đã xử lý", "Máy m", "Luật r"]);
     expect(summary("still_active=true")).toEqual(["Đã xử lý còn tiếp diễn"]);

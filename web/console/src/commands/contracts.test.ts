@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import {
-  commandErrorMessage, commandNotes, commandReason, commandSchema, existingNotice, pollInterval, scanBlock, scanErrorMessage,
+  commandErrorMessage, commandNotes, commandOutcome, commandReason, commandSchema, existingNotice, pollInterval, scanBlock, scanErrorMessage,
   scanOutcome, scanRequestBody, selectionProblem, stateLabels, targetRefusal, type Command, type CommandTarget,
 } from "./contracts";
 
@@ -85,6 +85,15 @@ describe("lời của trang chi tiết lệnh", () => {
     expect(commandReason(command({ state: "succeeded" }))).toBeNull();
     // Lý do của Không rõ kết quả đã có câu riêng ở commandNotes.
     expect(commandReason(command({ state: "unknown", reason: "agent_replaced" }))).toBeNull();
+  });
+
+  // LLD 9.3 mục 23.1: lý do này chỉ có nghĩa khi lệnh còn ở Đã nhận.
+  it("lệnh Đã nhận nói đang chờ lần quét theo lịch, ở cả danh sách lẫn chi tiết", () => {
+    const waiting = command({ state: "received", reason: "waiting_scan", ended_at: null });
+    expect(commandNotes(waiting)).toEqual(["Đang chờ lần quét theo lịch chạy xong."]);
+    expect(commandOutcome(waiting)).toBe("Đang chờ lần quét theo lịch chạy xong");
+    expect(commandNotes(command({ state: "received", ended_at: null }))).toEqual([]);
+    expect(commandOutcome(command({ state: "running", reason: "waiting_scan", ended_at: null }))).toBe("");
   });
 
   it("báo không tìm thấy lệnh và không hiện lỗi máy chủ như thể lệnh không có", () => {

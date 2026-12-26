@@ -46,6 +46,10 @@
 
 **Thay đổi 25/12/2026** Đợt 1 của Phase 4 đã có mã (ticket 02–12), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh. Sửa theo: phần lệnh ở "Protobuf tối thiểu cho lab", "Lỗi và hành vi reconnect", "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" và "Đối chiếu với các mục 06.1 được dẫn". Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 phần nhóm và policy](09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) `Hello.policy_versions` không dùng nữa (Đ11): Agent khai từng mục policy kèm chuỗi băm của nội dung ở trường mới `policy_sections`. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ), việc mở 5. (2) Policy đi trong hai frame `PolicyUpdate` và `PolicyReport`; thông báo đổi policy đánh thức thẳng phiên. Sửa theo: mục "Protobuf: thông báo thay đổi và đối chiếu phiên" (phần chữ), "Đối chiếu với các mục 06.1 được dẫn". (3) Bỏ câu nói chú thích của `last_command_seq` còn ghi cách cũ, vì ticket 03 đã sửa chú thích đó. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ). Chưa sửa theo: khối `uplink.proto` (gồm chú thích của `policy_versions`), `agent_presence.proto`, `agent_downlink.proto` và `lab/mtls/uplink.proto`, đổi cùng mã ở ticket 16 của Phase 4.
+
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần policy; các khối Protobuf đã đổi cùng mã nên dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: phần chữ ở "Protobuf tối thiểu cho lab" và "Protobuf: thông báo thay đổi và đối chiếu phiên", "Đối chiếu với các mục 06.1 được dẫn". Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -140,7 +144,8 @@ message Hello {
   // Không dùng (LLD 9.3 Đ2): Agent bỏ trùng theo command_id. Agent gửi 0, server
   // không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   int64 last_command_seq = 4;
-  // Phiên bản từng mục policy đang áp; server đẩy mục nào lệch.
+  // Không dùng (LLD 9.3 Đ11): phiên bản policy là SHA-256 của nội dung, ở policy_sections.
+  // Agent để trống, server không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   repeated PolicySectionVersion policy_versions = 5;
   // Phiên bản gói nội dung (chữ ký, luật) đang dùng.
   string content_version = 6;
@@ -155,6 +160,9 @@ message Hello {
   // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
   // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
   repeated CommandKind supported_commands = 10;
+  // Tình trạng từng mục policy Agent hỗ trợ; vắng mục nào là chưa hỗ trợ mục đó và server không gửi nó
+  // xuống (LLD 9.3 mục 23.1). Tối đa 16 phần tử, phần thừa bị bỏ.
+  repeated PolicySectionStatus policy_sections = 11;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -336,9 +344,11 @@ message AgentFrame {
     GapNotice gap_notice = 4;
     // Báo đã lưu hoặc báo mất trên chính stream đã thương lượng.
     UninstallSecretReport uninstall_secret_report = 5;
+    // Trả lời một PolicyUpdate, chỉ trên chính stream đã nhận nó.
+    PolicyReport policy_report = 10;
   }
-  // 10–19: dành cho LLD luồng 9.3, để agent báo đã nhận policy, lệnh được đẩy xuống.
-  reserved 10 to 19;
+  // 11–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 11 to 19;
 }
 
 // Frame từ Gateway xuống agent trong Connect.
@@ -357,10 +367,12 @@ message GatewayFrame {
     UninstallSecretOffer uninstall_secret_offer = 5;
     // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
     Command command = 10;
+    // Các mục policy đang lệch. Chỉ gửi mục Agent đã khai trong Hello, sau HelloResult.
+    PolicyUpdate policy_update = 11;
   }
-  // 11–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
-  // (PolicyUpdate, PackageNotice, thông báo thu hồi).
-  reserved 11 to 19;
+  // 12–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // (PackageNotice, thông báo thu hồi).
+  reserved 12 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -702,6 +714,7 @@ enum CommandResultReason {
   COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
   COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
   COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
+  COMMAND_RESULT_REASON_WAITING_SCAN = 5; // Đi cùng RECEIVED: đang chờ lần quét theo lịch chạy xong.
 }
 
 // Ảnh chụp đầy đủ của một lệnh trên Máy.
@@ -726,6 +739,55 @@ message ScanCommandResult {
   uint32 num_files = 2; // Số tệp đã quét.
   uint32 num_detections = 3; // Số phát hiện.
 }
+
+// Các mục policy. Mỗi mục được gửi, áp dụng và báo lỗi độc lập.
+enum PolicySection {
+  POLICY_SECTION_UNSPECIFIED = 0; // Mặc định của proto3, bên nhận bỏ qua.
+  POLICY_SECTION_SCAN_SCHEDULE = 1; // Lịch quét, nội dung là ScanScheduleV1. Số 2 và 3 dành cho Đợt 3.
+}
+
+// Vì sao Agent không áp được một mục.
+enum PolicyFailure {
+  POLICY_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  POLICY_FAILURE_INVALID_CONTENT = 1; // Nội dung không khớp chuỗi băm, không giải mã được hoặc có giá trị Agent không hiểu.
+  POLICY_FAILURE_STORAGE = 2; // Không ghi được xuống đĩa.
+  POLICY_FAILURE_ENGINE = 3; // Bộ phận thực thi trên Máy từ chối.
+}
+
+// Tình trạng một mục trên Máy. Có mặt trong Hello nghĩa là Agent hỗ trợ mục này.
+message PolicySectionStatus {
+  PolicySection section = 1; // Mục đang nói tới.
+  bytes applied_digest = 2; // 32 byte SHA-256 của nội dung đang dùng; rỗng khi chưa áp bản nào.
+  bytes failed_digest = 3; // Bản áp không được gần nhất; rỗng khi không lỗi.
+  PolicyFailure failure = 4; // Lý do; chỉ có khi failed_digest có mặt.
+  bytes detail = 5; // Lời giải thích UTF-8, tối đa 1.000 ký tự. Kiểu bytes vì cùng lý do với CommandResultItemV1.
+}
+
+// Agent gửi sau mỗi PolicyUpdate, trên chính stream đã nhận nó.
+message PolicyReport {
+  repeated PolicySectionStatus sections = 1; // Mọi mục Agent hỗ trợ, không chỉ mục vừa nhận.
+  uint32 update_seq = 2; // Chép từ PolicyUpdate đang trả lời.
+}
+
+// Các mục đang lệch, nội dung mới nhất. Có thể tới nhiều lần với cùng nội dung.
+message PolicyUpdate {
+  repeated PolicySectionContent sections = 1; // Mỗi mục nhiều nhất một phần tử.
+  uint32 update_seq = 2; // Gateway đếm từ 1 trong mỗi stream. Báo cáo mang số cũ hơn thì Gateway bỏ.
+}
+
+// Nội dung của một mục.
+message PolicySectionContent {
+  PolicySection section = 1; // Quyết định cách đọc content.
+  bytes digest = 2; // SHA-256 của content, 32 byte. Agent tính lại, và báo lại đúng chuỗi này.
+  bytes content = 3; // Protobuf của mục; rỗng là không cấu hình gì.
+}
+
+// Nội dung của POLICY_SECTION_SCAN_SCHEDULE. Nội dung rỗng là không quét theo lịch.
+message ScanScheduleV1 {
+  ScanMode mode = 1; // Quét nhanh hoặc toàn bộ.
+  repeated uint32 iso_days = 2; // 1 là thứ Hai … 7 là Chủ nhật, tăng dần, không trùng.
+  uint32 minute_of_day = 3; // 0–1439, theo giờ địa phương của Máy.
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
@@ -736,7 +798,7 @@ Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải 
 
 **Khi hết số.** Kiểm `count - 1 ≤ MaxInt64 - first_seq` sau khi kiểm hai cận dưới, trước khi cộng. Tại `acked_seq = 9223372036854775807`, không tính số kế tiếp ở bất kỳ nhánh nào. Vẫn xác nhận lại lô cũ bằng mốc tối đa. Từ chối `GapNotice` bằng `INVALID_GAP`, để `expected_seq` bằng 0 vì không còn số kế tiếp. Simulator báo hết số và dừng luồng đó. Khi đổi hàng đợi, vẫn chuyển epoch và đối chiếu mốc mới, bỏ qua khoảng loại 2 trên luồng đã hết số.
 
-`queue_epoch` dài đúng 16 byte. `policy_versions` dùng tên mục policy của LLD luồng 9.3; lab gửi danh sách rỗng. `last_command_seq` không dùng nữa: Agent gửi 0 và server không đọc ([LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld), Đ2). Agent bỏ trùng theo mã lệnh đã ghi xuống đĩa, vì khôi phục database làm số thứ tự lùi và lệnh mới có thể bị bỏ nhầm. Chú thích của trường này trong khối ở trên còn ghi cách cũ, sửa cùng mã ở ticket 03 của Phase 4. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Bản dùng để sinh code nằm ở `proto/edr/lab/uplink/v1/uplink.proto` (thay đổi 09/12/2026; [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md)); `go_package` do `buf.gen.yaml` đặt, nên tệp `.proto` không có tuỳ chọn riêng của Go. Bản đó, khối proto ở đây và `lab/mtls/uplink.proto` phải khớp nhau; `make proto-sync` báo đỏ khi lệch. Đề xuất của người viết, chưa chốt: `buf lint` theo quy tắc STANDARD, trừ ba ngoại lệ ở việc mở 8. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
+`queue_epoch` dài đúng 16 byte. `policy_versions` không dùng nữa: Agent gửi danh sách rỗng và server không đọc ([LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này), Đ11). Phiên bản policy là SHA-256 của nội dung, không phải số đếm: khôi phục database làm số đếm lùi, và policy ghép từ nhiều nhóm không có một số đếm tự nhiên. Agent khai từng mục nó hỗ trợ kèm chuỗi băm của bản đang dùng ở trường `policy_sections`; server chỉ gửi mục Agent đã khai ([LLD 9.3 mục 23.1](09-03-gui-xuong-agent.md#231-agent-và-agent-gateway)). `last_command_seq` không dùng nữa: Agent gửi 0 và server không đọc ([LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld), Đ2). Agent bỏ trùng theo mã lệnh đã ghi xuống đĩa, vì khôi phục database làm số thứ tự lùi và lệnh mới có thể bị bỏ nhầm. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Bản dùng để sinh code nằm ở `proto/edr/lab/uplink/v1/uplink.proto` (thay đổi 09/12/2026; [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md)); `go_package` do `buf.gen.yaml` đặt, nên tệp `.proto` không có tuỳ chọn riêng của Go. Bản đó, khối proto ở đây và `lab/mtls/uplink.proto` phải khớp nhau; `make proto-sync` báo đỏ khi lệch. Đề xuất của người viết, chưa chốt: `buf lint` theo quy tắc STANDARD, trừ ba ngoại lệ ở việc mở 8. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
 
 **Hàng đợi simulator (Q20–Q22, Q34, Q46–Q47).** Trước khi cấp số, đo cả payload protobuf của lô một phần tử. Nếu lớn hơn 256 KiB, từ chối riêng bản ghi đó, tăng bộ đếm và báo lỗi theo loại, không cắt hay tạo `GapNotice`. Các bản hợp lệ cùng lần xếp hàng vẫn được cấp số liền mạch. Hàng đợi giữ tối đa 64 MiB payload mỗi Agent, cảnh báo ở 80% và 95%. Đo riêng tệp SQLite. Khi đầy, bỏ telemetry cũ nhất trước, bảo toàn cảnh báo và bản ghi bảo vệ. Nếu vẫn thiếu chỗ thì từ chối bản ghi mới trước khi cấp số, tăng bộ đếm và báo lỗi. Thử riêng với 64 KiB.
 
@@ -814,6 +876,8 @@ Thông báo agent.downlink chỉ cho Gateway biết Agent nào đổi. Gateway d
 
 Từ Phase 4, loại `AGENT_DOWNLINK_KIND_COMMAND_PENDING` đi đường khác: Gateway đánh thức thẳng phiên đang giữ và phiên đó gọi `FetchCommands`, không gọi `CheckSessions` trước. `FetchCommands` tự kiểm cặp Agent và phiên, nên gọi thêm chỉ tốn một lượt ([LLD 9.3 mục 3](09-03-gui-xuong-agent.md#3-đường-đi-của-một-lệnh)).
 
+Loại `AGENT_DOWNLINK_KIND_POLICY_CHANGED` đi cùng đường đó, chỉ khác là phiên gọi `FetchPolicy`. Mất thông báo thì `CheckSessions` mỗi 60 giây trả `policy_waiting` để bù ([LLD 9.3 mục 19](09-03-gui-xuong-agent.md#19-đường-đi-của-một-thay-đổi-policy)).
+
 ```proto
 // 06.1 bổ sung: đối soát phiên và thông báo thay đổi trên agent.downlink.
 syntax = "proto3";
@@ -843,6 +907,7 @@ message SessionCheck {
   SessionRef session = 1; // Cặp nguyên văn từ yêu cầu.
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
   bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
+  bool policy_waiting = 4; // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -856,6 +921,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_SESSION_REPLACED = 1; // Hỏi lại hiệu lực phiên đang giữ.
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
   AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
+  AGENT_DOWNLINK_KIND_POLICY_CHANGED = 4; // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.
@@ -1093,7 +1159,7 @@ Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make prot
 | --- | --- | --- | --- |
 | 3 | 04.3 mục 10.1 | Agent tự thử lần lượt danh sách địa chỉ gateway | Chưa có. Danh sách địa chỉ trả trong `EnrollResult` (06.11). |
 | 4.1 | 04.3 mục 9.2 | Giao thức đăng ký | Thuộc 06.11. Chỉ có quy tắc dùng chung cổng ở mục "Một cổng cho đăng ký, phiên và tải gói". |
-| 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống: phần lệnh ở [LLD 9.3](09-03-gui-xuong-agent.md), đã có mã; phần policy viết ở Đợt 2 của Phase 4. Số trường 10–19 đang giữ chỗ. |
+| 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống: phần lệnh ở [LLD 9.3](09-03-gui-xuong-agent.md), đã có mã; [phần policy](09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy), đã có mã. Số trường 10–19 đang giữ chỗ. |
 | 5.2 | 04.3 mục 10.2 | Thử lại với thời gian chờ tăng dần; mã lỗi tạm thời | `SERVER_UNAVAILABLE`, `RETRY_LATER` kèm `retry_after_ms`. Tham số thử lại của simulator ở mục “Protobuf tối thiểu cho lab”, đoạn “Hàng đợi simulator”. Còn đối chiếu với EDR Agent. |
 | 7 | 04.2 mục 11 | Báo số telemetry bị bỏ khi hàng đợi đầy | `GapNotice`, mục "Khai báo khoảng đã bỏ". |
 | 9.2, 9.3 | 04.3 mục 9.7 | Vòng đời agent; cách tính mã gỡ từ `uninstall_secret` | Chưa có (LLD luồng 9.7). |
@@ -1112,7 +1178,7 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 2 | **Số thứ tự theo lô hay theo bản ghi.** Thiết kế hiện tại cần agent giữ nguyên byte và cách chia lô qua restart. 04.2 chỉ ghi hàng đợi SQLite có số thứ tự và xác nhận, không nói số gắn với bản ghi hay với lô, và không cam kết giữ nguyên lô. Nếu agent chia lô lại khi gửi lại, fingerprint lệch thành `SEQ_CONFLICT` và `event_id` đổi theo, nên không còn nhận ra bản trùng. Đề xuất: đánh số từng bản ghi; lô mang `first_seq` và `count`; `Ack` là số lớn nhất đã nhận liền mạch; `event_id` tính từ `(agent_id, stream, record_seq)`. Nếu giữ số theo lô, cần nhóm agent cam kết bằng văn bản. Kết quả việc này đổi công thức định danh ở 06.4 mục 2. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `UplinkBatch` (`first_seq`, `count`), bảng `agent_receive_cursor`, mục "Trình tự ghi lô". 06.4 mục 2, 6 và LLD 9.1 mục 2, 3, 6 đã sửa theo. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Đánh số và giữ chỗ từng bản ghi. Đổi lô giữ nguyên ID. | 04.2, mục 7.2 và 8.1 · [06.4, mục 2](04-luoc-do-su-kien.md) | Techlead, nhóm agent | Trước khi viết mã 2.1 |
 | 3 | **Số thứ tự bị lùi.** (a) Agent tạo lại hàng đợi, ví dụ khi SQLite hỏng, nên số đếm lại từ 1. Server đang có mốc N trả mốc cũ mà không ghi, vì chỉ giữ fingerprint của lô gần nhất, nên dữ liệu mới bị bỏ âm thầm. (b) Server khôi phục PostgreSQL từ bản sao lưu: mốc server lùi về sau mốc agent, trong khi agent đã xoá phần đã được `Ack`, nên luồng kẹt ở `SEQ_GAP`. Đề xuất: thêm `stream_epoch` (mã ngẫu nhiên sinh khi tạo hàng đợi) vào `Hello`, khoá tiến độ nhận và `event_id`. Quy định: mốc agent báo trong `Hello` cao hơn mốc server thì server nhận mốc agent và ghi khoảng mất. Thêm hai ca này vào mục "Ca kiểm thử xuyên qua interface". **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.queue_epoch` (tên thay cho `stream_epoch`, vì một hàng đợi chung cho mọi luồng), bảng tiến độ, mục "Mở phiên và đối chiếu mốc", hai ca kiểm thử. 06.4 mục 2 (envelope, `event_id`) đã sửa theo. Kế hoạch việc 7.3 đã sửa theo. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Phân biệt epoch mới, mất mốc và mốc lùi theo bảng mở phiên, gồm Q49–Q50. **Đã chốt** sau review lần 2 (người dùng, 19/12/2026, 04.3 v0.11): từ chối hàng đợi đã nghỉ. | Mục "Trình tự ghi lô", bước 2 · [Kế hoạch, việc 7.3](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead, nhóm agent, dev backend | Trước khi viết mã 2.1 |
 | 4 | **Hợp đồng dùng chung và mã tài liệu.** 04.3 và 04.2 quy định schema protobuf dùng chung với agent, do Techlead giữ; nhóm agent tự dựng server giả lập. Bản lab ở đây là hợp đồng riêng của backend, nên dễ lệch với bản nhóm agent dùng. Mã 06.1 cũng đã được dẫn với nội dung khác: 04.3 dẫn 06.1 mục 3, 4.1, 4.2, 4.4, 5, 5.2, 9.2, 9.3 và 11; 04.2 dẫn 06.1 mục 7 (báo số bị bỏ) và cột "Luồng (06.1)". Đề xuất: gửi tài liệu này cho Techlead như bản đề xuất của schema chung, kèm fixture byte để hai bên cùng kiểm. Hỏi Techlead nên đặt mã gì, hoặc dựng lại cấu trúc theo các mục đang được dẫn. **Đang làm (07/12/2026).** Thêm mục "Đối chiếu với các mục 06.1 được dẫn". Bảng thay đổi 0.7 của 04.3 mô tả nội dung hiện có của 06.1 chính thức (mục 4.1 "còn ghi gateway kiểm token"). 04.2 và 04.3 còn liên kết tới `../06-thiet-ke-chi-tiet/README.md`, và 04.2 liên kết tới `../06-thiet-ke-chi-tiet/03-edr-scan-adapter-sdk.md`, nên thư mục 06 gốc đã có tài liệu và 06.1 chính thức có thể đã có. Xin bản đó từ Techlead trước khi viết tiếp. | 04.3, mục 3, 9.2–9.7, 10 và 12.3 · 04.2, mục 11 và 17 | Techlead | Trước khi review bản nháp |
-| 5 | **`Hello` cần phiên bản từng mục policy.** 04.3 mục 9.3 bước 1 ghi agent gửi phiên bản từng mục policy. Bản lab chỉ có một `policy_version`. Đề xuất `repeated` cặp (mục, phiên bản). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.policy_versions`, `PolicySectionVersion`. Tên mục policy chốt ở LLD luồng 9.3. | 04.3, mục 9.3 | Dev backend, Techlead | Trước khi chốt proto lab |
+| 5 | **`Hello` cần phiên bản từng mục policy.** 04.3 mục 9.3 bước 1 ghi agent gửi phiên bản từng mục policy. Bản lab chỉ có một `policy_version`. Đề xuất `repeated` cặp (mục, phiên bản). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.policy_versions`, `PolicySectionVersion`. Tên mục policy chốt ở LLD luồng 9.3. **Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ11): không dùng `policy_versions`; phiên bản là SHA-256 của nội dung, khai theo từng mục ở `policy_sections`. | 04.3, mục 9.3 | Dev backend, Techlead | Trước khi chốt proto lab |
 | 6 | **Mã lỗi và frame còn thiếu.** Thiếu `UNENROLLED`, `DUPLICATE_SESSION` (04.3 mục 9.3 bước 3) và mã lỗi tạm thời khi không gọi được Agent Management, mà 04.3 mục 10.2 ghi "06.1 cần thêm". `Reject.code` nên là enum để agent phân loại. Thêm frame đóng phiên kèm lý do: bị phiên mới thay, trùng phiên, chứng chỉ bị thu hồi, đã huỷ đăng ký. Giữ chỗ số trường trong `AgentFrame` và `GatewayFrame` cho `Status`, `CommandResult`, `PolicyUpdate`, `Command`, `PackageNotice` và `Ack` chiều xuống, để các LLD sau không dùng trùng số. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RejectCode`, `CloseReason`, `SessionClosed`, `reserved 10 to 19`, bảng lỗi. `Status` và `CommandResult` đi trong `UplinkBatch` theo luồng `STATUS`, `COMMAND_RESULT`, nên không cần số trường riêng. Mã lỗi của Enroll thuộc 06.11. | 04.3, mục 9.3, 10.2 và 12.3 | Dev backend, Techlead | Trước khi chốt proto lab |
 | 7 | **Một cổng cho phiên và tải gói.** Agent tải gói bằng `GET /pkg/…` qua mTLS, cùng cổng với phiên (04.3 mục 9.5 bước 7, mục 9.6 bước 5). Nếu phiên dùng gRPC, Gateway phải phục vụ cả gRPC lẫn HTTP tải tiếp trên một cổng. Đưa vào thử nghiệm R9, gồm cả đường qua HTTP proxy. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", ca kiểm thử một cổng. Còn đo ở R9. **Cuối Phase 2 (ticket 20, 20/12/2026):** Thử tải 2B (ticket 19) đo phiên một cổng với 100 Agent: `Ack` p95 66 ms, p99 79 ms. Khi 99 Agent gửi bù cùng lúc, Gateway trả 5 771 `RETRY_LATER` vì trần 64 lô đồng thời, khoảng cách `Ack` lớn nhất 4,9 giây ([LLD 9.1 mục 6](09-01-xu-ly-su-kien.md)). Chưa đo tải gói đồng thời và đường proxy dưới tải; vẫn mở ở R9. | 04.3, mục 9.5–9.6 và việc mở 1 | Techlead, dev backend | Thử nghiệm R9 |
 | 8 | **Tên trong proto lab khác quy tắc STANDARD của `buf lint`.** Quy tắc STANDARD đòi service có hậu tố `Service` (`AgentSessionService`) và RPC dùng message `ConnectRequest`, `ConnectResponse`. 06.1 đặt `AgentSession`, `AgentFrame`, `GatewayFrame`, và các tên này đã dùng trong lab mTLS và tài liệu phía agent. **Đã đưa vào bản nháp, chưa chốt (09/12/2026)**: giữ tên, `buf.yaml` bỏ các quy tắc `SERVICE_SUFFIX`, `RPC_REQUEST_STANDARD_NAME`, `RPC_RESPONSE_STANDARD_NAME` cho `proto/edr/lab/uplink`; ghi trong comment đầu tệp proto. Phương án khác: đổi tên trước khi phát proto cho đội agent. Cùng vấn đề với 06.11 việc mở 9. | [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md) · [06.11, việc mở 9](11-dang-ky-agent.md) | Techlead | Trước khi phát proto cho đội agent |

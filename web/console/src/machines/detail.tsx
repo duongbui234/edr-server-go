@@ -1,19 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 import { Link } from "react-router";
+import { showsOldData } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
 import { MachineCommands } from "../commands/history";
 import { ScanMachineButton } from "../commands/scan-button";
 import type { ScanMachine } from "../commands/scan-dialog";
+import { pollInterval } from "../commands/contracts";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
+import { scheduleText } from "../groups/tree";
 import { EmergencyRevocation } from "./emergency-revocation";
+import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
 import {
-  connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
-  receiveGapLabels, scanSourceLabels, uninstallSecretLabels, type MachineDetail, type MachineInstallation,
+  awaitsPolicy, connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
+  policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels, uninstallSecretLabels, type MachineDetail,
+  type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -37,6 +42,34 @@ function LastScan({ scan }: { scan: MachineDetail["last_scan"] }) {
       ["Số phát hiện", scan.num_detections.toLocaleString("vi-VN")],
     ]} />
     {scan.command_id && <Link className={buttonVariants({ variant: "outline" })} to={`/commands/${scan.command_id}`}>Mở lệnh quét này</Link>}
+  </>;
+}
+
+// Policy của Máy (LLD 9.3 mục 26): lịch đang có hiệu lực ở nhóm của nó, và Agent đã áp chưa. Lịch đọc từ nhóm chứ không từ
+// Agent, nên khi Đang chờ hay Lỗi thì đây là lịch Máy sẽ theo, chưa phải lịch đang chạy.
+function MachinePolicy({ detail }: { detail: MachineDetail }) {
+  const policy = useGroupPolicy(detail.agent_id ? detail.group_id : "");
+  if (!detail.agent_id) return <p className="text-sm text-muted-foreground">Không còn bản cài nào nhận policy.</p>;
+  const effective = policy.data?.effective;
+  return <>
+    {effective && <DetailFields fields={[
+      ["Lịch quét có hiệu lực", effective.value === null || effective.value.mode === "off" ? scheduleText(effective.value)
+        : `${scheduleText(effective.value)}, theo giờ của Máy`],
+      ["Nguồn", policySourceText(effective.source)],
+    ]} />}
+    {policy.isPending && <p role="status" className="text-sm text-muted-foreground">Đang đọc lịch của nhóm…</p>}
+    <GroupPolicyError policy={policy} />
+    {detail.policy.map(({ section, state, slow, failure, detail: explanation, reported_at }) => <Fragment key={section}>
+      {/* Đợt 2 chỉ có một mục; có mục thứ hai thì mỗi mục cần tên. */}
+      {detail.policy.length > 1 && <h4 className="text-xs font-semibold">{policySectionLabels[section] ?? section}</h4>}
+      <DetailFields fields={[["Trạng thái", <PolicyBadge state={state} slow={slow} />], ["Agent báo lúc", machineTime(reported_at)]]} />
+      {state === "failed" && <p className="text-sm">Lý do: {policyFailureText(failure ?? "other")}. Agent vẫn dùng bản trước đó.</p>}
+      {/* Lời của Agent là dữ liệu không tin được, chỉ hiện như chữ thường. */}
+      {explanation && <div className="text-sm">
+        <p className="text-xs text-muted-foreground">Agent giải thích</p>
+        <p className="mt-0.5 whitespace-pre-line wrap-anywhere">{explanation}</p>
+      </div>}
+    </Fragment>)}
   </>;
 }
 
@@ -125,7 +158,7 @@ function InstallationHistory({ installation, machineID, groups, current }: {
   </details>;
 }
 
-// Dùng chi tiết đã kiểm từ API và tên nhóm do trang danh sách trả về. onScan mở hộp thoại Quét của trang.
+// Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan mở hộp thoại Quét của trang.
 function DetailContent({ detail, groups, onScan }: {
   detail: MachineDetail;
   groups: ReadonlyMap<string, string>;
@@ -163,6 +196,10 @@ function DetailContent({ detail, groups, onScan }: {
       ]} />
       {/* IP do Gateway lấy từ đường nối, không phải IP Agent tự khai trong mạng nội bộ. */}
       <p className="text-sm text-muted-foreground">Máy đứng sau NAT thì IP kết nối là IP của NAT.</p>
+    </section>
+    <section>
+      <h3>Policy</h3>
+      <MachinePolicy detail={detail} />
     </section>
     <section>
       <h3>Lần quét gần nhất</h3>
@@ -222,12 +259,24 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
   const { request } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  // Mốc của nhịp 3 giây khi chờ Agent áp policy; tính lại khi xem Máy khác, Máy sang nhóm khác, hoặc hết chờ rồi lại chờ.
+  const waiting = useRef({ key: "", since: 0 });
   const detail = useQuery({
     queryKey: ["machines", "detail", machineID],
     queryFn: async ({ signal }) => {
       const data = machineDetailSchema.parse(await request<unknown>(`/machines/${machineID}`, { signal }));
       if (data.machine_id !== machineID) throw new Error("Chi tiết trả về sai ID Máy.");
       return data;
+    },
+    refetchInterval: ({ state: { data, error } }) => {
+      if (!showsOldData(error)) return false; // Bị từ chối thì ngừng, như các phần khác của trang Máy.
+      if (!data || !awaitsPolicy(data)) {
+        waiting.current.key = ""; // Lần chờ sau là của một policy khác, nên lại được 2 phút hỏi dày.
+        return 30_000;
+      }
+      const key = `${data.machine_id}/${data.group_id}`;
+      if (waiting.current.key !== key) waiting.current = { key, since: Date.now() };
+      return pollInterval(waiting.current.since, Date.now());
     },
   });
 

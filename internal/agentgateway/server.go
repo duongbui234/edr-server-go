@@ -92,9 +92,10 @@ type Options struct {
 	HeartbeatInterval time.Duration
 	// AgentManagementTimeout: hạn chờ mỗi lời gọi của phiên tới Agent
 	// Management: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối
-	// soát phiên, FetchCommands và RPC mã gỡ. Quá hạn khi mở phiên thì agent
-	// nhận SessionClosed SERVER_UNAVAILABLE; khi giữ chỗ thì lô nhận
-	// RETRY_LATER; khi lấy lệnh thì chỉ ghi log, lần đối chiếu sau hỏi lại.
+	// soát phiên, FetchCommands, FetchPolicy, ReportPolicy và RPC mã gỡ. Quá hạn
+	// khi mở phiên thì agent nhận SessionClosed SERVER_UNAVAILABLE; khi giữ chỗ
+	// thì lô nhận RETRY_LATER; khi lấy lệnh, lấy policy hay chuyển báo cáo policy
+	// thì chỉ ghi log, lần đối chiếu sau hỏi lại.
 	AgentManagementTimeout time.Duration
 	// InstanceID: ID riêng của tiến trình Gateway, gửi trong OpenSessionRequest
 	// để nhận ra tiến trình giữ stream (06.1).
@@ -136,9 +137,10 @@ type Options struct {
 	// BusWriteTimeout, để không có mặc định thứ hai lệch với cấu hình.
 	MaxConcurrentBatches int
 	// Metrics: registry Prometheus của service (app.Runtime.Metrics), nơi
-	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total và
-	// edr_agent_gateway_command_result_throttled_total. nil thì hai bộ đếm vẫn
-	// chạy nhưng không được xuất (test không đọc /metrics).
+	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total,
+	// edr_agent_gateway_command_result_throttled_total và
+	// edr_agent_gateway_policy_report_throttled_total. nil thì các bộ đếm vẫn chạy
+	// nhưng không được xuất (test không đọc /metrics).
 	Metrics prometheus.Registerer
 	// Log: logger của service.
 	Log *slog.Logger
@@ -224,6 +226,7 @@ func NewServer(opts Options) *http.Server {
 	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
 		commands:    amv1.NewAgentCommandServiceClient(opts.AgentManagement), // Lấy lệnh, cùng kết nối mTLS.
+		policies:    amv1.NewAgentPolicyServiceClient(opts.AgentManagement),  // Lấy policy và chuyển báo cáo, như trên.
 		heartbeat:   opts.HeartbeatInterval,
 		amTimeout:   opts.AgentManagementTimeout, // Hạn của mọi lời gọi tới Agent Management.
 		instanceID:  opts.InstanceID,
@@ -239,6 +242,10 @@ func NewServer(opts Options) *http.Server {
 		commandResultLimit: newCommandResultLimiter(time.Now),
 		commandResultThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_command_result_throttled_total",
 			"Số lô kết quả lệnh bị trả RETRY_LATER vì một Agent gửi quá 600 bản ghi mỗi phút. Cũng tăng khi Redpanda dừng, vì lô gửi lại sau lần ghi không được xác nhận vẫn bị tính."),
+		// Trần báo cáo policy của từng Agent, cũng sống bằng tiến trình Gateway.
+		policyReportLimit: newPolicyReportLimiter(time.Now),
+		policyReportThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_policy_report_throttled_total",
+			"Số báo cáo policy bị bỏ vì một Agent gửi quá 60 báo cáo mỗi phút."),
 		busTimeout: opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
 		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
 		// của mọi phiên trên bản Gateway này.

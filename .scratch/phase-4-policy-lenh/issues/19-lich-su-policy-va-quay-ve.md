@@ -4,10 +4,10 @@
 
 **Blocked by:** [15 · Đặt lịch quét cho một nhóm](15-dat-lich-quet-cho-nhom.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Mỗi phiên bản có người sửa, giờ sửa và phần khác với bản trước.
-- [ ] Quay về tạo phiên bản mới, có bước xác nhận số nhóm và số Máy như khi lưu.
-- [ ] Quay về cũng bị từ chối khi có người vừa sửa.
-- [ ] Quay về một bản không còn hợp lệ, ví dụ mục đã bị nhóm cha khoá, thì bị từ chối kèm lý do.
-- [ ] SOC Analyst và Read-only xem được lịch sử, không quay về được.
+- [x] Mỗi phiên bản có người sửa, giờ sửa và phần khác với bản trước.
+- [x] Quay về tạo phiên bản mới, có bước xác nhận số nhóm và số Máy như khi lưu.
+- [x] Quay về cũng bị từ chối khi có người vừa sửa.
+- [x] Quay về một bản không còn hợp lệ, ví dụ mục đã bị nhóm cha khoá, thì bị từ chối kèm lý do.
+- [x] SOC Analyst và Read-only xem được lịch sử, không quay về được.

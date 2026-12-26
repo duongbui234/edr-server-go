@@ -14,6 +14,7 @@
 #   - proto/edr/internal/detectionengine/v1/detection_engine.proto
 #                                                  ↔ 06.16, mục "10. Hợp đồng gRPC, quyền và kiểm toán", khối đầu tiên
 #   - agent_command.proto trong cùng package        ↔ LLD 9.3, mục "6.3 Agent Gateway và Agent Management"
+#   - agent_policy.proto trong cùng package         ↔ LLD 9.3, mục "23.2 gRPC của Agent Management"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -71,6 +72,8 @@ extract_block "$lld/01-giao-tiep-agent-server.md" "### Protobuf: thông báo tha
   > "$work/doc/edr/internal/agentmanagement/v1/agent_downlink.proto"
 extract_block "$lld/09-03-gui-xuong-agent.md" "### 6.3 Agent Gateway và Agent Management" \
   > "$work/doc/edr/internal/agentmanagement/v1/agent_command.proto"
+extract_block "$lld/09-03-gui-xuong-agent.md" "### 23.2 gRPC của Agent Management" \
+  > "$work/doc/edr/internal/agentmanagement/v1/agent_policy.proto"
 extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ Identity & Access" \
   > "$work/doc/edr/internal/identityaccess/v1/auth.proto"
 # Hợp đồng đọc kho nội bộ giữa API Gateway và Event Search.

@@ -20,7 +20,9 @@ export function ModalDialog({ labelledBy, busy, onClose, className, children }: 
     node?.showModal();
     return () => node?.close();
   }, []);
-  return <dialog ref={dialog} aria-labelledby={labelledBy}
+  // tabIndex: nút vừa bấm bị khoá thì nội dung đưa được tiêu điểm về chính hộp. Lúc mở, trình duyệt vẫn chọn phần tử đầu
+  // tiên bên trong.
+  return <dialog ref={dialog} tabIndex={-1} aria-labelledby={labelledBy}
     className={cn("m-auto max-h-[90dvh] overflow-y-auto rounded-lg border border-border bg-card p-5 text-foreground backdrop:bg-black/45", className)}
     onKeyDown={(event) => {
       // Ngăn chi tiết Máy cũng bắt Escape; phím này chỉ đóng hộp trên cùng.

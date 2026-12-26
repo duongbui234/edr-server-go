@@ -75,7 +75,12 @@ func newSessionGateway(t *testing.T, script connectScript) *fakeGateway {
 // Trả cấu hình nối cổng, định danh và tệp trạng thái (tự đóng khi xong).
 func sessionAgent(t *testing.T, script connectScript) (Config, Identity, *State) {
 	t.Helper()
-	g := newSessionGateway(t, script)
+	return agentOf(t, newSessionGateway(t, script))
+}
+
+// agentOf là sessionAgent cho một cổng giả đã dựng sẵn.
+func agentOf(t *testing.T, g *fakeGateway) (Config, Identity, *State) {
+	t.Helper()
 	caPEM, err := os.ReadFile(g.caFile)
 	require.NoError(t, err)
 	roots := x509.NewCertPool()

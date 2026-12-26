@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
@@ -16,7 +17,9 @@ import (
 // Chính sách mTLS chỉ nhận dịch vụ Agent Gateway. req mang ID tiến trình đã
 // dùng lúc mở và tối đa 256 cặp riêng biệt. Một câu SQL đọc cùng ảnh chụp đã
 // commit. Phiên còn hiện hành mà Agent có lệnh gửi được thì commands_waiting là
-// true, để bù cho thông báo agent.downlink bị mất (LLD 9.3 mục 3).
+// true, có policy cần gửi thì policy_waiting là true, để bù cho thông báo
+// agent.downlink bị mất (LLD 9.3 mục 3, 19). Mục policy Agent vừa báo lỗi với đúng
+// bản này chỉ tính sau PolicyRetryFailed, để không bị gửi lại mỗi 60 giây.
 //
 // Trả INVALID_ARGUMENT cho lô sai, PERMISSION_DENIED nếu có cặp của Gateway
 // khác, INTERNAL nếu không đọc được. Không trả kết quả một phần.
@@ -51,20 +54,23 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		       COALESCE(a.lifecycle NOT IN ('active', 'lost') OR c.agent_id <> s.agent_id
 		         OR statement_timestamp() < c.not_before OR statement_timestamp() >= c.not_after, false),
 		       COALESCE(s.is_current AND s.ended_at IS NULL, false),
-		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`)
+		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`),
+		       EXISTS (SELECT 1 FROM agent a`+policySections+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
+		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6)))
 		FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS r(agent_id, session_id, position)
 		LEFT JOIN agent_session s ON s.agent_id = r.agent_id AND s.session_id = r.session_id
 		LEFT JOIN agent a ON a.agent_id = s.agent_id
 		LEFT JOIN agent_certificate c ON c.serial_hex = s.certificate_serial_hex
-		ORDER BY r.position`, s.opts.PresenceNow(), agents, sessions, mtls.AgentGateway, instanceID)
+		ORDER BY r.position`, s.opts.PresenceNow(), agents, sessions, mtls.AgentGateway, instanceID,
+		agentmanagementcontract.PolicyRetryFailed.Seconds())
 	if err != nil {
 		return nil, s.checkSessionsError(ctx, err)
 	}
 	defer func() { _ = rows.Close() }()
 	checks := make([]*am.SessionCheck, 0, len(refs))
 	for rows.Next() {
-		var owned, revoked, replaced, unenrolled, current, waiting bool
-		if err := rows.Scan(&owned, &revoked, &replaced, &unenrolled, &current, &waiting); err != nil {
+		var owned, revoked, replaced, unenrolled, current, waiting, policyDue bool
+		if err := rows.Scan(&owned, &revoked, &replaced, &unenrolled, &current, &waiting, &policyDue); err != nil {
 			return nil, s.checkSessionsError(ctx, err)
 		}
 		if !owned {
@@ -84,8 +90,9 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		checks = append(checks, &am.SessionCheck{
 			Session:  refs[len(checks)], // Cặp nguyên văn từ yêu cầu.
 			Standing: standing,          // Gateway đóng stream khi khác CURRENT.
-			// Phiên đã hết hiệu lực không được lấy lệnh, nên không báo có lệnh.
+			// Phiên đã hết hiệu lực không được lấy lệnh hay policy, nên không báo có.
 			CommandsWaiting: waiting && standing == am.SessionStanding_SESSION_STANDING_CURRENT,
+			PolicyWaiting:   policyDue && standing == am.SessionStanding_SESSION_STANDING_CURRENT,
 		})
 	}
 	if err := rows.Err(); err != nil {

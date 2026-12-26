@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { Alert, AlertDetail } from "../src/alerts/contracts";
+import { serveTree } from "./groups";
 
 const now = "2026-12-23T03:00:00.000Z";
 const csrf = "a".repeat(43);
@@ -40,7 +41,8 @@ async function serve(page: Page, role = "soc_analyst") {
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null, groups: [] } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await serveTree(page, []);
   await page.route(/\/api\/v1\/alerts(?:\?|$)/, (route) => {
     const stillActive = new URL(route.request().url()).searchParams.get("still_active") === "true";
     return route.fulfill({ json: { items: stillActive ? server.closed : server.open, next_cursor: null } });

@@ -94,6 +94,16 @@
 
 **Thay đổi 25/12/2026** Ticket 08 của Phase 4, người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) `Login` và `GetSession` trả thêm `username`, để nút "Của tôi" ở trang Lệnh ghi được tên người xem lên địa chỉ. Trường này chỉ để hiển thị và lọc, không cấp quyền; Identity & Access bản cũ không trả thì API là chuỗi rỗng và Console ẩn nút. Sửa theo: khối Protobuf mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 phần nhóm và policy](09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Chốt tên năm quyền: `groups.read`, `groups.write`, `policies.read`, `policies.write`, `machines.move`; `groups.read` mở thêm cho SOC Analyst và Read-only (Đ12). Sửa theo: mục 1.2. (2) Phạm vi nhóm không tự gồm nhóm con; sửa cây và policy cần phạm vi toàn bộ (Đ13). Sửa theo: mục 1.2. (3) Các tuyến nhóm, policy, chuyển Máy và `group_id` khi tìm, xuất sự kiện. Sửa theo: mục 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: bảng RPC ở mục 1.1, khối Protobuf Event Search ở mục 3 và OpenAPI nháp, đổi cùng mã ở ticket 14–16, 18, 19 và 21–23 của Phase 4.
+
+**Thay đổi 26/12/2026** Phần server của ticket 16 và 18 đã có mã, không đổi thiết kế. (1) Hai RPC `FetchPolicy` và `ReportPolicy`. Sửa theo: bảng ở mục 1.1. (2) `policy_state`, `policy_slow`, `policy` và `group_id` gồm nhóm con ở hai tuyến Máy. Sửa theo: OpenAPI nháp. Dòng này giải quyết phần của ticket 16 và 18 trong "Chưa sửa theo" của dòng trên. Chưa sửa theo: phần còn lại của dòng trên.
+
+**Thay đổi 26/12/2026** Ticket 22 của Phase 4. (1) OpenAPI nháp có đủ các tuyến và trường của Đợt 2, kể cả các tuyến do ticket khác viết mã: cây nhóm, policy, `POST /machines/move`, `group_id` khi tìm và xuất sự kiện, bộ lọc nhóm gồm nhóm con, mã `APPROVAL_GROUP_CHANGED`. Sửa theo: [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml); giải quyết phần OpenAPI trong "Chưa sửa theo" của dòng trên. (2) Lọc `GET /alerts` theo nhóm ngoài phạm vi trả 403 thay cho trang rỗng, như các trang khác ([LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest)). Sửa theo: OpenAPI nháp. (3) Thân `POST /machines/move` tối đa 64 KiB, vì 100 Máy vượt trần chung 8 KiB. Sửa theo: mục 3. Chưa sửa theo: bảng RPC ở mục 1.1, như dòng trên.
+
+**Thay đổi 26/12/2026** Ticket 14, 15, 19, 20 và 21 của Phase 4: mã phía server của chín tuyến cây nhóm và policy. (1) Bảng RPC có mười một RPC của API Gateway và hai RPC của Agent Gateway. Sửa theo: mục 1.1. (2) Chín tuyến có trong [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), trừ `POST /machines/move`, thuộc ticket 22. Chưa sửa theo: không có.
+
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh (Đợt 1) và phần nhóm, policy. Sửa theo: mục 1.2, 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -105,11 +115,11 @@ Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận t
 | Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
 | --- | --- | --- |
 | API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. Từ Phase 3 thêm `ListAuditRecords` (mục 8.7). |
-| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 4 thêm `CreateScanCommands`, `ListCommands`, `GetCommand`, `CancelCommand` ([LLD 9.3 mục 6.3](09-03-gui-xuong-agent.md)). Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
+| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 4 thêm `CreateScanCommands`, `ListCommands`, `GetCommand`, `CancelCommand` ([LLD 9.3 mục 6.3](09-03-gui-xuong-agent.md)), rồi `GetGroupTree`, `ResolveGroupFilter`, `RenameAgentGroup`, `MoveAgentGroup`, `DeleteAgentGroup`, `MoveMachines`, `GetGroupPolicy`, `SaveGroupPolicy`, `ListPolicyVersions`, `GetPolicyVersion`, `RestorePolicyVersion` ([LLD 9.3 mục 23.2](09-03-gui-xuong-agent.md#232-grpc-của-agent-management)). Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
 | API Gateway | Event Search | Từ Phase 2, đọc danh sách, chi tiết và lần ghi kho cuối trong phạm vi cho phép. Đọc số liệu thu thập bằng truy vấn định sẵn. |
 | API Gateway | Alert Management | Từ Phase 3, danh sách, chi tiết, đếm, đổi trạng thái và xuất cảnh báo theo [06.19 mục 9](19-alert-management.md). |
 | API Gateway | Detection engine | Từ Phase 3, quản lý luật và đọc sổ khớp theo [06.16 mục 10](16-detection-engine-va-luat.md). |
-| Agent Gateway | Agent Management | Từ Phase 4, `FetchCommands` lấy lệnh của phiên đang giữ (LLD 9.3). Từ Phase 2, đối chiếu mốc trong `OpenSession`, giữ chỗ và xác nhận từng lô, khai báo khoảng theo 06.1. Đăng ký, phiên Agent, cấp bí mật cho Agent đã xác thực và lấy danh sách thu hồi, theo 06.11. |
+| Agent Gateway | Agent Management | Từ Phase 4, `FetchCommands` lấy lệnh, `FetchPolicy` lấy policy và `ReportPolicy` chuyển báo cáo policy của phiên đang giữ (LLD 9.3). Từ Phase 2, đối chiếu mốc trong `OpenSession`, giữ chỗ và xác nhận từng lô, khai báo khoảng theo 06.1. Đăng ký, phiên Agent, cấp bí mật cho Agent đã xác thực và lấy danh sách thu hồi, theo 06.11. |
 
 Các đường nội bộ được xác thực hai chiều bằng Internal CA. Client kiểm CA, tên dịch vụ nhận và mục đích chứng chỉ; server kiểm CA, định danh client, mục đích chứng chỉ và danh sách RPC mà định danh đó được gọi. Lab đề xuất khai báo SAN riêng theo tên mỗi dịch vụ trong cấu hình phát hành chứng chỉ, khớp chính xác với tên được cho phép. Chỉ bước cấp và thay chứng chỉ đọc được khoá ký Internal CA. Agent Gateway giữ riêng cặp khoá 8443 do Agent CA cấp và cặp khoá nội bộ. Mỗi tiến trình chỉ nhận khoá riêng của mình. Chứng chỉ nội bộ lab có hạn một năm. Khởi động cấp lại khi hết hạn, sai CA hoặc còn dưới 30 ngày, giữ chứng chỉ còn đúng 30 ngày. Lab chạy liên tục phải có cảnh báo trước hạn. Cổng nội bộ và PostgreSQL ở mạng riêng. Quyết định Go Gateway, CA và quyền PostgreSQL đã có ADR. Ba đường nội bộ Phase 1 đã chốt ở 04.3 v0.8. Đề xuất dùng cùng biên mTLS cho RPC tới Event Search. [ADR 0004](../adr/0004-api-gateway-bang-go.md) · [ADR 0007](../adr/0007-mtls-noi-bo-cho-danh-tinh-va-quan-tri.md) · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) · [ADR 0009](../adr/0009-tach-role-migration-va-runtime.md)
 
@@ -140,7 +150,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Xem cấu hình bảo mật | `security_policy.read` | Có | Không | Không |
 | Sửa cấu hình bảo mật | `security_policy.write` | Có | Không | Không |
 | Xem danh sách Máy, chi tiết, lịch sử bản cài và trạng thái mã gỡ | `machines.read` | Có | Có | Có |
-| Xem nhóm từ màn hình quản trị nhóm | `groups.read` | Có | Không | Không |
+| Xem cây nhóm và danh sách nhóm. SOC Analyst và Read-only có quyền này từ Đợt 2 của Phase 4, trước đó chỉ Administrator | `groups.read` | Có | Có | Có |
 | Tạo nhóm | `groups.write` | Có | Không | Không |
 | Liệt kê token | `tokens.read` | Có | Không | Không |
 | Cấp hoặc thu hồi token | `tokens.write` | Có | Không | Không |
@@ -172,7 +182,9 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Huỷ đăng ký | `agents.unenroll` | Có | Không | Không |
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
 
-Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên các hành động còn lại của Phase 4 là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
+Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên các hành động còn lại của Phase 4 (tệp cách ly, huỷ đăng ký, mã gỡ) là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
+
+**Phạm vi nhóm với cây nhóm** **đã chốt** (người dùng, 25/12/2026, LLD 9.3 Đ13). Được cấp một nhóm **không** có nghĩa là được cấp nhóm con của nó: người có "Kế toán" chưa thấy "Kế toán kho". `groups.write` và `policies.write` chỉ dùng được khi tài khoản có phạm vi toàn bộ. `machines.move` cần có cả nhóm cũ lẫn nhóm mới. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp.
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
@@ -270,7 +282,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 
 ### Phần bổ sung Phase 4
 
-Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest), đã duyệt (người dùng, 25/12/2026). **Chưa có mã**; cột cuối ghi ticket làm tuyến đó.
+Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest), đã duyệt (người dùng, 25/12/2026). Cột cuối ghi ticket đã làm tuyến đó.
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
 | --- | --- | --- | --- |
@@ -282,6 +294,27 @@ Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest),
 `GET /machines/{machine_id}` có thêm hai trường: `supports_scan` (phiên gần nhất của Agent hiện hành có khai nhận lệnh quét, ticket 03) và `last_scan` (lần quét gần nhất, `null` khi chưa có báo cáo, ticket 04).
 
 Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `COMMAND_ALREADY_SENT`, `COMMAND_ENDED` (409). Khi nào trả mã nào: [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest).
+
+**Nhóm và policy** (Đợt 2) theo [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest), đã duyệt (người dùng, 25/12/2026). Cột cuối ghi ticket đã làm tuyến đó. Mọi tuyến `POST` và `PUT` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
+| --- | --- | --- | --- |
+| `GET /agent-groups/tree` | `groups.read` | Cây nhóm trong phạm vi, số Máy theo trạng thái áp dụng, và tên các nhóm xoá trong 460 ngày gần nhất. Tối đa 2.000 nhóm. | 14, 18 |
+| `POST /agent-groups` | `groups.write` | Như hiện nay, thêm `parent_id` tuỳ chọn; bỏ trống là nhóm gốc. | 14 |
+| `POST /agent-groups/{group_id}/rename` | `groups.write` | Đổi tên, trả nhóm sau khi đổi. Mang `expected_revision`. | 14 |
+| `POST /agent-groups/{group_id}/move` | `groups.write` | Dời cả nhánh, trả nhóm và `impact`. `dry_run` thì chỉ tính ảnh hưởng. | 21 |
+| `POST /agent-groups/{group_id}/delete` | `groups.write` | Xoá nhóm trống, trả 204. | 21 |
+| `GET /agent-groups/{group_id}/policy` | `policies.read` | Giá trị riêng, giá trị có hiệu lực kèm nhóm nguồn, phiên bản. | 15 |
+| `PUT /agent-groups/{group_id}/policy` | `policies.write` | Lưu, khoá hoặc mở khoá. Mang `expected_version`; trả `version` và `impact`. `dry_run` thì chưa lưu. | 15, 20 |
+| `GET /agent-groups/{group_id}/policy/versions` | `policies.read` | Một trang lịch sử, mới nhất trước, 1–100 bản, mặc định 50. | 19 |
+| `GET /agent-groups/{group_id}/policy/versions/{version}` | `policies.read` | Một phiên bản và bản ngay trước nó. | 19 |
+| `POST /agent-groups/{group_id}/policy/versions/{version}/restore` | `policies.write` | Quay về bản cũ. Xem trước, xác nhận và trả về như `PUT`. | 19 |
+| `POST /machines/move` | `machines.move` | Chuyển 1–100 Máy sang một nhóm. Thân tối đa 64 KiB. Trả 200 với một kết quả cho mỗi Máy: `moved`, `unchanged`, `conflict`, `ended` hoặc `out_of_scope`. | 22 |
+| `POST /events/search`, `POST /events/exports` | Như hiện nay | Thân nhận thêm `group_id` tuỳ chọn, gồm cả nhóm con; việc xuất trả lại `group_id` ([LLD 9.9 mục 5.4](09-09-tra-cuu-nang-cao.md#54-lọc-theo-nhóm-máy)). | 23 |
+
+`GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands`, `GET /alerts` và `GET /alerts/summary` gồm cả nhóm con (ticket 23).
+
+Mã lỗi mới, đều 409: `GROUP_CHANGED`, `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED`, `GROUP_NOT_EMPTY`, `APPROVAL_GROUP_CHANGED`, `POLICY_SECTION_LOCKED`, `POLICY_IMPACT_CHANGED`. `GROUP_NAME_CONFLICT` đã có. `POLICY_VERSION_CONFLICT` dùng chung tên với cấu hình bảo mật; tuyến cho biết là policy nào. Khi nào trả mã nào: [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -493,6 +526,7 @@ message ExportJob {
   int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
   google.protobuf.Timestamp created_at = 10;
   google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
+  string group_id = 12; // Nhóm đã chọn lúc tạo; rỗng là không lọc theo nhóm.
 }
 
 message CreateExportRequest {
@@ -502,6 +536,8 @@ message CreateExportRequest {
   google.protobuf.Timestamp to = 4; // Vắng: lúc nhận yêu cầu.
   string time_basis = 5; // event (mặc định) hoặc received.
   string format = 6; // csv hoặc jsonl.
+  repeated string group_ids = 7; // Như SearchEventsRequest.group_ids; thu hẹp phạm vi của việc.
+  string group_id = 8; // Nhóm người dùng đã chọn, để trang xuất ghi tên.
 }
 message CreateExportResponse {
   ExportJob job = 1;
@@ -582,6 +618,8 @@ message SearchEventsRequest {
   uint32 limit = 9; // 0 dùng 50, tối đa 200.
   string cursor = 10; // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
   EventGroup group = 11; // Câu có stats và group thì trả danh sách của nhóm đó thay cho bảng đếm.
+  repeated string group_ids = 12; // Các nhóm đã bung từ group_id (LLD 9.3 mục 23.4); rỗng là không lọc theo nhóm.
+  string group_id = 13; // Nhóm người dùng đã chọn: tính vào dấu vân tay của cursor và ghi kiểm toán.
 }
 
 // Một nhóm của bảng đếm mà người dùng mở ra xem.

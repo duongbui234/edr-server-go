@@ -84,6 +84,9 @@ const (
 	CommandReasonAgentStopped       = "agent_stopped"
 	CommandReasonExpiredBeforeStart = "expired_before_start"
 	CommandReasonOther              = "other" // Agent báo số lạ, hoặc Lỗi mà không nêu lý do.
+	// CommandReasonWaitingScan đi cùng CommandReceived: lệnh đang chờ lần quét theo lịch chạy xong (LLD 9.3
+	// mục 23.1). Lệnh rời Đã nhận thì lý do này bị xoá, nên nó không bao giờ có ở lệnh đã kết thúc.
+	CommandReasonWaitingScan = "waiting_scan"
 
 	CommandReasonAgentReplaced      = "agent_replaced"
 	CommandReasonCertificateRevoked = "certificate_revoked"

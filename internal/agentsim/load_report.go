@@ -67,7 +67,7 @@ type LoadCheck struct {
 
 // LoadReportResult là kết quả load-report của một bài thử.
 type LoadReportResult struct {
-	// Test: tên bài (steady, network, clickhouse, detection).
+	// Test: tên bài (steady, network, clickhouse, detection, policy).
 	Test string
 	// Checks: các phép kiểm áp cho bài, theo thứ tự trong báo cáo.
 	Checks []LoadCheck
@@ -167,6 +167,8 @@ type loadReportInput struct {
 	topics  []reportTopic     // topics.txt: byte log từng topic Redpanda cuối bài.
 	// detection: lag.tsv, matches.tsv và detection-metrics.txt, chỉ đọc ở bài detection.
 	detection detectionInput
+	// policy: changes.tsv và policies.csv, chỉ đọc ở bài policy.
+	policy policyInput
 }
 
 // reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
@@ -182,12 +184,14 @@ type loadWindow struct {
 	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string // Tên bài: steady, network, clickhouse hoặc detection.
+	test       string // Tên bài: steady, network, clickhouse, detection hoặc policy.
 }
 
-// steadyLoad cho biết bài phát tải đều suốt, không có sự cố: bài steady và bài
-// detection, cùng chịu ngưỡng Ack, tra cứu và trang của Q31–Q32.
-func (w loadWindow) steadyLoad() bool { return w.test == "steady" || w.test == testDetection }
+// steadyLoad cho biết bài phát tải đều suốt, không có sự cố: các bài steady,
+// detection và policy, cùng chịu ngưỡng Ack, tra cứu và trang của Q31–Q32.
+func (w loadWindow) steadyLoad() bool {
+	return w.test == "steady" || w.test == testDetection || w.test == testPolicy
+}
 
 // hasFault cho biết bài có sự cố.
 func (w loadWindow) hasFault() bool { return w.faultEnd > 0 }
@@ -236,7 +240,7 @@ const (
 // meta.env, mỗi tiến trình tải một thư mục con có agents.csv, acks.csv,
 // samples.csv, pages.csv; store.tsv, stats.tsv, host.tsv, disk.tsv,
 // parts.tsv, api-check.tsv; bài detection thêm lag.tsv, matches.tsv,
-// detection-metrics.txt), tính số đo và các phép kiểm, rồi ghi report.md vào
+// detection-metrics.txt; bài policy thêm changes.tsv và policies.csv), tính số đo và các phép kiểm, rồi ghi report.md vào
 // dir.
 //
 // Percentile theo hạng gần nhất: sắp tăng dần, lấy phần tử thứ ⌈p·n⌉. Mẫu
@@ -325,6 +329,11 @@ func readLoadReport(dir string) (loadReportInput, error) {
 			return in, err
 		}
 	}
+	if in.meta["TEST"] == testPolicy {
+		if in.policy.changes, err = readPolicyChanges(dir); err != nil {
+			return in, err
+		}
+	}
 	return in, nil
 }
 
@@ -380,8 +389,8 @@ func fmtBytes(v float64) string {
 	return fmt.Sprintf("%.1f MiB", v/(1<<20))
 }
 
-// readRun đọc bốn tệp CSV của một tiến trình tải: agents.csv, acks.csv,
-// samples.csv và pages.csv, cột theo thứ tự writeLoadFiles (load.go) ghi.
+// readRun đọc năm tệp CSV của một tiến trình tải: agents.csv, acks.csv,
+// samples.csv, policies.csv và pages.csv, cột theo thứ tự writeLoadFiles (load.go) ghi.
 //
 // Tham số:
 //   - dir: thư mục con của tiến trình.
@@ -411,6 +420,9 @@ func (in *loadReportInput) readRun(dir, run string) error {
 		}
 		if res.Retries, err = strconv.Atoi(f[8]); err != nil {
 			return err
+		}
+		if len(f) > 13 { // Cột có từ bài policy; tệp cũ không có.
+			res.PolicyDigest = f[13]
 		}
 		in.agents = append(in.agents, reportAgentRow{run: run, res: res})
 		return nil
@@ -454,6 +466,9 @@ func (in *loadReportInput) readRun(dir, run string) error {
 		return nil
 	})
 	if err != nil {
+		return err
+	}
+	if err := readTable(filepath.Join(dir, "policies.csv"), ',', 6, true, in.addPolicyApply); err != nil {
 		return err
 	}
 	return readTable(filepath.Join(dir, "pages.csv"), ',', 4, true, func(f []string) error {
@@ -693,8 +708,11 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	}
 
 	title := "Thử tải mốc 2B"
-	if w.test == testDetection {
+	switch w.test {
+	case testDetection:
 		title = "Thử tải phát hiện (Phase 3)"
+	case testPolicy:
+		title = "Thử tải đổi policy (Phase 4)"
 	}
 	fmt.Fprintf(&b, "# %s: %s\n\n", title, w.test)
 	fmt.Fprintf(&b, "Commit `%s`, project `%s`. Bắt đầu %s UTC, phát %s, %s Agent × %s sự kiện/giây.",
@@ -892,9 +910,12 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	}
 	add(checkNameAPI, strings.Join(apiParts, "; "), apiOK)
 
-	var detection string // Phần báo cáo riêng của bài detection; rỗng ở bài khác.
-	if w.test == testDetection {
-		detection = analyzeDetection(in, w, add)
+	var special string // Phần báo cáo riêng của bài detection và policy; rỗng ở bài khác.
+	switch w.test {
+	case testDetection:
+		special = analyzeDetection(in, w, add)
+	case testPolicy:
+		special = analyzePolicy(in, w, add)
 	}
 
 	var catchUp catchUpResult
@@ -1000,7 +1021,7 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	}
 	fmt.Fprintf(&b, "\nEvent Search (Administrator, theo Agent): %s.\n", strings.Join(apiParts, "; "))
 
-	b.WriteString(detection)
+	b.WriteString(special)
 	writeResources(&b, in, w)
 	r.Markdown = b.String()
 	return r

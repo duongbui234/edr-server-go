@@ -52,9 +52,21 @@ const machineConnectionJoin = `
 		       s.last_seen_at, s.opened_at AS session_opened_at
 	) AS state`
 
-// machineColumns là các trường công khai chung, theo thứ tự scanMachine đọc.
+// machineColumns là các trường công khai chung, theo thứ tự scanMachine đọc. Câu
+// dùng nó phải nối cả machineConnectionJoin và machinePolicyJoin.
 const machineColumns = `m.machine_id, m.identity_status, a.hostname, a.group_id, a.agent_id, a.agent_version,
-	state.connection, state.lifecycle, state.last_seen_at`
+	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow`
+
+// machineFilter là bộ lọc của một danh sách Máy, đã chuẩn hoá. Cursor gắn với cả
+// struct, nên đổi bất kỳ trường nào là phải tải lại từ trang đầu.
+type machineFilter struct {
+	Q          string // Một phần hostname, hoặc đúng Machine ID.
+	Group      string // Nhóm đã chọn, không phải danh sách đã bung: cây đổi không làm "Tải thêm" báo lỗi.
+	Connection string // awaiting_first_session, online, offline; rỗng là không lọc.
+	Lifecycle  string // Như validMachineFilter; rỗng là không lọc.
+	Policy     string // Trạng thái áp dụng policy, một trong contract.Policy*; rỗng là không lọc.
+	Slow       bool   // Chỉ Máy online quá 5 phút chưa áp policy mới.
+}
 
 // authorizeMachineRead cho ba vai trò đọc Máy, dùng phạm vi đã kiểm từ actor
 // do Gateway chuyển. Vai trò, người dùng, IP hay nhóm sai trả FORBIDDEN.
@@ -69,63 +81,70 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 }
 
 // ListMachines đọc một trang và các nhóm được cấp từ cùng snapshot. req
-// chứa actor, phân trang và bộ lọc. Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
+// chứa actor, phân trang và bộ lọc. Lọc theo một nhóm gồm cả các nhóm bên dưới,
+// trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
+// Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
-	scope, err := authorizeMachineRead(ctx, req.GetActor())
+	scope, event, err := authorizeCommand(ctx, req.GetActor(), commandReaders) // Cùng ba vai trò; cần event để ghi lần bị từ chối.
 	if err != nil {
 		return nil, err
 	}
-	q := strings.TrimSpace(req.GetQ())
-	connection, lifecycle := req.GetConnection(), req.GetLifecycle()
+	filter := machineFilter{
+		Q: strings.TrimSpace(req.GetQ()), Connection: req.GetConnection(), Lifecycle: req.GetLifecycle(),
+		Policy: req.GetPolicyState(), Slow: req.GetPolicySlow(),
+	}
 	limit := req.GetLimit()
 	if limit == 0 {
 		limit = contract.DefaultAdminLimit
 	}
-	if limit < 1 || limit > contract.MaxAdminLimit || !utf8.ValidString(q) || strings.ContainsRune(q, 0) ||
-		!validMachineFilters(connection, lifecycle) {
+	if limit < 1 || limit > contract.MaxAdminLimit || !utf8.ValidString(filter.Q) || strings.ContainsRune(filter.Q, 0) ||
+		!validMachineFilter(filter) {
 		return nil, adminInvalid()
 	}
 
-	var groupID uuid.NullUUID
+	var groupID uuid.NullUUID // Nhóm phải bung; để trống khi không lọc hoặc khi chọn nhóm gốc.
 	if req.GetGroupId() != "" {
 		id, err := parseMachineID(req.GetGroupId())
 		if err != nil {
 			return nil, err
 		}
 		if !scope.contains(id) {
-			return nil, adminForbidden()
+			return nil, refuseGroupRead(ctx, s.audit, s.db, event, id)
 		}
-		groupID = uuid.NullUUID{UUID: id, Valid: true}
+		filter.Group = id.String()
+		groupID = uuid.NullUUID{UUID: id, Valid: id != rootGroupID}
 	}
 	// UUID đầy đủ tìm chính xác theo Máy. Chuỗi bất kỳ vẫn tìm theo hostname.
 	var searchID uuid.NullUUID
-	if id, err := parseMachineID(q); err == nil {
+	if id, err := parseMachineID(filter.Q); err == nil {
 		searchID = uuid.NullUUID{UUID: id, Valid: true}
 	}
-	filter := [4]string{q, groupID.UUID.String(), connection, lifecycle}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, adminUnavailable()
 	}
 	defer func() { _ = tx.Rollback() }()
-	after, afterHost, err := machinePageStart(ctx, tx, scope, filter, req.GetCursor())
+	after, afterHost, err := machinePageStart(ctx, tx, filter, req.GetCursor())
 	if err != nil {
 		return nil, err
 	}
 
 	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
-		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+`
+		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+`
 		WHERE a.lifecycle IN ('active', 'lost')
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
-		  AND ($6::uuid IS NULL OR a.group_id = $6)
+		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
 		  AND ($7 = '' OR strpos(lower(btrim(a.hostname)), lower($7)) > 0 OR m.machine_id = $8::uuid)
 		  AND ($9 = '' OR state.connection = $9)
 		  AND ($10 = '' OR state.lifecycle = $10)
-		  AND ($11::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($11, $12))
+		  AND ($11 = '' OR ps.policy_state = $11)
+		  AND (NOT $12 OR pl.policy_slow)
+		  AND ($13::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($13, $14))
 		ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id
-		LIMIT $13`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
-		scope.all, scope.groups, groupID, q, searchID, connection, lifecycle, afterHost, after, limit+1)
+		LIMIT $15`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
+		scope.all, scope.groups, groupID, filter.Q, searchID,
+		filter.Connection, filter.Lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1)
 	if err != nil {
 		return nil, adminUnavailable()
 	}
@@ -176,24 +195,27 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 
 	var osVersion, uninstallStatus, connectionIP string
 	var current, scannable bool
-	var opened sql.NullTime
+	var opened, reported sql.NullTime
+	var policyFailure, policyDetail string
 	machine, err := scanMachine(tx.QueryRowContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, a.os_version, a.lifecycle IN ('active', 'lost'), state.session_opened_at,
 		       CASE WHEN a.uninstall_secret_lost_at IS NOT NULL THEN 'needs_attention'
 		            WHEN a.uninstall_secret_stored_at IS NOT NULL THEN 'stored'
 		            WHEN a.uninstall_secret_supported THEN 'pending_confirmation'
 		            ELSE 'unsupported' END,
-		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`
+		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`,
+		       COALESCE(ap.failure, ''), COALESCE(ap.detail, ''), ap.reported_at
 		FROM machine m
 		JOIN LATERAL (
-			SELECT agent_id, group_id, hostname, os_version, agent_version, lifecycle, connection_ip,
+			SELECT agent_id, group_id, group_changed_at, hostname, os_version, agent_version, lifecycle, connection_ip,
 			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at, supported_commands
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
-		) a ON true`+machineConnectionJoin+`
+		) a ON true`+machineConnectionJoin+machinePolicyJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
-		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
+		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable,
+		&policyFailure, &policyDetail, &reported)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, adminNotFound()
 	}
@@ -213,8 +235,18 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// Khả năng khai ở phiên gần nhất; chứng chỉ thu hồi hay hết hạn thì Console
 		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
 		out.SupportsScan = scannable
+		section := &am.MachinePolicySection{
+			Section: contract.PolicySectionScanSchedule, State: machine.GetPolicyState(), Slow: machine.GetPolicySlow(),
+			ReportedAt: machineTimestamp(reported),
+		}
+		// Lỗi của một bản không còn là policy đích thì không nói gì về bản đang chờ.
+		if section.GetState() == contract.PolicyFailed {
+			section.Failure, section.Detail = policyFailure, policyDetail
+		}
+		out.Policy = []*am.MachinePolicySection{section}
 	} else {
 		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
+		machine.PolicyState, machine.PolicySlow = "", false // Bản cài đã kết thúc không nhận policy nữa.
 	}
 	out.Installations, err = machineInstallations(ctx, tx, scope, id)
 	if err == nil {
@@ -296,15 +328,20 @@ func parseMachineID(value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// validMachineFilters kiểm các giá trị OpenAPI. Chuỗi rỗng nghĩa là không
-// lọc chiều tương ứng.
-func validMachineFilters(connection, lifecycle string) bool {
-	switch connection {
+// validMachineFilter kiểm các giá trị OpenAPI của filter. Chuỗi rỗng nghĩa là
+// không lọc chiều tương ứng.
+func validMachineFilter(filter machineFilter) bool {
+	switch filter.Connection {
 	case "", "awaiting_first_session", "online", "offline":
 	default:
 		return false
 	}
-	switch lifecycle {
+	switch filter.Policy {
+	case "", contract.PolicyApplied, contract.PolicyPending, contract.PolicyFailed, contract.PolicyUnsupported:
+	default:
+		return false
+	}
+	switch filter.Lifecycle {
 	case "", "active", "lost", "unenrolled", "uninstalled", "replaced":
 		return true
 	default:
@@ -318,7 +355,8 @@ func scanMachine(row interface{ Scan(...any) error }, extra ...any) (*am.Machine
 	var machine am.Machine
 	var lastSeen sql.NullTime
 	fields := []any{&machine.MachineId, &machine.IdentityStatus, &machine.Hostname, &machine.GroupId,
-		&machine.AgentId, &machine.AgentVersion, &machine.Connection, &machine.Lifecycle, &lastSeen}
+		&machine.AgentId, &machine.AgentVersion, &machine.Connection, &machine.Lifecycle, &lastSeen,
+		&machine.PolicyState, &machine.PolicySlow}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return nil, err
 	}
@@ -330,8 +368,8 @@ func scanMachine(row interface{ Scan(...any) error }, extra ...any) (*am.Machine
 // Nhóm rỗng vẫn là lựa chọn hợp lệ; lỗi đọc được trả cho handler.
 func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.AgentGroup, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT group_id, name, created_at
-		FROM agent_group WHERE $1 OR group_id = ANY($2::uuid[])
+		SELECT `+groupColumns+`
+		FROM agent_group g WHERE g.deleted_at IS NULL AND ($1 OR group_id = ANY($2::uuid[]))
 		ORDER BY created_at DESC, group_id`, scope.all, scope.groups)
 	if err != nil {
 		return nil, err
@@ -345,7 +383,10 @@ func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.Age
 		}
 		groups = append(groups, group)
 	}
-	return groups, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil { // Đóng trước khi đọc tiếp trên cùng giao dịch.
+		return nil, err
+	}
+	return groups, hideParents(ctx, tx, scope, groups)
 }
 
 // machineInstallations đọc lịch sử theo machineID trong snapshot tx của
@@ -480,21 +521,26 @@ func machineTimestamp(value sql.NullTime) *timestamppb.Timestamp {
 
 // machineCursorKey là dấu của bộ lọc và hostname đã chuẩn hoá, để URL vẫn
 // ngắn với dữ liệu hostname cũ. Khóa phụ machine_id được giữ riêng trong cursor.
-func machineCursorKey(hostname string, filter [4]string) [sha256.Size]byte {
+func machineCursorKey(hostname string, filter machineFilter) [sha256.Size]byte {
 	data, _ := json.Marshal([]any{hostname, filter})
 	return sha256.Sum256(data)
 }
 
 // nextMachineCursor trả cursor mờ lấy từ hàng cuối trang hiện tại.
-func nextMachineCursor(machineID, hostname string, filter [4]string) string {
+func nextMachineCursor(machineID, hostname string, filter machineFilter) string {
 	id := uuid.MustParse(machineID)
 	key := machineCursorKey(hostname, filter)
 	return base64.RawURLEncoding.EncodeToString(append(id[:], key[:]...))
 }
 
-// machinePageStart khôi phục hostname từ mốc đang còn trong phạm vi. Nếu
-// mốc đã đổi hoặc bộ lọc khác, bên gọi cần tải lại trang đầu. Lỗi DB trả 503.
-func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter [4]string, cursor string) (uuid.UUID, *string, error) {
+// machinePageStart khôi phục hostname của Máy cuối trang trước. Máy đó đã đổi tên hay
+// hết bản cài đang dùng, hoặc bộ lọc khác, thì trả 400 và bên gọi tải lại trang đầu.
+// Lỗi DB trả 503.
+//
+// Không đòi Máy còn trong phạm vi người xem: nó chỉ là chỗ bắt đầu trang sau, và có thể
+// vừa bị chuyển nhóm. Dấu trong cursor tính từ hostname nên chỉ người đã thấy Máy này
+// mới có, còn mọi dòng của trang sau vẫn được lọc theo phạm vi.
+func machinePageStart(ctx context.Context, tx *sql.Tx, filter machineFilter, cursor string) (uuid.UUID, *string, error) {
 	if cursor == "" {
 		return uuid.Nil, nil, nil
 	}
@@ -509,8 +555,7 @@ func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter 
 	var hostname string
 	err = tx.QueryRowContext(ctx, `
 		SELECT lower(btrim(hostname)) FROM agent
-		WHERE machine_id = $1 AND lifecycle IN ('active', 'lost')
-		  AND ($2 OR group_id = ANY($3::uuid[]))`, id, scope.all, scope.groups).Scan(&hostname)
+		WHERE machine_id = $1 AND lifecycle IN ('active', 'lost')`, id).Scan(&hostname)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, nil, adminInvalid()
 	}

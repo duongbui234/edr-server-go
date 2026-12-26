@@ -76,6 +76,7 @@ type searchBody struct {
 	ClassUID  uint32 `json:"class_uid"`  // Chỉ một loại OCSF.
 	Limit     uint32 `json:"limit"`      // Số dòng của trang.
 	Cursor    string `json:"cursor"`     // next_cursor của trang trước.
+	GroupID   string `json:"group_id"`   // Nhóm Máy lúc nhận, gồm nhóm con; rỗng là không lọc. Khác group ở dưới.
 	Group     *struct {
 		Field string  `json:"field"` // Trường đã đếm.
 		Value *string `json:"value"` // Giá trị của nhóm; vắng là "không có trường này".
@@ -83,7 +84,8 @@ type searchBody struct {
 }
 
 // searchEvents tìm hoặc đếm sự kiện bằng câu truy vấn. Thân tới 64 KiB; actor đến từ Check,
-// phạm vi chặn lấy mới cho từng lượt. Câu sai trả 400 EVENT_QUERY_INVALID kèm vị trí.
+// phạm vi chặn lấy mới cho từng lượt. Câu sai trả 400 EVENT_QUERY_INVALID kèm vị trí; lọc
+// theo nhóm ngoài phạm vi trả 403, chưa bung được nhóm trả 503.
 func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	id := session.GetRequestId()
 	var body searchBody
@@ -97,6 +99,7 @@ func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *
 		Actor: adminActor(actor), // Danh tính và phạm vi từ Check, không nhận từ thân.
 		Query: body.Query, TimeBasis: body.TimeBasis, AgentId: body.AgentID,
 		ClassUid: body.ClassUID, Limit: body.Limit, Cursor: body.Cursor,
+		GroupId: body.GroupID, // Cursor và kiểm toán theo nhóm đã chọn, không theo danh sách bung ở dưới.
 	}
 	if body.Group != nil {
 		req.Group = &es.EventGroup{Field: body.Group.Field, Value: body.Group.Value}
@@ -104,12 +107,16 @@ func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *
 	var fromOK, toOK bool
 	req.From, fromOK = bodyTime(body.From)
 	req.To, toOK = bodyTime(body.To)
-	if !fromOK || !toOK {
+	if !fromOK || !toOK || body.GroupID != "" && !queryUUID(body.GroupID) {
 		writeAuthError(w, id, auth.InvalidRequest)
 		return
 	}
 	if g.events == nil {
 		writeAuthError(w, id, auth.Unavailable)
+		return
+	}
+	if req.GroupIds, err = g.resolveGroupFilter(r.Context(), req.Actor, body.GroupID); err != nil {
+		writeGroupFilterError(w, id, err)
 		return
 	}
 	if req.Holds, err = g.uplinkHolds(r.Context()); err != nil {

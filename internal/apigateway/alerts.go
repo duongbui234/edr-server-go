@@ -66,19 +66,27 @@ func (g *gateway) withAlerts(next protectedHandler) protectedHandler {
 }
 
 // listAlerts trả một trang cảnh báo trong phạm vi nhóm của người xem, khớp bộ lọc,
-// mới nhận trước. Tham số sai trả 400; Alert Management, hoặc Agent Management khi
-// lọc theo Máy, không trả lời được thì trả 503.
+// mới nhận trước. Tham số sai trả 400; lọc theo nhóm ngoài phạm vi trả 403; Alert
+// Management, hoặc Agent Management khi lọc theo Máy hay theo nhóm, không trả lời được
+// thì trả 503.
 //
 // Tham số:
 //   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
 //   - actor:   danh tính và phạm vi nhóm do Check trả, không lấy gì từ trình duyệt.
 func (g *gateway) listAlerts(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	in, machineID, ok := alertListQuery(r.URL.RawQuery)
+	in, machineID, groupID, ok := alertListQuery(r.URL.RawQuery)
 	if !ok {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
 	in.Actor = adminActor(actor)
+	// Bung nhóm trước khi hỏi Máy: nhóm ngoài phạm vi phải ra 403 cả khi Máy không có bản cài nào.
+	groups, err := g.resolveGroupFilter(r.Context(), in.Actor, groupID)
+	if err != nil {
+		writeGroupFilterError(w, session.GetRequestId(), err)
+		return
+	}
+	in.Filter.GroupIds = groups
 	if machineID != "" {
 		// Hỏi lại ở mọi trang: quyền có thể vừa đổi và Máy có thể vừa cài lại Agent.
 		installations, err := g.machineAgents(r.Context(), in.Actor, machineID)
@@ -249,19 +257,19 @@ func (g *gateway) machineAgents(ctx context.Context, actor *am.AdminActor, machi
 //   - limit: cỡ trang, từ 1. Trần do Alert Management kiểm.
 //   - cursor: mốc của trang trước, chuyển nguyên vẹn.
 //
-// Trả yêu cầu, ID Máy cần lọc (rỗng là không lọc theo Máy) và false khi có tham
-// số lạ, lặp, rỗng hoặc sai giá trị.
-func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, string, bool) {
+// Trả yêu cầu, ID Máy và ID nhóm cần lọc (rỗng là không lọc), và false khi có tham số
+// lạ, lặp, rỗng hoặc sai giá trị. Hai ID đó chưa nằm trong yêu cầu: Alert Management nhận
+// danh sách bản cài và danh sách nhóm mà bên gọi phải hỏi Agent Management.
+func alertListQuery(raw string) (in *alertsv1.ListAlertsRequest, machineID, groupID string, ok bool) {
 	query, err := url.ParseQuery(raw)
 	if err != nil {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	filter := &alertsv1.AlertFilter{}
-	in := &alertsv1.ListAlertsRequest{Filter: filter}
-	machineID := ""
+	in = &alertsv1.ListAlertsRequest{Filter: filter}
 	for key, values := range query {
 		if len(values) != 1 || values[0] == "" {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		value, ok := values[0], true
 		switch key {
@@ -276,7 +284,7 @@ func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, string, bool) {
 		case "rule_id":
 			filter.RuleId, ok = value, queryUUID(value)
 		case "group_id":
-			filter.GroupId, ok = value, queryUUID(value)
+			groupID, ok = value, queryUUID(value)
 		case "machine_id":
 			machineID, ok = value, queryUUID(value)
 		case "time_basis":
@@ -297,10 +305,10 @@ func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, string, bool) {
 			ok = false
 		}
 		if !ok {
-			return nil, "", false
+			return nil, "", "", false
 		}
 	}
-	return in, machineID, true
+	return in, machineID, groupID, true
 }
 
 // enumList đọc danh sách giá trị cách nhau bằng dấu phẩy. parse trả giá trị zero

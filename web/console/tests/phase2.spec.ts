@@ -210,7 +210,7 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     await page.getByRole("searchbox", { name: "Tìm Máy" }).fill(machineID);
     await expect(page.getByLabel("Máy", { exact: true }).locator(`option[value="${machineID}"]`)).toHaveCount(1);
     await page.getByLabel("Máy", { exact: true }).selectOption(machineID);
-    await expect(page.getByLabel("Bản cài")).toHaveValue(agentID);
+    await expect(page.getByLabel("Bản cài", { exact: true })).toHaveValue(agentID);
     await page.getByLabel("Mốc thời gian").selectOption("event");
     await page.getByLabel("Từ giờ").fill(nine.from);
     await page.getByLabel("Đến giờ").fill(nine.to);
@@ -319,7 +319,7 @@ test("Phase 2 · Mở Sự kiện từ chi tiết Máy, đổi bản cài và kh
     await expect(eventRows(page).first()).toContainText("KT-07");
 
     // Đổi bản cài trong bộ lọc: danh sách chỉ còn sự kiện của bản cài mới.
-    await page.getByLabel("Bản cài").selectOption(secondAgent);
+    await page.getByLabel("Bản cài", { exact: true }).selectOption(secondAgent);
     await expect.poll(async () => {
       await search(page);
       return eventRows(page).count();

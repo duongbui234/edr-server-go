@@ -11,7 +11,8 @@ const machines = [
   { host: "KT-41", commands: "on" }, { host: "KT-42", commands: "on" }, { host: "KT-43", commands: "off" }, { host: "KT-44", commands: "on" },
 ];
 
-// session chạy Agent giả lập của một Máy trong nền, đăng ký nếu chưa. lab-console dọn container này khi xong.
+// session chạy Agent giả lập của một Máy trong nền, đăng ký nếu chưa. lab-console dọn container này khi xong. commands
+// là "off" thì Agent cũng không nhận policy.
 function session({ host, commands }: (typeof machines)[number], token: string) {
   return compose(["run", "-d", "--no-deps", "--name", `${env.EDR_PHASE1_COMPOSE_PROJECT}-${host}`,
     "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`, "-e", `EDR_AGENT_SIM_HOSTNAME=${host}`,
@@ -150,7 +151,7 @@ test("Phase 4 · Quét từ trang Máy, nhiều Máy, từ cảnh báo, huỷ l�
     await openMachine(readerPage, "KT-41");
     await expect(panel(readerPage, "KT-41").getByRole("list", { name: "Lịch sử lệnh" }).getByRole("listitem")).toHaveCount(3);
     await expect(readerPage.getByRole("button", { name: "Quét ngay" })).toHaveCount(0);
-    await expect(readerPage.getByRole("checkbox")).toHaveCount(0);
+    await expect(readerPage.getByRole("checkbox", { name: /^Chọn/ })).toHaveCount(0); // Không có Máy nào để đánh dấu.
     await readerPage.goto(alertPath);
     await expect(readerPage.getByRole("group", { name: "Bảng các bản cài" })).toBeVisible();
     await expect(readerPage.getByRole("button", { name: "Quét ngay" })).toHaveCount(0);
@@ -170,6 +171,183 @@ test("Phase 4 · Quét từ trang Máy, nhiều Máy, từ cảnh báo, huỷ l�
     await soc.context.close();
     await reader.context.close();
     // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
+
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, level: 2 });
+const groupTree = (page: Page) => page.getByRole("navigation", { name: "Cây nhóm" });
+const schedule = (page: Page) => page.getByRole("region", { name: "Lịch quét" });
+const saveButton = (page: Page) => page.getByRole("button", { name: "Lưu", exact: true });
+const versions = (page: Page) => page.getByRole("list", { name: "Các phiên bản, mới nhất trước" }).getByRole("button", { name: /^Bản/ });
+const dailyLunch = "Quét nhanh, hằng ngày, 12:30";
+
+// createGroup tạo một nhóm con của nhóm đang mở, chỉ bằng bàn phím, và chờ trang mở nhóm mới.
+async function createGroup(page: Page, name: string) {
+  await tabTo(page, page.getByRole("button", { name: "Tạo nhóm con" }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByLabel("Tên nhóm")).toBeFocused();
+  await page.keyboard.type(name);
+  await page.keyboard.press("Enter");
+  await expect(heading(page, name)).toBeFocused();
+}
+
+// openGroup mở nhóm name bằng link của nó trên cây.
+async function openGroup(page: Page, name: string) {
+  await groupTree(page).getByRole("link", { name, exact: true }).click();
+  await expect(heading(page, name)).toBeFocused();
+}
+
+// confirmSave bấm Lưu, chờ hộp xác nhận nêu ảnh hưởng rồi lưu thật.
+async function confirmSave(page: Page, name: string, impact: string | RegExp) {
+  await saveButton(page).click();
+  const dialog = page.getByRole("dialog", { name: `Lưu lịch quét của ${name}?` });
+  await expect(dialog.getByRole("status")).toHaveText(impact);
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+// Nghiệm thu Đợt 2 (LLD 9.3 mục 29): cây nhóm và lịch quét từ trang Nhóm tới Agent thật của lab rồi về trang Máy.
+test("Phase 4 · Nhóm: lịch kế thừa, khoá, quay về, chuyển Máy, hai người cùng sửa và Read-only", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(300_000);
+  const origin = new URL(baseURL!).origin;
+  const agents = [{ host: "KT-51", commands: "on" }, { host: "KT-52", commands: "off" }];
+  const accounting = "P4 Kế toán", warehouse = "P4 Kế toán kho", people = "P4 Nhân sự";
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const second = await newUser(context, browser, baseURL!, "p4-quan-tri", "administrator");
+  const reader = await newUser(context, browser, baseURL!, "p4-nhom-xem", "read_only");
+  try {
+    // Thanh điều hướng có thêm mục Nhóm mà vẫn một dòng ở màn 1280px.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const navigation = page.getByRole("navigation", { name: "Điều hướng chính" });
+    await navigation.getByRole("link", { name: "Nhóm" }).click();
+    const tops = await navigation.getByRole("link").evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `mục điều hướng nằm ở các dòng ${tops}`).toBe(1);
+
+    // Hai nhóm lồng nhau dưới nhóm gốc, tạo bằng bàn phím; một nhóm cạnh đó để chuyển Máy sang.
+    await expect(heading(page, "Toàn tổ chức")).toBeVisible();
+    await createGroup(page, people);
+    await openGroup(page, "Toàn tổ chức");
+    await createGroup(page, accounting);
+    const accountingURL = page.url();
+    await createGroup(page, warehouse);
+    await expect(page.getByRole("navigation", { name: "Nhóm phía trên" }).getByRole("link")).toHaveText(["Toàn tổ chức", accounting]);
+    const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+      "token", "create", "--group", warehouse, "--max-uses", String(agents.length)]);
+    for (const agent of agents) await session(agent, token);
+    await expect(async () => {
+      await page.reload();
+      await expect(groupTree(page).getByRole("link", { name: `2 Máy ở ${accounting}, gồm nhóm con` })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
+    // Lịch đặt ở nhóm cha tới được Máy của nhóm con; Agent bản cũ hiện là chưa hỗ trợ.
+    await openGroup(page, accounting);
+    await tabTo(page, page.getByRole("radio", { name: "Kế thừa nhóm cha" }));
+    for (let press = 0; press < 2; press++) await page.keyboard.press("ArrowDown"); // Qua "Không quét theo lịch".
+    await expect(page.getByRole("radio", { name: "Đặt lịch riêng" })).toBeChecked();
+    for (const name of ["Thứ Bảy", "Chủ nhật"]) await page.getByRole("checkbox", { name }).check();
+    await page.getByLabel("Giờ quét").fill("12:30");
+    await confirmSave(page, accounting, "2 nhóm, 2 Máy sẽ đổi lịch. 1 Máy có Agent chưa hỗ trợ nên không đổi.");
+    await expect(versions(page)).toHaveText([/^Bản 1 \(đang dùng\)/]);
+    await openGroup(page, warehouse);
+    await expect(schedule(page)).toContainText(`${dailyLunch}, theo giờ của từng Máy. Kế thừa từ ${accounting}.`);
+    await groupTree(page).getByRole("link", { name: `2 Máy ở ${accounting}, gồm nhóm con` }).click();
+    const rows = machineList(page).getByRole("row");
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(rows.filter({ hasText: "KT-51" })).toContainText("Đã áp dụng", { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(rows.filter({ hasText: "KT-52" })).toContainText("Agent chưa hỗ trợ");
+
+    // Nhóm con đặt lịch riêng, rồi mất nó khi nhóm cha khoá; hộp xác nhận nêu tên nhóm sẽ mất.
+    await page.goto(accountingURL);
+    await openGroup(page, warehouse);
+    await page.getByRole("radio", { name: "Không quét theo lịch" }).check();
+    await confirmSave(page, warehouse, /^1 nhóm, 2 Máy sẽ đổi lịch\./);
+    await openGroup(page, accounting);
+    await page.getByRole("checkbox", { name: "Khoá cho các nhóm bên dưới" }).check();
+    await saveButton(page).click();
+    const lock = page.getByRole("dialog", { name: `Lưu lịch quét của ${accounting}?` });
+    await expect(lock.getByRole("list", { name: "Nhóm mất giá trị riêng" }).getByRole("listitem")).toHaveText([new RegExp(`${warehouse} sẽ mất lịch riêng`)]);
+    await lock.getByRole("button", { name: "Lưu" }).click();
+    await expect(schedule(page)).toContainText("Nhóm này đang khoá lịch quét cho các nhóm bên dưới.");
+    await openGroup(page, warehouse);
+    await expect(page.getByRole("radio", { name: "Đặt lịch riêng" })).toBeDisabled();
+
+    // Quay về bản có lịch riêng thì bị từ chối khi còn khoá, và được khi nhóm cha đã mở khoá.
+    const back = async () => {
+      await versions(page).filter({ hasText: /^Bản 1/ }).click();
+      await page.getByRole("button", { name: "Quay về bản này" }).click();
+    };
+    await back();
+    await expect(page.getByRole("region", { name: "Lịch sử" }).getByRole("alert")).toHaveText("Nhóm phía trên đang khoá lịch quét. Chưa quay về bản nào.");
+    await openGroup(page, accounting);
+    await page.getByRole("checkbox", { name: "Khoá cho các nhóm bên dưới" }).uncheck();
+    await confirmSave(page, accounting, "Không nhóm nào đổi lịch.");
+    await openGroup(page, warehouse);
+    await back();
+    const restore = page.getByRole("dialog", { name: "Quay về bản 1?" });
+    await restore.getByRole("button", { name: "Quay về" }).click();
+    await expect(restore).toHaveCount(0);
+    await expect(schedule(page)).toContainText("Không quét theo lịch. Đặt riêng cho nhóm này.");
+    await expect(versions(page)).toHaveText([/^Bản 3 \(đang dùng\)/, /^Bản 2/, /^Bản 1/]);
+
+    // Hai người cùng sửa: người lưu sau được báo có bản mới hơn và giữ phần đang nhập.
+    const other = await second.context.newPage();
+    await login(other, "p4-quan-tri", second.password);
+    await other.goto(accountingURL);
+    await other.getByLabel("Giờ quét").fill("11:15");
+    await openGroup(page, accounting);
+    await page.getByLabel("Giờ quét").fill("13:45");
+    await confirmSave(page, accounting, /sẽ đổi lịch/);
+    await saveButton(other).click();
+    await expect(schedule(other).getByRole("alert")).toContainText(/vừa lưu phiên bản 4/);
+    await expect(other.getByLabel("Giờ quét")).toHaveValue("11:15");
+    await other.getByRole("button", { name: "Xem bản mới" }).click();
+    await expect(other.getByLabel("Giờ quét")).toHaveValue("13:45");
+
+    // Chuyển Máy sang nhóm khác: Agent về lịch của nhóm mới, cây đếm lại.
+    await page.goto("/machines");
+    await page.getByRole("searchbox", { name: "Tìm Máy" }).fill("KT-51");
+    await expect(rows.filter({ hasText: "KT-51" })).toBeVisible();
+    await page.getByRole("checkbox", { name: /^Chọn KT-51/ }).check();
+    await page.getByRole("region", { name: "Máy đã chọn" }).getByRole("button", { name: "Chuyển nhóm" }).click();
+    const move = page.getByRole("dialog", { name: "Chuyển nhóm" });
+    await move.getByLabel("Nhóm đích").selectOption({ label: await move.getByRole("option", { name: people }).innerText() });
+    await expect(move).toContainText("Chưa đặt lịch. Máy sẽ không quét theo lịch.");
+    await move.getByRole("button", { name: "Chuyển", exact: true }).click();
+    await expect(move.getByRole("status")).toHaveText(`Đã chuyển 1 Máy sang nhóm ${people}.`);
+    await move.getByRole("button", { name: "Đóng" }).click();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(rows.filter({ hasText: "KT-51" })).toContainText("Đã áp dụng", { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(rows.filter({ hasText: "KT-51" })).toContainText(people);
+
+    // Read-only xem được cây, lịch và lịch sử, không có nút sửa; gọi thẳng API thì bị từ chối và được ghi lại.
+    const readerPage = await reader.context.newPage();
+    await login(readerPage, "p4-nhom-xem", reader.password);
+    await readerPage.goto(accountingURL);
+    await expect(schedule(readerPage)).toContainText("Quét nhanh, hằng ngày, 13:45, theo giờ của từng Máy.");
+    await expect(versions(readerPage)).toHaveCount(4);
+    await expect(readerPage.getByRole("button", { name: /Tạo nhóm|Đổi tên|Dời|Xoá|Lưu/ })).toHaveCount(0);
+    await expect(readerPage.getByRole("main").getByRole("form")).toHaveCount(0);
+    const groupID = new URL(accountingURL).pathname.split("/").at(-1)!;
+    const headers = await writeHeaders(reader.context, origin);
+    const denied = await reader.context.request.put(`/api/v1/agent-groups/${groupID}/policy`, { headers,
+      data: { expected_version: 4, scan_schedule: { value: null, locked: false }, dry_run: false, confirmed_losses: null } });
+    expect(denied.status()).toBe(403);
+    expect((await reader.context.request.post("/api/v1/agent-groups", { headers, data: { name: "p4-khong-duoc" } })).status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action IN ('policies.write', 'groups.write') AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("2");
+    // Nhóm con mất lịch riêng một lần, và mỗi lần lưu thật có đúng một dòng.
+    expect(await auditRows(`action = 'agent_policy.save' AND object_id = '${groupID}' AND outcome = 'success'`, "edr_agent_management")).toBe("4");
+    expect(await auditRows(`action = 'agent_policy.clear' AND outcome = 'success' AND details->>'locked_by' = '${groupID}'`, "edr_agent_management")).toBe("1");
+  } finally {
+    for (const { host } of agents) await stopSession(host);
+    await second.context.close();
+    await reader.context.close();
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });

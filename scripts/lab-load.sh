@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # make lab-load: ba bài thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải
 # Phase 2B", Q30–Q33) và một bài thử tải phát hiện (ticket 20 Phase 3; LLD 06.16
-# mục 13, ca 5), mỗi bài trên một project Compose tạm riêng:
+# mục 13, ca 5) và một bài đổi policy (ticket 24 Phase 4; LLD 9.3 mục 29), mỗi
+# bài trên một project Compose tạm riêng:
 #   steady      100 Agent, 2 sự kiện/giây mỗi Agent, 15 phút.
 #   network     99 Agent bị ngắt mạng 5 phút (docker network disconnect khỏi
 #               mạng backend), một Agent ở container khác gửi đều suốt bài.
@@ -9,6 +10,10 @@
 #   detection   tải như steady, trong khi 50 luật lọc và 10 luật đếm đang bật.
 #               Đạt khi luật chậm nhất trễ dưới 10 giây, không có khoảng trống
 #               phát hiện, và Ack, tra cứu vẫn đạt ngưỡng của bài steady.
+#   policy      tải như steady qua hai Agent Gateway. Sau một quãng không đổi gì,
+#               đổi policy nhóm gốc ba lần cách nhau, rồi hai lần sát nhau. Đạt
+#               khi lần nào Agent cuối cũng báo đã áp trong 60 giây, mọi Agent
+#               dừng ở bản cuối, và Ack lúc đổi không xấu hơn lúc không đổi.
 # Bài có sự cố phát 1 phút trước, 5 phút trong và 5 phút sau sự cố, để thấy
 # hệ thống bắt kịp trong 5 phút khi Agent vẫn phát.
 #
@@ -23,7 +28,7 @@
 # bị xoá sau bài.
 #
 # Biến môi trường (mặc định theo kế hoạch):
-#   EDR_LOAD_TESTS            các bài, cách nhau bằng dấu cách ("steady network clickhouse detection")
+#   EDR_LOAD_TESTS            các bài, cách nhau bằng dấu cách ("steady network clickhouse detection policy")
 #   EDR_LOAD_AGENTS           số Agent (100)
 #   EDR_LOAD_RATE             sự kiện/giây mỗi Agent (2)
 #   EDR_LOAD_STEADY_SECONDS   thời gian bài steady và detection (900)
@@ -32,6 +37,10 @@
 #                             đầu chạy mỗi 5 giây, phần còn lại mỗi 60 giây.
 #   EDR_LOAD_BEFORE_SECONDS, EDR_LOAD_FAULT_SECONDS, EDR_LOAD_AFTER_SECONDS
 #                             trước, trong, sau sự cố (60, 300, 300)
+#   EDR_LOAD_POLICY_QUIET_SECONDS, EDR_LOAD_POLICY_STEP_SECONDS
+#                             bài policy: quãng không đổi gì ở đầu, và quãng dành cho
+#                             mỗi lần đổi (120, 75). Bài dài bằng quãng đầu cộng bốn
+#                             lần đổi, tức 420 giây.
 #   EDR_LOAD_LAB_PROJECT      tiền tố project Compose (edr-load-<pid>); project
 #                             của một bài là <tiền tố>-<bài>
 #   EDR_LOAD_LAB_PORT         cổng HTTPS của API Gateway trên 127.0.0.1 (17443)
@@ -42,7 +51,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-read -r -a tests <<<"${EDR_LOAD_TESTS:-steady network clickhouse detection}"
+read -r -a tests <<<"${EDR_LOAD_TESTS:-steady network clickhouse detection policy}"
 agents="${EDR_LOAD_AGENTS:-100}"
 rate="${EDR_LOAD_RATE:-2}"
 steady_seconds="${EDR_LOAD_STEADY_SECONDS:-900}"
@@ -51,6 +60,10 @@ fault_seconds="${EDR_LOAD_FAULT_SECONDS:-300}"
 after_seconds="${EDR_LOAD_AFTER_SECONDS:-300}"
 filter_rules="${EDR_LOAD_FILTER_RULES:-50}"
 count_rules="${EDR_LOAD_COUNT_RULES:-10}"
+policy_quiet="${EDR_LOAD_POLICY_QUIET_SECONDS:-120}"
+policy_step="${EDR_LOAD_POLICY_STEP_SECONDS:-75}"
+# Nhóm gốc "Toàn tổ chức", ID cố định do migration 00025 của Agent Management tạo.
+root_group=00000000-0000-4000-8000-000000000001
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
 # Mỗi bài xoá cả volume của project <tiền tố>-<bài> khi kết thúc: tên trùng
 # lab làm việc sẽ xoá dữ liệu của nó, nên dừng trước khi đụng Docker (review
@@ -75,9 +88,12 @@ for tool in jq curl docker flock; do
   command -v "$tool" >/dev/null || { echo "lab-load cần $tool" >&2; exit 1; }
 done
 for t in "${tests[@]}"; do
-  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection ]] ||
-    { echo "bài không có: $t (steady, network, clickhouse, detection)" >&2; exit 1; }
+  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection || "$t" == policy ]] ||
+    { echo "bài không có: $t (steady, network, clickhouse, detection, policy)" >&2; exit 1; }
 done
+# Mỗi lần đổi được chờ policy_step trừ 5 giây. Chờ ngắn hơn ngưỡng 60 giây thì một
+# lần chậm không có số đo.
+((policy_step >= 66)) || { echo "EDR_LOAD_POLICY_STEP_SECONDS phải từ 66" >&2; exit 1; }
 ((agents >= 2)) || { echo "EDR_LOAD_AGENTS phải từ 2 (bài network cần một Agent gửi đều)" >&2; exit 1; }
 mkdir -p "$out_root"
 
@@ -190,6 +206,12 @@ run_test() (
       psql -h 127.0.0.1 -U postgres -d edr_detection_engine -v ON_ERROR_STOP=1 -tA -F $'\t' -c "$1"
   }
 
+  # psql_management như psql_detection, trên database của Agent Management.
+  psql_management() {
+    "${compose[@]}" exec -T -e PGPASSWORD="$EDR_POSTGRES_PASSWORD" postgres \
+      psql -h 127.0.0.1 -U postgres -d edr_agent_management -v ON_ERROR_STOP=1 -tA -F $'\t' -c "$1"
+  }
+
   # detection_metrics in /metrics của Detection engine. Cổng số đo không mở ra máy
   # chủ, và image của service không có công cụ nào, nên hỏi từ container
   # Prometheus trên mạng data.
@@ -258,6 +280,65 @@ run_test() (
     # confirm_untrialled: luật chưa chạy thử lần nào, API đòi xác nhận.
     out="$(rule_call "/api/v1/rules/$id/mode" "{\"change_seq\":$seq,\"mode\":\"alert\",\"confirm_untrialled\":true}")" || return 1
     jq -e '.mode == "alert"' <<<"$out" >/dev/null || { echo "[$test] không bật được luật $1: $out" >&2; return 1; }
+  }
+
+  # save_root_schedule lưu lịch quét nhanh hằng ngày lúc $2 (HH:MM) cho nhóm gốc như
+  # Administrator bấm Lưu ở trang Nhóm, rồi ghi tên lần đổi $1, giờ gửi, giờ có phản
+  # hồi và chuỗi băm của policy đích vào biến change. Chuỗi băm đọc từ database vì API
+  # không trả nó. Trả 1 khi API từ chối, kèm phản hồi.
+  save_root_schedule() {
+    local version body out sent
+    version="$(console_curl -b "$admin_jar" "$base/api/v1/agent-groups/$root_group/policy" | jq -er '.version')" ||
+      { echo "[$test] không đọc được policy của nhóm gốc" >&2; return 1; }
+    body="$(jq -cn --argjson version "$version" --arg time "$2" \
+      '{expected_version: $version, dry_run: false, confirmed_losses: null,
+        scan_schedule: {value: {mode: "quick", days: [1, 2, 3, 4, 5, 6, 7], time: $time}, locked: false}}')" || return 1
+    sent="$(now_ms)"
+    out="$(console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/json' -X PUT \
+      --data-binary "$body" "$base/api/v1/agent-groups/$root_group/policy")" || return 1
+    change="$1"$'\t'"$sent"$'\t'"$(now_ms)"
+    jq -e --argjson version "$version" '.version == $version + 1' <<<"$out" >/dev/null ||
+      { echo "[$test] không lưu được policy lần $1: $out" >&2; return 1; }
+    change+=$'\t'"$(psql_management "SELECT encode(digest, 'hex') FROM agent_group_policy_target
+      WHERE group_id = '$root_group' AND section = 'scan_schedule'")"
+  }
+
+  # wait_policy_applied chờ tới khi server thấy mọi Agent đang dùng policy đích, tối đa
+  # $1 giây, rồi in số Agent đã áp và giờ (ms) nhận báo cáo cuối cùng của chúng. Hết
+  # hạn thì in số đang có; load-report tính là không đạt.
+  wait_policy_applied() {
+    local until=$((SECONDS + $1)) row=""
+    while :; do
+      row="$(psql_management "SELECT count(*), (extract(epoch FROM max(p.reported_at)) * 1000)::bigint
+        FROM agent a JOIN agent_group_policy_target t ON t.group_id = a.group_id AND t.section = 'scan_schedule'
+        JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = t.section AND p.applied_digest = t.digest")" || row=$'0\t'
+      if [[ "${row%%$'\t'*}" == "$agents" ]] || ((SECONDS >= until)); then break; fi
+      sleep 1
+    done
+    printf '%s' "$row"
+  }
+
+  # change_policies chạy năm lần đổi của bài policy và ghi changes.tsv: tên, giờ gửi, giờ
+  # có phản hồi, chuỗi băm, số Agent đã áp, giờ nhận báo cáo cuối. $1 là giờ bắt đầu phát
+  # (giây Unix). Mỗi lần một giờ hẹn khác để nội dung luôn đổi; Agent của bài tải không
+  # quét nên giờ nào cũng được.
+  change_policies() {
+    local n change applied
+    for n in 1 2 3; do
+      sleep_until $(($1 + policy_quiet + (n - 1) * policy_step))
+      save_root_schedule "doi-$n" "01:0$n" || return 1
+      # Chờ quá ngưỡng 60 giây một chút, để lần chậm vẫn có số đo thật.
+      applied="$(wait_policy_applied $((policy_step - 5)))"
+      printf '%s\t%s\n' "$change" "$applied" >>"$dir/changes.tsv"
+      echo "[$test] doi-$n: ${applied%%$'\t'*}/$agents Agent đã áp"
+    done
+    sleep_until $(($1 + policy_quiet + 3 * policy_step))
+    save_root_schedule sat-1 02:01 || return 1
+    printf '%s\t\t\n' "$change" >>"$dir/changes.tsv" # Bị thay ngay nên không chờ.
+    save_root_schedule sat-2 02:02 || return 1
+    applied="$(wait_policy_applied $((policy_step - 5)))"
+    printf '%s\t%s\n' "$change" "$applied" >>"$dir/changes.tsv"
+    echo "[$test] sat-2: ${applied%%$'\t'*}/$agents Agent đã áp"
   }
 
   # sample_lag ghi mỗi 2 giây một dòng vào lag.tsv: giờ, độ trễ của luật chậm
@@ -372,7 +453,16 @@ YAML
   echo "[$test] dựng lab tạm $project"
   # Log dựng lab và chạy container vào setup.log để màn hình chỉ còn kết quả.
   "${compose[@]}" build agent-sim >>"$dir/setup.log" 2>&1
-  "${compose[@]}" up -d --build --wait --wait-timeout 300 >>"$dir/setup.log" 2>&1
+  # Bài policy chạy hai Agent Gateway: container thứ hai của cùng service, cùng chứng chỉ.
+  local -a scale=() load_env=()
+  if [[ "$test" == policy ]]; then
+    scale=(--scale agent-gateway=2)
+    # Gọi thẳng tên từng container để chia đều phiên. Chứng chỉ chỉ có tên service nên
+    # Agent kiểm theo tên đó.
+    load_env=(-e EDR_AGENT_SIM_LOAD_POLICY=true -e EDR_AGENT_SIM_SERVER_NAME=agent-gateway
+      -e EDR_AGENT_SIM_LOAD_GATEWAY_ADDRS="$project-agent-gateway-1:8443,$project-agent-gateway-2:8443")
+  fi
+  "${compose[@]}" up -d --build --wait --wait-timeout 300 "${scale[@]}" >>"$dir/setup.log" 2>&1
   local svc deadline=$((SECONDS + 120))
   local -a services=(agent-management agent-gateway identity-access event-search api-gateway)
   if [[ "$test" == detection ]]; then services+=(detection-engine); fi
@@ -382,6 +472,12 @@ YAML
       sleep 1
     done
   done
+  if [[ "$test" == policy ]]; then
+    until "${compose[@]}" exec -T --index 2 agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1; do
+      ((SECONDS < deadline)) || { echo "[$test] agent-gateway thứ hai chưa sẵn sàng" >&2; return 1; }
+      sleep 1
+    done
+  fi
 
   am_cli group create --name "Thử tải" >/dev/null
   local token
@@ -429,6 +525,7 @@ YAML
   fi
   local duration=$((before_seconds + fault_seconds + after_seconds)) faulty=1
   if [[ "$test" == steady || "$test" == detection ]]; then duration="$steady_seconds" faulty=0; fi
+  if [[ "$test" == policy ]]; then duration=$((policy_quiet + 4 * policy_step)) faulty=0; fi
 
   local i reader_pw
   echo "[$test] đăng ký $agents Agent"
@@ -455,7 +552,7 @@ YAML
       -e EDR_AGENT_SIM_LOAD_API_URL=https://api-gateway:8443 -e EDR_AGENT_SIM_LOAD_API_ORIGIN="$base" \
       -e EDR_AGENT_SIM_LOAD_API_CA_FILE=/load/console.crt -e EDR_AGENT_SIM_LOAD_API_USER="load-${runs[$i]}" \
       -e EDR_AGENT_SIM_LOAD_API_PASSWORD -e EDR_AGENT_SIM_LOAD_SAMPLE_EVERY="$sample_every" \
-      -e EDR_AGENT_SIM_LOAD_PAGE_INTERVAL="$page_interval" >>"$dir/setup.log" 2>&1
+      -e EDR_AGENT_SIM_LOAD_PAGE_INTERVAL="$page_interval" "${load_env[@]}" >>"$dir/setup.log" 2>&1
   done
   sample_resources &
   sampler_pid=$!
@@ -507,6 +604,9 @@ YAML
       echo "FAULT_END_MS=$fault_end"
       if [[ "$test" == network ]]; then echo "FAULT_RUN=cut"; echo "STEADY_RUN=steady"; fi
     } >>"$dir/meta.env"
+  fi
+  if [[ "$test" == policy ]]; then
+    change_policies "$start"
   fi
 
   local rc sim_failed=0 name

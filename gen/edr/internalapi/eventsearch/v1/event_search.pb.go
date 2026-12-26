@@ -613,6 +613,8 @@ type SearchEventsRequest struct {
 	Limit         uint32                     `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                         // 0 dùng 50, tối đa 200.
 	Cursor        string                     `protobuf:"bytes,10,opt,name=cursor,proto3" json:"cursor,omitempty"`                       // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
 	Group         *EventGroup                `protobuf:"bytes,11,opt,name=group,proto3" json:"group,omitempty"`                         // Câu có stats và group thì trả danh sách của nhóm đó thay cho bảng đếm.
+	GroupIds      []string                   `protobuf:"bytes,12,rep,name=group_ids,json=groupIds,proto3" json:"group_ids,omitempty"`   // Các nhóm đã bung từ group_id (LLD 9.3 mục 23.4); rỗng là không lọc theo nhóm.
+	GroupId       string                     `protobuf:"bytes,13,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`      // Nhóm người dùng đã chọn: tính vào dấu vân tay của cursor và ghi kiểm toán.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -722,6 +724,20 @@ func (x *SearchEventsRequest) GetGroup() *EventGroup {
 		return x.Group
 	}
 	return nil
+}
+
+func (x *SearchEventsRequest) GetGroupIds() []string {
+	if x != nil {
+		return x.GroupIds
+	}
+	return nil
+}
+
+func (x *SearchEventsRequest) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
+	}
+	return ""
 }
 
 // Một nhóm của bảng đếm mà người dùng mở ra xem.
@@ -1623,6 +1639,7 @@ type ExportJob struct {
 	RowCount      int64                  `protobuf:"varint,9,opt,name=row_count,json=rowCount,proto3" json:"row_count,omitempty"`    // Số sự kiện đã ghi vào tệp.
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // Lúc bấm Xuất.
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"` // Vắng khi việc chưa kết thúc.
+	GroupId       string                 `protobuf:"bytes,12,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`       // Nhóm đã chọn lúc tạo; rỗng là không lọc theo nhóm.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1734,6 +1751,13 @@ func (x *ExportJob) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ExportJob) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
+	}
+	return ""
+}
+
 type CreateExportRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Phạm vi nhóm của nó được chốt vào việc.
@@ -1742,6 +1766,8 @@ type CreateExportRequest struct {
 	To            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`                                // Vắng: lúc nhận yêu cầu.
 	TimeBasis     string                 `protobuf:"bytes,5,opt,name=time_basis,json=timeBasis,proto3" json:"time_basis,omitempty"` // event (mặc định) hoặc received.
 	Format        string                 `protobuf:"bytes,6,opt,name=format,proto3" json:"format,omitempty"`                        // csv hoặc jsonl.
+	GroupIds      []string               `protobuf:"bytes,7,rep,name=group_ids,json=groupIds,proto3" json:"group_ids,omitempty"`    // Như SearchEventsRequest.group_ids; thu hẹp phạm vi của việc.
+	GroupId       string                 `protobuf:"bytes,8,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`       // Nhóm người dùng đã chọn, để trang xuất ghi tên.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1814,6 +1840,20 @@ func (x *CreateExportRequest) GetTimeBasis() string {
 func (x *CreateExportRequest) GetFormat() string {
 	if x != nil {
 		return x.Format
+	}
+	return ""
+}
+
+func (x *CreateExportRequest) GetGroupIds() []string {
+	if x != nil {
+		return x.GroupIds
+	}
+	return nil
+}
+
+func (x *CreateExportRequest) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
 	}
 	return ""
 }
@@ -2823,7 +2863,7 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\vingest_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"ingestTime\x12\x1b\n" +
 	"\tocsf_json\x18\n" +
-	" \x01(\fR\bocsfJson\"\xdd\x03\n" +
+	" \x01(\fR\bocsfJson\"\x95\x04\n" +
 	"\x13SearchEventsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12M\n" +
 	"\x05holds\x18\x02 \x01(\v27.edr.internal.agentmanagement.v1.GetUplinkHoldsResponseR\x05holds\x12\x14\n" +
@@ -2837,7 +2877,9 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x05limit\x18\t \x01(\rR\x05limit\x12\x16\n" +
 	"\x06cursor\x18\n" +
 	" \x01(\tR\x06cursor\x12=\n" +
-	"\x05group\x18\v \x01(\v2'.edr.internal.eventsearch.v1.EventGroupR\x05group\"G\n" +
+	"\x05group\x18\v \x01(\v2'.edr.internal.eventsearch.v1.EventGroupR\x05group\x12\x1b\n" +
+	"\tgroup_ids\x18\f \x03(\tR\bgroupIds\x12\x19\n" +
+	"\bgroup_id\x18\r \x01(\tR\agroupId\"G\n" +
 	"\n" +
 	"EventGroup\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12\x19\n" +
@@ -2908,7 +2950,7 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bquery_id\x18\x02 \x01(\tR\aqueryId\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\rR\aversion\"\x1a\n" +
-	"\x18DeleteSavedQueryResponse\"\x8c\x03\n" +
+	"\x18DeleteSavedQueryResponse\"\xa7\x03\n" +
 	"\tExportJob\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12.\n" +
@@ -2924,7 +2966,8 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"created_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x81\x02\n" +
+	"expires_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x19\n" +
+	"\bgroup_id\x18\f \x01(\tR\agroupId\"\xb9\x02\n" +
 	"\x13CreateExportRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12.\n" +
@@ -2932,7 +2975,9 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x02to\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x1d\n" +
 	"\n" +
 	"time_basis\x18\x05 \x01(\tR\ttimeBasis\x12\x16\n" +
-	"\x06format\x18\x06 \x01(\tR\x06format\"P\n" +
+	"\x06format\x18\x06 \x01(\tR\x06format\x12\x1b\n" +
+	"\tgroup_ids\x18\a \x03(\tR\bgroupIds\x12\x19\n" +
+	"\bgroup_id\x18\b \x01(\tR\agroupId\"P\n" +
 	"\x14CreateExportResponse\x128\n" +
 	"\x03job\x18\x01 \x01(\v2&.edr.internal.eventsearch.v1.ExportJobR\x03job\"W\n" +
 	"\x12ListExportsRequest\x12A\n" +

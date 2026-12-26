@@ -5,8 +5,9 @@ import { FormField } from "../components/auth-form";
 import { CheckGroup } from "../components/check-group";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { GroupSelect } from "../groups/group-select";
 import { MachinePicker } from "../machines/picker";
-import { severityLabels, sourceLabels, statusLabels, type GroupNames } from "./contracts";
+import { severityLabels, sourceLabels, statusLabels } from "./contracts";
 import { alertFilterForm, alertFilterParams, alertFilterSchema, type AlertFilterForm } from "./filter-params";
 
 // Lớp Tailwind của ô chọn, cùng cỡ và viền với Input để hàng lọc thẳng hàng.
@@ -16,11 +17,9 @@ const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card p
 //
 // - params:  bộ lọc đang áp dụng, lấy từ địa chỉ trang, không kèm mốc trang. Địa chỉ đổi từ ngoài form (liên
 //            kết, nút quay lại) thì form đổi theo mà không gắn lại, để không mất tiêu điểm bàn phím.
-// - groups:  nhóm người xem được thấy.
 // - onApply: nhận địa chỉ mới của trang.
-export function AlertFilters({ params, groups, onApply }: {
+export function AlertFilters({ params, onApply }: {
   params: URLSearchParams;
-  groups: GroupNames;
   onApply: (next: URLSearchParams) => void;
 }) {
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm<AlertFilterForm>({
@@ -48,19 +47,13 @@ export function AlertFilters({ params, groups, onApply }: {
 
   return <form aria-label="Bộ lọc cảnh báo" noValidate onSubmit={handleSubmit((form) => onApply(alertFilterParams(form)))}
     className="space-y-3 rounded-lg border border-border bg-card p-4">
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <FormField id="alert-filter-q" label="Tìm cảnh báo" error={errors.q?.message}>
         <Input id="alert-filter-q" type="search" placeholder="Tên luật, tên Máy, IP, mã băm, tài khoản"
           {...invalid("alert-filter-q", errors.q?.message)} {...register("q")} />
       </FormField>
       <MachinePicker key={resets} idPrefix="alert-filter" field={machine.field} />
-      <FormField id="alert-filter-group" label="Nhóm">
-        <select id="alert-filter-group" className={selectClass} {...group.field}>
-          <option value="">Tất cả nhóm</option>
-          {group.field.value && !groups.has(group.field.value) && <option value={group.field.value}>{group.field.value}</option>}
-          {[...groups].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </FormField>
+      <GroupSelect id="alert-filter-group" filterBy="received" {...group.field} />
     </div>
     <div className="grid gap-3 lg:grid-cols-3">
       <div>
@@ -73,7 +66,7 @@ export function AlertFilters({ params, groups, onApply }: {
       <CheckGroup legend="Mức độ" labels={severityLabels} field={severities.field} />
       <CheckGroup legend="Nơi phát hiện" labels={sourceLabels} field={sources.field} />
     </div>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <FormField id="alert-filter-rule" label="ID luật" error={errors.ruleID?.message}>
         <Input id="alert-filter-rule" spellCheck={false} autoCapitalize="none"
           {...invalid("alert-filter-rule", errors.ruleID?.message)} {...register("ruleID")} />

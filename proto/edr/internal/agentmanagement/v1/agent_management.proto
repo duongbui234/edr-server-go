@@ -107,6 +107,8 @@ message OpenSessionRequest {
   // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
   repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
   repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
+  // Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
+  repeated edr.lab.uplink.v1.PolicySectionStatus policy_sections = 12;
 }
 
 // Kết quả mở phiên.
@@ -121,6 +123,7 @@ message OpenSessionResponse {
   // chép nguyên vào HelloResult.received.
   repeated edr.lab.uplink.v1.Cursor received = 3;
   bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
+  bool policy_waiting = 5; // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:

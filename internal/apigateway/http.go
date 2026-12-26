@@ -2,6 +2,7 @@
 package apigateway
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ type gateway struct {
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
+	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
+	policies am.AgentPolicyServiceClient
 	origin   string
 	mux      *http.ServeMux
 
@@ -119,6 +122,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 
 	g.registerAgentAdministration()
 	g.registerCommands()
+	g.registerPolicies()
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
@@ -361,10 +365,12 @@ func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 // hơn mức chung.
 func readJSONWithin(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil || !utf8.Valid(data) {
-		return false
-	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	return err == nil && utf8.Valid(data) && decodeStrict(data, out)
+}
+
+// decodeStrict giải mã data vào out. Trả false khi có trường lạ, sai cú pháp, hoặc còn gì đứng sau giá trị đầu.
+func decodeStrict(data []byte, out any) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	return dec.Decode(out) == nil && errors.Is(dec.Decode(new(json.RawMessage)), io.EOF)
 }

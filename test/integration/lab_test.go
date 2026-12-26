@@ -397,6 +397,8 @@ type labOptions struct {
 	// presenceNow cho API Máy dùng cùng giờ với consumer trong ca mất liên lạc.
 	presenceNow func() time.Time
 	lostAfter   time.Duration // Ngưỡng riêng để kiểm cấu hình thời gian offline.
+	// policyMetrics nhận số đo của đường policy; nil thì Agent Management của lab không đo.
+	policyMetrics *agentmanagement.PolicyMetrics
 	// log ghi log của hai service khi bài kiểm thử cần kiểm nội dung. Mặc
 	// định bỏ log để nhiều lab chạy song song không trộn thông báo.
 	log *slog.Logger
@@ -509,6 +511,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 			UninstallSecrets: secrets,              // Cùng khoá qua restart như volume lab.
 			PresenceNow:      opts.presenceNow,     // Đồng hồ điều khiển được cho ca kiểm mất liên lạc.
 			LostAfter:        opts.lostAfter,       // Dùng mặc định khi bài thử không truyền ngưỡng.
+			PolicyMetrics:    opts.policyMetrics,   // Chỉ các ca đọc số đo policy mới truyền.
 		})
 		go func() { _ = srv.Serve(l) }()
 		return srv
@@ -762,7 +765,7 @@ func (l *lab) createTokenWithTTL(t *testing.T, maxUses int, ttl time.Duration) s
 	ctx := context.Background()
 	group := "test-" + t.Name()
 	if _, err := sharedDB.ExecContext(ctx, `
-		INSERT INTO agent_group (group_id, name) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING`,
+		INSERT INTO agent_group (group_id, name) VALUES ($1, $2) ON CONFLICT (name) WHERE deleted_at IS NULL DO NOTHING`,
 		uuid.New(), group); err != nil {
 		t.Fatalf("chuẩn bị nhóm cho token: %v", err)
 	}

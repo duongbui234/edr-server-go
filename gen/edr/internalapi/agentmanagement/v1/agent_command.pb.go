@@ -453,7 +453,7 @@ type AgentCommand struct {
 	ScanId        string                 `protobuf:"bytes,18,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`                             // Mã lần quét; rỗng khi chưa có kết quả.
 	NumFiles      *uint64                `protobuf:"varint,19,opt,name=num_files,json=numFiles,proto3,oneof" json:"num_files,omitempty"`                // Số tệp đã quét; vắng khác với 0.
 	NumDetections *uint64                `protobuf:"varint,20,opt,name=num_detections,json=numDetections,proto3,oneof" json:"num_detections,omitempty"` // Số phát hiện; vắng khác với 0.
-	// Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other.
+	// Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other; waiting_scan khi lệnh ở received và đang chờ lần quét theo lịch.
 	// Server kết luận: agent_replaced, certificate_revoked, database_restored.
 	Reason          string                 `protobuf:"bytes,21,opt,name=reason,proto3" json:"reason,omitempty"`
 	Detail          string                 `protobuf:"bytes,22,opt,name=detail,proto3" json:"detail,omitempty"`                                            // Lời giải thích của Agent, là văn bản thường.
@@ -682,7 +682,7 @@ type ListCommandsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                        // Danh tính và phạm vi.
 	MachineId     string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`               // Mọi bản cài của Máy này, kể cả bản đã bị thay.
-	GroupId       string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                     // Nhóm hiện tại; ngoài phạm vi thì FORBIDDEN như ListMachines.
+	GroupId       string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                     // Nhóm hiện tại, gồm mọi nhóm bên dưới trong phạm vi; ngoài phạm vi thì FORBIDDEN như ListMachines.
 	States        []string               `protobuf:"bytes,4,rep,name=states,proto3" json:"states,omitempty"`                                      // Một hoặc nhiều trạng thái.
 	CreatedByName string                 `protobuf:"bytes,5,opt,name=created_by_name,json=createdByName,proto3" json:"created_by_name,omitempty"` // Đúng tên đăng nhập, phân biệt hoa thường như lúc đăng nhập.
 	CreatedFrom   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_from,json=createdFrom,proto3" json:"created_from,omitempty"`         // Từ giờ này, gồm cả mốc.

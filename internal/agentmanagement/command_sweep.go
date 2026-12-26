@@ -125,7 +125,9 @@ func (s *CommandSweeper) steady(now time.Time) bool {
 	return now.Sub(since) >= commandSteady
 }
 
-// finish chuyển mọi lệnh do câu due chọn sang state, từng lô một giao dịch.
+// finish chuyển mọi lệnh do câu due chọn sang state, từng lô một giao dịch. Xoá luôn
+// reason: lệnh đang chờ lịch (waiting_scan) mà Agent im lặng thì khi thành Không rõ kết
+// quả, trang không được còn ghi là đang chờ.
 //
 // Tham số:
 //   - state: trạng thái kết thúc.
@@ -136,7 +138,7 @@ func (s *CommandSweeper) finish(ctx context.Context, state, due string, args ...
 	for {
 		result, err := s.db.ExecContext(ctx, `
 			WITH due AS (`+due+`)
-			UPDATE agent_command c SET state = '`+state+`', ended_at = $1
+			UPDATE agent_command c SET state = '`+state+`', ended_at = $1, reason = NULL
 			FROM due WHERE c.command_id = due.command_id`, args...)
 		if err != nil {
 			return err

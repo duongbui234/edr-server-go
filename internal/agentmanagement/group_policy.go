@@ -1,0 +1,244 @@
+package agentmanagement
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+)
+
+// GetGroupPolicy trả phần policy của riêng một nhóm, lịch đang có hiệu lực kèm nhóm nguồn và nhóm khoá,
+// và lần lưu gần nhất (LLD 9.3 mục 23.2). Nguồn ngoài phạm vi người xem thì lịch vẫn hiện, còn tên và ID
+// nhóm thì không.
+//
+// Lỗi như authorizeRead, thêm NOT_FOUND khi nhóm không có hoặc đã xoá, và UNAVAILABLE khi không đọc được kho.
+func (s *policyService) GetGroupPolicy(ctx context.Context, req *am.GetGroupPolicyRequest) (*am.GetGroupPolicyResponse, error) {
+	scope, id, err := s.authorizeRead(ctx, req.GetActor(), req.GetGroupId())
+	if err != nil {
+		return nil, err
+	}
+	out := &am.GetGroupPolicyResponse{}
+	err = readSnapshot(ctx, s.db, func(tx *sql.Tx) error {
+		tree, err := loadGroupTree(ctx, tx)
+		if err != nil {
+			return err
+		}
+		node := tree[id]
+		if node == nil {
+			return adminNotFound()
+		}
+		target, err := tree.effective(id)
+		if err != nil {
+			return err
+		}
+		out.Version, out.ScanSchedule = node.version, settingProto(node.own)
+		out.Effective = &am.EffectiveSchedule{Source: tree.ref(scope, target.source), LockedBy: tree.ref(scope, target.locked)}
+		if source := tree[target.source]; source != nil {
+			out.Effective.Value = scheduleProto(source.own)
+		}
+		var saved sql.NullTime
+		// Không có dòng: nhóm chưa từng đặt gì, hoặc vừa được khôi phục sau khi lịch sử đã xoá theo hạn.
+		err = tx.QueryRowContext(ctx, `SELECT created_at, created_by_name FROM agent_group_policy WHERE group_id = $1 AND version = $2`,
+			id, node.version).Scan(&saved, &out.SavedByName)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("đọc lần lưu gần nhất: %w", err)
+		}
+		if saved.Valid {
+			out.SavedAt = timestamppb.New(saved.Time)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, s.readFailed(ctx, "đọc policy của nhóm", err)
+	}
+	return out, nil
+}
+
+// ref dẫn tới nhóm id trong phản hồi cho người có phạm vi scope: ẩn ID và tên khi nhóm ngoài phạm vi, nil
+// khi id là uuid.Nil.
+func (t groupTree) ref(scope adminScope, id uuid.UUID) *am.GroupRef {
+	if node := t[id]; node != nil {
+		return groupRef(scope, id, node.name)
+	}
+	return nil
+}
+
+// groupRef như groupTree.ref, cho nhóm có thể đã xoá nên không còn trên cây.
+func groupRef(scope adminScope, id uuid.UUID, name string) *am.GroupRef {
+	if !scope.contains(id) {
+		return &am.GroupRef{OutsideScope: true}
+	}
+	return &am.GroupRef{GroupId: id.String(), Name: name}
+}
+
+// SaveGroupPolicy lưu phần policy của riêng một nhóm, gồm khoá và mở khoá, hoặc chỉ xem trước khi dry_run
+// (LLD 9.3 mục 20.3). Vắng cả mục lịch quét là giữ nguyên. Lỗi như changePolicy.
+func (s *policyService) SaveGroupPolicy(ctx context.Context, req *am.SaveGroupPolicyRequest) (*am.SaveGroupPolicyResponse, error) {
+	setting, err := settingFromProto(req.GetScanSchedule())
+	version, impact, err := s.changePolicy(ctx, req.GetActor(), policyChange{
+		action: auditPolicySave, group: req.GetGroupId(), expected: req.GetExpectedVersion(),
+		dryRun: req.GetDryRun(), confirmed: req.GetConfirmedLosses(), invalid: err,
+		edit: func(_ context.Context, _ *sql.Tx, node *groupNode) (policyEdit, error) {
+			if req.GetScanSchedule() == nil {
+				setting = node.own
+			}
+			return policyEdit{setting: setting, origin: contract.PolicyOriginSave}, nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &am.SaveGroupPolicyResponse{Version: version, Impact: impact}, nil
+}
+
+// RestorePolicyVersion quay về nội dung của một phiên bản cũ, gồm cả trạng thái khoá, bằng cách tạo phiên
+// bản mới. Cùng xem trước, xác nhận và mã lỗi với SaveGroupPolicy; thêm NOT_FOUND khi phiên bản không có
+// hoặc đã xoá theo hạn.
+func (s *policyService) RestorePolicyVersion(ctx context.Context, req *am.RestorePolicyVersionRequest) (*am.RestorePolicyVersionResponse, error) {
+	var invalid error
+	if req.GetVersion() < 1 {
+		invalid = adminInvalid()
+	}
+	version, impact, err := s.changePolicy(ctx, req.GetActor(), policyChange{
+		action: auditPolicyRestore, group: req.GetGroupId(), expected: req.GetExpectedVersion(),
+		dryRun: req.GetDryRun(), confirmed: req.GetConfirmedLosses(), invalid: invalid,
+		edit: func(ctx context.Context, tx *sql.Tx, node *groupNode) (policyEdit, error) {
+			setting, err := versionSetting(ctx, tx, node.id, req.GetVersion())
+			if errors.Is(err, sql.ErrNoRows) {
+				return policyEdit{}, adminNotFound()
+			}
+			return policyEdit{setting: setting, origin: contract.PolicyOriginRestore, restoredFrom: req.GetVersion()}, err
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &am.RestorePolicyVersionResponse{Version: version, Impact: impact}, nil
+}
+
+// policyChange là một yêu cầu lưu hoặc quay về.
+type policyChange struct {
+	action    string // auditPolicySave hoặc auditPolicyRestore.
+	group     string // Nhóm cần sửa, chưa kiểm dạng.
+	expected  int32  // Phiên bản người dùng đang xem.
+	dryRun    bool   // Chỉ tính ảnh hưởng.
+	confirmed string // losses_digest người dùng đã xác nhận.
+	invalid   error  // Lỗi khuôn dạng của nội dung, trả sau phép kiểm quyền; nil khi hợp lệ.
+	// edit trả nội dung mới của nhóm, gọi sau khi đã giữ khoá cây và phiên bản đã khớp.
+	edit func(ctx context.Context, tx *sql.Tx, node *groupNode) (policyEdit, error)
+}
+
+// changePolicy là đường chung của lưu và quay về: kiểm phiên bản, tính ảnh hưởng, ghi phiên bản mới,
+// policy đích của mọi nhóm bị ảnh hưởng và kiểm toán trong một giao dịch, rồi báo Agent sau commit. Nội
+// dung không đổi thì thành công mà không ghi gì.
+//
+// Trả phiên bản hiện hành sau thao tác và ảnh hưởng của nó. Lỗi:
+//   - PERMISSION_DENIED FORBIDDEN: không phải Administrator có phạm vi toàn bộ;
+//   - INVALID_ARGUMENT: ID hay nội dung sai khuôn;
+//   - NOT_FOUND: nhóm không có hoặc đã xoá;
+//   - FAILED_PRECONDITION POLICY_VERSION_CONFLICT: có người vừa lưu;
+//   - FAILED_PRECONDITION POLICY_SECTION_LOCKED: đặt giá trị hay khoá ở mục mà nhóm phía trên đang khoá;
+//   - FAILED_PRECONDITION POLICY_IMPACT_CHANGED: có nhóm mất giá trị mà danh sách chưa được xác nhận;
+//   - UNAVAILABLE: kho hoặc kiểm toán không ghi được, không gì đổi.
+func (s *policyService) changePolicy(ctx context.Context, actor *am.AdminActor, change policyChange) (int32, *am.PolicyImpact, error) {
+	editor, err := s.authorizeEdit(ctx, actor, change.action, change.group, change.dryRun)
+	if err != nil {
+		return 0, nil, err
+	}
+	if change.invalid != nil {
+		return 0, nil, change.invalid
+	}
+	impact := &am.PolicyImpact{}
+	var version int32
+	var changed []uuid.UUID // Các nhóm có policy đích đổi, để báo Agent sau commit.
+	err = editGroupTree(ctx, s.db, s.gate, editor.dryRun, func(tx *sql.Tx, tree groupTree) error {
+		node := tree[editor.group]
+		if node == nil {
+			return adminNotFound()
+		}
+		version = node.version
+		if version != change.expected {
+			return groupRefused(contract.PolicyVersionConflict, "Có người vừa lưu policy của nhóm này.")
+		}
+		edit, err := change.edit(ctx, tx, node)
+		if err != nil {
+			return err
+		}
+		if edit.setting.isSet() && tree.lockedAbove(node.id) != nil {
+			return groupRefused(contract.PolicySectionLocked, "Nhóm phía trên đang khoá mục này.")
+		}
+		before := node.own
+		if edit.setting.equal(before) {
+			return nil
+		}
+		edit.group, node.own = node.id, edit.setting
+		plan, err := tree.plan()
+		if err != nil {
+			return err
+		}
+		if impact, err = plan.impact(ctx, tx); err != nil || editor.dryRun {
+			return err
+		}
+		if err := plan.confirmed(change.confirmed); err != nil {
+			return err
+		}
+		if err := plan.write(ctx, tx, []policyEdit{edit}, contract.PolicyOriginParentLock, editor.by); err != nil {
+			return err
+		}
+		version = node.version
+		if err := writeTreeAudit(ctx, tx, s.audit, editor.event, treeAuditDetails{
+			VersionBefore: &change.expected, VersionAfter: &version, RestoredFrom: edit.restoredFrom,
+			Before: before.audited(), After: edit.setting.audited(), Groups: &impact.Groups, Machines: &impact.Machines,
+		}); err != nil {
+			return err
+		}
+		changed = plan.changed
+		return s.auditLosses(ctx, tx, editor.event, plan.losses)
+	})
+	if err != nil {
+		return 0, nil, s.editFailed(ctx, editor, err)
+	}
+	s.notices.groupsChanged(changed)
+	return version, impact, nil
+}
+
+// settingFromProto kiểm và đổi phần cài đặt trong yêu cầu; in nil ra giá trị rỗng. Ngày được xếp tăng dần
+// để cùng một lịch luôn ra cùng nội dung. Trả INVALID_REQUEST khi kiểu lạ, ngày thiếu, lặp hay ngoài 1–7,
+// giờ ngoài một ngày, hoặc "không quét" mà vẫn kèm ngày giờ: người gọi đang hiểu sai, và bỏ qua thì họ
+// tưởng lịch đã được đặt.
+func settingFromProto(in *am.ScanScheduleSetting) (scanSetting, error) {
+	out := scanSetting{locked: in.GetLocked()}
+	value := in.GetValue()
+	if value == nil {
+		return out, nil
+	}
+	switch out.mode = value.GetMode(); out.mode {
+	case contract.ScanModeOff:
+		if len(value.GetIsoDays()) != 0 || value.GetMinuteOfDay() != 0 {
+			return scanSetting{}, adminInvalid()
+		}
+		return out, nil
+	case contract.ScanModeQuick, contract.ScanModeFull:
+	default:
+		return scanSetting{}, adminInvalid()
+	}
+	for _, day := range value.GetIsoDays() {
+		if day < 1 || day > 7 || slices.Contains(out.days, int16(day)) { // #nosec G115 -- Hai vế trước đã giữ 1–7.
+			return scanSetting{}, adminInvalid()
+		}
+		out.days = append(out.days, int16(day)) // #nosec G115 -- Như trên.
+	}
+	if len(out.days) == 0 || value.GetMinuteOfDay() >= 24*60 {
+		return scanSetting{}, adminInvalid()
+	}
+	slices.Sort(out.days)
+	out.minute = int16(value.GetMinuteOfDay()) // #nosec G115 -- Vừa kiểm dưới 1440.
+	return out, nil
+}

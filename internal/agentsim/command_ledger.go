@@ -29,7 +29,7 @@ type commandRecord struct {
 	state         uplinkv1.CommandState        // Trạng thái hiện tại.
 	startedAtMs   int64                        // Giờ Máy lúc bắt đầu; 0 khi chưa.
 	finishedAtMs  int64                        // Giờ Máy lúc xong hoặc dừng; 0 khi chưa.
-	reason        uplinkv1.CommandResultReason // Lý do khi Lỗi hoặc Bị gián đoạn.
+	reason        uplinkv1.CommandResultReason // Lý do khi Lỗi hoặc Bị gián đoạn; WAITING_SCAN khi Đã nhận mà chờ lịch.
 	detail        []byte                       // Lời giải thích, đã cắt.
 	scanID        string                       // Mã lần quét khi xong.
 	numFiles      uint32                       // Số tệp đã quét.
@@ -95,7 +95,7 @@ func (s *State) acceptCommand(ctx context.Context, cmd *uplinkv1.Command) error 
 		}
 		// Bỏ lệnh cũ nhất ngoài commandKeep, chỉ khi đã xong và đã báo xong.
 		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM command WHERE state >= ? AND queued_state = state
+			DELETE FROM command WHERE state >= ? AND `+snapshotQueued+`
 			  AND ordinal <= (SELECT max(ordinal) FROM command) - ?`,
 			int32(uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED), commandKeep); err != nil {
 			return fmt.Errorf("dọn sổ lệnh: %w", err)
@@ -174,7 +174,7 @@ func (s *State) queueSnapshot(ctx context.Context, tx *sql.Tx, id string, report
 	stream := uplinkv1.Stream_STREAM_COMMAND_RESULT
 	var waiting bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT queued_state = state AND queued_seq > coalesce((SELECT acked_seq FROM stream_progress WHERE stream = ?), 0)
+		SELECT `+snapshotQueued+` AND queued_seq > coalesce((SELECT acked_seq FROM stream_progress WHERE stream = ?), 0)
 		FROM command WHERE command_id = ?`, int(stream), id).Scan(&waiting); err != nil {
 		return false, fmt.Errorf("đọc ảnh chụp đang chờ: %w", err)
 	}
@@ -200,7 +200,7 @@ func (s *State) queueSnapshot(ctx context.Context, tx *sql.Tx, id string, report
 	case err != nil:
 		return false, err
 	default:
-		if _, err := tx.ExecContext(ctx, `UPDATE command SET queued_state = state, queued_seq = ? WHERE command_id = ?`, seq, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE command SET queued_state = state, queued_reason = reason, queued_seq = ? WHERE command_id = ?`, seq, id); err != nil {
 			return false, fmt.Errorf("ghi ảnh chụp đã xếp: %w", err)
 		}
 	}
@@ -242,7 +242,7 @@ func (s *State) queueItems(ctx context.Context, tx *sql.Tx, c commandRecord, rep
 //
 // Trả lỗi khi đọc, ghi tệp lỗi. Hàng đợi còn đầy thì thôi, lần gọi sau thử lại.
 func (s *State) queueOwedSnapshots(ctx context.Context, report func(commandRecord) *scanv1.ScanItemV1) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+commandColumns+`, queued_seq FROM command WHERE queued_state <> state ORDER BY ordinal`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+commandColumns+`, queued_seq FROM command WHERE NOT (`+snapshotQueued+`) ORDER BY ordinal`)
 	if err != nil {
 		return fmt.Errorf("đọc ảnh chụp còn nợ: %w", err)
 	}
@@ -312,10 +312,18 @@ func (s *State) unfinishedCommands(ctx context.Context) ([]commandRecord, error)
 	return list, nil
 }
 
+// snapshotQueued là điều kiện "ảnh chụp cuối đã xếp hàng nói đúng dòng sổ hiện tại". So cả lý
+// do: lệnh đang ở Đã nhận mà chuyển sang chờ lần quét theo lịch thì trạng thái không đổi, nhưng
+// trang Lệnh phải biết (LLD 9.3 mục 24 bước 10).
+const snapshotQueued = `queued_state = state AND queued_reason = reason`
+
 // owedSnapshot là phần SET đánh dấu một lệnh còn nợ ảnh chụp. queued_seq = -1 cho
 // biết báo cáo quét của lệnh đã được xếp một lần: xếp lại nó thì server thấy hai lần
-// quét.
-const owedSnapshot = `queued_state = 0, queued_seq = CASE WHEN queued_state = state THEN -1 ELSE queued_seq END`
+// quét. Chỉ lệnh đã xong mới có báo cáo; ảnh chụp của lệnh còn chờ hay đang chạy mà bị
+// đánh dấu như vậy thì báo cáo thật sau này sẽ không được gửi.
+//
+// Số 3 là COMMAND_STATE_SUCCEEDED, trạng thái cuối nhỏ nhất.
+const owedSnapshot = `queued_state = 0, queued_seq = CASE WHEN queued_state = state AND state >= 3 THEN -1 ELSE queued_seq END`
 
 // forgetSnapshots đánh dấu snapshotResend lệnh gần nhất là còn nợ ảnh chụp, vì
 // NewQueue vừa bỏ các bản ghi chưa Ack. Chạy trong giao dịch của NewQueue. Trả lỗi

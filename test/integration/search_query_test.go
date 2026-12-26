@@ -1,11 +1,15 @@
 package integration
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -26,6 +30,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
@@ -546,4 +551,242 @@ func TestEventSearchSearchesByQuery(t *testing.T) {
 	out, err := srv.SearchEvents(t.Context(), request(nil))
 	require.Equal(t, codes.Unavailable, status.Code(err), "không ghi được kiểm toán thì không trả dòng nào")
 	require.Nil(t, out)
+}
+
+// groupSearch là Event Search trên một kho có ba nhóm Máy, cùng cách gọi tìm và đếm theo nhóm.
+type groupSearch struct {
+	srv                  *eventsearch.Server
+	parent, child, other string         // Nhóm cha, nhóm con của nó, và một nhóm không liên quan.
+	events               map[string]int // Số thứ tự của sự kiện theo event_id: 1 và 4 ở parent, 2 và 5 ở child, 3 ở other. Số lớn thì cũ hơn.
+	user                 string         // Người dùng của mọi yêu cầu, riêng cho mỗi bài để đọc kiểm toán.
+	mu                   sync.Mutex
+	asked                []map[string]string // Các trường đã gửi tới kho ở mỗi câu, gồm cả câu SQL.
+}
+
+// startGroupSearch dựng kho, ghi năm sự kiện và đặt một proxy ghi lại đúng những gì Event Search gửi tới kho.
+func startGroupSearch(t *testing.T) *groupSearch {
+	t.Helper()
+	store := startEventStore(t, eventStoreOptions{})
+	g := &groupSearch{parent: uuid.NewString(), child: uuid.NewString(), other: uuid.NewString(), user: uuid.NewString(), events: map[string]int{}}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	agent := uuid.NewString()
+	var rows []eventStoreRow
+	for i, group := range []string{g.parent, g.child, g.other, g.parent, g.child} {
+		row := testStoreRow(agent, group, 1, int64(i+1), now.Add(-time.Duration(i+1)*time.Minute))
+		row.ClassUID, row.Raw = 1007, `{"process":{"cmd_line":"certutil"}}`
+		g.events[row.EventID] = i + 1
+		rows = append(rows, row)
+	}
+	store.insertAsSink(t, rows...)
+
+	target, err := url.Parse(store.httpURL)
+	require.NoError(t, err)
+	forward := httputil.NewSingleHostReverseProxy(target)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		fields, err := multipartFields(r.Header.Get("Content-Type"), body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		g.mu.Lock()
+		g.asked = append(g.asked, fields)
+		g.mu.Unlock()
+		forward.ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxy.Close)
+	recorder := audit.New("event-search", slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	g.srv, err = eventsearch.NewServer(proxy.URL, store.searchPassword, func() time.Time { return now }, 5*time.Second, eventSearchRuntimeDB, recorder)
+	require.NoError(t, err)
+	return g
+}
+
+// multipartFields đọc các trường của một thân multipart/form-data.
+func multipartFields(contentType string, body []byte) (map[string]string, error) {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, err
+	}
+	fields := map[string]string{}
+	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			return fields, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		value, err := io.ReadAll(part)
+		if err != nil {
+			return nil, err
+		}
+		fields[part.FormName()] = string(value)
+	}
+}
+
+// sent trả các câu đã gửi tới kho từ lần gọi trước, rồi quên chúng.
+func (g *groupSearch) sent() []map[string]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	asked := g.asked
+	g.asked = nil
+	return asked
+}
+
+// request dựng yêu cầu lọc theo nhóm group đã bung thành groups. scope là phạm vi người xem; rỗng là toàn bộ.
+func (g *groupSearch) request(scope []string, group string, groups ...string) *es.SearchEventsRequest {
+	return &es.SearchEventsRequest{
+		Actor: &am.AdminActor{UserId: g.user, Role: "read_only", Ip: "127.0.0.1", AllGroups: len(scope) == 0, GroupIds: scope},
+		Holds: noHolds(), GroupId: group, GroupIds: groups,
+	}
+}
+
+// numbers gọi SearchEvents và trả số thứ tự các sự kiện của trang cùng cursor trang sau.
+func (g *groupSearch) numbers(t *testing.T, req *es.SearchEventsRequest) ([]int, string) {
+	t.Helper()
+	out, err := g.srv.SearchEvents(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, out.GetPage().GetComplete())
+	numbers := []int{}
+	for _, item := range out.GetPage().GetItems() {
+		numbers = append(numbers, g.events[item.GetEventId()])
+	}
+	return numbers, out.GetPage().GetNextCursor()
+}
+
+// manyGroups trả group cùng đủ nhóm lạ để danh sách dài đúng trần của cây nhóm (Đ18 của LLD 9.3).
+func manyGroups(group string) []string {
+	groups := []string{group}
+	for len(groups) < contract.MaxKnownGroups {
+		groups = append(groups, uuid.NewString())
+	}
+	return groups
+}
+
+// TestEventSearchFiltersByGroup: lọc theo nhóm Máy chỉ thu hẹp phạm vi của người xem, ở danh sách, bảng đếm và
+// khi mở một nhóm của bảng đếm; cursor gắn với nhóm đã chọn; nhóm gốc gửi đúng câu của lúc không lọc (LLD 9.9
+// mục 5.4, LLD 9.3 mục 23.4).
+func TestEventSearchFiltersByGroup(t *testing.T) {
+	t.Parallel()
+	g := startGroupSearch(t)
+	missing := uuid.NewString()
+
+	t.Run("danh sách và số đếm", func(t *testing.T) {
+		for _, tt := range []struct {
+			name string
+			req  func() *es.SearchEventsRequest
+			want []int
+		}{
+			{"không lọc", func() *es.SearchEventsRequest { return g.request(nil, "") }, []int{1, 2, 3, 4, 5}},
+			{"nhóm cha gồm nhóm con", func() *es.SearchEventsRequest { return g.request(nil, g.parent, g.parent, g.child) }, []int{1, 2, 4, 5}},
+			{"một nhóm", func() *es.SearchEventsRequest { return g.request(nil, g.child, g.child) }, []int{2, 5}},
+			{"nhóm không có sự kiện", func() *es.SearchEventsRequest { return g.request(nil, missing, missing) }, []int{}},
+			// Danh sách của API Gateway có lỡ kèm nhóm con ngoài phạm vi thì Event Search vẫn không trả.
+			{"nhóm con ngoài phạm vi", func() *es.SearchEventsRequest {
+				return g.request([]string{g.parent, g.other}, g.parent, g.parent, g.child)
+			}, []int{1, 4}},
+			{"không giao với phạm vi", func() *es.SearchEventsRequest { return g.request([]string{g.other}, g.parent, g.parent, g.child) }, []int{}},
+			{"người không có nhóm nào", func() *es.SearchEventsRequest {
+				req := g.request(nil, g.parent, g.parent)
+				req.Actor.AllGroups = false
+				return req
+			}, []int{}},
+			{"2.000 nhóm", func() *es.SearchEventsRequest { return g.request(nil, g.parent, manyGroups(g.parent)...) }, []int{1, 4}},
+			{"2.000 nhóm trong phạm vi dài bằng thế", func() *es.SearchEventsRequest {
+				groups := manyGroups(g.child)
+				return g.request(groups, g.child, groups...)
+			}, []int{2, 5}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				got, _ := g.numbers(t, tt.req())
+				require.Equal(t, tt.want, got)
+
+				count := tt.req()
+				count.Query = `class_uid=1007 | stats count by process.cmd_line`
+				out, err := g.srv.SearchEvents(t.Context(), count)
+				require.NoError(t, err)
+				require.EqualValues(t, len(tt.want), out.GetCounts().GetTotalEvents(), "số đếm phải khớp danh sách")
+
+				opened, certutil := tt.req(), "certutil"
+				opened.Query, opened.Group = count.Query, &es.EventGroup{Field: "process.cmd_line", Value: &certutil}
+				got, _ = g.numbers(t, opened)
+				require.Equal(t, tt.want, got, "mở một dòng của bảng đếm")
+			})
+		}
+	})
+
+	t.Run("nhóm gốc là đúng câu của lúc không lọc", func(t *testing.T) {
+		for name, scope := range map[string][]string{"toàn bộ nhóm": nil, "hai nhóm": {g.parent, g.other}} {
+			g.sent()
+			want, _ := g.numbers(t, g.request(scope, ""))
+			plain := g.sent()
+			got, _ := g.numbers(t, g.request(scope, contract.RootGroupID))
+			require.Equal(t, want, got, name)
+			require.NotEmpty(t, plain, name)
+			require.Equal(t, plain, g.sent(), name)
+		}
+	})
+
+	t.Run("dời nhóm giữa hai trang", func(t *testing.T) {
+		page := func(cursor, group string, groups ...string) *es.SearchEventsRequest {
+			req := g.request(nil, group, groups...)
+			req.Limit, req.Cursor = 1, cursor
+			return req
+		}
+		first, cursor := g.numbers(t, page("", g.parent, g.parent, g.child))
+		require.Equal(t, []int{1}, first)
+		// Nhóm con vừa bị dời đi, nhóm khác vừa được dời vào: trang sau theo cây mới, không báo cursor hỏng.
+		second, next := g.numbers(t, page(cursor, g.parent, g.parent, g.other))
+		require.Equal(t, []int{3}, second)
+		third, next := g.numbers(t, page(next, strings.ToUpper(g.parent), g.parent, g.other))
+		require.Equal(t, []int{4}, third)
+		require.Empty(t, next)
+
+		_, unfiltered := g.numbers(t, page("", ""))
+		for name, req := range map[string]*es.SearchEventsRequest{
+			"đổi sang nhóm khác":         page(cursor, g.child, g.child),
+			"bỏ lọc nhóm":                page(cursor, ""),
+			"thêm lọc nhóm":              page(unfiltered, g.parent, g.parent),
+			"đổi sang nhóm gốc":          page(cursor, contract.RootGroupID),
+			"từ không lọc sang nhóm gốc": page(unfiltered, contract.RootGroupID),
+		} {
+			_, err := g.srv.SearchEvents(t.Context(), req)
+			require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+		}
+	})
+
+	// Một lỗi ở bên gọi phải ra lỗi, không được thành "không lọc" mà không ai biết.
+	t.Run("yêu cầu lệch", func(t *testing.T) {
+		g.sent()
+		for name, req := range map[string]*es.SearchEventsRequest{
+			"có nhóm đã chọn mà thiếu danh sách": g.request(nil, g.parent),
+			"có danh sách mà thiếu nhóm đã chọn": g.request(nil, "", g.parent),
+			"danh sách có phần tử rỗng":          g.request(nil, g.parent, g.parent, ""),
+			"danh sách có phần tử toàn số 0":     g.request(nil, g.parent, uuid.Nil.String()),
+			"nhóm đã chọn không phải UUID":       g.request(nil, "Kế toán", g.parent),
+			"nhóm đã chọn toàn số 0":             g.request(nil, uuid.Nil.String(), g.parent),
+		} {
+			_, err := g.srv.SearchEvents(t.Context(), req)
+			require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+		}
+		require.Empty(t, g.sent(), "không câu nào tới kho")
+	})
+
+	t.Run("kiểm toán ghi nhóm đã chọn, không ghi danh sách", func(t *testing.T) {
+		reader := uuid.NewString()
+		req := g.request(nil, g.parent, g.parent, g.child)
+		req.Actor.UserId = reader
+		g.numbers(t, req)
+		var details string
+		require.NoError(t, eventSearchOwnerDB.QueryRowContext(t.Context(),
+			`SELECT details FROM audit_events WHERE actor_id = $1 AND action = 'events.search'`, reader).Scan(&details))
+		require.Contains(t, details, `"group_id": "`+g.parent+`"`)
+		require.NotContains(t, details, g.child)
+	})
 }

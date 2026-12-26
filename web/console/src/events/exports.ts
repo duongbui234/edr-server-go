@@ -10,6 +10,7 @@ export const exportJobSchema = z.object({
   to: z.iso.datetime(),
   time_basis: z.enum(["event", "received"]),
   format: z.enum(["csv", "jsonl"]),
+  group_id: z.uuid().nullish(), // Nhóm đã chọn lúc bấm Xuất, tệp gồm cả nhóm con; không có là không lọc theo nhóm.
   state: z.enum(["queued", "running", "done", "failed", "cancelled"]),
   // Mã lý do hỏng của việc failed, hoặc EXPORT_SCOPE_CHANGED trên việc done mà người xem không còn tải được.
   reason: z.string().optional(),
@@ -27,15 +28,20 @@ export const stateLabels: Record<ExportJob["state"], string> = {
   queued: "Đang chờ", running: "Đang xuất", done: "Xong", failed: "Hỏng", cancelled: "Đã huỷ",
 };
 
-// Thân yêu cầu tạo việc từ bộ lọc đang xem của trang Sự kiện: câu đã ghép bản cài và loại, khoảng giờ và mốc
-// thời gian. Cận vắng thì server chốt mặc định như lượt tìm; trang Tệp xuất hiện khoảng đã chốt.
+// Thân yêu cầu tạo việc từ bộ lọc đang xem của trang Sự kiện: câu đã ghép bản cài và loại, nhóm, khoảng giờ và
+// mốc thời gian. Cận vắng thì server chốt mặc định như lượt tìm; trang Tệp xuất hiện khoảng đã chốt.
 export function exportBody(params: URLSearchParams, format: ExportFormat): Record<string, string> {
   const body: Record<string, string> = { query: ruleQueryFromSearch(params), format };
-  for (const key of ["time_basis", "from", "to"]) {
+  for (const key of ["group_id", "time_basis", "from", "to"]) {
     const value = params.get(key);
     if (value) body[key] = value;
   }
   return body;
+}
+
+// Nhóm mà một tệp xuất gồm. Không có tên thì hiện ID.
+export function exportGroupText(groupID: string, names: ReadonlyMap<string, string>): string {
+  return `Nhóm: ${names.get(groupID) ?? groupID} và nhóm con`;
 }
 
 // Câu cho từng lý do một việc hỏng, nói người dùng làm gì tiếp.

@@ -20,6 +20,12 @@
 
 **Thay đổi 24/12/2026** Ticket 37 (nghiệm thu Đợt 5), không đổi quyết định nào ở mục 1; sửa theo code review cả đợt và số đo. Các điểm người viết chốt, chờ người dùng xem ở PR Đợt 5. (1) Đếm: sau khi kho hết bộ nhớ, chỉ thử lát dài gấp đôi sau tám lát đạt liền nhau; trước đó cứ một câu đạt là một câu hỏng và đếm mọi sự kiện của 24 giờ quá hạn. (2) Cây: câu chọn ứng viên gộp bản gửi lại; thêm lượt đọc giờ kết thúc cho các nút cha. (3) `EventCounts` thêm `from`, `to`; bấm một nhóm thì tìm đúng khoảng đã đếm. (4) Đã làm các số đo của mục 12. (5) Việc xuất: lượt dọn chạy riêng, không chờ việc đang xuất; việc không đọc lại được nhóm hay khoảng chặn thì hỏng ngay. Sửa theo: Trạng thái, mục 3, 6, 9.2, 10, 12, 16; 06.23 mục 3; 04.3 mục 8.1, 9.9, 11.5. Chưa sửa theo: không.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Tìm, đếm và xuất tệp nhận thêm `group_id` để lọc theo nhóm Máy, gồm cả nhóm con; trang Sự kiện có thêm ô chọn nhóm. Sửa theo: mục 5.3, 5.4 (mới), 10, 11. (2) Việc xuất nhớ nhóm đã chọn ở cột `filter_group_id`. Sửa theo: mục 8.2, 11. Chưa sửa theo: khối Protobuf ở mục 10 và ở 06.23 mục 3, cùng OpenAPI nháp, đổi cùng mã.
+
+**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào; hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Event Search đòi nhóm đã chọn và danh sách đã bung đi cùng nhau, thiếu một thì `INVALID_ARGUMENT`; chỉ nhóm gốc được đi không kèm danh sách. Nhờ vậy một lỗi ở bên gọi không thành "không lọc". (2) Dấu vân tay của cursor chỉ thêm nhóm khi có lọc, nên cursor cấp trước lúc nâng cấp vẫn dùng được. Khối Protobuf ở 06.23 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Sửa theo: mục 5.4, 8.2, 10. Chưa sửa theo: phần trang ở mục 11 và OpenAPI nháp.
+
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Trang Sự kiện có ô chọn nhóm và trang Tệp xuất ghi nhóm đã lọc; OpenAPI nháp đã có `group_id`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. (2) Điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: đang lọc nhóm mà bấm **Lưu** hoặc **Tạo luật** thì trang nói rõ bộ lọc nhóm không đi theo. Sửa theo: mục 11. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:
@@ -168,9 +174,21 @@ Huỷ lát **không** dựa vào việc đóng kết nối: qua HTTPS, ClickHous
 
 ### 5.3 Phân trang và giới hạn
 
-- Cỡ trang mặc định 50, tối đa 200. `next_cursor` giữ khoảng giờ đã chốt ở trang đầu, **khoá cuối đã xử lý xong**, và dấu vân tay của câu cùng các ô lọc; dùng cursor với câu khác thì trả 400. Khoá là (giờ, ID) của dòng cuối đã qua câu 2; khi dừng ở đầu một lát thì chỉ có giờ, không có ID. `searched_to` là giờ của khoá đó, nên **Tìm tiếp** không đọc lại phần đã trả.
+- Cỡ trang mặc định 50, tối đa 200. `next_cursor` giữ khoảng giờ đã chốt ở trang đầu, **khoá cuối đã xử lý xong**, và dấu vân tay của câu cùng các ô lọc; dùng cursor với câu khác thì trả 400. Khi lọc theo nhóm Máy (mục 5.4), dấu vân tay tính **nhóm đã chọn**, không tính danh sách đã bung. Khoá là (giờ, ID) của dòng cuối đã qua câu 2; khi dừng ở đầu một lát thì chỉ có giờ, không có ID. `searched_to` là giờ của khoá đó, nên **Tìm tiếp** không đọc lại phần đã trả.
 - Mỗi người 2 lượt, cả instance 8 lượt cùng lúc, chung với đường đọc hiện có.
 - Trang Sự kiện dùng tuyến mới cho cả khi không gõ câu nào. `GET /events` giữ nguyên.
+
+### 5.4 Lọc theo nhóm Máy
+
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha)). Phía server đã có mã (ticket 23 của Phase 4).
+
+Trước Đợt 2 của Phase 4, trang Sự kiện chỉ có phạm vi nhóm của người xem, chưa có ô chọn nhóm. Ô mới lọc theo **nhóm lúc nhận**: chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi của người xem, gồm cả nhóm con đã xoá trong 460 ngày gần nhất.
+
+- API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID cùng nhóm đã chọn. Không gọi được thì trả 503, không đoán và không trả kết quả thiếu.
+- Event Search giao danh sách đó với phạm vi của người xem, rồi dùng kết quả làm phạm vi đọc. Phần giao rỗng thì trả rỗng. Có nhóm đã chọn mà thiếu danh sách, hoặc ngược lại, thì từ chối; chỉ nhóm gốc được đi không kèm danh sách. Các câu ClickHouse ở mục 5.1 và 6 giữ nguyên. Áp cho danh sách, đếm và xuất tệp.
+- Chọn nhóm gốc là không lọc theo nhóm, nên câu đọc giống hệt lúc không lọc. Đo ngày 26/12/2026 trên 300.000 sự kiện của 24 giờ, máy phát triển đang chạy việc khác, trung vị 7 lượt của trang đầu: không lọc 200 ms, nhóm gốc 200 ms, một nhóm 126 ms, danh sách 2.000 nhóm 116 ms.
+- Mỗi trang kết quả bung lại cây một lần. Cây đổi giữa hai trang thì **Tải thêm** vẫn chạy, trang sau theo cây mới.
+- Event Search nâng cấp **trước** API Gateway và lùi bản **sau** nó. Bản cũ bỏ qua danh sách nhóm và trả sự kiện của mọi nhóm trong phạm vi mà không báo gì.
 
 ## 6. Đếm
 
@@ -335,6 +353,8 @@ RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to
           extract(epoch FROM clock_timestamp() - started_at); -- Giây đã trôi theo đồng hồ PostgreSQL, để tính hạn 30 phút.
 ```
 
+**Cột `filter_group_id`** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt). Migration `00006` của Event Search thêm cột này vào `export_job`: nhóm Máy đã chọn lúc bấm **Xuất**, NULL là không lọc. Cột chỉ để trang ghi tên nhóm. Quyền đọc vẫn theo `all_groups` và `group_ids`, là phạm vi của người tạo đã thu hẹp theo nhóm đã chọn (mục 5.4). SQL nằm ở LLD 9.3.
+
 ### 8.3 Nội dung tệp
 
 - **CSV**: UTF-8 có BOM, RFC 4180, chặn công thức như [06.23 mục 8.7](23-danh-tinh-va-quan-tri.md). Cột: `time`, `received_at`, `hostname`, `agent_id`, `class_uid`, `activity_id`, `status_id`, `severity_id`, `user_name`, `src_ip`, `dst_ip`, `process_name`, `process_path`, `process_cmd_line`, `file_path`, `event_id`. Giờ theo UTC, luôn đủ ba chữ số mili giây.
@@ -439,12 +459,12 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Trả danh sách hoặc bảng đếm; bảng đếm kèm khoảng đã đếm (`from`, `to`). Dùng POST vì câu dài tới 8.192 ký tự |
+| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Thêm `group_id` tuỳ chọn: nhóm **Máy** cần lọc (mục 5.4), khác với `group` là một dòng của bảng đếm. Trả danh sách hoặc bảng đếm; bảng đếm kèm khoảng đã đếm (`from`, `to`). Dùng POST vì câu dài tới 8.192 ký tự |
 | `GET /events/{event_id}/process-tree?event_time=` | `events.read` | Cây của mục 9 |
 | `GET /saved-queries` | `events.read` | Của mình và được chia sẻ |
 | `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT` gửi `version` trong thân, `DELETE` gửi ở `?version=`; lệch thì 409 `SAVED_QUERY_CHANGED`. Trùng tên: 409 `SAVED_QUERY_NAME_TAKEN`; quá 100: 409 `SAVED_QUERY_LIMIT` |
 | `GET /events/exports` | `events.export` | Việc của mình trong 24 giờ |
-| `POST /events/exports` | `events.export`, có CSRF | Tạo việc |
+| `POST /events/exports` | `events.export`, có CSRF | Tạo việc. Nhận thêm `group_id` tuỳ chọn; việc xuất trả lại `group_id` đã chọn, vắng khi không lọc |
 | `POST /events/exports/{id}/cancel` | `events.export`, có CSRF | Huỷ việc chưa xong, hoặc xoá tệp |
 | `GET /events/exports/{id}/file` | `events.export` | Tệp, `Cache-Control: no-store` |
 
@@ -456,7 +476,7 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 
 Thân yêu cầu của tuyến tìm, truy vấn đã lưu và xuất tệp tối đa 64 KiB (trần chung 8 KiB từ chối một câu 8.192 ký tự hợp lệ). Truy vấn đã lưu và xuất tệp cần PostgreSQL của Event Search; khi Event Search chạy không có database (kiểm toán tắt) thì các tuyến đó trả 503.
 
-Kiểm toán: `events.search` (câu, khoảng giờ, số dòng), `events.process_tree` (object là sự kiện), `saved_query.create`, `saved_query.update`, `saved_query.delete`, `events.export`, `events.export_download`, `events.export_cancel`. Lượt đọc ghi trước khi trả kết quả, ghi lỗi thì không trả, như hiện nay.
+Kiểm toán: `events.search` (câu, khoảng giờ, số dòng), `events.process_tree` (object là sự kiện), `saved_query.create`, `saved_query.update`, `saved_query.delete`, `events.export`, `events.export_download`, `events.export_cancel`. Lượt đọc ghi trước khi trả kết quả, ghi lỗi thì không trả, như hiện nay. Khi lọc theo nhóm Máy, `events.search` và `events.export` ghi `group_id` đã chọn, không ghi cả danh sách đã bung.
 
 ```text
 // Thêm vào EventSearchService (event_search.proto). Trường actor và holds như ReadEventsRequest.
@@ -519,9 +539,9 @@ Khối trên là phác thảo; ticket đầu tiên dùng tới RPC nào thì vi�
 
 ## 11. Trang
 
-- **Sự kiện** (`/events`): ô câu truy vấn trên cùng, khoảng giờ, bản cài, loại. Câu và khoảng giờ nằm trên URL để gửi link được. Nút **Tìm**, **Lưu**, **Xuất**, **Tạo luật**. Bảng đếm thay danh sách khi câu có `stats`. Lỗi câu chỉ đúng vị trí và gắn với ô bằng `aria-describedby`.
+- **Sự kiện** (`/events`): ô câu truy vấn trên cùng, khoảng giờ, bản cài, loại. Câu và khoảng giờ nằm trên URL để gửi link được. Nút **Tìm**, **Lưu**, **Xuất**, **Tạo luật**. Bảng đếm thay danh sách khi câu có `stats`. Lỗi câu chỉ đúng vị trí và gắn với ô bằng `aria-describedby`. Ô chọn nhóm hiện theo cây, có phần "Nhóm đã xoá" ở cuối, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con". Câu truy vấn không diễn đạt được nhóm, nên khi đang lọc nhóm thì hộp **Lưu** và chỗ nút **Tạo luật** nói rõ bộ lọc đó không đi theo.
 - **Truy vấn đã lưu**: danh sách bên trong trang Sự kiện, chia "Của tôi" và "Của đội", mở là điền câu và chạy.
-- **Tệp xuất** (`/events/exports`): việc đang chạy với số sự kiện đã lấy, tệp tải được và giờ hết hạn.
+- **Tệp xuất** (`/events/exports`): việc đang chạy với số sự kiện đã lấy, tệp tải được và giờ hết hạn. Việc có lọc theo nhóm thì ghi "Nhóm: Kế toán và nhóm con".
 - **Cây tiến trình** (`/events/{event_id}/tree?time=`): mở từ chi tiết sự kiện (khi sự kiện có PID) và từ sự kiện mẫu loại tiến trình của cảnh báo (04.3 mục 9.12 bước 4). Dùng `role="tree"`, đi bằng phím mũi tên; nút của sự kiện đang xem được đánh dấu bằng chữ.
 
 ## 12. Cấu hình, số đo, triển khai

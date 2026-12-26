@@ -5,7 +5,8 @@ const token = "a".repeat(43);
 const refreshedToken = "b".repeat(43);
 const cookie = "__Host-edr_session=fixture; Path=/; Secure; HttpOnly; SameSite=Strict";
 const clearCookie = `${cookie}; Max-Age=0`;
-const emptyMachines = { items: [], groups: [], next_cursor: null };
+const emptyMachines = { items: [], next_cursor: null };
+const emptyTree = { groups: [], deleted: [] }; // Cây nhóm: trang Máy và Cảnh báo đọc để lấy tên nhóm.
 const emptyAlerts = { items: [], next_cursor: null };
 const stillActiveNone = { still_active: 0, tallies: [] }; // Số ở đầu trang Cảnh báo, trang mở ngay sau đăng nhập.
 
@@ -55,6 +56,7 @@ test("đăng nhập, khôi phục phiên với CSRF mới và đăng xuất", as
       return route.fulfill({ json: session(token), headers: { "set-cookie": cookie } });
     }
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/agent-groups/tree") return route.fulfill({ json: emptyTree });
     if (path === "/api/v1/alerts") return route.fulfill({ json: emptyAlerts });
     if (path === "/api/v1/alerts/summary") return route.fulfill({ json: stillActiveNone });
     expect(path).toBe("/api/v1/auth/logout");
@@ -100,6 +102,7 @@ test("403 giữ phiên, 401 đưa về đăng nhập", async ({ page }) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/session")) return route.fulfill({ json: session(token) });
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/agent-groups/tree") return route.fulfill({ json: emptyTree });
     expect(path).toBe("/api/v1/auth/logout");
     expect(route.request().headers()["x-csrf-token"]).toBe(token);
     if (failedLogout) return route.fulfill({ status: 401, json: problem("SESSION_INVALID") });
@@ -137,6 +140,7 @@ test("phiên hạn chế chỉ mở đổi mật khẩu, tải lại yêu cầu 
       return route.fulfill({ json: session(token, restricted) });
     }
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/agent-groups/tree") return route.fulfill({ json: emptyTree });
     if (path === "/api/v1/alerts") return route.fulfill({ json: emptyAlerts });
     if (path === "/api/v1/alerts/summary") return route.fulfill({ json: stillActiveNone });
     expect(path).toBe("/api/v1/auth/password/change");

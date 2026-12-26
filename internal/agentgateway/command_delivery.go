@@ -23,24 +23,30 @@ var errCommandsWaiting = errors.New("có thể có lệnh chờ gửi xuống Ag
 // kênh giữ một tín hiệu, nên nhiều thông báo dồn gộp thành một lần hỏi. Tín
 // hiệu tới khi vòng đang hỏi thì còn nằm lại và cho thêm đúng một lần nữa, vì
 // lệnh mới có thể được tạo sau khi lần đang chạy đã đọc kho.
-func (c *checkedStream) wakeCommands() {
+func (c *checkedStream) wakeCommands() { signal(c.commands) }
+
+// signal đặt một tín hiệu vào kênh một chỗ wake mà không chờ; đã có tín hiệu nằm
+// sẵn thì thôi.
+func signal(wake chan<- struct{}) {
 	select {
-	case c.commands <- struct{}{}:
+	case wake <- struct{}{}:
 	default: // Đã có một tín hiệu chờ sẵn.
 	}
 }
 
 // wakeAgent đánh thức mọi stream của một Agent mà tiến trình này đang giữ. Khác
-// hai loại thông báo cũ, không gọi CheckSessions trước: FetchCommands tự kiểm
-// phiên, và thông báo sai chỉ tốn một lần hỏi (LLD 9.3 mục 3).
+// hai loại thông báo cũ, không gọi CheckSessions trước: FetchCommands và
+// FetchPolicy tự kiểm phiên, và thông báo sai chỉ tốn một lần hỏi (LLD 9.3 mục 3).
 //
 // Tham số:
-//   - agentID: Agent trong thông báo COMMAND_PENDING, UUID dạng chuẩn.
+//   - agentID: Agent trong thông báo COMMAND_PENDING hoặc POLICY_CHANGED, UUID
+//     dạng chuẩn.
+//   - wake:    việc cần đánh thức, wakeCommands hoặc wakePolicies.
 //
 // Không làm gì khi Agent đang nối vào Gateway khác hoặc đang tắt.
-func (s *SessionChecks) wakeAgent(agentID string) {
+func (s *SessionChecks) wakeAgent(agentID string, wake func(*checkedStream)) {
 	for _, stream := range s.snapshot(agentID) {
-		stream.wakeCommands()
+		wake(stream)
 	}
 }
 

@@ -2,6 +2,7 @@ package alertmanagement_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	agents "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -22,8 +24,10 @@ import (
 
 // inventory là kho Máy của một test: Agent Management thật trên database riêng.
 type inventory struct {
-	client am.AgentAdministrationServiceClient // Client mTLS mang danh tính API Gateway.
-	admin  *sql.DB                             // Superuser trên database đó, để ghi thẳng Máy và bản cài.
+	client   am.AgentAdministrationServiceClient // Client mTLS mang danh tính API Gateway.
+	policies am.AgentPolicyServiceClient         // Cùng kết nối, đường cây nhóm.
+	admin    *sql.DB                             // Superuser trên database đó, để ghi thẳng Máy, bản cài và nhóm.
+	stop     func()                              // Dừng Agent Management, như khi dịch vụ sập.
 }
 
 // startInventory dựng Agent Management thật (cổng quản trị mTLS) trên một database
@@ -52,7 +56,10 @@ func startInventory(t *testing.T) inventory {
 		grpc.WithTransportCredentials(credentials.NewTLS(load(mtls.APIGateway).ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	return inventory{client: am.NewAgentAdministrationServiceClient(conn), admin: open("postgres")}
+	return inventory{
+		client: am.NewAgentAdministrationServiceClient(conn), policies: am.NewAgentPolicyServiceClient(conn),
+		admin: open("postgres"), stop: server.Stop,
+	}
 }
 
 // machine ghi một Máy với các bản cài cho trước, bản đầu là bản đang dùng và các
@@ -94,6 +101,131 @@ func (i inventory) machine(t *testing.T, group uuid.UUID, hostname string, agent
 	return machineID
 }
 
+// group ghi thẳng một nhóm dưới parent. deletedDays là số ngày từ lúc xoá; 0 là nhóm đang dùng.
+func (i inventory) group(t *testing.T, id, parent uuid.UUID, deletedDays int) {
+	t.Helper()
+	_, err := i.admin.ExecContext(t.Context(), `
+		INSERT INTO agent_group (group_id, name, parent_id, deleted_at)
+		VALUES ($1, $2, $3, CASE WHEN $4::int > 0 THEN now() - make_interval(days => $4::int) END)`, id, id.String(), parent, deletedDays)
+	require.NoError(t, err)
+}
+
+// TestConsoleFiltersAlertsByParentGroup đi từ HTTPS tới PostgreSQL của cả hai dịch vụ: chọn nhóm cha thì thấy
+// cảnh báo của nhóm con trong phạm vi, kể cả nhóm vừa xoá; cây đổi giữa hai trang thì vẫn tải thêm được; Agent
+// Management dừng thì báo lỗi chứ không trả thiếu hay trả thừa (LLD 9.3 mục 23.4, 27.2).
+func TestConsoleFiltersAlertsByParentGroup(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	root := uuid.MustParse(agents.RootGroupID)
+	child, deleted, forgotten, sibling, lost := groupB, uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for n, group := range []uuid.UUID{groupA, child, deleted, forgotten, sibling, lost} {
+		l.apply(t, newMessage(t, n+1, func(m *alertcontract.Message) {
+			m.Agents = []alertcontract.Agent{{ID: agentID(n + 1), GroupID: group, Hostname: "KT-01", LastSeen: baseDay}}
+		}))
+	}
+	tree := startInventory(t)
+	tree.group(t, groupA, root, 0)
+	tree.group(t, child, groupA, 0)
+	tree.group(t, deleted, child, 459)
+	tree.group(t, forgotten, groupA, 461)
+	tree.group(t, sibling, root, 0) // lost cố ý không có trong cây: nhóm mất sau khi khôi phục database.
+	c := l.startConsole(t, tree)
+	admin := c.login(t, "primary", "permanent-password")
+	onlyParent := c.createUser(t, admin, "analyst-cha", "soc_analyst", groupA)
+	parentAndDeleted := c.createUser(t, admin, "reader-cha", "read_only", groupA, deleted, sibling)
+	ids := func(numbers ...int) []string {
+		var out []string
+		for _, n := range numbers {
+			out = append(out, alertID(n).String())
+		}
+		return out
+	}
+	by := func(group uuid.UUID) string { return "?group_id=" + group.String() }
+
+	for _, tt := range []struct {
+		name  string
+		who   account
+		query string
+		want  []string
+	}{
+		{"nhóm cha gồm nhóm con và nhóm vừa xoá", admin, by(groupA), ids(3, 2, 1)},
+		{"nhóm con", admin, by(child), ids(3, 2)},
+		{"nhóm gốc thấy cả nhóm đã mất và nhóm xoá lâu", admin, by(root), ids(6, 5, 4, 3, 2, 1)},
+		{"nhóm đã mất vẫn lọc được theo ID", admin, by(lost), ids(6)},
+		{"kèm bộ lọc khác", admin, by(groupA) + "&severity=5", nil},
+		{"chỉ được cấp nhóm cha", onlyParent, by(groupA), ids(1)},
+		{"được cấp nhóm cha và nhóm cháu", parentAndDeleted, by(groupA), ids(3, 1)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			listed, page := c.list(t, tt.who, tt.query)
+			require.Equal(t, tt.want, listed)
+			require.Nil(t, page.Next)
+			if strings.Contains(tt.query, "&") {
+				return // Số đếm chỉ nhận bộ lọc nhóm.
+			}
+			out := c.call(t, tt.who, http.MethodGet, "/alerts/summary"+tt.query, "")
+			require.Equal(t, http.StatusOK, out.status, out.body)
+			var summary struct {
+				Tallies []struct {
+					Count int `json:"count"`
+				} `json:"tallies"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out.body), &summary))
+			total := 0
+			for _, tally := range summary.Tallies {
+				total += tally.Count
+			}
+			require.Equal(t, len(tt.want), total, "số đếm phải khớp danh sách")
+		})
+	}
+
+	t.Run("nhóm ngoài phạm vi", func(t *testing.T) {
+		for _, path := range []string{"/alerts", "/alerts/summary"} {
+			out := c.call(t, onlyParent, http.MethodGet, path+by(child), "")
+			require.Equal(t, http.StatusForbidden, out.status, out.body)
+		}
+		var audits int
+		require.NoError(t, tree.admin.QueryRowContext(t.Context(), `
+			SELECT count(*) FROM audit_events WHERE actor_id = $1 AND action = 'agent_group.read' AND object_id = $2 AND outcome = 'failure'`,
+			onlyParent.id, child.String()).Scan(&audits))
+		require.Equal(t, 2, audits)
+	})
+
+	t.Run("dời nhóm giữa hai trang", func(t *testing.T) {
+		listed, first := c.list(t, admin, by(groupA)+"&limit=1")
+		require.Equal(t, ids(3), listed)
+		require.NotNil(t, first.Next)
+		_, err := tree.admin.ExecContext(t.Context(), "UPDATE agent_group SET parent_id = $2 WHERE group_id = $1", child, root)
+		require.NoError(t, err)
+		listed, second := c.list(t, admin, by(groupA)+"&limit=1&cursor="+url.QueryEscape(*first.Next))
+		require.Equal(t, ids(1), listed, "trang sau theo cây mới, không lặp dòng đã trả")
+		require.Nil(t, second.Next)
+	})
+
+	t.Run("2.000 nhóm", func(t *testing.T) {
+		_, err := tree.admin.ExecContext(t.Context(), `
+			INSERT INTO agent_group (group_id, name, parent_id)
+			SELECT gen_random_uuid(), 'nhiều ' || n, $1 FROM generate_series(1, $2::int - (SELECT count(*)::int FROM agent_group)) AS n`,
+			groupA, agents.MaxKnownGroups)
+		require.NoError(t, err)
+		listed, _ := c.list(t, admin, by(groupA))
+		require.Equal(t, ids(1), listed)
+	})
+
+	t.Run("Agent Management dừng", func(t *testing.T) {
+		tree.stop()
+		for _, path := range []string{"/alerts", "/alerts/summary"} {
+			for _, group := range []uuid.UUID{groupA, root} {
+				out := c.call(t, admin, http.MethodGet, path+by(group), "")
+				require.Equal(t, http.StatusServiceUnavailable, out.status, out.body)
+				require.Contains(t, out.body, "Chưa đọc được cây nhóm")
+			}
+			out := c.call(t, admin, http.MethodGet, path, "")
+			require.Equal(t, http.StatusOK, out.status, "không lọc theo nhóm thì trang vẫn chạy: %s", out.body)
+		}
+	})
+}
+
 // TestConsoleFiltersAlerts đi hết đường của bộ lọc từ HTTPS tới PostgreSQL, qua
 // Identity & Access, Agent Management và Alert Management thật: lọc theo Máy gồm
 // cả bản cài cũ, người chỉ có một nhóm không dò được Máy của nhóm khác, và quyền
@@ -116,7 +248,7 @@ func TestConsoleFiltersAlerts(t *testing.T) {
 	reinstalled := machines.machine(t, groupA, "KT-01", 5, 1)
 	director := machines.machine(t, groupB, "GD-TONG", 2)
 	bare := machines.machine(t, groupA, "KT-99") // Máy không còn bản cài nào: hiếm, nhưng không được thành "không lọc".
-	c := l.startConsole(t, machines.client)
+	c := l.startConsole(t, machines)
 	admin := c.login(t, "primary", "permanent-password")
 	userA := c.createUser(t, admin, "analyst-a", "soc_analyst", groupA)
 	userB := c.createUser(t, admin, "reader-b", "read_only", groupB)
@@ -146,7 +278,6 @@ func TestConsoleFiltersAlerts(t *testing.T) {
 		{"người nhóm A tìm tên Máy của nhóm B", userA, "?q=GD-TONG", nil},
 		{"người nhóm B tìm tên Máy của mình", userB, "?q=gd-", ids(3)},
 		{"người nhóm B tìm tên Máy của nhóm A", userB, "?q=KT-0", nil},
-		{"người nhóm A lọc nhóm B", userA, "?group_id=" + groupB.String(), nil},
 		{"người nhóm A lọc nhóm A", userA, "?group_id=" + groupA.String(), ids(4, 3, 2, 1)},
 		{"tìm kèm trạng thái", admin, "?status=new&q=" + url.QueryEscape("đăng nhập"), ids(4, 3, 2, 1)},
 	} {
@@ -156,6 +287,13 @@ func TestConsoleFiltersAlerts(t *testing.T) {
 			require.Nil(t, page.Next)
 		})
 	}
+
+	// Chọn nhóm ngoài phạm vi là yêu cầu bị từ chối, không phải trang rỗng: rỗng sẽ bị hiểu là nhóm đó yên.
+	t.Run("người nhóm A lọc nhóm B", func(t *testing.T) {
+		out := c.call(t, userA, http.MethodGet, "/alerts?group_id="+groupB.String(), "")
+		require.Equal(t, http.StatusForbidden, out.status, out.body)
+		require.Contains(t, out.body, `"code":"FORBIDDEN"`)
+	})
 
 	t.Run("chuỗi tìm quá ngắn", func(t *testing.T) {
 		out := c.call(t, userA, http.MethodGet, "/alerts?q=K", "")

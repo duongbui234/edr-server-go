@@ -40,6 +40,9 @@ import (
 type ServerOptions struct {
 	// Downlink phát gợi ý sau commit; lab không dựng Kafka có thể để nil.
 	Downlink *kgo.Client
+	// PolicyNotices phát gợi ý "policy đổi" ở vòng nền; bên gọi chạy Run của nó.
+	// nil thì Agent chỉ nhận policy ở lần đối chiếu 60 giây.
+	PolicyNotices *PolicyNotices
 	// AgentCertTTL: hạn chứng chỉ agent cấp lúc Enroll. 04.3 mục 9.7: 10 năm;
 	// đặt ngắn hơn để thử chứng chỉ hết hạn (06.11).
 	AgentCertTTL time.Duration
@@ -63,6 +66,9 @@ type ServerOptions struct {
 	// CommandMetrics đếm lệnh kết thúc vì có lệnh mới, bị huỷ, bị thu hồi hoặc thay
 	// bản cài; lab dựng gRPC riêng có thể để nil.
 	CommandMetrics *CommandMetrics
+	// PolicyMetrics đếm báo cáo policy sai và đo thời gian Agent áp policy; lab
+	// dựng gRPC riêng có thể để nil.
+	PolicyMetrics *PolicyMetrics
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -122,6 +128,19 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentCommandService_ListCommands_FullMethodName:                      {mtls.APIGateway},
 		amv1.AgentCommandService_GetCommand_FullMethodName:                        {mtls.APIGateway},
 		amv1.AgentCommandService_CancelCommand_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_FetchPolicy_FullMethodName:                        {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được lấy policy (LLD 9.3 mục 23.2).
+		amv1.AgentPolicyService_ReportPolicy_FullMethodName:                       {mtls.AgentGateway},
+		amv1.AgentPolicyService_GetGroupTree_FullMethodName:                       {mtls.APIGateway},
+		amv1.AgentPolicyService_ResolveGroupFilter_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentPolicyService_RenameAgentGroup_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_MoveAgentGroup_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_DeleteAgentGroup_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_MoveMachines_FullMethodName:                       {mtls.APIGateway},
+		amv1.AgentPolicyService_GetGroupPolicy_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_SaveGroupPolicy_FullMethodName:                    {mtls.APIGateway},
+		amv1.AgentPolicyService_ListPolicyVersions_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentPolicyService_GetPolicyVersion_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_RestorePolicyVersion_FullMethodName:               {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -130,6 +149,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
 	)
 	enrollment := &service{db: db, ca: ca, opts: opts}
+	gate := newTreeGate() // Một hàng chờ cho mọi đường sửa cây của tiến trình này.
 	amv1.RegisterAgentManagementServiceServer(srv, enrollment)
 	amv1.RegisterAgentAdministrationServiceServer(srv, &administrationService{
 		db: db, audit: opts.Audit, // Kiểm toán của Agent Management dùng chung giao dịch.
@@ -137,6 +157,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		lostAfter:          opts.LostAfter,          // Ngưỡng mất liên lạc áp dụng cho cả bảng và chi tiết.
 		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
 		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
+		gate:               gate,
 	})
 	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
 		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
@@ -145,6 +166,15 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		metrics:   opts.CommandMetrics,
 		now:       opts.PresenceNow, // Đồng hồ xét hạn của lệnh.
 		lostAfter: opts.LostAfter,   // Cùng phép tính online với trang Máy.
+	})
+	amv1.RegisterAgentPolicyServiceServer(srv, &policyService{
+		db: db, audit: opts.Audit, // Cây nhóm, policy và kiểm toán của chúng nằm trong một giao dịch.
+		log:       opts.Log, // Chi tiết lỗi kho chỉ nằm ở đây.
+		gate:      gate,
+		notices:   opts.PolicyNotices, // Gợi ý "policy đổi" sau commit.
+		metrics:   opts.PolicyMetrics,
+		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
+		lostAfter: opts.LostAfter,
 	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên
 	// báo SERVING ngay. Khi dừng, GracefulStop đóng cổng và Gateway thấy lỗi kết nối.
@@ -398,9 +428,13 @@ func invalidEnrollToken() error {
 }
 
 // lockEnrollmentToken tìm dòng token theo dấu tokenHash sau khi cầm khoá
-// install ID và Máy. Khi tìm thấy dòng, trả cả nhóm và giờ DB dù token mất
+// install ID và Máy, rồi giữ nhóm của token khỏi bị xoá tới khi tx kết thúc
+// (LLD 9.3 mục 20.2). Khi tìm thấy dòng, trả cả nhóm và giờ DB dù token mất
 // hiệu lực, để duyệt có thể xử lý hạn hồ sơ trước. CHECK trong DB
 // cùng khoá dòng giữ số lượt nhất quán khi nhiều bản cài tranh lượt cuối.
+//
+// Lỗi của token: TOKEN_INVALID khi không có, đã thu hồi hoặc nhóm của nó đã xoá;
+// TOKEN_EXPIRED; TOKEN_EXHAUSTED. Lỗi khác là lỗi kho, kèm enrollToken rỗng.
 func lockEnrollmentToken(ctx context.Context, tx *sql.Tx, tokenHash []byte) (enrollToken, error) {
 	var token enrollToken
 	var maxUses, usedCount int
@@ -416,10 +450,15 @@ func lockEnrollmentToken(ctx context.Context, tx *sql.Tx, tokenHash []byte) (enr
 	if err != nil {
 		return enrollToken{}, fmt.Errorf("đọc token: %w", err)
 	}
+	groupLive, err := lockLiveGroup(ctx, tx, token.group)
+	if err != nil {
+		return enrollToken{}, err
+	}
+	// Đọc giờ sau khi có cả hai khoá, vì chờ bên đang xoá nhóm có thể lâu hơn hạn còn lại của token.
 	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&token.now); err != nil {
 		return enrollToken{}, fmt.Errorf("đọc giờ kiểm token: %w", err)
 	}
-	if revoked {
+	if revoked || !groupLive {
 		return token, invalidEnrollToken()
 	}
 	if !token.now.Before(expiresAt) {

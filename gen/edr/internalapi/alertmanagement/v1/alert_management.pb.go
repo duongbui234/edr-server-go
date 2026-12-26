@@ -197,18 +197,21 @@ func (ExportFormat) EnumDescriptor() ([]byte, []int) {
 // nó. Cảnh báo phải khớp mọi trường được đặt; trường có nhiều giá trị thì khớp
 // một giá trị là đủ. Bộ lọc chỉ thu hẹp phạm vi của actor, không mở rộng được.
 type AlertFilter struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Statuses      []AlertStatus          `protobuf:"varint,1,rep,packed,name=statuses,proto3,enum=edr.internal.alertmanagement.v1.AlertStatus" json:"statuses,omitempty"` // Trạng thái cần lấy.
-	SeverityIds   []uint32               `protobuf:"varint,2,rep,packed,name=severity_ids,json=severityIds,proto3" json:"severity_ids,omitempty"`                         // 2 đến 5 theo OCSF.
-	Sources       []AlertSource          `protobuf:"varint,3,rep,packed,name=sources,proto3,enum=edr.internal.alertmanagement.v1.AlertSource" json:"sources,omitempty"`   // Nguồn phát hiện.
-	StillActive   bool                   `protobuf:"varint,4,opt,name=still_active,json=stillActive,proto3" json:"still_active,omitempty"`                                // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
-	RuleId        string                 `protobuf:"bytes,5,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`                                                // UUID luật, rỗng là mọi luật.
-	AgentIds      []string               `protobuf:"bytes,6,rep,name=agent_ids,json=agentIds,proto3" json:"agent_ids,omitempty"`                                          // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
-	GroupId       string                 `protobuf:"bytes,7,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                                             // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
-	ByEventTime   bool                   `protobuf:"varint,8,opt,name=by_event_time,json=byEventTime,proto3" json:"by_event_time,omitempty"`                              // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
-	From          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=from,proto3" json:"from,omitempty"`                                                                  // Cận dưới đóng, vắng mặt là không giới hạn.
-	To            *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=to,proto3" json:"to,omitempty"`                                                                     // Cận trên mở, vắng mặt là không giới hạn.
-	Query         string                 `protobuf:"bytes,11,opt,name=query,proto3" json:"query,omitempty"`                                                               // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Statuses    []AlertStatus          `protobuf:"varint,1,rep,packed,name=statuses,proto3,enum=edr.internal.alertmanagement.v1.AlertStatus" json:"statuses,omitempty"` // Trạng thái cần lấy.
+	SeverityIds []uint32               `protobuf:"varint,2,rep,packed,name=severity_ids,json=severityIds,proto3" json:"severity_ids,omitempty"`                         // 2 đến 5 theo OCSF.
+	Sources     []AlertSource          `protobuf:"varint,3,rep,packed,name=sources,proto3,enum=edr.internal.alertmanagement.v1.AlertSource" json:"sources,omitempty"`   // Nguồn phát hiện.
+	StillActive bool                   `protobuf:"varint,4,opt,name=still_active,json=stillActive,proto3" json:"still_active,omitempty"`                                // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
+	RuleId      string                 `protobuf:"bytes,5,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`                                                // UUID luật, rỗng là mọi luật.
+	AgentIds    []string               `protobuf:"bytes,6,rep,name=agent_ids,json=agentIds,proto3" json:"agent_ids,omitempty"`                                          // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
+	GroupId     string                 `protobuf:"bytes,7,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                                             // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
+	ByEventTime bool                   `protobuf:"varint,8,opt,name=by_event_time,json=byEventTime,proto3" json:"by_event_time,omitempty"`                              // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
+	From        *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=from,proto3" json:"from,omitempty"`                                                                  // Cận dưới đóng, vắng mặt là không giới hạn.
+	To          *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=to,proto3" json:"to,omitempty"`                                                                     // Cận trên mở, vắng mặt là không giới hạn.
+	Query       string                 `protobuf:"bytes,11,opt,name=query,proto3" json:"query,omitempty"`                                                               // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
+	// Các nhóm đã bung từ nhóm người dùng chọn (LLD 9.3 mục 23.4), rỗng là không lọc. Có mặt thì group_id bị
+	// bỏ qua; group_id giữ cho API Gateway bản cũ.
+	GroupIds      []string `protobuf:"bytes,12,rep,name=group_ids,json=groupIds,proto3" json:"group_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -318,6 +321,13 @@ func (x *AlertFilter) GetQuery() string {
 		return x.Query
 	}
 	return ""
+}
+
+func (x *AlertFilter) GetGroupIds() []string {
+	if x != nil {
+		return x.GroupIds
+	}
+	return nil
 }
 
 // Yêu cầu một trang cảnh báo.
@@ -1731,7 +1741,7 @@ var File_edr_internal_alertmanagement_v1_alert_management_proto protoreflect.Fil
 
 const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\n" +
-	"6edr/internal/alertmanagement/v1/alert_management.proto\x12\x1fedr.internal.alertmanagement.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\"\xcc\x03\n" +
+	"6edr/internal/alertmanagement/v1/alert_management.proto\x12\x1fedr.internal.alertmanagement.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\"\xe9\x03\n" +
 	"\vAlertFilter\x12H\n" +
 	"\bstatuses\x18\x01 \x03(\x0e2,.edr.internal.alertmanagement.v1.AlertStatusR\bstatuses\x12!\n" +
 	"\fseverity_ids\x18\x02 \x03(\rR\vseverityIds\x12F\n" +
@@ -1744,7 +1754,8 @@ const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\x04from\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x14\n" +
-	"\x05query\x18\v \x01(\tR\x05query\"\xca\x01\n" +
+	"\x05query\x18\v \x01(\tR\x05query\x12\x1b\n" +
+	"\tgroup_ids\x18\f \x03(\tR\bgroupIds\"\xca\x01\n" +
 	"\x11ListAlertsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12D\n" +
 	"\x06filter\x18\x02 \x01(\v2,.edr.internal.alertmanagement.v1.AlertFilterR\x06filter\x12\x14\n" +

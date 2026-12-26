@@ -39,11 +39,12 @@ const searchAction = "events.search"
 // searchQuery là lượt tìm đã kiểm: bộ lọc dùng cho kho, câu đã dịch và bằng chứng.
 type searchQuery struct {
 	readQuery
-	Query  string                  `json:"query"`           // Câu người dùng gõ; rỗng là mọi sự kiện.
-	Group  *openedGroup            `json:"group,omitempty"` // Nhóm của bảng đếm đang mở.
-	where  *pipe.Program           // Câu đã dịch; nil khi câu rỗng.
-	bucket *eventread.BucketFilter // Điều kiện kho của Group; nil khi không mở nhóm.
-	count  *countBy                // Khác nil: trả bảng đếm thay cho danh sách.
+	Query   string                  `json:"query"`              // Câu người dùng gõ; rỗng là mọi sự kiện.
+	Group   *openedGroup            `json:"group,omitempty"`    // Nhóm của bảng đếm đang mở.
+	GroupID string                  `json:"group_id,omitempty"` // Nhóm Máy đã chọn; danh sách đã bung nằm ở phạm vi đọc, không ghi vào bằng chứng.
+	where   *pipe.Program           // Câu đã dịch; nil khi câu rỗng.
+	bucket  *eventread.BucketFilter // Điều kiện kho của Group; nil khi không mở nhóm.
+	count   *countBy                // Khác nil: trả bảng đếm thay cho danh sách.
 }
 
 // openedGroup là nhóm của bảng đếm mà người dùng mở, ghi vào bằng chứng.
@@ -69,7 +70,8 @@ type searchCursor struct {
 	Filters string `json:"q"`            // Dấu vân tay; câu hay bộ lọc khác thì cursor không dùng được.
 }
 
-// SearchEvents tìm hoặc đếm sự kiện bằng câu truy vấn trong phạm vi nhóm của actor.
+// SearchEvents tìm hoặc đếm sự kiện bằng câu truy vấn trong phạm vi nhóm của actor, thu
+// hẹp thêm theo nhóm Máy đã chọn nếu có.
 // Trả dữ liệu sau khi commit bằng chứng kiểm toán. Câu chỉ có điều kiện, hoặc kèm một
 // nhóm đang mở, trả danh sách; hết giờ sau khi đã tìm được một phần thì trang có
 // complete = false. Câu có stats trả bảng đếm; hết giờ thì là lỗi, không trả số dở.
@@ -93,7 +95,12 @@ func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) 
 	if err != nil {
 		return nil, err
 	}
-	q, err := newSearchQuery(req, now)
+	// Áp trước mọi lượt đọc nên danh sách, bảng đếm và nhóm đang mở cùng một phạm vi.
+	scope, group, err := narrowScope(scope, req)
+	if err != nil {
+		return nil, err
+	}
+	q, err := newSearchQuery(req, group, now)
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +197,10 @@ func countEvents(ctx context.Context, view *eventread.View, q searchQuery, filte
 	return counts, nil
 }
 
-// newSearchQuery kiểm bộ lọc, cursor và câu truy vấn của req; now cho mặc định khoảng
-// giờ. Trả InvalidArgument; câu sai thì kèm mọi chỗ sai.
-func newSearchQuery(req *es.SearchEventsRequest, now time.Time) (searchQuery, error) {
+// newSearchQuery kiểm bộ lọc, cursor và câu truy vấn của req; group là nhóm Máy đã chọn
+// ở dạng chuẩn, từ narrowScope; now cho mặc định khoảng giờ. Trả InvalidArgument; câu
+// sai thì kèm mọi chỗ sai.
+func newSearchQuery(req *es.SearchEventsRequest, group string, now time.Time) (searchQuery, error) {
 	invalid := status.Error(codes.InvalidArgument, "bộ lọc tra cứu không hợp lệ")
 	cursor := req.GetCursor()
 	var page searchCursor
@@ -207,7 +215,7 @@ func newSearchQuery(req *es.SearchEventsRequest, now time.Time) (searchQuery, er
 	if err != nil {
 		return searchQuery{}, err
 	}
-	q := searchQuery{readQuery: filters, Query: req.GetQuery()}
+	q := searchQuery{readQuery: filters, Query: req.GetQuery(), GroupID: group}
 	parsed, where, err := compileSearch(q.Query)
 	if err != nil {
 		return searchQuery{}, err
@@ -289,9 +297,14 @@ func invalidQuery(query string, problems []pipe.Problem) error {
 }
 
 // fingerprint là dấu vân tay của câu, nhóm đang mở và các ô lọc, không gồm khoảng giờ
-// (cursor giữ riêng) và cỡ trang (đổi giữa các trang được).
+// (cursor giữ riêng) và cỡ trang (đổi giữa các trang được). Nhóm Máy tính theo nhóm đã
+// chọn, không theo danh sách đã bung: cây nhóm đổi giữa hai trang thì vẫn tải thêm được.
 func (q searchQuery) fingerprint() (string, error) {
-	raw, err := json.Marshal([]any{q.Query, q.AgentID, q.ClassUID, q.TimeBasis, q.Group})
+	parts := []any{q.Query, q.AgentID, q.ClassUID, q.TimeBasis, q.Group}
+	if q.GroupID != "" { // Chỉ thêm khi có lọc, để cursor do bản trước cấp vẫn dùng được sau khi nâng cấp.
+		parts = append(parts, q.GroupID)
+	}
+	raw, err := json.Marshal(parts)
 	if err != nil {
 		return "", err
 	}

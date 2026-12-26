@@ -37,7 +37,7 @@ const exportOpenIndex = "export_job_one_open"
 
 // exportColumns là các cột của một việc xuất mà người dùng được thấy, theo đúng thứ tự
 // scanExport đọc.
-const exportColumns = `job_id, query, range_from, range_to, time_basis, format, state, coalesce(reason, ''), row_count, created_at, expires_at`
+const exportColumns = `job_id, query, range_from, range_to, time_basis, format, state, coalesce(reason, ''), row_count, created_at, expires_at, coalesce(filter_group_id::text, '')`
 
 // scanExport đọc một dòng theo exportColumns; extra nhận thêm các cột đứng sau.
 func scanExport(row interface{ Scan(...any) error }, extra ...any) (*es.ExportJob, error) {
@@ -45,7 +45,7 @@ func scanExport(row interface{ Scan(...any) error }, extra ...any) (*es.ExportJo
 	var from, to, created time.Time
 	var expires sql.NullTime
 	err := row.Scan(append([]any{&job.JobId, &job.Query, &from, &to, &job.TimeBasis, &job.Format, &job.State,
-		&job.Reason, &job.RowCount, &created, &expires}, extra...)...)
+		&job.Reason, &job.RowCount, &created, &expires, &job.GroupId}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,19 +108,20 @@ func (s *Server) exportActor(actor *am.AdminActor) (uuid.UUID, netip.Addr, error
 // exportDetails là phần details của bản ghi kiểm toán xuất tệp (LLD 9.9 mục 8.4). Không
 // có dữ liệu sự kiện.
 type exportDetails struct {
-	Query     string    `json:"query"`          // Câu của việc xuất; rỗng là mọi sự kiện.
-	From      time.Time `json:"from"`           // Cận dưới của khoảng đã chốt.
-	To        time.Time `json:"to"`             // Cận trên, không tính chính nó.
-	TimeBasis string    `json:"time_basis"`     // event hoặc received.
-	Format    string    `json:"format"`         // csv hoặc jsonl.
-	Rows      *int64    `json:"rows,omitempty"` // Vắng lúc tạo: chưa biết số sự kiện.
+	Query     string    `json:"query"`              // Câu của việc xuất; rỗng là mọi sự kiện.
+	From      time.Time `json:"from"`               // Cận dưới của khoảng đã chốt.
+	To        time.Time `json:"to"`                 // Cận trên, không tính chính nó.
+	TimeBasis string    `json:"time_basis"`         // event hoặc received.
+	Format    string    `json:"format"`             // csv hoặc jsonl.
+	GroupID   string    `json:"group_id,omitempty"` // Nhóm Máy đã chọn, không ghi danh sách đã bung; vắng là không lọc.
+	Rows      *int64    `json:"rows,omitempty"`     // Vắng lúc tạo: chưa biết số sự kiện.
 }
 
 // exportAudit dựng bản ghi kiểm toán của một lần tạo, tải hay huỷ.
 func exportAudit(ctx context.Context, action string, user uuid.UUID, ip netip.Addr, job *es.ExportJob, rows *int64) (audit.Event, error) {
 	details, err := json.Marshal(exportDetails{
 		Query: job.GetQuery(), From: job.GetFrom().AsTime(), To: job.GetTo().AsTime(),
-		TimeBasis: job.GetTimeBasis(), Format: job.GetFormat(), Rows: rows,
+		TimeBasis: job.GetTimeBasis(), Format: job.GetFormat(), GroupID: job.GetGroupId(), Rows: rows,
 	})
 	if err != nil {
 		return audit.Event{}, fmt.Errorf("mã hoá chi tiết kiểm toán xuất tệp: %w", err)
@@ -140,7 +141,8 @@ func exportNeedsEvents(query string, parsed pipe.Query) []pipe.Problem {
 
 // CreateExport ghi một việc xuất và bằng chứng kiểm toán trong cùng giao dịch. Khoảng
 // giờ, câu, phạm vi nhóm và mốc dữ liệu được chốt tại đây, nên tệp không phụ thuộc việc
-// chạy sớm hay muộn. Lỗi: xem proto.
+// chạy sớm hay muộn. Phạm vi nhóm là phạm vi của người tạo đã thu hẹp theo nhóm Máy họ
+// chọn; worker và lượt tải chỉ dùng phạm vi đó, không bung lại cây. Lỗi: xem proto.
 func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) (*es.CreateExportResponse, error) {
 	now := s.now().UTC().Truncate(time.Millisecond)
 	ctx, cancel := context.WithTimeout(ctx, contract.QueryTimeout)
@@ -150,6 +152,10 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 		return nil, err
 	}
 	scope, err := readScope(req.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	scope, group, err := narrowScope(scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -204,10 +210,10 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 		return nil, rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.ExportStorageFullReason, "kho tệp xuất đã đầy")
 	}
 	job, err := scanExport(tx.QueryRowContext(ctx, `INSERT INTO export_job
-		(job_id, owner_id, all_groups, group_ids, query, time_basis, range_from, range_to, format, state, ingest_before)
-		VALUES ($1, $2, $3, $4::uuid[], $5, $6, $7, $8, $9, 'queued', $10)
+		(job_id, owner_id, all_groups, group_ids, query, time_basis, range_from, range_to, format, state, ingest_before, filter_group_id)
+		VALUES ($1, $2, $3, $4::uuid[], $5, $6, $7, $8, $9, 'queued', $10, nullif($11, '')::uuid)
 		RETURNING `+exportColumns,
-		uuid.New(), userID, scope.All, groups, query, filters.TimeBasis, *filters.From, *filters.To, req.GetFormat(), horizon.StoreNow))
+		uuid.New(), userID, scope.All, groups, query, filters.TimeBasis, *filters.From, *filters.To, req.GetFormat(), horizon.StoreNow, group))
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == exportOpenIndex {
 		return nil, inProgress
 	}

@@ -24,6 +24,18 @@ type machineJSON struct {
 	Connection     *string    `json:"connection"`
 	Lifecycle      *string    `json:"lifecycle"`
 	LastSeenAt     *time.Time `json:"last_seen_at"`
+	PolicyState    *string    `json:"policy_state"` // applied, pending, failed, unsupported; null khi chỉ còn lịch sử.
+	PolicySlow     bool       `json:"policy_slow"`  // Online quá 5 phút mà chưa áp policy mới.
+}
+
+// machinePolicyJSON là tình trạng một mục policy trên Agent hiện hành (LLD 9.3 mục 23.3).
+type machinePolicyJSON struct {
+	Section    string     `json:"section"`     // scan_schedule.
+	State      string     `json:"state"`       // Như policy_state của Máy.
+	Slow       bool       `json:"slow"`        // Như policy_slow của Máy.
+	Failure    *string    `json:"failure"`     // Mã lỗi, chỉ có khi state là failed.
+	Detail     *string    `json:"detail"`      // Lời giải thích của Agent; Console phải hiện như văn bản thường.
+	ReportedAt *time.Time `json:"reported_at"` // Báo cáo gần nhất; null khi chưa có.
 }
 
 type machineCertificateJSON struct {
@@ -69,8 +81,9 @@ type machineLastScanJSON struct {
 // listMachines nhận query sau Check và chuyển danh tính từ identity. Agent
 // Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11.
 func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
-	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle")
-	if !ok {
+	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow")
+	slow := query.Get("policy_slow")
+	if !ok || query.Has("policy_slow") && slow != "true" && slow != "false" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
@@ -84,6 +97,7 @@ func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *
 		Actor: adminActor(identity), Limit: limit, Cursor: query.Get("cursor"),
 		Q: query.Get("q"), GroupId: query.Get("group_id"),
 		Connection: query.Get("connection"), Lifecycle: query.Get("lifecycle"),
+		PolicyState: query.Get("policy_state"), PolicySlow: slow == "true",
 	})
 	if err != nil {
 		writeAgentAdministrationError(w, session.GetRequestId(), err)
@@ -129,6 +143,7 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 		UninstallSecretStatus *string                   `json:"uninstall_secret_status"`
 		SupportsScan          bool                      `json:"supports_scan"` // Agent hiện hành có nhận lệnh quét không; không xét chứng chỉ.
 		LastScan              *machineLastScanJSON      `json:"last_scan"`     // null khi chưa có báo cáo quét nào.
+		Policy                []machinePolicyJSON       `json:"policy"`        // Từng mục policy; mảng rỗng khi chỉ còn lịch sử.
 		Installations         []machineInstallationJSON `json:"installations"`
 	}{
 		machineJSON: toMachineJSON(out.GetMachine()), OSVersion: out.GetOsVersion(),
@@ -136,7 +151,15 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 		SessionOpenedAt: optionalTime(out.GetSessionOpenedAt()), Certificate: toMachineCertificateJSON(out.GetCertificate()),
 		UninstallSecretStatus: optionalMachineText(out.GetUninstallSecretStatus()),
 		SupportsScan:          out.GetSupportsScan(), LastScan: toMachineLastScanJSON(out.GetLastScan()),
+		Policy:        make([]machinePolicyJSON, 0, len(out.GetPolicy())),
 		Installations: make([]machineInstallationJSON, 0, len(out.GetInstallations())),
+	}
+	for _, section := range out.GetPolicy() {
+		detail.Policy = append(detail.Policy, machinePolicyJSON{
+			Section: section.GetSection(), State: section.GetState(), Slow: section.GetSlow(),
+			Failure: optionalMachineText(section.GetFailure()), Detail: optionalMachineText(section.GetDetail()),
+			ReportedAt: optionalTime(section.GetReportedAt()),
+		})
 	}
 	for _, install := range out.GetInstallations() {
 		gaps := make([]machineGapJSON, 0, len(install.GetReceiveGaps()))
@@ -177,7 +200,8 @@ func toMachineJSON(machine *am.Machine) machineJSON {
 		MachineID: machine.GetMachineId(), IdentityStatus: machine.GetIdentityStatus(), Hostname: machine.GetHostname(),
 		GroupID: machine.GetGroupId(), AgentID: optionalMachineText(machine.GetAgentId()), AgentVersion: machine.GetAgentVersion(),
 		Connection: optionalMachineText(machine.GetConnection()), Lifecycle: optionalMachineText(machine.GetLifecycle()),
-		LastSeenAt: optionalTime(machine.GetLastSeenAt()),
+		LastSeenAt:  optionalTime(machine.GetLastSeenAt()),
+		PolicyState: optionalMachineText(machine.GetPolicyState()), PolicySlow: machine.GetPolicySlow(),
 	}
 }
 

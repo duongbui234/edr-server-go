@@ -423,6 +423,14 @@ func batchFrame(first int64, count uint32, payload []byte) *uplinkv1.AgentFrame 
 // Trả stream đã qua HelloResult; sống tối đa sessionTimeout.
 func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.State, supported ...uplinkv1.CommandKind) uplinkv1.AgentSession_ConnectClient {
 	t.Helper()
+	// Danh sách rỗng thì Gateway không bao giờ gửi frame Command.
+	return rawSession(t, lab, id, st, &uplinkv1.Hello{SupportedCommands: supported})
+}
+
+// rawSession là silentSession với khai báo tuỳ ý: hello mang khả năng Agent khai, hàm này điền phần định danh
+// (install_id, machine_guid, queue_epoch) rồi gửi. Bài thử tự gửi và tự đọc mọi frame sau HelloResult.
+func rawSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.State, hello *uplinkv1.Hello) uplinkv1.AgentSession_ConnectClient {
+	t.Helper()
 	epoch, err := st.QueueEpoch(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -444,13 +452,10 @@ func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.St
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
-		InstallId:   id.InstallID,                               // UUID mà agent đã dùng để đăng ký.
-		MachineGuid: lab.storedAgent(t, id.AgentID).machineGUID, // GUID đã khai trong Enroll.
-		QueueEpoch:  epoch,                                      // Cùng hàng đợi của agent đã đăng ký.
-		// Rỗng thì Gateway không bao giờ gửi frame Command.
-		SupportedCommands: supported,
-	}}}); err != nil {
+	hello.InstallId = id.InstallID                                 // UUID mà agent đã dùng để đăng ký.
+	hello.MachineGuid = lab.storedAgent(t, id.AgentID).machineGUID // GUID đã khai trong Enroll.
+	hello.QueueEpoch = epoch                                       // Cùng hàng đợi của agent đã đăng ký.
+	if err := stream.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: hello}}); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := stream.Recv()

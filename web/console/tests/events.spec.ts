@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
 
 const agentID = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
 const eventID = "d".repeat(64);
@@ -14,7 +15,10 @@ const found = (items: object[], next: string | null = null, complete = true) => 
   items, next_cursor: next, complete, searched_to: "2026-12-19T00:00:00.000Z",
 } });
 
-// Phiên giả lập, mặc định read_only; quyền đọc sự kiện vẫn do backend kiểm ở mỗi lượt gọi.
+const groupID = "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11";
+const tree = [rootGroup, groupNode(groupID, "Kế toán"), groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", groupID)];
+
+// Phiên giả lập, mặc định read_only; quyền đọc sự kiện vẫn do backend kiểm ở mỗi lượt gọi. Trả cây nhóm đang phục vụ.
 async function authenticate(page: Page, role = "read_only") {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
     user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role,
@@ -22,6 +26,7 @@ async function authenticate(page: Page, role = "read_only") {
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+  return serveTree(page, tree, [deletedGroup]);
 }
 
 test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải lại", async ({ page }) => {
@@ -486,4 +491,107 @@ test("sự kiện không gắn tiến trình thì không có nút Cây tiến tr
   // Mở thẳng địa chỉ cây thì server nói lý do.
   await page.goto(`/events/${eventID}/tree?time=${item.time}`);
   await expect(page.getByRole("alert")).toContainText("không gắn tiến trình nào");
+});
+
+// LLD 9.3 mục 23.4: ô lọc áp cho danh sách, đếm, mở một dòng của bảng đếm, tải thêm và xuất tệp.
+test("lọc theo nhóm lúc nhận: nhóm nằm trên địa chỉ và theo mọi lượt đọc, kể cả đếm và tải thêm", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/events/search", (route) => {
+    const body = route.request().postDataJSON();
+    bodies.push(body);
+    if (String(body.query).includes("stats") && !body.group) return route.fulfill({ json: counted });
+    return route.fulfill({ json: body.cursor ? found([item]) : found([{ ...item, event_id: "a".repeat(64) }], "trang-2") });
+  });
+  await page.goto("/events");
+  const group = page.getByLabel("Nhóm", { exact: true });
+  await expect(group).toHaveAccessibleDescription("Theo nhóm lúc nhận, gồm nhóm con");
+  await expect(group.locator('optgroup[label="Nhóm đã xoá"] option')).toHaveText(["Kho cũ (đã xoá)"]);
+  await group.selectOption(groupID);
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  await expect(page).toHaveURL(`/events?group_id=${groupID}`);
+  await page.getByRole("button", { name: "Tải thêm" }).click();
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  expect(bodies.slice(1)).toEqual([{ query: "", group_id: groupID }, { query: "", group_id: groupID, cursor: "trang-2" }]);
+
+  // Mở một sự kiện rồi quay về vẫn giữ nhóm; tải lại ra đúng yêu cầu cũ.
+  await expect(page.getByRole("link", { name: eventID })).toHaveAttribute("href", new RegExp(`group_id=${groupID}`));
+  await page.reload();
+  await expect(group).toHaveValue(groupID);
+  await expect.poll(() => bodies.at(-1)).toEqual({ query: "", group_id: groupID });
+
+  const query = "class_uid=1007 | stats count by process.name";
+  await page.getByLabel("Truy vấn", { exact: true }).fill(query);
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  const table = page.getByRole("region", { name: "Bảng đếm" });
+  await expect(table).toBeVisible();
+  expect(bodies.at(-1)).toEqual({ query, group_id: groupID });
+  await table.getByRole("link", { name: "certutil.exe" }).click();
+  await expect.poll(() => bodies.at(-1)).toEqual({
+    query, group: { field: "process.name", value: "certutil.exe" }, group_id: groupID, from: counted.counts.from, to: counted.counts.to,
+  });
+  await page.getByRole("link", { name: "Về bảng đếm" }).click();
+  await expect(table).toBeVisible();
+  expect(bodies.at(-1)).toEqual({ query, group_id: groupID, from: counted.counts.from, to: counted.counts.to });
+  // Truy vấn đã lưu là câu chữ, không giữ được nhóm: nói ra thay vì lặng lẽ bỏ.
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Lưu truy vấn" })).toContainText("Bộ lọc nhóm không được lưu cùng truy vấn.");
+  await page.keyboard.press("Escape");
+  // Luật cũng không có điều kiện nhóm: nói trước khi người dùng mở form với câu đã mất bộ lọc.
+  await expect(page.getByRole("link", { name: "Tạo luật" })).toHaveAccessibleDescription("Luật tạo từ câu này áp dụng cho mọi Máy, không giữ bộ lọc nhóm.");
+});
+
+test("xuất tệp theo nhóm đang lọc; trang Tệp xuất nói nhóm và nhóm con", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));
+  let created: unknown;
+  await page.route(exportPaths, (route) => {
+    if (route.request().method() === "POST") {
+      created = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: exportJob({ group_id: groupID }) });
+    }
+    const id = (n: number) => `${n}a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91`;
+    return route.fulfill({ json: { items: [
+      exportJob({ job_id: id(1), query: "", group_id: groupID }), exportJob({ job_id: id(2), group_id: deletedGroup.group_id }),
+      exportJob({ job_id: id(3), group_id: null }), exportJob({ job_id: id(4), group_id: agentID }),
+    ].map((job) => ({ ...job, state: "done", expires_at: "2026-12-20T02:00:30.000Z" })) } });
+  });
+  await page.goto(`/events?group_id=${groupID}`);
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Xuất kết quả ra tệp" });
+  await expect(dialog).toContainText("Nhóm: Kế toán và nhóm con");
+  await dialog.getByRole("button", { name: "Tạo tệp" }).click();
+  await expect(page.getByRole("heading", { name: "Tệp xuất" })).toBeVisible();
+  expect(created).toEqual({ query: "", format: "csv", group_id: groupID });
+  const rows = page.getByRole("group", { name: "Danh sách tệp xuất" }).getByRole("row");
+  await expect(rows.nth(1)).toContainText("Nhóm: Kế toán và nhóm con");
+  await expect(rows.nth(2)).toContainText("Nhóm: Kho cũ (đã xoá) và nhóm con");
+  await expect(rows.nth(3)).not.toContainText("Nhóm:");
+  await expect(rows.nth(4)).toContainText(`Nhóm: ${agentID} và nhóm con`); // Không có tên thì hiện ID.
+});
+
+test("lọc theo nhóm mà không đọc được cây nhóm thì nói rõ, cả khi tìm lẫn khi xuất", async ({ page }) => {
+  const groupTree = await authenticate(page, "soc_analyst");
+  let searchDown = true;
+  const down = { status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } };
+  await page.route("**/api/v1/events/search", (route) => route.fulfill(searchDown ? down : { json: found([item]) }));
+  await page.route(exportPaths, (route) => route.fulfill(down));
+  groupTree.tree = null;
+  const message = "Chưa đọc được cây nhóm nên chưa lọc được theo nhóm. Hãy thử lại, hoặc bỏ lọc theo nhóm để xem tiếp.";
+  await page.goto(`/events?group_id=${groupID}`);
+  await expect(page.getByRole("alert")).toHaveText(message);
+  await expect(page.getByText("Không có sự kiện phù hợp.")).toHaveCount(0);
+
+  searchDown = false;
+  await page.getByRole("button", { name: "Thử lại", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Xuất kết quả ra tệp" });
+  await dialog.getByRole("button", { name: "Tạo tệp" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(message);
+
+  // Không lọc theo nhóm thì 503 là lỗi của kho sự kiện.
+  searchDown = true;
+  await page.goto("/events");
+  await expect(page.getByRole("alert")).toHaveText("Chưa thể kết nối với EDR Server. Vui lòng thử lại.");
 });

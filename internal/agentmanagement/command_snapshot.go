@@ -23,7 +23,7 @@ type commandSnapshot struct {
 	receivedAt time.Time      // Giờ giữ chỗ bản ghi, do PostgreSQL ghi.
 	startedAt  time.Time      // Giờ bắt đầu theo đồng hồ Máy; zero là chưa bắt đầu.
 	finishedAt time.Time      // Giờ xong hoặc dừng theo đồng hồ Máy; zero là chưa xong.
-	reason     sql.NullString // Mã lý do; chỉ có ở failed và interrupted.
+	reason     sql.NullString // Mã lý do ở failed và interrupted; ở received chỉ có waiting_scan hoặc NULL.
 	detail     sql.NullString // Lời giải thích đã làm sạch; chỉ có ở trạng thái cuối.
 	// Ba trường dưới chỉ có ở succeeded của lệnh quét.
 	scanID                  sql.NullString // Mã lần quét do Agent cấp.
@@ -69,6 +69,11 @@ func readCommandSnapshot(result *am.AgentCommandResult) (snapshot commandSnapsho
 	switch item.GetState() {
 	case uplink.CommandState_COMMAND_STATE_RECEIVED:
 		snapshot.state = contract.CommandReceived
+		// Lệnh chưa chạy chỉ có một lý do có nghĩa: đang chờ lần quét theo lịch (mục 23.1). Lý do khác
+		// đi cùng Đã nhận là sai khuôn nên bỏ, để trang Lệnh không hiện một lỗi chưa xảy ra.
+		if item.GetReason() == uplink.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN {
+			snapshot.reason = sql.NullString{String: contract.CommandReasonWaitingScan, Valid: true}
+		}
 		return snapshot, true
 	case uplink.CommandState_COMMAND_STATE_RUNNING:
 		snapshot.state = contract.CommandRunning
@@ -121,6 +126,14 @@ func (c commandRecord) apply(s commandSnapshot, now time.Time) (next commandReco
 		// nguyên vì mở lại lệnh có thể đụng lệnh mới của cùng Máy.
 		if step := commandStep(c.state); step > 0 && commandStep(s.state) > step {
 			c.state = s.state
+		}
+		// Lý do chờ đi theo trạng thái sau khi áp (mục 23.1): còn ở Đã nhận thì chép đúng ảnh chụp, kể cả
+		// để trống khi Agent thôi chờ lịch; đã Đang chạy thì xoá. Trạng thái server kết luận giữ lý do của nó.
+		switch c.state {
+		case contract.CommandReceived:
+			c.reason = s.reason
+		case contract.CommandRunning:
+			c.reason = sql.NullString{}
 		}
 		if started.Valid { // Bản tin cũ chưa có giờ bắt đầu không được xoá giờ đã biết.
 			c.startedAt = started
@@ -203,7 +216,8 @@ func parseCommandID(value string) (uuid.UUID, bool) {
 }
 
 // commandReason đổi lý do Agent báo thành mã lưu ở cột reason. Lỗi hay Bị gián
-// đoạn luôn phải có lý do, nên số lạ và số 0 thành other (quy tắc 7).
+// đoạn luôn phải có lý do, nên số lạ và số 0 thành other (quy tắc 7). WAITING_SCAN
+// cũng ra other: nó chỉ có nghĩa ở Đã nhận, và readCommandSnapshot xử lý riêng.
 func commandReason(reason uplink.CommandResultReason) string {
 	switch reason {
 	case uplink.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED:

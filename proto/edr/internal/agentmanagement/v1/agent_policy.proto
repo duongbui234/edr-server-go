@@ -1,0 +1,264 @@
+// Cây nhóm và policy (LLD 9.3 phần hai).
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "edr/lab/uplink/v1/uplink.proto";
+import "google/protobuf/timestamp.proto";
+
+// FetchPolicy và ReportPolicy chỉ dành cho Agent Gateway. Các RPC còn lại chỉ dành cho API Gateway và
+// kiểm lại vai trò của actor: sai vai trò hoặc phạm vi thì PERMISSION_DENIED.
+service AgentPolicyService {
+  // Các mục đang lệch của đúng cặp Agent và phiên. Xoá báo cáo đang lưu của các mục đó, commit rồi
+  // mới trả. Phiên không còn hiện hành thì từ chối với cùng mã lỗi như FetchCommands.
+  rpc FetchPolicy(FetchPolicyRequest) returns (FetchPolicyResponse);
+  // Ghi báo cáo của Agent. Kiểm phiên như FetchPolicy; mục sai khuôn bị bỏ riêng.
+  rpc ReportPolicy(ReportPolicyRequest) returns (ReportPolicyResponse);
+
+  // Mọi nhóm trong phạm vi, kèm số Máy theo trạng thái áp dụng, và tên các nhóm đã xoá.
+  rpc GetGroupTree(GetGroupTreeRequest) returns (GetGroupTreeResponse);
+  // Bung một nhóm thành nhóm đó cùng mọi nhóm bên dưới trong phạm vi, gồm cả nhóm đã xoá.
+  rpc ResolveGroupFilter(ResolveGroupFilterRequest) returns (ResolveGroupFilterResponse);
+  // Đổi tên. ALREADY_EXISTS khi trùng tên, FAILED_PRECONDITION GROUP_CHANGED khi revision cũ.
+  rpc RenameAgentGroup(RenameAgentGroupRequest) returns (RenameAgentGroupResponse);
+  // Dời cả nhánh. FAILED_PRECONDITION: GROUP_CYCLE, GROUP_TOO_DEEP, GROUP_CHANGED, POLICY_IMPACT_CHANGED.
+  rpc MoveAgentGroup(MoveAgentGroupRequest) returns (MoveAgentGroupResponse);
+  // Xoá nhóm trống. FAILED_PRECONDITION GROUP_NOT_EMPTY kèm ba con số trong metadata của ErrorInfo.
+  rpc DeleteAgentGroup(DeleteAgentGroupRequest) returns (DeleteAgentGroupResponse);
+  // Chuyển 1–100 Máy sang một nhóm.
+  rpc MoveMachines(MoveMachinesRequest) returns (MoveMachinesResponse);
+
+  // Policy riêng và policy đích của một nhóm.
+  rpc GetGroupPolicy(GetGroupPolicyRequest) returns (GetGroupPolicyResponse);
+  // Lưu hoặc xem trước. FAILED_PRECONDITION: POLICY_VERSION_CONFLICT, POLICY_SECTION_LOCKED, POLICY_IMPACT_CHANGED.
+  rpc SaveGroupPolicy(SaveGroupPolicyRequest) returns (SaveGroupPolicyResponse);
+  // Một trang lịch sử, mới nhất trước, không kèm nội dung.
+  rpc ListPolicyVersions(ListPolicyVersionsRequest) returns (ListPolicyVersionsResponse);
+  // Nội dung một phiên bản và của phiên bản ngay trước nó, để Console hiện phần khác nhau.
+  rpc GetPolicyVersion(GetPolicyVersionRequest) returns (GetPolicyVersionResponse);
+  // Quay về một phiên bản cũ. Cùng xem trước, xác nhận và mã lỗi với SaveGroupPolicy.
+  rpc RestorePolicyVersion(RestorePolicyVersionRequest) returns (RestorePolicyVersionResponse);
+}
+
+// Gateway hỏi policy cho một phiên nó đang giữ.
+message FetchPolicyRequest {
+  string gateway_instance_id = 1; // Tiến trình đã mở phiên; khác thì bị từ chối.
+  SessionRef session = 2; // Lấy từ ngữ cảnh stream, không từ frame của Agent.
+}
+
+message FetchPolicyResponse {
+  repeated edr.lab.uplink.v1.PolicySectionContent sections = 1; // Gateway đẩy nguyên trong một PolicyUpdate; rỗng thì không đẩy.
+}
+
+// Gateway chuyển báo cáo của Agent.
+message ReportPolicyRequest {
+  string gateway_instance_id = 1; // Như FetchPolicyRequest.
+  SessionRef session = 2; // Như FetchPolicyRequest.
+  repeated edr.lab.uplink.v1.PolicySectionStatus sections = 3; // Chép nguyên từ PolicyReport.
+}
+
+message ReportPolicyResponse {}
+
+message GetGroupTreeRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+}
+
+message GetGroupTreeResponse {
+  repeated GroupNode groups = 1; // Nhóm đang dùng trong phạm vi, tối đa 1.000.
+  repeated AgentGroup deleted = 2; // Nhóm xoá trong 460 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
+}
+
+// Một nhóm trên cây. Các số chỉ đếm Máy nằm thẳng trong nhóm; Console tự cộng nhóm con.
+message GroupNode {
+  AgentGroup group = 1; // Tên, nhóm cha, revision.
+  uint32 machines = 2; // Máy có Agent hiện hành.
+  uint32 applied = 3; // Đã áp dụng.
+  uint32 pending = 4; // Đang chờ, gồm cả chậm.
+  uint32 slow = 5; // Chậm, đã nằm trong pending.
+  uint32 failed = 6; // Lỗi.
+  uint32 unsupported = 7; // Agent chưa hỗ trợ.
+  bool has_own_policy = 8; // Nhóm có giá trị riêng hoặc đang khoá, để đánh dấu trên cây.
+}
+
+message ResolveGroupFilterRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi.
+  string group_id = 2; // Nhóm đã chọn; ngoài phạm vi thì PERMISSION_DENIED.
+}
+
+message ResolveGroupFilterResponse {
+  bool everything = 1; // Đã chọn nhóm gốc: không lọc theo nhóm.
+  repeated string group_ids = 2; // Các nhóm cần lọc khi everything là sai; luôn có ít nhất nhóm đã chọn.
+}
+
+message RenameAgentGroupRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ (Đ13).
+  string group_id = 2; // Nhóm cần đổi tên.
+  string name = 3; // Tên mới.
+  int32 expected_revision = 4; // Revision đang xem.
+}
+
+message RenameAgentGroupResponse {
+  AgentGroup group = 1; // Nhóm sau khi đổi.
+}
+
+message MoveAgentGroupRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Gốc của nhánh cần dời.
+  string new_parent_id = 3; // Nhóm cha mới.
+  int32 expected_revision = 4; // Revision đang xem.
+  bool dry_run = 5; // true: chỉ tính ảnh hưởng.
+  string confirmed_losses = 6; // PolicyImpact.losses_digest đã xác nhận; bỏ trống khi không nhóm nào mất giá trị.
+}
+
+message MoveAgentGroupResponse {
+  AgentGroup group = 1; // Nhóm sau khi dời; vắng khi dry_run.
+  PolicyImpact impact = 2; // Ảnh hưởng của lần dời.
+}
+
+message DeleteAgentGroupRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Nhóm cần xoá.
+  int32 expected_revision = 3; // Revision đang xem.
+}
+
+message DeleteAgentGroupResponse {}
+
+message MoveMachinesRequest {
+  AdminActor actor = 1; // Administrator có cả nhóm cũ lẫn nhóm mới trong phạm vi.
+  string target_group_id = 2; // Nhóm đích.
+  repeated MachineToMove items = 3; // 1–100 bản cài khác nhau.
+}
+
+message MachineToMove {
+  string agent_id = 1; // Bản cài hiện hành của Máy.
+  string from_group_id = 2; // Nhóm người dùng đang thấy; khác nhóm thật thì kết quả là conflict.
+}
+
+message MoveMachinesResponse {
+  repeated MovedMachine items = 1; // Đúng một phần tử cho mỗi Máy, theo thứ tự yêu cầu.
+}
+
+message MovedMachine {
+  string agent_id = 1; // Bản cài đã yêu cầu.
+  string hostname = 2; // Tên Máy; rỗng khi result là out_of_scope.
+  string result = 3; // moved, unchanged, conflict, ended hoặc out_of_scope (mục 22.4).
+  string group_id = 4; // Nhóm hiện tại sau thao tác; rỗng khi result là out_of_scope.
+}
+
+// Lịch quét của một nhóm. Vắng cả message là kế thừa nhóm cha.
+message ScanSchedule {
+  string mode = 1; // off, quick hoặc full.
+  repeated uint32 iso_days = 2; // 1–7; rỗng khi mode là off.
+  uint32 minute_of_day = 3; // 0–1439; 0 khi mode là off.
+}
+
+// Phần policy của riêng một nhóm ở mục lịch quét.
+message ScanScheduleSetting {
+  ScanSchedule value = 1; // Vắng là kế thừa.
+  bool locked = 2; // Nhóm bên dưới không đặt riêng được.
+}
+
+message GetGroupPolicyRequest {
+  AdminActor actor = 1; // Ba vai trò.
+  string group_id = 2; // Nhóm cần xem.
+}
+
+message GetGroupPolicyResponse {
+  int32 version = 1; // Phiên bản hiện hành; 0 là chưa từng đặt.
+  ScanScheduleSetting scan_schedule = 2; // Phần của riêng nhóm này.
+  EffectiveSchedule effective = 3; // Policy đích.
+  google.protobuf.Timestamp saved_at = 4; // Lần lưu gần nhất; vắng khi version là 0.
+  string saved_by_name = 5; // Người lưu gần nhất.
+}
+
+// Lịch đang có hiệu lực ở một nhóm và nguồn của nó.
+message EffectiveSchedule {
+  ScanSchedule value = 1; // Vắng khi chưa nhóm nào đặt.
+  GroupRef source = 2; // Nhóm đã đặt; vắng khi chưa nhóm nào đặt.
+  GroupRef locked_by = 3; // Nhóm đang khoá; vắng khi không khoá.
+}
+
+// Dẫn tới một nhóm mà người xem có thể không được thấy.
+message GroupRef {
+  string group_id = 1; // Rỗng khi outside_scope.
+  string name = 2; // Rỗng khi outside_scope.
+  bool outside_scope = 3; // Nhóm phía trên ngoài phạm vi người xem; không lộ tên.
+}
+
+message SaveGroupPolicyRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Nhóm cần sửa.
+  int32 expected_version = 3; // Phiên bản đang xem.
+  ScanScheduleSetting scan_schedule = 4; // Vắng cả mục là giữ nguyên, để Console bản cũ không xoá nhầm mục nó chưa biết.
+  bool dry_run = 5; // true: chỉ tính ảnh hưởng.
+  string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+}
+
+message SaveGroupPolicyResponse {
+  int32 version = 1; // Phiên bản hiện hành sau thao tác.
+  PolicyImpact impact = 2; // Ảnh hưởng của lần lưu.
+}
+
+// Ảnh hưởng của một thay đổi. Dùng chung cho lưu, khoá, quay về và dời nhóm.
+message PolicyImpact {
+  uint32 groups = 1; // Số nhóm có policy đích đổi.
+  uint32 machines = 2; // Số Máy hiện hành trong các nhóm đó.
+  uint32 unsupported_machines = 3; // Trong đó, số Máy đã mở phiên mà Agent chưa hỗ trợ.
+  repeated PolicyLoss losses = 4; // Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng, theo thứ tự ID.
+  string losses_digest = 5; // SHA-256 hex của losses; rỗng khi losses rỗng. Gửi lại nguyên khi xác nhận.
+}
+
+message PolicyLoss {
+  string group_id = 1; // Nhóm mất giá trị.
+  string name = 2; // Tên nhóm.
+  ScanScheduleSetting scan_schedule = 3; // Giá trị sẽ mất.
+}
+
+message ListPolicyVersionsRequest {
+  AdminActor actor = 1; // Ba vai trò.
+  string group_id = 2; // Nhóm cần xem.
+  int32 limit = 3; // 1–100, mặc định 50.
+  int32 before_version = 4; // Chỉ trả phiên bản nhỏ hơn số này; 0 là từ bản mới nhất.
+}
+
+message ListPolicyVersionsResponse {
+  repeated PolicyVersion items = 1; // Mới nhất trước.
+  bool has_more = 2; // Còn bản cũ hơn.
+}
+
+message PolicyVersion {
+  int32 version = 1; // Số phiên bản của nhóm.
+  google.protobuf.Timestamp created_at = 2; // Giờ lưu.
+  string created_by_name = 3; // Người lưu.
+  string origin = 4; // save, restore, parent_lock, group_move hoặc group_delete.
+  int32 restored_from = 5; // Phiên bản được quay về; 0 khi không phải restore.
+  GroupRef cause = 6; // Nhóm đang khoá, khi origin là parent_lock hoặc group_move.
+}
+
+message GetPolicyVersionRequest {
+  AdminActor actor = 1; // Ba vai trò.
+  string group_id = 2; // Nhóm cần xem.
+  int32 version = 3; // Phiên bản cần xem.
+}
+
+message GetPolicyVersionResponse {
+  PolicyVersion version = 1; // Ai lưu, lúc nào, vì sao.
+  ScanScheduleSetting scan_schedule = 2; // Nội dung của phiên bản này.
+  ScanScheduleSetting previous_scan_schedule = 3; // Nội dung của bản ngay trước; vắng khi không có hoặc đã xoá theo hạn.
+}
+
+message RestorePolicyVersionRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Nhóm cần sửa.
+  int32 version = 3; // Phiên bản muốn quay về.
+  int32 expected_version = 4; // Phiên bản đang xem.
+  bool dry_run = 5; // true: chỉ tính ảnh hưởng.
+  string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+}
+
+message RestorePolicyVersionResponse {
+  int32 version = 1; // Phiên bản hiện hành sau thao tác.
+  PolicyImpact impact = 2; // Ảnh hưởng của lần quay về.
+}

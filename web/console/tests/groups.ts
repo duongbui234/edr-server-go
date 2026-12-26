@@ -1,0 +1,22 @@
+import type { Page } from "@playwright/test";
+import { rootGroupID, type GroupNode, type GroupTree } from "../src/groups/contracts";
+
+// Cây nhóm giả của GET /api/v1/agent-groups/tree, dùng chung cho các spec. Khuôn JSON ở LLD 9.3 mục 23.3.
+
+// groupNode dựng một nhóm. parent_id mặc định là nhóm gốc.
+export const groupNode = (group_id: string, name: string, parent_id: string | null = rootGroupID): GroupNode => ({
+  group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines: 0,
+  policy: { applied: 0, pending: 0, slow: 0, failed: 0, unsupported: 0 }, has_own_policy: false,
+});
+export const rootGroup = groupNode(rootGroupID, "Toàn tổ chức", null);
+export const deletedGroup = { group_id: "7a2e0c11-0b1d-4a53-8d0f-2f6f8f1c9b22", name: "Kho cũ", deleted_at: "2026-12-20T02:00:00Z" };
+
+// serveTree trả cây cho mọi lượt đọc. Đổi tree của kết quả để đổi câu trả lời kế tiếp; null là 503. reads đếm số lượt.
+export async function serveTree(page: Page, groups: GroupNode[], deleted: GroupTree["deleted"] = []) {
+  const state: { tree: GroupTree | null; reads: number } = { tree: { groups, deleted }, reads: 0 };
+  await page.route("**/api/v1/agent-groups/tree", (route) => {
+    state.reads++;
+    return state.tree ? route.fulfill({ json: state.tree }) : route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
+  });
+  return state;
+}

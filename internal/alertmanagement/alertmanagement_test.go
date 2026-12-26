@@ -19,6 +19,21 @@ func TestRunRejectsShortRetention(t *testing.T) {
 	require.ErrorContains(t, err, "EDR_ALERT_MANAGEMENT_RETENTION")
 }
 
+// TestRunRejectsRetentionPastDeletedGroups kiểm trần 400 ngày của hạn lưu (LLD 9.3 mục 28): cây nhóm
+// chỉ nhớ nhóm đã xoá trong 460 ngày, nên giữ cảnh báo quá lâu thì lọc theo nhóm cha sẽ thiếu mà không báo gì.
+func TestRunRejectsRetentionPastDeletedGroups(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, retention := range []time.Duration{401 * day, 400*day + time.Second} {
+		err := Run(t.Context(), nil, Config{Retention: retention})
+		require.ErrorContains(t, err, "EDR_ALERT_MANAGEMENT_RETENTION")
+		require.ErrorContains(t, err, "400 ngày", "người vận hành phải biết đặt lại bao nhiêu")
+	}
+	// Đúng 400 ngày thì qua bước này và dừng ở bước sau: test không cấp chứng chỉ nội bộ.
+	err := Run(t.Context(), nil, Config{Retention: 400 * day})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "EDR_ALERT_MANAGEMENT_RETENTION")
+}
+
 // TestCommandRejectsUnknownArguments kiểm gõ sai lệnh thì in cách dùng, không mở
 // database và không làm gì.
 func TestCommandRejectsUnknownArguments(t *testing.T) {

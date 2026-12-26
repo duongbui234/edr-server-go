@@ -43,6 +43,11 @@ const (
 	// khoảng 8 ngày. Hạn lưu ngắn hơn thì đọc lại topic sẽ dựng lại cảnh báo đã
 	// xoá thành cảnh báo mới (06.19 mục 12).
 	minRetention = 240 * time.Hour
+	// maxRetention là hạn lưu dài nhất được nhận. Agent Management nhớ nhóm đã xoá 460
+	// ngày, và cảnh báo có thể sinh ra tới 90 ngày sau khi nhóm bị xoá (quét lại luật trên
+	// sự kiện cũ). Giữ cảnh báo quá lâu thì lọc theo nhóm cha thiếu cảnh báo của nhóm con
+	// đã xoá mà không báo gì (LLD 9.3 mục 28).
+	maxRetention = 400 * 24 * time.Hour
 	// purgeInterval là khoảng cách giữa hai lần xoá theo hạn.
 	purgeInterval = time.Hour
 )
@@ -58,7 +63,7 @@ type Config struct {
 	// đọc từ các biến EDR_KAFKA_* chung.
 	KafkaBrokers []string `env:"EDR_ALERT_MANAGEMENT_KAFKA_BROKERS,required" envSeparator:","`
 	// Retention: hạn lưu cảnh báo tính từ lần nhận bản tin gần nhất. Mặc định 365
-	// ngày (04.3 mục 12.2), không được ngắn hơn minRetention.
+	// ngày (04.3 mục 12.2), không được ngắn hơn minRetention hay dài hơn maxRetention.
 	Retention time.Duration `env:"EDR_ALERT_MANAGEMENT_RETENTION" envDefault:"8760h"`
 	// GRPCAddr: cổng gRPC nội bộ, chỉ API Gateway được gọi.
 	GRPCAddr string `env:"EDR_ALERT_MANAGEMENT_GRPC_ADDR" envDefault:":8080"`
@@ -80,13 +85,17 @@ type Config struct {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của tài khoản bus alert-management.
 //
-// Trả lỗi khi hạn lưu quá ngắn, chứng chỉ nội bộ không dùng được, không mở được
+// Trả lỗi khi hạn lưu quá ngắn hoặc quá dài, chứng chỉ nội bộ không dùng được, không mở được
 // PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Sau khi đã khởi động, lỗi của
 // Redpanda và PostgreSQL không làm dịch vụ thoát vì vòng đọc tự thử lại; chỉ cổng
 // gRPC dừng bất thường mới trả lỗi, để tiến trình được khởi động lại.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.Retention < minRetention {
 		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION phải từ %v trở lên, đang là %v", minRetention, cfg.Retention)
+	}
+	if cfg.Retention > maxRetention {
+		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION không được quá %v (%d ngày), đang là %v: giữ lâu hơn thì lọc theo nhóm cha thiếu cảnh báo của nhóm con đã xoá",
+			maxRetention, int(maxRetention.Hours()/24), cfg.Retention)
 	}
 	identity, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {

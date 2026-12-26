@@ -13,6 +13,7 @@ import { CollectionPage } from "./pages/collection";
 import { CommandsPage } from "./pages/commands";
 import { EventsPage } from "./pages/events";
 import { ExportsPage } from "./pages/exports";
+import { GroupsPage } from "./pages/groups";
 import { IocPage } from "./pages/ioc";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
@@ -72,6 +73,7 @@ export function App() {
             <Route element={<RequireFullSession />}>
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
+              <Route path="/groups/:groupID?" element={<GroupsPage />} />
               <Route path="/commands/:commandID?" element={<CommandsPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/events/:eventID/tree" element={<EventsPage />} />

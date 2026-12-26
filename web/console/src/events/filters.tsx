@@ -6,6 +6,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { GroupSelect } from "../groups/group-select";
 import { lifecycleLabels, machineDetailSchema, machineListSchema } from "../machines/contracts";
 import { QueryField } from "../rules/query-field";
 import { eventClasses, eventFilterParams, filterLocalTime } from "./contracts";
@@ -39,6 +40,7 @@ export function EventFilters({ params, problems, onApply }: {
   }, [problems]);
   const [machineID, setMachineID] = useState(params.get("machine_id") ?? "");
   const [agentID, setAgentID] = useState(params.get("agent_id") ?? "");
+  const [groupID, setGroupID] = useState(params.get("group_id") ?? "");
   const [classUID, setClassUID] = useState(params.get("class_uid") ?? "");
   const [basis, setBasis] = useState(params.get("time_basis") ?? "event");
   const [from, setFrom] = useState(filterLocalTime(params.get("from")));
@@ -85,7 +87,7 @@ export function EventFilters({ params, problems, onApply }: {
     }
     let next: URLSearchParams;
     try {
-      next = eventFilterParams({ query, agentID: selected, classUID, basis, from, to });
+      next = eventFilterParams({ query, agentID: selected, groupID, classUID, basis, from, to });
     } catch (error) {
       setError(error instanceof Error ? error.message : "Bộ lọc tra cứu không hợp lệ.");
       return;
@@ -102,7 +104,7 @@ export function EventFilters({ params, problems, onApply }: {
       value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={submitOnEnter}
       help={<>Ví dụ <code>process.name="certutil.exe" user.name!=system</code>. Để trống để xem mọi sự kiện. Thêm{" "}
         <code>| stats count by user.name</code> để đếm. Enter để tìm, Shift+Enter để xuống dòng.</>} />
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <FormField id="event-find-machine" label="Tìm Máy">
         <Input id="event-find-machine" type="search" placeholder="Tên hoặc ID Máy" value={search} onChange={(event) => setSearch(event.target.value)} />
       </FormField>
@@ -118,7 +120,7 @@ export function EventFilters({ params, problems, onApply }: {
           {options.map((option) => <option key={option.machine_id} value={option.machine_id}>{option.hostname} · {option.machine_id}</option>)}
         </select>
       </FormField>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-2 lg:col-span-3">
         <FormField id="event-installation" label="Bản cài">
           <select id="event-installation" className={selectClass} value={selected} onChange={(event) => setAgentID(event.target.value)}>
             {!machineID && <option value="">Tất cả bản cài</option>}
@@ -130,6 +132,7 @@ export function EventFilters({ params, problems, onApply }: {
           </select>
         </FormField>
       </div>
+      <GroupSelect id="event-group" filterBy="received" value={groupID} onChange={(event) => setGroupID(event.target.value)} />
       <FormField id="event-class" label="Loại sự kiện">
         <select id="event-class" className={selectClass} value={classUID} onChange={(event) => setClassUID(event.target.value)}>
           <option value="">Tất cả loại</option>
