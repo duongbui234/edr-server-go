@@ -4,22 +4,42 @@
 
 **Blocked by:** [33 · Nghiệm thu Đợt 3](33-nghiem-thu-dot-3.md), [36 · Cài lại trên Máy đã huỷ đăng ký](36-cai-lai-tren-may-da-huy-dang-ky.md), [38 · Biết Máy đã gỡ hay chưa](38-biet-may-da-go-hay-chua.md), [39 · Cấp lại bí mật mã gỡ](39-cap-lai-bi-mat-ma-go.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `make lab-smoke` có ca huỷ đăng ký, lấy mã gỡ và gỡ.
-- [ ] `make lab-console` có ca huỷ đăng ký, mã gỡ chỉ hiện một lần, cấp lại bí mật, và quyền của ba vai trò.
-- [ ] `make lab-upgrade` nâng thẳng từ cuối Phase 3 có dữ liệu: nhóm nằm dưới nhóm gốc, không Máy nào đổi hành vi, luật và cảnh báo vẫn chạy.
-- [ ] Bốn ngưỡng Q32 đo lại trên bản cuối và đều đạt.
-- [ ] Mọi dòng ở bảng Ca bắt buộc của spec có bằng chứng.
-- [ ] Đã chạy quy trình khôi phục PostgreSQL của Agent Management với đủ lệnh, policy, ngoại lệ và mã gỡ.
-- [ ] 04.3 mục 9.3, 9.4, 9.7 và 9.12 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. 06.11 việc mở 7 và 8 đã đóng.
-- [ ] Code review cả đợt theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
-- [ ] Có bản tóm tắt và hướng dẫn đọc Phase 4 theo `docs/agents/phase-guide.md`, liên kết từ `README.md`.
-- [ ] `make check` đạt.
+- [x] `make lab-smoke` có ca huỷ đăng ký, lấy mã gỡ và gỡ.
+- [x] `make lab-console` có ca huỷ đăng ký, mã gỡ chỉ hiện một lần, cấp lại bí mật, và quyền của ba vai trò.
+- [x] `make lab-upgrade` nâng thẳng từ cuối Phase 3 có dữ liệu: nhóm nằm dưới nhóm gốc, không Máy nào đổi hành vi, luật và cảnh báo vẫn chạy.
+- [x] Bốn ngưỡng Q32 đo lại trên bản cuối và đều đạt.
+- [x] Mọi dòng ở bảng Ca bắt buộc của spec có bằng chứng.
+- [x] Đã chạy quy trình khôi phục PostgreSQL của Agent Management với đủ lệnh, policy, ngoại lệ và mã gỡ.
+- [x] 04.3 mục 9.3, 9.4, 9.7 và 9.12 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. 06.11 việc mở 7 và 8 đã đóng.
+- [x] Code review cả đợt theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
+- [x] Có bản tóm tắt và hướng dẫn đọc Phase 4 theo `docs/agents/phase-guide.md`, liên kết từ `README.md`.
+- [x] `make check` đạt.
 
 ## Kết quả nghiệm thu, 26/12/2026
 
-@@BANG@@
+Mọi bước của `make check` đạt trên CI của PR #24, commit `25aec34` (16/16 việc). "CI" dưới đây là lượt đó; các bước ghi "trên máy" chạy riêng trên máy của người dùng.
+
+| Bước | Kết quả |
+| --- | --- |
+| `make check-fast`, `secrets`, `vector-bin-check`, `lab-mtls` | Đạt trên CI |
+| `test` | Đạt trên CI. Lượt trước đỏ ở `TestMalformedPolicyStatusKeepsSessionWorking`: bài khác chạy song song tính lại policy đích của cả cây nhóm trên cùng database. Đã tách nhóm và bỏ chạy song song ở các bài đó |
+| Console | 310 bài Vitest và 300 bài trình duyệt với API giả đạt, có axe trên nền sáng và tối |
+| `lab-smoke` | Đạt cả hai lượt trên máy và trên CI. Có ca cấp lại bí mật, gỡ bằng mã, huỷ đăng ký, cài lại, gỡ sau khi huỷ, và khôi phục database |
+| `lab-console` | Đạt trên CI. Trên máy, lượt đủ bộ đạt 22/23 ca, có ca huỷ đăng ký, mã gỡ, cấp lại bí mật và ba vai trò; ca KT-05 của Phase 1 còn chờ câu "thu hồi" cho bản cài bị thay thế, sửa theo `UNENROLLED` rồi chạy riêng thì đạt |
+| `lab-upgrade-phase4-dot4.sh` (mới) | Đạt ở lượt hai. Lượt đầu dừng vì câu SQL kiểm trong script sai kiểu. Nâng từ cuối Đợt 3, lùi từng dịch vụ, lên lại, nạp bản sao chụp ở Đợt 3 |
+| `lab-upgrade-phase4-dot1.sh` | Đạt. Nâng thẳng từ cuối Phase 3: nhóm nằm dưới nhóm gốc, không Máy nào đổi nhóm hay vòng đời, luật giữ chế độ, cảnh báo cũ còn và luật vẫn ra cảnh báo mới, Máy đăng ký từ Phase 3 gỡ được bằng mã |
+| `lab-events` | Đạt trên CI |
+
+**Bốn ngưỡng Q32** trên bản cuối:
+
+| Phép kiểm | Ngưỡng | Đo được |
+| --- | --- | --- |
+| Bấm quét tới khi Agent online nhận lệnh | p95 ≤ 5 giây | 200/200 lệnh trong 5 giây (`lab-events`) |
+| Đổi policy nhóm gốc, 100 Agent online qua hai Gateway, danh sách 500 mục | ≤ 60 giây | Agent cuối cùng báo đã áp sau 1,1–1,3 giây ở bốn lần đổi (`lab-load policy`); Ack p95 151 ms lúc đổi, 117 ms lúc không đổi |
+| Mất thông báo trên `agent.downlink` | ≤ 90 giây | 6 giây (`lab-events`); lâu nhất là chờ hết một lượt đối chiếu 60 giây |
+| Nhận lại cùng một lệnh khi giết Agent, Gateway, Agent Management | Đúng một lần quét | Đúng một lần: `command_recovery_test.go`, và ca khôi phục database của `lab-events` |
 
 **Ca bắt buộc của Đợt 4** ở [spec](../spec.md):
 
