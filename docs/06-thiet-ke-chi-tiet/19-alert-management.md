@@ -44,6 +44,8 @@
 
 **Thay đổi 24/12/2026** Ticket 43 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): Alert Management lưu chỉ dấu IoC và trả trong chi tiết cảnh báo (người dùng, 24/12/2026: đã duyệt [LLD 17](17-ioc.md) mục 6). (1) Migration `00005` thêm ba cột; `GetAlertResponse` thêm `ioc`. Dòng này giải quyết phần "Chưa sửa theo: DDL và gRPC" của dòng trên. Sửa theo: mục 4, 6.4, 9.1. (2) Cách gộp tên danh sách của nhiều bản tin là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 6.4. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): cách gộp tên danh sách IoC của nhiều bản tin như mục 6.4 đang ghi, tức hợp các tên theo thứ tự tới trước, tối đa 5. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: không phải sửa mục nào. Chưa sửa theo: không có.
+
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Lọc theo một nhóm gồm cả nhóm con: API Gateway bung cây rồi gửi danh sách nhóm. Sửa theo: mục 6.2, 10, 11. (2) Hạn lưu cảnh báo có trần 400 ngày. Sửa theo: mục 4 (đoạn "Hạn lưu"), 12. Chưa sửa theo: khối Protobuf ở mục 9.1 (`AlertFilter.group_ids`) và OpenAPI nháp, đổi cùng mã.
 
 **Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Thêm một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: `GET /alerts/summary` nhận `group_id`. Sửa theo: mục 4, 6.2, 6.3, 9.2, 11, 12. Chưa sửa theo: OpenAPI nháp; tên nhóm và ô chọn nhóm ở mục 10, làm cùng trang.
