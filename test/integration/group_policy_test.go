@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -513,9 +514,14 @@ func TestPolicyHistoryRetention(t *testing.T) {
 // TestRandomTreeEditsAgreeWithSQL: nhiều luồng ở hai tiến trình cùng tạo, xoá, dời, lưu, khoá và quay về
 // trên một cây, với cả ba mục policy. Câu SQL viết độc lập tính lại toàn bộ policy đích phải ra đúng các dòng đã lưu, và
 // không thao tác nào gặp lỗi ngoài các lý do từ chối đã định (LLD 9.3 mục 29, LLD 9.4 mục 13).
+//
+// Phép chọn là ngẫu nhiên, nên một vòng có thể không lần nào quay về được, hoặc kết thúc khi nhóm gốc đang khoá và cả
+// cây chỉ còn danh sách của nó. Bài chạy thêm vòng tới khi mọi thao tác đã thành công và có nhóm được cộng dồn ở một
+// lần so với SQL; hết maxRounds vòng mà vẫn thiếu thì mới là lỗi.
 func TestRandomTreeEditsAgreeWithSQL(t *testing.T) {
 	t.Parallel()
-	const workers, edits = 8, 60
+	const workers, edits, maxRounds = 8, 60, 10
+	kinds := []string{"tạo", "xoá", "dời", "lưu", "khoá", "quay về"}
 	l := startGroupTreeLab(t)
 	processes := []treeClient{l.treeClient, l.process()}
 	var (
@@ -523,42 +529,62 @@ func TestRandomTreeEditsAgreeWithSQL(t *testing.T) {
 		succeeded = map[string]int{}
 		failures  []error
 	)
-	var running sync.WaitGroup
-	for worker := range workers {
-		rnd := rand.New(rand.NewPCG(uint64(worker), 14)) // #nosec G115 G404 -- Hạt giống cố định; thứ tự xen kẽ vẫn khác nhau mỗi lần.
-		client := processes[worker%len(processes)]
-		running.Go(func() {
-			for range edits {
-				name, err := randomTreeEdit(t, client, rnd)
-				mu.Lock()
-				switch reason := rpcerr.Reason(err); {
-				case err == nil:
-					succeeded[name]++
-				case status.Code(err) == codes.FailedPrecondition, status.Code(err) == codes.AlreadyExists, reason == "NOT_FOUND":
-					// Người khác vừa đổi trước, hoặc phép chọn ngẫu nhiên không hợp lệ.
-				default:
-					failures = append(failures, fmt.Errorf("%s: %w", name, err))
-				}
-				mu.Unlock()
-			}
-		})
+	generators := make([]*rand.Rand, workers) // Mỗi luồng một bộ sinh, dùng tiếp qua các vòng để vòng sau không lặp lại vòng trước.
+	for worker := range generators {
+		generators[worker] = rand.New(rand.NewPCG(uint64(worker), 14)) // #nosec G115 G404 -- Hạt giống cố định; thứ tự xen kẽ vẫn khác nhau mỗi lần.
 	}
-	running.Wait()
-	require.NoError(t, errors.Join(failures...))
-	for _, name := range []string{"tạo", "xoá", "dời", "lưu", "khoá", "quay về"} {
+	merged := 0   // Số danh sách được cộng dồn, cộng qua các lần so với SQL.
+	unlocked := 0 // Số lần chính bài thử lưu nhóm gốc ở đầu vòng thêm; mỗi lần là một phiên bản.
+	covered := func() bool {
+		return merged > 0 && !slices.ContainsFunc(kinds, func(name string) bool { return succeeded[name] == 0 })
+	}
+	for round := 0; round < maxRounds && !covered(); round++ {
+		if round > 0 {
+			// Phép chọn ngẫu nhiên hiếm khi trúng nhóm gốc, nên khoá ở đó có thể còn mãi. Mở khoá để các nhóm dưới lại có
+			// danh sách riêng; giá trị đổi theo vòng để lần lưu nào cũng ra phiên bản mới.
+			l.saveLists(contract.RootGroupID, listOf(fmt.Sprintf(`C:\vong%d\`, round)), listOf(fmt.Sprintf(`C:\vong%d.exe`, round)))
+			unlocked++
+		}
+		var running sync.WaitGroup
+		for worker, rnd := range generators {
+			client := processes[worker%len(processes)]
+			running.Go(func() {
+				for range edits {
+					name, err := randomTreeEdit(t, client, rnd)
+					mu.Lock()
+					switch reason := rpcerr.Reason(err); {
+					case err == nil:
+						succeeded[name]++
+					case status.Code(err) == codes.FailedPrecondition, status.Code(err) == codes.AlreadyExists, reason == "NOT_FOUND":
+						// Người khác vừa đổi trước, hoặc phép chọn ngẫu nhiên không hợp lệ.
+					default:
+						failures = append(failures, fmt.Errorf("%s: %w", name, err))
+					}
+					mu.Unlock()
+				}
+			})
+		}
+		running.Wait() // Mọi luồng đã dừng, nên từ đây tới vòng sau đọc succeeded và failures không cần khoá.
+		require.NoError(t, errors.Join(failures...))
+		l.requireSoundTree()
+		// Nhóm có mục riêng mà policy đích nhiều mục hơn thì chắc chắn có nhóm cha góp thêm.
+		merged += l.count(`SELECT count(*) FROM agent_group_list_target t JOIN agent_group g USING (group_id)
+			JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version AND p.section = t.section
+			WHERE p.entries <> '[]' AND t.entries > jsonb_array_length(p.entries)`)
+	}
+	for _, name := range kinds {
 		require.Positive(t, succeeded[name], "bài thử không chạm tới thao tác %s: %v", name, succeeded)
 	}
-	l.requireSoundTree()
+	require.Positive(t, merged, "bài thử phải có nhóm được cộng dồn")
 	require.Equal(t, l.count(`SELECT count(*) FROM agent_group_policy WHERE origin IN ('parent_lock', 'group_move')`),
 		l.count(`SELECT count(*) FROM audit_events WHERE action = 'agent_policy.clear'`), "mỗi nhóm mất giá trị một dòng kiểm toán")
-	require.Equal(t, succeeded["lưu"]+succeeded["khoá"]+succeeded["quay về"],
+	require.Equal(t, succeeded["lưu"]+succeeded["khoá"]+succeeded["quay về"]+unlocked,
 		l.count(`SELECT count(*) FROM agent_group_policy WHERE origin IN ('save', 'restore')`), "mỗi lần lưu có đổi là một phiên bản")
 	require.Equal(t, 2*l.count(`SELECT count(*) FROM agent_group_policy`), l.count(`SELECT count(*) FROM agent_group_policy_list`), "mỗi phiên bản có đủ hai danh sách")
 	require.Zero(t, l.count(`SELECT count(*) FROM agent_group WHERE policy_version <> list_version`))
 	require.Zero(t, l.count(`SELECT count(*) FROM agent_group_list_target t JOIN agent_group g USING (group_id)
 		JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version AND p.section = t.section
 		WHERE t.locked_by <> t.group_id AND (p.entries <> '[]' OR p.locked)`), "dưới khoá không còn danh sách riêng nào")
-	require.Positive(t, l.count(`SELECT count(*) FROM agent_group_list_target WHERE entries > 3`), "bài thử phải có nhóm được cộng dồn")
 }
 
 // randomTreeEdit đọc cây rồi làm một thao tác ngẫu nhiên như một Administrator: xem trước, xác nhận đúng
