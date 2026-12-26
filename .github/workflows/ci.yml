@@ -202,7 +202,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Build image của tám đời mã rồi nâng cấp lần lượt. Quá hạn này là treo.
+    # Build image của chín đời mã rồi nâng cấp lần lượt. Quá hạn này là treo.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

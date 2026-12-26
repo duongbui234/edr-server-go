@@ -507,3 +507,125 @@ test("Phase 4 · Loại trừ, chặn ứng dụng, khôi phục từ cảnh bá
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+// lifecycleSection là mục Huỷ đăng ký và gỡ của ngăn chi tiết, không phải phần cùng tên trong lịch sử bản cài.
+const lifecycleSection = (page: Page, host: string) => panel(page, host).locator("section")
+  .filter({ has: page.getByRole("heading", { level: 3, name: "Huỷ đăng ký và gỡ" }) });
+// Lấy hộp thoại vừa mở, ghi lý do rồi bấm nút submit của nó.
+async function confirmWithReason(page: Page, dialogName: string, reason: string, submit: string) {
+  const dialog = page.getByRole("dialog", { name: dialogName });
+  await dialog.getByLabel("Lý do").fill(reason);
+  await dialog.getByRole("button", { name: submit, exact: true }).click();
+  return dialog;
+}
+// issueCode lấy một mã gỡ trên trang rồi đóng hộp, và trả mã người dùng đọc được.
+async function issueCode(page: Page, host: string, reason: string) {
+  await lifecycleSection(page, host).getByRole("button", { name: "Lấy mã gỡ", exact: true }).click();
+  const dialog = await confirmWithReason(page, `Lấy mã gỡ cho ${host}`, reason, "Lấy mã");
+  const shown = dialog.getByRole("group", { name: `Mã gỡ của ${host}` });
+  await expect(shown).toContainText("Đóng hộp này là không xem lại được mã.");
+  const code = (await shown.getByText(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/).textContent())!;
+  await dialog.getByRole("button", { name: "Đóng", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  return code;
+}
+// typeCode gõ mã gỡ ở Máy host và trả câu trả lời của Agent; mã bị từ chối cũng là một câu trả lời, dù lệnh thoát mã 1.
+const typeCode = (host: string, code: string) => compose(["run", "--rm", "-T", "--no-deps",
+  "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`, "-e", "EDR_AGENT_SIM_UNINSTALL_CODE", "agent-sim", "uninstall"],
+{ EDR_AGENT_SIM_UNINSTALL_CODE: code }).catch((error: { stdout?: string }) => String(error.stdout ?? "").trim());
+
+// Nghiệm thu Đợt 4 (LLD 9.7 mục 13): ba thao tác vòng đời đi hết đường thật, từ trang tới Agent giả lập và về.
+test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí mật và quyền của ba vai trò", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(300_000);
+  const origin = new URL(baseURL!).origin;
+  const leaving = "KT-71", scrapped = "KT-72", group = "p4-vongdoi";
+
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
+  const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "token", "create", "--group", group, "--max-uses", "2"]);
+  for (const host of [leaving, scrapped]) await session({ host, commands: "on" }, token);
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p4-vongdoi-soc", "soc_analyst");
+  const reader = await newUser(context, browser, baseURL!, "p4-vongdoi-xem", "read_only");
+  try {
+    // Agent xác nhận đã lưu bí mật thì mới lấy được mã.
+    await expect(async () => {
+      await openMachine(page, scrapped);
+      await expect(lifecycleSection(page, scrapped)).toContainText("Có thể lấy mã gỡ.", { timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
+
+    // Mã chỉ hiện một lần: đóng hộp hay tải lại trang đều không thấy, và trình duyệt không giữ nó ở đâu.
+    const first = await issueCode(page, scrapped, "đem thanh lý");
+    await expect(lifecycleSection(page, scrapped)).toContainText("chưa có xác nhận đã gỡ");
+    await expect(lifecycleSection(page, scrapped)).toContainText("Lý do: đem thanh lý.");
+    expect(await page.content()).not.toContain(first);
+    await page.reload();
+    await openMachine(page, scrapped);
+    await expect(lifecycleSection(page, scrapped)).toContainText("Đã cấp mã gỡ lúc");
+    expect(await page.content()).not.toContain(first);
+    expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]))).not.toContain(first);
+
+    // Cấp lại bí mật: trang tự đổi khi Agent đã nhận, và mã cũ không gỡ được nữa.
+    await lifecycleSection(page, scrapped).getByRole("button", { name: "Cấp lại bí mật", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: `Cấp lại bí mật mã gỡ của ${scrapped}?` })).toContainText(`1 mã còn hạn của ${scrapped} bị huỷ.`);
+    await confirmWithReason(page, `Cấp lại bí mật mã gỡ của ${scrapped}?`, "lộ mã", "Cấp lại bí mật");
+    await expect(lifecycleSection(page, scrapped)).toContainText("Mã không dùng được nữa: Máy đã nhận bí mật mới", { timeout: 90_000 });
+    await expect(async () => expect(await typeCode(scrapped, first)).toBe("Mã không đúng cho Máy này")).toPass({ timeout: 30_000 });
+
+    // SOC Analyst và Read-only đọc đủ chữ, không có nút nào; gọi thẳng ba tuyến thì bị từ chối và được ghi lại.
+    const machine = (await (await context.request.get(`/api/v1/machines?q=${scrapped}`)).json()).items[0];
+    const target = `/api/v1/machines/${machine.machine_id}/agents/${machine.agent_id}`;
+    for (const [username, user] of [["p4-vongdoi-soc", soc], ["p4-vongdoi-xem", reader]] as const) {
+      const view = await user.context.newPage();
+      await login(view, username, user.password);
+      await openMachine(view, scrapped);
+      await expect(lifecycleSection(view, scrapped)).toContainText("Lý do: đem thanh lý.");
+      await expect(lifecycleSection(view, scrapped).getByRole("button")).toHaveCount(0);
+      const headers = await writeHeaders(user.context, origin);
+      for (const [route, action, data] of [
+        ["unenroll", "agents.unenroll", { reason: "thử" }],
+        ["uninstall-codes", "uninstall_codes.write", { reason: "thử", expires_in_seconds: 3_600 }],
+        ["uninstall-secret/rotate", "uninstall_codes.write", { reason: "thử" }],
+      ] as const) {
+        const denied = await user.context.request.post(`${target}/${route}`, { headers, data });
+        expect(denied.status()).toBe(403);
+        expect(Number(await auditRows(`event_type = 'access_denied' AND action = '${action}' AND actor_id = '${user.userID}' AND outcome = 'failure'`)))
+          .toBeGreaterThan(0);
+      }
+    }
+
+    // Mã theo bí mật mới gỡ được Máy; trang nói gỡ bằng đúng mã đã cấp.
+    const second = await issueCode(page, scrapped, "đem thanh lý, lần hai");
+    expect(second).not.toBe(first);
+    expect(await typeCode(scrapped, second)).toMatch(new RegExp(`^uninstalled agent_id=${machine.agent_id} report=(acked|session-ended)$`));
+    await expect(async () => {
+      await page.goto(`/machines?machine_id=${machine.machine_id}`);
+      await expect(lifecycleSection(page, scrapped)).toContainText(/Đã gỡ lúc .+ bằng mã server đã cấp\./, { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
+    // Huỷ đăng ký: dòng rời danh sách, ngăn vẫn mở với kết quả, và Agent dừng hẳn.
+    await openMachine(page, leaving);
+    await lifecycleSection(page, leaving).getByRole("button", { name: "Huỷ đăng ký", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: `Huỷ đăng ký ${leaving}?` })).toContainText("Việc này không gỡ phần mềm khỏi Máy.");
+    await confirmWithReason(page, `Huỷ đăng ký ${leaving}?`, "chuyển phòng Kinh doanh", "Huỷ đăng ký");
+    await expect(lifecycleSection(page, leaving)).toContainText(/Đã huỷ đăng ký ở server lúc .+: chuyển phòng Kinh doanh\./);
+    await expect(machineList(page).getByRole("button", { name: new RegExp(leaving) })).toHaveCount(0);
+    await expect(async () => {
+      expect(await docker(["inspect", "-f", "{{.State.Status}}", `${env.EDR_PHASE1_COMPOSE_PROJECT}-${leaving}`])).toBe("exited");
+    }).toPass({ timeout: 60_000 });
+
+    // Bộ lọc Đã kết thúc có cả hai Máy, và mỗi thao tác có đúng một dòng kiểm toán.
+    await page.goto("/machines");
+    await page.getByLabel("Vòng đời Agent").selectOption({ label: "Đã kết thúc" });
+    for (const host of [leaving, scrapped]) await expect(machineList(page).getByRole("button", { name: new RegExp(host) })).toBeVisible();
+    for (const [action, count] of [["agent.unenroll", "1"], ["agent.uninstall_code.issue", "2"], ["agent.uninstall_secret.rotate", "1"], ["agent.uninstall", "1"]]) {
+      expect(await auditRows(`action = '${action}' AND outcome = 'success'`, "edr_agent_management")).toBe(count);
+    }
+  } finally {
+    for (const host of [leaving, scrapped]) await stopSession(host);
+    await soc.context.close();
+    await reader.context.close();
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Nâng cấp lab cuối Phase 3 có dữ liệu lên code hiện tại (Đợt 1 của Phase 4, LLD 9.3
-# mục 11), thay từng service đúng thứ tự triển khai, rồi thử đường lùi của cùng mục:
+# Nâng cấp thẳng lab cuối Phase 3 có dữ liệu lên code hiện tại, tức cả Phase 4 trong một lần
+# (LLD 9.3 mục 11, ticket 40), thay từng service đúng thứ tự triển khai, rồi thử đường lùi:
 #   1. Agent bản cũ gửi sự kiện được sau từng bước, cả lúc nâng lẫn lúc lùi, và bị từ
 #      chối đúng lý do khi có người bấm quét nó.
 #   2. Máy nâng Agent lên bản mới thì giữ danh tính và quét được theo lệnh.
 #   3. Bản sao PostgreSQL chụp ở Phase 3, trước khi có bảng lệnh, vẫn khôi phục được.
 #   4. Đường lùi: Agent giữ kết quả quét khi Gateway và Agent Management đã lùi, và kết
 #      quả tới khi hai service lên lại.
+#   5. Nhóm nằm dưới nhóm gốc, không Máy nào đổi nhóm hay vòng đời. Luật giữ chế độ, cảnh báo cũ
+#      còn nguyên và luật certutil vẫn ra cảnh báo cho sự kiện mới.
+#   6. Bí mật mã gỡ Agent lưu từ Phase 3 lấy được mã và gỡ được Máy sau khi nâng Agent.
 #
 # Biến môi trường:
 #   EDR_CONSOLE_UPGRADE_PORT  cổng HTTPS của Console trên 127.0.0.1 (15443).
@@ -52,13 +55,31 @@ online() { console_curl -b "$tmp/jar" "$upgrade_origin/api/v1/machines?connectio
 # scan ra lệnh quét bản cài $1 qua API và in "kết quả mã_lệnh" của nó.
 scan() { scan_agents "$tmp/jar" "$csrf" "" "$1" | jq -r '.targets[0] | "\(.result) \(.command_id // "-")"'; }
 
+# placement in bản cài, nhóm và vòng đời của mọi Máy. rule_modes in chế độ của mọi luật. Để so trước và sau.
+placement() { psql_admin edr_agent_management "SELECT string_agg(agent_id || ':' || group_id || ':' || lifecycle, ' ' ORDER BY agent_id) FROM agent"; }
+rule_modes() { psql_admin edr_detection_engine "SELECT string_agg(rule_id || ':' || source || ':' || mode, ' ' ORDER BY rule_id) FROM rule"; }
+# certutil_alert in tên và số lần của cảnh báo certutil về bản cài $1. Ba lần certutil trong một lô là một cảnh báo.
+certutil_alert() {
+  psql_admin edr_alert_management "SELECT title || ':' || event_count FROM alert WHERE entity_value = '$1' AND rule_id = '6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301'"
+}
+# certutil_run cho Agent bản cũ của Máy $1 gửi chuỗi explorer → Word → cmd → certutil.
+certutil_run() { old_run -e EDR_AGENT_SIM_STATE_FILE="/var/lib/edr-agent-sim/upgrade-$1.db" agent-sim certutil >/dev/null; }
+
 echo "Dựng lab cuối Phase 3"
 start_old_lab
 "${old[@]}" --profile tools build agent-sim
 "${old[@]}" exec -T agent-management /app/edr-agent-management group create --name upgrade >/dev/null
 cu="$(enroll_sim cu)"   # Giữ Agent bản cũ tới cuối bài.
 giu="$(enroll_sim giu)" # Nâng Agent sau khi server đã lên bản mới.
+truoc="$(enroll_sim truoc)" # Có cảnh báo certutil từ Phase 3.
+sau="$(enroll_sim sau)"     # Chạy certutil sau khi nâng.
 old_sends "trước khi nâng"
+certutil_run truoc
+certutil_known() { [[ -n "$(certutil_alert "$truoc")" ]] && echo có; }
+assert_eventually 'Phase 3 có một cảnh báo certutil' có 90 certutil_known
+old_alert="$(certutil_alert "$truoc")"
+old_placement="$(placement)"
+old_rules="$(rule_modes)"
 "$root/scripts/lab-restore.sh" backup "$tmp/p3.dump" "${old[@]}"
 
 cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
@@ -88,6 +109,15 @@ new_up api-gateway
 UPGRADE_PHASE="$new_phase" "${new[@]}" up -d --wait --wait-timeout 240 --remove-orphans
 old_sends "sau bước 4, cả server mới"
 login
+assert_equal 'Không Máy nào đổi nhóm hay vòng đời' "$(placement)" "$old_placement"
+assert_equal 'Mọi nhóm cũ nằm ngay dưới nhóm gốc' "$(psql_admin edr_agent_management \
+  "SELECT count(*) FROM agent_group WHERE parent_id IS DISTINCT FROM '00000000-0000-4000-8000-000000000001' AND parent_id IS NOT NULL")" 0
+assert_equal 'Nhóm upgrade vẫn dùng được' "$(psql_admin edr_agent_management \
+  "SELECT parent_id FROM agent_group WHERE name = 'upgrade' AND deleted_at IS NULL")" 00000000-0000-4000-8000-000000000001
+assert_equal 'Mọi luật giữ nguyên chế độ' "$(rule_modes)" "$old_rules"
+assert_equal 'Cảnh báo của Phase 3 còn nguyên' "$(certutil_alert "$truoc")" "$old_alert"
+certutil_run sau
+assert_eventually 'Luật certutil vẫn ra cảnh báo sau khi nâng' "$old_alert" 90 certutil_alert "$sau"
 # Agent giả lập của Phase 3 chỉ giữ một phiên rồi thoát khi mất kết nối, nên mở phiên sau
 # khi không còn service nào phải thay.
 session_up old giu
@@ -135,3 +165,18 @@ new_up api-gateway
 assert_eventually 'Lên lại bản mới: kết quả Agent đã giữ tới nơi' succeeded 90 command_state "$command"
 old_sends "sau khi lên lại bản mới"
 agent_down upgrade-giu
+
+echo "Gỡ Máy bằng bí mật mã gỡ đã lưu từ Phase 3"
+login
+session_up new giu
+giu_machine="$(psql_admin edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$giu'")"
+code_ready() { installation_is "$tmp/jar" "$giu_machine" "$giu" '.uninstall.code_availability == "available"' && echo có; }
+assert_eventually 'Lấy được mã gỡ theo bí mật cũ' có 60 code_ready
+code="$(uninstall_code "$tmp/jar" "$csrf" "$giu_machine" "$giu" "hết dùng")"
+compose=("${new[@]}")
+gone="$(UPGRADE_PHASE="$new_phase" sim_uninstall upgrade-giu "$code" || true)"
+assert_equal 'Mã gỡ được Máy đăng ký từ Phase 3' "${gone% report=*}" "uninstalled agent_id=$giu"
+lifecycle() { psql_admin edr_agent_management "SELECT lifecycle FROM agent WHERE agent_id = '$giu'"; }
+assert_eventually 'Server hiện Đã gỡ' uninstalled 60 lifecycle
+agent_down upgrade-giu
+echo "Nâng cấp và lùi giữa Phase 3 và bản hiện tại đạt"
