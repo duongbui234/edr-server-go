@@ -86,11 +86,12 @@ func (SessionStanding) EnumDescriptor() ([]byte, []int) {
 type AgentDownlinkKind int32
 
 const (
-	AgentDownlinkKind_AGENT_DOWNLINK_KIND_UNSPECIFIED         AgentDownlinkKind = 0 // Mặc định, bỏ qua.
-	AgentDownlinkKind_AGENT_DOWNLINK_KIND_SESSION_REPLACED    AgentDownlinkKind = 1 // Hỏi lại hiệu lực phiên đang giữ.
-	AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED AgentDownlinkKind = 2 // Hỏi phiên và làm mới danh sách sê-ri.
-	AgentDownlinkKind_AGENT_DOWNLINK_KIND_COMMAND_PENDING     AgentDownlinkKind = 3 // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
-	AgentDownlinkKind_AGENT_DOWNLINK_KIND_POLICY_CHANGED      AgentDownlinkKind = 4 // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_UNSPECIFIED              AgentDownlinkKind = 0 // Mặc định, bỏ qua.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_SESSION_REPLACED         AgentDownlinkKind = 1 // Hỏi lại hiệu lực phiên đang giữ.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED      AgentDownlinkKind = 2 // Hỏi phiên và làm mới danh sách sê-ri.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_COMMAND_PENDING          AgentDownlinkKind = 3 // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_POLICY_CHANGED           AgentDownlinkKind = 4 // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
+	AgentDownlinkKind_AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED AgentDownlinkKind = 5 // Có bí mật mã gỡ mới; Gateway gọi GetUninstallSecret nếu đang giữ Agent.
 )
 
 // Enum value maps for AgentDownlinkKind.
@@ -101,13 +102,15 @@ var (
 		2: "AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED",
 		3: "AGENT_DOWNLINK_KIND_COMMAND_PENDING",
 		4: "AGENT_DOWNLINK_KIND_POLICY_CHANGED",
+		5: "AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED",
 	}
 	AgentDownlinkKind_value = map[string]int32{
-		"AGENT_DOWNLINK_KIND_UNSPECIFIED":         0,
-		"AGENT_DOWNLINK_KIND_SESSION_REPLACED":    1,
-		"AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED": 2,
-		"AGENT_DOWNLINK_KIND_COMMAND_PENDING":     3,
-		"AGENT_DOWNLINK_KIND_POLICY_CHANGED":      4,
+		"AGENT_DOWNLINK_KIND_UNSPECIFIED":              0,
+		"AGENT_DOWNLINK_KIND_SESSION_REPLACED":         1,
+		"AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED":      2,
+		"AGENT_DOWNLINK_KIND_COMMAND_PENDING":          3,
+		"AGENT_DOWNLINK_KIND_POLICY_CHANGED":           4,
+		"AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED": 5,
 	}
 )
 
@@ -198,8 +201,11 @@ type SessionCheck struct {
 	Standing        SessionStanding        `protobuf:"varint,2,opt,name=standing,proto3,enum=edr.internal.agentmanagement.v1.SessionStanding" json:"standing,omitempty"` // Kết quả có thẩm quyền của cặp.
 	CommandsWaiting bool                   `protobuf:"varint,3,opt,name=commands_waiting,json=commandsWaiting,proto3" json:"commands_waiting,omitempty"`                 // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
 	PolicyWaiting   bool                   `protobuf:"varint,4,opt,name=policy_waiting,json=policyWaiting,proto3" json:"policy_waiting,omitempty"`                       // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Có bí mật mã gỡ chờ giao mà phiên này nhận được và chưa được giao trong một giờ qua (LLD 9.7 mục 6.2). Chỉ có nghĩa khi
+	// standing là CURRENT; bù cho thông báo bị mất.
+	UninstallSecretWaiting bool `protobuf:"varint,5,opt,name=uninstall_secret_waiting,json=uninstallSecretWaiting,proto3" json:"uninstall_secret_waiting,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SessionCheck) Reset() {
@@ -256,6 +262,13 @@ func (x *SessionCheck) GetCommandsWaiting() bool {
 func (x *SessionCheck) GetPolicyWaiting() bool {
 	if x != nil {
 		return x.PolicyWaiting
+	}
+	return false
+}
+
+func (x *SessionCheck) GetUninstallSecretWaiting() bool {
+	if x != nil {
+		return x.UninstallSecretWaiting
 	}
 	return false
 }
@@ -365,12 +378,13 @@ const file_edr_internal_agentmanagement_v1_agent_downlink_proto_rawDesc = "" +
 	"4edr/internal/agentmanagement/v1/agent_downlink.proto\x12\x1fedr.internal.agentmanagement.v1\x1a4edr/internal/agentmanagement/v1/agent_presence.proto\"\x8f\x01\n" +
 	"\x14CheckSessionsRequest\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12G\n" +
-	"\bsessions\x18\x02 \x03(\v2+.edr.internal.agentmanagement.v1.SessionRefR\bsessions\"\xf5\x01\n" +
+	"\bsessions\x18\x02 \x03(\v2+.edr.internal.agentmanagement.v1.SessionRefR\bsessions\"\xaf\x02\n" +
 	"\fSessionCheck\x12E\n" +
 	"\asession\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12L\n" +
 	"\bstanding\x18\x02 \x01(\x0e20.edr.internal.agentmanagement.v1.SessionStandingR\bstanding\x12)\n" +
 	"\x10commands_waiting\x18\x03 \x01(\bR\x0fcommandsWaiting\x12%\n" +
-	"\x0epolicy_waiting\x18\x04 \x01(\bR\rpolicyWaiting\"^\n" +
+	"\x0epolicy_waiting\x18\x04 \x01(\bR\rpolicyWaiting\x128\n" +
+	"\x18uninstall_secret_waiting\x18\x05 \x01(\bR\x16uninstallSecretWaiting\"^\n" +
 	"\x15CheckSessionsResponse\x12E\n" +
 	"\x06checks\x18\x01 \x03(\v2-.edr.internal.agentmanagement.v1.SessionCheckR\x06checks\"r\n" +
 	"\rAgentDownlink\x12\x19\n" +
@@ -382,13 +396,14 @@ const file_edr_internal_agentmanagement_v1_agent_downlink_proto_rawDesc = "" +
 	"\x19SESSION_STANDING_REPLACED\x10\x02\x12!\n" +
 	"\x1dSESSION_STANDING_CERT_REVOKED\x10\x03\x12\x1f\n" +
 	"\x1bSESSION_STANDING_UNENROLLED\x10\x04\x12\x1b\n" +
-	"\x17SESSION_STANDING_CLOSED\x10\x05*\xe0\x01\n" +
+	"\x17SESSION_STANDING_CLOSED\x10\x05*\x92\x02\n" +
 	"\x11AgentDownlinkKind\x12#\n" +
 	"\x1fAGENT_DOWNLINK_KIND_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_DOWNLINK_KIND_SESSION_REPLACED\x10\x01\x12+\n" +
 	"'AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED\x10\x02\x12'\n" +
 	"#AGENT_DOWNLINK_KIND_COMMAND_PENDING\x10\x03\x12&\n" +
-	"\"AGENT_DOWNLINK_KIND_POLICY_CHANGED\x10\x04B\xa5\x02\n" +
+	"\"AGENT_DOWNLINK_KIND_POLICY_CHANGED\x10\x04\x120\n" +
+	",AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED\x10\x05B\xa5\x02\n" +
 	"#com.edr.internal.agentmanagement.v1B\x12AgentDownlinkProtoP\x01ZKgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1\xa2\x02\x03EIA\xaa\x02\x1fEdr.Internal.Agentmanagement.V1\xca\x02\x1fEdr\\Internal\\Agentmanagement\\V1\xe2\x02+Edr\\Internal\\Agentmanagement\\V1\\GPBMetadata\xea\x02\"Edr::Internal::Agentmanagement::V1b\x06proto3"
 
 var (

@@ -603,8 +603,9 @@ func TestQuarantineSweeperOnOwnDatabase(t *testing.T) {
 
 // TestRunServesQuarantinePath chạy cả tiến trình Agent Management: sự kiện cách ly thành danh sách, khôi phục phát hai thông báo theo đúng
 // thứ tự, gỡ ngoại lệ thì báo ngay. Redpanda dừng thì khôi phục vẫn commit và lần đối chiếu tìm ra lệnh (LLD 9.4 mục 11).
+//
+// Không song song, xem startObservedManagement.
 func TestRunServesQuarantinePath(t *testing.T) {
-	t.Parallel()
 	bus := startResultBus(t)
 	createTopic(t, bus.broker, rawcontract.ScanTopic)
 	for name, brokers := range map[string][]string{"Redpanda chạy": {bus.broker}, "Redpanda dừng": {"127.0.0.1:1"}} {

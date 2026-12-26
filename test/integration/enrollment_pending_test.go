@@ -74,11 +74,7 @@ func TestEnrollmentConflictDecision(t *testing.T) {
 	groups := make([]string, 2)
 	tokens := make([]string, 2)
 	for i := range groups {
-		group, err := admin.CreateAgentGroup(ctx, &am.CreateAgentGroupRequest{Actor: actor, Name: "KT-05 " + uuid.NewString()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		groups[i] = group.GetGroup().GetGroupId()
+		groups[i] = machineMoveGroup(t)
 		token, err := admin.CreateEnrollmentToken(ctx, &am.CreateEnrollmentTokenRequest{
 			Actor: actor, GroupId: groups[i], ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)), MaxUses: 2,
 		})

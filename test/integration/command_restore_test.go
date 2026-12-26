@@ -88,6 +88,8 @@ func TestCommandRestored(t *testing.T) {
 				want = append(want, restoredAudit{Action: tc.action, ObjectID: ids[name], State: state, Reason: tc.reason})
 			}
 			require.ElementsMatch(t, want, restoredAudits(t, l.super))
+			require.Equal(t, 1, countRows(t, l.super, `SELECT count(*) FROM agent_restore_mark WHERE restored_at BETWEEN now() - interval '1 minute' AND now()`),
+				"giữ hay huỷ lệnh đều phải để lại dấu khôi phục (LLD 9.7 mục 11)")
 
 			if tc.choice == "cancel" {
 				var reasons string
@@ -117,6 +119,7 @@ func TestCommandRestoredNeedsAudit(t *testing.T) {
 	require.Error(t, agentmanagement.Command(t.Context(), []string{"command", "restored", "cancel"}, &out))
 	require.Empty(t, out.String(), "chưa đổi gì thì không được in như đã đổi")
 	require.Equal(t, "pending", l.state(id))
+	require.Zero(t, countRows(t, l.super, `SELECT count(*) FROM agent_restore_mark`))
 }
 
 // lineOf trả dòng nói về lệnh id, rỗng khi không có.

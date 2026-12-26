@@ -209,8 +209,9 @@ func (l *commandLab) requireEnded(t *testing.T, commandID, was, reason string) {
 // lệnh chưa xong của bản cài trong cùng giao dịch, kể cả khi kiểm toán hỏng. Bản
 // ghi của thu hồi khẩn cấp được ghi bù; CLI trả mã các lệnh thiếu bản ghi để in
 // cảnh báo (LLD 9.3 mục 5.4).
+//
+// Không song song, xem startObservedManagement.
 func TestRevocationEndsOpenCommands(t *testing.T) {
-	t.Parallel()
 	l := startCommandLab(t)
 	states := []string{"pending", "sent", "received", "running"}
 	ids, _ := l.scanAgents(t, 2*len(states)+3)
@@ -254,6 +255,11 @@ func TestRevocationEndsOpenCommands(t *testing.T) {
 	late := commandAudits(t, blocked)[0]
 	require.Equal(t, commandAudit{Action: "agent_command.cancel", ObjectID: commandID, Outcome: "success", Details: late.Details}, late)
 	require.Contains(t, late.Details, agentID)
+	// Vòng ghi bù có thể chạy trước khi cổng gRPC mở.
+	require.Eventually(t, func() bool {
+		_, err := l.api.GetCommand(t.Context(), &am.GetCommandRequest{Actor: admin, CommandId: commandID})
+		return err == nil
+	}, 20*time.Second, 50*time.Millisecond)
 
 	blockedCLI := uuid.NewString() // Dạng UUID để chặn được bằng blockCommandAudit.
 	agentID = next()

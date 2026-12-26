@@ -95,7 +95,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm bên gửi, dữ li�
 31. [Cấu hình trên Console](../../web/console/src/pages/security-policy.tsx) đọc `SecurityPolicyPage` và đối chiếu hạn phiên gửi lên với cấu hình đã lưu.
 32. [Trang Máy](../../web/console/src/pages/machines.tsx) đọc `MachineList` theo một giá trị `machine_id`, từ hàng được chọn đến yêu cầu tải lại.
 33. [Ngăn chi tiết](../../web/console/src/machines/detail.tsx) đọc `MachinePanel`, dùng cùng ID Máy để đối chiếu phản hồi và xem năm phần chi tiết.
-34. [Nhãn trên Console](../../web/console/src/machines/contracts.ts) đối chiếu `connectionLabels`, `lifecycleLabels` và `uninstallSecretLabels` với giá trị gốc của API.
+34. [Nhãn trên Console](../../web/console/src/machines/contracts.ts) đối chiếu `connectionLabels` và `lifecycleLabels` với giá trị gốc của API. Từ Đợt 4 của Phase 4, câu chữ về mã gỡ nằm ở [lifecycle.ts](../../web/console/src/machines/lifecycle.ts).
 
 ### 3.3. Đăng ký Agent và quản trị Máy
 
@@ -223,9 +223,9 @@ Administrator chọn **Máy** rồi **Chờ xác nhận**, đối chiếu Agent 
 
 ![Hello báo khả năng mã gỡ. Agent Management trả bí mật cho phiên hợp lệ sau khi ghi audit. Agent lưu trước khi xác nhận.](01-ma-go.svg)
 
-`EnrollResponse` giữ trường tương thích và để trống bí mật mã gỡ. Agent cũ không báo khả năng vẫn mở phiên, gửi lô và nhận `Ack`. Console hiện **Chưa hỗ trợ mã gỡ**. Khi nâng cấp Agent và giữ tệp trạng thái của chính bản cài, lần `Hello` có hỗ trợ cho phép Gateway gọi `GetUninstallSecret` theo phiên vừa xác thực. Agent Management kiểm cặp phiên, chứng chỉ và quyền của Gateway, ghi audit rồi mới cho gửi bí mật. Nếu không ghi được audit, Gateway trả trạng thái `DEFERRED` trong `HelloResult`. [`TestUninstallSecretAuditFailureDefersDelivery`](../../test/integration/uninstall_secret_test.go) kiểm rằng phiên vẫn nhận `Ack` đến mốc 3. Khi kiểm toán hoạt động lại, lần mở phiên sau mới nhận bí mật. [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md) · [Mã phía Agent Management](../../internal/agentmanagement/uninstall_delivery.go)
+`EnrollResponse` giữ trường tương thích và để trống bí mật mã gỡ. Agent cũ không báo khả năng vẫn mở phiên, gửi lô và nhận `Ack`. Console ghi "Agent bản này chưa gỡ được bằng mã, hãy nâng cấp Agent". Khi nâng cấp Agent và giữ tệp trạng thái của chính bản cài, lần `Hello` có hỗ trợ cho phép Gateway gọi `GetUninstallSecret` theo phiên vừa xác thực. Agent Management kiểm cặp phiên, chứng chỉ và quyền của Gateway, ghi audit rồi mới cho gửi bí mật. Nếu không ghi được audit, Gateway trả trạng thái `DEFERRED` trong `HelloResult`. [`TestUninstallSecretAuditFailureDefersDelivery`](../../test/integration/uninstall_secret_test.go) kiểm rằng phiên vẫn nhận `Ack` đến mốc 3. Khi kiểm toán hoạt động lại, lần mở phiên sau mới nhận bí mật. [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md) · [Mã phía Agent Management](../../internal/agentmanagement/uninstall_delivery.go)
 
-Agent lưu giá trị rồi báo đã lưu. Nếu mất kết nối trước khi server ghi nhận, phiên hợp lệ sau nhận lại cùng bí mật và xác nhận lại. Trong ngăn Máy, **Chờ xác nhận lưu** chuyển thành **Đã xác nhận lưu** khi server ghi nhận phản hồi. Nếu Agent báo mất sau xác nhận, Console hiện **Cần xử lý**. Khởi tạo lại thuộc việc 4.3. Xác nhận đã lưu và ACK telemetry là hai tín hiệu riêng. [Mã phía Agent](../../internal/agentsim/uninstall_delivery.go) · [Kiểm thử qua mTLS](../../test/integration/uninstall_secret_test.go)
+Agent lưu giá trị rồi báo đã lưu. Nếu mất kết nối trước khi server ghi nhận, phiên hợp lệ sau nhận lại cùng bí mật và xác nhận lại. Trong ngăn Máy, câu "Agent chưa xác nhận đã lưu bí mật" chuyển thành "Có thể lấy mã gỡ." khi server ghi nhận phản hồi. Nếu Agent báo mất sau xác nhận, Console hiện "Cần xử lý" và Administrator cấp lại bí mật ([Phase 4](04-policy-lenh-va-vong-doi-agent.md), Đợt 4). Xác nhận đã lưu và ACK telemetry là hai tín hiệu riêng. [Mã phía Agent](../../internal/agentsim/uninstall_delivery.go) · [Kiểm thử qua mTLS](../../test/integration/uninstall_secret_test.go)
 
 ### 4.6. Thu hồi khẩn cấp và kiểm toán
 
@@ -245,7 +245,7 @@ Ca 11 dùng **một bản cài riêng** trong mạng `proxy-client`. [Lab Consol
 2. Dừng proxy rồi chạy `kt05` lần hai. Agent đã xếp 4–6 trước khi mở phiên thất bại. Lệnh báo lỗi, hàng đợi còn nguyên và Gateway vẫn giữ mốc 3.
 3. Bật lại proxy và chạy [`session`](../../internal/agentsim/cli.go) với cùng tệp SQLite. Agent giữ Agent ID và `queue_epoch`. [`Flush`](../../internal/agentsim/session.go) gửi phần tồn 4–6. Kết quả `acked=3 acked_seq=6` nghĩa là lần này có ba bản ghi được xác nhận và mốc cộng dồn đã tới 6. Chạy `kt05` ở bước này sẽ tạo thêm ba bản ghi.
 
-[Ca 11 trên Console](../../web/console/tests/phase1.spec.ts) kiểm nhật ký CONNECT, trạng thái **Online** và **Đã xác nhận lưu**. [`TestAgentThroughHTTPConnect`](../../test/integration/http_proxy_test.go) kiểm thêm mốc trong PostgreSQL, từ chối sai CA hoặc tên Gateway, lỗi khi proxy tắt dù có đường trực tiếp, và tải tiếp gói bị ngắt bằng Range. Cả hai ca dùng proxy lab.
+[Ca 11 trên Console](../../web/console/tests/phase1.spec.ts) kiểm nhật ký CONNECT, trạng thái **Online** và câu "Có thể lấy mã gỡ.". [`TestAgentThroughHTTPConnect`](../../test/integration/http_proxy_test.go) kiểm thêm mốc trong PostgreSQL, từ chối sai CA hoặc tên Gateway, lỗi khi proxy tắt dù có đường trực tiếp, và tải tiếp gói bị ngắt bằng Range. Cả hai ca dùng proxy lab.
 
 ### 4.8. Nâng cấp từ Phase 0 mà vẫn giữ bản cài
 
@@ -255,7 +255,7 @@ Ca 11 dùng **một bản cài riêng** trong mạng `proxy-client`. [Lab Consol
 
 - **Trước nâng cấp**, Agent Phase 0 dùng một lượt token và gửi 1–3. Script ghi lại dấu kiểm tra dữ liệu nhóm, token, Agent, chứng chỉ và mốc nhận rồi dừng project, giữ volume.
 - **Hai lần dựng backend Phase 1** đều phải giữ các giá trị trên. Script kiểm role migration sở hữu database và các đối tượng cũ, role cũ bị khoá đăng nhập. Lượt đầu tạo Administrator. Lượt hai phải đọc lại đúng tài khoản đó.
-- **Nâng cấp Agent sau cùng** để tách hai phép thử. Binary cũ dùng chứng chỉ cũ gửi 4–6 tới backend mới, chưa xác nhận bí mật mã gỡ. Binary mới mở cùng SQLite, in `reused agent_id=…`, gửi 7–9 và xác nhận đã lưu bí mật. Token vẫn chỉ dùng một lượt. Trên Console, mở đúng Agent ID và kiểm **Lịch sử bản cài** cùng **Trạng thái mã gỡ**.
+- **Nâng cấp Agent sau cùng** để tách hai phép thử. Binary cũ dùng chứng chỉ cũ gửi 4–6 tới backend mới, chưa xác nhận bí mật mã gỡ. Binary mới mở cùng SQLite, in `reused agent_id=…`, gửi 7–9 và xác nhận đã lưu bí mật. Token vẫn chỉ dùng một lượt. Trên Console, mở đúng Agent ID và kiểm **Lịch sử bản cài** cùng **Huỷ đăng ký và gỡ** (trước Đợt 4 của Phase 4 mục này tên là **Trạng thái mã gỡ**).
 
 ## 5. Chạy thử và đối chiếu
 

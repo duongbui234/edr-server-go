@@ -19,6 +19,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
 // startLastScans chạy consumer agent.scan của Agent Management trên broker của
@@ -31,6 +33,7 @@ func (b *resultBus) startLastScans(t *testing.T) *prometheus.Registry {
 	consumer, err := agentmanagement.NewLastScanConsumer(sharedDB, agentmanagement.CommandConsumerOptions{
 		Brokers: []string{b.broker}, Topic: rawcontract.ScanTopic, Group: agentcommandcontract.ScanGroup,
 		LeaveTimeout: 5 * time.Second, Now: time.Now, Log: slog.New(slog.DiscardHandler), Metrics: metrics,
+		Audit: audit.New(mtls.AgentManagement, slog.New(slog.DiscardHandler), registry), // Ghi tin gỡ; bắt buộc với consumer này.
 	})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -34,6 +34,9 @@ import (
 //   - req: Agent ID và số sê-ri từ chứng chỉ mTLS; định danh bản cài và dữ
 //     liệu quan sát từ Hello; ID tiến trình Gateway từ chính Gateway.
 //
+// Phiên bản mã gỡ Agent biết kiểm được lưu vào bản cài và phiên theo persistSession
+// (LLD 9.7 mục 8.2).
+//
 // Khả năng nhận lệnh Agent khai ghi đè khả năng đã lưu (LLD 9.3 mục 6.3), và
 // tình trạng từng mục policy cũng vậy (mục 21). Cả hai là lời Agent tự khai: giá
 // trị lạ bị làm sạch trước khi mở giao dịch chứ không làm hỏng lần mở phiên, vì
@@ -41,9 +44,12 @@ import (
 //
 // Trả session_id, nhóm hiện tại của agent, mốc năm luồng, có lệnh gửi được và có
 // policy cần gửi hay không. Lỗi (ErrorInfo domain "agentmanagement.edr"):
-//   - PERMISSION_DENIED CERT_REVOKED: chứng chỉ đã bị thu hồi;
-//   - PERMISSION_DENIED UNENROLLED: hồ sơ không khớp, chứng chỉ ngoài thời
-//     hạn, hoặc Agent đã kết thúc;
+//   - PERMISSION_DENIED UNENROLLED: bản cài đã kết thúc (huỷ đăng ký, gỡ, bị
+//     thay thế), kể cả khi chứng chỉ cũng đã bị thu hồi;
+//   - PERMISSION_DENIED CERT_REVOKED: chứng chỉ đã bị thu hồi, bản cài vẫn là
+//     Agent hiện hành;
+//   - PERMISSION_DENIED NOT_RECOGNIZED: không có hồ sơ của Agent hoặc chứng chỉ,
+//     hoặc chứng chỉ ngoài thời hạn theo giờ PostgreSQL;
 //   - PERMISSION_DENIED DUPLICATE_SESSION: chứng chỉ hợp lệ, sai bản cài;
 //   - PERMISSION_DENIED QUEUE_EPOCH_RETIRED: Hello mang hàng đợi đã nghỉ;
 //     rollback, phiên đang mở, mốc, chỗ giữ và khoảng mất giữ nguyên;
@@ -87,7 +93,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	defer func() { _ = tx.Rollback() }()
 
 	var (
-		live, revoked, legacyMissingGUID    bool
+		ended, revoked, legacyMissingGUID   bool
 		groupID, machineID, storedInstallID uuid.UUID
 		storedGUID                          string
 		notBefore, notAfter, now            time.Time
@@ -96,7 +102,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	// mở phiên khác, cập nhật vòng đời và thu hồi chứng chỉ.
 	err = tx.QueryRowContext(ctx, `
 		WITH locked AS MATERIALIZED (
-			SELECT a.lifecycle IN ('active', 'lost'), c.revoked_at IS NOT NULL,
+			SELECT a.lifecycle NOT IN ('active', 'lost'), c.revoked_at IS NOT NULL,
 			       a.group_id, a.machine_id, a.install_id, COALESCE(m.guid_key, ''),
 			       m.identity_status = 'legacy_missing_guid' AND m.guid_key IS NULL,
 			       c.not_before, c.not_after
@@ -107,14 +113,19 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 			FOR NO KEY UPDATE OF a, c
 		)
 		SELECT locked.*, clock_timestamp() FROM locked`, agentID, serial).
-		Scan(&live, &revoked, &groupID, &machineID, &storedInstallID, &storedGUID, &legacyMissingGUID, &notBefore, &notAfter, &now)
+		Scan(&ended, &revoked, &groupID, &machineID, &storedInstallID, &storedGUID, &legacyMissingGUID, &notBefore, &notAfter, &now)
+	// Thứ tự: vòng đời, thu hồi, rồi thời hạn (LLD 9.7 mục 3.3). Agent nghe UNENROLLED hay CERT_REVOKED là xoá khoá và hàng
+	// đợi, nên chỉ nói khi hồ sơ là bằng chứng. Database vừa lùi về bản sao cũ, hoặc đồng hồ máy chủ sai, thì chỉ bảo nối lại
+	// sau: nếu không, một lần nạp nhầm là hàng loạt Máy phải cài lại (Đ10).
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
-			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED, "không có agent và chứng chỉ khớp")
+		return nil, s.notRecognized(sessionNoRecord, "không có hồ sơ của Agent hoặc chứng chỉ")
 	case err != nil:
 		s.opts.Log.ErrorContext(ctx, "OpenSession lỗi", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	case ended:
+		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
+			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED, "bản cài đã kết thúc")
 	case revoked:
 		// Kiểm cả ở đây vì danh sách thu hồi của Gateway có thể chưa nạp kịp (06.11).
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
@@ -122,9 +133,8 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	}
 	// clock_timestamp() lấy giờ sau khi đã khoá. Kết nối TLS có thể sống
 	// qua hạn chứng chỉ nên mỗi stream phải kiểm lại thời hạn trong hồ sơ.
-	if !live || now.Before(notBefore) || !now.Before(notAfter) {
-		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
-			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED, "Agent hoặc chứng chỉ đã hết hiệu lực")
+	if now.Before(notBefore) || !now.Before(notAfter) {
+		return nil, s.notRecognized(sessionOutOfValidity, "chứng chỉ ngoài thời hạn theo giờ server")
 	}
 	// Dùng cùng dạng GUID như Enroll. Hồ sơ cũ thiếu GUID tiếp tục đòi đúng
 	// install_id và không được điền GUID từ Hello.
@@ -169,7 +179,8 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	}
 	observed := observationTime(req.GetHelloObservedAtUnixMs(), now, s.opts.RejectedObservations)
 	kinds := storedCommandKinds(req.GetSupportedCommands())
-	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret(), kinds); err != nil {
+	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret(), kinds,
+		storedCodeVersion(req.UninstallCodeVersion)); err != nil {
 		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}

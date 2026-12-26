@@ -175,7 +175,15 @@ func endRevokedAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID,
 // giờ quyết định từ DB. Trả các chứng chỉ vừa đổi hoặc lỗi cần rollback.
 // Giữ khoá chứng chỉ trước bộ đếm. Giao dịch sau chỉ cấp số sau giao dịch
 // trước commit, nên Gateway có thể tiến after_seq qua từng trang.
+//
+// Bí mật mã gỡ đang chờ giao bị xoá theo, kể cả khi chứng chỉ đã thu hồi từ
+// trước: không còn phiên nào để giao nó nữa, và Agent Management bản cũ thu hồi mà
+// không xoá. Mọi đường thu hồi đều qua đây nên không đường nào sót (LLD 9.7 mục 3.2).
+// Mã gỡ theo bí mật hiện tại vẫn lấy được.
 func revokeAgentCertificates(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, serial string, now time.Time) ([]RevokedCertificate, error) {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_secret_rotation WHERE agent_id = $1`, agentID); err != nil {
+		return nil, fmt.Errorf("xoá bí mật mã gỡ đang chờ: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH locked AS MATERIALIZED (
 			SELECT serial_hex FROM agent_certificate
@@ -218,7 +226,10 @@ func revokeAgentCertificates(ctx context.Context, tx *sql.Tx, agentID uuid.UUID,
 //   - req: after_seq (0 = từ đầu) và page_size (0 = mặc định 1000, tối đa 1000).
 //
 // Trả trang kết quả: last_seq là revocation_seq lớn nhất trong trang (bằng
-// after_seq khi trang rỗng), has_more khi còn dòng sau trang này. Lỗi
+// after_seq khi trang rỗng), has_more khi còn dòng sau trang này. agent_ended
+// của mỗi dòng nói bản cài đã kết thúc hẳn, để Gateway đóng phiên UNENROLLED thay
+// cho CERT_REVOKED; giá trị tính lúc đọc, nên huỷ đăng ký sau khi thu hồi khẩn cấp
+// thì tới lần nạp lại toàn bộ Gateway mới thấy (LLD 9.7 mục 8.2). Lỗi
 // INVALID_ARGUMENT khi after_seq hay page_size âm; INTERNAL khi database lỗi.
 func (s *service) ListRevokedCertificates(ctx context.Context, req *amv1.ListRevokedCertificatesRequest) (*amv1.ListRevokedCertificatesResponse, error) {
 	if req.GetAfterSeq() < 0 || req.GetPageSize() < 0 {
@@ -234,10 +245,10 @@ func (s *service) ListRevokedCertificates(ctx context.Context, req *amv1.ListRev
 
 	// Lấy thừa một dòng: có dòng đó thì còn trang sau (has_more).
 	rows, err := s.db.QueryContext(ctx, `
-SELECT serial_hex, revocation_seq
-FROM agent_certificate
-WHERE revocation_seq > $1
-ORDER BY revocation_seq
+SELECT c.serial_hex, c.revocation_seq, a.lifecycle NOT IN ('active', 'lost')
+FROM agent_certificate c JOIN agent a USING (agent_id)
+WHERE c.revocation_seq > $1
+ORDER BY c.revocation_seq
 LIMIT $2`, req.GetAfterSeq(), pageSize+1)
 	if err != nil {
 		s.opts.Log.ErrorContext(ctx, "đọc danh sách thu hồi", "err", err)
@@ -247,7 +258,7 @@ LIMIT $2`, req.GetAfterSeq(), pageSize+1)
 	resp := &amv1.ListRevokedCertificatesResponse{LastSeq: req.GetAfterSeq()}
 	for rows.Next() {
 		c := &amv1.RevokedCertificate{}
-		if err := rows.Scan(&c.SerialHex, &c.RevocationSeq); err != nil {
+		if err := rows.Scan(&c.SerialHex, &c.RevocationSeq, &c.AgentEnded); err != nil {
 			s.opts.Log.ErrorContext(ctx, "đọc danh sách thu hồi", "err", err)
 			return nil, status.Error(codes.Internal, "không đọc được danh sách thu hồi")
 		}

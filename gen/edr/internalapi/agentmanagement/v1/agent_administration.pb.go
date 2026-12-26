@@ -540,7 +540,7 @@ type Machine struct {
 	AgentId        string                 `protobuf:"bytes,5,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`                      // Trống khi Máy chỉ còn lịch sử.
 	AgentVersion   string                 `protobuf:"bytes,6,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`       // Phiên bản do bản cài khai báo.
 	Connection     string                 `protobuf:"bytes,7,opt,name=connection,proto3" json:"connection,omitempty"`                               // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
-	Lifecycle      string                 `protobuf:"bytes,8,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`                                 // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
+	Lifecycle      string                 `protobuf:"bytes,8,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`                                 // Vòng đời của Agent hiện hành, hoặc của bản cài mới nhất khi chỉ còn lịch sử.
 	LastSeenAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`           // Vắng mặt trước phiên đầu tiên.
 	PolicyState    string                 `protobuf:"bytes,10,opt,name=policy_state,json=policyState,proto3" json:"policy_state,omitempty"`         // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
 	PolicySlow     bool                   `protobuf:"varint,11,opt,name=policy_slow,json=policySlow,proto3" json:"policy_slow,omitempty"`           // Đang chờ quá 5 phút khi đang online.
@@ -738,6 +738,8 @@ type MachineInstallation struct {
 	ReceiveGaps         []*ReceiveGap          `protobuf:"bytes,9,rep,name=receive_gaps,json=receiveGaps,proto3" json:"receive_gaps,omitempty"`                              // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
 	LastSeenAt          *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`                              // Lần thấy cuối qua phiên của bản cài, kể cả phiên đã đóng.
 	LastEventReceivedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_event_received_at,json=lastEventReceivedAt,proto3" json:"last_event_received_at,omitempty"` // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
+	Unenrollment        *AgentUnenrollment     `protobuf:"bytes,12,opt,name=unenrollment,proto3" json:"unenrollment,omitempty"`                                              // Vắng khi chưa huỷ đăng ký.
+	Uninstall           *InstallationUninstall `protobuf:"bytes,13,opt,name=uninstall,proto3" json:"uninstall,omitempty"`                                                    // Lấy mã, cấp lại bí mật và tin gỡ của bản cài này.
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -849,6 +851,362 @@ func (x *MachineInstallation) GetLastEventReceivedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *MachineInstallation) GetUnenrollment() *AgentUnenrollment {
+	if x != nil {
+		return x.Unenrollment
+	}
+	return nil
+}
+
+func (x *MachineInstallation) GetUninstall() *InstallationUninstall {
+	if x != nil {
+		return x.Uninstall
+	}
+	return nil
+}
+
+// Một lần huỷ đăng ký.
+type AgentUnenrollment struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	UnenrolledAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=unenrolled_at,json=unenrolledAt,proto3" json:"unenrolled_at,omitempty"`               // Giờ server huỷ.
+	UnenrolledByName string                 `protobuf:"bytes,2,opt,name=unenrolled_by_name,json=unenrolledByName,proto3" json:"unenrolled_by_name,omitempty"` // Tên đăng nhập của người huỷ.
+	Reason           string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`                                               // Lý do người đó nhập, là văn bản thường.
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *AgentUnenrollment) Reset() {
+	*x = AgentUnenrollment{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentUnenrollment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentUnenrollment) ProtoMessage() {}
+
+func (x *AgentUnenrollment) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentUnenrollment.ProtoReflect.Descriptor instead.
+func (*AgentUnenrollment) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *AgentUnenrollment) GetUnenrolledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UnenrolledAt
+	}
+	return nil
+}
+
+func (x *AgentUnenrollment) GetUnenrolledByName() string {
+	if x != nil {
+		return x.UnenrolledByName
+	}
+	return ""
+}
+
+func (x *AgentUnenrollment) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// Hồ sơ một lần cấp mã gỡ. Không bao giờ chứa mã.
+type UninstallCodeRecord struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	IssuedAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`               // Giờ cấp.
+	ExpiresAt    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`            // Giờ hết hạn ghi trong mã.
+	IssuedByName string                 `protobuf:"bytes,3,opt,name=issued_by_name,json=issuedByName,proto3" json:"issued_by_name,omitempty"` // Tên đăng nhập của người lấy mã.
+	Reason       string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                                   // Lý do người đó nhập.
+	// Xét theo thứ tự: superseded (Máy đã nhận bí mật mới, mã không còn đúng), voided (đã bấm Cấp lại sau lúc cấp mã
+	// nhưng Máy chưa nhận bí mật mới), expired, usable.
+	Status        string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	VoidedAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=voided_at,json=voidedAt,proto3" json:"voided_at,omitempty"` // Lần Cấp lại gần nhất đã huỷ mã này; vắng khi mã chưa bị huỷ.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UninstallCodeRecord) Reset() {
+	*x = UninstallCodeRecord{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UninstallCodeRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UninstallCodeRecord) ProtoMessage() {}
+
+func (x *UninstallCodeRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UninstallCodeRecord.ProtoReflect.Descriptor instead.
+func (*UninstallCodeRecord) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *UninstallCodeRecord) GetIssuedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.IssuedAt
+	}
+	return nil
+}
+
+func (x *UninstallCodeRecord) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *UninstallCodeRecord) GetIssuedByName() string {
+	if x != nil {
+		return x.IssuedByName
+	}
+	return ""
+}
+
+func (x *UninstallCodeRecord) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *UninstallCodeRecord) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UninstallCodeRecord) GetVoidedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VoidedAt
+	}
+	return nil
+}
+
+// Bí mật mới đang chờ Agent nhận.
+type SecretRotation struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RequestedAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`               // Giờ yêu cầu.
+	RequestedByName string                 `protobuf:"bytes,2,opt,name=requested_by_name,json=requestedByName,proto3" json:"requested_by_name,omitempty"` // Tên đăng nhập của người yêu cầu.
+	Reason          string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`                                            // Lý do người đó nhập.
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SecretRotation) Reset() {
+	*x = SecretRotation{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretRotation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretRotation) ProtoMessage() {}
+
+func (x *SecretRotation) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretRotation.ProtoReflect.Descriptor instead.
+func (*SecretRotation) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SecretRotation) GetRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RequestedAt
+	}
+	return nil
+}
+
+func (x *SecretRotation) GetRequestedByName() string {
+	if x != nil {
+		return x.RequestedByName
+	}
+	return ""
+}
+
+func (x *SecretRotation) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// Mọi điều về việc gỡ một bản cài.
+type InstallationUninstall struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	CodeAvailability string                 `protobuf:"bytes,1,opt,name=code_availability,json=codeAvailability,proto3" json:"code_availability,omitempty"` // available, unsupported, not_stored hoặc lost: lấy được mã không, và vì sao không.
+	// Vắng khi không có lần cấp lại nào đang chờ, hoặc bản cài không nối về được nữa: Agent Management bản cũ thu hồi mà
+	// không xoá dòng chờ, nên phần đọc phải tự xét vòng đời và chứng chỉ.
+	Rotation      *SecretRotation        `protobuf:"bytes,2,opt,name=rotation,proto3" json:"rotation,omitempty"`
+	LastCode      *UninstallCodeRecord   `protobuf:"bytes,3,opt,name=last_code,json=lastCode,proto3" json:"last_code,omitempty"`                // Lần cấp mã gần nhất; vắng khi chưa cấp.
+	UsableCodes   int32                  `protobuf:"varint,4,opt,name=usable_codes,json=usableCodes,proto3" json:"usable_codes,omitempty"`      // Số lần cấp có status là usable, để hộp Cấp lại nói sẽ huỷ bao nhiêu mã.
+	UninstalledAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=uninstalled_at,json=uninstalledAt,proto3" json:"uninstalled_at,omitempty"` // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
+	Verdict       string                 `protobuf:"bytes,6,opt,name=verdict,proto3" json:"verdict,omitempty"`                                  // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
+	// Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
+	// chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai. Vắng với bản cài đăng ký sau lần khôi phục đó
+	// hoặc đã bị thu hồi từ trước: bí mật của chúng không thể đã đổi.
+	SecretDoubtfulSince  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=secret_doubtful_since,json=secretDoubtfulSince,proto3" json:"secret_doubtful_since,omitempty"`
+	QuarantinedFiles     int32                  `protobuf:"varint,8,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"`             // Số tệp server biết đang nằm trong khu cách ly của bản cài.
+	QuarantineIncomplete bool                   `protobuf:"varint,9,opt,name=quarantine_incomplete,json=quarantineIncomplete,proto3" json:"quarantine_incomplete,omitempty"` // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
+	// Giờ hết hạn ghi trong mã đã dùng để gỡ, theo tin gỡ. Vắng khi chưa có tin gỡ, hoặc tin không nói giờ dùng được.
+	UsedCodeExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=used_code_expires_at,json=usedCodeExpiresAt,proto3" json:"used_code_expires_at,omitempty"`
+	// Lần khôi phục database làm verdict thành unverified; vắng với kết luận khác. Khác secret_doubtful_since, giờ này không mất
+	// khi Máy nối lại.
+	UnverifiedRestoredAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=unverified_restored_at,json=unverifiedRestoredAt,proto3" json:"unverified_restored_at,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *InstallationUninstall) Reset() {
+	*x = InstallationUninstall{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallationUninstall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallationUninstall) ProtoMessage() {}
+
+func (x *InstallationUninstall) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallationUninstall.ProtoReflect.Descriptor instead.
+func (*InstallationUninstall) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *InstallationUninstall) GetCodeAvailability() string {
+	if x != nil {
+		return x.CodeAvailability
+	}
+	return ""
+}
+
+func (x *InstallationUninstall) GetRotation() *SecretRotation {
+	if x != nil {
+		return x.Rotation
+	}
+	return nil
+}
+
+func (x *InstallationUninstall) GetLastCode() *UninstallCodeRecord {
+	if x != nil {
+		return x.LastCode
+	}
+	return nil
+}
+
+func (x *InstallationUninstall) GetUsableCodes() int32 {
+	if x != nil {
+		return x.UsableCodes
+	}
+	return 0
+}
+
+func (x *InstallationUninstall) GetUninstalledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UninstalledAt
+	}
+	return nil
+}
+
+func (x *InstallationUninstall) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *InstallationUninstall) GetSecretDoubtfulSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SecretDoubtfulSince
+	}
+	return nil
+}
+
+func (x *InstallationUninstall) GetQuarantinedFiles() int32 {
+	if x != nil {
+		return x.QuarantinedFiles
+	}
+	return 0
+}
+
+func (x *InstallationUninstall) GetQuarantineIncomplete() bool {
+	if x != nil {
+		return x.QuarantineIncomplete
+	}
+	return false
+}
+
+func (x *InstallationUninstall) GetUsedCodeExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UsedCodeExpiresAt
+	}
+	return nil
+}
+
+func (x *InstallationUninstall) GetUnverifiedRestoredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UnverifiedRestoredAt
+	}
+	return nil
+}
+
 // Một khoảng mất đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
 type ReceiveGap struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -867,7 +1225,7 @@ type ReceiveGap struct {
 
 func (x *ReceiveGap) Reset() {
 	*x = ReceiveGap{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[10]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +1237,7 @@ func (x *ReceiveGap) String() string {
 func (*ReceiveGap) ProtoMessage() {}
 
 func (x *ReceiveGap) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[10]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +1250,7 @@ func (x *ReceiveGap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveGap.ProtoReflect.Descriptor instead.
 func (*ReceiveGap) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{10}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReceiveGap) GetStream() v1.Stream {
@@ -966,7 +1324,7 @@ type ListMachinesRequest struct {
 	Q             string                 `protobuf:"bytes,4,opt,name=q,proto3" json:"q,omitempty"`                                        // Tìm hostname hoặc Machine ID.
 	GroupId       string                 `protobuf:"bytes,5,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`             // Gồm mọi nhóm bên dưới trong phạm vi; trống để lọc theo toàn bộ nhóm được cấp.
 	Connection    string                 `protobuf:"bytes,6,opt,name=connection,proto3" json:"connection,omitempty"`                      // Trống để lấy mọi tình trạng kết nối.
-	Lifecycle     string                 `protobuf:"bytes,7,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`                        // Trống để lấy mọi vòng đời hiện hành.
+	Lifecycle     string                 `protobuf:"bytes,7,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`                        // Trống để lấy mọi Máy còn Agent hiện hành; ended là Máy chỉ còn bản cài đã huỷ hoặc đã gỡ.
 	PolicyState   string                 `protobuf:"bytes,8,opt,name=policy_state,json=policyState,proto3" json:"policy_state,omitempty"` // applied, pending, failed hoặc unsupported; trống là không lọc.
 	PolicySlow    bool                   `protobuf:"varint,9,opt,name=policy_slow,json=policySlow,proto3" json:"policy_slow,omitempty"`   // true: chỉ Máy online quá 5 phút chưa áp policy mới.
 	unknownFields protoimpl.UnknownFields
@@ -975,7 +1333,7 @@ type ListMachinesRequest struct {
 
 func (x *ListMachinesRequest) Reset() {
 	*x = ListMachinesRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[11]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1345,7 @@ func (x *ListMachinesRequest) String() string {
 func (*ListMachinesRequest) ProtoMessage() {}
 
 func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[11]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1358,7 @@ func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesRequest.ProtoReflect.Descriptor instead.
 func (*ListMachinesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{11}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListMachinesRequest) GetActor() *AdminActor {
@@ -1077,7 +1435,7 @@ type ListMachinesResponse struct {
 
 func (x *ListMachinesResponse) Reset() {
 	*x = ListMachinesResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[12]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1089,7 +1447,7 @@ func (x *ListMachinesResponse) String() string {
 func (*ListMachinesResponse) ProtoMessage() {}
 
 func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[12]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1102,7 +1460,7 @@ func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesResponse.ProtoReflect.Descriptor instead.
 func (*ListMachinesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{12}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListMachinesResponse) GetItems() []*Machine {
@@ -1136,7 +1494,7 @@ type GetMachineRequest struct {
 
 func (x *GetMachineRequest) Reset() {
 	*x = GetMachineRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[13]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1148,7 +1506,7 @@ func (x *GetMachineRequest) String() string {
 func (*GetMachineRequest) ProtoMessage() {}
 
 func (x *GetMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[13]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1161,7 +1519,7 @@ func (x *GetMachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMachineRequest.ProtoReflect.Descriptor instead.
 func (*GetMachineRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{13}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetMachineRequest) GetActor() *AdminActor {
@@ -1196,7 +1554,7 @@ type GetMachineResponse struct {
 
 func (x *GetMachineResponse) Reset() {
 	*x = GetMachineResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[14]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1208,7 +1566,7 @@ func (x *GetMachineResponse) String() string {
 func (*GetMachineResponse) ProtoMessage() {}
 
 func (x *GetMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[14]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1221,7 +1579,7 @@ func (x *GetMachineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMachineResponse.ProtoReflect.Descriptor instead.
 func (*GetMachineResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{14}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetMachineResponse) GetMachine() *Machine {
@@ -1309,7 +1667,7 @@ type MachinePolicySection struct {
 
 func (x *MachinePolicySection) Reset() {
 	*x = MachinePolicySection{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[15]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1679,7 @@ func (x *MachinePolicySection) String() string {
 func (*MachinePolicySection) ProtoMessage() {}
 
 func (x *MachinePolicySection) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[15]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1692,7 @@ func (x *MachinePolicySection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachinePolicySection.ProtoReflect.Descriptor instead.
 func (*MachinePolicySection) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{15}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *MachinePolicySection) GetSection() string {
@@ -1389,7 +1747,7 @@ type GetConnectionIpsRequest struct {
 
 func (x *GetConnectionIpsRequest) Reset() {
 	*x = GetConnectionIpsRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[16]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1401,7 +1759,7 @@ func (x *GetConnectionIpsRequest) String() string {
 func (*GetConnectionIpsRequest) ProtoMessage() {}
 
 func (x *GetConnectionIpsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[16]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1414,7 +1772,7 @@ func (x *GetConnectionIpsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConnectionIpsRequest.ProtoReflect.Descriptor instead.
 func (*GetConnectionIpsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{16}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetConnectionIpsRequest) GetActor() *AdminActor {
@@ -1440,7 +1798,7 @@ type GetConnectionIpsResponse struct {
 
 func (x *GetConnectionIpsResponse) Reset() {
 	*x = GetConnectionIpsResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[17]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1452,7 +1810,7 @@ func (x *GetConnectionIpsResponse) String() string {
 func (*GetConnectionIpsResponse) ProtoMessage() {}
 
 func (x *GetConnectionIpsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[17]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1465,7 +1823,7 @@ func (x *GetConnectionIpsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConnectionIpsResponse.ProtoReflect.Descriptor instead.
 func (*GetConnectionIpsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{17}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetConnectionIpsResponse) GetItems() []*ConnectionIp {
@@ -1486,7 +1844,7 @@ type ConnectionIp struct {
 
 func (x *ConnectionIp) Reset() {
 	*x = ConnectionIp{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[18]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1498,7 +1856,7 @@ func (x *ConnectionIp) String() string {
 func (*ConnectionIp) ProtoMessage() {}
 
 func (x *ConnectionIp) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[18]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1511,7 +1869,7 @@ func (x *ConnectionIp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionIp.ProtoReflect.Descriptor instead.
 func (*ConnectionIp) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{18}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ConnectionIp) GetAgentId() string {
@@ -1546,7 +1904,7 @@ type EnrollmentToken struct {
 
 func (x *EnrollmentToken) Reset() {
 	*x = EnrollmentToken{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[19]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1558,7 +1916,7 @@ func (x *EnrollmentToken) String() string {
 func (*EnrollmentToken) ProtoMessage() {}
 
 func (x *EnrollmentToken) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[19]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1571,7 +1929,7 @@ func (x *EnrollmentToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentToken.ProtoReflect.Descriptor instead.
 func (*EnrollmentToken) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{19}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *EnrollmentToken) GetTokenId() string {
@@ -1648,7 +2006,7 @@ type ListAgentGroupsRequest struct {
 
 func (x *ListAgentGroupsRequest) Reset() {
 	*x = ListAgentGroupsRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[20]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1660,7 +2018,7 @@ func (x *ListAgentGroupsRequest) String() string {
 func (*ListAgentGroupsRequest) ProtoMessage() {}
 
 func (x *ListAgentGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[20]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1673,7 +2031,7 @@ func (x *ListAgentGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{20}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListAgentGroupsRequest) GetActor() *AdminActor {
@@ -1707,7 +2065,7 @@ type ListAgentGroupsResponse struct {
 
 func (x *ListAgentGroupsResponse) Reset() {
 	*x = ListAgentGroupsResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[21]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1719,7 +2077,7 @@ func (x *ListAgentGroupsResponse) String() string {
 func (*ListAgentGroupsResponse) ProtoMessage() {}
 
 func (x *ListAgentGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[21]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1732,7 +2090,7 @@ func (x *ListAgentGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{21}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListAgentGroupsResponse) GetItems() []*AgentGroup {
@@ -1760,7 +2118,7 @@ type CreateAgentGroupRequest struct {
 
 func (x *CreateAgentGroupRequest) Reset() {
 	*x = CreateAgentGroupRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[22]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1772,7 +2130,7 @@ func (x *CreateAgentGroupRequest) String() string {
 func (*CreateAgentGroupRequest) ProtoMessage() {}
 
 func (x *CreateAgentGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[22]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1785,7 +2143,7 @@ func (x *CreateAgentGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentGroupRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{22}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CreateAgentGroupRequest) GetActor() *AdminActor {
@@ -1818,7 +2176,7 @@ type CreateAgentGroupResponse struct {
 
 func (x *CreateAgentGroupResponse) Reset() {
 	*x = CreateAgentGroupResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[23]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +2188,7 @@ func (x *CreateAgentGroupResponse) String() string {
 func (*CreateAgentGroupResponse) ProtoMessage() {}
 
 func (x *CreateAgentGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[23]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +2201,7 @@ func (x *CreateAgentGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentGroupResponse.ProtoReflect.Descriptor instead.
 func (*CreateAgentGroupResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{23}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CreateAgentGroupResponse) GetGroup() *AgentGroup {
@@ -1866,7 +2224,7 @@ type ListEnrollmentTokensRequest struct {
 
 func (x *ListEnrollmentTokensRequest) Reset() {
 	*x = ListEnrollmentTokensRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[24]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1878,7 +2236,7 @@ func (x *ListEnrollmentTokensRequest) String() string {
 func (*ListEnrollmentTokensRequest) ProtoMessage() {}
 
 func (x *ListEnrollmentTokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[24]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1891,7 +2249,7 @@ func (x *ListEnrollmentTokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnrollmentTokensRequest.ProtoReflect.Descriptor instead.
 func (*ListEnrollmentTokensRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{24}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListEnrollmentTokensRequest) GetActor() *AdminActor {
@@ -1939,7 +2297,7 @@ type ListEnrollmentTokensResponse struct {
 
 func (x *ListEnrollmentTokensResponse) Reset() {
 	*x = ListEnrollmentTokensResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[25]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1951,7 +2309,7 @@ func (x *ListEnrollmentTokensResponse) String() string {
 func (*ListEnrollmentTokensResponse) ProtoMessage() {}
 
 func (x *ListEnrollmentTokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[25]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1964,7 +2322,7 @@ func (x *ListEnrollmentTokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnrollmentTokensResponse.ProtoReflect.Descriptor instead.
 func (*ListEnrollmentTokensResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{25}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListEnrollmentTokensResponse) GetItems() []*EnrollmentToken {
@@ -1993,7 +2351,7 @@ type CreateEnrollmentTokenRequest struct {
 
 func (x *CreateEnrollmentTokenRequest) Reset() {
 	*x = CreateEnrollmentTokenRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[26]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2005,7 +2363,7 @@ func (x *CreateEnrollmentTokenRequest) String() string {
 func (*CreateEnrollmentTokenRequest) ProtoMessage() {}
 
 func (x *CreateEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[26]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2018,7 +2376,7 @@ func (x *CreateEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollmentTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateEnrollmentTokenRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{26}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CreateEnrollmentTokenRequest) GetActor() *AdminActor {
@@ -2059,7 +2417,7 @@ type CreateEnrollmentTokenResponse struct {
 
 func (x *CreateEnrollmentTokenResponse) Reset() {
 	*x = CreateEnrollmentTokenResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[27]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2071,7 +2429,7 @@ func (x *CreateEnrollmentTokenResponse) String() string {
 func (*CreateEnrollmentTokenResponse) ProtoMessage() {}
 
 func (x *CreateEnrollmentTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[27]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2084,7 +2442,7 @@ func (x *CreateEnrollmentTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollmentTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateEnrollmentTokenResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{27}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CreateEnrollmentTokenResponse) GetToken() *EnrollmentToken {
@@ -2111,7 +2469,7 @@ type RevokeEnrollmentTokenRequest struct {
 
 func (x *RevokeEnrollmentTokenRequest) Reset() {
 	*x = RevokeEnrollmentTokenRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[28]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2123,7 +2481,7 @@ func (x *RevokeEnrollmentTokenRequest) String() string {
 func (*RevokeEnrollmentTokenRequest) ProtoMessage() {}
 
 func (x *RevokeEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[28]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2136,7 +2494,7 @@ func (x *RevokeEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEnrollmentTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeEnrollmentTokenRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{28}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RevokeEnrollmentTokenRequest) GetActor() *AdminActor {
@@ -2162,7 +2520,7 @@ type RevokeEnrollmentTokenResponse struct {
 
 func (x *RevokeEnrollmentTokenResponse) Reset() {
 	*x = RevokeEnrollmentTokenResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[29]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2174,7 +2532,7 @@ func (x *RevokeEnrollmentTokenResponse) String() string {
 func (*RevokeEnrollmentTokenResponse) ProtoMessage() {}
 
 func (x *RevokeEnrollmentTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[29]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2187,7 +2545,7 @@ func (x *RevokeEnrollmentTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEnrollmentTokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeEnrollmentTokenResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{29}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RevokeEnrollmentTokenResponse) GetToken() *EnrollmentToken {
@@ -2213,7 +2571,7 @@ type PreviousEnrollmentInstallation struct {
 
 func (x *PreviousEnrollmentInstallation) Reset() {
 	*x = PreviousEnrollmentInstallation{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[30]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2225,7 +2583,7 @@ func (x *PreviousEnrollmentInstallation) String() string {
 func (*PreviousEnrollmentInstallation) ProtoMessage() {}
 
 func (x *PreviousEnrollmentInstallation) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[30]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2238,7 +2596,7 @@ func (x *PreviousEnrollmentInstallation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviousEnrollmentInstallation.ProtoReflect.Descriptor instead.
 func (*PreviousEnrollmentInstallation) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{30}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PreviousEnrollmentInstallation) GetAgentId() string {
@@ -2304,7 +2662,7 @@ type IncomingEnrollmentInstallation struct {
 
 func (x *IncomingEnrollmentInstallation) Reset() {
 	*x = IncomingEnrollmentInstallation{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[31]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2316,7 +2674,7 @@ func (x *IncomingEnrollmentInstallation) String() string {
 func (*IncomingEnrollmentInstallation) ProtoMessage() {}
 
 func (x *IncomingEnrollmentInstallation) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[31]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2329,7 +2687,7 @@ func (x *IncomingEnrollmentInstallation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncomingEnrollmentInstallation.ProtoReflect.Descriptor instead.
 func (*IncomingEnrollmentInstallation) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{31}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *IncomingEnrollmentInstallation) GetInstallId() string {
@@ -2393,7 +2751,7 @@ type EnrollmentRequest struct {
 
 func (x *EnrollmentRequest) Reset() {
 	*x = EnrollmentRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[32]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2405,7 +2763,7 @@ func (x *EnrollmentRequest) String() string {
 func (*EnrollmentRequest) ProtoMessage() {}
 
 func (x *EnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[32]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2418,7 +2776,7 @@ func (x *EnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*EnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{32}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *EnrollmentRequest) GetRequestId() string {
@@ -2511,7 +2869,7 @@ type ListEnrollmentRequestsRequest struct {
 
 func (x *ListEnrollmentRequestsRequest) Reset() {
 	*x = ListEnrollmentRequestsRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[33]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2523,7 +2881,7 @@ func (x *ListEnrollmentRequestsRequest) String() string {
 func (*ListEnrollmentRequestsRequest) ProtoMessage() {}
 
 func (x *ListEnrollmentRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[33]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2536,7 +2894,7 @@ func (x *ListEnrollmentRequestsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnrollmentRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListEnrollmentRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{33}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListEnrollmentRequestsRequest) GetActor() *AdminActor {
@@ -2584,7 +2942,7 @@ type ListEnrollmentRequestsResponse struct {
 
 func (x *ListEnrollmentRequestsResponse) Reset() {
 	*x = ListEnrollmentRequestsResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[34]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2596,7 +2954,7 @@ func (x *ListEnrollmentRequestsResponse) String() string {
 func (*ListEnrollmentRequestsResponse) ProtoMessage() {}
 
 func (x *ListEnrollmentRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[34]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2609,7 +2967,7 @@ func (x *ListEnrollmentRequestsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnrollmentRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListEnrollmentRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{34}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListEnrollmentRequestsResponse) GetItems() []*EnrollmentRequest {
@@ -2636,7 +2994,7 @@ type GetEnrollmentRequestRequest struct {
 
 func (x *GetEnrollmentRequestRequest) Reset() {
 	*x = GetEnrollmentRequestRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[35]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2648,7 +3006,7 @@ func (x *GetEnrollmentRequestRequest) String() string {
 func (*GetEnrollmentRequestRequest) ProtoMessage() {}
 
 func (x *GetEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[35]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2661,7 +3019,7 @@ func (x *GetEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEnrollmentRequestRequest.ProtoReflect.Descriptor instead.
 func (*GetEnrollmentRequestRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{35}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetEnrollmentRequestRequest) GetActor() *AdminActor {
@@ -2687,7 +3045,7 @@ type GetEnrollmentRequestResponse struct {
 
 func (x *GetEnrollmentRequestResponse) Reset() {
 	*x = GetEnrollmentRequestResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[36]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2699,7 +3057,7 @@ func (x *GetEnrollmentRequestResponse) String() string {
 func (*GetEnrollmentRequestResponse) ProtoMessage() {}
 
 func (x *GetEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[36]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2712,7 +3070,7 @@ func (x *GetEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEnrollmentRequestResponse.ProtoReflect.Descriptor instead.
 func (*GetEnrollmentRequestResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{36}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetEnrollmentRequestResponse) GetRequest() *EnrollmentRequest {
@@ -2733,7 +3091,7 @@ type ApproveEnrollmentRequestRequest struct {
 
 func (x *ApproveEnrollmentRequestRequest) Reset() {
 	*x = ApproveEnrollmentRequestRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[37]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2745,7 +3103,7 @@ func (x *ApproveEnrollmentRequestRequest) String() string {
 func (*ApproveEnrollmentRequestRequest) ProtoMessage() {}
 
 func (x *ApproveEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[37]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2758,7 +3116,7 @@ func (x *ApproveEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveEnrollmentRequestRequest.ProtoReflect.Descriptor instead.
 func (*ApproveEnrollmentRequestRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{37}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ApproveEnrollmentRequestRequest) GetActor() *AdminActor {
@@ -2791,7 +3149,7 @@ type ApproveEnrollmentRequestResponse struct {
 
 func (x *ApproveEnrollmentRequestResponse) Reset() {
 	*x = ApproveEnrollmentRequestResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[38]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2803,7 +3161,7 @@ func (x *ApproveEnrollmentRequestResponse) String() string {
 func (*ApproveEnrollmentRequestResponse) ProtoMessage() {}
 
 func (x *ApproveEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[38]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2816,7 +3174,7 @@ func (x *ApproveEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveEnrollmentRequestResponse.ProtoReflect.Descriptor instead.
 func (*ApproveEnrollmentRequestResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{38}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ApproveEnrollmentRequestResponse) GetRequest() *EnrollmentRequest {
@@ -2837,7 +3195,7 @@ type RejectEnrollmentRequestRequest struct {
 
 func (x *RejectEnrollmentRequestRequest) Reset() {
 	*x = RejectEnrollmentRequestRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[39]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2849,7 +3207,7 @@ func (x *RejectEnrollmentRequestRequest) String() string {
 func (*RejectEnrollmentRequestRequest) ProtoMessage() {}
 
 func (x *RejectEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[39]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2862,7 +3220,7 @@ func (x *RejectEnrollmentRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectEnrollmentRequestRequest.ProtoReflect.Descriptor instead.
 func (*RejectEnrollmentRequestRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{39}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RejectEnrollmentRequestRequest) GetActor() *AdminActor {
@@ -2895,7 +3253,7 @@ type RejectEnrollmentRequestResponse struct {
 
 func (x *RejectEnrollmentRequestResponse) Reset() {
 	*x = RejectEnrollmentRequestResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[40]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2907,7 +3265,7 @@ func (x *RejectEnrollmentRequestResponse) String() string {
 func (*RejectEnrollmentRequestResponse) ProtoMessage() {}
 
 func (x *RejectEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[40]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2920,7 +3278,7 @@ func (x *RejectEnrollmentRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectEnrollmentRequestResponse.ProtoReflect.Descriptor instead.
 func (*RejectEnrollmentRequestResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{40}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RejectEnrollmentRequestResponse) GetRequest() *EnrollmentRequest {
@@ -2940,7 +3298,7 @@ type GetReceiveGapCountsRequest struct {
 
 func (x *GetReceiveGapCountsRequest) Reset() {
 	*x = GetReceiveGapCountsRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[41]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2952,7 +3310,7 @@ func (x *GetReceiveGapCountsRequest) String() string {
 func (*GetReceiveGapCountsRequest) ProtoMessage() {}
 
 func (x *GetReceiveGapCountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[41]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2965,7 +3323,7 @@ func (x *GetReceiveGapCountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReceiveGapCountsRequest.ProtoReflect.Descriptor instead.
 func (*GetReceiveGapCountsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{41}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetReceiveGapCountsRequest) GetActor() *AdminActor {
@@ -2985,7 +3343,7 @@ type GetReceiveGapCountsResponse struct {
 
 func (x *GetReceiveGapCountsResponse) Reset() {
 	*x = GetReceiveGapCountsResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[42]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +3355,7 @@ func (x *GetReceiveGapCountsResponse) String() string {
 func (*GetReceiveGapCountsResponse) ProtoMessage() {}
 
 func (x *GetReceiveGapCountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[42]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +3368,7 @@ func (x *GetReceiveGapCountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReceiveGapCountsResponse.ProtoReflect.Descriptor instead.
 func (*GetReceiveGapCountsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{42}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetReceiveGapCountsResponse) GetCounts() []*ReceiveGapCount {
@@ -3033,7 +3391,7 @@ type ReceiveGapCount struct {
 
 func (x *ReceiveGapCount) Reset() {
 	*x = ReceiveGapCount{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3045,7 +3403,7 @@ func (x *ReceiveGapCount) String() string {
 func (*ReceiveGapCount) ProtoMessage() {}
 
 func (x *ReceiveGapCount) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[43]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3058,7 +3416,7 @@ func (x *ReceiveGapCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveGapCount.ProtoReflect.Descriptor instead.
 func (*ReceiveGapCount) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{43}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ReceiveGapCount) GetKind() uint32 {
@@ -3103,7 +3461,7 @@ type LastScan struct {
 
 func (x *LastScan) Reset() {
 	*x = LastScan{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[44]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3115,7 +3473,7 @@ func (x *LastScan) String() string {
 func (*LastScan) ProtoMessage() {}
 
 func (x *LastScan) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[44]
+	mi := &file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3128,7 +3486,7 @@ func (x *LastScan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LastScan.ProtoReflect.Descriptor instead.
 func (*LastScan) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{44}
+	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *LastScan) GetFinishedAt() *timestamppb.Timestamp {
@@ -3236,7 +3594,7 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"not_before\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\x127\n" +
 	"\tnot_after\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bnotAfter\x129\n" +
 	"\n" +
-	"revoked_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\"\xc1\x04\n" +
+	"revoked_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\"\xef\x05\n" +
 	"\x13MachineInstallation\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -3253,7 +3611,38 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\flast_seen_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastSeenAt\x12O\n" +
-	"\x16last_event_received_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x13lastEventReceivedAt\"\xa3\x03\n" +
+	"\x16last_event_received_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x13lastEventReceivedAt\x12V\n" +
+	"\funenrollment\x18\f \x01(\v22.edr.internal.agentmanagement.v1.AgentUnenrollmentR\funenrollment\x12T\n" +
+	"\tuninstall\x18\r \x01(\v26.edr.internal.agentmanagement.v1.InstallationUninstallR\tuninstall\"\x9a\x01\n" +
+	"\x11AgentUnenrollment\x12?\n" +
+	"\runenrolled_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\funenrolledAt\x12,\n" +
+	"\x12unenrolled_by_name\x18\x02 \x01(\tR\x10unenrolledByName\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x98\x02\n" +
+	"\x13UninstallCodeRecord\x127\n" +
+	"\tissued_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bissuedAt\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12$\n" +
+	"\x0eissued_by_name\x18\x03 \x01(\tR\fissuedByName\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x127\n" +
+	"\tvoided_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bvoidedAt\"\x93\x01\n" +
+	"\x0eSecretRotation\x12=\n" +
+	"\frequested_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\x12*\n" +
+	"\x11requested_by_name\x18\x02 \x01(\tR\x0frequestedByName\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xb5\x05\n" +
+	"\x15InstallationUninstall\x12+\n" +
+	"\x11code_availability\x18\x01 \x01(\tR\x10codeAvailability\x12K\n" +
+	"\brotation\x18\x02 \x01(\v2/.edr.internal.agentmanagement.v1.SecretRotationR\brotation\x12Q\n" +
+	"\tlast_code\x18\x03 \x01(\v24.edr.internal.agentmanagement.v1.UninstallCodeRecordR\blastCode\x12!\n" +
+	"\fusable_codes\x18\x04 \x01(\x05R\vusableCodes\x12A\n" +
+	"\x0euninstalled_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\runinstalledAt\x12\x18\n" +
+	"\averdict\x18\x06 \x01(\tR\averdict\x12N\n" +
+	"\x15secret_doubtful_since\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x13secretDoubtfulSince\x12+\n" +
+	"\x11quarantined_files\x18\b \x01(\x05R\x10quarantinedFiles\x123\n" +
+	"\x15quarantine_incomplete\x18\t \x01(\bR\x14quarantineIncomplete\x12K\n" +
+	"\x14used_code_expires_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\x11usedCodeExpiresAt\x12P\n" +
+	"\x16unverified_restored_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x14unverifiedRestoredAt\"\xa3\x03\n" +
 	"\n" +
 	"ReceiveGap\x121\n" +
 	"\x06stream\x18\x01 \x01(\x0e2\x19.edr.lab.uplink.v1.StreamR\x06stream\x12C\n" +
@@ -3494,7 +3883,7 @@ func file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP
 }
 
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_edr_internal_agentmanagement_v1_agent_administration_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_goTypes = []any{
 	(ReceiveGapKind)(0),                        // 0: edr.internal.agentmanagement.v1.ReceiveGapKind
 	(*GetUplinkHoldsRequest)(nil),              // 1: edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
@@ -3507,144 +3896,161 @@ var file_edr_internal_agentmanagement_v1_agent_administration_proto_goTypes = []
 	(*Machine)(nil),                            // 8: edr.internal.agentmanagement.v1.Machine
 	(*MachineCertificate)(nil),                 // 9: edr.internal.agentmanagement.v1.MachineCertificate
 	(*MachineInstallation)(nil),                // 10: edr.internal.agentmanagement.v1.MachineInstallation
-	(*ReceiveGap)(nil),                         // 11: edr.internal.agentmanagement.v1.ReceiveGap
-	(*ListMachinesRequest)(nil),                // 12: edr.internal.agentmanagement.v1.ListMachinesRequest
-	(*ListMachinesResponse)(nil),               // 13: edr.internal.agentmanagement.v1.ListMachinesResponse
-	(*GetMachineRequest)(nil),                  // 14: edr.internal.agentmanagement.v1.GetMachineRequest
-	(*GetMachineResponse)(nil),                 // 15: edr.internal.agentmanagement.v1.GetMachineResponse
-	(*MachinePolicySection)(nil),               // 16: edr.internal.agentmanagement.v1.MachinePolicySection
-	(*GetConnectionIpsRequest)(nil),            // 17: edr.internal.agentmanagement.v1.GetConnectionIpsRequest
-	(*GetConnectionIpsResponse)(nil),           // 18: edr.internal.agentmanagement.v1.GetConnectionIpsResponse
-	(*ConnectionIp)(nil),                       // 19: edr.internal.agentmanagement.v1.ConnectionIp
-	(*EnrollmentToken)(nil),                    // 20: edr.internal.agentmanagement.v1.EnrollmentToken
-	(*ListAgentGroupsRequest)(nil),             // 21: edr.internal.agentmanagement.v1.ListAgentGroupsRequest
-	(*ListAgentGroupsResponse)(nil),            // 22: edr.internal.agentmanagement.v1.ListAgentGroupsResponse
-	(*CreateAgentGroupRequest)(nil),            // 23: edr.internal.agentmanagement.v1.CreateAgentGroupRequest
-	(*CreateAgentGroupResponse)(nil),           // 24: edr.internal.agentmanagement.v1.CreateAgentGroupResponse
-	(*ListEnrollmentTokensRequest)(nil),        // 25: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
-	(*ListEnrollmentTokensResponse)(nil),       // 26: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
-	(*CreateEnrollmentTokenRequest)(nil),       // 27: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
-	(*CreateEnrollmentTokenResponse)(nil),      // 28: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
-	(*RevokeEnrollmentTokenRequest)(nil),       // 29: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
-	(*RevokeEnrollmentTokenResponse)(nil),      // 30: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
-	(*PreviousEnrollmentInstallation)(nil),     // 31: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
-	(*IncomingEnrollmentInstallation)(nil),     // 32: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
-	(*EnrollmentRequest)(nil),                  // 33: edr.internal.agentmanagement.v1.EnrollmentRequest
-	(*ListEnrollmentRequestsRequest)(nil),      // 34: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
-	(*ListEnrollmentRequestsResponse)(nil),     // 35: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
-	(*GetEnrollmentRequestRequest)(nil),        // 36: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
-	(*GetEnrollmentRequestResponse)(nil),       // 37: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
-	(*ApproveEnrollmentRequestRequest)(nil),    // 38: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
-	(*ApproveEnrollmentRequestResponse)(nil),   // 39: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
-	(*RejectEnrollmentRequestRequest)(nil),     // 40: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
-	(*RejectEnrollmentRequestResponse)(nil),    // 41: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
-	(*GetReceiveGapCountsRequest)(nil),         // 42: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
-	(*GetReceiveGapCountsResponse)(nil),        // 43: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
-	(*ReceiveGapCount)(nil),                    // 44: edr.internal.agentmanagement.v1.ReceiveGapCount
-	(*LastScan)(nil),                           // 45: edr.internal.agentmanagement.v1.LastScan
-	(v1.Stream)(0),                             // 46: edr.lab.uplink.v1.Stream
-	(*timestamppb.Timestamp)(nil),              // 47: google.protobuf.Timestamp
-	(v1.GapReason)(0),                          // 48: edr.lab.uplink.v1.GapReason
+	(*AgentUnenrollment)(nil),                  // 11: edr.internal.agentmanagement.v1.AgentUnenrollment
+	(*UninstallCodeRecord)(nil),                // 12: edr.internal.agentmanagement.v1.UninstallCodeRecord
+	(*SecretRotation)(nil),                     // 13: edr.internal.agentmanagement.v1.SecretRotation
+	(*InstallationUninstall)(nil),              // 14: edr.internal.agentmanagement.v1.InstallationUninstall
+	(*ReceiveGap)(nil),                         // 15: edr.internal.agentmanagement.v1.ReceiveGap
+	(*ListMachinesRequest)(nil),                // 16: edr.internal.agentmanagement.v1.ListMachinesRequest
+	(*ListMachinesResponse)(nil),               // 17: edr.internal.agentmanagement.v1.ListMachinesResponse
+	(*GetMachineRequest)(nil),                  // 18: edr.internal.agentmanagement.v1.GetMachineRequest
+	(*GetMachineResponse)(nil),                 // 19: edr.internal.agentmanagement.v1.GetMachineResponse
+	(*MachinePolicySection)(nil),               // 20: edr.internal.agentmanagement.v1.MachinePolicySection
+	(*GetConnectionIpsRequest)(nil),            // 21: edr.internal.agentmanagement.v1.GetConnectionIpsRequest
+	(*GetConnectionIpsResponse)(nil),           // 22: edr.internal.agentmanagement.v1.GetConnectionIpsResponse
+	(*ConnectionIp)(nil),                       // 23: edr.internal.agentmanagement.v1.ConnectionIp
+	(*EnrollmentToken)(nil),                    // 24: edr.internal.agentmanagement.v1.EnrollmentToken
+	(*ListAgentGroupsRequest)(nil),             // 25: edr.internal.agentmanagement.v1.ListAgentGroupsRequest
+	(*ListAgentGroupsResponse)(nil),            // 26: edr.internal.agentmanagement.v1.ListAgentGroupsResponse
+	(*CreateAgentGroupRequest)(nil),            // 27: edr.internal.agentmanagement.v1.CreateAgentGroupRequest
+	(*CreateAgentGroupResponse)(nil),           // 28: edr.internal.agentmanagement.v1.CreateAgentGroupResponse
+	(*ListEnrollmentTokensRequest)(nil),        // 29: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
+	(*ListEnrollmentTokensResponse)(nil),       // 30: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
+	(*CreateEnrollmentTokenRequest)(nil),       // 31: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
+	(*CreateEnrollmentTokenResponse)(nil),      // 32: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
+	(*RevokeEnrollmentTokenRequest)(nil),       // 33: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
+	(*RevokeEnrollmentTokenResponse)(nil),      // 34: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
+	(*PreviousEnrollmentInstallation)(nil),     // 35: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
+	(*IncomingEnrollmentInstallation)(nil),     // 36: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
+	(*EnrollmentRequest)(nil),                  // 37: edr.internal.agentmanagement.v1.EnrollmentRequest
+	(*ListEnrollmentRequestsRequest)(nil),      // 38: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
+	(*ListEnrollmentRequestsResponse)(nil),     // 39: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
+	(*GetEnrollmentRequestRequest)(nil),        // 40: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
+	(*GetEnrollmentRequestResponse)(nil),       // 41: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
+	(*ApproveEnrollmentRequestRequest)(nil),    // 42: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
+	(*ApproveEnrollmentRequestResponse)(nil),   // 43: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
+	(*RejectEnrollmentRequestRequest)(nil),     // 44: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
+	(*RejectEnrollmentRequestResponse)(nil),    // 45: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
+	(*GetReceiveGapCountsRequest)(nil),         // 46: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
+	(*GetReceiveGapCountsResponse)(nil),        // 47: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
+	(*ReceiveGapCount)(nil),                    // 48: edr.internal.agentmanagement.v1.ReceiveGapCount
+	(*LastScan)(nil),                           // 49: edr.internal.agentmanagement.v1.LastScan
+	(v1.Stream)(0),                             // 50: edr.lab.uplink.v1.Stream
+	(*timestamppb.Timestamp)(nil),              // 51: google.protobuf.Timestamp
+	(v1.GapReason)(0),                          // 52: edr.lab.uplink.v1.GapReason
 }
 var file_edr_internal_agentmanagement_v1_agent_administration_proto_depIdxs = []int32{
 	3,  // 0: edr.internal.agentmanagement.v1.GetUplinkHoldsResponse.holds:type_name -> edr.internal.agentmanagement.v1.UplinkHold
-	46, // 1: edr.internal.agentmanagement.v1.UplinkHold.stream:type_name -> edr.lab.uplink.v1.Stream
+	50, // 1: edr.internal.agentmanagement.v1.UplinkHold.stream:type_name -> edr.lab.uplink.v1.Stream
 	6,  // 2: edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	47, // 3: edr.internal.agentmanagement.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
-	47, // 4: edr.internal.agentmanagement.v1.AgentGroup.deleted_at:type_name -> google.protobuf.Timestamp
-	47, // 5: edr.internal.agentmanagement.v1.Machine.last_seen_at:type_name -> google.protobuf.Timestamp
-	47, // 6: edr.internal.agentmanagement.v1.MachineCertificate.not_before:type_name -> google.protobuf.Timestamp
-	47, // 7: edr.internal.agentmanagement.v1.MachineCertificate.not_after:type_name -> google.protobuf.Timestamp
-	47, // 8: edr.internal.agentmanagement.v1.MachineCertificate.revoked_at:type_name -> google.protobuf.Timestamp
-	47, // 9: edr.internal.agentmanagement.v1.MachineInstallation.enrolled_at:type_name -> google.protobuf.Timestamp
+	51, // 3: edr.internal.agentmanagement.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
+	51, // 4: edr.internal.agentmanagement.v1.AgentGroup.deleted_at:type_name -> google.protobuf.Timestamp
+	51, // 5: edr.internal.agentmanagement.v1.Machine.last_seen_at:type_name -> google.protobuf.Timestamp
+	51, // 6: edr.internal.agentmanagement.v1.MachineCertificate.not_before:type_name -> google.protobuf.Timestamp
+	51, // 7: edr.internal.agentmanagement.v1.MachineCertificate.not_after:type_name -> google.protobuf.Timestamp
+	51, // 8: edr.internal.agentmanagement.v1.MachineCertificate.revoked_at:type_name -> google.protobuf.Timestamp
+	51, // 9: edr.internal.agentmanagement.v1.MachineInstallation.enrolled_at:type_name -> google.protobuf.Timestamp
 	9,  // 10: edr.internal.agentmanagement.v1.MachineInstallation.certificate:type_name -> edr.internal.agentmanagement.v1.MachineCertificate
-	11, // 11: edr.internal.agentmanagement.v1.MachineInstallation.receive_gaps:type_name -> edr.internal.agentmanagement.v1.ReceiveGap
-	47, // 12: edr.internal.agentmanagement.v1.MachineInstallation.last_seen_at:type_name -> google.protobuf.Timestamp
-	47, // 13: edr.internal.agentmanagement.v1.MachineInstallation.last_event_received_at:type_name -> google.protobuf.Timestamp
-	46, // 14: edr.internal.agentmanagement.v1.ReceiveGap.stream:type_name -> edr.lab.uplink.v1.Stream
-	0,  // 15: edr.internal.agentmanagement.v1.ReceiveGap.kind:type_name -> edr.internal.agentmanagement.v1.ReceiveGapKind
-	48, // 16: edr.internal.agentmanagement.v1.ReceiveGap.agent_reason:type_name -> edr.lab.uplink.v1.GapReason
-	47, // 17: edr.internal.agentmanagement.v1.ReceiveGap.recorded_at:type_name -> google.protobuf.Timestamp
-	6,  // 18: edr.internal.agentmanagement.v1.ListMachinesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	8,  // 19: edr.internal.agentmanagement.v1.ListMachinesResponse.items:type_name -> edr.internal.agentmanagement.v1.Machine
-	7,  // 20: edr.internal.agentmanagement.v1.ListMachinesResponse.groups:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	6,  // 21: edr.internal.agentmanagement.v1.GetMachineRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	8,  // 22: edr.internal.agentmanagement.v1.GetMachineResponse.machine:type_name -> edr.internal.agentmanagement.v1.Machine
-	47, // 23: edr.internal.agentmanagement.v1.GetMachineResponse.session_opened_at:type_name -> google.protobuf.Timestamp
-	9,  // 24: edr.internal.agentmanagement.v1.GetMachineResponse.certificate:type_name -> edr.internal.agentmanagement.v1.MachineCertificate
-	10, // 25: edr.internal.agentmanagement.v1.GetMachineResponse.installations:type_name -> edr.internal.agentmanagement.v1.MachineInstallation
-	45, // 26: edr.internal.agentmanagement.v1.GetMachineResponse.last_scan:type_name -> edr.internal.agentmanagement.v1.LastScan
-	16, // 27: edr.internal.agentmanagement.v1.GetMachineResponse.policy:type_name -> edr.internal.agentmanagement.v1.MachinePolicySection
-	47, // 28: edr.internal.agentmanagement.v1.MachinePolicySection.reported_at:type_name -> google.protobuf.Timestamp
-	6,  // 29: edr.internal.agentmanagement.v1.GetConnectionIpsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 30: edr.internal.agentmanagement.v1.GetConnectionIpsResponse.items:type_name -> edr.internal.agentmanagement.v1.ConnectionIp
-	47, // 31: edr.internal.agentmanagement.v1.EnrollmentToken.created_at:type_name -> google.protobuf.Timestamp
-	47, // 32: edr.internal.agentmanagement.v1.EnrollmentToken.expires_at:type_name -> google.protobuf.Timestamp
-	47, // 33: edr.internal.agentmanagement.v1.EnrollmentToken.revoked_at:type_name -> google.protobuf.Timestamp
-	6,  // 34: edr.internal.agentmanagement.v1.ListAgentGroupsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	7,  // 35: edr.internal.agentmanagement.v1.ListAgentGroupsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	6,  // 36: edr.internal.agentmanagement.v1.CreateAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	7,  // 37: edr.internal.agentmanagement.v1.CreateAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	6,  // 38: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	20, // 39: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	6,  // 40: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	47, // 41: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
-	20, // 42: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	6,  // 43: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	20, // 44: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
-	7,  // 45: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	7,  // 46: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	47, // 47: edr.internal.agentmanagement.v1.EnrollmentRequest.created_at:type_name -> google.protobuf.Timestamp
-	47, // 48: edr.internal.agentmanagement.v1.EnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
-	47, // 49: edr.internal.agentmanagement.v1.EnrollmentRequest.decided_at:type_name -> google.protobuf.Timestamp
-	31, // 50: edr.internal.agentmanagement.v1.EnrollmentRequest.previous:type_name -> edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
-	32, // 51: edr.internal.agentmanagement.v1.EnrollmentRequest.incoming:type_name -> edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
-	6,  // 52: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	33, // 53: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 54: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	33, // 55: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 56: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	33, // 57: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 58: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	33, // 59: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
-	6,  // 60: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	44, // 61: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse.counts:type_name -> edr.internal.agentmanagement.v1.ReceiveGapCount
-	47, // 62: edr.internal.agentmanagement.v1.LastScan.finished_at:type_name -> google.protobuf.Timestamp
-	1,  // 63: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:input_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
-	4,  // 64: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:input_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest
-	12, // 65: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:input_type -> edr.internal.agentmanagement.v1.ListMachinesRequest
-	14, // 66: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:input_type -> edr.internal.agentmanagement.v1.GetMachineRequest
-	17, // 67: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:input_type -> edr.internal.agentmanagement.v1.GetConnectionIpsRequest
-	42, // 68: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:input_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
-	21, // 69: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:input_type -> edr.internal.agentmanagement.v1.ListAgentGroupsRequest
-	23, // 70: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:input_type -> edr.internal.agentmanagement.v1.CreateAgentGroupRequest
-	25, // 71: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
-	27, // 72: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
-	29, // 73: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
-	34, // 74: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
-	36, // 75: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
-	38, // 76: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
-	40, // 77: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
-	2,  // 78: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:output_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
-	5,  // 79: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:output_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateResponse
-	13, // 80: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:output_type -> edr.internal.agentmanagement.v1.ListMachinesResponse
-	15, // 81: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:output_type -> edr.internal.agentmanagement.v1.GetMachineResponse
-	18, // 82: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:output_type -> edr.internal.agentmanagement.v1.GetConnectionIpsResponse
-	43, // 83: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:output_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
-	22, // 84: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:output_type -> edr.internal.agentmanagement.v1.ListAgentGroupsResponse
-	24, // 85: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:output_type -> edr.internal.agentmanagement.v1.CreateAgentGroupResponse
-	26, // 86: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
-	28, // 87: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
-	30, // 88: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
-	35, // 89: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
-	37, // 90: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
-	39, // 91: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
-	41, // 92: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
-	78, // [78:93] is the sub-list for method output_type
-	63, // [63:78] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	15, // 11: edr.internal.agentmanagement.v1.MachineInstallation.receive_gaps:type_name -> edr.internal.agentmanagement.v1.ReceiveGap
+	51, // 12: edr.internal.agentmanagement.v1.MachineInstallation.last_seen_at:type_name -> google.protobuf.Timestamp
+	51, // 13: edr.internal.agentmanagement.v1.MachineInstallation.last_event_received_at:type_name -> google.protobuf.Timestamp
+	11, // 14: edr.internal.agentmanagement.v1.MachineInstallation.unenrollment:type_name -> edr.internal.agentmanagement.v1.AgentUnenrollment
+	14, // 15: edr.internal.agentmanagement.v1.MachineInstallation.uninstall:type_name -> edr.internal.agentmanagement.v1.InstallationUninstall
+	51, // 16: edr.internal.agentmanagement.v1.AgentUnenrollment.unenrolled_at:type_name -> google.protobuf.Timestamp
+	51, // 17: edr.internal.agentmanagement.v1.UninstallCodeRecord.issued_at:type_name -> google.protobuf.Timestamp
+	51, // 18: edr.internal.agentmanagement.v1.UninstallCodeRecord.expires_at:type_name -> google.protobuf.Timestamp
+	51, // 19: edr.internal.agentmanagement.v1.UninstallCodeRecord.voided_at:type_name -> google.protobuf.Timestamp
+	51, // 20: edr.internal.agentmanagement.v1.SecretRotation.requested_at:type_name -> google.protobuf.Timestamp
+	13, // 21: edr.internal.agentmanagement.v1.InstallationUninstall.rotation:type_name -> edr.internal.agentmanagement.v1.SecretRotation
+	12, // 22: edr.internal.agentmanagement.v1.InstallationUninstall.last_code:type_name -> edr.internal.agentmanagement.v1.UninstallCodeRecord
+	51, // 23: edr.internal.agentmanagement.v1.InstallationUninstall.uninstalled_at:type_name -> google.protobuf.Timestamp
+	51, // 24: edr.internal.agentmanagement.v1.InstallationUninstall.secret_doubtful_since:type_name -> google.protobuf.Timestamp
+	51, // 25: edr.internal.agentmanagement.v1.InstallationUninstall.used_code_expires_at:type_name -> google.protobuf.Timestamp
+	51, // 26: edr.internal.agentmanagement.v1.InstallationUninstall.unverified_restored_at:type_name -> google.protobuf.Timestamp
+	50, // 27: edr.internal.agentmanagement.v1.ReceiveGap.stream:type_name -> edr.lab.uplink.v1.Stream
+	0,  // 28: edr.internal.agentmanagement.v1.ReceiveGap.kind:type_name -> edr.internal.agentmanagement.v1.ReceiveGapKind
+	52, // 29: edr.internal.agentmanagement.v1.ReceiveGap.agent_reason:type_name -> edr.lab.uplink.v1.GapReason
+	51, // 30: edr.internal.agentmanagement.v1.ReceiveGap.recorded_at:type_name -> google.protobuf.Timestamp
+	6,  // 31: edr.internal.agentmanagement.v1.ListMachinesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 32: edr.internal.agentmanagement.v1.ListMachinesResponse.items:type_name -> edr.internal.agentmanagement.v1.Machine
+	7,  // 33: edr.internal.agentmanagement.v1.ListMachinesResponse.groups:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	6,  // 34: edr.internal.agentmanagement.v1.GetMachineRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 35: edr.internal.agentmanagement.v1.GetMachineResponse.machine:type_name -> edr.internal.agentmanagement.v1.Machine
+	51, // 36: edr.internal.agentmanagement.v1.GetMachineResponse.session_opened_at:type_name -> google.protobuf.Timestamp
+	9,  // 37: edr.internal.agentmanagement.v1.GetMachineResponse.certificate:type_name -> edr.internal.agentmanagement.v1.MachineCertificate
+	10, // 38: edr.internal.agentmanagement.v1.GetMachineResponse.installations:type_name -> edr.internal.agentmanagement.v1.MachineInstallation
+	49, // 39: edr.internal.agentmanagement.v1.GetMachineResponse.last_scan:type_name -> edr.internal.agentmanagement.v1.LastScan
+	20, // 40: edr.internal.agentmanagement.v1.GetMachineResponse.policy:type_name -> edr.internal.agentmanagement.v1.MachinePolicySection
+	51, // 41: edr.internal.agentmanagement.v1.MachinePolicySection.reported_at:type_name -> google.protobuf.Timestamp
+	6,  // 42: edr.internal.agentmanagement.v1.GetConnectionIpsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	23, // 43: edr.internal.agentmanagement.v1.GetConnectionIpsResponse.items:type_name -> edr.internal.agentmanagement.v1.ConnectionIp
+	51, // 44: edr.internal.agentmanagement.v1.EnrollmentToken.created_at:type_name -> google.protobuf.Timestamp
+	51, // 45: edr.internal.agentmanagement.v1.EnrollmentToken.expires_at:type_name -> google.protobuf.Timestamp
+	51, // 46: edr.internal.agentmanagement.v1.EnrollmentToken.revoked_at:type_name -> google.protobuf.Timestamp
+	6,  // 47: edr.internal.agentmanagement.v1.ListAgentGroupsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 48: edr.internal.agentmanagement.v1.ListAgentGroupsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	6,  // 49: edr.internal.agentmanagement.v1.CreateAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 50: edr.internal.agentmanagement.v1.CreateAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	6,  // 51: edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	24, // 52: edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	6,  // 53: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	51, // 54: edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 55: edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	6,  // 56: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	24, // 57: edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse.token:type_name -> edr.internal.agentmanagement.v1.EnrollmentToken
+	7,  // 58: edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	7,  // 59: edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	51, // 60: edr.internal.agentmanagement.v1.EnrollmentRequest.created_at:type_name -> google.protobuf.Timestamp
+	51, // 61: edr.internal.agentmanagement.v1.EnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
+	51, // 62: edr.internal.agentmanagement.v1.EnrollmentRequest.decided_at:type_name -> google.protobuf.Timestamp
+	35, // 63: edr.internal.agentmanagement.v1.EnrollmentRequest.previous:type_name -> edr.internal.agentmanagement.v1.PreviousEnrollmentInstallation
+	36, // 64: edr.internal.agentmanagement.v1.EnrollmentRequest.incoming:type_name -> edr.internal.agentmanagement.v1.IncomingEnrollmentInstallation
+	6,  // 65: edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	37, // 66: edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse.items:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 67: edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	37, // 68: edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 69: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	37, // 70: edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 71: edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	37, // 72: edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse.request:type_name -> edr.internal.agentmanagement.v1.EnrollmentRequest
+	6,  // 73: edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	48, // 74: edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse.counts:type_name -> edr.internal.agentmanagement.v1.ReceiveGapCount
+	51, // 75: edr.internal.agentmanagement.v1.LastScan.finished_at:type_name -> google.protobuf.Timestamp
+	1,  // 76: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:input_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsRequest
+	4,  // 77: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:input_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateRequest
+	16, // 78: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:input_type -> edr.internal.agentmanagement.v1.ListMachinesRequest
+	18, // 79: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:input_type -> edr.internal.agentmanagement.v1.GetMachineRequest
+	21, // 80: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:input_type -> edr.internal.agentmanagement.v1.GetConnectionIpsRequest
+	46, // 81: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:input_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsRequest
+	25, // 82: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:input_type -> edr.internal.agentmanagement.v1.ListAgentGroupsRequest
+	27, // 83: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:input_type -> edr.internal.agentmanagement.v1.CreateAgentGroupRequest
+	29, // 84: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensRequest
+	31, // 85: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenRequest
+	33, // 86: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:input_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenRequest
+	38, // 87: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:input_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsRequest
+	40, // 88: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestRequest
+	42, // 89: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestRequest
+	44, // 90: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:input_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestRequest
+	2,  // 91: edr.internal.agentmanagement.v1.AgentAdministrationService.GetUplinkHolds:output_type -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
+	5,  // 92: edr.internal.agentmanagement.v1.AgentAdministrationService.EmergencyRevokeCertificate:output_type -> edr.internal.agentmanagement.v1.EmergencyRevokeCertificateResponse
+	17, // 93: edr.internal.agentmanagement.v1.AgentAdministrationService.ListMachines:output_type -> edr.internal.agentmanagement.v1.ListMachinesResponse
+	19, // 94: edr.internal.agentmanagement.v1.AgentAdministrationService.GetMachine:output_type -> edr.internal.agentmanagement.v1.GetMachineResponse
+	22, // 95: edr.internal.agentmanagement.v1.AgentAdministrationService.GetConnectionIps:output_type -> edr.internal.agentmanagement.v1.GetConnectionIpsResponse
+	47, // 96: edr.internal.agentmanagement.v1.AgentAdministrationService.GetReceiveGapCounts:output_type -> edr.internal.agentmanagement.v1.GetReceiveGapCountsResponse
+	26, // 97: edr.internal.agentmanagement.v1.AgentAdministrationService.ListAgentGroups:output_type -> edr.internal.agentmanagement.v1.ListAgentGroupsResponse
+	28, // 98: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateAgentGroup:output_type -> edr.internal.agentmanagement.v1.CreateAgentGroupResponse
+	30, // 99: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentTokens:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentTokensResponse
+	32, // 100: edr.internal.agentmanagement.v1.AgentAdministrationService.CreateEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.CreateEnrollmentTokenResponse
+	34, // 101: edr.internal.agentmanagement.v1.AgentAdministrationService.RevokeEnrollmentToken:output_type -> edr.internal.agentmanagement.v1.RevokeEnrollmentTokenResponse
+	39, // 102: edr.internal.agentmanagement.v1.AgentAdministrationService.ListEnrollmentRequests:output_type -> edr.internal.agentmanagement.v1.ListEnrollmentRequestsResponse
+	41, // 103: edr.internal.agentmanagement.v1.AgentAdministrationService.GetEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.GetEnrollmentRequestResponse
+	43, // 104: edr.internal.agentmanagement.v1.AgentAdministrationService.ApproveEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.ApproveEnrollmentRequestResponse
+	45, // 105: edr.internal.agentmanagement.v1.AgentAdministrationService.RejectEnrollmentRequest:output_type -> edr.internal.agentmanagement.v1.RejectEnrollmentRequestResponse
+	91, // [91:106] is the sub-list for method output_type
+	76, // [76:91] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_administration_proto_init() }
@@ -3658,7 +4064,7 @@ func file_edr_internal_agentmanagement_v1_agent_administration_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   45,
+			NumMessages:   49,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -125,3 +125,33 @@ restore_file() {
   api_send "$1" "$2" POST /quarantine/restore "$(jq -cn --arg batch "$(cat /proc/sys/kernel/random/uuid)" --arg agent "$3" --arg item "$item" \
     '{batch_id: $batch, agent_id: $agent, item_id: $item, expires_in_seconds: 3600, alert_id: null}')" | jq -r '.command_id // empty'
 }
+
+# lifecycle_send gọi một thao tác vòng đời của LLD 9.7 mục 8.4 và in phản hồi JSON.
+# $1 = tệp cookie, $2 = token CSRF, $3 = Machine ID, $4 = agent_id, $5 = unenroll,
+# uninstall-codes hoặc uninstall-secret/rotate, $6 = lý do. Mã gỡ có hạn 24 giờ, hoặc $7 giây.
+lifecycle_send() {
+  api_send "$1" "$2" POST "/machines/$3/agents/$4/$5" "$(jq -cn --arg reason "$6" --arg action "$5" --argjson ttl "${7:-86400}" \
+    '{reason: $reason} + (if $action == "uninstall-codes" then {expires_in_seconds: $ttl} else {} end)')"
+}
+# uninstall_code lấy một mã gỡ (tham số như lifecycle_send, bỏ $5) và in mã; rỗng khi không
+# cấp được. Mã là bí mật có hạn: giữ trong biến, không in ra log và không đưa vào tham số lệnh.
+uninstall_code() { lifecycle_send "$1" "$2" "$3" "$4" uninstall-codes "${@:5}" | jq -r '.code // empty'; }
+
+# installation_is đạt khi biểu thức jq $4 đúng trên bản cài $3, đọc ở chi tiết Máy $2 bằng tệp
+# cookie $1. Ví dụ '.uninstall.code_availability == "available"'.
+installation_is() {
+  console_curl -b "$1" "$lab_api/api/v1/machines/$2" | jq -e --arg id "$3" "[.installations[] | select(.agent_id == \$id) | $4] == [true]" >/dev/null
+}
+
+# sim_uninstall gỡ Agent $1 như người ngồi ở Máy: gõ mã $2 rồi in câu trả lời của Agent, hoặc
+# "uninstalled agent_id=… report=…". Mã đi qua stdin vì tham số và biến môi trường của container
+# ai chạy được docker inspect cũng đọc được. Phần còn lại là tham số "compose run". Trả mã khác 0
+# khi Agent không nhận mã.
+sim_uninstall() {
+  local name="$1" code="$2"
+  shift 2
+  sim_files "$name" uninstall "$@" <<<"$code"
+}
+# install_state in tình trạng bản cài trên đĩa của Agent $1 dạng JSON: còn khoá không, giữ các
+# bí mật phiên bản nào, còn bao nhiêu bản ghi chờ gửi.
+install_state() { sim_files "$1" install-state; }

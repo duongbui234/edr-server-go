@@ -1,6 +1,6 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã trên nhánh `phase4/dot-3`, chờ gộp PR ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 

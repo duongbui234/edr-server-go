@@ -10,12 +10,17 @@ import (
 )
 
 // Loại cảnh báo hệ thống, trùng giá trị cột kind trong outbox của Agent
-// Management (ba loại đầu) và Identity & Access (loại cuối).
+// Management (các loại agent.*) và Identity & Access (khoá tài khoản).
 const (
-	KindCloneSuspected = "agent.clone_suspected"      // Hai máy cùng dùng danh tính của một Agent.
-	KindAgentReplaced  = "agent.replaced"             // Bản cài mới thay bản cài cũ của cùng Máy.
-	KindAgentEnrolled  = "agent.enrolled"             // Agent mới đăng ký.
-	KindAccountLocked  = "account_temporarily_locked" // Tài khoản quản trị nhập sai mật khẩu quá số lần.
+	KindCloneSuspected = "agent.clone_suspected" // Hai máy cùng dùng danh tính của một Agent.
+	KindAgentReplaced  = "agent.replaced"        // Bản cài mới thay bản cài cũ của cùng Máy.
+	KindAgentEnrolled  = "agent.enrolled"        // Agent mới đăng ký.
+	// Bốn loại của vòng đời Agent (LLD 9.7 mục 5.4).
+	KindAgentUnenrolled             = "agent.unenrolled"               // Administrator huỷ đăng ký.
+	KindAgentUninstalled            = "agent.uninstalled"              // Agent gỡ bằng mã server đã cấp, còn hạn.
+	KindAgentUninstalledWithoutCode = "agent.uninstalled_without_code" // Gỡ bằng mã hết hạn, đã bị huỷ, hoặc server không biết.
+	KindAgentUninstalledUnverified  = "agent.uninstalled_unverified"   // Không đối chiếu được mã vì database vừa khôi phục.
+	KindAccountLocked               = "account_temporarily_locked"     // Tài khoản quản trị nhập sai mật khẩu quá số lần.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -66,6 +71,36 @@ var systemRules = map[string]systemRule{
 			"Kiểm lại danh sách Máy nếu hôm nay không có đợt cài đặt nào.",
 		severity: SeverityLow, riskScore: 10,
 	},
+	// Tên, mức độ và cách gộp của bốn loại dưới đã chốt (người dùng, 26/12/2026, LLD 9.7).
+	KindAgentUnenrolled: {
+		id:    uuid.MustParse("cb87146e-4eac-433e-9298-47c1fd406b5c"),
+		title: "Agent đã bị huỷ đăng ký",
+		description: "Quản trị viên đã huỷ đăng ký Agent của các Máy này. Server không nhận dữ liệu của chúng nữa. " +
+			"Trang Máy ghi ai đã huỷ và lý do.",
+		severity: SeverityLow, riskScore: 10,
+	},
+	KindAgentUninstalled: {
+		id:    uuid.MustParse("193b13e7-a502-4d54-b0a3-f6f211a94d79"),
+		title: "Agent đã gỡ bằng mã",
+		description: "Agent của các Máy này báo đã gỡ bằng mã do server cấp, còn hạn. " +
+			"Trang Máy ghi ai đã lấy mã và lý do.",
+		severity: SeverityLow, riskScore: 10,
+	},
+	KindAgentUninstalledWithoutCode: {
+		id:    uuid.MustParse("886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd"),
+		title: "Agent bị gỡ mà không có mã còn hạn",
+		description: "Agent báo đã gỡ bằng một mã đã hết hạn, đã bị huỷ, hoặc server chưa từng cấp. " +
+			"Có thể ai đó dùng lại mã cũ sau khi lùi đồng hồ, hoặc đồng hồ của Máy chạy sai. " +
+			"Trang Máy ghi là trường hợp nào. Hỏi người đang giữ Máy.",
+		severity: SeverityHigh, riskScore: 70,
+	},
+	KindAgentUninstalledUnverified: {
+		id:    uuid.MustParse("67637743-5f72-4202-b3a7-e5ac748a3f29"),
+		title: "Agent đã gỡ, chưa đối chiếu được mã",
+		description: "Agent báo đã gỡ, nhưng server không có hồ sơ của mã đã dùng. Database vừa được khôi phục nên hồ sơ có thể đã mất. " +
+			"Tìm lần cấp mã của Máy này trong trang Kiểm toán.",
+		severity: SeverityMedium, riskScore: 40,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management hoặc Identity & Access biết
@@ -76,8 +111,8 @@ type SystemAlert struct {
 	OccurrenceID uuid.UUID // ID của dòng outbox. Gửi lại giữ nguyên.
 	OccurredAt   time.Time // Giờ ra quyết định, lấy từ PostgreSQL của bên gửi.
 
-	MachineID uuid.UUID // Máy liên quan. Bắt buộc với ba loại về Agent.
-	Agent     Agent     // Bản cài liên quan. Bắt buộc với ba loại về Agent. Message tự điền LastSeen.
+	MachineID uuid.UUID // Máy liên quan. Bắt buộc với các loại về Agent.
+	Agent     Agent     // Bản cài liên quan. Bắt buộc với các loại về Agent. Message tự điền LastSeen.
 
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
 	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
@@ -97,7 +132,7 @@ func (a SystemAlert) Message() (Message, error) {
 		OccurrenceID: a.OccurrenceID,
 		Source:       SourceSystem,
 		RuleID:       rule.id,
-		RuleVersion:  1, // Nội dung bốn luật này nằm trong mã. Sửa tên hay mô tả thì tăng số này, nếu không cảnh báo đang gộp giữ lời cũ.
+		RuleVersion:  1, // Nội dung các luật này nằm trong mã. Sửa tên hay mô tả thì tăng số này, nếu không cảnh báo đang gộp giữ lời cũ.
 		Title:        rule.title,
 		Description:  rule.description,
 		Severity:     rule.severity,
@@ -127,18 +162,24 @@ func (a SystemAlert) Message() (Message, error) {
 		switch {
 		case a.Kind == KindCloneSuspected:
 			m.EntityFields, entity = []string{"edr.agent_id"}, a.Agent.ID
-		case a.Kind == KindAgentEnrolled && a.Agent.GroupID != uuid.Nil:
-			// Cài 1.000 Máy trong một ngày chỉ nên thành một dòng, nếu không
-			// các dòng này che mất cảnh báo thật.
+		case groupedByAgentGroup(a.Kind) && a.Agent.GroupID != uuid.Nil:
+			// Cài mới hoặc thanh lý hàng trăm Máy trong một ngày chỉ nên thành
+			// một dòng, nếu không các dòng này che mất cảnh báo thật.
 			m.EntityFields, entity = []string{"edr.group_id"}, a.Agent.GroupID
 		default:
-			// KindAgentReplaced, và KindAgentEnrolled khuôn cũ vốn không ghi nhóm.
+			// Mỗi Máy một dòng: KindAgentReplaced và hai loại gỡ cần xem lại. Cũng
+			// là KindAgentEnrolled khuôn cũ, vốn không ghi nhóm.
 			m.EntityFields, entity = []string{"edr.machine_id"}, a.MachineID
 		}
 	}
 	m.EntityValue = entity.String()
 	m.AlertID = NewAlertID(rule.id, WindowStart(a.OccurredAt, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
 	return m, nil
+}
+
+// groupedByAgentGroup báo loại cảnh báo mức Thấp về Agent, gộp theo nhóm mỗi ngày thay vì theo Máy.
+func groupedByAgentGroup(kind string) bool {
+	return kind == KindAgentEnrolled || kind == KindAgentUnenrolled || kind == KindAgentUninstalled
 }
 
 // Record dựng bản ghi Kafka khuôn hiện tại cho cảnh báo hệ thống, để Agent

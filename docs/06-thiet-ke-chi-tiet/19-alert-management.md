@@ -54,6 +54,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4 mục 8.3, 8.4 và 10](09-04-ket-qua-bao-ve-tai-may.md#84-rest) đã duyệt (người dùng, 26/12/2026). (1) Mỗi sự kiện của cảnh báo có thêm `quarantine_item_id`, để trang chi tiết mở được hộp khôi phục tệp. Hợp đồng và bảng của Alert Management không đổi: Event Search đọc mã này từ nội dung sự kiện. Sửa theo: mục 6.4, 10. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo) đã duyệt (người dùng, 26/12/2026): thêm bốn cảnh báo hệ thống về huỷ đăng ký và gỡ Agent. Sửa theo: mục 3.2. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -212,14 +214,20 @@ Phía Detection engine, thay đổi này thêm hai cột chờ gửi vào `alert
 
 Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** với ID cố định trong `alertcontract`. Chúng dùng cùng công thức `alert_id` và cùng cửa sổ 24 giờ từ 03:00 giờ Việt Nam như luật phát hiện.
 
-| `kind` của Phase 1 | Tên hiện cho SOC | Mức độ, điểm | Gộp theo | `rule_id` |
+| `kind` | Tên hiện cho SOC | Mức độ, điểm | Gộp theo | `rule_id` |
 | --- | --- | --- | --- | --- |
 | `agent.clone_suspected` | Nghi Agent bị nhân bản | Cao, 70 | Bản cài | `84fa1f64-31bf-42c3-94d2-557ab90bafa7` |
 | `account_temporarily_locked` | Tài khoản quản trị bị khoá tạm | Trung bình, 40 | Tài khoản | `95cc45e3-2ee4-4615-ab55-058b2a4f2654` |
 | `agent.replaced` | Agent bị thay bằng bản cài mới | Thấp, 20 | Máy | `0b161e30-34c1-404a-a85c-c566dba969d9` |
 | `agent.enrolled` | Agent mới đăng ký | Thấp, 10 | **Nhóm** | `cc71fce9-c65c-4873-baef-3e39b5d8a31b` |
+| `agent.unenrolled` | Agent đã bị huỷ đăng ký | Thấp, 10 | **Nhóm** | `cb87146e-4eac-433e-9298-47c1fd406b5c` |
+| `agent.uninstalled` | Agent đã gỡ bằng mã | Thấp, 10 | **Nhóm** | `193b13e7-a502-4d54-b0a3-f6f211a94d79` |
+| `agent.uninstalled_without_code` | Agent bị gỡ mà không có mã còn hạn | Cao, 70 | Máy | `886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd` |
+| `agent.uninstalled_unverified` | Agent đã gỡ, chưa đối chiếu được mã | Trung bình, 40 | Máy | `67637743-5f72-4202-b3a7-e5ac748a3f29` |
 
 "Agent mới đăng ký" gộp theo nhóm vì triển khai 1.000 Máy trong một ngày sẽ sinh 1.000 cảnh báo nếu gộp theo Máy, và che mất cảnh báo thật. Gộp theo nhóm thì mỗi nhóm một dòng mỗi ngày, mở ra có danh sách Máy.
+
+Bốn loại cuối có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
 
 **Khuôn cũ.** Bản ghi không có cả hai header `edr-type` và `edr-version` là khuôn Phase 1. `Decode` tự điền tên, mức độ và cách gộp theo bảng trên. Khuôn cũ không có nhóm và tên Máy, nên hồ sơ để trống nhóm và chỉ người có quyền trên toàn bộ nhóm mới thấy; "Agent mới đăng ký" khi đó gộp theo Máy. Key của khuôn cũ là ID bản tin, không phải `alert_id`, nên `Decode` so key theo từng khuôn. ID bản tin giữ nguyên qua hai khuôn, nên một dòng outbox đã gửi bằng khuôn cũ rồi gửi lại bằng khuôn mới vẫn chỉ được cộng một lần.
 

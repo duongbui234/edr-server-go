@@ -178,5 +178,5 @@ func RunProtection(ctx context.Context, cfg Config, st *State) (ProtectionReport
 		}
 		*s.acked = progress.AckedSeq
 	}
-	return report, rememberRevocation(ctx, st, sendErr)
+	return report, rememberEnd(ctx, st, id.AgentID, sendErr)
 }

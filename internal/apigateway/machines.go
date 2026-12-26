@@ -19,10 +19,10 @@ type machineJSON struct {
 	IdentityStatus string     `json:"identity_status"`
 	Hostname       string     `json:"hostname"`
 	GroupID        string     `json:"group_id"`
-	AgentID        *string    `json:"agent_id"`
+	AgentID        *string    `json:"agent_id"` // null khi Máy không còn Agent hiện hành.
 	AgentVersion   string     `json:"agent_version"`
-	Connection     *string    `json:"connection"`
-	Lifecycle      *string    `json:"lifecycle"`
+	Connection     *string    `json:"connection"` // null như agent_id.
+	Lifecycle      *string    `json:"lifecycle"`  // Của Agent hiện hành, hoặc của bản cài mới nhất khi Máy chỉ còn lịch sử (LLD 9.7 mục 8.4).
 	LastSeenAt     *time.Time `json:"last_seen_at"`
 	PolicyState    *string    `json:"policy_state"` // applied, pending, failed, unsupported; null khi chỉ còn lịch sử.
 	PolicySlow     bool       `json:"policy_slow"`  // Online quá 5 phút mà chưa áp policy mới.
@@ -57,6 +57,9 @@ type machineInstallationJSON struct {
 	LastSeenAt          *time.Time              `json:"last_seen_at"`           // null khi chưa thấy phiên hợp lệ.
 	LastEventReceivedAt *time.Time              `json:"last_event_received_at"` // null khi chưa xác nhận sự kiện.
 	ReceiveGaps         []machineGapJSON        `json:"receive_gaps"`           // Mảng rỗng khi chưa ghi khoảng thiếu.
+	Unenrollment        *unenrollmentJSON       `json:"unenrollment"`           // null khi chưa huỷ đăng ký.
+	// Uninstall là phần lấy mã, cấp lại bí mật và tin gỡ; null khi Agent Management bản cũ chưa gửi.
+	Uninstall *installationUninstallJSON `json:"uninstall"`
 }
 
 // machineGapJSON chỉ chiếu thông tin cần xem trên Console.
@@ -79,7 +82,8 @@ type machineLastScanJSON struct {
 }
 
 // listMachines nhận query sau Check và chuyển danh tính từ identity. Agent
-// Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11.
+// Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11. lifecycle đi nguyên vẹn, gồm cả ended, unenrolled
+// và uninstalled (LLD 9.7 mục 8.4): Agent Management biết giá trị nào hợp lệ.
 func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
 	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow")
 	slow := query.Get("policy_slow")
@@ -189,6 +193,8 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 			LastSeenAt:          optionalTime(install.GetLastSeenAt()),          // Mốc phiên của đúng bản cài.
 			LastEventReceivedAt: optionalTime(install.GetLastEventReceivedAt()), // Nguồn Agent Management, độc lập kho.
 			ReceiveGaps:         gaps,                                           // Lịch sử đã lọc theo nhóm ở Agent Management.
+			Unenrollment:        toUnenrollmentJSON(install.GetUnenrollment()),
+			Uninstall:           toUninstallJSON(install.GetUninstall()),
 		})
 	}
 	writeJSON(w, http.StatusOK, detail)

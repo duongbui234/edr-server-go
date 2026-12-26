@@ -46,8 +46,9 @@ func TestEnrollmentTokenCLI(t *testing.T) {
 
 // TestEnrollmentTokenAdministration kiểm RPC quản trị từ chứng chỉ Gateway
 // và theo dõi token qua một lần đăng ký, thu hồi và mở phiên bằng chứng chỉ đã cấp.
+//
+// Không song song: CreateAgentGroup tính lại policy đích của cả cây nhóm trong database dùng chung, xem machineMoveGroup.
 func TestEnrollmentTokenAdministration(t *testing.T) {
-	t.Parallel()
 	l := startLab(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

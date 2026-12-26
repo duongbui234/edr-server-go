@@ -73,6 +73,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt LLD luồng 9.7, gồm mười hai điểm Đ1–Đ12. Sửa theo: danh mục tính năng. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên, trừ các tài liệu đổi cùng mã.
 
+**Thay đổi 26/12/2026** Nghiệm thu Đợt 4 của Phase 4 (ticket 40): LLD luồng 9.7 đã có mã. **Đã chốt** (người dùng, 26/12/2026) chín điểm phát sinh khi viết mã. Sửa theo: danh mục tính năng. Dòng này giải quyết phần "trừ các tài liệu đổi cùng mã" của dòng trên. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -100,7 +102,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
 | [LLD luồng 9.3 · Gửi xuống Agent](09-03-gui-xuong-agent.md) | Đã duyệt (người dùng, 25/12/2026) phần lệnh cho Đợt 1 của Phase 4, đã có mã. Đường gửi xuống, lệnh quét và mười trạng thái của nó, topic `agent.cmdresult`, trang Lệnh, khôi phục database. Đã duyệt (người dùng, 25/12/2026), đã có mã: mục 17–33 cho Đợt 2, gồm cây nhóm, policy lịch quét, trạng thái áp dụng, chuyển Máy và lọc theo nhóm cha. |
 | [LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly](09-04-ket-qua-bao-ve-tai-may.md) | Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã. Hai danh sách policy cộng dồn theo cây nhóm, danh sách tệp cách ly từ sự kiện và bản kê, khôi phục tệp cùng ngoại lệ trên từng Máy |
-| [LLD luồng 9.7 · Huỷ đăng ký và mã gỡ](09-07-vong-doi-agent.md) | Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, chưa có mã. Huỷ đăng ký trong một bước, mã gỡ 16 ký tự kiểm được khi không có mạng, tin gỡ và cảnh báo khi dùng mã hết hạn, cấp lại bí mật mã gỡ |
+| [LLD luồng 9.7 · Huỷ đăng ký và mã gỡ](09-07-vong-doi-agent.md) | Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, đã có mã. Huỷ đăng ký trong một bước, mã gỡ 16 ký tự kiểm được khi không có mạng, tin gỡ và cảnh báo khi dùng mã hết hạn, cấp lại bí mật mã gỡ |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
 | [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 5. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |

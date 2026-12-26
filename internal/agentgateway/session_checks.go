@@ -37,6 +37,7 @@ type checkedStream struct {
 	closed   chan uplink.CloseReason // Một tín hiệu; worker không gọi stream.Send.
 	commands chan struct{}           // Một tín hiệu "có thể có lệnh"; chỉ vòng Connect đọc (wakeCommands).
 	policies chan struct{}           // Một tín hiệu "có thể có policy mới"; chỉ vòng Connect đọc (wakePolicies).
+	secrets  chan struct{}           // Một tín hiệu "cần hỏi bí mật mã gỡ"; chỉ Connect đọc (wakeSecret).
 }
 
 // NewSessionChecks dựng sổ stream của instanceID; conn là đường mTLS tới
@@ -116,6 +117,9 @@ func (s *SessionChecks) Run(ctx context.Context, client noticeSource, interval t
 			case am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_POLICY_CHANGED:
 				s.wakeAgent(id.String(), (*checkedStream).wakePolicies)
 				continue // Như trên, FetchPolicy tự kiểm.
+			case am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED:
+				s.wakeAgent(id.String(), (*checkedStream).wakeSecret)
+				continue // Như trên, GetUninstallSecret tự kiểm.
 			default:
 				continue
 			}
@@ -132,6 +136,7 @@ func (s *SessionChecks) watch(ref *am.SessionRef) (*checkedStream, func()) {
 		closed:   make(chan uplink.CloseReason, 1),
 		commands: make(chan struct{}, 1), // Đúng một chỗ: nhiều thông báo gộp làm một.
 		policies: make(chan struct{}, 1), // Như commands.
+		secrets:  make(chan struct{}, 1), // Như commands.
 	}
 	agentID, sessionID := stream.pair.agentID, stream.pair.sessionID
 	s.mu.Lock()
@@ -201,8 +206,8 @@ func (s *SessionChecks) reconcile(ctx context.Context, agentID string) {
 // check gửi một lô hữu hạn cho Agent Management. Trả false khi RPC hoặc
 // lô kết quả hỏng, giữ nguyên các stream. Chỉ báo đóng khi toàn bộ đáp ứng
 // ghép được với đúng lô đã chụp, trong thời hạn của lời gọi. Phiên còn hiện
-// hành mà có lệnh chờ hay policy cần gửi thì được đánh thức để lấy, bù cho thông
-// báo bị mất.
+// hành mà có lệnh chờ, policy cần gửi hay bí mật mã gỡ chờ giao thì được đánh thức
+// để lấy, bù cho thông báo bị mất.
 func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) bool {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -221,8 +226,8 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 		return false
 	}
 	reasons := make(map[*checkedStream]uplink.CloseReason)
-	// Phiên còn hiện hành và có lệnh gửi được, hoặc có policy cần gửi.
-	var commands, policies []*checkedStream
+	// Phiên còn hiện hành và có lệnh gửi được, có policy cần gửi, hoặc có bí mật chờ giao.
+	var commands, policies, secrets []*checkedStream
 	for _, check := range resp.GetChecks() {
 		ref := check.GetSession()
 		pair := sessionPair{ref.GetAgentId(), ref.GetSessionId()}
@@ -235,13 +240,16 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 		delete(pending, pair)
 		if reason != uplink.CloseReason_CLOSE_REASON_UNSPECIFIED {
 			reasons[stream] = reason
-			continue // Hai cờ dưới chỉ có nghĩa khi phiên còn hiện hành.
+			continue // Ba cờ dưới chỉ có nghĩa khi phiên còn hiện hành.
 		}
 		if check.GetCommandsWaiting() {
 			commands = append(commands, stream)
 		}
 		if check.GetPolicyWaiting() {
 			policies = append(policies, stream)
+		}
+		if check.GetUninstallSecretWaiting() {
+			secrets = append(secrets, stream)
 		}
 	}
 	if len(pending) != 0 {
@@ -259,6 +267,9 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 	}
 	for _, stream := range policies {
 		stream.wakePolicies()
+	}
+	for _, stream := range secrets {
+		stream.wakeSecret()
 	}
 	for stream, reason := range reasons {
 		if s.active[stream.pair.agentID][stream.pair.sessionID] == stream {
@@ -290,16 +301,20 @@ func checkCloseReason(standing am.SessionStanding) (uplink.CloseReason, bool) {
 	}
 }
 
+// sessionCheckClosed: phiên phải đóng vì chứng chỉ vào danh sách thu hồi, vì lần
+// đối chiếu nói nó hết hiệu lực, hoặc vì Agent Management nói vậy khi hỏi bí mật mã gỡ.
+// Giá trị là lý do endSession gửi cho Agent.
 type sessionCheckClosed uplink.CloseReason
 
 func (sessionCheckClosed) Error() string { return "phiên Agent đã hết hiệu lực" }
 
 // pendingSessionClose đọc tín hiệu của đúng stream trước khi ghi HelloResult,
-// ưu tiên bằng chứng chứng chỉ đã thu hồi từ danh sách trong bộ nhớ.
-func pendingSessionClose(revoked <-chan struct{}, checked <-chan uplink.CloseReason) error {
+// ưu tiên bằng chứng chứng chỉ đã thu hồi từ danh sách trong bộ nhớ. Trả
+// sessionCheckClosed mang lý do đóng, hoặc nil khi chưa có tín hiệu nào.
+func pendingSessionClose(revoked, checked <-chan uplink.CloseReason) error {
 	select {
-	case <-revoked:
-		return errCertRevoked
+	case reason := <-revoked:
+		return sessionCheckClosed(reason)
 	default:
 	}
 	select {

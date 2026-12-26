@@ -113,3 +113,84 @@ func TestGetMachinePolicySections(t *testing.T) {
 		})
 	}
 }
+
+// TestListEndedMachines kiểm bộ lọc Đã kết thúc (LLD 9.7 mục 8.4, Đ5): giá trị tới Agent Management nguyên vẹn, và Máy không
+// còn Agent hiện hành ra null ở agent_id, connection và policy_state chứ không phải chuỗi rỗng.
+func TestListEndedMachines(t *testing.T) {
+	client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{
+		{MachineId: sampleMachineID, Hostname: "KT-12", Lifecycle: "unenrolled"},
+	}}}
+	get := alertGateway(t, "machines.read", nil, client)
+	for _, lifecycle := range []string{"ended", "unenrolled", "uninstalled", "active"} {
+		w := get("/api/v1/machines?lifecycle=" + lifecycle)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, lifecycle, client.list.GetLifecycle())
+		var body struct {
+			Items []map[string]any `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		require.Equal(t, "unenrolled", body.Items[0]["lifecycle"])
+		for _, field := range []string{"agent_id", "connection", "policy_state"} {
+			require.Contains(t, body.Items[0], field)
+			require.Nil(t, body.Items[0][field], field)
+		}
+	}
+}
+
+// TestGetMachineLifecycleFields kiểm hai trường mới của mỗi bản cài (LLD 9.7 mục 8.3, 8.4): đủ mọi trường, vắng thì null,
+// chuỗi rỗng thì null; và vòng đời của Máy chỉ còn lịch sử không còn là null.
+func TestGetMachineLifecycleFields(t *testing.T) {
+	at := func(hour int) *timestamppb.Timestamp {
+		return timestamppb.New(time.Date(2027, 1, 4, hour, 0, 0, 0, time.UTC))
+	}
+	client := &machineClient{machine: &am.GetMachineResponse{
+		Machine: &am.Machine{MachineId: sampleMachineID, Lifecycle: "uninstalled"},
+		Installations: []*am.MachineInstallation{
+			{
+				Lifecycle:    "uninstalled",
+				Unenrollment: &am.AgentUnenrollment{UnenrolledAt: at(2), UnenrolledByName: "hoa", Reason: "<b>thanh lý</b>"},
+				Uninstall: &am.InstallationUninstall{
+					CodeAvailability: "available",
+					Rotation:         &am.SecretRotation{RequestedAt: at(3), RequestedByName: "minh", Reason: "nghi lộ"},
+					LastCode: &am.UninstallCodeRecord{IssuedAt: at(1), ExpiresAt: at(9), IssuedByName: "hoa", Reason: "biên bản 12",
+						Status: "voided", VoidedAt: at(3)},
+					UsableCodes: 2, UninstalledAt: at(4), Verdict: "voided", SecretDoubtfulSince: at(0),
+					QuarantinedFiles: 3, QuarantineIncomplete: true, UsedCodeExpiresAt: at(9), UnverifiedRestoredAt: at(2),
+				},
+			},
+			{Lifecycle: "replaced", Uninstall: &am.InstallationUninstall{
+				CodeAvailability: "not_stored", LastCode: &am.UninstallCodeRecord{IssuedAt: at(1), ExpiresAt: at(9), IssuedByName: "hoa", Reason: "x", Status: "usable"},
+			}},
+			{Lifecycle: "active"}, // Agent Management bản cũ không gửi hai trường này.
+		},
+	}}
+	w := alertGateway(t, "machines.read", nil, client)("/api/v1/machines/" + sampleMachineID)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body struct {
+		Lifecycle     *string `json:"lifecycle"`
+		AgentID       *string `json:"agent_id"`
+		Installations []struct {
+			Unenrollment json.RawMessage `json:"unenrollment"`
+			Uninstall    json.RawMessage `json:"uninstall"`
+		} `json:"installations"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Nil(t, body.AgentID)
+	require.NotNil(t, body.Lifecycle)
+	require.Equal(t, "uninstalled", *body.Lifecycle)
+	require.JSONEq(t, `{"unenrolled_at":"2027-01-04T02:00:00Z","unenrolled_by_name":"hoa","reason":"<b>thanh lý</b>"}`, string(body.Installations[0].Unenrollment))
+	require.JSONEq(t, `{
+		"code_availability":"available",
+		"rotation":{"requested_at":"2027-01-04T03:00:00Z","requested_by_name":"minh","reason":"nghi lộ"},
+		"last_code":{"issued_at":"2027-01-04T01:00:00Z","expires_at":"2027-01-04T09:00:00Z","issued_by_name":"hoa","reason":"biên bản 12",
+			"status":"voided","voided_at":"2027-01-04T03:00:00Z"},
+		"usable_codes":2,"uninstalled_at":"2027-01-04T04:00:00Z","verdict":"voided","secret_doubtful_since":"2027-01-04T00:00:00Z",
+		"quarantined_files":3,"quarantine_incomplete":true,"used_code_expires_at":"2027-01-04T09:00:00Z","unverified_restored_at":"2027-01-04T02:00:00Z"}`, string(body.Installations[0].Uninstall))
+	require.JSONEq(t, `null`, string(body.Installations[1].Unenrollment))
+	require.JSONEq(t, `{"code_availability":"not_stored","rotation":null,
+		"last_code":{"issued_at":"2027-01-04T01:00:00Z","expires_at":"2027-01-04T09:00:00Z","issued_by_name":"hoa","reason":"x","status":"usable","voided_at":null},
+		"usable_codes":0,"uninstalled_at":null,"verdict":null,"secret_doubtful_since":null,"quarantined_files":0,"quarantine_incomplete":false,"used_code_expires_at":null,"unverified_restored_at":null}`,
+		string(body.Installations[1].Uninstall))
+	require.JSONEq(t, `null`, string(body.Installations[2].Unenrollment))
+	require.JSONEq(t, `null`, string(body.Installations[2].Uninstall))
+}

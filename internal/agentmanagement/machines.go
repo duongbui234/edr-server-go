@@ -63,9 +63,39 @@ type machineFilter struct {
 	Q          string // Một phần hostname, hoặc đúng Machine ID.
 	Group      string // Nhóm đã chọn, không phải danh sách đã bung: cây đổi không làm "Tải thêm" báo lỗi.
 	Connection string // awaiting_first_session, online, offline; rỗng là không lọc.
-	Lifecycle  string // Như validMachineFilter; rỗng là không lọc.
+	Lifecycle  string // Như validMachineFilter; rỗng là mọi Máy còn Agent hiện hành, contract.LifecycleEnded là mọi Máy đã kết thúc.
 	Policy     string // Trạng thái áp dụng policy, một trong contract.Policy*; rỗng là không lọc.
 	Slow       bool   // Chỉ Máy online quá 5 phút chưa áp policy mới.
+}
+
+// currentInstallation chọn Agent hiện hành a của mỗi Máy, nhiều nhất một dòng một Máy nhờ chỉ mục
+// agent_one_current_per_machine.
+const currentInstallation = `a.lifecycle IN ('active', 'lost')`
+
+// endedInstallation chọn bản cài mới nhất a của mỗi Máy không còn Agent hiện hành, nhiều nhất một dòng một Máy (LLD 9.7 mục 7).
+// "Mới nhất" xếp như GetMachine: giờ đăng ký rồi agent_id, để hàng trong danh sách và trang chi tiết là cùng một bản cài. Điều
+// kiện đầu trùng với chỉ mục agent_ended.
+const endedInstallation = `a.lifecycle IN ('unenrolled', 'uninstalled')
+	AND NOT EXISTS (SELECT 1 FROM agent newer WHERE newer.machine_id = a.machine_id
+		AND (newer.lifecycle IN ('active', 'lost') OR newer.enrolled_at > a.enrolled_at
+			OR newer.enrolled_at = a.enrolled_at AND newer.agent_id < a.agent_id))`
+
+// ended cho biết bộ lọc hỏi các Máy đã huỷ đăng ký hoặc đã gỡ, thay vì các Máy đang quản lý (Đ5).
+func (f machineFilter) ended() bool {
+	switch f.Lifecycle {
+	case contract.LifecycleEnded, "unenrolled", "uninstalled":
+		return true
+	}
+	return false
+}
+
+// installation trả điều kiện SQL chọn bản cài đại diện cho mỗi Máy, trên bảng agent đặt tên là a. Danh sách và mốc phân trang
+// cùng dùng nó, nên trang sau luôn tiếp đúng danh sách của trang trước.
+func (f machineFilter) installation() string {
+	if f.ended() {
+		return endedInstallation
+	}
+	return currentInstallation
 }
 
 // authorizeMachineRead cho ba vai trò đọc Máy, dùng phạm vi đã kiểm từ actor
@@ -83,6 +113,10 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 // ListMachines đọc một trang và các nhóm được cấp từ cùng snapshot. req
 // chứa actor, phân trang và bộ lọc. Lọc theo một nhóm gồm cả các nhóm bên dưới,
 // trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
+// Mặc định chỉ có Máy đang quản lý. lifecycle là ended, unenrolled hoặc uninstalled thì
+// trả các Máy đã kết thúc, mỗi Máy một dòng của bản cài mới nhất, với agent_id, connection
+// và policy_state rỗng: Máy không còn Agent hiện hành. Lọc kèm kết nối hoặc policy thì
+// không có Máy nào (LLD 9.7 mục 7, 8.4).
 // Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
 	scope, event, err := authorizeCommand(ctx, req.GetActor(), commandReaders) // Cùng ba vai trò; cần event để ghi lần bị từ chối.
@@ -134,23 +168,27 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 	if err != nil {
 		return nil, err
 	}
+	lifecycle := filter.Lifecycle
+	if lifecycle == contract.LifecycleEnded {
+		lifecycle = "" // Đã nằm trong điều kiện chọn bản cài; không bản cài nào mang vòng đời tên "ended".
+	}
 
 	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
 		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+`
-		WHERE a.lifecycle IN ('active', 'lost')
+		WHERE `+filter.installation()+`
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
 		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
 		  AND ($7 = '' OR strpos(lower(btrim(a.hostname)), lower($7)) > 0 OR m.machine_id = $8::uuid)
-		  AND ($9 = '' OR state.connection = $9)
+		  AND ($9 = '' OR NOT $16 AND state.connection = $9)
 		  AND ($10 = '' OR state.lifecycle = $10)
-		  AND ($11 = '' OR ps.policy_state = $11)
-		  AND (NOT $12 OR pl.policy_slow)
+		  AND ($11 = '' OR NOT $16 AND ps.policy_state = $11)
+		  AND (NOT $12 OR NOT $16 AND pl.policy_slow)
 		  AND ($13::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($13, $14))
 		ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id
 		LIMIT $15`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
 		scope.all, scope.groups, groupID, filter.Q, searchID,
-		filter.Connection, filter.Lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1)
+		filter.Connection, lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1, filter.ended())
 	if err != nil {
 		return nil, adminUnavailable()
 	}
@@ -162,6 +200,9 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		machine, err := scanMachine(rows, &hostname)
 		if err != nil {
 			return nil, adminUnavailable()
+		}
+		if filter.ended() {
+			clearLiveState(machine)
 		}
 		if len(out.Items) == int(limit) {
 			last := out.Items[len(out.Items)-1]
@@ -181,8 +222,17 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 	return out, nil
 }
 
+// clearLiveState bỏ mọi thứ chỉ có nghĩa với Agent hiện hành khỏi hàng của một Máy đã kết thúc. Nó không nối vào và không nhận
+// policy nữa, nên giá trị tính được chỉ là của phiên cuối và sẽ gây hiểu lầm. agent_id trống để bên gọi không quét hay chuyển nhóm
+// một bản cài đã kết thúc; ID của từng bản cài nằm trong lịch sử ở trang chi tiết.
+func clearLiveState(machine *am.Machine) {
+	machine.AgentId, machine.Connection, machine.PolicyState, machine.PolicySlow = "", "", "", false
+}
+
 // GetMachine đọc chi tiết theo Machine ID trong req. Nhóm của Agent hiện
 // hành, hoặc bản cài mới nhất, quyết định quyền mở; lịch sử kiểm từng nhóm.
+// Máy chỉ còn lịch sử thì agent_id và các trạng thái của Agent hiện hành để trống,
+// còn lifecycle là của bản cài mới nhất, để trang nói được Máy kết thúc thế nào.
 // Cùng snapshot cho cả hai bước. Trả 400/403/404 hoặc 503 theo hợp đồng.
 func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachineRequest) (*am.GetMachineResponse, error) {
 	scope, err := authorizeMachineRead(ctx, req.GetActor())
@@ -239,13 +289,15 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
 		out.SupportsScan = scannable
 	} else {
-		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
-		machine.PolicyState, machine.PolicySlow = "", false // Bản cài đã kết thúc không nhận policy nữa.
+		clearLiveState(machine) // Giữ giờ thấy cuối của bản cài mới nhất, như ở danh sách.
 	}
 	out.Installations, err = machineInstallations(ctx, tx, scope, id)
 	if err == nil {
 		// Cùng snapshot với lịch sử: khoảng chỉ của bản cài người gọi được xem.
 		err = installationGaps(ctx, tx, out.Installations)
+	}
+	if err == nil {
+		err = installationUninstalls(ctx, tx, out.Installations)
 	}
 	if err == nil && current {
 		out.LastScan, err = lastScanOf(ctx, tx, machine.GetAgentId())
@@ -373,7 +425,7 @@ func validMachineFilter(filter machineFilter) bool {
 		return false
 	}
 	switch filter.Lifecycle {
-	case "", "active", "lost", "unenrolled", "uninstalled", "replaced":
+	case "", "active", "lost", contract.LifecycleEnded, "unenrolled", "uninstalled", "replaced":
 		return true
 	default:
 		return false
@@ -422,13 +474,16 @@ func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.Age
 
 // machineInstallations đọc lịch sử theo machineID trong snapshot tx của
 // GetMachine. scope lọc bản cài và liên kết thay thế theo nhóm thực.
-// Trả metadata chứng chỉ và hai mốc của từng bản cài, hoặc lỗi đọc database.
+// Trả metadata chứng chỉ, hai mốc và lần huỷ đăng ký của từng bản cài, hoặc lỗi
+// đọc database.
 func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, machineID uuid.UUID) ([]*am.MachineInstallation, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.agent_id, a.install_id, a.group_id, a.enrolled_at, a.agent_version, a.lifecycle,
 		       COALESCE(replacement.agent_id::text, ''), cert.serial_hex, cert.not_before, cert.not_after, cert.revoked_at,
-		       seen.last_seen_at, received.last_event_received_at
+		       seen.last_seen_at, received.last_event_received_at,
+		       u.unenrolled_at, COALESCE(u.unenrolled_by_name, ''), COALESCE(u.reason, '')
 		FROM agent a
+		LEFT JOIN agent_unenrollment u ON u.agent_id = a.agent_id
 		LEFT JOIN agent replacement ON replacement.agent_id = a.replaced_by AND replacement.machine_id = a.machine_id
 			AND ($2 OR replacement.group_id = ANY($3::uuid[]))
 		LEFT JOIN LATERAL (
@@ -459,10 +514,11 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 	for rows.Next() {
 		var install am.MachineInstallation
 		var certSerial sql.NullString
-		var enrolled, notBefore, notAfter, revoked, seen, received sql.NullTime
+		var enrolled, notBefore, notAfter, revoked, seen, received, unenrolled sql.NullTime
+		var unenrollment am.AgentUnenrollment
 		if err := rows.Scan(&install.AgentId, &install.InstallId, &install.GroupId, &enrolled,
 			&install.AgentVersion, &install.Lifecycle, &install.ReplacedBy, &certSerial, &notBefore, &notAfter, &revoked,
-			&seen, &received); err != nil {
+			&seen, &received, &unenrolled, &unenrollment.UnenrolledByName, &unenrollment.Reason); err != nil {
 			return nil, err
 		}
 		install.EnrolledAt = machineTimestamp(enrolled)
@@ -473,6 +529,10 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 				SerialHex: certSerial.String, NotBefore: machineTimestamp(notBefore),
 				NotAfter: machineTimestamp(notAfter), RevokedAt: machineTimestamp(revoked),
 			}
+		}
+		if unenrolled.Valid {
+			unenrollment.UnenrolledAt = machineTimestamp(unenrolled)
+			install.Unenrollment = &unenrollment
 		}
 		history = append(history, &install)
 	}
@@ -564,9 +624,9 @@ func nextMachineCursor(machineID, hostname string, filter machineFilter) string 
 	return base64.RawURLEncoding.EncodeToString(append(id[:], key[:]...))
 }
 
-// machinePageStart khôi phục hostname của Máy cuối trang trước. Máy đó đã đổi tên hay
-// hết bản cài đang dùng, hoặc bộ lọc khác, thì trả 400 và bên gọi tải lại trang đầu.
-// Lỗi DB trả 503.
+// machinePageStart khôi phục hostname của Máy cuối trang trước. Máy đó đã đổi tên,
+// không còn thuộc loại danh sách đang đọc (hết Agent hiện hành, hoặc đã kết thúc mà vừa
+// cài lại), hoặc bộ lọc khác, thì trả 400 và bên gọi tải lại trang đầu. Lỗi DB trả 503.
 //
 // Không đòi Máy còn trong phạm vi người xem: nó chỉ là chỗ bắt đầu trang sau, và có thể
 // vừa bị chuyển nhóm. Dấu trong cursor tính từ hostname nên chỉ người đã thấy Máy này
@@ -585,8 +645,8 @@ func machinePageStart(ctx context.Context, tx *sql.Tx, filter machineFilter, cur
 	id := uuid.UUID(raw[:len(uuid.Nil)])
 	var hostname string
 	err = tx.QueryRowContext(ctx, `
-		SELECT lower(btrim(hostname)) FROM agent
-		WHERE machine_id = $1 AND lifecycle IN ('active', 'lost')`, id).Scan(&hostname)
+		SELECT lower(btrim(a.hostname)) FROM agent a
+		WHERE a.machine_id = $1 AND `+filter.installation(), id).Scan(&hostname)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, nil, adminInvalid()
 	}

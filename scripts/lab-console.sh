@@ -46,6 +46,12 @@ cleanup() {
     fi
     "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
   fi
+  # Log của các service dài hàng nghìn dòng và nằm sau kết quả Playwright, nên nhắc lại ca nào hỏng và vì sao ở cuối: trang
+  # CI chỉ giữ phần đuôi.
+  if ((status != 0)) && [[ -f "$tmp/playwright.log" ]]; then
+    echo "Các ca Playwright hỏng:" >&2
+    sed -nE '/^  [0-9]+\) /,$p' "$tmp/playwright.log" | head -200 >&2
+  fi
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -110,4 +116,4 @@ if [[ ! -x node_modules/.bin/playwright ]]; then npm ci; fi
 npx playwright install chromium
 # Tham số của script đi tiếp tới Playwright, ví dụ --grep 'Phase 2' để chạy
 # riêng một nhóm ca khi sửa; make lab-console không truyền gì.
-PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp' "$@"
+PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp' "$@" | tee "$tmp/playwright.log"

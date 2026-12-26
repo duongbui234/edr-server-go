@@ -64,6 +64,8 @@ message RevokedCertificate {
   string serial_hex = 1;
   // Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
   int64 revocation_seq = 2;
+  // Bản cài đã kết thúc (huỷ đăng ký, gỡ, bị thay): Gateway đóng phiên UNENROLLED thay cho CERT_REVOKED. Tính lúc đọc.
+  bool agent_ended = 3;
 }
 
 // Một trang danh sách thu hồi.
@@ -109,6 +111,9 @@ message OpenSessionRequest {
   repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
   // Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
   repeated edr.lab.uplink.v1.PolicySectionStatus policy_sections = 12;
+  // Chép từ Hello. Vắng là Gateway bản cũ: Agent Management giữ giá trị đang lưu. Có mặt và bằng 0 là Agent không biết kiểm
+  // mã gỡ: ghi đè, để không cấp mã mà nó không hiểu (LLD 9.7 mục 8.2).
+  optional uint32 uninstall_code_version = 13;
 }
 
 // Kết quả mở phiên.
@@ -142,6 +147,9 @@ enum OpenSessionErrorReason {
   // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
   // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
   OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
+  // Server không có hồ sơ của Agent hoặc chứng chỉ, hoặc chứng chỉ ngoài thời hạn theo giờ server. Không phải bằng chứng
+  // bản cài đã kết thúc, nên Gateway đóng phiên SERVER_UNAVAILABLE và hẹn 5 phút: Agent giữ danh tính (LLD 9.7 Đ10).
+  OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED = 5;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.

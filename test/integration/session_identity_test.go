@@ -93,23 +93,25 @@ func TestSessionRecordsHelloVersionAndGateway(t *testing.T) {
 
 // TestSessionRejectsUnrecordedCertificate kiểm ticket 19 mục 2: chứng chỉ
 // do đúng Agent CA ký nhưng số sê-ri không khớp hồ sơ cấp phát, hoặc Agent
-// ID không có hồ sơ, bị từ chối với UNENROLLED; số sê-ri của Agent khác gửi
-// thẳng qua hợp đồng nội bộ cũng bị từ chối. Agent hợp lệ vẫn mở được phiên.
+// ID không có hồ sơ, bị từ chối với SERVER_UNAVAILABLE chứ không phải UNENROLLED:
+// không có hồ sơ không chứng minh được bản cài đã kết thúc (LLD 9.7 Đ10). Số sê-ri
+// của Agent khác gửi thẳng qua hợp đồng nội bộ cũng bị từ chối. Agent hợp lệ vẫn mở
+// được phiên.
 func TestSessionRejectsUnrecordedCertificate(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
 	guid := uuid.NewString()
 	id, _ := enrollIdentity(t, l, guid)
 	other, _ := enrollIdentity(t, l, uuid.NewString())
-	unenrolled := uplink.CloseReason_CLOSE_REASON_UNENROLLED
+	unavailable := uplink.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 
 	// Cùng Agent ID, install_id và GUID, nhưng chứng chỉ có số sê-ri chưa
 	// từng được ghi (như chứng chỉ cũ hay bản ký ngoài luồng Enroll).
 	shadow := forgeAgentCertificate(t, l, id.AgentID, id.InstallID)
-	require.NoError(t, ticket19Hello(t, ticket19Dial(t, l, shadow), shadow, openState(t), id.InstallID, guid, unenrolled))
+	require.NoError(t, ticket19Hello(t, ticket19Dial(t, l, shadow), shadow, openState(t), id.InstallID, guid, unavailable))
 	// Agent ID không có hồ sơ cấp phát nào.
 	ghost := forgeAgentCertificate(t, l, uuid.NewString(), uuid.NewString())
-	require.NoError(t, ticket19Hello(t, ticket19Dial(t, l, ghost), ghost, openState(t), ghost.InstallID, uuid.NewString(), unenrolled))
+	require.NoError(t, ticket19Hello(t, ticket19Dial(t, l, ghost), ghost, openState(t), ghost.InstallID, uuid.NewString(), unavailable))
 
 	// Gọi thẳng OpenSession bằng danh tính Agent Gateway: Agent ID của id
 	// với số sê-ri thật của other (chứng chỉ của Agent khác).
@@ -121,7 +123,7 @@ func TestSessionRejectsUnrecordedCertificate(t *testing.T) {
 		QueueEpoch: newQueueEpoch(), // Khuôn dạng đúng để tới bước kiểm chứng chỉ.
 	})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	require.Equal(t, "UNENROLLED", rpcerr.Reason(err))
+	require.Equal(t, "NOT_RECOGNIZED", rpcerr.Reason(err))
 
 	// Không lần từ chối nào được tạo phiên; chứng chỉ thật vẫn dùng được.
 	var sessions int

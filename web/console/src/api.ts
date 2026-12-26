@@ -52,6 +52,7 @@ const errorSchema = z.object({
   ...groupCountsSchema.shape, // Chỉ lỗi GROUP_NOT_EMPTY.
   entries: z.array(policyEntryProblemSchema).optional(), // Chỉ lỗi POLICY_ENTRY_INVALID, tối đa 50 mục.
   groups: z.array(overLimitGroupSchema).optional(), // Chỉ lỗi POLICY_TOO_MANY_ENTRIES, tối đa 20 nhóm.
+  ended_reason: z.string().nullish(), // Chỉ lỗi AGENT_ENDED của huỷ đăng ký và cấp lại bí mật (LLD 9.7 mục 8.4).
 });
 
 export class ApiError extends Error {
@@ -66,6 +67,7 @@ export class ApiError extends Error {
     public readonly groupCounts: GroupCounts = {},
     public readonly policyEntries: readonly PolicyEntryProblem[] = [],
     public readonly overLimitGroups: readonly OverLimitGroup[] = [],
+    public readonly endedReason?: string,
   ) {
     super(code);
     this.name = "ApiError";
@@ -108,8 +110,9 @@ async function send(
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens, entries, groups } = problem.data;
-      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens }, entries, groups);
+      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens, entries, groups, ended_reason } = problem.data;
+      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens }, entries, groups,
+        ended_reason ?? undefined);
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }

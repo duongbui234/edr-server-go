@@ -160,6 +160,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentCommands(am.NewAgentCommandServiceClient(adminConn)), // Cùng cổng, cùng danh tính với phần quản trị.
 		WithAgentPolicies(am.NewAgentPolicyServiceClient(adminConn)),  // Như trên.
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
+		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection))
 	if err != nil {
 		return err

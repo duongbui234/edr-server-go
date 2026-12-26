@@ -1,6 +1,7 @@
 package agentmanagement
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -20,33 +21,43 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/recordcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
 // permanentCardinality là SQLSTATE PostgreSQL trả khi một câu ghi theo lô gặp hai dòng cùng khoá.
 const permanentCardinality = "21000"
 
 // NewLastScanConsumer dựng consumer đọc agent.scan, chưa kết nối. Từ mỗi lô nó giữ
-// lần quét gần nhất của bản cài (LLD 9.3 mục 6.4) và danh sách tệp cách ly (LLD 9.4
-// mục 5). Lần chạy đầu đọc từ đầu topic, nên có ngay lần quét trong 72 giờ trước khi
-// nâng cấp.
+// lần quét gần nhất của bản cài (LLD 9.3 mục 6.4), danh sách tệp cách ly (LLD 9.4
+// mục 5) và tin gỡ Agent (LLD 9.7 mục 5.2). Lần chạy đầu đọc từ đầu topic, nên có
+// ngay lần quét trong 72 giờ trước khi nâng cấp.
 //
 // Tham số:
 //   - db:   pool role runtime của Agent Management.
-//   - opts: xem CommandConsumerOptions.
+//   - opts: xem CommandConsumerOptions; Audit bắt buộc.
 //
-// Trả lỗi như newCommandConsumer.
+// Trả lỗi như newCommandConsumer, và khi thiếu Audit: tin gỡ không được phép mất dòng
+// kiểm toán chỉ vì cấu hình thiếu.
 func NewLastScanConsumer(db *sql.DB, opts CommandConsumerOptions) (*CommandConsumer, error) {
-	scans := &scanRecords{db: db, now: opts.Now, log: opts.Log, metrics: opts.Metrics, quarantine: opts.Quarantine, skips: newSkipLog(opts.Log, opts.Now)}
+	if opts.Audit == nil {
+		return nil, errors.New("cấu hình consumer agent.scan thiếu kiểm toán")
+	}
+	scans := &scanRecords{
+		db: db, now: opts.Now, log: opts.Log, metrics: opts.Metrics, quarantine: opts.Quarantine,
+		audit: opts.Audit, uninstalls: opts.Uninstalls, skips: newSkipLog(opts.Log, opts.Now),
+	}
 	return newCommandConsumer(opts, scans.apply, scans.skips.flush)
 }
 
-// scanRecords áp các lô SCAN vào bảng agent_last_scan và các bảng tệp cách ly.
+// scanRecords áp các lô SCAN vào bảng agent_last_scan, các bảng tệp cách ly và bảng agent_uninstall.
 type scanRecords struct {
 	db         *sql.DB
 	now        func() time.Time // Đồng hồ Agent Management.
 	log        *slog.Logger
 	metrics    *CommandMetrics    // Đếm lô bị bỏ, cùng số đo với agent.cmdresult.
 	quarantine *QuarantineMetrics // Đếm mục cách ly bị bỏ; nil thì không đếm.
+	audit      *audit.Recorder    // Ghi tin gỡ, với người thực hiện là Agent.
+	uninstalls *UninstallMetrics  // Đếm tin gỡ; nil thì không đếm.
 	skips      *skipLog           // Gộp log của mục cách ly bị bỏ do Agent gửi sai.
 }
 
@@ -68,8 +79,9 @@ type scanSummary struct {
 	commandID     uuid.NullUUID // Lệnh Agent nói đã gây ra lần quét; chưa kiểm chủ.
 }
 
-// apply áp một lô của agent.scan. Sự kiện can thiệp trong lô bị bỏ qua: nó thuộc
-// Event normalize.
+// apply áp một lô của agent.scan: lần quét gần nhất và danh sách tệp cách ly trong
+// một giao dịch, rồi tin gỡ Agent trong giao dịch riêng (applyUninstall). Sự kiện can
+// thiệp trong lô bị bỏ qua: nó thuộc Event normalize.
 //
 // Trả nil khi đã ghi, không có gì để ghi, hoặc lô hỏng đã được đếm; trả lỗi khi
 // PostgreSQL tạm thời không ghi được và nên thử lại.
@@ -84,31 +96,46 @@ func (s *scanRecords) apply(ctx context.Context, record *kgo.Record) error {
 		s.skip(ctx, record, code, err)
 		return nil
 	}
-	skipped, err := s.store(ctx, batch)
-	if err != nil && permanentScanError(err) {
+	skipped, scanErr := s.store(ctx, batch)
+	rejected := permanentScanError(scanErr)
+	if scanErr != nil && !rejected {
+		return scanErr
+	}
+	if rejected && batch.touchesQuarantine() {
 		// Giao dịch đã quay lui nên mục cách ly trong lô mất theo. Ghi dấu thiếu bằng câu riêng, trước khi đếm: câu này
 		// hỏng tạm thời thì cả lô được thử lại, và số đo không được đếm hai lần.
-		if batch.touchesQuarantine() {
-			if err := markQuarantineIncomplete(ctx, s.db, batch.agentID, false); err != nil && !permanentScanError(err) {
-				return err
-			}
-			s.quarantine.skip(quarantineSkipRejected)
+		if err := markQuarantineIncomplete(ctx, s.db, batch.agentID, false); err != nil && !permanentScanError(err) {
+			return err
 		}
-		// Thường là bản cài không còn trong database sau khi khôi phục (23503). Chỉ ghi SQLSTATE vì thông điệp của
-		// PostgreSQL có thể kèm giá trị Agent gửi.
-		var pgErr *pgconn.PgError
-		_ = errors.As(err, &pgErr) // permanentScanError đã xác nhận đây là PgError.
-		s.skip(ctx, record, skipInvalid, fmt.Errorf("PostgreSQL từ chối, SQLSTATE %s", pgErr.Code))
-		return nil
 	}
-	if err != nil {
-		return err
+	// Áp cả khi phần trên bị bỏ vì dữ liệu hỏng: bỏ tin gỡ thì Máy nằm offline mãi và SOC không biết (LLD 9.7 mục 5.2). Cũng
+	// đứng trước mọi lần đếm, vì nó hỏng tạm thời thì cả lô được thử lại; phần quét và cách ly áp lại ra cùng kết quả.
+	uninstallErr := s.applyUninstall(ctx, batch)
+	if uninstallErr != nil && !errors.Is(uninstallErr, errNoInstallation) && !permanentScanError(uninstallErr) {
+		return uninstallErr
+	}
+	if rejected && batch.touchesQuarantine() {
+		s.quarantine.skip(quarantineSkipRejected)
+	}
+	// Hai phần hỏng cùng lúc thường vì một lý do, là bản cài không còn trong database sau khi khôi phục, nên lô chỉ bị đếm một lần.
+	if cause := cmp.Or(scanErr, uninstallErr); cause != nil {
+		s.skip(ctx, record, skipInvalid, withoutValues(cause))
 	}
 	for _, reason := range skipped {
 		s.quarantine.skip(reason)
 		s.skips.add(ctx, batch.agentID.String(), reason, "", record)
 	}
 	return nil
+}
+
+// withoutValues bỏ thông điệp của PostgreSQL khỏi một lỗi trước khi ghi log, chỉ giữ SQLSTATE: thông điệp có thể kèm giá trị
+// Agent gửi. Lỗi không đến từ PostgreSQL trả nguyên.
+func withoutValues(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return fmt.Errorf("PostgreSQL từ chối, SQLSTATE %s", pgErr.Code)
+	}
+	return err
 }
 
 // permanentScanError như permanentError, cộng 21000: hai dòng cùng khoá trong một câu ghi theo lô thì lần nào cũng hỏng.

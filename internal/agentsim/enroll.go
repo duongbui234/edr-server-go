@@ -28,6 +28,7 @@ import (
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uninstallcodecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
@@ -59,6 +60,12 @@ type Config struct {
 	MachineGUID string
 	// SupportsUninstallSecret bật thương lượng trong Hello của Agent mới.
 	SupportsUninstallSecret bool
+	// SupportsUninstallCode: Agent biết kiểm mã gỡ, nên khai Hello.uninstall_code_version và nhận được bí mật mã gỡ mới
+	// giữa phiên (LLD 9.7). false là Agent cuối Đợt 3. Không có nghĩa khi SupportsUninstallSecret là false.
+	SupportsUninstallCode bool
+	// ClockOffset: đồng hồ của Máy lệch bao nhiêu so với giờ thật, để đóng vai Máy bị lùi giờ (số âm). Chỉ dùng khi xét
+	// hạn mã gỡ và ghi giờ vào tin gỡ; các lần chờ, thời gian khoá và việc kiểm chứng chỉ của Gateway không đổi.
+	ClockOffset time.Duration
 	// Log: nơi Connect và Deliver ghi việc tạo hàng đợi mới (kèm số bản ghi
 	// bỏ lại) và báo suy giảm. nil thì dùng slog.Default() (stderr của lệnh
 	// edr-agent-sim).
@@ -118,6 +125,14 @@ type Config struct {
 	runner *commandRunner
 	// policy: bên nhận policy mà Hold hoặc chế độ tải gắn vào; nil ở nơi khác.
 	policy *policyAgent
+}
+
+// uninstallCodeVersion trả phiên bản mã gỡ khai trong Hello; 0 là Agent chưa biết kiểm mã.
+func (c Config) uninstallCodeVersion() uint32 {
+	if c.SupportsUninstallSecret && c.SupportsUninstallCode {
+		return uninstallcodecontract.Version
+	}
+	return 0
 }
 
 // AckObservation là một lô nhận Ack hợp lệ, cho Config.OnAck.
@@ -191,57 +206,156 @@ func (id Identity) TLSCertificate() tls.Certificate {
 //   - đã có chứng chỉ trong st: trả định danh đã lưu, không gọi server;
 //   - chưa "cài": sinh install_id, GUID máy, khoá P-384 và lưu trước;
 //   - chưa có chứng chỉ: tạo CSR, gọi Enroll qua TLS chỉ xác thực server,
-//     kiểm kết quả, lưu agent_id và chứng chỉ.
+//     kiểm kết quả, lưu agent_id và chứng chỉ (xem registerInstall).
 //
 // Tham số:
 //   - ctx: huỷ thì bỏ giữa chừng.
 //   - cfg: địa chỉ cổng, CA, token.
 //   - st:  tệp trạng thái của máy giả lập.
 //
-// Trả định danh, và true nếu lần này vừa Enroll. ErrCertRevoked khi lần
-// chạy trước đã nhận CERT_REVOKED (không nối Gateway nữa). Lỗi Enroll của
-// server được bọc bằng %w nên status.Code và rpcerr.Reason đọc được mã gốc.
+// Trả định danh, và true nếu lần này vừa Enroll. ErrCertRevoked hoặc
+// ErrUnenrolled khi bản cài đã kết thúc: không nối Gateway nữa, kể cả khi có
+// token, vì đăng ký lại phải do người ở Máy ra lệnh (Reenroll). ErrUninstalling
+// khi Máy đang gỡ Agent dở. Lỗi Enroll của server được bọc bằng %w nên
+// status.Code và rpcerr.Reason đọc được mã gốc.
 func EnsureEnrolled(ctx context.Context, cfg Config, st *State) (Identity, bool, error) {
-	stored, installed, err := st.loadIdentity(ctx)
+	if uninstalling, err := isUninstalling(ctx, st.db); err != nil {
+		return Identity{}, false, err
+	} else if uninstalling {
+		return Identity{}, false, ErrUninstalling
+	}
+	stored, installed, err := st.loadIdentity(ctx, currentInstall)
 	if err != nil {
 		return Identity{}, false, err
 	}
+	if ended := endedErrors[stored.ended]; ended != nil {
+		return Identity{}, false, ended
+	}
+	if stored.certificate != nil {
+		key, err := stored.key()
+		if err != nil {
+			return Identity{}, false, err
+		}
+		return stored.identity(key), false, nil
+	}
 	if !installed {
-		stored, err = install(ctx, st, cfg.MachineGUID)
+		stored, err = install(ctx, st, currentInstall, cfg.MachineGUID, false)
 		if err != nil {
 			return Identity{}, false, err
 		}
 	}
-	parsed, err := x509.ParsePKCS8PrivateKey(stored.privateKey)
-	if err != nil {
-		return Identity{}, false, fmt.Errorf("đọc khoá đã lưu: %w", err)
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return Identity{}, false, fmt.Errorf("khoá đã lưu là %T, cần ECDSA", parsed)
-	}
-	if stored.certificate != nil {
-		// Đã nhận CERT_REVOKED ở lần chạy trước: dừng ngay, không nối Gateway.
-		if stored.revoked {
-			return Identity{}, false, ErrCertRevoked
-		}
-		return stored.identity(key), false, nil
-	}
+	id, err := registerInstall(ctx, cfg, st, currentInstall, stored)
+	return id, err == nil, err
+}
 
+// Reenroll đăng ký một bản cài mới trên Máy đã có Agent, bằng token, với
+// install_id và khoá mới (LLD 9.7 mục 3.4). Dùng cho bản cài đã kết thúc, và cho
+// bản cài mà server không còn hồ sơ sau khi khôi phục database. Chỉ gọi khi người
+// ở Máy ra lệnh.
+//
+// Danh tính, hàng đợi và sổ lệnh cũ chỉ bị bỏ sau khi đã lưu chứng chỉ mới: yêu
+// cầu bị từ chối thì bản cài cũ còn nguyên, và nối lại được khi server nạp lại
+// bản sao có hồ sơ của nó. Lần trước bị ngắt giữa chừng thì gửi tiếp đúng yêu cầu
+// đó, không tạo yêu cầu thứ hai.
+//
+// Tham số như EnsureEnrolled. cfg.MachineGUID không được dùng: Máy vẫn là Máy cũ.
+//
+// Trả định danh mới. Máy chưa đăng ký lần nào thì làm như EnsureEnrolled. Lỗi như
+// EnsureEnrolled, trừ hai lỗi báo bản cài đã kết thúc.
+func Reenroll(ctx context.Context, cfg Config, st *State) (Identity, error) {
+	current, installed, err := st.loadIdentity(ctx, currentInstall)
+	if err != nil {
+		return Identity{}, err
+	}
+	if !installed || current.agentID == "" {
+		id, _, err := EnsureEnrolled(ctx, cfg, st)
+		return id, err
+	}
+	if uninstalling, err := isUninstalling(ctx, st.db); err != nil {
+		return Identity{}, err
+	} else if uninstalling {
+		return Identity{}, ErrUninstalling
+	}
+	if cfg.Token == "" { // Kiểm trước khi sinh khoá, để lệnh thiếu token không để lại gì.
+		return Identity{}, errNoToken
+	}
+	next, pending, err := st.loadIdentity(ctx, nextInstall)
+	if err == nil && !pending {
+		next, err = install(ctx, st, nextInstall, current.machineGUID, false)
+	}
+	if err != nil {
+		return Identity{}, err
+	}
+	id, err := registerInstall(ctx, cfg, st, nextInstall, next)
+	if refusedForGood(err) {
+		err = errors.Join(err, st.dropNextInstall(ctx))
+	}
+	return id, err
+}
+
+// errNoToken: phải đăng ký mà không có token.
+var errNoToken = errors.New("máy chưa đăng ký và không có token đăng ký")
+
+// refusedForGood cho biết server đã trả lời dứt khoát cho đúng bản cài này: gửi lại cùng install_id chỉ nhận lại cùng câu
+// đó. Lỗi về token thì không tính, vì cùng bản cài với token khác vẫn vào được.
+func refusedForGood(err error) bool {
+	switch rpcerr.Reason(err) {
+	case "APPROVAL_REJECTED", "APPROVAL_EXPIRED", reasonApprovalStale, "ENROLLMENT_AGENT_TERMINATED", "ENROLLMENT_CERT_EXPIRED", "INSTALL_ID_CONFLICT":
+		return true
+	}
+	return false
+}
+
+// reasonApprovalStale: Agent mà yêu cầu này định thay không còn là Agent hiện hành, nên yêu cầu bị đóng (06.11).
+const reasonApprovalStale = "APPROVAL_STALE"
+
+// registerInstall đăng ký bản cài stored tới khi có chứng chỉ hoặc bị từ chối.
+//
+// Yêu cầu bị đóng với APPROVAL_STALE thì Agent tự tạo một bản cài khác và đăng ký
+// lại bằng đúng token đó, đúng một lần (LLD 9.7 mục 3.4, Đ4): Administrator vừa
+// huỷ đăng ký Agent cũ nên Máy không còn ai để thay. Việc đã dùng lần đó nằm trên
+// đĩa cùng bản cài mới, nên khởi động lại cũng không được thêm lần nào.
+//
+// Tham số:
+//   - slot:   chỗ của bản cài trên đĩa.
+//   - stored: bản cài đã có install_id và khoá, chưa có chứng chỉ.
+//
+// Trả định danh đã lưu; lỗi như requestCertificate.
+func registerInstall(ctx context.Context, cfg Config, st *State, slot installSlot, stored storedIdentity) (Identity, error) {
+	id, err := requestCertificate(ctx, cfg, st, slot, stored)
+	if rpcerr.Reason(err) != reasonApprovalStale || stored.staleRetried {
+		return id, err
+	}
+	cfg.logger().WarnContext(ctx, "yêu cầu đăng ký đã bị đóng vì Agent cũ không còn là Agent hiện hành; đăng ký lại một lần bằng bản cài mới")
+	if stored, err = install(ctx, st, slot, stored.machineGUID, true); err != nil {
+		return Identity{}, err
+	}
+	return requestCertificate(ctx, cfg, st, slot, stored)
+}
+
+// requestCertificate gọi Enroll cho một bản cài, kiểm và lưu chứng chỉ nhận về.
+//
+// Trả định danh đã lưu. Lỗi khi thiếu token, khoá đã lưu hỏng, không nối được
+// Gateway, server từ chối, chứng chỉ sai, hoặc ghi tệp lỗi.
+func requestCertificate(ctx context.Context, cfg Config, st *State, slot installSlot, stored storedIdentity) (Identity, error) {
 	if cfg.Token == "" {
-		return Identity{}, false, errors.New("máy chưa đăng ký và không có token đăng ký")
+		return Identity{}, errNoToken
+	}
+	key, err := stored.key()
+	if err != nil {
+		return Identity{}, err
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
 		// Subject: server bỏ qua mọi tên agent tự khai; ghi hostname cho dễ đọc.
 		Subject: pkix.Name{CommonName: cfg.Hostname},
 	}, key)
 	if err != nil {
-		return Identity{}, false, fmt.Errorf("tạo CSR: %w", err)
+		return Identity{}, fmt.Errorf("tạo CSR: %w", err)
 	}
 
 	conn, err := DialWithoutCertificate(cfg)
 	if err != nil {
-		return Identity{}, false, err
+		return Identity{}, err
 	}
 	defer func() { _ = conn.Close() }()
 	resp, err := enrollWithRetry(ctx, enrollv1.NewAgentEnrollmentClient(conn), &enrollv1.EnrollRequest{
@@ -256,16 +370,29 @@ func EnsureEnrolled(ctx context.Context, cfg Config, st *State) (Identity, bool,
 		},
 	})
 	if err != nil {
-		return Identity{}, false, fmt.Errorf("gọi Enroll: %w", err)
+		return Identity{}, fmt.Errorf("gọi Enroll: %w", err)
 	}
 	if err := checkEnrollResponse(resp, key, cfg.RootCAs); err != nil {
-		return Identity{}, false, err
-	}
-	if err := st.saveEnrollment(ctx, resp.GetAgentId(), resp.GetCertificateDer()); err != nil {
-		return Identity{}, false, err
+		return Identity{}, err
 	}
 	stored.agentID, stored.certificate = resp.GetAgentId(), resp.GetCertificateDer()
-	return stored.identity(key), true, nil
+	if err := st.saveEnrollment(ctx, slot, stored); err != nil {
+		return Identity{}, err
+	}
+	return stored.identity(key), nil
+}
+
+// key đọc khoá riêng đã lưu. Trả lỗi khi khoá hỏng hoặc không phải ECDSA.
+func (id storedIdentity) key() (*ecdsa.PrivateKey, error) {
+	parsed, err := x509.ParsePKCS8PrivateKey(id.privateKey)
+	if err != nil {
+		return nil, fmt.Errorf("đọc khoá đã lưu: %w", err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("khoá đã lưu là %T, cần ECDSA", parsed)
+	}
+	return key, nil
 }
 
 // enrollWithRetry gửi cùng req và giữ nguyên danh tính qua các lượt hỏi.
@@ -327,12 +454,15 @@ func enrollWithRetry(ctx context.Context, client enrollv1.AgentEnrollmentClient,
 //
 // Tham số:
 //   - ctx: huỷ thì bỏ lần ghi.
-//   - st:  tệp trạng thái chưa có định danh.
-//   - machineGUID: UUID do bài thử yêu cầu cho Máy, hoặc rỗng để tự sinh.
+//   - st:  tệp trạng thái.
+//   - slot: chỗ ghi; đang trống hoặc chứa một bản cài chưa đăng ký xong.
+//   - machineGUID: UUID do bài thử yêu cầu cho Máy, UUID đã có của Máy, hoặc
+//     rỗng để tự sinh.
+//   - staleRetried: bản cài này do Agent tự tạo sau một lần APPROVAL_STALE.
 //
 // Trả định danh vừa lưu (chưa có agent_id, chứng chỉ). Lỗi khi sinh khoá
 // hoặc ghi tệp thất bại.
-func install(ctx context.Context, st *State, machineGUID string) (storedIdentity, error) {
+func install(ctx context.Context, st *State, slot installSlot, machineGUID string, staleRetried bool) (storedIdentity, error) {
 	if machineGUID == "" {
 		machineGUID = uuid.NewString()
 	} else if parsed, err := uuid.Parse(machineGUID); err != nil || parsed == uuid.Nil || parsed.String() != machineGUID {
@@ -346,8 +476,8 @@ func install(ctx context.Context, st *State, machineGUID string) (storedIdentity
 	if err != nil {
 		return storedIdentity{}, fmt.Errorf("mã hoá khoá: %w", err)
 	}
-	id := storedIdentity{installID: uuid.NewString(), machineGUID: machineGUID, privateKey: der}
-	if err := st.saveInstall(ctx, id); err != nil {
+	id := storedIdentity{installID: uuid.NewString(), machineGUID: machineGUID, privateKey: der, staleRetried: staleRetried}
+	if err := st.saveInstall(ctx, slot, id); err != nil {
 		return storedIdentity{}, err
 	}
 	return id, nil

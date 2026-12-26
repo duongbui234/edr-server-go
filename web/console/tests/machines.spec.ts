@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { GroupPolicy } from "../src/groups/contracts";
-import type { Machine, MachineDetail } from "../src/machines/contracts";
+import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
 import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-19T01:00:00Z";
@@ -54,6 +54,8 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
     last_seen_at: null,
     last_event_received_at: null,
     receive_gaps: [],
+    unenrollment: null,
+    uninstall: null, // lifecycle.spec.ts kiểm phần huỷ đăng ký và gỡ.
   };
   return {
     ...machine,
@@ -76,6 +78,15 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
       certificate: { ...certificate, serial_hex: "aabb", revoked_at: created },
     }],
   };
+}
+
+// Chi tiết Máy mà Agent hiện hành lấy được mã gỡ hay không theo availability, để phân biệt phản hồi của hai Máy cùng tên.
+function withCode(data: MachineDetail, availability: "available" | "lost"): MachineDetail {
+  const [current, ...old] = data.installations;
+  return { ...data, installations: [{ ...current!, uninstall: {
+    code_availability: availability, rotation: null, last_code: null, usable_codes: 0, uninstalled_at: null, verdict: null,
+    secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, unverified_restored_at: null,
+  } }, ...old] };
 }
 
 // Lịch đang có hiệu lực ở một nhóm như GET /agent-groups/{group_id}/policy trả.
@@ -214,10 +225,10 @@ test("lọc, cuộn và chọn hai Máy cùng hostname; phản hồi chi tiết 
   const late = responseGate();
   await page.route(`**${firstURL}`, async (route) => {
     await late.wait;
-    await route.fulfill({ json: { ...detail(first, "1a2b"), uninstall_secret_status: "needs_attention" } });
+    await route.fulfill({ json: withCode(detail(first, "1a2b"), "lost") });
   });
   await page.route(`**/api/v1/machines/${second.machine_id}`, (route) => route.fulfill({
-    json: { ...detail(second, "2a3b"), uninstall_secret_status: "stored" },
+    json: withCode(detail(second, "2a3b"), "available"),
   }));
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
     const { searchParams } = new URL(route.request().url());
@@ -261,14 +272,14 @@ test("lọc, cuộn và chọn hai Máy cùng hostname; phản hồi chi tiết 
   await expect(panel.getByText("Windows 11 Pro")).toBeVisible();
   await expect(panel.getByText("2a3b", { exact: true }).first()).toBeVisible();
   await expect(panel.getByText("Lần thấy cuối", { exact: true }).locator("+ dd")).toHaveText("Chưa có");
-  await expect(panel.getByText("Đã xác nhận lưu")).toBeVisible();
+  await expect(panel.getByText("Có thể lấy mã gỡ.")).toBeVisible();
 
   const firstResponse = page.waitForResponse((response) => response.url().endsWith(firstURL));
   late.release();
   await (await firstResponse).finished();
   await expect(panel.getByText(first.agent_id, { exact: true })).toHaveCount(0);
-  await expect(panel.getByText("Cần xử lý", { exact: true })).toHaveCount(0);
-  await expect(panel.getByText("Đã xác nhận lưu")).toBeVisible();
+  await expect(panel.getByText(/^Cần xử lý/)).toHaveCount(0);
+  await expect(panel.getByText("Có thể lấy mã gỡ.")).toBeVisible();
   await expect(panel.getByText(second.agent_id, { exact: true }).first()).toBeVisible();
   await panel.locator("summary").filter({ hasText: oldAgent }).click();
   await expect(panel.getByText(oldInstall, { exact: true })).toBeVisible();
@@ -387,7 +398,7 @@ test("ngăn phủ trên màn hình hẹp giữ và trả tiêu điểm khi đón
 
   currentAgent = false;
   await row.press("Space");
-  await expect(panel.getByText("Chưa có Agent hiện hành")).toBeVisible();
+  await expect(panel.getByText("Không còn Agent hiện hành")).toBeVisible();
   await expect(panel.locator("summary").filter({ hasText: oldAgent })).toBeVisible();
   await Promise.all([
     page.waitForResponse("**/api/v1/auth/session/activity"),
@@ -585,7 +596,7 @@ test("Máy rời bộ lọc Online đóng ngăn dứt điểm, 403 danh sách d�
   phase = "offline";
   await page.getByRole("button", { name: "Làm mới", exact: true }).click();
   await lateRequest;
-  await expect(page.getByRole("status")).toHaveText("Máy đã rời kết quả hiện tại.");
+  await expect(page.getByRole("status")).toHaveText('Máy đã rời kết quả hiện tại. Máy vừa gỡ hoặc vừa bị huỷ đăng ký nằm ở bộ lọc "Đã kết thúc".');
   await expect(panel).toHaveCount(0);
   await expect(nextRow).toHaveAttribute("aria-expanded", "false");
   const lateResponse = page.waitForResponse((response) => response.url().endsWith(firstURL));
@@ -849,7 +860,7 @@ test("bảng mặc định có bảy cột và ô chọn, ngăn chi tiết có m
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Lần quét gần nhất", "Tệp cách ly", "Ngoại lệ tệp", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Lần quét gần nhất", "Tệp cách ly", "Ngoại lệ tệp", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Huỷ đăng ký và gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ cây nhóm, không hiện UUID thô.
@@ -879,7 +890,8 @@ test("bảng mặc định có bảy cột và ô chọn, ngăn chi tiết có m
   await expect(history.nth(0)).toContainText("Đang hoạt động");
   await expect(history.nth(1)).toContainText(oldAgent);
   await expect(history.nth(1)).toContainText("Đã thay thế");
-  await expect(detailSection(panel, "Trạng thái mã gỡ").locator("p")).toHaveText("Đã xác nhận lưu");
+  // Server chưa gửi phần này thì trang nói là chưa đọc được, không đoán.
+  await expect(detailSection(panel, "Huỷ đăng ký và gỡ").locator("p")).toHaveText("Chưa đọc được trạng thái mã gỡ của bản cài này.");
 
   // Ticket 05 Phase 3: từ Máy mở thẳng danh sách cảnh báo của nó. Liên kết lọc theo ID Máy (gồm cả bản cài cũ)
   // và lấy mọi trạng thái, nên yêu cầu gửi đi không kèm bộ lọc trạng thái mặc định.
@@ -888,40 +900,6 @@ test("bảng mặc định có bảy cột và ô chọn, ngăn chi tiết có m
   await overview.getByRole("link", { name: "Cảnh báo của Máy này" }).click();
   await expect(page).toHaveURL(`/alerts?machine_id=${seen.machine_id}&status=all`);
   expect(new URL((await asked).url()).search).toBe(`?machine_id=${seen.machine_id}`);
-});
-
-// Ticket 23 việc 2 và 4: Agent Phase 0 hiện "Chưa hỗ trợ mã gỡ"; Agent báo mất
-// sau xác nhận hiện "Cần xử lý" mà Console không có thao tác tự cấp lại.
-test("trạng thái mã gỡ hiện Chưa hỗ trợ mã gỡ và Cần xử lý theo đúng Máy đang chọn", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 800 });
-  // Administrator có nhiều thao tác nhất; nếu có nút cấp lại bí mật thì vai trò này sẽ thấy.
-  await authenticate(page, "administrator");
-  const legacy: Machine = { ...first, identity_status: "verified" };
-  const lostSecret: Machine = { ...second, identity_status: "verified", hostname: "KT-06" };
-  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [legacy, lostSecret], groups, next_cursor: null } }));
-  await page.route(`**/api/v1/machines/${legacy.machine_id}`, (route) => route.fulfill({
-    json: { ...detail(legacy, "1a2b"), uninstall_secret_status: "unsupported" },
-  }));
-  await page.route(`**/api/v1/machines/${lostSecret.machine_id}`, (route) => route.fulfill({
-    json: { ...detail(lostSecret, "2a3b"), uninstall_secret_status: "needs_attention" },
-  }));
-
-  await page.goto("/machines");
-  const states: [Machine, string, string][] = [
-    [legacy, "Chưa hỗ trợ mã gỡ", "Cần xử lý"],
-    [lostSecret, "Cần xử lý", "Chưa hỗ trợ mã gỡ"],
-    [legacy, "Chưa hỗ trợ mã gỡ", "Cần xử lý"],
-  ];
-  for (const [machine, shown, other] of states) {
-    await page.getByRole("button", { name: `${machine.hostname} · ID Máy ${machine.machine_id}` }).click();
-    const panel = page.getByRole("dialog", { name: machine.hostname });
-    // Đợi chi tiết của đúng Agent hiện hành trước khi đọc trạng thái mã gỡ.
-    await expect(fieldValue(detailSection(panel, "Danh tính"), "Agent ID")).toHaveText(machine.agent_id);
-    const secret = detailSection(panel, "Trạng thái mã gỡ");
-    await expect(secret.locator("p")).toHaveText(shown);
-    await expect(panel.getByText(other, { exact: true })).toHaveCount(0);
-    await expect(secret.getByRole("button")).toHaveCount(0);
-  }
 });
 
 // Ticket 16 việc 5–7 phần Console: Administrator mở yêu cầu từ ngăn KT-05, đối
@@ -1133,7 +1111,7 @@ test("địa chỉ có machine_id mở thẳng ngăn chi tiết, đóng hoặc c
   await page.getByRole("button", { name: "Làm mới", exact: true }).click();
   await expect.poll(() => lists).toBe(2);
   await expect(panel).toBeVisible();
-  await expect(page.getByText("Máy đã rời kết quả hiện tại.")).toHaveCount(0);
+  await expect(page.getByText(/Máy đã rời kết quả hiện tại\./)).toHaveCount(0);
 
   await row.click();
   await expect(page.getByRole("dialog", { name: "KT-05" }).getByText(first.agent_id, { exact: true }).first()).toBeVisible();

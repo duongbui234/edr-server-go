@@ -56,6 +56,8 @@
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): trần luồng SCAN ở dòng trên. Sửa theo: không cần sửa chỗ nào khác. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.7](09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026). (1) `UNENROLLED` chỉ khi bản cài đã kết thúc; chứng chỉ ngoài thời hạn và Agent không có hồ sơ nhận `SERVER_UNAVAILABLE` 5 phút. Sửa theo: bảng lỗi khi nối lại. (2) `Hello.uninstall_code_version`, `HelloResult.accepts_uninstall_event`, `current_version` trong hai message về bí mật mã gỡ, `GatewayFrame.uninstall_secret_session`, thông báo và cờ đối chiếu cho bí mật mới. Sửa theo: khối "Protobuf tối thiểu cho lab", khối đối chiếu phiên. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -169,6 +171,9 @@ message Hello {
   // Tình trạng từng mục policy Agent hỗ trợ; vắng mục nào là chưa hỗ trợ mục đó và server không gửi nó
   // xuống (LLD 9.3 mục 23.1). Tối đa 16 phần tử, phần thừa bị bỏ.
   repeated PolicySectionStatus policy_sections = 11;
+  // Phiên bản mã gỡ cao nhất Agent biết kiểm, 0 hoặc vắng là chưa biết (LLD 9.7 mục 8.1). Khai từ 1 thì Agent cũng nhận
+  // được bí mật mã gỡ mới giữa phiên và tin UninstallSecretSession trong GatewayFrame.
+  uint32 uninstall_code_version = 12;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -184,6 +189,9 @@ message HelloResult {
   UninstallSecretSession uninstall_secret_session = 4;
   // Gateway này nhận lô SCAN payload_version 2. Vắng thì Agent không gửi bản kê cách ly (LLD 9.4 mục 8.1).
   bool accepts_quarantine_inventory = 5;
+  // Gateway này nhận UninstallEvent trên luồng SCAN và trả lời mọi báo cáo về bí mật mã gỡ. Vắng thì Agent gỡ mà không
+  // báo (LLD 9.7 mục 8.1).
+  bool accepts_uninstall_event = 6;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -199,12 +207,17 @@ enum UninstallSecretState {
 message UninstallSecretSession {
   UninstallSecretState state = 1; // Trạng thái từ Agent Management hoặc lỗi tạm tại Gateway.
   uint64 secret_version = 2; // Phiên bản bí mật; 0 chỉ khi DEFERRED.
+  // Phiên bản server đang dùng để tính mã gỡ, 0 khi chưa có cái nào được xác nhận. Agent đang giữ đúng phiên bản này thì
+  // bỏ các bí mật có số nhỏ hơn; không giữ thì báo LOST (LLD 9.7 mục 6.1).
+  uint64 current_version = 3;
 }
 
-// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream.
+// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream. Phiên khai uninstall_code_version từ 1 còn nhận nó giữa
+// phiên, khi Administrator cấp lại bí mật.
 message UninstallSecretOffer {
   uint64 secret_version = 1; // Trùng phiên bản trong HelloResult, để Agent lưu và báo lại.
   bytes secret = 2; // 32 byte từ Agent Management, chỉ chuyển qua mTLS.
+  uint64 current_version = 3; // Như UninstallSecretSession.current_version.
 }
 
 // Kết quả Agent quan sát được tại vùng lưu bí mật trên Máy.
@@ -371,16 +384,19 @@ message GatewayFrame {
     Reject reject = 3;
     // Đóng phiên.
     SessionClosed session_closed = 4;
-    // Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
+    // Bí mật của Agent đã được xác thực, gửi sau HelloResult có PENDING hoặc khi cấp lại giữa phiên.
     UninstallSecretOffer uninstall_secret_offer = 5;
     // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
     Command command = 10;
     // Các mục policy đang lệch. Chỉ gửi mục Agent đã khai trong Hello, sau HelloResult.
     PolicyUpdate policy_update = 11;
+    // Trạng thái bí mật mã gỡ sau một báo cáo của Agent hoặc sau khi hỏi lại. Chỉ gửi cho phiên khai
+    // uninstall_code_version từ 1: Agent bản cũ gặp frame này thì ngừng gửi (LLD 9.7 mục 6.2).
+    UninstallSecretSession uninstall_secret_session = 12;
   }
-  // 12–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // 13–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
   // (PackageNotice, thông báo thu hồi).
-  reserved 12 to 19;
+  reserved 13 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -964,6 +980,9 @@ message SessionCheck {
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
   bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
   bool policy_waiting = 4; // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
+  // Có bí mật mã gỡ chờ giao mà phiên này nhận được và chưa được giao trong một giờ qua (LLD 9.7 mục 6.2). Chỉ có nghĩa khi
+  // standing là CURRENT; bù cho thông báo bị mất.
+  bool uninstall_secret_waiting = 5;
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -978,6 +997,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
   AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
   AGENT_DOWNLINK_KIND_POLICY_CHANGED = 4; // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
+  AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED = 5; // Có bí mật mã gỡ mới; Gateway gọi GetUninstallSecret nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.
@@ -1148,8 +1168,9 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT`, hoặc quá 600 bản ghi `STREAM_SCAN`, trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer), [LLD 9.4 mục 5.4](09-04-ket-qua-bao-ve-tai-may.md#54-một-agent-gửi-dồn)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
-| Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
-| Agent đã huỷ đăng ký | `SessionClosed` `UNENROLLED` | Như trên. |
+| Chứng chỉ bị thu hồi khẩn cấp mà bản cài vẫn là Agent hiện hành | `SessionClosed` `CERT_REVOKED` | Dọn như hàng dưới. Cài lại phải chờ duyệt. |
+| Bản cài đã kết thúc: huỷ đăng ký, đã gỡ hoặc bị thay | `SessionClosed` `UNENROLLED` | Xoá khoá, chứng chỉ, hàng đợi; giữ bí mật mã gỡ, khu cách ly và policy cuối; không nối lại. Đang gỡ thì gỡ tiếp ([LLD 9.7 mục 3.3](09-07-vong-doi-agent.md#33-agent-nghe-gì-và-dọn-gì)). |
+| Server không có hồ sơ của Agent, hoặc chứng chỉ ngoài thời hạn theo giờ server | `SessionClosed` `SERVER_UNAVAILABLE` với `retry_after_ms` 5 phút | Giữ danh tính và hàng đợi, nối lại sau thời gian đó. Không phải bằng chứng bản cài đã kết thúc (LLD 9.7 Đ10). |
 | Gateway dừng có kế hoạch | `SessionClosed` `SERVER_SHUTDOWN`, có thể kèm `retry_after_ms` | Nối lại địa chỉ gateway khác, hoặc cùng địa chỉ sau thời gian chờ. |
 | Frame đầu không phải `Hello`, `Hello` sai khuôn dạng, frame quá lớn | `SessionClosed` `PROTOCOL_ERROR`; frame vượt cả trần đọc 1 MiB của gRPC nhận status `RESOURCE_EXHAUSTED` vì stream đã kết thúc trước khi Gateway gửi được `SessionClosed` | Báo lỗi phần mềm. |
 | Trong lô có một bản ghi hợp lệ về wire nhưng sai quy tắc ánh xạ | `Ack` theo kết quả ghi bus | Phần chuẩn hoá xử lý bản ghi đó qua DLQ, còn bản ghi hợp lệ đi tiếp. |

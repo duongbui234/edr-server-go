@@ -90,13 +90,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
-// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy, tệp
-// cách ly) → tự
-// sửa cây nhóm và policy đích (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy
-// các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc
-// agent.status, đọc kết quả lệnh, đọc báo cáo quét và tệp cách ly, chỉnh ngoại lệ
-// tệp theo kết quả lệnh, báo policy đổi, đếm Máy theo trạng thái policy,
-// phục hồi bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
+// hồi khẩn cấp, phiên không nhận ra, phạm vi chặn, hàng chờ kiểm toán, đường
+// lệnh, đường policy, tệp cách ly, gỡ Agent) → tự sửa cây nhóm và policy đích
+// (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi cảnh báo,
+// gửi bản sao kiểm toán lên topic audit, đọc agent.status, đọc kết quả lệnh, đọc
+// báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, báo
+// policy đổi, đếm Máy theo trạng thái policy, đếm bí mật mã gỡ chờ giao, phục hồi
+// bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
@@ -188,6 +188,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(evidence); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
 	}
+	unrecognized := NewUnrecognizedSessions()
+	if err := rt.Metrics.Register(unrecognized); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm phiên không nhận ra: %w", err)
+	}
 	// Số khoảng đang chặn sau khôi phục và tuổi khoảng lâu nhất (06.1 Q50
 	// bước 5; LLD 9.1 mục 5.2), đọc bảng chặn mỗi lần scrape.
 	if err := rt.Metrics.Register(NewReceiveHoldCollector(db, rt.Log)); err != nil {
@@ -213,6 +217,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	uninstallMetrics, err := NewUninstallMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	// Báo Agent Gateway sau khi sửa policy hoặc chuyển Máy (LLD 9.3 mục 19 bước 2).
 	policyNotices := NewPolicyNotices(db, producer, time.Now, rt.Log)
 	commandConsumer := CommandConsumerOptions{
@@ -233,6 +241,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	commandConsumer.Topic, commandConsumer.Group = rawcontract.ScanTopic, agentcommandcontract.ScanGroup
 	commandConsumer.Quarantine = quarantineMetrics // Consumer này còn giữ danh sách tệp cách ly (LLD 9.4 mục 5).
+	// Và áp tin gỡ Agent, có kiểm toán (LLD 9.7 mục 5.2).
+	commandConsumer.Audit, commandConsumer.Uninstalls = recorder, uninstallMetrics
 	lastScans, err := NewLastScanConsumer(db, commandConsumer)
 	if err != nil {
 		return err
@@ -257,6 +267,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		UninstallSecrets:     secrets,          // Bộ mã hoá bí mật mới trước khi ghi Agent.
 		RejectedObservations: rejected,         // Đếm giờ Hello không dùng được.
 		RevocationEvidence:   evidence,         // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
+		UnrecognizedSessions: unrecognized,     // Tăng là database vừa lùi về bản cũ hoặc đồng hồ máy chủ sai.
 		CommandMetrics:       commandMetrics,   // Cùng bộ số đo với các consumer.
 		PolicyNotices:        policyNotices,    // Vòng phát chạy cùng các worker dưới đây.
 		PolicyMetrics:        policyMetrics,    // Cùng bộ số đo với vòng đếm Máy.
@@ -283,6 +294,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})
 	workers.Go(func() { NewPolicyCounter(db, time.Now, rt.Log, policyMetrics).Run(workerCtx) })
+	workers.Go(func() { NewSecretRotationCounter(db, time.Now, rt.Log, uninstallMetrics).Run(workerCtx) })
 	workers.Go(func() {
 		policyNotices.Run(workerCtx) // Bỏ ngay phần chưa phát khi huỷ, nên không kéo dài quá trình tắt.
 	})

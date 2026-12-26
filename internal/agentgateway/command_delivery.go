@@ -35,13 +35,13 @@ func signal(wake chan<- struct{}) {
 }
 
 // wakeAgent đánh thức mọi stream của một Agent mà tiến trình này đang giữ. Khác
-// hai loại thông báo cũ, không gọi CheckSessions trước: FetchCommands và
-// FetchPolicy tự kiểm phiên, và thông báo sai chỉ tốn một lần hỏi (LLD 9.3 mục 3).
+// hai loại thông báo cũ, không gọi CheckSessions trước: FetchCommands, FetchPolicy và
+// GetUninstallSecret tự kiểm phiên, và thông báo sai chỉ tốn một lần hỏi (LLD 9.3 mục 3).
 //
 // Tham số:
-//   - agentID: Agent trong thông báo COMMAND_PENDING hoặc POLICY_CHANGED, UUID
-//     dạng chuẩn.
-//   - wake:    việc cần đánh thức, wakeCommands hoặc wakePolicies.
+//   - agentID: Agent trong thông báo COMMAND_PENDING, POLICY_CHANGED hoặc
+//     UNINSTALL_SECRET_CHANGED, UUID dạng chuẩn.
+//   - wake:    việc cần đánh thức: wakeCommands, wakePolicies hoặc wakeSecret.
 //
 // Không làm gì khi Agent đang nối vào Gateway khác hoặc đang tắt.
 func (s *SessionChecks) wakeAgent(agentID string, wake func(*checkedStream)) {

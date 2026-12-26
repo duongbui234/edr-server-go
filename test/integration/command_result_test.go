@@ -301,8 +301,9 @@ func TestCommandResultsReadRecreatedTopic(t *testing.T) {
 // TestRunServesCommandPath chạy cả tiến trình Agent Management: tạo lệnh phát
 // đúng một thông báo không kèm nội dung, Gateway lấy lệnh, Agent báo Đã nhận và
 // số đo thời gian nhận tăng (LLD 9.3 mục 3, 11).
+//
+// Không song song, xem startObservedManagement.
 func TestRunServesCommandPath(t *testing.T) {
-	t.Parallel()
 	bus := startResultBus(t)
 	l := startLab(t)
 	id, _ := enrolledAgent(t, l, l.createToken(t, 1))

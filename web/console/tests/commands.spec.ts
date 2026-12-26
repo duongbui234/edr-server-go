@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Command, CommandTarget } from "../src/commands/contracts";
-import type { Machine, MachineDetail } from "../src/machines/contracts";
+import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
 import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-25T07:35:10Z";
@@ -248,7 +248,7 @@ for (const [name, items, reloaded] of [
     await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items, next_cursor: null } }));
     await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: reloaded }));
     await page.clock.runFor(30_000);
-    await expect(page.getByText(items.length ? "Máy chưa có Agent hiện hành." : "Máy đã rời kết quả hiện tại.")).toBeAttached();
+    await expect(page.getByText(items.length ? "Máy không còn Agent hiện hành." : /^Máy đã rời kết quả hiện tại\./)).toBeAttached();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await dialog.getByRole("button", { name: "Thử lại" }).click();
     await expect.poll(() => sent.length).toBe(2);

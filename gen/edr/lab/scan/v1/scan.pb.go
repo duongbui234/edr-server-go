@@ -241,6 +241,7 @@ type ScanItemV1 struct {
 	//	*ScanItemV1_QuarantineEvent
 	//	*ScanItemV1_TamperEvent
 	//	*ScanItemV1_QuarantineInventory
+	//	*ScanItemV1_UninstallEvent
 	Body          isScanItemV1_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -326,6 +327,15 @@ func (x *ScanItemV1) GetQuarantineInventory() *QuarantineInventoryV1 {
 	return nil
 }
 
+func (x *ScanItemV1) GetUninstallEvent() *UninstallEvent {
+	if x != nil {
+		if x, ok := x.Body.(*ScanItemV1_UninstallEvent); ok {
+			return x.UninstallEvent
+		}
+	}
+	return nil
+}
+
 type isScanItemV1_Body interface {
 	isScanItemV1_Body()
 }
@@ -350,6 +360,11 @@ type ScanItemV1_QuarantineInventory struct {
 	QuarantineInventory *QuarantineInventoryV1 `protobuf:"bytes,13,opt,name=quarantine_inventory,json=quarantineInventory,proto3,oneof"`
 }
 
+type ScanItemV1_UninstallEvent struct {
+	// Agent đang tự gỡ, đã kiểm đúng mã gỡ; chỉ gửi khi HelloResult.accepts_uninstall_event (LLD 9.7 mục 5.1).
+	UninstallEvent *UninstallEvent `protobuf:"bytes,14,opt,name=uninstall_event,json=uninstallEvent,proto3,oneof"`
+}
+
 func (*ScanItemV1_ScanReport) isScanItemV1_Body() {}
 
 func (*ScanItemV1_QuarantineEvent) isScanItemV1_Body() {}
@@ -357,6 +372,8 @@ func (*ScanItemV1_QuarantineEvent) isScanItemV1_Body() {}
 func (*ScanItemV1_TamperEvent) isScanItemV1_Body() {}
 
 func (*ScanItemV1_QuarantineInventory) isScanItemV1_Body() {}
+
+func (*ScanItemV1_UninstallEvent) isScanItemV1_Body() {}
 
 // Kết quả của một lần quét đã hoàn tất tại Máy.
 type ScanReport struct {
@@ -617,6 +634,61 @@ func (x *TamperEvent) GetProcessId() uint32 {
 	return 0
 }
 
+// Tin gỡ. Không mang mã hay phần xác thực của mã.
+type UninstallEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Giờ hết hạn ghi trong mã vừa dùng, mili giây UTC, chẵn phút. Server dùng nó để tìm đúng mã đã cấp.
+	CodeExpiresAtUnixMs int64 `protobuf:"varint,1,opt,name=code_expires_at_unix_ms,json=codeExpiresAtUnixMs,proto3" json:"code_expires_at_unix_ms,omitempty"`
+	// Phiên bản của mã vừa dùng.
+	CodeVersion   uint32 `protobuf:"varint,2,opt,name=code_version,json=codeVersion,proto3" json:"code_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UninstallEvent) Reset() {
+	*x = UninstallEvent{}
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UninstallEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UninstallEvent) ProtoMessage() {}
+
+func (x *UninstallEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UninstallEvent.ProtoReflect.Descriptor instead.
+func (*UninstallEvent) Descriptor() ([]byte, []int) {
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UninstallEvent) GetCodeExpiresAtUnixMs() int64 {
+	if x != nil {
+		return x.CodeExpiresAtUnixMs
+	}
+	return 0
+}
+
+func (x *UninstallEvent) GetCodeVersion() uint32 {
+	if x != nil {
+		return x.CodeVersion
+	}
+	return 0
+}
+
 // Một tệp đang trong khu cách ly.
 type QuarantineItemV1 struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
@@ -633,7 +705,7 @@ type QuarantineItemV1 struct {
 
 func (x *QuarantineItemV1) Reset() {
 	*x = QuarantineItemV1{}
-	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -645,7 +717,7 @@ func (x *QuarantineItemV1) String() string {
 func (*QuarantineItemV1) ProtoMessage() {}
 
 func (x *QuarantineItemV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -658,7 +730,7 @@ func (x *QuarantineItemV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuarantineItemV1.ProtoReflect.Descriptor instead.
 func (*QuarantineItemV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{5}
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *QuarantineItemV1) GetItemId() string {
@@ -725,7 +797,7 @@ type QuarantineInventoryV1 struct {
 
 func (x *QuarantineInventoryV1) Reset() {
 	*x = QuarantineInventoryV1{}
-	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +809,7 @@ func (x *QuarantineInventoryV1) String() string {
 func (*QuarantineInventoryV1) ProtoMessage() {}
 
 func (x *QuarantineInventoryV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +822,7 @@ func (x *QuarantineInventoryV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuarantineInventoryV1.ProtoReflect.Descriptor instead.
 func (*QuarantineInventoryV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{6}
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *QuarantineInventoryV1) GetInventoryId() string {
@@ -801,7 +873,7 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\n" +
 	"\x1aedr/lab/scan/v1/scan.proto\x12\x0fedr.lab.scan.v1\"B\n" +
 	"\vScanBatchV1\x123\n" +
-	"\x06events\x18\x01 \x03(\v2\x1b.edr.lab.scan.v1.ScanItemV1R\x06events\"\xf0\x02\n" +
+	"\x06events\x18\x01 \x03(\v2\x1b.edr.lab.scan.v1.ScanItemV1R\x06events\"\xbc\x03\n" +
 	"\n" +
 	"ScanItemV1\x12+\n" +
 	"\x12event_time_unix_ms\x18\x01 \x01(\x03R\x0feventTimeUnixMs\x12>\n" +
@@ -810,7 +882,8 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"scanReport\x12M\n" +
 	"\x10quarantine_event\x18\v \x01(\v2 .edr.lab.scan.v1.QuarantineEventH\x00R\x0fquarantineEvent\x12A\n" +
 	"\ftamper_event\x18\f \x01(\v2\x1c.edr.lab.scan.v1.TamperEventH\x00R\vtamperEvent\x12[\n" +
-	"\x14quarantine_inventory\x18\r \x01(\v2&.edr.lab.scan.v1.QuarantineInventoryV1H\x00R\x13quarantineInventoryB\x06\n" +
+	"\x14quarantine_inventory\x18\r \x01(\v2&.edr.lab.scan.v1.QuarantineInventoryV1H\x00R\x13quarantineInventory\x12J\n" +
+	"\x0funinstall_event\x18\x0e \x01(\v2\x1f.edr.lab.scan.v1.UninstallEventH\x00R\x0euninstallEventB\x06\n" +
 	"\x04body\"\xbd\x01\n" +
 	"\n" +
 	"ScanReport\x12\x17\n" +
@@ -846,7 +919,10 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\vtamper_type\x18\x02 \x01(\tR\n" +
 	"tamperType\x12\x1d\n" +
 	"\n" +
-	"process_id\x18\x03 \x01(\rR\tprocessId\"\xf2\x01\n" +
+	"process_id\x18\x03 \x01(\rR\tprocessId\"i\n" +
+	"\x0eUninstallEvent\x124\n" +
+	"\x17code_expires_at_unix_ms\x18\x01 \x01(\x03R\x13codeExpiresAtUnixMs\x12!\n" +
+	"\fcode_version\x18\x02 \x01(\rR\vcodeVersion\"\xf2\x01\n" +
 	"\x10QuarantineItemV1\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x12\n" +
@@ -884,7 +960,7 @@ func file_edr_lab_scan_v1_scan_proto_rawDescGZIP() []byte {
 }
 
 var file_edr_lab_scan_v1_scan_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_edr_lab_scan_v1_scan_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_edr_lab_scan_v1_scan_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_edr_lab_scan_v1_scan_proto_goTypes = []any{
 	(ScanSource)(0),               // 0: edr.lab.scan.v1.ScanSource
 	(QuarantineEvent_Action)(0),   // 1: edr.lab.scan.v1.QuarantineEvent.Action
@@ -894,24 +970,26 @@ var file_edr_lab_scan_v1_scan_proto_goTypes = []any{
 	(*ScanReport)(nil),            // 5: edr.lab.scan.v1.ScanReport
 	(*QuarantineEvent)(nil),       // 6: edr.lab.scan.v1.QuarantineEvent
 	(*TamperEvent)(nil),           // 7: edr.lab.scan.v1.TamperEvent
-	(*QuarantineItemV1)(nil),      // 8: edr.lab.scan.v1.QuarantineItemV1
-	(*QuarantineInventoryV1)(nil), // 9: edr.lab.scan.v1.QuarantineInventoryV1
+	(*UninstallEvent)(nil),        // 8: edr.lab.scan.v1.UninstallEvent
+	(*QuarantineItemV1)(nil),      // 9: edr.lab.scan.v1.QuarantineItemV1
+	(*QuarantineInventoryV1)(nil), // 10: edr.lab.scan.v1.QuarantineInventoryV1
 }
 var file_edr_lab_scan_v1_scan_proto_depIdxs = []int32{
-	4, // 0: edr.lab.scan.v1.ScanBatchV1.events:type_name -> edr.lab.scan.v1.ScanItemV1
-	5, // 1: edr.lab.scan.v1.ScanItemV1.scan_report:type_name -> edr.lab.scan.v1.ScanReport
-	6, // 2: edr.lab.scan.v1.ScanItemV1.quarantine_event:type_name -> edr.lab.scan.v1.QuarantineEvent
-	7, // 3: edr.lab.scan.v1.ScanItemV1.tamper_event:type_name -> edr.lab.scan.v1.TamperEvent
-	9, // 4: edr.lab.scan.v1.ScanItemV1.quarantine_inventory:type_name -> edr.lab.scan.v1.QuarantineInventoryV1
-	0, // 5: edr.lab.scan.v1.ScanReport.source:type_name -> edr.lab.scan.v1.ScanSource
-	1, // 6: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
-	2, // 7: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
-	8, // 8: edr.lab.scan.v1.QuarantineInventoryV1.items:type_name -> edr.lab.scan.v1.QuarantineItemV1
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	4,  // 0: edr.lab.scan.v1.ScanBatchV1.events:type_name -> edr.lab.scan.v1.ScanItemV1
+	5,  // 1: edr.lab.scan.v1.ScanItemV1.scan_report:type_name -> edr.lab.scan.v1.ScanReport
+	6,  // 2: edr.lab.scan.v1.ScanItemV1.quarantine_event:type_name -> edr.lab.scan.v1.QuarantineEvent
+	7,  // 3: edr.lab.scan.v1.ScanItemV1.tamper_event:type_name -> edr.lab.scan.v1.TamperEvent
+	10, // 4: edr.lab.scan.v1.ScanItemV1.quarantine_inventory:type_name -> edr.lab.scan.v1.QuarantineInventoryV1
+	8,  // 5: edr.lab.scan.v1.ScanItemV1.uninstall_event:type_name -> edr.lab.scan.v1.UninstallEvent
+	0,  // 6: edr.lab.scan.v1.ScanReport.source:type_name -> edr.lab.scan.v1.ScanSource
+	1,  // 7: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
+	2,  // 8: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
+	9,  // 9: edr.lab.scan.v1.QuarantineInventoryV1.items:type_name -> edr.lab.scan.v1.QuarantineItemV1
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_edr_lab_scan_v1_scan_proto_init() }
@@ -924,16 +1002,17 @@ func file_edr_lab_scan_v1_scan_proto_init() {
 		(*ScanItemV1_QuarantineEvent)(nil),
 		(*ScanItemV1_TamperEvent)(nil),
 		(*ScanItemV1_QuarantineInventory)(nil),
+		(*ScanItemV1_UninstallEvent)(nil),
 	}
 	file_edr_lab_scan_v1_scan_proto_msgTypes[3].OneofWrappers = []any{}
-	file_edr_lab_scan_v1_scan_proto_msgTypes[5].OneofWrappers = []any{}
+	file_edr_lab_scan_v1_scan_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_scan_v1_scan_proto_rawDesc), len(file_edr_lab_scan_v1_scan_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

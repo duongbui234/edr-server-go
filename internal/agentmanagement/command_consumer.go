@@ -12,6 +12,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
 const (
@@ -33,6 +35,10 @@ type CommandConsumerOptions struct {
 	Metrics      *CommandMetrics  // Số đo dùng chung của đường lệnh.
 	// Quarantine đếm mục cách ly bị bỏ. Chỉ consumer agent.scan dùng; nil thì không đếm.
 	Quarantine *QuarantineMetrics
+	// Audit ghi kiểm toán tin gỡ Agent, và Uninstalls đếm chúng. Chỉ consumer agent.scan dùng; ở đó Audit bắt buộc, còn
+	// Uninstalls nil thì không đếm.
+	Audit      *audit.Recorder
+	Uninstalls *UninstallMetrics
 }
 
 // CommandConsumer đọc một topic và đưa từng bản tin cho apply. Offset chỉ được

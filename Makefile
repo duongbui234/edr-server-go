@@ -189,12 +189,12 @@ lab-load:
 	scripts/lab-load.sh
 
 # Dựng lab của các đời mã cũ (Phase 0, Phase 1, cuối Đợt 3, Đợt 4 và Đợt 5 của
-# Phase 3, cuối Phase 3, cuối Đợt 1 và Đợt 2 của Phase 4) trong các project tạm
-# nối tiếp, chạy nâng cấp lên code hiện tại (kể cả chép mốc nhận sang Agent
+# Phase 3, cuối Phase 3, cuối Đợt 1, Đợt 2 và Đợt 3 của Phase 4) trong các project
+# tạm nối tiếp, chạy nâng cấp lên code hiện tại (kể cả chép mốc nhận sang Agent
 # Management, Q14) rồi dọn. Bài của Đợt 5 còn thử đường lùi Detection engine
-# (06.17 mục 10); bài cuối Phase 3 thử Agent bản cũ, bản sao chưa có bảng lệnh và
-# đường lùi (LLD 9.3 mục 11); hai bài của Phase 4 thử thêm policy và danh sách tệp
-# cách ly (LLD 9.4 mục 12).
+# (06.17 mục 10); bài cuối Phase 3 nâng thẳng qua cả Phase 4, thử Agent bản cũ, bản
+# sao chưa có bảng lệnh và đường lùi (LLD 9.3 mục 11); ba bài của Phase 4 thử thêm
+# policy, danh sách tệp cách ly (LLD 9.4 mục 12), huỷ đăng ký và mã gỡ (LLD 9.7 mục 12).
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
@@ -204,6 +204,7 @@ lab-upgrade:
 	scripts/lab-upgrade-phase4-dot1.sh
 	scripts/lab-upgrade-phase4-dot2.sh
 	scripts/lab-upgrade-phase4-dot3.sh
+	scripts/lab-upgrade-phase4-dot4.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào

@@ -22,6 +22,8 @@ import (
 // làm các bài chạy song song phải chờ nhau. Trả ID.
 func machineMoveGroup(t *testing.T) string {
 	t.Helper()
+	// Ghi thẳng bằng SQL. CreateAgentGroup tính lại policy đích của cả cây, tức xoá nội dung mà các bài policy đang chạy song song
+	// vừa đặt cho nhóm của chúng trong cùng database.
 	id := uuid.NewString()
 	_, err := managementOwnerDB.ExecContext(t.Context(), `INSERT INTO agent_group (group_id, name) VALUES ($1, $2)`, id, "nhom-"+id)
 	require.NoError(t, err)

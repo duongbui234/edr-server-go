@@ -19,12 +19,16 @@ import { policyStateLabels } from "../groups/contracts";
 import { GroupSelect } from "../groups/group-select";
 import { useGroupNames } from "../groups/use-group-names";
 import { groupTreeKey } from "../groups/use-group-tree";
-import { connectionLabels, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type Machine } from "../machines/contracts";
+import {
+  connectionLabels, hasCurrentAgent, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type CurrentMachine, type Machine,
+} from "../machines/contracts";
 import { MachinePanel } from "../machines/detail";
 import { EnrollmentRequests } from "../machines/enrollment-requests";
+import { LifecycleDialog } from "../machines/lifecycle-dialogs";
 import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
 import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
+import type { LifecycleNotice, LifecycleTarget } from "../machines/uninstall";
 import { RemoveExceptionDialog, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 
@@ -34,6 +38,11 @@ const filterNames = Object.keys(emptyFilters) as (keyof Filters)[];
 // Các ô lọc nằm trên địa chỉ, để trang Nhóm dẫn sang đúng nhóm và trạng thái (LLD 9.3 mục 26). Tên trùng tham số của API.
 const addressFilters = ["group_id", "policy_state", "policy_slow"] as const;
 const currentLifecycles = ["active", "lost"] as const;
+// Giá trị bộ lọc vòng đời cho Máy không còn Agent hiện hành: đã huỷ đăng ký hoặc đã gỡ (LLD 9.7 Đ5).
+const endedLifecycle = "ended";
+// Máy đã kết thúc không còn kết nối hay policy, nên các ô này không lọc được gì khi xem chúng.
+const noCurrentFilters = { connection: "", policy_state: "", policy_slow: "" };
+const noLonger = <span className="text-muted-foreground">Không còn</span>;
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const connectionColors = {
   online: "bg-emerald-500/12 text-foreground before:bg-emerald-500",
@@ -60,7 +69,7 @@ const hostnameColumn: ColumnDef<Machine> = {
 };
 
 // Phần của một Máy cần giữ lại khi đánh dấu.
-const markedMachine = ({ agent_id, hostname, group_id }: Machine): MachineToMove => ({ agentID: agent_id, hostname, groupID: group_id });
+const markedMachine = ({ agent_id, hostname, group_id }: CurrentMachine): MachineToMove => ({ agentID: agent_id, hostname, groupID: group_id });
 
 // Bộ chọn CSS của nút tên Máy (button) hoặc ô chọn (input) ở dòng của một Máy, để trả lại tiêu điểm khi bảng đổi.
 const rowControl = (tag: string, machineID: string) => `${tag}[data-machine-id="${machineID}"]`;
@@ -125,6 +134,10 @@ function MachineList() {
   const [restoring, setRestoring] = useState<RestoreTarget | null>(null); // Tệp của hộp khôi phục đang mở, giữ ở đây vì cùng lý do.
   const [removing, setRemoving] = useState<ExceptionTarget | null>(null); // Ngoại lệ của hộp gỡ đang mở, giữ ở đây vì cùng lý do.
   const [removed, setRemoved] = useState<RemovedNotice | null>(null); // Lời báo của lần gỡ gần nhất, hiện ở ngăn chi tiết của Máy đó.
+  const [acting, setActing] = useState<LifecycleTarget | null>(null); // Hộp Huỷ đăng ký, Lấy mã gỡ hoặc Cấp lại bí mật đang mở.
+  const [settled, setSettled] = useState<LifecycleNotice | null>(null); // Lời báo của lần huỷ đăng ký hoặc cấp lại bí mật gần nhất.
+  // Máy vừa bị huỷ đăng ký: nó rời danh sách đang xem, nhưng ngăn chi tiết vẫn mở với kết quả (LLD 9.7 mục 10).
+  const [keptID, setKeptID] = useState("");
   const [moving, setMoving] = useState<MachineToMove[] | null>(null); // Các Máy của hộp thoại Chuyển nhóm đang mở, null là đóng.
   // Các Máy đã đánh dấu để quét hoặc chuyển nhóm, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom
   // được Máy từ nhiều lần tìm; bản cài và nhóm ở đây là của lần cuối thấy Máy trong danh sách.
@@ -143,8 +156,9 @@ function MachineList() {
   const linkedID = z.uuid().safeParse(wantedID).data?.toLowerCase() ?? "";
   const openID = linkedID || pickedID;
 
+  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow];
   const list = useInfiniteQuery({
-    queryKey: ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow],
+    queryKey: listKey,
     enabled: !reviewing,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
@@ -163,6 +177,23 @@ function MachineList() {
   const blocked = list.isError && !list.data;
   const loading = list.isPending || list.isPlaceholderData;
   const rows = useMemo(() => blocked || loading ? [] : list.data?.pages.flatMap((page) => page.items) ?? [], [blocked, loading, list.data]);
+  const markable = useMemo(() => rows.filter(hasCurrentAgent), [rows]); // Máy đã kết thúc không quét, không chuyển nhóm được.
+  // Máy cuối trang vừa rời danh sách (huỷ đăng ký, gỡ, đổi tên) thì API không nhận mốc của nó nữa: đọc lại từ trang đầu, vì gửi lại
+  // đúng yêu cầu đó thì lần nào cũng bị từ chối.
+  const lostPlace = list.isFetchNextPageError && list.error instanceof ApiError && list.error.status === 400;
+  useEffect(() => {
+    if (!lostPlace) return;
+    setSelectionNotice("Danh sách vừa đổi nên đã tải lại từ đầu.");
+    void queryClient.resetQueries({ queryKey: listKey, exact: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listKey là mảng mới ở mỗi lần dựng; bộ lọc đổi thì lỗi này cũng mất.
+  }, [lostPlace, queryClient]);
+  // Máy đã đánh dấu mà nay hiện là đã kết thúc thì bỏ dấu: ô chọn của nó bị khoá nên người dùng không tự bỏ được.
+  const endedMarks = rows.some((machine) => marked.has(machine.machine_id) && !hasCurrentAgent(machine));
+  useEffect(() => {
+    if (!endedMarks) return;
+    const ended = new Set(rows.filter((machine) => !hasCurrentAgent(machine)).map(({ machine_id }) => machine_id));
+    setMarked((before) => new Map([...before].filter(([id]) => !ended.has(id))));
+  }, [endedMarks, rows]);
   const groups = useGroupNames();
   // Danh sách tự tải lại mỗi 30 giây còn cây nhóm thì không. Máy vừa vào một nhóm mới tạo sẽ hiện ID, nên đọc lại cây; mỗi
   // lần danh sách tải xong chỉ đọc một lần, vì có nhóm không bao giờ có tên.
@@ -177,13 +208,13 @@ function MachineList() {
       cell: ({ row }) => groups.get(row.original.group_id) ?? row.original.group_id,
     },
     {
-      accessorKey: "connection", header: "Kết nối", cell: ({ row }) => <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
+      accessorKey: "connection", header: "Kết nối", cell: ({ row }) => row.original.connection === null ? noLonger : <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
         {connectionLabels[row.original.connection]}
       </span>,
     },
     {
       accessorKey: "policy_state", header: "Policy",
-      cell: ({ row }) => <PolicyBadge state={row.original.policy_state} slow={row.original.policy_slow} />,
+      cell: ({ row }) => row.original.policy_state === null ? noLonger : <PolicyBadge state={row.original.policy_state} slow={row.original.policy_slow} />,
     },
     {
       accessorKey: "lifecycle", header: "Vòng đời Agent",
@@ -202,16 +233,20 @@ function MachineList() {
     state: { rowSelection: openID ? { [openID]: true } : {} },
   });
   const selected = table.getSelectedRowModel().flatRows[0]?.original;
-  const panelID = selected?.machine_id ?? linkedID;
+  const kept = pickedID !== "" && pickedID === keptID;
+  const viewingEnded = filters.lifecycle === endedLifecycle;
+  const panelID = selected?.machine_id ?? (linkedID || (kept ? pickedID : ""));
 
   // Khi đóng ngăn hoặc trình duyệt mất tiêu điểm lúc chuyển hàng, trả lại mà không cuộn bảng.
   useLayoutEffect(() => {
     // Máy mở bằng địa chỉ không cần nằm trong danh sách, nên không tự đóng.
-    const left = !selected && pickedID && !linkedID && !loading;
+    const left = !selected && pickedID && !linkedID && !kept && !loading;
     if (left) {
       setPickedID("");
-      setSelectionNotice(blocked ? "" : "Máy đã rời kết quả hiện tại.");
+      // Hay gặp nhất là Máy vừa gỡ xong trong lúc người trực còn mở ngăn để chờ.
+      setSelectionNotice(blocked ? "" : `Máy đã rời kết quả hiện tại.${viewingEnded ? "" : ` Máy vừa gỡ hoặc vừa bị huỷ đăng ký nằm ở bộ lọc "Đã kết thúc".`}`);
       setRemoved(null);
+      setSettled(null);
     }
     const target = restoreFocus.current ?? (document.activeElement === document.body ? focusedRow.current : null);
     if (target) {
@@ -221,7 +256,7 @@ function MachineList() {
     } else if (left && document.activeElement === document.body) {
       tableRegion.current?.focus({ preventScroll: true });
     }
-  }, [blocked, linkedID, loading, pickedID, rows, selected]);
+  }, [blocked, kept, linkedID, loading, pickedID, rows, selected, viewingEnded]);
 
   useLayoutEffect(() => {
     if (reviewing) reviewTab.current?.focus({ preventScroll: true });
@@ -231,12 +266,22 @@ function MachineList() {
   // lại của trình duyệt không mở lại ngăn vừa đóng.
   function openMachine(machineID: string) {
     setPickedID(machineID);
+    setKeptID("");
     setSelectionNotice("");
     setRemoved(null);
+    setSettled(null);
     if (wantedID === null) return;
     const next = new URLSearchParams(params);
     next.delete("machine_id");
     setParams(next, { replace: true });
+  }
+
+  // Mở mục Chờ xác nhận, chỉ của Máy machineID nếu có. Lời báo của thao tác vừa rồi đã được đọc: để lại thì lúc quay về nó hiện
+  // lại và giành tiêu điểm.
+  function openReview(machineID?: string) {
+    setRemoved(null);
+    setSettled(null);
+    setReview({ machineID });
   }
 
   // Ghi thao tác bấm trước, rồi làm mới các truy vấn Máy đang mở bằng GET thụ động.
@@ -265,8 +310,10 @@ function MachineList() {
     setTyped({ q: next.q, connection: next.connection, lifecycle: next.lifecycle });
     if (next.q.trim() === q && filterNames.every((name) => name === "q" || next[name] === filters[name])) return;
     setPickedID("");
+    setKeptID("");
     setSelectionNotice("");
     setRemoved(null);
+    setSettled(null);
     const address = new URLSearchParams(params);
     address.delete("machine_id");
     for (const name of addressFilters) {
@@ -284,20 +331,31 @@ function MachineList() {
     openMachine("");
   }
 
-  // Đóng hộp thoại Quét, Khôi phục, Gỡ ngoại lệ hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
+  // Đóng hộp thoại đang mở của trang. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
   // về bảng. flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
   function closeDialog() {
     flushSync(() => {
       setScanning(null);
       setRestoring(null);
       setRemoving(null);
+      setActing(null);
       setMoving(null);
     });
     if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
   }
 
+  // Nhận lời báo của lần huỷ đăng ký hoặc cấp lại bí mật vừa xong. Máy đã huỷ thì giữ ngăn mở và thôi đánh dấu: không ra lệnh hay
+  // chuyển nhóm được nữa.
+  function settle({ action, machineID }: LifecycleTarget, notice: LifecycleNotice) {
+    closeDialog();
+    setSettled(notice);
+    if (action !== "unenroll") return;
+    setKeptID(machineID);
+    setMarked((before) => new Map([...before].filter(([id]) => id !== machineID)));
+  }
+
   // Đánh dấu hoặc bỏ đánh dấu các Máy trong machines.
-  function mark(machines: Machine[], checked: boolean) {
+  function mark(machines: CurrentMachine[], checked: boolean) {
     const next = new Map(marked);
     for (const machine of machines) {
       if (checked) next.set(machine.machine_id, markedMachine(machine));
@@ -309,7 +367,7 @@ function MachineList() {
   // Các Máy đã đánh dấu, cho hộp thoại sắp mở. Máy đang hiện thì lấy bản cài và nhóm mới nhất: Máy có thể vừa cài lại Agent
   // hoặc vừa sang nhóm khác. Ghi lại luôn vào danh sách đánh dấu, để kết quả theo bản cài khớp được với nó.
   function markedNow(): MachineToMove[] {
-    const shown = new Map(rows.map((machine) => [machine.machine_id, markedMachine(machine)]));
+    const shown = new Map(markable.map((machine) => [machine.machine_id, markedMachine(machine)]));
     const next = new Map([...marked].map(([id, machine]) => [id, shown.get(id) ?? machine]));
     setMarked(next);
     return [...next.values()];
@@ -324,7 +382,7 @@ function MachineList() {
     queryClient.setQueriesData<InfiniteData<z.infer<typeof machineListSchema>>>({ queryKey: ["machines", "list"] }, (data) => data && {
       ...data,
       pages: data.pages.map((page) => ({
-        ...page, items: page.items.map((machine) => ({ ...machine, group_id: groupIDs.get(machine.agent_id) ?? machine.group_id })),
+        ...page, items: page.items.map((machine) => ({ ...machine, group_id: groupIDs.get(machine.agent_id ?? "") ?? machine.group_id })),
       })),
     }, { updatedAt: list.dataUpdatedAt });
   }
@@ -334,7 +392,7 @@ function MachineList() {
     tableRegion.current?.focus({ preventScroll: true }); // Nút Bỏ chọn vừa biến mất.
   }
 
-  const markedShown = rows.filter(({ machine_id }) => marked.has(machine_id)).length;
+  const markedShown = markable.filter(({ machine_id }) => marked.has(machine_id)).length;
   const filtered = Boolean(q) || filterNames.some((name) => name !== "q" && filters[name]);
   const lastUpdated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
   return <section aria-labelledby="page-heading" onClick={signalActivity} onChangeCapture={signalActivity} onFocus={(event) => {
@@ -363,7 +421,7 @@ function MachineList() {
       {canReview ? <>
         <button type="button" aria-pressed={!reviewing} onClick={() => setReview(null)}
           className="border-b-2 border-transparent px-0.5 pb-2.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:text-primary">Danh sách Máy</button>
-        <button ref={reviewTab} type="button" aria-pressed={reviewing} onClick={() => setReview({})}
+        <button ref={reviewTab} type="button" aria-pressed={reviewing} onClick={() => openReview()}
           className="border-b-2 border-transparent px-0.5 pb-2.5 text-sm font-semibold aria-pressed:border-primary aria-pressed:text-primary">Chờ xác nhận</button>
       </> : <span className="inline-block border-b-2 border-primary px-0.5 pb-2.5 text-sm font-semibold text-primary">Danh sách Máy</span>}
     </nav>
@@ -383,7 +441,7 @@ function MachineList() {
       <GroupSelect id="machine-group" filterBy="current" value={filters.group_id}
         onChange={(event) => changeFilters({ ...filters, group_id: event.target.value })} />
       <FormField id="machine-connection" label="Kết nối">
-        <select id="machine-connection" className={selectClass} value={filters.connection}
+        <select id="machine-connection" className={selectClass} disabled={viewingEnded} value={filters.connection}
           onChange={(event) => changeFilters({ ...filters, connection: event.target.value })}>
           <option value="">Tất cả kết nối</option>
           {Object.entries(connectionLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -391,14 +449,15 @@ function MachineList() {
       </FormField>
       <FormField id="machine-lifecycle" label="Vòng đời Agent">
         <select id="machine-lifecycle" className={selectClass} value={filters.lifecycle}
-          onChange={(event) => changeFilters({ ...filters, lifecycle: event.target.value })}>
-          <option value="">Tất cả vòng đời</option>
+          onChange={(event) => changeFilters({ ...filters, lifecycle: event.target.value, ...(event.target.value === endedLifecycle && noCurrentFilters) })}>
+          <option value="">Đang quản lý</option>
           {currentLifecycles.map((id) => <option key={id} value={id}>{lifecycleLabels[id]}</option>)}
+          <option value={endedLifecycle}>Đã kết thúc</option>
         </select>
       </FormField>
       <div className="space-y-1">
         <FormField id="machine-policy" label="Policy">
-          <select id="machine-policy" className={selectClass} value={filters.policy_state}
+          <select id="machine-policy" className={selectClass} disabled={viewingEnded} value={filters.policy_state}
             onChange={(event) => changeFilters({ ...filters, policy_state: event.target.value })}>
             <option value="">Tất cả trạng thái</option>
             {filters.policy_state && !(filters.policy_state in policyStateLabels) && <option value={filters.policy_state}>{filters.policy_state}</option>}
@@ -406,7 +465,7 @@ function MachineList() {
           </select>
         </FormField>
         <label className="flex min-h-8 items-center gap-2 text-sm">
-          <input type="checkbox" checked={filters.policy_slow !== ""}
+          <input type="checkbox" disabled={viewingEnded} checked={filters.policy_slow !== ""}
             onChange={(event) => changeFilters({ ...filters, policy_slow: event.target.checked ? "true" : "" })} />
           Chỉ Máy chậm
         </label>
@@ -419,16 +478,17 @@ function MachineList() {
         {selectionNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{selectionNotice}</p>}
         {/* Ngăn chi tiết đã đóng trong lúc hộp gỡ còn mở: kết quả vẫn phải có chỗ hiện. */}
         {removed && !panelID && <div className="mb-2"><ChangedNotice notice={removed} /></div>}
+        {settled && !panelID && <div className="mb-2"><ChangedNotice notice={settled} /></div>}
         <div ref={tableRegion} role="region" aria-label="Danh sách Máy" tabIndex={0} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
           <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-sm">
             <caption className="sr-only">Danh sách Máy</caption>
             <thead className="sticky top-0 z-1 bg-muted text-muted-foreground">
               {table.getHeaderGroups().map((group) => <tr key={group.id}>
                 {canScan && <th scope="col" className="w-10 border-b border-border px-3 py-3">
-                  <input type="checkbox" aria-label="Chọn mọi Máy đang hiện" disabled={rows.length === 0}
-                    checked={rows.length > 0 && markedShown === rows.length}
-                    ref={(box) => { if (box) box.indeterminate = markedShown > 0 && markedShown < rows.length; }}
-                    onChange={(event) => mark(rows, event.target.checked)} />
+                  <input type="checkbox" aria-label="Chọn mọi Máy đang hiện" disabled={markable.length === 0}
+                    checked={markable.length > 0 && markedShown === markable.length}
+                    ref={(box) => { if (box) box.indeterminate = markedShown > 0 && markedShown < markable.length; }}
+                    onChange={(event) => mark(markable, event.target.checked)} />
                 </th>}
                 {group.headers.map((header) => <th key={header.id} scope="col" className="border-b border-border px-3 py-3 text-xs font-semibold">
                   {flexRender(header.column.columnDef.header, header.getContext())}
@@ -444,7 +504,8 @@ function MachineList() {
                 {canScan && <td className="border-border p-0" onClick={(event) => event.stopPropagation()}>
                   <label className="flex cursor-pointer px-3 py-3.5">
                     <input type="checkbox" data-machine-id={row.id} aria-label={`Chọn ${machineHostname(row.original.hostname)} · ID Máy ${row.id}`}
-                      checked={marked.has(row.id)} onChange={(event) => mark([row.original], event.target.checked)} />
+                      disabled={!hasCurrentAgent(row.original)} checked={marked.has(row.id)}
+                      onChange={(event) => { if (hasCurrentAgent(row.original)) mark([row.original], event.target.checked); }} />
                   </label>
                 </td>}
                 {row.getVisibleCells().map((cell) => <td key={cell.id} className="border-border px-3 py-2.5 wrap-anywhere">
@@ -488,14 +549,22 @@ function MachineList() {
         onScan={(machine) => setScanning([machine])} onRestore={setRestoring} removed={removed} onRemove={(target) => {
           setRemoved(null);
           setRemoving(target);
+        }} settled={settled} onLifecycle={(target) => {
+          setSettled(null);
+          setActing(target);
         }} onRefresh={refresh} activityError={activityError}
-        onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
+        onReview={canReview ? () => openReview(panelID) : undefined} />}
     </div>
     {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
     {restoring && <RestoreDialog target={restoring} onClose={closeDialog} />}
     {removing && <RemoveExceptionDialog target={removing} onClose={closeDialog} onDone={(notice) => {
       closeDialog();
       setRemoved(notice);
+    }} />}
+    {acting && <LifecycleDialog target={acting} onClose={closeDialog} onDone={(notice) => settle(acting, notice)} onReview={() => {
+      const { machineID } = acting;
+      closeDialog();
+      openReview(machineID);
     }} />}
     {moving && <MoveDialog machines={moving} onClose={closeDialog} onMoved={applyMoved} />}
   </section>;

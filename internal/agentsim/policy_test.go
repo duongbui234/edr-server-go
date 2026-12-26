@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -232,11 +231,7 @@ func TestPolicySurvivesKillAtEveryStep(t *testing.T) {
 		}
 		order = append(order, step)
 		copies[step] = filepath.Join(dir, string(step)+".db")
-		for _, suffix := range stateFileSuffixes {
-			body, err := os.ReadFile(path + suffix) // #nosec G304 -- tệp của chính bài thử.
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(copies[step]+suffix, body, 0o600))
-		}
+		copyState(t, path, copies[step])
 	}})
 	old, latest := scheduleContent(t, "12:30", everyDay), scheduleContent(t, "00:00", everyDay)
 	l.update(1, sectionOf(scheduleSection, old))

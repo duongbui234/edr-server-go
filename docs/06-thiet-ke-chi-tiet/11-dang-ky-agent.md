@@ -44,6 +44,8 @@
 
 **Thay đổi 26/12/2026** Ticket 21 (phần đăng ký) và 22 của Phase 4, đã có mã; không đổi quyết định nào đã duyệt. Hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Nhóm của token được khoá ngay sau dòng token rồi mới đọc giờ, nên token của nhóm đã xoá luôn là `TOKEN_INVALID`, kể cả khi token cũng hết hạn hay hết lượt. Sửa theo: mục "Giao dịch đăng ký" bước 3. (2) Duyệt khi Máy vừa chuyển nhóm mà token cũng không dùng được thì báo thẳng lỗi token và đóng yêu cầu, vì xem lại nhóm rồi vẫn không duyệt được. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Yêu cầu chờ duyệt khi Máy chuyển nhóm"). Dòng này giải quyết "chưa có mã" và phần OpenAPI nháp của dòng 25/12/2026 ở trên. Chưa sửa theo: [bản bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mục 3 bước 5, như dòng đó đã nêu.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.7](09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026). (1) Việc mở 7 đóng: khuôn mã gỡ. (2) Danh sách thu hồi có `agent_ended` để Gateway phân biệt bản cài đã kết thúc với chứng chỉ bị thu hồi khẩn cấp; `OpenSession` thêm `NOT_RECOGNIZED`. Sửa theo: việc mở 7, hai khối Protobuf, mục "Danh sách thu hồi ở Gateway", "Mã lỗi và hành vi của agent". (3) Huỷ đăng ký và gỡ cũng kết thúc lệnh của bản cài. Sửa theo: mục "Kết thúc lệnh khi thu hồi hoặc thay bản cài". Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -279,6 +281,8 @@ message RevokedCertificate {
   string serial_hex = 1;
   // Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
   int64 revocation_seq = 2;
+  // Bản cài đã kết thúc (huỷ đăng ký, gỡ, bị thay): Gateway đóng phiên UNENROLLED thay cho CERT_REVOKED. Tính lúc đọc.
+  bool agent_ended = 3;
 }
 
 // Một trang danh sách thu hồi.
@@ -324,6 +328,9 @@ message OpenSessionRequest {
   repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
   // Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
   repeated edr.lab.uplink.v1.PolicySectionStatus policy_sections = 12;
+  // Chép từ Hello. Vắng là Gateway bản cũ: Agent Management giữ giá trị đang lưu. Có mặt và bằng 0 là Agent không biết kiểm
+  // mã gỡ: ghi đè, để không cấp mã mà nó không hiểu (LLD 9.7 mục 8.2).
+  optional uint32 uninstall_code_version = 13;
 }
 
 // Kết quả mở phiên.
@@ -357,6 +364,9 @@ enum OpenSessionErrorReason {
   // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
   // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
   OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
+  // Server không có hồ sơ của Agent hoặc chứng chỉ, hoặc chứng chỉ ngoài thời hạn theo giờ server. Không phải bằng chứng
+  // bản cài đã kết thúc, nên Gateway đóng phiên SERVER_UNAVAILABLE và hẹn 5 phút: Agent giữ danh tính (LLD 9.7 Đ10).
+  OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED = 5;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
@@ -655,7 +665,7 @@ message Machine {
   string agent_id = 5; // Trống khi Máy chỉ còn lịch sử.
   string agent_version = 6; // Phiên bản do bản cài khai báo.
   string connection = 7; // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
-  string lifecycle = 8; // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
+  string lifecycle = 8; // Vòng đời của Agent hiện hành, hoặc của bản cài mới nhất khi chỉ còn lịch sử.
   google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
@@ -682,6 +692,57 @@ message MachineInstallation {
   repeated ReceiveGap receive_gaps = 9; // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
   google.protobuf.Timestamp last_seen_at = 10; // Lần thấy cuối qua phiên của bản cài, kể cả phiên đã đóng.
   google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
+  AgentUnenrollment unenrollment = 12; // Vắng khi chưa huỷ đăng ký.
+  InstallationUninstall uninstall = 13; // Lấy mã, cấp lại bí mật và tin gỡ của bản cài này.
+}
+
+// Một lần huỷ đăng ký.
+message AgentUnenrollment {
+  google.protobuf.Timestamp unenrolled_at = 1; // Giờ server huỷ.
+  string unenrolled_by_name = 2; // Tên đăng nhập của người huỷ.
+  string reason = 3; // Lý do người đó nhập, là văn bản thường.
+}
+
+// Hồ sơ một lần cấp mã gỡ. Không bao giờ chứa mã.
+message UninstallCodeRecord {
+  google.protobuf.Timestamp issued_at = 1; // Giờ cấp.
+  google.protobuf.Timestamp expires_at = 2; // Giờ hết hạn ghi trong mã.
+  string issued_by_name = 3; // Tên đăng nhập của người lấy mã.
+  string reason = 4; // Lý do người đó nhập.
+  // Xét theo thứ tự: superseded (Máy đã nhận bí mật mới, mã không còn đúng), voided (đã bấm Cấp lại sau lúc cấp mã
+  // nhưng Máy chưa nhận bí mật mới), expired, usable.
+  string status = 5;
+  google.protobuf.Timestamp voided_at = 6; // Lần Cấp lại gần nhất đã huỷ mã này; vắng khi mã chưa bị huỷ.
+}
+
+// Bí mật mới đang chờ Agent nhận.
+message SecretRotation {
+  google.protobuf.Timestamp requested_at = 1; // Giờ yêu cầu.
+  string requested_by_name = 2; // Tên đăng nhập của người yêu cầu.
+  string reason = 3; // Lý do người đó nhập.
+}
+
+// Mọi điều về việc gỡ một bản cài.
+message InstallationUninstall {
+  string code_availability = 1; // available, unsupported, not_stored hoặc lost: lấy được mã không, và vì sao không.
+  // Vắng khi không có lần cấp lại nào đang chờ, hoặc bản cài không nối về được nữa: Agent Management bản cũ thu hồi mà
+  // không xoá dòng chờ, nên phần đọc phải tự xét vòng đời và chứng chỉ.
+  SecretRotation rotation = 2;
+  UninstallCodeRecord last_code = 3; // Lần cấp mã gần nhất; vắng khi chưa cấp.
+  int32 usable_codes = 4; // Số lần cấp có status là usable, để hộp Cấp lại nói sẽ huỷ bao nhiêu mã.
+  google.protobuf.Timestamp uninstalled_at = 5; // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
+  string verdict = 6; // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
+  // Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
+  // chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai. Vắng với bản cài đăng ký sau lần khôi phục đó
+  // hoặc đã bị thu hồi từ trước: bí mật của chúng không thể đã đổi.
+  google.protobuf.Timestamp secret_doubtful_since = 7;
+  int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
+  bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
+  // Giờ hết hạn ghi trong mã đã dùng để gỡ, theo tin gỡ. Vắng khi chưa có tin gỡ, hoặc tin không nói giờ dùng được.
+  google.protobuf.Timestamp used_code_expires_at = 10;
+  // Lần khôi phục database làm verdict thành unverified; vắng với kết luận khác. Khác secret_doubtful_since, giờ này không mất
+  // khi Máy nối lại.
+  google.protobuf.Timestamp unverified_restored_at = 11;
 }
 
 // Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
@@ -712,7 +773,7 @@ message ListMachinesRequest {
   string q = 4; // Tìm hostname hoặc Machine ID.
   string group_id = 5; // Gồm mọi nhóm bên dưới trong phạm vi; trống để lọc theo toàn bộ nhóm được cấp.
   string connection = 6; // Trống để lấy mọi tình trạng kết nối.
-  string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
+  string lifecycle = 7; // Trống để lấy mọi Máy còn Agent hiện hành; ended là Máy chỉ còn bản cài đã huỷ hoặc đã gỡ.
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
 }
@@ -954,6 +1015,7 @@ message LastScan {
 | `RATE_LIMITED` | `RESOURCE_EXHAUSTED` + `RetryInfo` | Agent Gateway | Thử lại sau thời gian trong `RetryInfo`, tăng dần (04.3 mục 9.2 bước 5). |
 | `SERVER_UNAVAILABLE` | `UNAVAILABLE` + `RetryInfo` | Agent Gateway | Thử lại, thời gian chờ tăng dần, có nhiễu ngẫu nhiên, không ngắn hơn `RetryInfo` (như `SERVER_UNAVAILABLE` của 06.1). Gateway trả mã này khi Agent Management không trả lời trong hạn, hoặc trả lỗi hạ tầng không kèm `reason` (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `UNIMPLEMENTED`…); lỗi khác chuyển nguyên. |
 | `INSTALL_ID_CONFLICT` | `ALREADY_EXISTS` | Agent Management | Sinh `install_id` mới và khoá mới, rồi thử lại một lần (việc mở 1). |
+| `APPROVAL_STALE` | `FAILED_PRECONDITION` | Agent Management | Bản cài cần thay đã đổi hoặc đã bị huỷ đăng ký. Tự sinh `install_id` và khoá mới rồi đăng ký lại bằng đúng token đó, một lần; lần thứ hai thì dừng ([LLD 9.7 mục 3.4](09-07-vong-doi-agent.md#34-cài-lại)). |
 
 Lỗi `DEADLINE_EXCEEDED` hoặc mất kết nối khi chưa nhận kết quả: agent gửi lại **cùng** `install_id` và **cùng** CSR. Nhờ quy tắc chống trùng, lần gửi lại nhận đúng kết quả của lần trước nếu lần trước đã commit (việc 1.3).
 
@@ -1148,13 +1210,15 @@ Mỗi bản cài chỉ có một chứng chỉ còn hiệu lực. Thu hồi xong
 - Lệnh Chờ gửi thành Đã huỷ.
 - Lệnh Đã gửi, Đã nhận hoặc Đang chạy thành Không rõ kết quả. Không gọi là đã huỷ, vì Agent có thể đã làm việc đó.
 
-Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked` khi thu hồi. Mỗi lệnh bị huỷ có một bản ghi kiểm toán `agent_command.cancel`. Ba đường thu hồi khác nhau khi kiểm toán không ghi được:
+Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked` khi thu hồi, `agent_unenrolled` khi huỷ đăng ký, `agent_uninstalled` khi Agent báo đã gỡ. Mỗi lệnh bị huỷ có một bản ghi kiểm toán `agent_command.cancel`. Các đường khác nhau khi kiểm toán không ghi được:
 
 | Đường thu hồi | Người thực hiện trong bản ghi | Kiểm toán không ghi được |
 | --- | --- | --- |
 | Duyệt thay bản cài | Người duyệt | Huỷ cả giao dịch, như hiện nay |
 | Thu hồi khẩn cấp | Người thu hồi | Vẫn thu hồi và kết thúc lệnh. Vòng phục hồi bằng chứng đang có ghi bù cả bản ghi của các lệnh |
 | CLI `cert revoke` | `operator`, `cli:<uid>` | Vẫn thu hồi và kết thúc lệnh, rồi in cảnh báo kèm mã các lệnh ra stderr |
+| Huỷ đăng ký | Administrator | Huỷ cả giao dịch |
+| Áp tin gỡ | Chính Agent | Vẫn áp, đếm và ghi log (LLD 9.7 Đ12) |
 
 `cert revoke` hiện chưa ghi kiểm toán nào và chạy được cả khi kiểm toán hỏng, nên phần kiểm toán thêm vào không được làm nó thất bại.
 
@@ -1212,7 +1276,7 @@ Hạn chứng chỉ CA và chứng chỉ agent theo 04.3 mục 9.7. Đề xuất
 Agent Management là nguồn sự thật. Mỗi bản Gateway giữ tập số sê-ri đã thu hồi trong bộ nhớ và mốc `last_seq` (04.3 mục 9.7 bước 8, 11.2):
 
 - Khởi động: nạp toàn bộ (`after_seq = 0`, theo trang) trước khi nhận kết nối. Không nạp được thì `/readyz` trả 503.
-- Khi có thông báo loại "thu hồi" trên topic `agent.downlink`: gọi `ListRevokedCertificates(after_seq = last_seq)`, đóng phiên của chứng chỉ vừa thu hồi nếu đang giữ.
+- Khi có thông báo loại "thu hồi" trên topic `agent.downlink`: gọi `ListRevokedCertificates(after_seq = last_seq)`, đóng phiên của chứng chỉ vừa thu hồi nếu đang giữ: `UNENROLLED` khi `agent_ended`, `CERT_REVOKED` khi không.
 - Định kỳ khoảng 5 phút: nạp lại toàn bộ, phòng mất thông báo.
 
 **Phase 0** chưa đọc `agent.downlink`. **Đã đưa vào bản nháp, chưa chốt** (việc mở 12): Gateway gọi `ListRevokedCertificates(after_seq = last_seq)` định kỳ, chu kỳ cấu hình được (`EDR_AGENT_GATEWAY_REVOCATION_POLL_INTERVAL`, mặc định 10 giây), và nạp lại toàn bộ theo `EDR_AGENT_GATEWAY_REVOCATION_RELOAD_INTERVAL` (mặc định 5 phút). Độ trễ từ lúc thu hồi tới lúc Gateway từ chối chứng chỉ:

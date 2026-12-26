@@ -39,13 +39,19 @@ type agentAlert struct {
 // Trả lỗi khi ghi hỏng; bên gọi phải rollback cả nghiệp vụ. agentID không có
 // trong bảng agent thì không dòng nào được ghi và hàm cũng trả lỗi.
 func enqueueAgentAlert(ctx context.Context, tx *sql.Tx, kind string, machineID, agentID uuid.UUID, now time.Time) error {
+	return enqueueAgentAlertAs(ctx, tx, uuid.New(), kind, machineID, agentID, now)
+}
+
+// enqueueAgentAlertAs như enqueueAgentAlert, với ID lần phát sinh occurrenceID do bên gọi chọn. Dùng cho quyết định có thể được
+// ra lại từ cùng một bản tin sau khi khôi phục database: cùng ID thì Alert Management bỏ bản trùng.
+func enqueueAgentAlertAs(ctx context.Context, tx *sql.Tx, occurrenceID uuid.UUID, kind string, machineID, agentID uuid.UUID, now time.Time) error {
 	// Ép kiểu từng tham số: trong danh sách SELECT, PostgreSQL không suy kiểu
 	// tham số từ cột đích của INSERT.
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO agent_alert_outbox (occurrence_id, kind, machine_id, agent_id, occurred_at, group_id, hostname)
 		SELECT $1::uuid, $2::text, $3::uuid, a.agent_id, $5::timestamptz, a.group_id, a.hostname
 		FROM agent AS a WHERE a.agent_id = $4::uuid`,
-		uuid.New(), kind, machineID, agentID, now)
+		occurrenceID, kind, machineID, agentID, now)
 	if err != nil {
 		return err
 	}

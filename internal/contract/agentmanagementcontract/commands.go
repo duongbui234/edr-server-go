@@ -100,9 +100,11 @@ const (
 	CommandReasonAgentReplaced      = "agent_replaced"
 	CommandReasonCertificateRevoked = "certificate_revoked"
 	CommandReasonDatabaseRestored   = "database_restored"
+	CommandReasonAgentUnenrolled    = "agent_unenrolled"  // Bản cài bị huỷ đăng ký (LLD 9.7 mục 3.2).
+	CommandReasonAgentUninstalled   = "agent_uninstalled" // Agent báo đã gỡ (LLD 9.7 mục 5.2).
 
 	// CommandCancelledByUser là cancel_reason khi người dùng bấm huỷ. Lệnh tự
-	// huỷ dùng một trong ba lý do ngay trên.
+	// huỷ dùng một trong năm lý do ngay trên.
 	CommandCancelledByUser = "user"
 )
 

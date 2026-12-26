@@ -1070,6 +1070,143 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   agent_down "$files_state" # Lab sắp dựng lại; bước khôi phục PostgreSQL mở lại KT-05.
   trap - EXIT
 
+  # Huỷ đăng ký và gỡ bằng mã (LLD 9.7 mục 2). KT-30 được cấp lại bí mật rồi gỡ hẳn để thanh lý; KT-12 bị huỷ
+  # đăng ký lúc đang online rồi cài lại. Ba Máy KT-12, KT-31, KT-32 còn dùng ở bước khôi phục PostgreSQL. Nhóm riêng
+  # để đếm đúng cảnh báo: hai loại mức Thấp gộp theo nhóm.
+  life_group="smoke-vongdoi-$(date +%s)"
+  "${compose[@]}" exec -T agent-management /app/edr-agent-management group create --name "$life_group" >/dev/null
+  life_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "$life_group" --max-uses 5 --ttl 20m || true)"
+  # life_enroll đăng ký bản cài có tệp trạng thái $life_group-$1, tên Máy $1, và in agent_id.
+  life_enroll() {
+    local enrolled
+    enrolled="$(sim_state="/var/lib/edr-agent-sim/$life_group-$1.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$life_token" -e EDR_AGENT_SIM_HOSTNAME="$1" || true)"
+    echo "${enrolled#enrolled agent_id=}"
+  }
+  # life_up cho Máy $1 giữ phiên trong nền. life_machine in Machine ID của bản cài $1.
+  life_up() { agent_up "$life_group-$1" -e EDR_AGENT_SIM_HOSTNAME="$1"; }
+  life_machine() {
+    psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$1'"
+  }
+  # life_alerts in các cảnh báo huỷ, gỡ có bản cài $1, dạng "tên:mức độ:số lần", cách nhau dấu "|". Mức 2 là Thấp.
+  life_alerts() {
+    psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(title || ':' || severity_id || ':' || event_count, '|' ORDER BY title) FROM alert JOIN alert_agent USING (alert_id)
+       WHERE agent_id = '$1' AND (title LIKE '%huỷ đăng ký%' OR title LIKE '%gỡ%')"
+  }
+  life_alerts_are() { test "$(life_alerts "$1")" = "$2"; }
+  # machine_listed đạt khi danh sách Máy có Máy $1; $2 là giá trị lọc Vòng đời, vắng là danh sách mặc định.
+  machine_listed() {
+    console_curl -b "$jar" "$console_base/api/v1/machines?limit=100&q=$1${2:+&lifecycle=$2}" | jq -e --arg id "$1" 'any(.items[]; .machine_id == $id)' >/dev/null
+  }
+  # machine_unlisted đạt khi danh sách mặc định đọc được mà không có Máy $1. Phản hồi lỗi không có items nên hỏng.
+  machine_unlisted() {
+    console_curl -b "$jar" "$console_base/api/v1/machines?limit=100&q=$1" | jq -e --arg id "$1" '.items | type == "array" and all(.machine_id != $id)' >/dev/null
+  }
+  # state_is đạt khi biểu thức jq $2 đúng trên tình trạng bản cài lưu ở đĩa của Máy $1.
+  state_is() { install_state "$life_group-$1" | jq -e "$2" >/dev/null; }
+  life_dir="$(mktemp -d)"
+  # Script thoát giữa chừng thì gỡ các Agent này, không để lại trong lab. Thư mục tạm giữ khoá riêng, bí mật dạng rõ và bản
+  # dump, nên lúc nào cũng phải xoá.
+  trap 'rm -rf "$life_dir"; docker rm -f "$project-$life_group-KT-30" "$project-$life_group-KT-12" "$project-$life_group-KT-31" "$project-$life_group-KT-32" >/dev/null 2>&1' EXIT
+  sim_log="$life_dir/log" # Lỗi mà các lệnh ngắn của Agent in ra cũng là chỗ phải tìm bí mật.
+  scrap_agent="$(life_enroll KT-30)" leave_agent="$(life_enroll KT-12)"
+  rotate_agent="$(life_enroll KT-31)" late_agent="$(life_enroll KT-32)"
+  scrap_machine="$(life_machine "$scrap_agent" || true)" leave_machine="$(life_machine "$leave_agent" || true)"
+  life_up KT-30
+  life_up KT-12
+  check "KT-30 đã lưu bí mật và biết kiểm mã" eventually 60 installation_is "$jar" "$scrap_machine" "$scrap_agent" '.uninstall.code_availability == "available"'
+  voided_code="$(uninstall_code "$jar" "$csrf" "$scrap_machine" "$scrap_agent" "thanh lý $life_group" || true)"
+  check "mã gỡ có 16 ký tự, chia bốn nhóm" grep -qE '^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$' <<<"$voided_code"
+  check "trang Máy ghi đã cấp một mã còn dùng được" installation_is "$jar" "$scrap_machine" "$scrap_agent" \
+    '.uninstall.usable_codes == 1 and .uninstall.last_code.status == "usable" and .uninstall.uninstalled_at == null'
+  # life_disk chép tệp trạng thái của KT-30 về $life_dir/$1, để lát nữa biết bí mật mà tìm. SQLite có thể còn phần mới ở tệp -wal.
+  life_disk() {
+    mkdir -p "$life_dir/$1"
+    docker cp "$project-$life_group-KT-30:/var/lib/edr-agent-sim/$life_group-KT-30.db" "$life_dir/$1/agent.db" >/dev/null 2>&1
+    docker cp "$project-$life_group-KT-30:/var/lib/edr-agent-sim/$life_group-KT-30.db-wal" "$life_dir/$1/agent.db-wal" >/dev/null 2>&1 || true
+  }
+  life_disk first
+  check "Cấp lại bí mật cho KT-30 vì nghi lộ mã" test "$(lifecycle_send "$jar" "$csrf" "$scrap_machine" "$scrap_agent" uninstall-secret/rotate "nghi lộ mã" |
+    jq -r .existing)" = false
+  check "KT-30 nhận bí mật mới mà không phải nối lại" eventually 90 installation_is "$jar" "$scrap_machine" "$scrap_agent" \
+    '.uninstall.rotation == null and .uninstall.usable_codes == 0 and .uninstall.last_code.status == "superseded"'
+  check "KT-30 thôi giữ bí mật cũ" eventually 60 state_is KT-30 '.secret_versions | length == 1'
+  life_disk second
+  check "mã cấp trước lần Cấp lại không gỡ được nữa" test "$(sim_uninstall "$life_group-KT-30" "$voided_code" || true)" = "Mã không đúng cho Máy này"
+  scrap_code="$(uninstall_code "$jar" "$csrf" "$scrap_machine" "$scrap_agent" "thanh lý $life_group" || true)"
+  scrapped="$(sim_uninstall "$life_group-KT-30" "$scrap_code" || true)"
+  check "mã mới gỡ được KT-30 và server nhận tin (${scrapped:-không có kết quả})" grep -qE "^uninstalled agent_id=$scrap_agent report=(acked|session-ended)$" <<<"$scrapped"
+  docker logs "$project-$life_group-KT-30" >>"$life_dir/log" 2>&1 || true
+  agent_down "$life_group-KT-30"
+  check "trang Máy hiện Đã gỡ bằng đúng mã đã cấp" eventually 60 installation_is "$jar" "$scrap_machine" "$scrap_agent" \
+    '.lifecycle == "uninstalled" and .uninstall.uninstalled_at != null and .uninstall.verdict == "valid"'
+  check "KT-30 không còn Agent nào trên đĩa" test "$(sim_files "$life_group-KT-30" uninstall </dev/null || true)" = not-installed
+  check "KT-30 rời danh sách Máy, có trong Đã kết thúc" eventually 10 machine_listed "$scrap_machine" ended
+  check "danh sách mặc định không còn KT-30" machine_unlisted "$scrap_machine"
+  # Tin gỡ đi hết đường sự kiện (Event normalize, ClickHouse, Event Search), và sự kiện của Máy đã gỡ vẫn tra được.
+  scrap_events() {
+    console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$scrap_agent&time_basis=received&limit=50" | jq -e 'any(.items[]; .class_uid == 6002)' >/dev/null
+  }
+  check "tra được tin gỡ của KT-30 trên trang Sự kiện" eventually 60 scrap_events
+  check "gỡ bằng mã còn hạn là một cảnh báo mức Thấp" eventually 60 life_alerts_are "$scrap_agent" "Agent đã gỡ bằng mã:2:1"
+
+  check "KT-12 đã lưu bí mật" eventually 60 installation_is "$jar" "$leave_machine" "$leave_agent" '.uninstall.code_availability == "available"'
+  check "huỷ đăng ký KT-12 lúc đang online" test "$(lifecycle_send "$jar" "$csrf" "$leave_machine" "$leave_agent" unenroll "chuyển phòng Kinh doanh" |
+    jq -r '"\(.existing) \(.closed_requests)"')" = "false 0"
+  check "KT-12 nghe UNENROLLED rồi xoá khoá và hàng đợi, giữ bí mật mã gỡ" eventually 60 state_is KT-12 \
+    '.state == "unenrolled" and .has_key == false and .queued_records == 0 and (.secret_versions | length) == 1'
+  check "trang Máy ghi ai huỷ và vì sao" installation_is "$jar" "$leave_machine" "$leave_agent" \
+    '.lifecycle == "unenrolled" and .unenrollment.reason == "chuyển phòng Kinh doanh" and .unenrollment.unenrolled_by_name == "edr-smoke-admin"'
+  check "bản cài đã huỷ vẫn lấy được mã gỡ" test -n "$(uninstall_code "$jar" "$csrf" "$leave_machine" "$leave_agent" "gỡ sau khi huỷ" || true)"
+  check "huỷ đăng ký là một cảnh báo mức Thấp" eventually 60 life_alerts_are "$leave_agent" "Agent đã bị huỷ đăng ký:2:1"
+  agent_down "$life_group-KT-12"
+  again_agent="$(life_enroll KT-12)"
+  check "cài lại KT-12 vào thẳng, không chờ duyệt, vẫn là Máy cũ" test -n "$again_agent" -a "$again_agent" != "$leave_agent" \
+    -a "$(life_machine "$again_agent")" = "$leave_machine"
+
+  # Bí mật và mã không được có mặt ở log, bus, database hay bản gom kiểm toán (LLD 9.7 mục 13). Gom hết vào một tệp
+  # rồi tìm mọi cách viết của chúng. Tìm được ID của KT-30 trong từng phần là bằng chứng phần đó gom được dữ liệu thật.
+  # life_patterns in các mẫu cần tìm: hai mã (có và không có dấu gạch) và các bí mật trong hai tệp trạng thái đã chép, mỗi thứ ở
+  # dạng chữ, hex và base64; topic in ra hex nên mỗi dạng chữ còn có bản hex của nó. Mã đọc từ stdin.
+  life_patterns() {
+    python3 -I -c '
+import base64, sqlite3, sys
+text = set()
+for code in sys.stdin.read().split():
+    text |= {code, code.replace("-", "")}
+secrets = {row[0] for path in sys.argv[1:] for row in sqlite3.connect(path).execute("SELECT secret FROM uninstall_secret")}
+assert len(secrets) == 2, "cần hai bí mật, trước và sau lần Cấp lại, thấy %d" % len(secrets)
+for secret in secrets:
+    text |= {secret.hex(), base64.b64encode(secret).decode().rstrip("="), base64.urlsafe_b64encode(secret).decode().rstrip("=")}
+print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
+  }
+  # life_haystack gom bốn nơi vào $life_dir: log của mọi container, thêm vào log của Agent đã có ở đó; mọi topic dạng hex; hai
+  # database.
+  life_haystack() {
+    local topic
+    "${compose[@]}" logs --no-color >>"$life_dir/log" 2>&1
+    for topic in $(redpanda_rpk topic list --format json | jq -r '.[].name | select(startswith("__") or startswith("_") | not)'); do
+      redpanda_rpk topic consume "$topic" --offset :end --format '%k{hex} %h{%k{hex} %v{hex} }%v{hex}\n' || return 1
+    done >"$life_dir/bus"
+    for topic in edr_agent_management edr_identity_access; do
+      # shellcheck disable=SC2016 # Biến của container postgres.
+      "${compose[@]}" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres "$1"' sh "$topic" >"$life_dir/$topic" || return 1
+    done
+  }
+  check "gom log, mọi topic và hai database để tìm bí mật" life_haystack
+  life_patterns "$life_dir/first/agent.db" "$life_dir/second/agent.db" >"$life_dir/patterns" <<<"$voided_code $scrap_code" || true
+  # Bốn cách viết mã và sáu cách viết bí mật, mỗi cách thêm một bản hex. Tệp rỗng thì grep không tìm gì mà vẫn trông như đạt.
+  check "có hai mã và hai bí mật để tìm" test "$(wc -l <"$life_dir/patterns")" -ge 16
+  scrap_hex="$(printf %s "$scrap_agent" | od -An -tx1 | tr -d ' \n')"
+  check "phần gom có dữ liệu của KT-30 ở cả bốn nơi" test "$(grep -cF "$scrap_agent" "$life_dir/log")" -gt 0 -a "$(grep -cF "$scrap_hex" "$life_dir/bus")" -gt 0 \
+    -a "$(grep -cF "$scrap_agent" "$life_dir/edr_agent_management")" -gt 0 -a "$(grep -cF "$scrap_agent" "$life_dir/edr_identity_access")" -gt 0
+  for place in log bus edr_agent_management edr_identity_access; do
+    check "không có bí mật hay mã gỡ trong $place" test "$(grep -ciFf "$life_dir/patterns" "$life_dir/$place")" = 0
+  done
+  rm -rf "$life_dir"
+  sim_log="" # Trở lại bỏ đi.
+  trap - EXIT
+
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
@@ -1200,6 +1337,18 @@ if [[ -n "${files_agent:-}" ]]; then
   admin_login
   report_command="$(restore_file "$jar" "$csrf" "$files_agent" "$report" || true)"
   check "lệnh khôi phục cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${report_command:-khong-co}" '.state == "pending" and .kind == "restore"'
+  # Vòng đời quanh bản sao (LLD 9.7 mục 11): mã của KT-12 có trong bản sao, mã của KT-32 thì không, KT-31 được cấp lại bí mật
+  # và KT-09 bị huỷ đăng ký sau bản sao.
+  rotate_machine="$(life_machine "$rotate_agent" || true)" late_machine="$(life_machine "$late_agent" || true)" peer_machine="$(life_machine "$peer_agent" || true)"
+  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$life_group-KT-12" "$project-$life_group-KT-31" "$project-$life_group-KT-32" >/dev/null 2>&1' EXIT
+  life_up KT-12
+  life_up KT-31
+  life_up KT-32
+  for pair in "$leave_machine $again_agent KT-12" "$rotate_machine $rotate_agent KT-31" "$late_machine $late_agent KT-32"; do
+    read -r pair_machine pair_agent pair_name <<<"$pair"
+    check "$pair_name đã lưu bí mật trước khi sao lưu" eventually 60 installation_is "$jar" "$pair_machine" "$pair_agent" '.uninstall.code_availability == "available"'
+  done
+  known_code="$(uninstall_code "$jar" "$csrf" "$leave_machine" "$again_agent" "mã có trong bản sao" || true)"
 fi
 check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
 check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
@@ -1218,7 +1367,8 @@ if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator �
       "$(docker logs "$project-$schedule_state" 2>/dev/null | sed -nE 's/^policy section=scan_schedule digest=([0-9a-f]+) result=applied .*/\1/p' | tail -1)"
   }
   # Agent này sống qua nhiều bước: script thoát giữa chừng thì gỡ nó, không để lại trong lab.
-  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$schedule_state" "$project-$files_state" >/dev/null 2>&1' EXIT
+  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$schedule_state" "$project-$files_state" "$project-$peer_state" \
+    "$project-$life_group-KT-12" "$project-$life_group-KT-31" "$project-$life_group-KT-32" >/dev/null 2>&1' EXIT
   agent_up "$files_state" -e EDR_AGENT_SIM_HOSTNAME=KT-05
   check "Máy bật lại thì nhận ngoại lệ rồi khôi phục tệp đang chờ" eventually 90 command_is "$jar" "${report_command:-khong-co}" '.state == "succeeded"'
   tax_command="$(restore_file "$jar" "$csrf" "$files_agent" "$tax" || true)"
@@ -1233,6 +1383,19 @@ if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator �
     \"machines\":[{\"agent_id\":\"$schedule_agent\",\"from_group_id\":\"$schedule_group\"}]}" | jq -r '.items[0].result // empty' || true)"
   check "chuyển Máy sang nhóm tạo sau bản sao (${moved:-không có kết quả})" test "$moved" = moved
   check "Agent nhận policy trống của nhóm mới" eventually 60 agent_schedule_is "$later_group"
+  check "gỡ KT-12 bằng mã có trong bản sao" grep -q '^uninstalled .* report=' <<<"$(sim_uninstall "$life_group-KT-12" "$known_code" || true)"
+  late_code="$(uninstall_code "$jar" "$csrf" "$late_machine" "$late_agent" "mã cấp sau bản sao" || true)"
+  check "gỡ KT-32 bằng mã cấp sau bản sao" grep -q '^uninstalled .* report=' <<<"$(sim_uninstall "$life_group-KT-32" "$late_code" || true)"
+  agent_down "$life_group-KT-12"
+  agent_down "$life_group-KT-32"
+  # Mã còn trong bản sao và mã không còn đều là mã đúng ở lần nhận đầu tiên.
+  check "server nhận cả hai tin gỡ, mã đều đúng" eventually 60 installation_is "$jar" "$leave_machine" "$again_agent" '.uninstall.verdict == "valid"'
+  check "KT-32 cũng vậy" eventually 60 installation_is "$jar" "$late_machine" "$late_agent" '.uninstall.verdict == "valid"'
+  lifecycle_send "$jar" "$csrf" "$rotate_machine" "$rotate_agent" uninstall-secret/rotate "cấp lại sau bản sao" >/dev/null
+  check "KT-31 nhận bí mật mới sau bản sao" eventually 90 installation_is "$jar" "$rotate_machine" "$rotate_agent" '.uninstall.rotation == null'
+  check "KT-31 đã bỏ bí mật có trong bản sao" eventually 60 state_is KT-31 '.secret_versions | length == 1'
+  agent_down "$life_group-KT-31"
+  check "huỷ đăng ký KT-09 đang tắt, sau bản sao" test "$(lifecycle_send "$jar" "$csrf" "$peer_machine" "$peer_agent" unenroll "huỷ sau bản sao" | jq -r .existing)" = false
 fi
 check "role phục hồi không đọc được hồ sơ Agent" fails_with 'permission denied' \
   psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
@@ -1269,6 +1432,38 @@ if [[ -n "${schedule_agent:-}" ]]; then
   check "tệp có ngoại lệ trong bản sao còn nguyên" on_disk "$files_state" "$dll"
   agent_down "$files_state"
   agent_down "$schedule_state"
+  # Tin gỡ được đọc lại từ topic. Mã mất hồ sơ thì chỉ là chưa đối chiếu được, không phải mức Cao, và không có cảnh báo thứ hai.
+  check "KT-12 tự về Đã gỡ, mã trong bản sao vẫn đối chiếu được" eventually 120 installation_is "$jar" "$leave_machine" "$again_agent" \
+    '.lifecycle == "uninstalled" and .uninstall.verdict == "valid"'
+  check "KT-32 tự về Đã gỡ, mã mất hồ sơ là chưa đối chiếu được" eventually 60 installation_is "$jar" "$late_machine" "$late_agent" \
+    '.lifecycle == "uninstalled" and .uninstall.verdict == "unverified"'
+  # Server lùi về bí mật mà KT-31 đã xoá: trang nói trước là mã có thể sai, Agent nối vào thì báo mất, cấp lại lần nữa là xong.
+  check "trang báo KT-31 chưa nối lại từ lúc khôi phục" installation_is "$jar" "$rotate_machine" "$rotate_agent" '.uninstall.secret_doubtful_since != null'
+  life_up KT-31
+  check "KT-31 nối lại và báo mất bí mật" eventually 90 installation_is "$jar" "$rotate_machine" "$rotate_agent" '.uninstall.code_availability == "lost"'
+  lifecycle_send "$jar" "$csrf" "$rotate_machine" "$rotate_agent" uninstall-secret/rotate "database vừa khôi phục" >/dev/null
+  check "cấp lại lần nữa thì lấy được mã" eventually 90 installation_is "$jar" "$rotate_machine" "$rotate_agent" \
+    '.uninstall.rotation == null and .uninstall.code_availability == "available"'
+  rotated_code="$(uninstall_code "$jar" "$csrf" "$rotate_machine" "$rotate_agent" "thử sau khi khôi phục" || true)"
+  check "mã theo bí mật mới gỡ được KT-31" grep -qE '^uninstalled .* report=(acked|session-ended)$' <<<"$(sim_uninstall "$life_group-KT-31" "$rotated_code" || true)"
+  agent_down "$life_group-KT-31"
+  # Bốn Máy của nhóm đã gỡ: KT-30, KT-12, KT-32, KT-31. Tin đọc lại mà thành cảnh báo mới thì số lần là 5 trở lên, hoặc KT-32 có
+  # thêm cảnh báo "chưa đối chiếu được mã".
+  check "đọc lại tin gỡ không sinh cảnh báo thứ hai" eventually 60 life_alerts_are "$late_agent" "Agent đã gỡ bằng mã:2:4"
+  # Lần huỷ đăng ký sau bản sao đã mất theo database: KT-09 nối lại được cho tới khi có người huỷ lại, như bảng việc phải làm lại.
+  check "KT-09 trở lại Đang hoạt động" installation_is "$jar" "$peer_machine" "$peer_agent" '.lifecycle == "active" and .unenrollment == null'
+  agent_up "$peer_state" -e EDR_AGENT_SIM_HOSTNAME=KT-09
+  check "KT-09 nối lại được" eventually 60 machine_policy_is "$jar" "$peer_agent" applied
+  check "huỷ đăng ký KT-09 lần nữa" test "$(lifecycle_send "$jar" "$csrf" "$peer_machine" "$peer_agent" unenroll "làm lại sau khôi phục" | jq -r .existing)" = false
+  peer_ended() { install_state "$peer_state" | jq -e '.state == "unenrolled" and .has_key == false' >/dev/null; }
+  check "KT-09 nghe UNENROLLED và xoá khoá" eventually 60 peer_ended
+  agent_down "$peer_state"
+  # Huỷ trước rồi mới gỡ (LLD 9.7 Đ3): mã vẫn gỡ được, nhưng Agent không còn chứng chỉ để báo và server không tự suy ra.
+  peer_code="$(uninstall_code "$jar" "$csrf" "$peer_machine" "$peer_agent" "gỡ sau khi huỷ" || true)"
+  check "mã của bản cài đã huỷ vẫn gỡ được KT-09, không báo về" \
+    test "$(sim_uninstall "$peer_state" "$peer_code" || true)" = "uninstalled agent_id=$peer_agent report=no-certificate"
+  check "trang KT-09 vẫn là Đã huỷ đăng ký, chưa có xác nhận đã gỡ" installation_is "$jar" "$peer_machine" "$peer_agent" \
+    '.lifecycle == "unenrolled" and .uninstall.uninstalled_at == null'
   trap 'rm -rf "$backup_dir"' EXIT
   rm -f "$jar"
 fi

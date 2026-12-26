@@ -17,7 +17,7 @@ var (
 	testTime    = time.Date(2026, 12, 21, 2, 15, 0, 0, time.UTC) // 09:15 giờ Việt Nam.
 )
 
-// TestSystemAlertMessage kiểm bảng bốn luật hệ thống ở 06.19 mục 3.2: tên,
+// TestSystemAlertMessage kiểm bảng luật hệ thống ở 06.19 mục 3.2: tên,
 // mức độ, và mỗi loại gộp theo đúng thứ đã chốt.
 func TestSystemAlertMessage(t *testing.T) {
 	agent := Agent{ID: testAgent, GroupID: testGroup, Hostname: "KT-05"}
@@ -41,6 +41,14 @@ func TestSystemAlertMessage(t *testing.T) {
 			"cc71fce9-c65c-4873-baef-3e39b5d8a31b", "Agent mới đăng ký", 2, 10, "edr.group_id", testGroup},
 		{"đăng ký mới không rõ nhóm gộp theo Máy", SystemAlert{Kind: KindAgentEnrolled, MachineID: testMachine, Agent: Agent{ID: testAgent}},
 			"cc71fce9-c65c-4873-baef-3e39b5d8a31b", "Agent mới đăng ký", 2, 10, "edr.machine_id", testMachine},
+		{"huỷ đăng ký gộp theo nhóm", SystemAlert{Kind: KindAgentUnenrolled, MachineID: testMachine, Agent: agent},
+			"cb87146e-4eac-433e-9298-47c1fd406b5c", "Agent đã bị huỷ đăng ký", 2, 10, "edr.group_id", testGroup},
+		{"gỡ đúng mã gộp theo nhóm", SystemAlert{Kind: KindAgentUninstalled, MachineID: testMachine, Agent: agent},
+			"193b13e7-a502-4d54-b0a3-f6f211a94d79", "Agent đã gỡ bằng mã", 2, 10, "edr.group_id", testGroup},
+		{"gỡ không có mã còn hạn gộp theo Máy", SystemAlert{Kind: KindAgentUninstalledWithoutCode, MachineID: testMachine, Agent: agent},
+			"886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd", "Agent bị gỡ mà không có mã còn hạn", 4, 70, "edr.machine_id", testMachine},
+		{"gỡ chưa đối chiếu được mã gộp theo Máy", SystemAlert{Kind: KindAgentUninstalledUnverified, MachineID: testMachine, Agent: agent},
+			"67637743-5f72-4202-b3a7-e5ac748a3f29", "Agent đã gỡ, chưa đối chiếu được mã", 3, 40, "edr.machine_id", testMachine},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.alert.OccurrenceID, tt.alert.OccurredAt = uuid.New(), testTime

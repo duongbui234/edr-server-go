@@ -1,6 +1,6 @@
 # LLD luồng 9.3 · Gửi xuống Agent
 
-**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-1`, chờ người dùng xem PR: phần **lệnh**, mục 1–16, cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). **Đã duyệt** (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-2`, chờ người dùng xem PR: phần [nhóm và policy](#phần-hai--nhóm-và-policy), mục 17–33, cho Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
+**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã: phần **lệnh**, mục 1–16, cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). **Đã duyệt** (người dùng, 25/12/2026), đã có mã: phần [nhóm và policy](#phần-hai--nhóm-và-policy), mục 17–33, cho Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
 
 **Thay đổi 25/12/2026** Bản đầu, viết theo Q1–Q13, Q25, Q27, Q29, Q32 của Phase 4 (người dùng, 25/12/2026). Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 13, chờ duyệt.
 

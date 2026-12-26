@@ -33,7 +33,7 @@ export function MachineQuarantine({ detail, onRestore }: { detail: MachineDetail
     },
     getNextPageParam: (page) => page.next_cursor,
   });
-  if (!agentID) return <p className="text-sm text-muted-foreground">Không còn bản cài nào giữ tệp cách ly.</p>;
+  if (!agentID) return <p className="text-sm text-muted-foreground">Server không theo dõi khu cách ly của Máy này nữa.</p>;
   const pages = showsOldData(list.error) ? list.data?.pages : undefined;
   const items = pages?.flatMap((page) => page.items) ?? [];
   const first = pages?.[0];

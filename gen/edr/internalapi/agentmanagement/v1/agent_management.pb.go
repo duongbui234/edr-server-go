@@ -48,6 +48,9 @@ const (
 	// mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
 	// mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
 	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED OpenSessionErrorReason = 4
+	// Server không có hồ sơ của Agent hoặc chứng chỉ, hoặc chứng chỉ ngoài thời hạn theo giờ server. Không phải bằng chứng
+	// bản cài đã kết thúc, nên Gateway đóng phiên SERVER_UNAVAILABLE và hẹn 5 phút: Agent giữ danh tính (LLD 9.7 Đ10).
+	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED OpenSessionErrorReason = 5
 )
 
 // Enum value maps for OpenSessionErrorReason.
@@ -58,6 +61,7 @@ var (
 		2: "OPEN_SESSION_ERROR_REASON_UNENROLLED",
 		3: "OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION",
 		4: "OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED",
+		5: "OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED",
 	}
 	OpenSessionErrorReason_value = map[string]int32{
 		"OPEN_SESSION_ERROR_REASON_UNSPECIFIED":         0,
@@ -65,6 +69,7 @@ var (
 		"OPEN_SESSION_ERROR_REASON_UNENROLLED":          2,
 		"OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION":   3,
 		"OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED": 4,
+		"OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED":      5,
 	}
 )
 
@@ -445,6 +450,8 @@ type RevokedCertificate struct {
 	SerialHex string `protobuf:"bytes,1,opt,name=serial_hex,json=serialHex,proto3" json:"serial_hex,omitempty"`
 	// Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
 	RevocationSeq int64 `protobuf:"varint,2,opt,name=revocation_seq,json=revocationSeq,proto3" json:"revocation_seq,omitempty"`
+	// Bản cài đã kết thúc (huỷ đăng ký, gỡ, bị thay): Gateway đóng phiên UNENROLLED thay cho CERT_REVOKED. Tính lúc đọc.
+	AgentEnded    bool `protobuf:"varint,3,opt,name=agent_ended,json=agentEnded,proto3" json:"agent_ended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -491,6 +498,13 @@ func (x *RevokedCertificate) GetRevocationSeq() int64 {
 		return x.RevocationSeq
 	}
 	return 0
+}
+
+func (x *RevokedCertificate) GetAgentEnded() bool {
+	if x != nil {
+		return x.AgentEnded
+	}
+	return false
 }
 
 // Một trang danh sách thu hồi.
@@ -591,8 +605,11 @@ type OpenSessionRequest struct {
 	SupportedCommands []v11.CommandKind `protobuf:"varint,11,rep,packed,name=supported_commands,json=supportedCommands,proto3,enum=edr.lab.uplink.v1.CommandKind" json:"supported_commands,omitempty"` // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
 	// Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
 	PolicySections []*v11.PolicySectionStatus `protobuf:"bytes,12,rep,name=policy_sections,json=policySections,proto3" json:"policy_sections,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Chép từ Hello. Vắng là Gateway bản cũ: Agent Management giữ giá trị đang lưu. Có mặt và bằng 0 là Agent không biết kiểm
+	// mã gỡ: ghi đè, để không cấp mã mà nó không hiểu (LLD 9.7 mục 8.2).
+	UninstallCodeVersion *uint32 `protobuf:"varint,13,opt,name=uninstall_code_version,json=uninstallCodeVersion,proto3,oneof" json:"uninstall_code_version,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *OpenSessionRequest) Reset() {
@@ -707,6 +724,13 @@ func (x *OpenSessionRequest) GetPolicySections() []*v11.PolicySectionStatus {
 		return x.PolicySections
 	}
 	return nil
+}
+
+func (x *OpenSessionRequest) GetUninstallCodeVersion() uint32 {
+	if x != nil && x.UninstallCodeVersion != nil {
+		return *x.UninstallCodeVersion
+	}
+	return 0
 }
 
 // Kết quả mở phiên.
@@ -1662,15 +1686,17 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\x12pending_request_id\x18\x01 \x01(\tR\x10pendingRequestId\"Z\n" +
 	"\x1eListRevokedCertificatesRequest\x12\x1b\n" +
 	"\tafter_seq\x18\x01 \x01(\x03R\bafterSeq\x12\x1b\n" +
-	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\"Z\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\"{\n" +
 	"\x12RevokedCertificate\x12\x1d\n" +
 	"\n" +
 	"serial_hex\x18\x01 \x01(\tR\tserialHex\x12%\n" +
-	"\x0erevocation_seq\x18\x02 \x01(\x03R\rrevocationSeq\"\xb0\x01\n" +
+	"\x0erevocation_seq\x18\x02 \x01(\x03R\rrevocationSeq\x12\x1f\n" +
+	"\vagent_ended\x18\x03 \x01(\bR\n" +
+	"agentEnded\"\xb0\x01\n" +
 	"\x1fListRevokedCertificatesResponse\x12W\n" +
 	"\fcertificates\x18\x01 \x03(\v23.edr.internal.agentmanagement.v1.RevokedCertificateR\fcertificates\x12\x19\n" +
 	"\blast_seq\x18\x02 \x01(\x03R\alastSeq\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xf2\x04\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xc8\x05\n" +
 	"\x12OpenSessionRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x124\n" +
 	"\x16certificate_serial_hex\x18\x02 \x01(\tR\x14certificateSerialHex\x12.\n" +
@@ -1686,7 +1712,9 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\rlast_seen_ack\x18\n" +
 	" \x03(\v2\x19.edr.lab.uplink.v1.CursorR\vlastSeenAck\x12M\n" +
 	"\x12supported_commands\x18\v \x03(\x0e2\x1e.edr.lab.uplink.v1.CommandKindR\x11supportedCommands\x12O\n" +
-	"\x0fpolicy_sections\x18\f \x03(\v2&.edr.lab.uplink.v1.PolicySectionStatusR\x0epolicySections\"\xd8\x01\n" +
+	"\x0fpolicy_sections\x18\f \x03(\v2&.edr.lab.uplink.v1.PolicySectionStatusR\x0epolicySections\x129\n" +
+	"\x16uninstall_code_version\x18\r \x01(\rH\x00R\x14uninstallCodeVersion\x88\x01\x01B\x19\n" +
+	"\x17_uninstall_code_version\"\xd8\x01\n" +
 	"\x13OpenSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
@@ -1746,13 +1774,14 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\x12DeclareGapResponse\x127\n" +
 	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorH\x00R\breceived\x12#\n" +
 	"\fexpected_seq\x18\x02 \x01(\x03H\x00R\vexpectedSeqB\b\n" +
-	"\x06result*\xfd\x01\n" +
+	"\x06result*\xab\x02\n" +
 	"\x16OpenSessionErrorReason\x12)\n" +
 	"%OPEN_SESSION_ERROR_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&OPEN_SESSION_ERROR_REASON_CERT_REVOKED\x10\x01\x12(\n" +
 	"$OPEN_SESSION_ERROR_REASON_UNENROLLED\x10\x02\x12/\n" +
 	"+OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION\x10\x03\x121\n" +
-	"-OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED\x10\x04*\xc3\x02\n" +
+	"-OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED\x10\x04\x12,\n" +
+	"(OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED\x10\x05*\xc3\x02\n" +
 	"\x11UplinkErrorReason\x12#\n" +
 	"\x1fUPLINK_ERROR_REASON_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cUPLINK_ERROR_REASON_REPLACED\x10\x01\x12&\n" +
@@ -1886,6 +1915,7 @@ func file_edr_internal_agentmanagement_v1_agent_management_proto_init() {
 	}
 	file_edr_internal_agentmanagement_v1_agent_presence_proto_init()
 	file_edr_internal_agentmanagement_v1_agent_downlink_proto_init()
+	file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[7].OneofWrappers = []any{}
 	file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[16].OneofWrappers = []any{
 		(*ReserveUplinkResponse_Received)(nil),
 		(*ReserveUplinkResponse_ExpectedSeq)(nil),

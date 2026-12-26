@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.16 |
+| Phiên bản | 1.17 |
 | Ngày | 26/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0016](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -45,6 +45,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 26/12/2026 (v1.16).** Theo [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026); chưa có mã. (1) Agent chỉ dọn danh tính khi server có bằng chứng; nó xoá cả hàng đợi và giữ khu cách ly, policy, bí mật mã gỡ. Sửa theo: mục 9.7 bước 3. (2) Mã gỡ 16 ký tự; server đối chiếu đúng mã đã dùng, thêm mức Trung bình trong 7 ngày sau khôi phục database. Sửa theo: mục 9.7 bước 5–7. (3) Gateway đóng phiên của bản cài đã kết thúc bằng `UNENROLLED`, của chứng chỉ bị thu hồi khẩn cấp bằng `CERT_REVOKED`. Sửa theo: mục 9.7 bước 8. (4) Sau khi khôi phục có bảy hành động phải xem lại. Sửa theo: mục 16. (5) Thêm LLD 9.7 vào danh mục. Sửa theo: mục 11.3, 18. Chưa sửa theo: dòng Hiện trạng và sơ đồ của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3, sửa khi mã xong (ticket 40 của Phase 4); hợp đồng trong `proto/`, đổi cùng mã.
 
+**Thay đổi 26/12/2026 (v1.17).** Nghiệm thu Đợt 4 của [Phase 4](../.scratch/phase-4-policy-lenh/spec.md) (ticket 40). (1) Huỷ đăng ký, cài lại, mã gỡ, tin gỡ và cấp lại bí mật chạy từ Console tới Agent và về. Sửa theo: dòng Hiện trạng của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3. Sơ đồ vòng đời của 9.7 không còn khung nét đứt. Dòng này giải quyết phần "Chưa sửa theo" của v1.16. Chưa sửa theo: không có.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -53,7 +55,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 | Khối | Làm gì | Hiện trạng |
 | --- | --- | --- |
-| S1 Tiếp nhận, quản lý Agent | Cấp danh tính, giữ kết nối, nhận sự kiện không mất không trùng | Đã có, kể cả lệnh, policy, tệp cách ly và khôi phục tệp; huỷ đăng ký và mã gỡ ở Phase 4 |
+| S1 Tiếp nhận, quản lý Agent | Cấp danh tính, giữ kết nối, nhận sự kiện không mất không trùng | Đã có, kể cả lệnh, policy, tệp cách ly, khôi phục tệp, huỷ đăng ký và mã gỡ |
 | S2 Lưu trữ, tìm kiếm | Chuẩn hoá theo OCSF, ghi ClickHouse, tra cứu | Đã có, gồm ngôn ngữ truy vấn, xuất tệp và cây tiến trình |
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
@@ -142,7 +144,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Container | Trách nhiệm | Giữ dữ liệu ở | Hiện trạng |
 | --- | --- | --- | --- |
 | Agent Gateway | Giữ kết nối của Agent, ghi sự kiện lên bus, phục vụ tải tệp | Không giữ dữ liệu nghiệp vụ | Đã có |
-| Agent Management | Danh tính Agent, Máy, nhóm, phiên, mốc nhận, thu hồi, khoá Agent CA, lệnh, policy | PostgreSQL | Đã có, kể cả lệnh, policy và tệp cách ly; huỷ đăng ký và cấp mã gỡ ở Phase 4 |
+| Agent Management | Danh tính Agent, Máy, nhóm, phiên, mốc nhận, thu hồi, khoá Agent CA, lệnh, policy | PostgreSQL | Đã có, kể cả lệnh, policy, tệp cách ly, huỷ đăng ký và mã gỡ |
 | API Gateway | Cửa vào của Console: REST, cookie, CSRF, chuyển tới service | Không | Đã có |
 | Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có, gồm bản gom kiểm toán |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
@@ -299,7 +301,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.7 Vòng đời Agent
 
-**Hiện trạng:** đã có bước 4, 8, 9, 10 và phần cấp bí mật của bước 5. Huỷ đăng ký và gỡ bằng mã ở Phase 4.
+**Hiện trạng:** đã có mọi bước. Chi tiết: [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md).
 
 ![Các trạng thái của Agent: hoạt động, mất liên lạc lâu, đã thay thế, đã huỷ đăng ký, đã gỡ](images/kien-truc/06-vong-doi.svg)
 
@@ -560,7 +562,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Lệnh | Quét, khôi phục tệp cách ly. Có hạn và hàng chờ cho Agent đang tắt. Mỗi bản cài có tối đa một lệnh quét chưa kết thúc; lệnh chưa gửi thì huỷ được. Thu hồi hoặc thay bản cài thì kết thúc các lệnh của nó trong cùng giao dịch ([LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md)) | Đã có |
 | Lần quét gần nhất | Một dòng cho mỗi bản cài, lấy từ `agent.scan`, gồm cả quét theo lệnh, theo lịch và của Agent bản cũ | Đã có |
 | Tệp cách ly | Danh sách đang cách ly, tối đa 10.000 tệp mỗi bản cài; ngoại lệ tệp theo SHA-256 trên từng bản cài, tối đa 1.000 ([LLD 9.4 mục 5–6](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#5-danh-sách-tệp-cách-ly)) | Đã có |
-| Mã gỡ | Giữ bí mật (mã hoá trong database), cấp mã có hạn, cấp lại bí mật, đối chiếu mã khi Agent báo đã gỡ ([LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md)) | Bí mật đã có; cấp mã ở Phase 4 |
+| Mã gỡ | Giữ bí mật (mã hoá trong database), cấp mã có hạn, cấp lại bí mật, đối chiếu mã khi Agent báo đã gỡ ([LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md)) | Đã có |
 | Agent CA | Ký chứng chỉ Agent và chứng chỉ của cổng 8443. Khoá nằm trong tệp ngoài image, chỉ container này đọc được | Đã có |
 
 ### 11.4 Xử lý log và phát hiện
@@ -759,7 +761,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
 | [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp. Đã có mã | 9.3, 9.4 |
-| [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã duyệt, chưa có mã | 9.7 |
+| [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
 Chưa viết: 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.

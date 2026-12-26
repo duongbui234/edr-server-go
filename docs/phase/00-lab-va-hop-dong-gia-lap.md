@@ -157,7 +157,7 @@ Mỗi nhóm bắt đầu từ câu hỏi nghiệp vụ. Đọc theo số thứ t
 | 57 | [queue.go](../../internal/agentsim/queue.go) | Theo `Enqueue` → `pending` → `ack` và tìm lúc bản ghi được xoá khỏi SQLite. |
 | 58 | [session.go](../../internal/agentsim/session.go) | Xem `OpenSession` áp dụng mốc trong HelloResult trước `Flush`. Tìm nơi Agent chờ phản hồi từng lô và duy trì heartbeat. |
 | 59 | [package.go](../../internal/agentsim/package.go) | Theo `DownloadPackage` khi trên đĩa đã có một phần tệp. Tìm điều kiện tiếp tục hoặc tải lại. |
-| 60 | [revoked.go](../../internal/agentsim/revoked.go) | Xem `rememberRevocation` lưu trạng thái để lần chạy sau dừng ngay khi đã biết chứng chỉ bị thu hồi. |
+| 60 | [ended.go](../../internal/agentsim/ended.go) | Xem `rememberEnd` lưu trạng thái để lần chạy sau dừng ngay khi đã biết chứng chỉ bị thu hồi. Phần dọn khoá và hàng đợi có từ Phase 4. |
 
 **Tự kiểm tra.** Dừng tiến trình rồi chạy lại khác gì xoá tệp SQLite? So sánh danh tính, số thứ tự và nhu cầu dùng token.
 
