@@ -312,7 +312,8 @@ func (c uplinkCall) fingerprint(seq int64) []byte {
 //
 // Trả nhóm, tên Máy, giờ database và mốc của luồng; lỗi UplinkErrorReason khi
 // phiên không còn quyền ghi hoặc epoch không còn là hàng đợi của mốc;
-// UNAVAILABLE khi database lỗi.
+// UNAVAILABLE khi database lỗi. Lý do của phiên theo đúng thứ tự và ý nghĩa của
+// lockCurrentSession: UNENROLLED chỉ khi bản cài đã kết thúc.
 func (s *service) lockUplink(ctx context.Context, tx *sql.Tx, call uplinkCall) (uplinkLock, error) {
 	var lock uplinkLock
 	var live bool
@@ -321,7 +322,7 @@ func (s *service) lockUplink(ctx context.Context, tx *sql.Tx, call uplinkCall) (
 		FROM agent WHERE agent_id = $1 FOR NO KEY UPDATE`, call.agentID).
 		Scan(&live, &lock.groupID, &lock.hostname)
 	if errors.Is(err, sql.ErrNoRows) {
-		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_UNENROLLED)
+		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_SESSION_CLOSED)
 	}
 	if err != nil {
 		return lock, uplinkUnavailable(ctx, s)
@@ -347,15 +348,15 @@ func (s *service) lockUplink(ctx context.Context, tx *sql.Tx, call uplinkCall) (
 		return lock, uplinkUnavailable(ctx, s)
 	case owner != mtls.AgentGateway || instance != call.gatewayID:
 		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_FORBIDDEN)
+	case !live:
+		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_UNENROLLED)
 	case revoked:
 		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_CERT_REVOKED)
 	case ended.String == "replaced":
 		// Phiên mới đã thay phiên này giữa lúc giữ chỗ và lúc xác nhận: mốc
 		// không được dời từ phiên cũ.
 		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_REPLACED)
-	case !live || lock.now.Before(notBefore) || !lock.now.Before(notAfter):
-		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_UNENROLLED)
-	case !current || ended.Valid:
+	case !current || ended.Valid || lock.now.Before(notBefore) || !lock.now.Before(notAfter):
 		return lock, sessionDenied(am.UplinkErrorReason_UPLINK_ERROR_REASON_SESSION_CLOSED)
 	}
 

@@ -21,6 +21,10 @@ import (
 // agent.downlink bị mất (LLD 9.3 mục 3, 19). Mục policy Agent vừa báo lỗi với đúng
 // bản này chỉ tính sau PolicyRetryFailed, để không bị gửi lại mỗi 60 giây.
 //
+// Kết quả của mỗi cặp xét vòng đời trước, thu hồi sau, như lockCurrentSession
+// (LLD 9.7 mục 3.3). Không có hồ sơ hoặc chứng chỉ ngoài thời hạn là CLOSED: Agent
+// nối lại và nghe NOT_RECOGNIZED ở OpenSession.
+//
 // Trả INVALID_ARGUMENT cho lô sai, PERMISSION_DENIED nếu có cặp của Gateway
 // khác, INTERNAL nếu không đọc được. Không trả kết quả một phần.
 func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsRequest) (*am.CheckSessionsResponse, error) {
@@ -50,10 +54,10 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 	// Offline do quá hạn quan sát không tham gia phép kiểm hiệu lực này.
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.session_id IS NULL OR (s.gateway_service = $4 AND s.gateway_instance_id = $5),
+		       COALESCE(a.lifecycle NOT IN ('active', 'lost'), false),
 		       c.revoked_at IS NOT NULL, COALESCE(s.ended_reason = 'replaced', false),
-		       COALESCE(a.lifecycle NOT IN ('active', 'lost') OR c.agent_id <> s.agent_id
-		         OR statement_timestamp() < c.not_before OR statement_timestamp() >= c.not_after, false),
-		       COALESCE(s.is_current AND s.ended_at IS NULL, false),
+		       COALESCE(s.is_current AND s.ended_at IS NULL AND c.agent_id = s.agent_id
+		         AND statement_timestamp() >= c.not_before AND statement_timestamp() < c.not_after, false),
 		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`),
 		       EXISTS (SELECT 1 FROM agent a`+policyTargets+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
 		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6)))
@@ -69,8 +73,8 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 	defer func() { _ = rows.Close() }()
 	checks := make([]*am.SessionCheck, 0, len(refs))
 	for rows.Next() {
-		var owned, revoked, replaced, unenrolled, current, waiting, policyDue bool
-		if err := rows.Scan(&owned, &revoked, &replaced, &unenrolled, &current, &waiting, &policyDue); err != nil {
+		var owned, ended, revoked, replaced, current, waiting, policyDue bool
+		if err := rows.Scan(&owned, &ended, &revoked, &replaced, &current, &waiting, &policyDue); err != nil {
 			return nil, s.checkSessionsError(ctx, err)
 		}
 		if !owned {
@@ -78,12 +82,12 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		}
 		standing := am.SessionStanding_SESSION_STANDING_CLOSED
 		switch {
+		case ended:
+			standing = am.SessionStanding_SESSION_STANDING_UNENROLLED
 		case revoked:
 			standing = am.SessionStanding_SESSION_STANDING_CERT_REVOKED
 		case replaced:
 			standing = am.SessionStanding_SESSION_STANDING_REPLACED
-		case unenrolled:
-			standing = am.SessionStanding_SESSION_STANDING_UNENROLLED
 		case current:
 			standing = am.SessionStanding_SESSION_STANDING_CURRENT
 		}

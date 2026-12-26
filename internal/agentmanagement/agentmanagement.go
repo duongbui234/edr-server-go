@@ -90,7 +90,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
-// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy, tệp
+// hồi khẩn cấp, phiên không nhận ra, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy, tệp
 // cách ly) → tự
 // sửa cây nhóm và policy đích (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy
 // các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc
@@ -188,6 +188,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(evidence); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
 	}
+	unrecognized := NewUnrecognizedSessions()
+	if err := rt.Metrics.Register(unrecognized); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm phiên không nhận ra: %w", err)
+	}
 	// Số khoảng đang chặn sau khôi phục và tuổi khoảng lâu nhất (06.1 Q50
 	// bước 5; LLD 9.1 mục 5.2), đọc bảng chặn mỗi lần scrape.
 	if err := rt.Metrics.Register(NewReceiveHoldCollector(db, rt.Log)); err != nil {
@@ -257,6 +261,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		UninstallSecrets:     secrets,          // Bộ mã hoá bí mật mới trước khi ghi Agent.
 		RejectedObservations: rejected,         // Đếm giờ Hello không dùng được.
 		RevocationEvidence:   evidence,         // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
+		UnrecognizedSessions: unrecognized,     // Tăng là database vừa lùi về bản cũ hoặc đồng hồ máy chủ sai.
 		CommandMetrics:       commandMetrics,   // Cùng bộ số đo với các consumer.
 		PolicyNotices:        policyNotices,    // Vòng phát chạy cùng các worker dưới đây.
 		PolicyMetrics:        policyMetrics,    // Cùng bộ số đo với vòng đếm Máy.

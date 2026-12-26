@@ -230,9 +230,7 @@ func (s *administrationService) replaceEnrollmentAgent(ctx context.Context, tx *
 	}
 	// Khoá Máy bao phủ các ứng viên còn lại. Không lấy khoá install ID của
 	// họ vì một lượt hỏi có thể giữ khoá đó trong lúc đang chờ khoá Máy.
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE enrollment_request SET status = CASE WHEN expires_at <= $3 THEN 'expired' ELSE 'stale' END, decided_at = $3
-		WHERE machine_id = $1 AND target_agent_id = $2 AND status = 'pending'`, machineID, previousID, token.now); err != nil {
+	if _, err := closePendingEnrollments(ctx, tx, machineID, previousID, token.now); err != nil {
 		return endedCommands{}, err
 	}
 	if _, err := revokeAgentCertificates(ctx, tx, previousID, "", token.now); err != nil {
