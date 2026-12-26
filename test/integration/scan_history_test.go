@@ -46,7 +46,7 @@ func TestScanHistoryUplink(t *testing.T) {
 		require.NoError(t, err)
 		return reply
 	}
-	require.Equal(t, uplink.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION, send(1, 2, 3, payload).GetReject().GetCode())
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION, send(1, 3, 3, payload).GetReject().GetCode())
 	require.Equal(t, uplink.RejectCode_REJECT_CODE_INVALID_BATCH, send(1, 1, 2, payload).GetReject().GetCode())
 	writer.once(failBeforeBroker)
 	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, send(1, 1, 3, payload).GetReject().GetCode())

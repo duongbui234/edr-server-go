@@ -17,7 +17,8 @@ import (
 
 // CancelCommand huỷ một lệnh còn ở Chờ gửi (LLD 9.3 mục 5.4). Ai có quyền ra
 // lệnh cũng huỷ được, kể cả lệnh của người khác, trong phạm vi nhóm của mình.
-// Huỷ lại lệnh đã huỷ, kể cả do hệ thống tự huỷ, thì trả hồ sơ cũ, không ghi gì.
+// Huỷ lại lệnh đã huỷ, kể cả do hệ thống tự huỷ, thì trả hồ sơ cũ, không ghi gì. Ngoại
+// lệ của lệnh khôi phục bị huỷ do QuarantineSweeper gỡ (LLD 9.4 mục 6.3).
 //
 // Lỗi: PERMISSION_DENIED khi sai vai trò; INVALID_ARGUMENT khi mã sai dạng;
 // NOT_FOUND khi không có lệnh hoặc lệnh ngoài phạm vi; FAILED_PRECONDITION với
@@ -99,7 +100,7 @@ func (s *commandService) cancel(ctx context.Context, scope adminScope, event aud
 		return nil, rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.CommandEnded, "Lệnh đã kết thúc."), nil
 	}
 	command, err = scanCommand(tx.QueryRowContext(ctx, `
-		SELECT `+commandColumns+` FROM agent_command cmd JOIN agent a USING (agent_id) WHERE cmd.command_id = $1`, id))
+		SELECT `+commandColumns+` FROM `+commandSource+` WHERE cmd.command_id = $1`, id))
 	if err != nil {
 		return nil, nil, fmt.Errorf("đọc lại lệnh: %w", err)
 	}

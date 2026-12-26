@@ -11,7 +11,8 @@
 #               Đạt khi luật chậm nhất trễ dưới 10 giây, không có khoảng trống
 #               phát hiện, và Ack, tra cứu vẫn đạt ngưỡng của bài steady.
 #   policy      tải như steady qua hai Agent Gateway. Sau một quãng không đổi gì,
-#               đổi policy nhóm gốc ba lần cách nhau, rồi hai lần sát nhau. Đạt
+#               đổi policy nhóm gốc ba lần cách nhau, rồi hai lần sát nhau. Mỗi lần
+#               đổi lịch quét và cả danh sách loại trừ, dài gần hết trần (LLD 9.4). Đạt
 #               khi lần nào Agent cuối cũng báo đã áp trong 60 giây, mọi Agent
 #               dừng ở bản cuối, và Ack lúc đổi không xấu hơn lúc không đổi.
 # Bài có sự cố phát 1 phút trước, 5 phút trong và 5 phút sau sự cố, để thấy
@@ -41,6 +42,8 @@
 #                             bài policy: quãng không đổi gì ở đầu, và quãng dành cho
 #                             mỗi lần đổi (120, 75). Bài dài bằng quãng đầu cộng bốn
 #                             lần đổi, tức 420 giây.
+#   EDR_LOAD_POLICY_ENTRIES   bài policy: số mục loại trừ quét của nhóm gốc (500, là trần),
+#                             mỗi mục là một đường dẫn khoảng 1.000 byte.
 #   EDR_LOAD_LAB_PROJECT      tiền tố project Compose (edr-load-<pid>); project
 #                             của một bài là <tiền tố>-<bài>
 #   EDR_LOAD_LAB_PORT         cổng HTTPS của API Gateway trên 127.0.0.1 (17443)
@@ -62,6 +65,7 @@ filter_rules="${EDR_LOAD_FILTER_RULES:-50}"
 count_rules="${EDR_LOAD_COUNT_RULES:-10}"
 policy_quiet="${EDR_LOAD_POLICY_QUIET_SECONDS:-120}"
 policy_step="${EDR_LOAD_POLICY_STEP_SECONDS:-75}"
+policy_entries="${EDR_LOAD_POLICY_ENTRIES:-500}"
 # Nhóm gốc "Toàn tổ chức", ID cố định do migration 00025 của Agent Management tạo.
 root_group=00000000-0000-4000-8000-000000000001
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
@@ -94,6 +98,7 @@ done
 # Mỗi lần đổi được chờ policy_step trừ 5 giây. Chờ ngắn hơn ngưỡng 60 giây thì một
 # lần chậm không có số đo.
 ((policy_step >= 66)) || { echo "EDR_LOAD_POLICY_STEP_SECONDS phải từ 66" >&2; exit 1; }
+((policy_entries >= 1 && policy_entries <= 500)) || { echo "EDR_LOAD_POLICY_ENTRIES phải từ 1 tới 500" >&2; exit 1; }
 ((agents >= 2)) || { echo "EDR_LOAD_AGENTS phải từ 2 (bài network cần một Agent gửi đều)" >&2; exit 1; }
 mkdir -p "$out_root"
 
@@ -282,36 +287,41 @@ run_test() (
     jq -e '.mode == "alert"' <<<"$out" >/dev/null || { echo "[$test] không bật được luật $1: $out" >&2; return 1; }
   }
 
-  # save_root_schedule lưu lịch quét nhanh hằng ngày lúc $2 (HH:MM) cho nhóm gốc như
-  # Administrator bấm Lưu ở trang Nhóm, rồi ghi tên lần đổi $1, giờ gửi, giờ có phản
-  # hồi và chuỗi băm của policy đích vào biến change. Chuỗi băm đọc từ database vì API
-  # không trả nó. Trả 1 khi API từ chối, kèm phản hồi.
-  save_root_schedule() {
+  # save_root_policy lưu cho nhóm gốc lịch quét nhanh hằng ngày lúc $2 (HH:MM) và một danh
+  # sách loại trừ mới hoàn toàn mang tên lần đổi $1, như Administrator bấm Lưu ở trang Nhóm.
+  # Rồi ghi tên lần đổi, giờ gửi, giờ có phản hồi và chuỗi băm danh sách đích vào biến
+  # change. Chuỗi băm đọc từ database vì API không trả nó. Trả 1 khi API từ chối, kèm phản hồi.
+  save_root_policy() {
     local version body out sent
     version="$(console_curl -b "$admin_jar" "$base/api/v1/agent-groups/$root_group/policy" | jq -er '.version')" ||
       { echo "[$test] không đọc được policy của nhóm gốc" >&2; return 1; }
-    body="$(jq -cn --argjson version "$version" --arg time "$2" \
-      '{expected_version: $version, dry_run: false, confirmed_losses: null,
-        scan_schedule: {value: {mode: "quick", days: [1, 2, 3, 4, 5, 6, 7], time: $time}, locked: false}}')" || return 1
+    # Bốn thư mục con 200 ký tự và một thư mục 150 ký tự: đường dẫn dài gần trần 1.024 byte.
+    body="$(jq -cn --argjson version "$version" --arg time "$2" --arg name "$1" --argjson entries "$policy_entries" \
+      '("a" * 200) as $part | {expected_version: $version, dry_run: false, confirmed_losses: null,
+        scan_schedule: {value: {mode: "quick", days: [1, 2, 3, 4, 5, 6, 7], time: $time}, locked: false},
+        scan_exclusions: {locked: false, entries: [range($entries) |
+          {kind: "folder", value: "C:\\ThuTai\\\($name)-\(.)\\\([$part, $part, $part, $part, $part[:150]] | join("\\"))", note: $name}]}}')" || return 1
     sent="$(now_ms)"
     out="$(console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/json' -X PUT \
-      --data-binary "$body" "$base/api/v1/agent-groups/$root_group/policy")" || return 1
+      --data-binary @- "$base/api/v1/agent-groups/$root_group/policy" <<<"$body")" || return 1
     change="$1"$'\t'"$sent"$'\t'"$(now_ms)"
     jq -e --argjson version "$version" '.version == $version + 1' <<<"$out" >/dev/null ||
-      { echo "[$test] không lưu được policy lần $1: $out" >&2; return 1; }
-    change+=$'\t'"$(psql_management "SELECT encode(digest, 'hex') FROM agent_group_policy_target
-      WHERE group_id = '$root_group' AND section = 'scan_schedule'")"
+      { echo "[$test] không lưu được policy lần $1: ${out:0:1000}" >&2; return 1; }
+    change+=$'\t'"$(psql_management "SELECT encode(digest, 'hex') FROM agent_group_list_target
+      WHERE group_id = '$root_group' AND section = 'scan_exclusions'")"
   }
 
-  # wait_policy_applied chờ tới khi server thấy mọi Agent đang dùng policy đích, tối đa
-  # $1 giây, rồi in số Agent đã áp và giờ (ms) nhận báo cáo cuối cùng của chúng. Hết
-  # hạn thì in số đang có; load-report tính là không đạt.
+  # wait_policy_applied chờ tới khi server thấy mọi Agent đang dùng cả lịch lẫn danh sách
+  # đích, tối đa $1 giây, rồi in số Agent đã áp và giờ (ms) nhận báo cáo cuối cùng của
+  # chúng. Hết hạn thì in số đang có; load-report tính là không đạt.
   wait_policy_applied() {
     local until=$((SECONDS + $1)) row=""
     while :; do
-      row="$(psql_management "SELECT count(*), (extract(epoch FROM max(p.reported_at)) * 1000)::bigint
+      row="$(psql_management "SELECT count(*), (extract(epoch FROM max(greatest(p.reported_at, q.reported_at))) * 1000)::bigint
         FROM agent a JOIN agent_group_policy_target t ON t.group_id = a.group_id AND t.section = 'scan_schedule'
-        JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = t.section AND p.applied_digest = t.digest")" || row=$'0\t'
+        JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = t.section AND p.applied_digest = t.digest
+        JOIN agent_group_list_target l ON l.group_id = a.group_id AND l.section = 'scan_exclusions'
+        JOIN agent_policy q ON q.agent_id = a.agent_id AND q.section = l.section AND q.applied_digest = l.digest")" || row=$'0\t'
       if [[ "${row%%$'\t'*}" == "$agents" ]] || ((SECONDS >= until)); then break; fi
       sleep 1
     done
@@ -320,22 +330,22 @@ run_test() (
 
   # change_policies chạy năm lần đổi của bài policy và ghi changes.tsv: tên, giờ gửi, giờ
   # có phản hồi, chuỗi băm, số Agent đã áp, giờ nhận báo cáo cuối. $1 là giờ bắt đầu phát
-  # (giây Unix). Mỗi lần một giờ hẹn khác để nội dung luôn đổi; Agent của bài tải không
-  # quét nên giờ nào cũng được.
+  # (giây Unix). Mỗi lần một giờ hẹn và một danh sách khác để nội dung luôn đổi; Agent của
+  # bài tải không quét nên giờ nào cũng được.
   change_policies() {
     local n change applied
     for n in 1 2 3; do
       sleep_until $(($1 + policy_quiet + (n - 1) * policy_step))
-      save_root_schedule "doi-$n" "01:0$n" || return 1
+      save_root_policy "doi-$n" "01:0$n" || return 1
       # Chờ quá ngưỡng 60 giây một chút, để lần chậm vẫn có số đo thật.
       applied="$(wait_policy_applied $((policy_step - 5)))"
       printf '%s\t%s\n' "$change" "$applied" >>"$dir/changes.tsv"
       echo "[$test] doi-$n: ${applied%%$'\t'*}/$agents Agent đã áp"
     done
     sleep_until $(($1 + policy_quiet + 3 * policy_step))
-    save_root_schedule sat-1 02:01 || return 1
+    save_root_policy sat-1 02:01 || return 1
     printf '%s\t\t\n' "$change" >>"$dir/changes.tsv" # Bị thay ngay nên không chờ.
-    save_root_schedule sat-2 02:02 || return 1
+    save_root_policy sat-2 02:02 || return 1
     applied="$(wait_policy_applied $((policy_step - 5)))"
     printf '%s\t%s\n' "$change" "$applied" >>"$dir/changes.tsv"
     echo "[$test] sat-2: ${applied%%$'\t'*}/$agents Agent đã áp"
@@ -607,6 +617,11 @@ YAML
   fi
   if [[ "$test" == policy ]]; then
     change_policies "$start"
+    {
+      echo "POLICY_ENTRIES=$policy_entries"
+      echo "POLICY_BYTES=$(psql_management "SELECT octet_length(c.content) FROM agent_group_list_target t JOIN agent_policy_content c USING (digest)
+        WHERE t.group_id = '$root_group' AND t.section = 'scan_exclusions'")"
+    } >>"$dir/meta.env"
   fi
 
   local rc sim_failed=0 name

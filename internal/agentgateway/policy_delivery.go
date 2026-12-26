@@ -89,24 +89,30 @@ func (s *sessionServer) deliverPolicy(ctx context.Context, stream uplink.AgentSe
 //   - Không trả lời PolicyUpdate mới nhất. Nó nói về một bản mà Agent Management đã xoá khỏi hồ sơ, nên ghi vào
 //     thì trang có thể hiện Đã áp dụng trong khi Agent đang chuyển sang bản khác (LLD 9.3 mục 21).
 //   - Agent đã báo quá policyReportLimit lần trong một phút. Chỉ báo cáo đúng số mới tính vào trần.
-func (s *sessionServer) forwardPolicyReport(ctx context.Context, ref *am.SessionRef, report *uplink.PolicyReport, latest uint32, log *slog.Logger) {
+//
+// Trả true khi báo cáo vừa làm một lệnh gửi được: lệnh khôi phục tệp chờ Agent nhận danh sách ngoại lệ (LLD 9.4 mục
+// 6.1). Bên gọi hỏi lệnh ngay thay vì đợi lần đối chiếu.
+func (s *sessionServer) forwardPolicyReport(ctx context.Context, ref *am.SessionRef, report *uplink.PolicyReport, latest uint32, log *slog.Logger) bool {
 	if latest == 0 || report.GetUpdateSeq() != latest {
 		log.DebugContext(ctx, "bỏ báo cáo policy cũ", "update_seq", report.GetUpdateSeq(), "latest", latest)
-		return
+		return false
 	}
 	if wait := s.policyReportLimit.take(ref.GetAgentId(), 1); wait > 0 {
 		s.policyReportThrottled.Inc()
 		// Mức debug: Agent gửi dồn không được làm đầy log; bộ đếm báo cho vận hành.
 		log.DebugContext(ctx, "Agent vượt trần báo cáo policy", "wait", wait)
-		return
+		return false
 	}
 	callCtx, cancel := context.WithTimeout(ctx, s.amTimeout)
 	defer cancel()
-	if _, err := s.policies.ReportPolicy(callCtx, &am.ReportPolicyRequest{
+	saved, err := s.policies.ReportPolicy(callCtx, &am.ReportPolicyRequest{
 		GatewayInstanceId: s.instanceID,         // Như FetchPolicy.
 		Session:           ref,                  // Danh tính của stream, không phải của nội dung báo cáo.
 		Sections:          report.GetSections(), // Chép nguyên.
-	}); err != nil {
+	})
+	if err != nil {
 		log.WarnContext(ctx, "không chuyển được báo cáo policy", "err", err)
+		return false
 	}
+	return saved.GetCommandsWaiting()
 }

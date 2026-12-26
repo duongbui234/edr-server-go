@@ -484,19 +484,20 @@ func (x *ReadEventsResponse) GetLastIngestAt() *timestamppb.Timestamp {
 
 // Một sự kiện đã chuẩn hoá OCSF như kho lưu, sau khi lọc trường nhạy cảm.
 type EventItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`             // Định danh logic từ kho.
-	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`             // Bản cài đã gửi sự kiện.
-	Hostname      string                 `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`                          // Tên lúc nhận lần đầu, rỗng nếu chưa biết.
-	ClassUid      uint32                 `protobuf:"varint,4,opt,name=class_uid,json=classUid,proto3" json:"class_uid,omitempty"`         // Loại OCSF.
-	StatusId      uint32                 `protobuf:"varint,5,opt,name=status_id,json=statusId,proto3" json:"status_id,omitempty"`         // Kết quả OCSF.
-	OcsfVersion   string                 `protobuf:"bytes,6,opt,name=ocsf_version,json=ocsfVersion,proto3" json:"ocsf_version,omitempty"` // Phiên bản lược đồ chuẩn hoá.
-	Time          *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=time,proto3" json:"time,omitempty"`                                  // Giờ phát sinh.
-	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`    // Giờ nhận.
-	IngestTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=ingest_time,json=ingestTime,proto3" json:"ingest_time,omitempty"`    // Giờ ghi kho.
-	OcsfJson      []byte                 `protobuf:"bytes,10,opt,name=ocsf_json,json=ocsfJson,proto3" json:"ocsf_json,omitempty"`         // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	EventId          string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`                               // Định danh logic từ kho.
+	AgentId          string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`                               // Bản cài đã gửi sự kiện.
+	Hostname         string                 `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`                                            // Tên lúc nhận lần đầu, rỗng nếu chưa biết.
+	ClassUid         uint32                 `protobuf:"varint,4,opt,name=class_uid,json=classUid,proto3" json:"class_uid,omitempty"`                           // Loại OCSF.
+	StatusId         uint32                 `protobuf:"varint,5,opt,name=status_id,json=statusId,proto3" json:"status_id,omitempty"`                           // Kết quả OCSF.
+	OcsfVersion      string                 `protobuf:"bytes,6,opt,name=ocsf_version,json=ocsfVersion,proto3" json:"ocsf_version,omitempty"`                   // Phiên bản lược đồ chuẩn hoá.
+	Time             *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=time,proto3" json:"time,omitempty"`                                                    // Giờ phát sinh.
+	ReceivedAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`                      // Giờ nhận.
+	IngestTime       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=ingest_time,json=ingestTime,proto3" json:"ingest_time,omitempty"`                      // Giờ ghi kho.
+	OcsfJson         []byte                 `protobuf:"bytes,10,opt,name=ocsf_json,json=ocsfJson,proto3" json:"ocsf_json,omitempty"`                           // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+	QuarantineItemId string                 `protobuf:"bytes,11,opt,name=quarantine_item_id,json=quarantineItemId,proto3" json:"quarantine_item_id,omitempty"` // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có. Chỉ có khi đọc theo ID, không có ở danh sách và kết quả tìm.
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EventItem) Reset() {
@@ -597,6 +598,13 @@ func (x *EventItem) GetOcsfJson() []byte {
 		return x.OcsfJson
 	}
 	return nil
+}
+
+func (x *EventItem) GetQuarantineItemId() string {
+	if x != nil {
+		return x.QuarantineItemId
+	}
+	return ""
 }
 
 // Một lượt tìm bằng câu truy vấn. API Gateway điền actor và holds như ReadEventsRequest.
@@ -2698,6 +2706,7 @@ type ProcessNode struct {
 	UserName      string                 `protobuf:"bytes,10,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`                                                   // Tài khoản chạy tiến trình.
 	EventId       string                 `protobuf:"bytes,11,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`                                                      // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
 	EventTime     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`                                                // Giờ phát sinh của sự kiện khởi chạy.
+	Blocked       bool                   `protobuf:"varint,13,opt,name=blocked,proto3" json:"blocked,omitempty"`                                                                    // Chặn ứng dụng không cho chạy: tiến trình chưa bao giờ chạy, không có con (LLD 9.4 mục 8.2).
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2816,6 +2825,13 @@ func (x *ProcessNode) GetEventTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ProcessNode) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
+}
+
 var File_edr_internal_eventsearch_v1_event_search_proto protoreflect.FileDescriptor
 
 const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
@@ -2849,7 +2865,7 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2&.edr.internal.eventsearch.v1.EventItemR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\x12@\n" +
-	"\x0elast_ingest_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\flastIngestAt\"\x81\x03\n" +
+	"\x0elast_ingest_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\flastIngestAt\"\xaf\x03\n" +
 	"\tEventItem\x12\x19\n" +
 	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1a\n" +
@@ -2863,7 +2879,8 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\vingest_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"ingestTime\x12\x1b\n" +
 	"\tocsf_json\x18\n" +
-	" \x01(\fR\bocsfJson\"\x95\x04\n" +
+	" \x01(\fR\bocsfJson\x12,\n" +
+	"\x12quarantine_item_id\x18\v \x01(\tR\x10quarantineItemId\"\x95\x04\n" +
 	"\x13SearchEventsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12M\n" +
 	"\x05holds\x18\x02 \x01(\v27.edr.internal.agentmanagement.v1.GetUplinkHoldsResponseR\x05holds\x12\x14\n" +
@@ -3043,7 +3060,7 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x05nodes\x18\x01 \x03(\v2(.edr.internal.eventsearch.v1.ProcessNodeR\x05nodes\x12\"\n" +
 	"\rfocus_node_id\x18\x02 \x01(\tR\vfocusNodeId\x12\x1c\n" +
 	"\ttruncated\x18\x03 \x01(\bR\ttruncated\x12\x1a\n" +
-	"\bcomplete\x18\x04 \x01(\bR\bcomplete\"\xd0\x03\n" +
+	"\bcomplete\x18\x04 \x01(\bR\bcomplete\"\xea\x03\n" +
 	"\vProcessNode\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12$\n" +
 	"\x0eparent_node_id\x18\x02 \x01(\tR\fparentNodeId\x12H\n" +
@@ -3060,7 +3077,8 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	" \x01(\tR\buserName\x12\x19\n" +
 	"\bevent_id\x18\v \x01(\tR\aeventId\x129\n" +
 	"\n" +
-	"event_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\teventTime*\x91\x01\n" +
+	"event_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\teventTime\x12\x18\n" +
+	"\ablocked\x18\r \x01(\bR\ablocked*\x91\x01\n" +
 	"\n" +
 	"ParentLink\x12\x1b\n" +
 	"\x17PARENT_LINK_UNSPECIFIED\x10\x00\x12\x15\n" +

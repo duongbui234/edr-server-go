@@ -32,8 +32,9 @@ type LoadConfig struct {
 	// qua Config.GatewayAddr. Tên trong chứng chỉ vẫn kiểm theo
 	// Config.ServerName, nên phải đặt nó khi các địa chỉ khác tên đó.
 	GatewayAddrs []string
-	// Policy: Agent khai hỗ trợ policy, áp và báo cáo từng PolicyUpdate, ghi
-	// policies.csv. Không quét theo lịch: bài thử chỉ đo đường phân phối.
+	// Policy: Agent khai hỗ trợ cả bốn mục policy, áp và báo cáo từng
+	// PolicyUpdate, ghi policies.csv. Không quét theo lịch, không đụng tệp nào:
+	// bài thử chỉ đo đường phân phối.
 	Policy bool
 	// Agents: số Agent trong tiến trình, dương.
 	Agents int
@@ -114,8 +115,8 @@ type LoadAgentResult struct {
 	FirstEventAt, LastEventAt time.Time
 	// Error: lỗi khiến Agent dừng gửi hoặc phát sinh; rỗng khi không có.
 	Error string
-	// PolicyDigest: chuỗi băm (hex) của lịch quét trên đĩa lúc kết thúc; rỗng
-	// khi chưa áp bản nào hoặc bài không bật Policy.
+	// PolicyDigest: chuỗi băm (hex) của danh sách loại trừ quét trên đĩa lúc
+	// kết thúc; rỗng khi chưa áp bản nào hoặc bài không bật Policy.
 	PolicyDigest string
 }
 
@@ -231,6 +232,7 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		}
 		if lc.Policy {
 			a.cfg.Policy = &PolicySupport{OnPolicy: run.onPolicy(a)}
+			a.cfg.Files = &FileSupport{} // Để khai thêm ba mục về tệp; vòng gửi của bài tải không chạy khu cách ly.
 			a.cfg.policy = newPolicyAgent(a.cfg, a.st, newMachineTime(clock, a.cfg.Policy), nil)
 		}
 		a.cfg.Hostname = a.hostname // Status cập nhật tên Máy theo Agent.
@@ -683,7 +685,7 @@ func (a *loadAgent) result(ctx context.Context) (LoadAgentResult, error) {
 		Index: a.index, Hostname: a.hostname, AgentID: a.id.AgentID, QueueEpoch: epoch,
 		Generated: a.generated, AckedSeq: progress.AckedSeq, Batches: a.batches,
 		FirstEventAt: a.first, LastEventAt: a.last,
-		PolicyDigest: hex.EncodeToString(digests[uplinkv1.PolicySection_POLICY_SECTION_SCAN_SCHEDULE]),
+		PolicyDigest: hex.EncodeToString(digests[uplinkv1.PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS]),
 	}
 	if a.sender != nil {
 		res.Sessions, res.Retries, res.Degraded = a.sender.report.Sessions, a.sender.report.Retries, a.sender.report.Degraded

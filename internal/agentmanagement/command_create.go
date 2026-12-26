@@ -116,24 +116,37 @@ func checkScanRequest(req *am.CreateScanCommandsRequest) (scanRequest, error) {
 	default:
 		return scanRequest{}, adminInvalid()
 	}
-	// So bằng giây trước khi nhân: một số rất lớn nhân với time.Second bị tràn và
-	// có thể rơi vào khoảng hợp lệ.
-	seconds := req.GetExpiresInSeconds()
-	if seconds < int64(contract.MinCommandTTL/time.Second) || seconds > int64(contract.MaxCommandTTL/time.Second) {
-		return scanRequest{}, adminInvalid()
-	}
-	in.ttl = time.Duration(seconds) * time.Second
-	switch len(req.GetAlertId()) {
-	case 0:
-	case alertIDBytes:
-		in.alertID = req.GetAlertId()
-	default:
-		return scanRequest{}, adminInvalid()
+	if in.ttl, in.alertID, err = checkCommandTerms(req.GetExpiresInSeconds(), req.GetAlertId()); err != nil {
+		return scanRequest{}, err
 	}
 	if len(in.agentIDs) == 0 {
 		return scanRequest{}, adminInvalid()
 	}
 	return in, nil
+}
+
+// checkCommandTerms kiểm hai phần chung của yêu cầu quét và yêu cầu khôi phục tệp.
+//
+// Tham số:
+//   - seconds: hạn của lệnh, từ MinCommandTTL tới MaxCommandTTL.
+//   - alertID: cảnh báo dẫn tới lệnh, 32 byte; rỗng khi tạo từ trang Máy.
+//
+// Trả hạn và ID cảnh báo (nil khi không có), hoặc INVALID_REQUEST.
+func checkCommandTerms(seconds int64, alertID []byte) (time.Duration, []byte, error) {
+	// So bằng giây trước khi nhân: một số rất lớn nhân với time.Second bị tràn và
+	// có thể rơi vào khoảng hợp lệ.
+	if seconds < int64(contract.MinCommandTTL/time.Second) || seconds > int64(contract.MaxCommandTTL/time.Second) {
+		return 0, nil, adminInvalid()
+	}
+	ttl := time.Duration(seconds) * time.Second
+	switch len(alertID) {
+	case 0:
+		return ttl, nil, nil
+	case alertIDBytes:
+		return ttl, alertID, nil
+	default:
+		return 0, nil, adminInvalid()
+	}
 }
 
 // digest băm nội dung yêu cầu, để cùng batch_id mà khác nội dung thì bị từ chối.
@@ -187,7 +200,10 @@ func (s *commandService) createScan(ctx context.Context, scope adminScope, event
 	if err != nil {
 		return nil, err
 	}
-	created, err := s.insertScans(ctx, tx, event.ActorID, author, in, eligible, now)
+	created, err := insertCommands(ctx, tx, s.lostAfter, newCommand{
+		batchID: in.batchID, kind: contract.CommandKindScan, mode: in.mode, alertID: in.alertID,
+		ttl: in.ttl, actorID: event.ActorID, author: author,
+	}, eligible, now)
 	if err != nil {
 		return nil, err
 	}
@@ -326,13 +342,9 @@ func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs [
 func readScanTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs []string) (map[string]scanTarget, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.agent_id, a.machine_id, a.hostname, a.group_id,
-		       COALESCE(CASE WHEN a.lifecycle NOT IN ('active', 'lost') THEN a.lifecycle::text -- replaced, unenrolled, uninstalled.
-		                     WHEN c.serial_hex IS NULL THEN 'certificate_revoked'
-		                     WHEN c.not_after <= statement_timestamp() THEN 'certificate_expired' -- Đồng hồ PostgreSQL đặt hạn này, và cũng là đồng hồ kiểm phiên.
-		                END, ''), -- Rỗng là còn nhận lệnh được.
+		       `+agentEndedReason+`,
 		       `+supportsScan+`
-		FROM agent a
-		LEFT JOIN agent_certificate c ON c.agent_id = a.agent_id AND c.revoked_at IS NULL -- Nhiều nhất một dòng, nhờ chỉ mục agent_certificate_one_valid.
+		FROM agent a`+agentValidCertificate+`
 		WHERE a.agent_id = ANY($1::uuid[])`, agentIDs)
 	if err != nil {
 		return nil, fmt.Errorf("đọc tình trạng bản cài: %w", err)
@@ -412,15 +424,29 @@ func openScans(ctx context.Context, tx *sql.Tx, agentIDs []string, now time.Time
 	return open, nil
 }
 
-// insertScans thêm một lệnh Chờ gửi cho mỗi bản cài, bằng một câu INSERT.
+// newCommand là phần chung của các lệnh trong một lần thêm.
+type newCommand struct {
+	batchID uuid.UUID      // Đợt lệnh.
+	kind    string         // contract.CommandKind*.
+	mode    string         // Kiểu quét; lệnh khôi phục ghi ScanModeQuick cho có, vì bản cũ không đọc được NULL.
+	itemID  sql.NullString // Mục cách ly; chỉ có ở lệnh khôi phục.
+	alertID []byte         // Cảnh báo dẫn tới lệnh; nil khi tạo từ trang Máy.
+	ttl     time.Duration  // Hạn tính từ lúc tạo.
+	actorID string         // Người tạo.
+	author  string         // Tên đăng nhập của người tạo, để danh sách không phải hỏi Identity & Access.
+}
+
+// insertCommands thêm một lệnh Chờ gửi cho mỗi bản cài, bằng một câu INSERT.
 //
 // Tham số:
-//   - actorID, author: ID và tên đăng nhập của người tạo.
-//   - in:              kiểu quét, hạn, đợt và cảnh báo của yêu cầu.
-//   - agentIDs:        các bản cài tạo được, từ assessTargets.
+//   - tx:        giao dịch đã giữ khoá dòng của các bản cài.
+//   - lostAfter: tham số của phép tính online dùng chung với trang Máy.
+//   - in:        nội dung chung của các lệnh.
+//   - agentIDs:  các bản cài nhận lệnh; rỗng thì không làm gì.
+//   - now:       giờ tạo, theo đồng hồ Agent Management.
 //
-// Trả mã lệnh theo agent_id.
-func (s *commandService) insertScans(ctx context.Context, tx *sql.Tx, actorID, author string, in scanRequest, agentIDs []string, now time.Time) (map[string]uuid.UUID, error) {
+// Trả mã lệnh theo agent_id, hoặc lỗi database.
+func insertCommands(ctx context.Context, tx *sql.Tx, lostAfter time.Duration, in newCommand, agentIDs []string, now time.Time) (map[string]uuid.UUID, error) {
 	created := make(map[string]uuid.UUID, len(agentIDs))
 	if len(agentIDs) == 0 {
 		return created, nil
@@ -435,12 +461,12 @@ func (s *commandService) insertScans(ctx context.Context, tx *sql.Tx, actorID, a
 	// gian nhận lệnh.
 	if _, err := tx.ExecContext(ctx, machinePresenceClock+`
 		INSERT INTO agent_command (command_id, batch_id, agent_id, kind, scan_mode, alert_id, created_at, created_by, created_by_name,
-		                           agent_online, expires_at, last_activity_at)
-		SELECT new.command_id, $6::uuid, a.agent_id, $7::text, $8::text, $9::bytea, $1, $10::uuid, $11::text, state.connection = 'online', $12::timestamptz, $1
+		                           agent_online, expires_at, last_activity_at, item_id)
+		SELECT new.command_id, $6::uuid, a.agent_id, $7::text, $8::text, $9::bytea, $1, $10::uuid, $11::text, state.connection = 'online', $12::timestamptz, $1, $13::text
 		FROM unnest($4::uuid[], $5::uuid[]) AS new(command_id, agent_id)
 		JOIN agent a ON a.agent_id = new.agent_id`+machineConnectionJoin,
-		now, agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), commandIDs, agentIDs,
-		in.batchID, contract.CommandKindScan, in.mode, in.alertID, actorID, author, now.Add(in.ttl)); err != nil {
+		now, agentpresencecontract.SilenceTimeout.Seconds(), lostAfter.Seconds(), commandIDs, agentIDs,
+		in.batchID, in.kind, in.mode, in.alertID, in.actorID, in.author, now.Add(in.ttl), in.itemID); err != nil {
 		return nil, fmt.Errorf("thêm lệnh: %w", err)
 	}
 	return created, nil
@@ -495,10 +521,16 @@ type commandAuditDetails struct {
 
 // writeAudit thêm event kèm details vào giao dịch tx của bên gọi.
 func (s *commandService) writeAudit(ctx context.Context, tx *sql.Tx, event audit.Event, details commandAuditDetails) error {
+	return writeAuditDetails(ctx, tx, s.audit, event, details)
+}
+
+// writeAuditDetails thêm event vào giao dịch tx của bên gọi, với details đóng gói thành
+// JSON. Trả lỗi đóng gói, hoặc audit.ErrWrite; bên gọi phải huỷ cả giao dịch.
+func writeAuditDetails(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, event audit.Event, details any) error {
 	raw, err := json.Marshal(details)
 	if err != nil {
 		return fmt.Errorf("đóng gói bằng chứng kiểm toán: %w", err)
 	}
 	event.Details = raw
-	return s.audit.Write(ctx, tx, event)
+	return recorder.Write(ctx, tx, event)
 }

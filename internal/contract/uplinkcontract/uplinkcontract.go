@@ -26,6 +26,11 @@ const AlertPayloadV1 = 1
 // ScanPayloadV1 là payload_version của ScanBatchV1 trên luồng SCAN (06.4 mục 3).
 const ScanPayloadV1 = 1
 
+// ScanPayloadV2 là payload_version của lô ScanBatchV1 chỉ chứa các phần bản kê cách ly (LLD 9.4 mục 8.1). Bản kê
+// đi lô riêng có số riêng để Gateway bản cũ từ chối bằng UNSUPPORTED_VERSION, là mã Agent giữ bản ghi và thử lại ở
+// phiên sau, thay vì INVALID_BATCH, là mã làm luồng SCAN dừng hẳn.
+const ScanPayloadV2 = 2
+
 // StatusPayloadV1 là payload_version của StatusBatchV1 trên STREAM_STATUS
 // (06.1 việc mở 14, đề xuất chưa chốt). Gateway không chuyển Status sang
 // OCSF mà phát từng phần tử lên agent.status cho Agent Management.

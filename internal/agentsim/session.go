@@ -79,6 +79,20 @@ func stopsStream(code uplinkv1.RejectCode) bool {
 	return false
 }
 
+// heldForNextSession cho biết một lô bị từ chối UNSUPPORTED_VERSION có được giữ
+// lại và thử ở phiên sau không, thay vì dừng luồng để đối soát. Đúng với hai loại
+// lô mà Gateway bị lùi về bản cũ chưa biết nhận: kết quả lệnh (LLD 9.3 mục 7 quy
+// tắc 11) và bản kê cách ly (LLD 9.4 mục 8.1).
+//
+// Tham số:
+//   - stream:  luồng của lô.
+//   - version: payload_version của lô; luồng SCAN phiên bản 1 thì mọi Gateway đều
+//     nhận, nên bị từ chối vẫn là lỗi phần mềm.
+func heldForNextSession(stream uplinkv1.Stream, version uint32) bool {
+	return stream == uplinkv1.Stream_STREAM_COMMAND_RESULT ||
+		(stream == uplinkv1.Stream_STREAM_SCAN && version == uplinkcontract.ScanPayloadV2)
+}
+
 // Session là một phiên AgentSession/Connect đang mở.
 type Session struct {
 	// conn: kết nối mTLS tới Gateway; Close đóng nó.
@@ -128,9 +142,9 @@ type Session struct {
 	// CloseSend chạy song song; cũng nhờ vậy mà Hello của phiên sau luôn nói
 	// đúng bản đang dùng (LLD 9.3 mục 24 bước 3).
 	stopPolicy, policyDone chan struct{}
-	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
-	// Chỉ vòng gửi đọc và ghi.
-	resultsUnsupported bool
+	// held: các luồng Gateway của phiên này không nhận, giữ bản ghi tới phiên sau
+	// thay vì dừng để đối soát (heldForNextSession). Chỉ vòng gửi đọc và ghi.
+	held map[uplinkv1.Stream]bool
 	// beforeTelemetry: việc chen vào ngay trước mỗi lô telemetry, để luồng gấp
 	// không chờ hết hàng dồn. nil thì không có. Lỗi của nó dừng lần gửi.
 	beforeTelemetry func(context.Context) error
@@ -191,7 +205,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	switch {
 	case cfg.runner != nil:
 		// runner và policy dùng chung một machineTime nên ghi giờ server một lần là đủ.
-		push.hello, push.command, commands = cfg.runner.opened, cfg.runner.accept, cfg.Commands.supported()
+		push.hello, push.command, commands = cfg.runner.opened, cfg.runner.accept, cfg.supportedCommands()
 	case cfg.policy != nil:
 		push.hello = cfg.policy.time.opened
 	}
@@ -473,8 +487,9 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 // Tham số:
 //   - ctx:            huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
 //   - stream:         luồng cần gửi.
-//   - payloadVersion: payload_version của kiểu lô trên luồng đó
-//     (uplinkcontract.TelemetryPayloadV1, uplinkcontract.StatusPayloadV1).
+//   - payloadVersion: payload_version thường của kiểu lô trên luồng đó
+//     (uplinkcontract.TelemetryPayloadV1, uplinkcontract.StatusPayloadV1); bản
+//     ghi có phiên bản riêng thì lô của nó dùng phiên bản đó.
 //
 // Trả và lỗi như Flush, với mốc và Ack của chính luồng stream.
 func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, payloadVersion uint32) (FlushResult, error) {
@@ -482,7 +497,7 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 	if err := s.st.checkRunning(ctx, stream); err != nil {
 		return res, err
 	}
-	if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && s.resultsUnsupported {
+	if s.held[stream] {
 		return res, nil
 	}
 	for {
@@ -491,9 +506,13 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		// này lưu Ack, nên lần đọc sau không thấy khoảng nghĩa là lúc đọc lô
 		// cũng chưa có, và lô bắt đầu ngay sau mốc. Đọc ngược lại thì lô có
 		// thể nhảy qua khoảng chưa khai và bị SEQ_GAP.
-		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
+		batch, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil {
 			return res, err
+		}
+		first, items, version := batch.first, batch.items, payloadVersion
+		if batch.version != streamVersion {
+			version = batch.version
 		}
 		gap, err := s.st.pendingGap(ctx, stream)
 		if err != nil {
@@ -531,7 +550,7 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			Stream:         stream,
 			FirstSeq:       first,
 			Count:          uint32(len(items)), // #nosec G115 -- tối đa MaxBatchRecords
-			PayloadVersion: payloadVersion,
+			PayloadVersion: version,
 			// TelemetryBatchV1 và StatusBatchV1 cùng giữ phần tử ở trường 1,
 			// nên một cách ghép dùng được cho cả hai luồng.
 			Payload: telemetryPayload(items),
@@ -541,10 +560,11 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
-			if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION {
-				// Gateway bị lùi về bản chưa nhận kết quả lệnh (LLD 9.3 mục 7
-				// quy tắc 11): giữ bản ghi, thử lại ở phiên sau.
-				s.resultsUnsupported = true
+			if r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION && heldForNextSession(stream, version) {
+				if s.held == nil {
+					s.held = map[uplinkv1.Stream]bool{}
+				}
+				s.held[stream] = true
 				return res, nil
 			}
 			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì

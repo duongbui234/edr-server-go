@@ -7,20 +7,45 @@ import { ApiError, apiErrorMessage } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { policyVersionSchema, policyVersionsSchema, savedPolicySchema, type GroupPolicy, type PolicyVersion, type Setting } from "./contracts";
+import {
+  listSections, policyVersionSchema, policyVersionsSchema, savedPolicySchema, type GroupPolicy, type ListSection, type ListSetting,
+  type PolicyVersion, type PolicyVersionDetail,
+} from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
+import { EntryList, ListChangesView } from "./list-changes";
+import { listLabels, sameList } from "./list-policy";
 import { sameSetting } from "./schedule-form";
-import { groupErrorMessage, originText, savedMoment, settingText, unchangedText } from "./text";
+import { groupErrorMessage, lockedSectionsText, originText, savedMoment, settingText, unchangedText } from "./text";
 import { policyVersionsKey } from "./use-group-policy";
 
 // Phiên bản cũ có thể đã bị xoá theo hạn lưu 365 ngày trong lúc trang còn hiện nó.
 const versionErrorMessage = (error: unknown) => error instanceof ApiError && error.status === 404
   ? "Phiên bản này không còn. Lịch sử chỉ giữ 365 ngày." : null;
 
-// Lịch trước và sau của một phiên bản. Nội dung phiên bản không bao giờ đổi nên chỉ đọc một lần.
+// Phiên bản do Agent Management bản cũ lưu không nói gì về hai danh sách (LLD 9.4 mục 4.4).
+const silentText = "Phiên bản này có từ trước khi có hai danh sách, nên không nói gì về chúng.";
+
+// Nội dung đang dùng của nhóm có trùng một phiên bản không. Danh sách mà phiên bản không nói gì thì bỏ qua: quay về nó giữ
+// nguyên danh sách.
+const matchesVersion = (policy: GroupPolicy, version: PolicyVersionDetail) => sameSetting(policy.scan_schedule, version.scan_schedule)
+  && listSections.every((section) => version[section] === null || sameList(policy[section], version[section]));
+
+// Thay đổi của một danh sách ở một phiên bản.
+//
+// - before: danh sách ở bản gần nhất trước đó có nói tới nó; null khi không có bản nào, lúc đó không biết mục nào vừa thêm.
+function VersionList({ section, before, after }: { section: ListSection; before: ListSetting | null; after: ListSetting }) {
+  if (before) return <ListChangesView section={section} before={before} after={after} />;
+  if (after.entries.length === 0 && !after.locked) return <p>Không có mục nào.</p>;
+  return <>
+    <p>Không có bản trước để so. Bản này có {after.entries.length.toLocaleString("vi-VN")} mục{after.locked ? ", khoá cho các nhóm bên dưới" : ""}.</p>
+    <div role="group" aria-label={listLabels[section]} tabIndex={0} className="max-h-60 overflow-y-auto"><EntryList entries={after.entries} /></div>
+  </>;
+}
+
+// Lịch trước và sau, mục thêm và bớt của một phiên bản. Nội dung phiên bản không bao giờ đổi nên chỉ đọc một lần.
 //
 // - onRestore: người dùng bấm quay về bản này, nhận nội dung của nó; vắng thì không có nút.
-function VersionDetail({ groupID, version, onRestore }: { groupID: string; version: number; onRestore?: (setting: Setting) => void }) {
+function VersionDetail({ groupID, version, onRestore }: { groupID: string; version: number; onRestore?: (content: PolicyVersionDetail) => void }) {
   const { request } = useAuth();
   const detail = useQuery({
     queryKey: ["group-policy", groupID, "version", version],
@@ -33,7 +58,12 @@ function VersionDetail({ groupID, version, onRestore }: { groupID: string; versi
     {showsOldData(detail.error) && <Button variant="outline" onClick={() => void detail.refetch()}>Thử lại bản {version}</Button>}
   </div>;
   const { scan_schedule, previous_scan_schedule } = detail.data;
+  const lists = listSections.flatMap((section) => {
+    const after = detail.data[section];
+    return after ? [{ section, before: detail.data[`previous_${section}`], after }] : [];
+  });
   return <div className="space-y-3">
+    <h4 className="font-semibold">Lịch quét</h4>
     <dl className="grid gap-3 sm:grid-cols-2">
       <div>
         <dt className="text-xs font-semibold text-muted-foreground">Trước</dt>
@@ -45,11 +75,17 @@ function VersionDetail({ groupID, version, onRestore }: { groupID: string; versi
         <dd>{settingText(scan_schedule, groupID)}</dd>
       </div>
     </dl>
-    {onRestore && <Button variant="outline" onClick={() => onRestore(scan_schedule)}>Quay về bản này</Button>}
+    {lists.length === 0 && <p>{silentText}</p>}
+    {lists.map(({ section, before, after }) => <div key={section} className="space-y-1.5">
+      <h4 className="font-semibold">{listLabels[section]}</h4>
+      <VersionList section={section} before={version === 1 ? { entries: [], locked: false } : before} after={after} />
+    </div>)}
+    {onRestore && <Button variant="outline" onClick={() => onRestore(detail.data)}>Quay về bản này</Button>}
   </div>;
 }
 
-// Phần "Lịch sử" của một nhóm (LLD 9.3 mục 26): mỗi phiên bản có người, giờ, lý do; mở ra thì thấy trước và sau.
+// Phần "Lịch sử" của một nhóm (LLD 9.3 mục 26, LLD 9.4 mục 10): mỗi phiên bản có người, giờ, lý do; mở ra thì thấy lịch
+// trước và sau, mục thêm và mục bớt.
 //
 // - policy:   bản đang có hiệu lực của nhóm; số phiên bản của nó đi cùng yêu cầu quay về để server phát hiện sửa chồng.
 // - canEdit:  người xem sửa được policy.
@@ -66,7 +102,7 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
   const titleID = useId();
   const section = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<number | null>(null); // Phiên bản đang mở.
-  const [restoring, setRestoring] = useState<{ version: number; setting: Setting; from: number } | null>(null);
+  const [restoring, setRestoring] = useState<{ content: PolicyVersionDetail; from: number } | null>(null);
   const [refusal, setRefusal] = useState("");
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const history = useInfiniteQuery({
@@ -88,19 +124,21 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
     const latest = await onReload();
     const locked = error instanceof ApiError && error.code === "POLICY_SECTION_LOCKED";
     const conflict = error instanceof ApiError && error.code === "POLICY_VERSION_CONFLICT";
+    const denied = error instanceof ApiError && error.status === 409; // Server đã trả lời là không.
     if (conflict && !latest) {
       // Bản mới có thể chính là lần quay về trước đã xong mà mất câu trả lời, nên không nói "chưa quay về".
       setRefusal("Nhóm vừa có phiên bản mới nhưng chưa đọc được. Bấm Làm mới để xem bản đang dùng rồi hãy quay về.");
-    } else if (conflict && latest && restoring && sameSetting(latest.scan_schedule, restoring.setting)) {
+    } else if (conflict && latest && restoring && matchesVersion(latest, restoring.content)) {
       // Lần trước đã xong mà mất câu trả lời, hoặc người khác vừa đặt đúng nội dung đó: không còn gì để làm.
       setNotice({ text: unchangedText(latest) });
       await onSaved();
     } else if (conflict && latest?.saved_at) {
       setRefusal(`${latest.saved_by_name ?? "Có người"} vừa lưu phiên bản ${latest.version} lúc ${savedMoment(latest.saved_at, new Date())}. Chưa quay về bản nào.`);
     } else {
-      setRefusal(versionErrorMessage(error) ?? `${groupErrorMessage(error)}${locked || conflict ? " Chưa quay về bản nào." : ""}`);
+      const cause = locked && latest ? lockedSectionsText(latest, groupID) : null;
+      setRefusal(versionErrorMessage(error) ?? `${cause ?? groupErrorMessage(error)}${denied ? " Chưa quay về bản nào." : ""}`);
     }
-  }, [onReload, onSaved, restoring]);
+  }, [groupID, onReload, onSaved, restoring]);
 
   // Đọc trang lịch sử kế tiếp, hoặc đọc lại khi lỗi. Nút vừa bấm bị khoá trong lúc đọc rồi có thể biến mất, nên đưa tiêu
   // điểm về cả phần này.
@@ -121,27 +159,36 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
     {items.length > 0 && <ul aria-label="Các phiên bản, mới nhất trước" className="divide-y divide-border rounded-[7px] border border-border">
       {items.map((item) => <VersionRow key={item.version} item={item} current={item.version === policy.version} open={open === item.version}
         onToggle={() => setOpen(open === item.version ? null : item.version)}>
-        <VersionDetail groupID={groupID} version={item.version} onRestore={canEdit && item.version !== policy.version ? (setting) => {
+        <VersionDetail groupID={groupID} version={item.version} onRestore={canEdit && item.version !== policy.version ? (content) => {
           setRefusal("");
           setNotice(null);
-          setRestoring({ version: item.version, setting, from: policy.version });
+          setRestoring({ content, from: policy.version });
         } : undefined} />
       </VersionRow>)}
     </ul>}
     {history.hasNextPage && !history.isError && <Button variant="outline" disabled={history.isFetching} onClick={() => readMore(history.fetchNextPage)}>
       {history.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}</Button>}
-    {restoring && <ImpactDialog title={`Quay về bản ${restoring.version}?`} submit="Quay về" onRefused={refused} onClose={() => setRestoring(null)}
+    {restoring && <ImpactDialog title={`Quay về bản ${restoring.content.version}?`} submit="Quay về" onRefused={refused} onClose={() => setRestoring(null)}
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(
-        `/agent-groups/${groupID}/policy/versions/${restoring.version}/restore`,
+        `/agent-groups/${groupID}/policy/versions/${restoring.content.version}/restore`,
         { method: "POST", body: { expected_version: restoring.from, ...options }, signal }))}
       onDone={async ({ version }) => {
         await onSaved();
         setRestoring(null);
         // Server không tạo phiên bản khi nội dung không khác bản đang dùng.
-        setNotice({ text: version === restoring.from ? `Bản đang dùng đã giống bản ${restoring.version}, không có gì để đổi.`
-          : `Đã quay về bản ${restoring.version}, lưu thành phiên bản ${version}.` });
+        setNotice({ text: version === restoring.from ? `Bản đang dùng đã giống bản ${restoring.content.version}, không có gì để đổi.`
+          : `Đã quay về bản ${restoring.content.version}, lưu thành phiên bản ${version}.` });
       }}>
-      <p>Phần của nhóm này sẽ là: {settingText(restoring.setting, groupID)}.</p>
+      <p>Phần của nhóm này sẽ là: {settingText(restoring.content.scan_schedule, groupID)}.</p>
+      {/* So với bản đang dùng chứ không với bản trước của phiên bản cũ: đây là thứ sắp đổi. */}
+      {listSections.map((section) => {
+        const after = restoring.content[section];
+        return after && !sameList(policy[section], after) && <div key={section} className="space-y-1.5">
+          <p className="font-semibold">{listLabels[section]}</p>
+          <ListChangesView section={section} before={policy[section]} after={after} />
+        </div>;
+      })}
+      {listSections.every((section) => restoring.content[section] === null) && <p>{silentText} Hai danh sách giữ nguyên.</p>}
     </ImpactDialog>}
   </section>;
 }

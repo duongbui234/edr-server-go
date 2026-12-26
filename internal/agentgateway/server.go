@@ -138,7 +138,8 @@ type Options struct {
 	MaxConcurrentBatches int
 	// Metrics: registry Prometheus của service (app.Runtime.Metrics), nơi
 	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total,
-	// edr_agent_gateway_command_result_throttled_total và
+	// edr_agent_gateway_command_result_throttled_total,
+	// edr_agent_gateway_scan_throttled_total và
 	// edr_agent_gateway_policy_report_throttled_total. nil thì các bộ đếm vẫn chạy
 	// nhưng không được xuất (test không đọc /metrics).
 	Metrics prometheus.Registerer
@@ -242,6 +243,10 @@ func NewServer(opts Options) *http.Server {
 		commandResultLimit: newCommandResultLimiter(time.Now),
 		commandResultThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_command_result_throttled_total",
 			"Số lô kết quả lệnh bị trả RETRY_LATER vì một Agent gửi quá 600 bản ghi mỗi phút. Cũng tăng khi Redpanda dừng, vì lô gửi lại sau lần ghi không được xác nhận vẫn bị tính."),
+		// Trần luồng SCAN của từng Agent, cùng cách đếm.
+		scanLimit: newScanLimiter(time.Now),
+		scanThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_scan_throttled_total",
+			"Số lô SCAN bị trả RETRY_LATER vì một Agent gửi quá 600 bản ghi mỗi phút. Cũng tăng khi Redpanda dừng, như số lô kết quả lệnh."),
 		// Trần báo cáo policy của từng Agent, cũng sống bằng tiến trình Gateway.
 		policyReportLimit: newPolicyReportLimiter(time.Now),
 		policyReportThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_policy_report_throttled_total",

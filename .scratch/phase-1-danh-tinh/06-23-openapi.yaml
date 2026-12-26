@@ -1241,7 +1241,7 @@ paths:
   /commands:
     get:
       summary: Danh sách lệnh trong phạm vi nhóm, mới nhất trước
-      description: Phase 4. LLD 9.3 mục 6.5.
+      description: Phase 4. LLD 9.3 mục 6.5. Có cả lệnh quét và lệnh khôi phục tệp (LLD 9.4 mục 8.4).
       operationId: listCommands
       x-internal-rpc: ListCommands
       x-edr-action: commands.read
@@ -1439,6 +1439,201 @@ paths:
         '409':
           description: COMMAND_ALREADY_SENT khi lệnh ở Đã gửi, Đã nhận hoặc Đang chạy; COMMAND_ENDED khi lệnh đã kết thúc
             theo cách khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /quarantine:
+    get:
+      summary: Tệp đang cách ly của một bản cài, mới cách ly trước
+      description: Phase 4. LLD 9.4 mục 8.4.
+      operationId: listQuarantineItems
+      x-internal-rpc: ListQuarantineItems
+      x-edr-action: quarantine.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/InstallationQuery'
+      - name: item_id
+        in: query
+        description: Chỉ lấy đúng mục này. Mục đã rời khu cách ly vẫn được trả, với gone là true.
+        schema:
+          $ref: '#/components/schemas/QuarantineItemID'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Trạng thái hiện tại theo sự kiện và bản kê Agent gửi. Tên, đường dẫn và lý do là dữ liệu của Agent, hiện như
+            văn bản thường.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, inventory_at, incomplete, can_restore]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QuarantineItem'
+                  next_cursor: {type: [string, 'null']}
+                  inventory_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: Bản kê đủ gần nhất; null khi chưa có, khi đó danh sách có thể thiếu tệp cách ly từ trước.
+                  incomplete: {type: boolean, description: Có mục bị bỏ từ bản kê gần nhất vì quá trần hoặc sai dạng.}
+                  can_restore: {type: boolean, description: Bản cài còn hoạt động và Agent nhận được lệnh khôi phục.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Bản cài không có hoặc ngoài phạm vi; không nói rõ là trường hợp nào.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /quarantine/restore:
+    post:
+      summary: Khôi phục một tệp cách ly về chỗ cũ và cho phép nội dung đó trên đúng bản cài này
+      description: Phase 4. LLD 9.4 mục 6.2, 8.4.
+      operationId: restoreQuarantineItem
+      x-internal-rpc: RestoreQuarantineItem
+      x-edr-action: quarantine.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 8 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batch_id, agent_id, item_id, expires_in_seconds, alert_id]
+              additionalProperties: false
+              properties:
+                batch_id: {type: string, format: uuid, description: Console sinh khi mở hộp thoại; gửi lại đúng nội dung cũ thì giữ nguyên.}
+                agent_id: {type: string, format: uuid, description: Bản cài đang giữ tệp.}
+                item_id:
+                  $ref: '#/components/schemas/QuarantineItemID'
+                expires_in_seconds: {type: integer, minimum: 3600, maximum: 604800}
+                alert_id: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: Cảnh báo dẫn tới lệnh; null khi tạo từ trang Máy.}
+      responses:
+        '200':
+          description: Lệnh vừa tạo, hoặc lệnh khôi phục đang mở của mục này.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [command_id, existing]
+                properties:
+                  command_id: {type: string, format: uuid}
+                  existing: {type: boolean, description: true khi trả lại lệnh đang mở.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Bản cài không có hoặc ngoài phạm vi, hoặc tệp không còn trong khu cách ly.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: AGENT_ENDED; AGENT_UNSUPPORTED; RESTORE_NO_HASH khi tệp không có mã băm; FILE_EXCEPTION_LIMIT khi bản cài đã có
+            1.000 ngoại lệ; COMMAND_BATCH_CONFLICT khi batch_id đã dùng cho yêu cầu khác. Không lệnh hay ngoại lệ nào được tạo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /file-exceptions:
+    get:
+      summary: Ngoại lệ tệp còn hiệu lực của một bản cài, mới nhất trước
+      description: Phase 4. LLD 9.4 mục 8.4.
+      operationId: listFileExceptions
+      x-internal-rpc: ListFileExceptions
+      x-edr-action: quarantine.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/InstallationQuery'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Nhiều lần khôi phục cùng nội dung là một dòng.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FileException'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND, như GET /quarantine.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /file-exceptions/remove:
+    post:
+      summary: Gỡ một ngoại lệ tệp, có hiệu lực ngay
+      description: Phase 4. LLD 9.4 mục 6.3, 8.4. Lệnh khôi phục còn Chờ gửi của cùng nội dung bị huỷ theo.
+      operationId: removeFileException
+      x-internal-rpc: RemoveFileException
+      x-edr-action: quarantine.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 8 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, sha256]
+              additionalProperties: false
+              properties:
+                agent_id: {type: string, format: uuid}
+                sha256: {type: string, pattern: '^[a-f0-9]{64}$', description: Nội dung thôi được phép.}
+      responses:
+        '204':
+          description: Đã gỡ. Tệp đang ở trên Máy bị kiểm lại ở lần quét sau hoặc khi có người mở nó.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Bản cài không có hoặc ngoài phạm vi, hoặc không có ngoại lệ nào cho nội dung này.
           content:
             application/json:
               schema:
@@ -1672,11 +1867,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: GROUP_CHANGED; GROUP_CYCLE khi dời vào chính nhánh của nó; GROUP_TOO_DEEP; GROUP_ROOT_FIXED;
-            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                oneOf:
+                - $ref: '#/components/schemas/Error'
+                - $ref: '#/components/schemas/PolicyTooManyEntriesError'
         '503':
           $ref: '#/components/responses/GroupUnavailable'
   /agent-groups/{group_id}/delete:
@@ -1773,7 +1971,7 @@ paths:
       - $ref: '#/components/parameters/GroupID'
       requestBody:
         required: true
-        description: Tối đa 8 KiB.
+        description: Tối đa 2 MiB.
         content:
           application/json:
             schema:
@@ -1786,6 +1984,14 @@ paths:
                   description: Vắng cả mục là giữ nguyên.
                   allOf:
                   - $ref: '#/components/schemas/ScanScheduleSetting'
+                scan_exclusions:
+                  description: Vắng cả mục là giữ nguyên; null là yêu cầu sai.
+                  allOf:
+                  - $ref: '#/components/schemas/PolicyList'
+                app_blocks:
+                  description: Như scan_exclusions.
+                  allOf:
+                  - $ref: '#/components/schemas/PolicyList'
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -1804,7 +2010,13 @@ paths:
                   impact:
                     $ref: '#/components/schemas/PolicyImpact'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: INVALID_REQUEST, hoặc POLICY_ENTRY_INVALID kèm các mục sai. Policy giữ nguyên.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/Error'
+                - $ref: '#/components/schemas/PolicyEntryInvalidError'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -1817,11 +2029,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
-            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                oneOf:
+                - $ref: '#/components/schemas/Error'
+                - $ref: '#/components/schemas/PolicyTooManyEntriesError'
         '503':
           $ref: '#/components/responses/GroupUnavailable'
   /agent-groups/{group_id}/policy/versions:
@@ -1889,7 +2104,8 @@ paths:
                 allOf:
                 - $ref: '#/components/schemas/PolicyVersion'
                 - type: object
-                  required: [scan_schedule, previous_scan_schedule]
+                  required: [scan_schedule, previous_scan_schedule, scan_exclusions, app_blocks, previous_scan_exclusions,
+                    previous_app_blocks]
                   properties:
                     scan_schedule:
                       $ref: '#/components/schemas/ScanScheduleSetting'
@@ -1897,6 +2113,20 @@ paths:
                       description: null khi không có bản trước hoặc đã xoá theo hạn.
                       oneOf:
                       - $ref: '#/components/schemas/ScanScheduleSetting'
+                      - type: 'null'
+                    scan_exclusions:
+                      $ref: '#/components/schemas/OptionalPolicyList'
+                    app_blocks:
+                      $ref: '#/components/schemas/OptionalPolicyList'
+                    previous_scan_exclusions:
+                      description: Của phiên bản gần nhất trước đó có danh sách; null khi không có.
+                      oneOf:
+                      - $ref: '#/components/schemas/PolicyList'
+                      - type: 'null'
+                    previous_app_blocks:
+                      description: Như previous_scan_exclusions.
+                      oneOf:
+                      - $ref: '#/components/schemas/PolicyList'
                       - type: 'null'
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -1968,11 +2198,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
-            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                oneOf:
+                - $ref: '#/components/schemas/Error'
+                - $ref: '#/components/schemas/PolicyTooManyEntriesError'
         '503':
           $ref: '#/components/responses/GroupUnavailable'
   /machines:
@@ -3103,6 +3336,12 @@ components:
       schema:
         type: string
         minLength: 1
+    InstallationQuery:
+      name: agent_id
+      in: query
+      required: true
+      description: Bản cài cần xem, không phải Máy.
+      schema: {type: string, format: uuid}
   schemas:
     IocList:
       type: object
@@ -3218,12 +3457,12 @@ components:
       type: object
       required: [command_id, batch_id, kind, scan_mode, state, agent_id, machine_id, hostname, group_id, created_by_name,
         created_at, expires_at, sent_at, received_at, started_at, finished_at, ended_at, last_activity_at, scan_id,
-        num_files, num_detections, reason, detail, cancel_reason, cancelled_by_name, alert_id]
+        num_files, num_detections, reason, detail, cancel_reason, cancelled_by_name, alert_id, restore]
       properties:
         command_id: {type: string, format: uuid}
         batch_id: {type: string, format: uuid, description: Đợt lệnh.}
-        kind: {type: string, enum: [scan]}
-        scan_mode: {type: string, enum: [quick, full]}
+        kind: {type: string, enum: [scan, restore]}
+        scan_mode: {type: [string, 'null'], enum: [quick, full, null], description: null với lệnh khôi phục.}
         state:
           $ref: '#/components/schemas/CommandState'
         agent_id: {type: string, format: uuid}
@@ -3244,15 +3483,21 @@ components:
         num_detections: {type: [integer, 'null'], minimum: 0, description: null khác với 0.}
         reason:
           type: [string, 'null']
-          description: Sáu giá trị đầu do Agent báo, ba giá trị sau do server kết luận. waiting_scan chỉ có khi state là received.
-          enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, waiting_scan, agent_replaced,
-            certificate_revoked, database_restored, null]
+          description: Ba giá trị cuối do server kết luận, còn lại do Agent báo. waiting_scan chỉ có khi state là received. Sáu giá trị
+            từ item_not_found chỉ có ở lệnh khôi phục (LLD 9.4 mục 7).
+          enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, waiting_scan, item_not_found, path_occupied,
+            content_mismatch, exception_missing, storage, path_changed, agent_replaced, certificate_revoked, database_restored, null]
         detail: {type: [string, 'null'], maxLength: 1000, description: Lời của Agent. Hiện như văn bản thường.}
         cancel_reason:
           type: [string, 'null']
           enum: [user, agent_replaced, certificate_revoked, database_restored, null]
         cancelled_by_name: {type: [string, 'null'], description: null khi hệ thống tự huỷ.}
         alert_id: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$'}
+        restore:
+          description: Tệp của lệnh khôi phục; null với lệnh quét.
+          oneOf:
+          - $ref: '#/components/schemas/RestoreTarget'
+          - type: 'null'
     LastScan:
       type: object
       required: [finished_at, num_files, num_detections, source, command_id]
@@ -3311,6 +3556,143 @@ components:
               group_id: {type: string, format: uuid}
               name: {type: string}
               deleted_at: {type: string, format: date-time}
+    RestoreTarget:
+      type: object
+      description: Tệp của một lệnh khôi phục. Tên và đường dẫn do Agent gửi, hiện như văn bản thường.
+      required: [item_id, file_name, path, sha256]
+      properties:
+        item_id:
+          $ref: '#/components/schemas/QuarantineItemID'
+        file_name: {type: string, description: Tên tệp lúc tạo lệnh.}
+        path: {type: [string, 'null'], description: Chỗ cũ; null khi không biết.}
+        sha256: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$'}
+    QuarantineItemID:
+      type: string
+      description: Mã mục do Agent cấp, ký tự ASCII in được.
+      minLength: 1
+      maxLength: 128
+      pattern: '^[ -~]+$'
+    QuarantineItem:
+      type: object
+      required: [item_id, file_name, path, sha256, detection_type, size, quarantined_at, command_id, command_state, gone]
+      properties:
+        item_id:
+          $ref: '#/components/schemas/QuarantineItemID'
+        file_name: {type: string}
+        path: {type: [string, 'null'], description: Chỗ cũ; null khi Agent không gửi.}
+        sha256: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: null thì không khôi phục được.}
+        detection_type: {type: [string, 'null'], description: Vì sao bị cách ly.}
+        size: {type: [integer, 'null'], minimum: 0, description: 'Byte. null là không biết, khác với tệp rỗng.'}
+        quarantined_at: {type: string, format: date-time, description: 'Giờ cách ly theo Máy, đã kẹp theo giờ server.'}
+        command_id: {type: [string, 'null'], format: uuid, description: Lệnh khôi phục gần nhất của mục.}
+        command_state:
+          description: Trạng thái của lệnh đó; null khi chưa có lệnh.
+          oneOf:
+          - $ref: '#/components/schemas/CommandState'
+          - type: 'null'
+        gone: {type: boolean, description: Tệp đã rời khu cách ly. Chỉ gặp khi hỏi đúng một item_id.}
+    FileException:
+      type: object
+      required: [sha256, file_name, path, created_at, created_by_name, command_id, command_state]
+      properties:
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        file_name: {type: string, description: Tên tệp của lần khôi phục gần nhất.}
+        path: {type: [string, 'null'], description: Chỗ cũ của tệp đó.}
+        created_at: {type: string, format: date-time, description: Lần khôi phục gần nhất.}
+        created_by_name: {type: string, description: Người khôi phục.}
+        command_id: {type: [string, 'null'], format: uuid, description: Lệnh khôi phục gần nhất.}
+        command_state:
+          description: Trạng thái của lệnh đó; null khi lệnh đã xoá theo hạn lưu.
+          oneOf:
+          - $ref: '#/components/schemas/CommandState'
+          - type: 'null'
+    PolicyEntry:
+      type: object
+      description: Một mục của loại trừ quét hoặc chặn ứng dụng. Quy tắc của đường dẫn và mã băm ở LLD 9.4 mục 3.1.
+      required: [kind, value, note]
+      additionalProperties: false
+      properties:
+        kind: {type: string, enum: [folder, file, sha256], description: Chặn ứng dụng không nhận folder.}
+        value: {type: string, description: 'Đường dẫn tuyệt đối tối đa 1.024 byte, hoặc 64 ký tự hex.'}
+        note: {type: string, description: 'Vì sao có mục này, 1–200 ký tự.'}
+    PolicyList:
+      type: object
+      description: Phần của riêng một nhóm ở một danh sách. Khi lưu phải đủ hai trường; entries rỗng là xoá hết mục.
+      required: [entries, locked]
+      additionalProperties: false
+      properties:
+        entries:
+          type: array
+          description: Theo thứ tự người dùng nhập. Tối đa 500 mục mỗi nhóm sau khi cộng dồn, tính chung hai danh sách.
+          items:
+            $ref: '#/components/schemas/PolicyEntry'
+        locked: {type: boolean, description: Nhóm bên dưới không thêm được.}
+    OptionalPolicyList:
+      description: null khi phiên bản do Agent Management bản cũ lưu và không nói gì về danh sách, khác với danh sách trống.
+      oneOf:
+      - $ref: '#/components/schemas/PolicyList'
+      - type: 'null'
+    EffectivePolicyList:
+      type: object
+      description: Danh sách đang có hiệu lực, cộng dồn từ nhóm gốc xuống.
+      required: [entries, locked_by]
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required: [kind, value, note, source]
+            properties:
+              kind: {type: string, enum: [folder, file, sha256]}
+              value: {type: string}
+              note: {type: [string, 'null'], description: null khi nhóm nguồn ngoài phạm vi người xem.}
+              source:
+                $ref: '#/components/schemas/GroupRef'
+        locked_by:
+          description: Nhóm đang khoá; null khi không khoá.
+          oneOf:
+          - $ref: '#/components/schemas/GroupRef'
+          - type: 'null'
+    PolicyEntryInvalidError:
+      type: object
+      required: [code, message, request_id, entries]
+      properties:
+        code: {type: string, enum: [POLICY_ENTRY_INVALID]}
+        message: {type: string}
+        request_id: {type: string, format: uuid}
+        entries:
+          type: array
+          description: Các mục sai. Rỗng khi máy chủ không đọc được chi tiết.
+          maxItems: 50
+          items:
+            type: object
+            required: [section, index, reason]
+            properties:
+              section: {type: string, enum: [scan_exclusions, app_blocks]}
+              index: {type: integer, minimum: 0, description: Vị trí trong mảng entries của yêu cầu.}
+              reason:
+                type: string
+                enum: [network_path, drive_root, not_absolute, wildcard, bad_character, bad_segment, environment_variable, short_name,
+                  too_long, bad_sha256, empty_file_hash, note_required, note_too_long, note_bad_character, duplicate, protected_file,
+                  bad_kind]
+    PolicyTooManyEntriesError:
+      type: object
+      required: [code, message, request_id, groups]
+      properties:
+        code: {type: string, enum: [POLICY_TOO_MANY_ENTRIES]}
+        message: {type: string}
+        request_id: {type: string, format: uuid}
+        groups:
+          type: array
+          description: Các nhóm quá 500 mục. Rỗng khi cả cây quá 10.000 mục, hoặc máy chủ không đọc được chi tiết.
+          maxItems: 20
+          items:
+            type: object
+            required: [group_id, name, entries]
+            properties:
+              group_id: {type: string, format: uuid}
+              name: {type: string}
+              entries: {type: integer, minimum: 0, description: 'Số mục sau khi cộng dồn, tính chung hai danh sách.'}
     GroupNotEmptyError:
       type: object
       required: [code, message, request_id, machines, children, tokens]
@@ -3363,7 +3745,8 @@ components:
         locked: {type: boolean, description: Nhóm bên dưới không đặt riêng được.}
     GroupPolicy:
       type: object
-      required: [version, scan_schedule, effective, saved_at, saved_by_name]
+      required: [version, scan_schedule, effective, saved_at, saved_by_name, scan_exclusions, app_blocks, effective_exclusions,
+        effective_blocks, lists_over_limit]
       properties:
         version: {type: integer, minimum: 0, description: 0 khi chưa từng đặt.}
         scan_schedule:
@@ -3389,6 +3772,15 @@ components:
               - type: 'null'
         saved_at: {type: [string, 'null'], format: date-time, description: null khi version là 0.}
         saved_by_name: {type: [string, 'null'], description: null khi version là 0.}
+        scan_exclusions:
+          $ref: '#/components/schemas/PolicyList'
+        app_blocks:
+          $ref: '#/components/schemas/PolicyList'
+        effective_exclusions:
+          $ref: '#/components/schemas/EffectivePolicyList'
+        effective_blocks:
+          $ref: '#/components/schemas/EffectivePolicyList'
+        lists_over_limit: {type: boolean, description: Nhóm quá 500 mục nên Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).}
     DryRun:
       type: boolean
       default: false
@@ -3408,12 +3800,25 @@ components:
           description: Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
           items:
             type: object
-            required: [group_id, name, scan_schedule]
+            required: [group_id, name, scan_schedule, lists]
             properties:
               group_id: {type: string, format: uuid}
               name: {type: string}
               scan_schedule:
-                $ref: '#/components/schemas/ScanScheduleSetting'
+                description: Lịch sẽ mất; null khi nhóm đó không mất lịch.
+                oneOf:
+                - $ref: '#/components/schemas/ScanScheduleSetting'
+                - type: 'null'
+              lists:
+                type: array
+                description: Các danh sách sẽ mất; vắng danh sách nào là không mất danh sách đó.
+                items:
+                  type: object
+                  required: [section, entries, locked]
+                  properties:
+                    section: {type: string, enum: [scan_exclusions, app_blocks]}
+                    entries: {type: integer, minimum: 0, description: Số mục sẽ mất.}
+                    locked: {type: boolean, description: Mất cả khoá riêng.}
         losses_digest: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: null khi losses rỗng. Gửi lại nguyên ở confirmed_losses.}
     PolicyVersion:
       type: object
@@ -3437,7 +3842,7 @@ components:
       type: object
       required: [section, state, slow, failure, detail, reported_at]
       properties:
-        section: {type: string, enum: [scan_schedule]}
+        section: {type: string, enum: [scan_schedule, scan_exclusions, app_blocks, file_exceptions]}
         state:
           $ref: '#/components/schemas/PolicyState'
         slow: {type: boolean, description: Đang chờ quá 5 phút khi đang online.}
@@ -3503,7 +3908,7 @@ components:
         ingest_time: {type: string, format: date-time}
     AlertSourceEvent:
       type: object
-      required: [event_id, agent_id, time, expires_at, disposition_id, state, event]
+      required: [event_id, agent_id, time, expires_at, disposition_id, state, quarantine_item_id, event]
       properties:
         event_id: {type: string, pattern: '^[a-f0-9]{64}$'}
         agent_id: {type: string, format: uuid}
@@ -3516,6 +3921,11 @@ components:
           type: [integer, 'null']
           description: Việc lớp bảo vệ trên máy đã làm; null khi không biết. Luôn null ở tuyến matches.
         state: {type: string, enum: [readable, expired, unreadable]}
+        quarantine_item_id:
+          type: [string, 'null']
+          description: Mục cách ly mà sự kiện nói tới, để mở hộp khôi phục. null khi không có, mã sai khuôn, hoặc state khác readable.
+          minLength: 1
+          maxLength: 128
         event:
           description: Nội dung tóm tắt; null khi state khác readable.
           oneOf:

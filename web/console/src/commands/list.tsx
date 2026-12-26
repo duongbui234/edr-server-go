@@ -10,7 +10,7 @@ import { useGroupNames } from "../groups/use-group-names";
 import { machineHostname, machineTime } from "../machines/contracts";
 import { useMachineName } from "../machines/picker";
 import {
-  commandListErrorMessage, commandListSchema, commandOutcome, countStates, isOpen, pollInterval, scanModeLabels, type CommandPage,
+  commandListErrorMessage, commandListSchema, commandOutcome, commandTitle, countStates, isOpen, pollInterval, type CommandPage,
 } from "./contracts";
 import { commandFilterSummary, commandListPath } from "./filter-params";
 import { CommandFilters } from "./filters";
@@ -117,10 +117,10 @@ export function CommandList() {
           {page.items.map((command) => {
             const hostname = machineHostname(command.hostname ?? "");
             return <tr key={command.command_id} className="border-t border-border align-top hover:bg-muted">
-              <td className="px-3 py-2.5 whitespace-nowrap">
+              <td className="px-3 py-2.5 wrap-anywhere">
                 <Link className="font-semibold text-primary underline" to={{ pathname: `/commands/${command.command_id}`, search: view }}>
-                  {/* Nhiều lệnh cùng kiểu quét; tên Máy và giờ giúp trình đọc màn hình phân biệt các liên kết. */}
-                  {scanModeLabels[command.scan_mode]}<span className="sr-only"> · {hostname} · {machineTime(command.created_at)}</span>
+                  {/* Nhiều lệnh cùng kiểu quét hoặc cùng tên tệp; tên Máy và giờ giúp trình đọc màn hình phân biệt các liên kết. */}
+                  {commandTitle(command)}<span className="sr-only"> · {hostname} · {machineTime(command.created_at)}</span>
                 </Link>
               </td>
               <td className="px-3 py-2.5 wrap-anywhere">{hostname}

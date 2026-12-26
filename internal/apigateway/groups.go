@@ -151,10 +151,15 @@ func (g *gateway) deleteAgentGroup(w http.ResponseWriter, r *http.Request, sessi
 }
 
 // groupRequest đọc phần chung của các tuyến ghi trên một nhóm: ID ở đường dẫn, không có query, thân JSON
-// vào body. Trả false khi một phần sai khuôn.
+// tối đa 8 KiB vào body. Trả false khi một phần sai khuôn.
 func groupRequest(w http.ResponseWriter, r *http.Request, body any) (id string, ok bool) {
+	return groupRequestWithin(w, r, body, maxBody)
+}
+
+// groupRequestWithin như groupRequest, với thân tối đa limit byte.
+func groupRequestWithin(w http.ResponseWriter, r *http.Request, body any, limit int64) (id string, ok bool) {
 	id = r.PathValue("group_id")
-	return id, queryUUID(id) && r.URL.RawQuery == "" && readBody(w, r, body)
+	return id, queryUUID(id) && r.URL.RawQuery == "" && readBodyWithin(w, r, body, limit)
 }
 
 // textOrEmpty đổi giá trị JSON null thành chuỗi rỗng, cách hợp đồng nội bộ ghi giá trị vắng.
@@ -165,7 +170,7 @@ func textOrEmpty(value *string) string {
 	return *value
 }
 
-// writePolicyError đổi lỗi của Agent Management sang lỗi HTTPS theo bảng ở LLD 9.3 mục 23.3, cho mọi
+// writePolicyError đổi lỗi của Agent Management sang lỗi HTTPS theo bảng ở LLD 9.3 mục 23.3 và 9.4 mục 8.4, cho mọi
 // tuyến cây nhóm và policy. Mã cố định; thông điệp nội bộ không ra ngoài. Lỗi không có trong bảng trả
 // 503, kể cả PERMISSION_DENIED không có lý do: đó là mTLS từ chối API Gateway, không phải lỗi của người
 // dùng.
@@ -180,6 +185,12 @@ func writePolicyError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusConflict, reason, "Tên nhóm đã được dùng.")
 	case code == codes.FailedPrecondition && reason == contract.GroupNotEmpty:
 		writeGroupNotEmpty(w, id, rpcerr.Metadata(err))
+	case code == codes.InvalidArgument && reason == contract.PolicyEntryInvalid:
+		writeRefusalList[contract.PolicyEntryError](w, id, http.StatusBadRequest, reason, "Có mục sai trong danh sách.",
+			contract.PolicyErrorEntries, rpcerr.Metadata(err)[contract.PolicyErrorEntries])
+	case code == codes.FailedPrecondition && reason == contract.PolicyTooManyEntries:
+		writeRefusalList[contract.PolicyOverGroup](w, id, http.StatusConflict, reason, groupRefusals[reason],
+			contract.PolicyErrorGroups, rpcerr.Metadata(err)[contract.PolicyErrorGroups])
 	case code == codes.FailedPrecondition && groupRefusals[reason] != "":
 		writeError(w, id, http.StatusConflict, reason, groupRefusals[reason])
 	default:

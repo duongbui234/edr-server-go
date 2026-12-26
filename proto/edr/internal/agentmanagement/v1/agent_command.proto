@@ -35,7 +35,8 @@ message FetchCommandsRequest {
 
 // Các lệnh đã chuyển sang Đã gửi. Rỗng khi không còn lệnh nào gửi được.
 message FetchCommandsResponse {
-  repeated edr.lab.uplink.v1.Command commands = 1; // Gateway đẩy nguyên từng phần tử. Đợt 1 có nhiều nhất một.
+  repeated edr.lab.uplink.v1.Command commands = 1; // Gateway đẩy nguyên từng phần tử. Tối đa 20.
+  bool more = 2; // Còn lệnh Chờ gửi mà gửi được; Gateway gửi xong thì hỏi tiếp (LLD 9.4 mục 6.1).
 }
 
 // Bản tin trên agent.cmdresult, key là agent_id. Cùng khuôn với AgentStatus.
@@ -77,8 +78,8 @@ message CommandTarget {
 message AgentCommand {
   string command_id = 1; // Mã lệnh.
   string batch_id = 2; // Đợt lệnh.
-  string kind = 3; // scan.
-  string scan_mode = 4; // quick hoặc full.
+  string kind = 3; // scan hoặc restore.
+  string scan_mode = 4; // quick hoặc full; chỉ có nghĩa khi kind là scan.
   string state = 5; // Mười giá trị ở mục 4.
   string agent_id = 6; // Bản cài nhận lệnh.
   string machine_id = 7; // Máy của bản cài.
@@ -103,6 +104,7 @@ message AgentCommand {
   string cancelled_by_name = 24; // Người huỷ; rỗng khi hệ thống tự huỷ.
   bytes alert_id = 25; // Cảnh báo dẫn tới lệnh; rỗng khi không có.
   google.protobuf.Timestamp last_activity_at = 26; // Tin cuối của Agent hoặc lần gửi cuối.
+  RestoreTarget restore = 27; // Chỉ có khi kind là restore.
 }
 
 // Lọc danh sách lệnh. Các ô trống không lọc; nhiều ô thì phải đạt cả.
@@ -118,6 +120,7 @@ message ListCommandsRequest {
   bytes alert_id = 9; // Các lệnh tạo từ một cảnh báo.
   int32 limit = 10; // 1–100, mặc định 50.
   string cursor = 11; // Từ trang trước; gắn với đúng bộ lọc.
+  repeated string kinds = 12; // scan, restore. Rỗng là chỉ lệnh quét, để API Gateway bản cũ không nhận loại lệnh nó không biết.
 }
 
 message ListCommandsResponse {
@@ -141,4 +144,12 @@ message CancelCommandRequest {
 
 message CancelCommandResponse {
   AgentCommand command = 1; // Hồ sơ sau khi huỷ.
+}
+
+// Tệp của một lệnh khôi phục.
+message RestoreTarget {
+  string item_id = 1; // Mục cách ly.
+  string file_name = 2; // Tên tệp lúc tạo lệnh.
+  string path = 3; // Chỗ cũ; rỗng khi không biết.
+  bytes sha256 = 4; // 32 byte.
 }

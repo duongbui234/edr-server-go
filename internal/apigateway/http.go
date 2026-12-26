@@ -46,8 +46,10 @@ type gateway struct {
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
 	policies am.AgentPolicyServiceClient
-	origin   string
-	mux      *http.ServeMux
+	// quarantine là đường tệp cách ly và ngoại lệ tệp của Agent Management, vắng khi chưa gắn.
+	quarantine am.AgentQuarantineServiceClient
+	origin     string
+	mux        *http.ServeMux
 
 	// Ngân sách đăng nhập theo giây (admitLogin). now là đồng hồ, tiêm qua
 	// WithClock để test không phụ thuộc giờ thật.
@@ -123,6 +125,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerAgentAdministration()
 	g.registerCommands()
 	g.registerPolicies()
+	g.registerQuarantine()
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
@@ -354,11 +357,14 @@ func (g *gateway) admitLogin(ip string) bool {
 	return true
 }
 
+// maxBody là trần thân của mọi tuyến không đặt trần riêng. 8 KiB đủ cho 384 ký tự Unicode kể cả khi dùng escape
+// surrogate pair.
+const maxBody = 8 << 10
+
 // readJSON đọc đúng một giá trị JSON UTF-8 từ thân đã giới hạn kích thước.
 // Giá trị trả về false gồm lỗi đọc, mã hoá, cú pháp hoặc JSON thừa.
 func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
-	// 8 KiB đủ cho 384 ký tự Unicode kể cả khi dùng escape surrogate pair.
-	return readJSONWithin(w, r, out, 8<<10)
+	return readJSONWithin(w, r, out, maxBody)
 }
 
 // readJSONWithin như readJSON nhưng thân tối đa limit byte, cho tuyến có thân lớn

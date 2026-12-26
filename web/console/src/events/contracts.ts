@@ -63,6 +63,22 @@ export const eventClasses: Readonly<Record<number, string>> = { 3002: "Xác th�
 // Nhãn của status_id theo OCSF (0 chưa biết, 1 thành công, 2 thất bại, 99 khác).
 export const eventStatuses: Readonly<Record<number, string>> = { 0: "Chưa biết", 1: "Thành công", 2: "Thất bại", 99: "Khác" };
 
+// Kết quả của một dòng sự kiện. Sự kiện tiến trình chỉ thất bại khi chặn ứng dụng không cho chạy (event-normalize.vrl), nên
+// nói thẳng điều đó thay cho "Thất bại".
+export function eventStatusText({ class_uid, status_id }: Pick<EventItem, "class_uid" | "status_id">): string {
+  return class_uid === 1007 && status_id === 2 ? "Đã bị chặn, không chạy" : eventStatuses[status_id] ?? String(status_id);
+}
+
+// Mục chặn ứng dụng đã khớp trong JSON của một lần chạy bị chặn (LLD 9.4 mục 8.2); null với sự kiện khác.
+const appBlockSchema = z.object({
+  kind: z.enum(["file", "sha256"]),
+  value: z.string(), // Đường dẫn hoặc mã trong policy.
+  attempts: z.number(), // Số lần thử mà sự kiện này kể: Agent gộp các lần thử trong một phút.
+});
+export function appBlock(ocsf: Record<string, unknown>): z.infer<typeof appBlockSchema> | null {
+  return z.object({ edr: z.object({ app_block: appBlockSchema }) }).safeParse(ocsf).data?.edr.app_block ?? null;
+}
+
 // Dùng tên tại lúc nhận từ dòng sự kiện. Tên trống có nhãn riêng.
 export function eventHostname(hostname: string): string {
   return hostname.trim() || "Chưa biết";

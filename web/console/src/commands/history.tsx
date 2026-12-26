@@ -5,7 +5,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
-import { commandListErrorMessage, commandListSchema, commandOutcome, scanModeLabels } from "./contracts";
+import { commandListErrorMessage, commandListSchema, commandOutcome, commandTitle } from "./contracts";
 import { CommandStateBadge } from "./state";
 
 const shown = 10; // Số lệnh mới nhất hiện ở ngăn Máy (LLD 9.3 mục 9).
@@ -30,8 +30,8 @@ export function MachineCommands({ machineID }: { machineID: string }) {
           const outcome = commandOutcome(command);
           return <li key={command.command_id} className="rounded border border-border px-2.5 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link className="text-primary underline" to={`/commands/${command.command_id}`}>
-                {scanModeLabels[command.scan_mode]}<span className="sr-only"> lúc {created}</span></Link>
+              <Link className="min-w-0 wrap-anywhere text-primary underline" to={`/commands/${command.command_id}`}>
+                {commandTitle(command)}<span className="sr-only"> lúc {created}</span></Link>
               <CommandStateBadge state={command.state} />
             </div>
             {outcome && <p className="mt-1 wrap-anywhere">{outcome}</p>}

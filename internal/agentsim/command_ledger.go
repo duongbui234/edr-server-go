@@ -24,7 +24,10 @@ const (
 // commandRecord là một dòng của sổ lệnh.
 type commandRecord struct {
 	id            string                       // Mã lệnh từ server.
-	mode          uplinkv1.ScanMode            // Kiểu quét; có thể là số Agent chưa biết.
+	kind          uplinkv1.CommandKind         // Loại lệnh; UNSPECIFIED khi server mới hơn gửi loại Agent chưa biết.
+	mode          uplinkv1.ScanMode            // Kiểu quét; có thể là số Agent chưa biết. Chỉ có nghĩa ở lệnh quét.
+	itemID        string                       // Mục cách ly phải khôi phục; rỗng ở lệnh quét.
+	sha256        []byte                       // Nội dung server cho phép khôi phục, 32 byte; rỗng ở lệnh quét.
 	expiresAtMs   int64                        // Hạn theo giờ server.
 	state         uplinkv1.CommandState        // Trạng thái hiện tại.
 	startedAtMs   int64                        // Giờ Máy lúc bắt đầu; 0 khi chưa.
@@ -46,7 +49,7 @@ func (c commandRecord) snapshot() *uplinkv1.CommandResultItemV1 {
 		Reason:           c.reason,
 		Detail:           c.detail,
 	}
-	if c.state == uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED {
+	if c.state == uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED && c.kind == uplinkv1.CommandKind_COMMAND_KIND_SCAN {
 		// Số liệu đi cùng trạng thái Xong trong một bản ghi (Đ3), nên server
 		// không có lúc nào thấy Xong mà chưa có số.
 		item.Result = &uplinkv1.CommandResultItemV1_Scan{Scan: &uplinkv1.ScanCommandResult{
@@ -57,18 +60,19 @@ func (c commandRecord) snapshot() *uplinkv1.CommandResultItemV1 {
 }
 
 // commandColumns là các cột scanCommand đọc, theo thứ tự.
-const commandColumns = `command_id, scan_mode, expires_at_ms, state, started_at_ms, finished_at_ms,
+const commandColumns = `command_id, kind, scan_mode, item_id, sha256, expires_at_ms, state, started_at_ms, finished_at_ms,
 	reason, detail, scan_id, num_files, num_detections`
 
 // scanCommand đọc một dòng có các cột commandColumns. Lỗi của driver trả nguyên.
 func scanCommand(row interface{ Scan(...any) error }) (commandRecord, error) {
 	var (
-		c                   commandRecord
-		mode, state, reason int32 // Enum lưu dạng số.
+		c                         commandRecord
+		kind, mode, state, reason int32 // Enum lưu dạng số.
 	)
-	err := row.Scan(&c.id, &mode, &c.expiresAtMs, &state, &c.startedAtMs, &c.finishedAtMs,
+	err := row.Scan(&c.id, &kind, &mode, &c.itemID, &c.sha256, &c.expiresAtMs, &state, &c.startedAtMs, &c.finishedAtMs,
 		&reason, &c.detail, &c.scanID, &c.numFiles, &c.numDetections)
-	c.mode, c.state, c.reason = uplinkv1.ScanMode(mode), uplinkv1.CommandState(state), uplinkv1.CommandResultReason(reason)
+	c.kind, c.mode = uplinkv1.CommandKind(kind), uplinkv1.ScanMode(mode)
+	c.state, c.reason = uplinkv1.CommandState(state), uplinkv1.CommandResultReason(reason)
 	return c, err
 }
 
@@ -85,11 +89,19 @@ func (s *State) acceptCommand(ctx context.Context, cmd *uplinkv1.Command) error 
 	if cmd.GetCommandId() == "" {
 		return errors.New("frame Command thiếu mã lệnh")
 	}
+	kind := uplinkv1.CommandKind_COMMAND_KIND_UNSPECIFIED // Loại lệnh bản này chưa biết: nhận vào sổ rồi báo Lỗi.
+	switch cmd.GetBody().(type) {
+	case *uplinkv1.Command_Scan:
+		kind = uplinkv1.CommandKind_COMMAND_KIND_SCAN
+	case *uplinkv1.Command_Restore:
+		kind = uplinkv1.CommandKind_COMMAND_KIND_RESTORE
+	}
 	return s.changeCommand(ctx, cmd.GetCommandId(), nil, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO command (command_id, scan_mode, expires_at_ms, state) VALUES (?, ?, ?, ?)
+			INSERT INTO command (command_id, kind, scan_mode, item_id, sha256, expires_at_ms, state) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (command_id) DO NOTHING`,
-			cmd.GetCommandId(), int32(cmd.GetScan().GetMode()), cmd.GetExpiresAtUnixMs(),
+			cmd.GetCommandId(), int32(kind), int32(cmd.GetScan().GetMode()),
+			cmd.GetRestore().GetItemId(), notNil(cmd.GetRestore().GetSha256()), cmd.GetExpiresAtUnixMs(),
 			int32(uplinkv1.CommandState_COMMAND_STATE_RECEIVED)); err != nil {
 			return fmt.Errorf("ghi lệnh vào sổ: %w", err)
 		}
@@ -115,17 +127,21 @@ func (s *State) acceptCommand(ctx context.Context, cmd *uplinkv1.Command) error 
 //
 // Trả lỗi khi ghi tệp lỗi; phía gọi giữ trạng thái trong bộ nhớ và thử lại.
 func (s *State) saveCommand(ctx context.Context, c commandRecord, report *scanv1.ScanItemV1) error {
-	return s.changeCommand(ctx, c.id, report, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE command SET state = ?, started_at_ms = ?, finished_at_ms = ?, reason = ?, detail = ?,
-			                   scan_id = ?, num_files = ?, num_detections = ?
-			WHERE command_id = ?`,
-			int32(c.state), c.startedAtMs, c.finishedAtMs, int32(c.reason), append([]byte{}, c.detail...),
-			c.scanID, c.numFiles, c.numDetections, c.id); err != nil {
-			return fmt.Errorf("ghi trạng thái lệnh: %w", err)
-		}
-		return nil
-	})
+	return s.changeCommand(ctx, c.id, report, func(tx *sql.Tx) error { return updateCommand(ctx, tx, c) })
+}
+
+// updateCommand ghi trạng thái, giờ, lý do và kết quả của c vào sổ, trong giao dịch
+// của phía gọi. Trả lỗi khi ghi tệp lỗi.
+func updateCommand(ctx context.Context, tx *sql.Tx, c commandRecord) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE command SET state = ?, started_at_ms = ?, finished_at_ms = ?, reason = ?, detail = ?,
+		                   scan_id = ?, num_files = ?, num_detections = ?
+		WHERE command_id = ?`,
+		int32(c.state), c.startedAtMs, c.finishedAtMs, int32(c.reason), notNil(c.detail),
+		c.scanID, c.numFiles, c.numDetections, c.id); err != nil {
+		return fmt.Errorf("ghi trạng thái lệnh: %w", err)
+	}
+	return nil
 }
 
 // changeCommand chạy change trên sổ rồi xếp ảnh chụp của lệnh id, trong một
@@ -182,32 +198,27 @@ func (s *State) queueSnapshot(ctx context.Context, tx *sql.Tx, id string, report
 		return false, nil
 	}
 
-	if _, err := tx.ExecContext(ctx, `SAVEPOINT snapshot`); err != nil {
-		return false, fmt.Errorf("đặt mốc xếp ảnh chụp: %w", err)
+	var seq int64 // Số của ảnh chụp trên luồng COMMAND_RESULT.
+	queued, err := whenRoom(ctx, tx, func() error {
+		var err error
+		seq, err = s.queueItems(ctx, tx, c, report)
+		return err
+	})
+	if err != nil {
+		return false, err
 	}
-	seq, err := s.queueItems(ctx, tx, c, report)
-	var full *QueueFullError
-	switch {
-	case errors.As(err, &full):
-		if _, err := tx.ExecContext(ctx, `ROLLBACK TO snapshot`); err != nil {
-			return false, fmt.Errorf("bỏ ảnh chụp không đủ chỗ: %w", err)
-		}
+	if !queued {
 		// Ghi là còn nợ, kể cả khi trạng thái này đã từng được xếp (báo lại định kỳ,
 		// server gửi lại lệnh): queueOwedSnapshots xếp ngay khi có chỗ.
 		if _, err := tx.ExecContext(ctx, `UPDATE command SET `+owedSnapshot+` WHERE command_id = ?`, id); err != nil {
 			return false, fmt.Errorf("ghi ảnh chụp còn nợ: %w", err)
 		}
-	case err != nil:
-		return false, err
-	default:
-		if _, err := tx.ExecContext(ctx, `UPDATE command SET queued_state = state, queued_reason = reason, queued_seq = ? WHERE command_id = ?`, seq, id); err != nil {
-			return false, fmt.Errorf("ghi ảnh chụp đã xếp: %w", err)
-		}
+		return false, nil
 	}
-	if _, err := tx.ExecContext(ctx, `RELEASE snapshot`); err != nil {
-		return false, fmt.Errorf("bỏ mốc xếp ảnh chụp: %w", err)
+	if _, err := tx.ExecContext(ctx, `UPDATE command SET queued_state = state, queued_reason = reason, queued_seq = ? WHERE command_id = ?`, seq, id); err != nil {
+		return false, fmt.Errorf("ghi ảnh chụp đã xếp: %w", err)
 	}
-	return full == nil, nil
+	return true, nil
 }
 
 // queueItems mã hoá và xếp báo cáo quét (nếu có) rồi ảnh chụp của c.
@@ -220,7 +231,7 @@ func (s *State) queueItems(ctx context.Context, tx *sql.Tx, c commandRecord, rep
 		if err != nil {
 			return 0, fmt.Errorf("mã hoá báo cáo quét: %w", err)
 		}
-		if _, _, err := s.enqueueTx(ctx, tx, uplinkv1.Stream_STREAM_SCAN, [][]byte{item}, int64(elementPayloadSize(item))); err != nil {
+		if _, _, err := s.enqueueTx(ctx, tx, uplinkv1.Stream_STREAM_SCAN, streamVersion, [][]byte{item}, int64(elementPayloadSize(item))); err != nil {
 			return 0, err
 		}
 	}
@@ -228,7 +239,7 @@ func (s *State) queueItems(ctx context.Context, tx *sql.Tx, c commandRecord, rep
 	if err != nil {
 		return 0, fmt.Errorf("mã hoá kết quả lệnh: %w", err)
 	}
-	_, seq, err := s.enqueueTx(ctx, tx, uplinkv1.Stream_STREAM_COMMAND_RESULT, [][]byte{item}, int64(elementPayloadSize(item)))
+	_, seq, err := s.enqueueTx(ctx, tx, uplinkv1.Stream_STREAM_COMMAND_RESULT, streamVersion, [][]byte{item}, int64(elementPayloadSize(item)))
 	return seq, err
 }
 

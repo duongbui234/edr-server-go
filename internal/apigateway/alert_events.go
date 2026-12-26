@@ -44,13 +44,16 @@ const alertEventsPage = events.MaxEventRefs
 // sourceEventJSON là một sự kiện của cảnh báo. Ba trường đầu và hạn lưu có kể cả
 // khi không đọc được nội dung.
 type sourceEventJSON struct {
-	EventID       string     `json:"event_id"`
-	AgentID       string     `json:"agent_id"`       // Bản cài gửi sự kiện.
-	Time          string     `json:"time"`           // Giờ phát sinh.
-	ExpiresAt     string     `json:"expires_at"`     // Hạn lưu trong kho.
-	DispositionID *uint32    `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết. "Xem tất cả" luôn null: sổ khớp không lưu (06.19 mục 6.4).
-	State         string     `json:"state"`          // readable, expired hoặc unreadable.
-	Event         *eventJSON `json:"event"`          // Nội dung tóm tắt; null khi không đọc được.
+	EventID       string  `json:"event_id"`
+	AgentID       string  `json:"agent_id"`       // Bản cài gửi sự kiện.
+	Time          string  `json:"time"`           // Giờ phát sinh.
+	ExpiresAt     string  `json:"expires_at"`     // Hạn lưu trong kho.
+	DispositionID *uint32 `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết. "Xem tất cả" luôn null: sổ khớp không lưu (06.19 mục 6.4).
+	State         string  `json:"state"`          // readable, expired hoặc unreadable.
+	// QuarantineItemID là mục cách ly mà sự kiện nói tới, để mở hộp khôi phục (LLD 9.4 mục 10). null khi sự kiện
+	// không nói tới mục nào, Agent bản cũ không gửi, mã sai khuôn, hoặc chưa đọc được sự kiện.
+	QuarantineItemID *string    `json:"quarantine_item_id"`
+	Event            *eventJSON `json:"event"` // Nội dung tóm tắt; null khi không đọc được.
 }
 
 // alertInScope kiểm ID trên đường dẫn và hỏi Alert Management hồ sơ cảnh báo
@@ -178,6 +181,10 @@ func (g *gateway) readSources(ctx context.Context, actor *iam.CheckedIdentity, i
 		case item != nil:
 			public := publicEvent(item)
 			items[i].State, items[i].Event = sourceReadable, &public
+			// Agent Management bỏ mục có mã sai khuôn, nên mã như vậy không khôi phục được gì.
+			if id := item.GetQuarantineItemId(); validItemID(id) {
+				items[i].QuarantineItemID = &id
+			}
 		case expires[i].IsValid() && !expires[i].AsTime().After(deadline):
 			items[i].State = sourceExpired
 		default:

@@ -164,59 +164,12 @@ func (s *State) finishPeriod(ctx context.Context, day localDay, report []byte) e
 		return fmt.Errorf("ghi kỳ quét đã xong: %w", err)
 	}
 	if report != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO owed_scan_report (item) VALUES (?)`, report); err != nil {
-			return fmt.Errorf("ghi báo cáo quét: %w", err)
+		if err := oweRecord(ctx, tx, uplinkv1.Stream_STREAM_SCAN, "", report); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit kỳ quét đã xong: %w", err)
 	}
 	return nil
-}
-
-// queueOwedScanReports chuyển các báo cáo còn nợ vào hàng đợi luồng SCAN, cũ trước. Hàng đợi đầy thì
-// thôi, lần gọi sau thử lại. Trả lỗi khi đọc, ghi tệp lỗi.
-func (s *State) queueOwedScanReports(ctx context.Context) error {
-	for {
-		moved, err := s.queueOwedScanReport(ctx)
-		if err != nil || !moved {
-			return err
-		}
-		s.wakeSender()
-	}
-}
-
-// queueOwedScanReport chuyển một báo cáo; xoá khỏi bảng nợ và vào hàng đợi trong cùng giao dịch, nên
-// báo cáo không mất và không gửi hai lần. Trả false khi không còn báo cáo nào hoặc hàng đợi đầy.
-func (s *State) queueOwedScanReport(ctx context.Context) (moved bool, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("mở giao dịch báo cáo quét: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }() // Sau Commit thì không làm gì.
-	var (
-		ordinal int64
-		item    []byte
-	)
-	err = tx.QueryRowContext(ctx, `SELECT ordinal, item FROM owed_scan_report ORDER BY ordinal LIMIT 1`).Scan(&ordinal, &item)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("đọc báo cáo quét còn nợ: %w", err)
-	}
-	if _, _, err := s.enqueueTx(ctx, tx, uplinkv1.Stream_STREAM_SCAN, [][]byte{item}, int64(elementPayloadSize(item))); err != nil {
-		var full *QueueFullError
-		if errors.As(err, &full) {
-			return false, nil
-		}
-		return false, fmt.Errorf("xếp báo cáo quét: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM owed_scan_report WHERE ordinal = ?`, ordinal); err != nil {
-		return false, fmt.Errorf("bỏ báo cáo quét đã xếp: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit báo cáo quét: %w", err)
-	}
-	return true, nil
 }

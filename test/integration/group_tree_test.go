@@ -129,6 +129,24 @@ func TestListGroupsNeedsOneConnection(t *testing.T) {
 	require.NotEmpty(t, out.GetNextCursor())
 }
 
+// TestListMachinesPlansForItsParameters: câu danh sách Máy luôn được lập kế hoạch theo đúng bộ lọc. Mặc định PostgreSQL
+// chạy năm lần như vậy rồi có thể đổi sang kế hoạch dùng chung; với 10.000 Máy và 1.000 nhóm, kế hoạch đó quét lại
+// bảng policy đích cho từng Máy và trang Máy từ 0,1 giây lên vài giây.
+func TestListMachinesPlansForItsParameters(t *testing.T) {
+	t.Parallel()
+	l := startGroupTreeLab(t)
+	l.runtime.SetMaxOpenConns(1) // Để mọi lần gọi và câu hỏi bên dưới dùng cùng một kết nối.
+	for range 8 {
+		_, err := l.admin.ListMachines(t.Context(), &am.ListMachinesRequest{Actor: commandActor("read_only"), Limit: 1})
+		require.NoError(t, err)
+	}
+	var custom, generic int
+	require.NoError(t, l.runtime.QueryRowContext(t.Context(), `
+		SELECT sum(custom_plans), sum(generic_plans) FROM pg_prepared_statements
+		WHERE statement LIKE '%sort_hostname%' AND statement NOT LIKE '%pg_prepared_statements%'`).Scan(&custom, &generic))
+	require.Equal(t, []int{8, 0}, []int{custom, generic})
+}
+
 // TestCreateGroupKeepsEvidence: tạo nhóm ghi tên và nhóm cha vào kiểm toán, lần bị từ chối cũng để lại
 // dòng thất bại; tầng thứ 6 thì bị từ chối (LLD 9.3 mục 22.1, 25).
 func TestCreateGroupKeepsEvidence(t *testing.T) {

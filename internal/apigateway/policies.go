@@ -40,7 +40,7 @@ func (g *gateway) withPolicies(handler protectedHandler) protectedHandler {
 	}
 }
 
-// groupRefusals là câu trả cho mỗi lý do Agent Management từ chối sửa cây hoặc policy (LLD 9.3 mục 23.3).
+// groupRefusals là câu trả cho mỗi lý do Agent Management từ chối sửa cây hoặc policy (LLD 9.3 mục 23.3, 9.4 mục 8.4).
 // Mọi lý do trong bảng ra HTTP 409 với mã cùng tên; Console tự ghép tên nhóm và con số vào câu của nó.
 var groupRefusals = map[string]string{
 	contract.GroupChanged:          "Nhóm vừa được người khác sửa.",
@@ -52,4 +52,6 @@ var groupRefusals = map[string]string{
 	contract.PolicyVersionConflict: "Có người vừa lưu policy của nhóm này.",
 	contract.PolicySectionLocked:   "Nhóm phía trên đang khoá mục này.",
 	contract.PolicyImpactChanged:   "Danh sách nhóm mất giá trị riêng đã đổi, hãy xác nhận lại.",
+	contract.PolicyTooManyEntries:  "Quá số mục loại trừ và chặn được phép.",
+	contract.PolicyTooLarge:        "Danh sách loại trừ và chặn của cả cây nhóm quá lớn.",
 }

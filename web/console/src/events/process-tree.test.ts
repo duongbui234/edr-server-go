@@ -4,7 +4,7 @@ import { buildProcessTree, eventPID, nodeTitle, processTreeSchema, treeKey, type
 const node = (id: string, parent: string, more: Partial<ProcessNode> = {}): ProcessNode => ({
   node_id: id, parent_node_id: parent, parent_link: parent ? "inferred" : "none", pid: Number(id.slice(1)),
   started_at: "2026-12-22T07:20:00.000Z", ended_at: null, name: `${id}.exe`, path: "", cmd_line: "", user_name: "",
-  event_id: "a".repeat(64), event_time: "2026-12-22T07:20:00.000Z", ...more,
+  event_id: "a".repeat(64), event_time: "2026-12-22T07:20:00.000Z", blocked: false, ...more,
 });
 
 // Chuỗi: p1 (chỉ biết PID) → p2 → p3 (đang xem) → p4 và p5; p4 → p6.
@@ -33,6 +33,10 @@ describe("cây tiến trình", () => {
     // Liên kết thiếu đã nói ở dòng cha, không nhắc lại.
     expect(nodeTitle(tree.byID.get("p2")!, "p3", tree)).toBe("p2.exe · PID 2");
     expect(nodeTitle(tree.byID.get("p3")!, "p3", tree)).toBe("p3.exe · PID 3 (suy đoán theo PID), đang xem");
+    // LLD 9.4 mục 8.2: lần chạy bị chặn cũng là sự kiện khởi chạy, nên phải nói là nó không chạy.
+    const blocked = buildProcessTree([node("p2", ""), node("p3", "p2", { parent_link: "exact", blocked: true })]);
+    expect(nodeTitle(blocked.byID.get("p3")!, "p2", blocked)).toBe("p3.exe · PID 3, đã bị chặn, không chạy");
+    expect(nodeTitle(blocked.byID.get("p3")!, "p3", blocked)).toBe("p3.exe · PID 3, đã bị chặn, không chạy, đang xem");
     const cut = buildProcessTree([nodes[0], node("p2", "p1", { parent_link: "not_searched" })]);
     expect(nodeTitle(cut.byID.get("p1")!, "p2", cut)).toBe("Chưa tìm tiến trình cha PID 1");
   });

@@ -228,19 +228,19 @@ func dropFirstAck(ctx context.Context, cfg Config, id Identity, st *State, repor
 	// Đóng phiên ngay sau Ack: phía Agent coi như mất kết nối trước khi nhận.
 	defer session.Close()
 	report.Received, _ = ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
-	first, items, err := st.pending(ctx, uplinkv1.Stream_STREAM_TELEMETRY, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
+	batch, err := st.pending(ctx, uplinkv1.Stream_STREAM_TELEMETRY, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 	if err != nil {
 		return report, err
 	}
-	if len(items) == 0 {
+	if len(batch.items) == 0 {
 		return report, errors.New("hàng đợi telemetry rỗng: không có lô để bỏ Ack")
 	}
 	reply, err := session.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 		Stream:         uplinkv1.Stream_STREAM_TELEMETRY,
-		FirstSeq:       first,
-		Count:          uint32(len(items)), // #nosec G115 -- tối đa MaxBatchRecords
+		FirstSeq:       batch.first,
+		Count:          uint32(len(batch.items)), // #nosec G115 -- tối đa MaxBatchRecords
 		PayloadVersion: uplinkcontract.TelemetryPayloadV1,
-		Payload:        telemetryPayload(items),
+		Payload:        telemetryPayload(batch.items),
 	}}})
 	if err != nil {
 		return report, err

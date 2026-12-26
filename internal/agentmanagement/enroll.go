@@ -141,6 +141,10 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentPolicyService_ListPolicyVersions_FullMethodName:                 {mtls.APIGateway},
 		amv1.AgentPolicyService_GetPolicyVersion_FullMethodName:                   {mtls.APIGateway},
 		amv1.AgentPolicyService_RestorePolicyVersion_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentQuarantineService_ListQuarantineItems_FullMethodName:            {mtls.APIGateway}, // Tệp cách ly và ngoại lệ (LLD 9.4 mục 8.3).
+		amv1.AgentQuarantineService_RestoreQuarantineItem_FullMethodName:          {mtls.APIGateway},
+		amv1.AgentQuarantineService_ListFileExceptions_FullMethodName:             {mtls.APIGateway},
+		amv1.AgentQuarantineService_RemoveFileException_FullMethodName:            {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -175,6 +179,14 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		metrics:   opts.PolicyMetrics,
 		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
 		lostAfter: opts.LostAfter,
+	})
+	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{
+		db: db, audit: opts.Audit, // Lệnh khôi phục, ngoại lệ và kiểm toán nằm trong một giao dịch.
+		downlink:  opts.Downlink, // Gợi ý "policy đổi" và "có lệnh mới" sau commit.
+		log:       opts.Log,      // Chi tiết lỗi kho chỉ nằm ở đây.
+		metrics:   opts.CommandMetrics,
+		now:       opts.PresenceNow, // Đồng hồ xét hạn của lệnh.
+		lostAfter: opts.LostAfter,   // Cùng phép tính online với trang Máy.
 	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên
 	// báo SERVING ngay. Khi dừng, GracefulStop đóng cổng và Gateway thấy lỗi kết nối.

@@ -9,9 +9,9 @@ const fixtures = JSON.parse(
   readFileSync(new URL("../../../../test/integration/testdata/event-types.json", import.meta.url), "utf8"),
 ) as { ocsf: { class_uid: number } }[];
 
-// Ba class lịch sử bảo vệ SCAN theo 06.4 mục 3 (ticket 18): Scan Activity,
-// File Remediation Activity, Detection Finding.
-const scanClasses = [6007, 7002, 2004];
+// Bốn class của luồng SCAN theo 06.4 mục 3: Scan Activity, File Remediation
+// Activity, Detection Finding và bản kê cách ly (LLD 9.4 mục 8.2).
+const scanClasses = [6007, 7002, 2004, 5001];
 
 describe("phase2EventClasses", () => {
   // Bộ lọc và cột "Loại" của trang Sự kiện lấy tên từ danh sách này. Thiếu
@@ -21,6 +21,10 @@ describe("phase2EventClasses", () => {
     for (const classUID of classes) {
       expect(phase2EventClasses[classUID]?.trim(), `class_uid ${classUID}`).toBeTruthy();
     }
+  });
+
+  it("gọi bản kê cách ly đúng tên trong GLOSSARY", () => {
+    expect(phase2EventClasses[5001]).toBe("Bản kê cách ly");
   });
 
   // Authentication (3002) đã có trong danh sách của trang Sự kiện (ticket 10);

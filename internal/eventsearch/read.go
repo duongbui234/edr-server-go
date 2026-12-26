@@ -238,7 +238,8 @@ func readOne(ctx context.Context, view *eventread.View, q readQuery) (eventread.
 }
 
 // eventItem đổi một sự kiện của kho thành dòng danh sách (06.4 mục 5): định
-// danh, loại và ba mốc giờ. OCSF đầy đủ chỉ thêm ở truy vấn chi tiết.
+// danh, loại và ba mốc giờ. OCSF đầy đủ chỉ thêm ở truy vấn chi tiết. Mã mục cách
+// ly chỉ có khi đọc theo ID; trang danh sách và kết quả tìm để trống.
 func eventItem(e eventread.Event) *es.EventItem {
 	return &es.EventItem{
 		EventId:     e.ID,                          // ID logic (06.4 mục 2), khoá của tuyến chi tiết.
@@ -250,6 +251,8 @@ func eventItem(e eventread.Event) *es.EventItem {
 		Time:        timestamppb.New(e.Time),       // Giờ phát sinh, theo đồng hồ máy cài Agent.
 		ReceivedAt:  timestamppb.New(e.ReceivedAt), // Giờ Agent Gateway nhận lô.
 		IngestTime:  timestamppb.New(e.IngestedAt), // Giờ Event sink ghi kho của lần ghi đầu.
+
+		QuarantineItemId: e.QuarantineItem, // Trang cảnh báo mở hộp khôi phục bằng mã này (LLD 9.4 mục 10).
 	}
 }
 

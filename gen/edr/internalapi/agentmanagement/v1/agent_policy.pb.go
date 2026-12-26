@@ -184,9 +184,10 @@ func (x *ReportPolicyRequest) GetSections() []*v1.PolicySectionStatus {
 }
 
 type ReportPolicyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CommandsWaiting bool                   `protobuf:"varint,1,opt,name=commands_waiting,json=commandsWaiting,proto3" json:"commands_waiting,omitempty"` // Có lệnh vừa gửi được nhờ báo cáo này; Gateway gọi FetchCommands ngay.
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReportPolicyResponse) Reset() {
@@ -217,6 +218,13 @@ func (x *ReportPolicyResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ReportPolicyResponse.ProtoReflect.Descriptor instead.
 func (*ReportPolicyResponse) Descriptor() ([]byte, []int) {
 	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ReportPolicyResponse) GetCommandsWaiting() bool {
+	if x != nil {
+		return x.CommandsWaiting
+	}
+	return false
 }
 
 type GetGroupTreeRequest struct {
@@ -1255,14 +1263,19 @@ func (x *GetGroupPolicyRequest) GetGroupId() string {
 }
 
 type GetGroupPolicyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                              // Phiên bản hiện hành; 0 là chưa từng đặt.
-	ScanSchedule  *ScanScheduleSetting   `protobuf:"bytes,2,opt,name=scan_schedule,json=scanSchedule,proto3" json:"scan_schedule,omitempty"` // Phần của riêng nhóm này.
-	Effective     *EffectiveSchedule     `protobuf:"bytes,3,opt,name=effective,proto3" json:"effective,omitempty"`                           // Policy đích.
-	SavedAt       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`                // Lần lưu gần nhất; vắng khi version là 0.
-	SavedByName   string                 `protobuf:"bytes,5,opt,name=saved_by_name,json=savedByName,proto3" json:"saved_by_name,omitempty"`  // Người lưu gần nhất.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Version             int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                                                   // Phiên bản hiện hành; 0 là chưa từng đặt.
+	ScanSchedule        *ScanScheduleSetting   `protobuf:"bytes,2,opt,name=scan_schedule,json=scanSchedule,proto3" json:"scan_schedule,omitempty"`                      // Phần của riêng nhóm này.
+	Effective           *EffectiveSchedule     `protobuf:"bytes,3,opt,name=effective,proto3" json:"effective,omitempty"`                                                // Policy đích.
+	SavedAt             *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`                                     // Lần lưu gần nhất; vắng khi version là 0.
+	SavedByName         string                 `protobuf:"bytes,5,opt,name=saved_by_name,json=savedByName,proto3" json:"saved_by_name,omitempty"`                       // Người lưu gần nhất.
+	ScanExclusions      *PolicyListSetting     `protobuf:"bytes,6,opt,name=scan_exclusions,json=scanExclusions,proto3" json:"scan_exclusions,omitempty"`                // Loại trừ quét của riêng nhóm này.
+	AppBlocks           *PolicyListSetting     `protobuf:"bytes,7,opt,name=app_blocks,json=appBlocks,proto3" json:"app_blocks,omitempty"`                               // Chặn ứng dụng của riêng nhóm này.
+	EffectiveExclusions *EffectiveList         `protobuf:"bytes,8,opt,name=effective_exclusions,json=effectiveExclusions,proto3" json:"effective_exclusions,omitempty"` // Loại trừ quét đang có hiệu lực, gồm phần của các nhóm phía trên.
+	EffectiveBlocks     *EffectiveList         `protobuf:"bytes,9,opt,name=effective_blocks,json=effectiveBlocks,proto3" json:"effective_blocks,omitempty"`             // Chặn ứng dụng đang có hiệu lực.
+	ListsOverLimit      bool                   `protobuf:"varint,10,opt,name=lists_over_limit,json=listsOverLimit,proto3" json:"lists_over_limit,omitempty"`            // Nhóm vượt trần do bản cũ dời nhóm; Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetGroupPolicyResponse) Reset() {
@@ -1328,6 +1341,41 @@ func (x *GetGroupPolicyResponse) GetSavedByName() string {
 		return x.SavedByName
 	}
 	return ""
+}
+
+func (x *GetGroupPolicyResponse) GetScanExclusions() *PolicyListSetting {
+	if x != nil {
+		return x.ScanExclusions
+	}
+	return nil
+}
+
+func (x *GetGroupPolicyResponse) GetAppBlocks() *PolicyListSetting {
+	if x != nil {
+		return x.AppBlocks
+	}
+	return nil
+}
+
+func (x *GetGroupPolicyResponse) GetEffectiveExclusions() *EffectiveList {
+	if x != nil {
+		return x.EffectiveExclusions
+	}
+	return nil
+}
+
+func (x *GetGroupPolicyResponse) GetEffectiveBlocks() *EffectiveList {
+	if x != nil {
+		return x.EffectiveBlocks
+	}
+	return nil
+}
+
+func (x *GetGroupPolicyResponse) GetListsOverLimit() bool {
+	if x != nil {
+		return x.ListsOverLimit
+	}
+	return false
 }
 
 // Lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -1460,6 +1508,8 @@ type SaveGroupPolicyRequest struct {
 	ScanSchedule    *ScanScheduleSetting   `protobuf:"bytes,4,opt,name=scan_schedule,json=scanSchedule,proto3" json:"scan_schedule,omitempty"`           // Vắng cả mục là giữ nguyên, để Console bản cũ không xoá nhầm mục nó chưa biết.
 	DryRun          bool                   `protobuf:"varint,5,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                            // true: chỉ tính ảnh hưởng.
 	ConfirmedLosses string                 `protobuf:"bytes,6,opt,name=confirmed_losses,json=confirmedLosses,proto3" json:"confirmed_losses,omitempty"`  // Như MoveAgentGroupRequest.
+	ScanExclusions  *PolicyListSetting     `protobuf:"bytes,7,opt,name=scan_exclusions,json=scanExclusions,proto3" json:"scan_exclusions,omitempty"`     // Vắng là giữ nguyên.
+	AppBlocks       *PolicyListSetting     `protobuf:"bytes,8,opt,name=app_blocks,json=appBlocks,proto3" json:"app_blocks,omitempty"`                    // Vắng là giữ nguyên.
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1534,6 +1584,20 @@ func (x *SaveGroupPolicyRequest) GetConfirmedLosses() string {
 		return x.ConfirmedLosses
 	}
 	return ""
+}
+
+func (x *SaveGroupPolicyRequest) GetScanExclusions() *PolicyListSetting {
+	if x != nil {
+		return x.ScanExclusions
+	}
+	return nil
+}
+
+func (x *SaveGroupPolicyRequest) GetAppBlocks() *PolicyListSetting {
+	if x != nil {
+		return x.AppBlocks
+	}
+	return nil
 }
 
 type SaveGroupPolicyResponse struct {
@@ -1670,6 +1734,7 @@ type PolicyLoss struct {
 	GroupId       string                 `protobuf:"bytes,1,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                // Nhóm mất giá trị.
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                                     // Tên nhóm.
 	ScanSchedule  *ScanScheduleSetting   `protobuf:"bytes,3,opt,name=scan_schedule,json=scanSchedule,proto3" json:"scan_schedule,omitempty"` // Giá trị sẽ mất.
+	Lists         []*PolicyListLoss      `protobuf:"bytes,4,rep,name=lists,proto3" json:"lists,omitempty"`                                   // Hai danh sách sẽ mất; vắng mục nào là không mất mục đó.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1721,6 +1786,13 @@ func (x *PolicyLoss) GetName() string {
 func (x *PolicyLoss) GetScanSchedule() *ScanScheduleSetting {
 	if x != nil {
 		return x.ScanSchedule
+	}
+	return nil
+}
+
+func (x *PolicyLoss) GetLists() []*PolicyListLoss {
+	if x != nil {
+		return x.Lists
 	}
 	return nil
 }
@@ -1994,8 +2066,14 @@ type GetPolicyVersionResponse struct {
 	Version              *PolicyVersion         `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`                                                         // Ai lưu, lúc nào, vì sao.
 	ScanSchedule         *ScanScheduleSetting   `protobuf:"bytes,2,opt,name=scan_schedule,json=scanSchedule,proto3" json:"scan_schedule,omitempty"`                           // Nội dung của phiên bản này.
 	PreviousScanSchedule *ScanScheduleSetting   `protobuf:"bytes,3,opt,name=previous_scan_schedule,json=previousScanSchedule,proto3" json:"previous_scan_schedule,omitempty"` // Nội dung của bản ngay trước; vắng khi không có hoặc đã xoá theo hạn.
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Hai danh sách; vắng khi phiên bản do Agent Management bản cũ lưu, vì bản đó không nói gì về danh sách.
+	ScanExclusions *PolicyListSetting `protobuf:"bytes,4,opt,name=scan_exclusions,json=scanExclusions,proto3" json:"scan_exclusions,omitempty"`
+	AppBlocks      *PolicyListSetting `protobuf:"bytes,5,opt,name=app_blocks,json=appBlocks,proto3" json:"app_blocks,omitempty"`
+	// Của phiên bản gần nhất trước đó CÓ danh sách, để so; vắng khi không có.
+	PreviousScanExclusions *PolicyListSetting `protobuf:"bytes,6,opt,name=previous_scan_exclusions,json=previousScanExclusions,proto3" json:"previous_scan_exclusions,omitempty"`
+	PreviousAppBlocks      *PolicyListSetting `protobuf:"bytes,7,opt,name=previous_app_blocks,json=previousAppBlocks,proto3" json:"previous_app_blocks,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *GetPolicyVersionResponse) Reset() {
@@ -2045,6 +2123,34 @@ func (x *GetPolicyVersionResponse) GetScanSchedule() *ScanScheduleSetting {
 func (x *GetPolicyVersionResponse) GetPreviousScanSchedule() *ScanScheduleSetting {
 	if x != nil {
 		return x.PreviousScanSchedule
+	}
+	return nil
+}
+
+func (x *GetPolicyVersionResponse) GetScanExclusions() *PolicyListSetting {
+	if x != nil {
+		return x.ScanExclusions
+	}
+	return nil
+}
+
+func (x *GetPolicyVersionResponse) GetAppBlocks() *PolicyListSetting {
+	if x != nil {
+		return x.AppBlocks
+	}
+	return nil
+}
+
+func (x *GetPolicyVersionResponse) GetPreviousScanExclusions() *PolicyListSetting {
+	if x != nil {
+		return x.PreviousScanExclusions
+	}
+	return nil
+}
+
+func (x *GetPolicyVersionResponse) GetPreviousAppBlocks() *PolicyListSetting {
+	if x != nil {
+		return x.PreviousAppBlocks
 	}
 	return nil
 }
@@ -2185,6 +2291,286 @@ func (x *RestorePolicyVersionResponse) GetImpact() *PolicyImpact {
 	return nil
 }
 
+// Một mục của loại trừ quét hoặc chặn ứng dụng.
+type PolicyEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`   // folder, file hoặc sha256; chặn ứng dụng không nhận folder.
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // Đường dẫn đã chuẩn hoá, hoặc 64 ký tự hex thường.
+	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`   // Vì sao có mục này, 1–200 ký tự.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyEntry) Reset() {
+	*x = PolicyEntry{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyEntry) ProtoMessage() {}
+
+func (x *PolicyEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyEntry.ProtoReflect.Descriptor instead.
+func (*PolicyEntry) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *PolicyEntry) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *PolicyEntry) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *PolicyEntry) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+// Phần của riêng một nhóm ở một danh sách.
+type PolicyListSetting struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*PolicyEntry         `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"` // Theo thứ tự người dùng nhập.
+	Locked        bool                   `protobuf:"varint,2,opt,name=locked,proto3" json:"locked,omitempty"`  // Nhóm bên dưới không thêm được.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyListSetting) Reset() {
+	*x = PolicyListSetting{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyListSetting) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyListSetting) ProtoMessage() {}
+
+func (x *PolicyListSetting) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyListSetting.ProtoReflect.Descriptor instead.
+func (*PolicyListSetting) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *PolicyListSetting) GetEntries() []*PolicyEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *PolicyListSetting) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+// Danh sách đang có hiệu lực ở một nhóm.
+type EffectiveList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*EffectiveEntry      `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`                   // Đã cộng dồn, tối đa 500; nhóm đang vượt trần thì trả đủ.
+	LockedBy      *GroupRef              `protobuf:"bytes,2,opt,name=locked_by,json=lockedBy,proto3" json:"locked_by,omitempty"` // Nhóm đang khoá; vắng khi không khoá.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EffectiveList) Reset() {
+	*x = EffectiveList{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EffectiveList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EffectiveList) ProtoMessage() {}
+
+func (x *EffectiveList) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EffectiveList.ProtoReflect.Descriptor instead.
+func (*EffectiveList) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *EffectiveList) GetEntries() []*EffectiveEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *EffectiveList) GetLockedBy() *GroupRef {
+	if x != nil {
+		return x.LockedBy
+	}
+	return nil
+}
+
+type EffectiveEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *PolicyEntry           `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`   // note rỗng khi nguồn ngoài phạm vi người xem.
+	Source        *GroupRef              `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"` // Nhóm đã thêm mục này.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EffectiveEntry) Reset() {
+	*x = EffectiveEntry{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EffectiveEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EffectiveEntry) ProtoMessage() {}
+
+func (x *EffectiveEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EffectiveEntry.ProtoReflect.Descriptor instead.
+func (*EffectiveEntry) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *EffectiveEntry) GetEntry() *PolicyEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+func (x *EffectiveEntry) GetSource() *GroupRef {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+// Danh sách một nhóm bên dưới sẽ mất.
+type PolicyListLoss struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Section       string                 `protobuf:"bytes,1,opt,name=section,proto3" json:"section,omitempty"`  // scan_exclusions hoặc app_blocks.
+	Entries       uint32                 `protobuf:"varint,2,opt,name=entries,proto3" json:"entries,omitempty"` // Số mục sẽ mất.
+	Locked        bool                   `protobuf:"varint,3,opt,name=locked,proto3" json:"locked,omitempty"`   // Mất cả khoá riêng.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyListLoss) Reset() {
+	*x = PolicyListLoss{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyListLoss) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyListLoss) ProtoMessage() {}
+
+func (x *PolicyListLoss) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyListLoss.ProtoReflect.Descriptor instead.
+func (*PolicyListLoss) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *PolicyListLoss) GetSection() string {
+	if x != nil {
+		return x.Section
+	}
+	return ""
+}
+
+func (x *PolicyListLoss) GetEntries() uint32 {
+	if x != nil {
+		return x.Entries
+	}
+	return 0
+}
+
+func (x *PolicyListLoss) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
 var File_edr_internal_agentmanagement_v1_agent_policy_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
@@ -2198,8 +2584,9 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x13ReportPolicyRequest\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
 	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12B\n" +
-	"\bsections\x18\x03 \x03(\v2&.edr.lab.uplink.v1.PolicySectionStatusR\bsections\"\x16\n" +
-	"\x14ReportPolicyResponse\"X\n" +
+	"\bsections\x18\x03 \x03(\v2&.edr.lab.uplink.v1.PolicySectionStatusR\bsections\"A\n" +
+	"\x14ReportPolicyResponse\x12)\n" +
+	"\x10commands_waiting\x18\x01 \x01(\bR\x0fcommandsWaiting\"X\n" +
 	"\x13GetGroupTreeRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"\xa1\x01\n" +
 	"\x14GetGroupTreeResponse\x12B\n" +
@@ -2267,13 +2654,20 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x06locked\x18\x02 \x01(\bR\x06locked\"u\n" +
 	"\x15GetGroupPolicyRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
-	"\bgroup_id\x18\x02 \x01(\tR\agroupId\"\xba\x02\n" +
+	"\bgroup_id\x18\x02 \x01(\tR\agroupId\"\xd2\x05\n" +
 	"\x16GetGroupPolicyResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12Y\n" +
 	"\rscan_schedule\x18\x02 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\fscanSchedule\x12P\n" +
 	"\teffective\x18\x03 \x01(\v22.edr.internal.agentmanagement.v1.EffectiveScheduleR\teffective\x125\n" +
 	"\bsaved_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12\"\n" +
-	"\rsaved_by_name\x18\x05 \x01(\tR\vsavedByName\"\xe3\x01\n" +
+	"\rsaved_by_name\x18\x05 \x01(\tR\vsavedByName\x12[\n" +
+	"\x0fscan_exclusions\x18\x06 \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x0escanExclusions\x12Q\n" +
+	"\n" +
+	"app_blocks\x18\a \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\tappBlocks\x12a\n" +
+	"\x14effective_exclusions\x18\b \x01(\v2..edr.internal.agentmanagement.v1.EffectiveListR\x13effectiveExclusions\x12Y\n" +
+	"\x10effective_blocks\x18\t \x01(\v2..edr.internal.agentmanagement.v1.EffectiveListR\x0feffectiveBlocks\x12(\n" +
+	"\x10lists_over_limit\x18\n" +
+	" \x01(\bR\x0elistsOverLimit\"\xe3\x01\n" +
 	"\x11EffectiveSchedule\x12C\n" +
 	"\x05value\x18\x01 \x01(\v2-.edr.internal.agentmanagement.v1.ScanScheduleR\x05value\x12A\n" +
 	"\x06source\x18\x02 \x01(\v2).edr.internal.agentmanagement.v1.GroupRefR\x06source\x12F\n" +
@@ -2281,14 +2675,17 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\bGroupRef\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
-	"\routside_scope\x18\x03 \x01(\bR\foutsideScope\"\xc0\x02\n" +
+	"\routside_scope\x18\x03 \x01(\bR\foutsideScope\"\xf0\x03\n" +
 	"\x16SaveGroupPolicyRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12)\n" +
 	"\x10expected_version\x18\x03 \x01(\x05R\x0fexpectedVersion\x12Y\n" +
 	"\rscan_schedule\x18\x04 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\fscanSchedule\x12\x17\n" +
 	"\adry_run\x18\x05 \x01(\bR\x06dryRun\x12)\n" +
-	"\x10confirmed_losses\x18\x06 \x01(\tR\x0fconfirmedLosses\"z\n" +
+	"\x10confirmed_losses\x18\x06 \x01(\tR\x0fconfirmedLosses\x12[\n" +
+	"\x0fscan_exclusions\x18\a \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x0escanExclusions\x12Q\n" +
+	"\n" +
+	"app_blocks\x18\b \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\tappBlocks\"z\n" +
 	"\x17SaveGroupPolicyResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12E\n" +
 	"\x06impact\x18\x02 \x01(\v2-.edr.internal.agentmanagement.v1.PolicyImpactR\x06impact\"\xdf\x01\n" +
@@ -2297,12 +2694,13 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\bmachines\x18\x02 \x01(\rR\bmachines\x121\n" +
 	"\x14unsupported_machines\x18\x03 \x01(\rR\x13unsupportedMachines\x12C\n" +
 	"\x06losses\x18\x04 \x03(\v2+.edr.internal.agentmanagement.v1.PolicyLossR\x06losses\x12#\n" +
-	"\rlosses_digest\x18\x05 \x01(\tR\flossesDigest\"\x96\x01\n" +
+	"\rlosses_digest\x18\x05 \x01(\tR\flossesDigest\"\xdd\x01\n" +
 	"\n" +
 	"PolicyLoss\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12Y\n" +
-	"\rscan_schedule\x18\x03 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\fscanSchedule\"\xb6\x01\n" +
+	"\rscan_schedule\x18\x03 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\fscanSchedule\x12E\n" +
+	"\x05lists\x18\x04 \x03(\v2/.edr.internal.agentmanagement.v1.PolicyListLossR\x05lists\"\xb6\x01\n" +
 	"\x19ListPolicyVersionsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x14\n" +
@@ -2322,11 +2720,16 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x17GetPolicyVersionRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x18\n" +
-	"\aversion\x18\x03 \x01(\x05R\aversion\"\xab\x02\n" +
+	"\aversion\x18\x03 \x01(\x05R\aversion\"\xad\x05\n" +
 	"\x18GetPolicyVersionResponse\x12H\n" +
 	"\aversion\x18\x01 \x01(\v2..edr.internal.agentmanagement.v1.PolicyVersionR\aversion\x12Y\n" +
 	"\rscan_schedule\x18\x02 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\fscanSchedule\x12j\n" +
-	"\x16previous_scan_schedule\x18\x03 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\x14previousScanSchedule\"\x84\x02\n" +
+	"\x16previous_scan_schedule\x18\x03 \x01(\v24.edr.internal.agentmanagement.v1.ScanScheduleSettingR\x14previousScanSchedule\x12[\n" +
+	"\x0fscan_exclusions\x18\x04 \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x0escanExclusions\x12Q\n" +
+	"\n" +
+	"app_blocks\x18\x05 \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\tappBlocks\x12l\n" +
+	"\x18previous_scan_exclusions\x18\x06 \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x16previousScanExclusions\x12b\n" +
+	"\x13previous_app_blocks\x18\a \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x11previousAppBlocks\"\x84\x02\n" +
 	"\x1bRestorePolicyVersionRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x18\n" +
@@ -2336,7 +2739,24 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x10confirmed_losses\x18\x06 \x01(\tR\x0fconfirmedLosses\"\x7f\n" +
 	"\x1cRestorePolicyVersionResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12E\n" +
-	"\x06impact\x18\x02 \x01(\v2-.edr.internal.agentmanagement.v1.PolicyImpactR\x06impact2\xe8\r\n" +
+	"\x06impact\x18\x02 \x01(\v2-.edr.internal.agentmanagement.v1.PolicyImpactR\x06impact\"K\n" +
+	"\vPolicyEntry\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x12\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\"s\n" +
+	"\x11PolicyListSetting\x12F\n" +
+	"\aentries\x18\x01 \x03(\v2,.edr.internal.agentmanagement.v1.PolicyEntryR\aentries\x12\x16\n" +
+	"\x06locked\x18\x02 \x01(\bR\x06locked\"\xa2\x01\n" +
+	"\rEffectiveList\x12I\n" +
+	"\aentries\x18\x01 \x03(\v2/.edr.internal.agentmanagement.v1.EffectiveEntryR\aentries\x12F\n" +
+	"\tlocked_by\x18\x02 \x01(\v2).edr.internal.agentmanagement.v1.GroupRefR\blockedBy\"\x97\x01\n" +
+	"\x0eEffectiveEntry\x12B\n" +
+	"\x05entry\x18\x01 \x01(\v2,.edr.internal.agentmanagement.v1.PolicyEntryR\x05entry\x12A\n" +
+	"\x06source\x18\x02 \x01(\v2).edr.internal.agentmanagement.v1.GroupRefR\x06source\"\\\n" +
+	"\x0ePolicyListLoss\x12\x18\n" +
+	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
+	"\aentries\x18\x02 \x01(\rR\aentries\x12\x16\n" +
+	"\x06locked\x18\x03 \x01(\bR\x06locked2\xe8\r\n" +
 	"\x12AgentPolicyService\x12x\n" +
 	"\vFetchPolicy\x123.edr.internal.agentmanagement.v1.FetchPolicyRequest\x1a4.edr.internal.agentmanagement.v1.FetchPolicyResponse\x12{\n" +
 	"\fReportPolicy\x124.edr.internal.agentmanagement.v1.ReportPolicyRequest\x1a5.edr.internal.agentmanagement.v1.ReportPolicyResponse\x12{\n" +
@@ -2365,7 +2785,7 @@ func file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescGZIP() []byt
 	return file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDescData
 }
 
-var file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_edr_internal_agentmanagement_v1_agent_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_edr_internal_agentmanagement_v1_agent_policy_proto_goTypes = []any{
 	(*FetchPolicyRequest)(nil),           // 0: edr.internal.agentmanagement.v1.FetchPolicyRequest
 	(*FetchPolicyResponse)(nil),          // 1: edr.internal.agentmanagement.v1.FetchPolicyResponse
@@ -2403,86 +2823,107 @@ var file_edr_internal_agentmanagement_v1_agent_policy_proto_goTypes = []any{
 	(*GetPolicyVersionResponse)(nil),     // 33: edr.internal.agentmanagement.v1.GetPolicyVersionResponse
 	(*RestorePolicyVersionRequest)(nil),  // 34: edr.internal.agentmanagement.v1.RestorePolicyVersionRequest
 	(*RestorePolicyVersionResponse)(nil), // 35: edr.internal.agentmanagement.v1.RestorePolicyVersionResponse
-	(*SessionRef)(nil),                   // 36: edr.internal.agentmanagement.v1.SessionRef
-	(*v1.PolicySectionContent)(nil),      // 37: edr.lab.uplink.v1.PolicySectionContent
-	(*v1.PolicySectionStatus)(nil),       // 38: edr.lab.uplink.v1.PolicySectionStatus
-	(*AdminActor)(nil),                   // 39: edr.internal.agentmanagement.v1.AdminActor
-	(*AgentGroup)(nil),                   // 40: edr.internal.agentmanagement.v1.AgentGroup
-	(*timestamppb.Timestamp)(nil),        // 41: google.protobuf.Timestamp
+	(*PolicyEntry)(nil),                  // 36: edr.internal.agentmanagement.v1.PolicyEntry
+	(*PolicyListSetting)(nil),            // 37: edr.internal.agentmanagement.v1.PolicyListSetting
+	(*EffectiveList)(nil),                // 38: edr.internal.agentmanagement.v1.EffectiveList
+	(*EffectiveEntry)(nil),               // 39: edr.internal.agentmanagement.v1.EffectiveEntry
+	(*PolicyListLoss)(nil),               // 40: edr.internal.agentmanagement.v1.PolicyListLoss
+	(*SessionRef)(nil),                   // 41: edr.internal.agentmanagement.v1.SessionRef
+	(*v1.PolicySectionContent)(nil),      // 42: edr.lab.uplink.v1.PolicySectionContent
+	(*v1.PolicySectionStatus)(nil),       // 43: edr.lab.uplink.v1.PolicySectionStatus
+	(*AdminActor)(nil),                   // 44: edr.internal.agentmanagement.v1.AdminActor
+	(*AgentGroup)(nil),                   // 45: edr.internal.agentmanagement.v1.AgentGroup
+	(*timestamppb.Timestamp)(nil),        // 46: google.protobuf.Timestamp
 }
 var file_edr_internal_agentmanagement_v1_agent_policy_proto_depIdxs = []int32{
-	36, // 0: edr.internal.agentmanagement.v1.FetchPolicyRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	37, // 1: edr.internal.agentmanagement.v1.FetchPolicyResponse.sections:type_name -> edr.lab.uplink.v1.PolicySectionContent
-	36, // 2: edr.internal.agentmanagement.v1.ReportPolicyRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	38, // 3: edr.internal.agentmanagement.v1.ReportPolicyRequest.sections:type_name -> edr.lab.uplink.v1.PolicySectionStatus
-	39, // 4: edr.internal.agentmanagement.v1.GetGroupTreeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	41, // 0: edr.internal.agentmanagement.v1.FetchPolicyRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	42, // 1: edr.internal.agentmanagement.v1.FetchPolicyResponse.sections:type_name -> edr.lab.uplink.v1.PolicySectionContent
+	41, // 2: edr.internal.agentmanagement.v1.ReportPolicyRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	43, // 3: edr.internal.agentmanagement.v1.ReportPolicyRequest.sections:type_name -> edr.lab.uplink.v1.PolicySectionStatus
+	44, // 4: edr.internal.agentmanagement.v1.GetGroupTreeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	6,  // 5: edr.internal.agentmanagement.v1.GetGroupTreeResponse.groups:type_name -> edr.internal.agentmanagement.v1.GroupNode
-	40, // 6: edr.internal.agentmanagement.v1.GetGroupTreeResponse.deleted:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	40, // 7: edr.internal.agentmanagement.v1.GroupNode.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	39, // 8: edr.internal.agentmanagement.v1.ResolveGroupFilterRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	39, // 9: edr.internal.agentmanagement.v1.RenameAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	40, // 10: edr.internal.agentmanagement.v1.RenameAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
-	39, // 11: edr.internal.agentmanagement.v1.MoveAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	40, // 12: edr.internal.agentmanagement.v1.MoveAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	45, // 6: edr.internal.agentmanagement.v1.GetGroupTreeResponse.deleted:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	45, // 7: edr.internal.agentmanagement.v1.GroupNode.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	44, // 8: edr.internal.agentmanagement.v1.ResolveGroupFilterRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	44, // 9: edr.internal.agentmanagement.v1.RenameAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	45, // 10: edr.internal.agentmanagement.v1.RenameAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
+	44, // 11: edr.internal.agentmanagement.v1.MoveAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	45, // 12: edr.internal.agentmanagement.v1.MoveAgentGroupResponse.group:type_name -> edr.internal.agentmanagement.v1.AgentGroup
 	27, // 13: edr.internal.agentmanagement.v1.MoveAgentGroupResponse.impact:type_name -> edr.internal.agentmanagement.v1.PolicyImpact
-	39, // 14: edr.internal.agentmanagement.v1.DeleteAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	39, // 15: edr.internal.agentmanagement.v1.MoveMachinesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	44, // 14: edr.internal.agentmanagement.v1.DeleteAgentGroupRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	44, // 15: edr.internal.agentmanagement.v1.MoveMachinesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	16, // 16: edr.internal.agentmanagement.v1.MoveMachinesRequest.items:type_name -> edr.internal.agentmanagement.v1.MachineToMove
 	18, // 17: edr.internal.agentmanagement.v1.MoveMachinesResponse.items:type_name -> edr.internal.agentmanagement.v1.MovedMachine
 	19, // 18: edr.internal.agentmanagement.v1.ScanScheduleSetting.value:type_name -> edr.internal.agentmanagement.v1.ScanSchedule
-	39, // 19: edr.internal.agentmanagement.v1.GetGroupPolicyRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	44, // 19: edr.internal.agentmanagement.v1.GetGroupPolicyRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	20, // 20: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
 	23, // 21: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.effective:type_name -> edr.internal.agentmanagement.v1.EffectiveSchedule
-	41, // 22: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.saved_at:type_name -> google.protobuf.Timestamp
-	19, // 23: edr.internal.agentmanagement.v1.EffectiveSchedule.value:type_name -> edr.internal.agentmanagement.v1.ScanSchedule
-	24, // 24: edr.internal.agentmanagement.v1.EffectiveSchedule.source:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	24, // 25: edr.internal.agentmanagement.v1.EffectiveSchedule.locked_by:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	39, // 26: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	20, // 27: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
-	27, // 28: edr.internal.agentmanagement.v1.SaveGroupPolicyResponse.impact:type_name -> edr.internal.agentmanagement.v1.PolicyImpact
-	28, // 29: edr.internal.agentmanagement.v1.PolicyImpact.losses:type_name -> edr.internal.agentmanagement.v1.PolicyLoss
-	20, // 30: edr.internal.agentmanagement.v1.PolicyLoss.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
-	39, // 31: edr.internal.agentmanagement.v1.ListPolicyVersionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	31, // 32: edr.internal.agentmanagement.v1.ListPolicyVersionsResponse.items:type_name -> edr.internal.agentmanagement.v1.PolicyVersion
-	41, // 33: edr.internal.agentmanagement.v1.PolicyVersion.created_at:type_name -> google.protobuf.Timestamp
-	24, // 34: edr.internal.agentmanagement.v1.PolicyVersion.cause:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	39, // 35: edr.internal.agentmanagement.v1.GetPolicyVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	31, // 36: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.version:type_name -> edr.internal.agentmanagement.v1.PolicyVersion
-	20, // 37: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
-	20, // 38: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.previous_scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
-	39, // 39: edr.internal.agentmanagement.v1.RestorePolicyVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	27, // 40: edr.internal.agentmanagement.v1.RestorePolicyVersionResponse.impact:type_name -> edr.internal.agentmanagement.v1.PolicyImpact
-	0,  // 41: edr.internal.agentmanagement.v1.AgentPolicyService.FetchPolicy:input_type -> edr.internal.agentmanagement.v1.FetchPolicyRequest
-	2,  // 42: edr.internal.agentmanagement.v1.AgentPolicyService.ReportPolicy:input_type -> edr.internal.agentmanagement.v1.ReportPolicyRequest
-	4,  // 43: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupTree:input_type -> edr.internal.agentmanagement.v1.GetGroupTreeRequest
-	7,  // 44: edr.internal.agentmanagement.v1.AgentPolicyService.ResolveGroupFilter:input_type -> edr.internal.agentmanagement.v1.ResolveGroupFilterRequest
-	9,  // 45: edr.internal.agentmanagement.v1.AgentPolicyService.RenameAgentGroup:input_type -> edr.internal.agentmanagement.v1.RenameAgentGroupRequest
-	11, // 46: edr.internal.agentmanagement.v1.AgentPolicyService.MoveAgentGroup:input_type -> edr.internal.agentmanagement.v1.MoveAgentGroupRequest
-	13, // 47: edr.internal.agentmanagement.v1.AgentPolicyService.DeleteAgentGroup:input_type -> edr.internal.agentmanagement.v1.DeleteAgentGroupRequest
-	15, // 48: edr.internal.agentmanagement.v1.AgentPolicyService.MoveMachines:input_type -> edr.internal.agentmanagement.v1.MoveMachinesRequest
-	21, // 49: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupPolicy:input_type -> edr.internal.agentmanagement.v1.GetGroupPolicyRequest
-	25, // 50: edr.internal.agentmanagement.v1.AgentPolicyService.SaveGroupPolicy:input_type -> edr.internal.agentmanagement.v1.SaveGroupPolicyRequest
-	29, // 51: edr.internal.agentmanagement.v1.AgentPolicyService.ListPolicyVersions:input_type -> edr.internal.agentmanagement.v1.ListPolicyVersionsRequest
-	32, // 52: edr.internal.agentmanagement.v1.AgentPolicyService.GetPolicyVersion:input_type -> edr.internal.agentmanagement.v1.GetPolicyVersionRequest
-	34, // 53: edr.internal.agentmanagement.v1.AgentPolicyService.RestorePolicyVersion:input_type -> edr.internal.agentmanagement.v1.RestorePolicyVersionRequest
-	1,  // 54: edr.internal.agentmanagement.v1.AgentPolicyService.FetchPolicy:output_type -> edr.internal.agentmanagement.v1.FetchPolicyResponse
-	3,  // 55: edr.internal.agentmanagement.v1.AgentPolicyService.ReportPolicy:output_type -> edr.internal.agentmanagement.v1.ReportPolicyResponse
-	5,  // 56: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupTree:output_type -> edr.internal.agentmanagement.v1.GetGroupTreeResponse
-	8,  // 57: edr.internal.agentmanagement.v1.AgentPolicyService.ResolveGroupFilter:output_type -> edr.internal.agentmanagement.v1.ResolveGroupFilterResponse
-	10, // 58: edr.internal.agentmanagement.v1.AgentPolicyService.RenameAgentGroup:output_type -> edr.internal.agentmanagement.v1.RenameAgentGroupResponse
-	12, // 59: edr.internal.agentmanagement.v1.AgentPolicyService.MoveAgentGroup:output_type -> edr.internal.agentmanagement.v1.MoveAgentGroupResponse
-	14, // 60: edr.internal.agentmanagement.v1.AgentPolicyService.DeleteAgentGroup:output_type -> edr.internal.agentmanagement.v1.DeleteAgentGroupResponse
-	17, // 61: edr.internal.agentmanagement.v1.AgentPolicyService.MoveMachines:output_type -> edr.internal.agentmanagement.v1.MoveMachinesResponse
-	22, // 62: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupPolicy:output_type -> edr.internal.agentmanagement.v1.GetGroupPolicyResponse
-	26, // 63: edr.internal.agentmanagement.v1.AgentPolicyService.SaveGroupPolicy:output_type -> edr.internal.agentmanagement.v1.SaveGroupPolicyResponse
-	30, // 64: edr.internal.agentmanagement.v1.AgentPolicyService.ListPolicyVersions:output_type -> edr.internal.agentmanagement.v1.ListPolicyVersionsResponse
-	33, // 65: edr.internal.agentmanagement.v1.AgentPolicyService.GetPolicyVersion:output_type -> edr.internal.agentmanagement.v1.GetPolicyVersionResponse
-	35, // 66: edr.internal.agentmanagement.v1.AgentPolicyService.RestorePolicyVersion:output_type -> edr.internal.agentmanagement.v1.RestorePolicyVersionResponse
-	54, // [54:67] is the sub-list for method output_type
-	41, // [41:54] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	46, // 22: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.saved_at:type_name -> google.protobuf.Timestamp
+	37, // 23: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.scan_exclusions:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	37, // 24: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.app_blocks:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	38, // 25: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.effective_exclusions:type_name -> edr.internal.agentmanagement.v1.EffectiveList
+	38, // 26: edr.internal.agentmanagement.v1.GetGroupPolicyResponse.effective_blocks:type_name -> edr.internal.agentmanagement.v1.EffectiveList
+	19, // 27: edr.internal.agentmanagement.v1.EffectiveSchedule.value:type_name -> edr.internal.agentmanagement.v1.ScanSchedule
+	24, // 28: edr.internal.agentmanagement.v1.EffectiveSchedule.source:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	24, // 29: edr.internal.agentmanagement.v1.EffectiveSchedule.locked_by:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	44, // 30: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	20, // 31: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
+	37, // 32: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.scan_exclusions:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	37, // 33: edr.internal.agentmanagement.v1.SaveGroupPolicyRequest.app_blocks:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	27, // 34: edr.internal.agentmanagement.v1.SaveGroupPolicyResponse.impact:type_name -> edr.internal.agentmanagement.v1.PolicyImpact
+	28, // 35: edr.internal.agentmanagement.v1.PolicyImpact.losses:type_name -> edr.internal.agentmanagement.v1.PolicyLoss
+	20, // 36: edr.internal.agentmanagement.v1.PolicyLoss.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
+	40, // 37: edr.internal.agentmanagement.v1.PolicyLoss.lists:type_name -> edr.internal.agentmanagement.v1.PolicyListLoss
+	44, // 38: edr.internal.agentmanagement.v1.ListPolicyVersionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	31, // 39: edr.internal.agentmanagement.v1.ListPolicyVersionsResponse.items:type_name -> edr.internal.agentmanagement.v1.PolicyVersion
+	46, // 40: edr.internal.agentmanagement.v1.PolicyVersion.created_at:type_name -> google.protobuf.Timestamp
+	24, // 41: edr.internal.agentmanagement.v1.PolicyVersion.cause:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	44, // 42: edr.internal.agentmanagement.v1.GetPolicyVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	31, // 43: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.version:type_name -> edr.internal.agentmanagement.v1.PolicyVersion
+	20, // 44: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
+	20, // 45: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.previous_scan_schedule:type_name -> edr.internal.agentmanagement.v1.ScanScheduleSetting
+	37, // 46: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.scan_exclusions:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	37, // 47: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.app_blocks:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	37, // 48: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.previous_scan_exclusions:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	37, // 49: edr.internal.agentmanagement.v1.GetPolicyVersionResponse.previous_app_blocks:type_name -> edr.internal.agentmanagement.v1.PolicyListSetting
+	44, // 50: edr.internal.agentmanagement.v1.RestorePolicyVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	27, // 51: edr.internal.agentmanagement.v1.RestorePolicyVersionResponse.impact:type_name -> edr.internal.agentmanagement.v1.PolicyImpact
+	36, // 52: edr.internal.agentmanagement.v1.PolicyListSetting.entries:type_name -> edr.internal.agentmanagement.v1.PolicyEntry
+	39, // 53: edr.internal.agentmanagement.v1.EffectiveList.entries:type_name -> edr.internal.agentmanagement.v1.EffectiveEntry
+	24, // 54: edr.internal.agentmanagement.v1.EffectiveList.locked_by:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	36, // 55: edr.internal.agentmanagement.v1.EffectiveEntry.entry:type_name -> edr.internal.agentmanagement.v1.PolicyEntry
+	24, // 56: edr.internal.agentmanagement.v1.EffectiveEntry.source:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	0,  // 57: edr.internal.agentmanagement.v1.AgentPolicyService.FetchPolicy:input_type -> edr.internal.agentmanagement.v1.FetchPolicyRequest
+	2,  // 58: edr.internal.agentmanagement.v1.AgentPolicyService.ReportPolicy:input_type -> edr.internal.agentmanagement.v1.ReportPolicyRequest
+	4,  // 59: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupTree:input_type -> edr.internal.agentmanagement.v1.GetGroupTreeRequest
+	7,  // 60: edr.internal.agentmanagement.v1.AgentPolicyService.ResolveGroupFilter:input_type -> edr.internal.agentmanagement.v1.ResolveGroupFilterRequest
+	9,  // 61: edr.internal.agentmanagement.v1.AgentPolicyService.RenameAgentGroup:input_type -> edr.internal.agentmanagement.v1.RenameAgentGroupRequest
+	11, // 62: edr.internal.agentmanagement.v1.AgentPolicyService.MoveAgentGroup:input_type -> edr.internal.agentmanagement.v1.MoveAgentGroupRequest
+	13, // 63: edr.internal.agentmanagement.v1.AgentPolicyService.DeleteAgentGroup:input_type -> edr.internal.agentmanagement.v1.DeleteAgentGroupRequest
+	15, // 64: edr.internal.agentmanagement.v1.AgentPolicyService.MoveMachines:input_type -> edr.internal.agentmanagement.v1.MoveMachinesRequest
+	21, // 65: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupPolicy:input_type -> edr.internal.agentmanagement.v1.GetGroupPolicyRequest
+	25, // 66: edr.internal.agentmanagement.v1.AgentPolicyService.SaveGroupPolicy:input_type -> edr.internal.agentmanagement.v1.SaveGroupPolicyRequest
+	29, // 67: edr.internal.agentmanagement.v1.AgentPolicyService.ListPolicyVersions:input_type -> edr.internal.agentmanagement.v1.ListPolicyVersionsRequest
+	32, // 68: edr.internal.agentmanagement.v1.AgentPolicyService.GetPolicyVersion:input_type -> edr.internal.agentmanagement.v1.GetPolicyVersionRequest
+	34, // 69: edr.internal.agentmanagement.v1.AgentPolicyService.RestorePolicyVersion:input_type -> edr.internal.agentmanagement.v1.RestorePolicyVersionRequest
+	1,  // 70: edr.internal.agentmanagement.v1.AgentPolicyService.FetchPolicy:output_type -> edr.internal.agentmanagement.v1.FetchPolicyResponse
+	3,  // 71: edr.internal.agentmanagement.v1.AgentPolicyService.ReportPolicy:output_type -> edr.internal.agentmanagement.v1.ReportPolicyResponse
+	5,  // 72: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupTree:output_type -> edr.internal.agentmanagement.v1.GetGroupTreeResponse
+	8,  // 73: edr.internal.agentmanagement.v1.AgentPolicyService.ResolveGroupFilter:output_type -> edr.internal.agentmanagement.v1.ResolveGroupFilterResponse
+	10, // 74: edr.internal.agentmanagement.v1.AgentPolicyService.RenameAgentGroup:output_type -> edr.internal.agentmanagement.v1.RenameAgentGroupResponse
+	12, // 75: edr.internal.agentmanagement.v1.AgentPolicyService.MoveAgentGroup:output_type -> edr.internal.agentmanagement.v1.MoveAgentGroupResponse
+	14, // 76: edr.internal.agentmanagement.v1.AgentPolicyService.DeleteAgentGroup:output_type -> edr.internal.agentmanagement.v1.DeleteAgentGroupResponse
+	17, // 77: edr.internal.agentmanagement.v1.AgentPolicyService.MoveMachines:output_type -> edr.internal.agentmanagement.v1.MoveMachinesResponse
+	22, // 78: edr.internal.agentmanagement.v1.AgentPolicyService.GetGroupPolicy:output_type -> edr.internal.agentmanagement.v1.GetGroupPolicyResponse
+	26, // 79: edr.internal.agentmanagement.v1.AgentPolicyService.SaveGroupPolicy:output_type -> edr.internal.agentmanagement.v1.SaveGroupPolicyResponse
+	30, // 80: edr.internal.agentmanagement.v1.AgentPolicyService.ListPolicyVersions:output_type -> edr.internal.agentmanagement.v1.ListPolicyVersionsResponse
+	33, // 81: edr.internal.agentmanagement.v1.AgentPolicyService.GetPolicyVersion:output_type -> edr.internal.agentmanagement.v1.GetPolicyVersionResponse
+	35, // 82: edr.internal.agentmanagement.v1.AgentPolicyService.RestorePolicyVersion:output_type -> edr.internal.agentmanagement.v1.RestorePolicyVersionResponse
+	70, // [70:83] is the sub-list for method output_type
+	57, // [57:70] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_policy_proto_init() }
@@ -2498,7 +2939,7 @@ func file_edr_internal_agentmanagement_v1_agent_policy_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

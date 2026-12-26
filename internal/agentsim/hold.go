@@ -18,7 +18,8 @@ const holdStatusEvery = time.Minute
 // Hold giữ một phiên lâu dài như EDR Agent thật: mở phiên, gửi hết hàng đợi
 // (telemetry, cảnh báo tại máy, lịch sử bảo vệ, kết quả lệnh) và một Status,
 // rồi ở lại nghe Gateway. Có cfg.Commands thì nhận và làm lệnh của server; có
-// thêm cfg.Policy thì nhận policy và quét theo lịch. Bản ghi mới xếp qua
+// thêm cfg.Policy thì nhận policy và quét theo lịch; có thêm cfg.Files thì có đĩa
+// giả, khu cách ly và chặn ứng dụng (LLD 9.4). Bản ghi mới xếp qua
 // State.Enqueue được gửi ngay, Status gửi lại mỗi holdStatusEvery. Mất kết nối
 // hay lỗi tạm thời thì nối lại theo lịch Q34 như Deliver, kể cả khi phiên bị
 // đóng lúc Agent không gửi gì.
@@ -35,10 +36,14 @@ const holdStatusEvery = time.Minute
 //
 // Trả nil khi ctx bị huỷ; lỗi vĩnh viễn như Deliver, gồm lý do đóng phiên mà
 // Agent không được nối lại (CERT_REVOKED được ghi vào st để lần chạy sau cũng
-// dừng); lỗi của ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands.
+// dừng); lỗi của ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có
+// cfg.Files mà thiếu cfg.Policy.
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	if cfg.Policy != nil && cfg.Commands == nil {
 		return errors.New("nhận policy cần bộ quét: đặt Config.Commands cùng Config.Policy")
+	}
+	if cfg.Files != nil && cfg.Policy == nil {
+		return errors.New("khu cách ly cần danh sách ngoại lệ từ policy: đặt Config.Policy cùng Config.Files")
 	}
 	if cfg.Commands != nil {
 		cfg.runner = newCommandRunner(cfg, st)
@@ -47,6 +52,9 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		runCtx, stop := context.WithCancel(ctx)
 		var running sync.WaitGroup
 		running.Go(func() { cfg.runner.run(runCtx) })
+		if cfg.runner.files != nil {
+			running.Go(func() { cfg.runner.files.serveRequests(runCtx) })
+		}
 		defer running.Wait()
 		defer stop()
 	}

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Ban } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/auth-provider";
@@ -50,9 +51,10 @@ function ProcessTreeList({ data, filters }: { data: Tree; filters: URLSearchPara
       ref={(element) => { if (element) items.current.set(id, element); else items.current.delete(id); }}
       onFocus={(event) => { if (event.target === event.currentTarget) setActive(id); }}>
       <div className={`rounded-md border p-2 ${id === data.focus_node_id ? "border-primary" : "border-border"}`}>
+        {node.blocked && <Ban aria-hidden="true" className="mr-1.5 inline size-4 align-text-bottom text-destructive" />}
         <span id={`tree-${id}-name`} className="text-sm font-medium wrap-anywhere">{nodeTitle(node, data.focus_node_id, tree)}</span>
         {node.event_id && <div id={`tree-${id}-info`} className="text-xs text-muted-foreground wrap-anywhere">
-          {node.started_at && <span>Chạy lúc {machineTime(node.started_at)}. </span>}
+          {node.started_at && <span>{node.blocked ? "Thử chạy" : "Chạy"} lúc {machineTime(node.started_at)}. </span>}
           {node.ended_at && <span>Kết thúc lúc {machineTime(node.ended_at)}. </span>}
           {node.user_name && <span>Tài khoản {node.user_name}. </span>}
           {node.cmd_line && <code className="block">{node.cmd_line}</code>}

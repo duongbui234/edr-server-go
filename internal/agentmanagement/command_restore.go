@@ -28,6 +28,7 @@ type restoredCommand struct {
 	agentID   uuid.UUID // Bản cài nhận lệnh.
 	machineID uuid.UUID // Máy của bản cài.
 	hostname  string    // Tên Máy, do Agent khai.
+	kind      string    // scan hoặc restore.
 	author    string    // Tên đăng nhập của người tạo.
 	createdAt time.Time // Giờ tạo.
 	state     string    // Trạng thái sau lựa chọn.
@@ -43,6 +44,8 @@ type restoredCommand struct {
 //     lúc sao lưu; lệnh in chúng ra để người vận hành biết.
 //
 // Lệnh Agent đã nhận không thuộc cả hai: kết quả đọc lại từ topic sẽ kết thúc nó.
+// Lệnh khôi phục tệp theo cùng lựa chọn; ngoại lệ của lệnh bị huỷ do QuarantineSweeper
+// gỡ khi dịch vụ mở lại (LLD 9.4 mục 11).
 //
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
@@ -72,8 +75,8 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 	var out bytes.Buffer
 	for _, c := range commands {
 		// %q: tên Máy do Agent khai, có thể chứa ký tự điều khiển của terminal.
-		fmt.Fprintf(&out, "command_id=%s machine_id=%s hostname=%q created_by=%q created_at=%s state=%s\n",
-			c.id, c.machineID, c.hostname, c.author, c.createdAt.UTC().Format(time.RFC3339), c.state)
+		fmt.Fprintf(&out, "command_id=%s kind=%s machine_id=%s hostname=%q created_by=%q created_at=%s state=%s\n",
+			c.id, c.kind, c.machineID, c.hostname, c.author, c.createdAt.UTC().Format(time.RFC3339), c.state)
 	}
 	fmt.Fprintf(&out, "command restored %s commands=%d\n", args[0], len(commands))
 	_, err = stdout.Write(out.Bytes())
@@ -96,14 +99,14 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 		WITH ended AS (
 			UPDATE agent_command SET ` + endUnfinished + `
 			WHERE state IN ('pending', 'sent')
-			RETURNING command_id, agent_id, created_by_name, created_at, state)
-		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state
+			RETURNING command_id, agent_id, created_by_name, created_at, state, kind)
+		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state, cmd.kind
 		FROM ended cmd JOIN agent a USING (agent_id) ORDER BY cmd.created_at, cmd.command_id`
 	if keep {
 		action, reason = contract.AuditCommandRestoreKeep, ""
 		args = []any{now}
 		query = `
-		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state
+		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state, cmd.kind
 		FROM agent_command cmd JOIN agent a USING (agent_id)
 		WHERE cmd.state IN ('pending', 'sent') AND cmd.expires_at > $1 ORDER BY cmd.created_at, cmd.command_id`
 	}
@@ -119,7 +122,7 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 	var commands []restoredCommand
 	for rows.Next() {
 		var c restoredCommand
-		if err = rows.Scan(&c.id, &c.agentID, &c.machineID, &c.hostname, &c.author, &c.createdAt, &c.state); err != nil {
+		if err = rows.Scan(&c.id, &c.agentID, &c.machineID, &c.hostname, &c.author, &c.createdAt, &c.state, &c.kind); err != nil {
 			break
 		}
 		commands = append(commands, c)

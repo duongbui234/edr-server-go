@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { phase2EventClasses } from "./class-labels";
-import { countsCSV, eventClasses, eventFilterParams, eventHostname, eventsAround, ruleQueryFromSearch, searchBody, slowIngest } from "./contracts";
+import {
+  appBlock, countsCSV, eventClasses, eventFilterParams, eventHostname, eventsAround, eventStatusText, ruleQueryFromSearch, searchBody, slowIngest,
+} from "./contracts";
 
 const defaults = { query: "", agentID: "", groupID: "", classUID: "", basis: "event", from: "", to: "" };
 
@@ -126,5 +128,22 @@ describe("hiển thị sự kiện", () => {
     expect(slowIngest(received, "2026-12-19T09:59:58Z")).toBe(false);
     expect(slowIngest(received, "2026-12-19T10:01:04.999Z")).toBe(false);
     expect(slowIngest(received, "2026-12-19T10:01:05Z")).toBe(true);
+  });
+});
+
+// LLD 9.4 mục 8.2: lần chạy bị chặn là sự kiện tiến trình thất bại, kèm mục policy đã chặn.
+describe("lần chạy bị chặn", () => {
+  it("nói bị chặn ở cột Kết quả, chỉ với sự kiện tiến trình", () => {
+    expect(eventStatusText({ class_uid: 1007, status_id: 2 })).toBe("Đã bị chặn, không chạy");
+    expect(eventStatusText({ class_uid: 1007, status_id: 0 })).toBe("Chưa biết");
+    expect(eventStatusText({ class_uid: 3002, status_id: 2 })).toBe("Thất bại");
+    expect(eventStatusText({ class_uid: 3002, status_id: 7 })).toBe("7");
+  });
+
+  it("đọc mục đã chặn, bỏ qua JSON của sự kiện khác hoặc sai khuôn", () => {
+    const block = { kind: "file", value: "C:\\CongCu\\psexec.exe", attempts: 4 };
+    expect(appBlock({ class_uid: 1007, edr: { agent_id: "x", app_block: block } })).toEqual(block);
+    expect(appBlock({ class_uid: 1007, edr: { agent_id: "x" } })).toBeNull();
+    expect(appBlock({ edr: { app_block: { ...block, kind: "la" } } })).toBeNull();
   });
 });

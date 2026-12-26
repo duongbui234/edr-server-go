@@ -237,8 +237,13 @@ func (g *gateway) resetUserPassword(w http.ResponseWriter, r *http.Request, in *
 
 // readBody áp media type OpenAPI rồi đọc thân qua bộ giới hạn dùng chung.
 func readBody(w http.ResponseWriter, r *http.Request, body any) bool {
+	return readBodyWithin(w, r, body, maxBody)
+}
+
+// readBodyWithin như readBody nhưng thân tối đa limit byte, cho tuyến có thân lớn hơn mức chung.
+func readBodyWithin(w http.ResponseWriter, r *http.Request, body any, limit int64) bool {
 	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
-	return err == nil && contentType == "application/json" && readJSON(w, r, body)
+	return err == nil && contentType == "application/json" && readJSONWithin(w, r, body, limit)
 }
 
 // toUserJSON chiếu dữ liệu IAM sang đủ trường OpenAPI; mốc tuỳ chọn dùng

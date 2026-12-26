@@ -136,6 +136,7 @@ func treeResponse(tree eventread.ProcessTree) *es.GetProcessTreeResponse {
 			StartedAt: stamp(node.StartedAt), EndedAt: stamp(node.EndedAt), // Vắng khi không biết.
 			Name: node.Name, Path: node.Path, CmdLine: node.CmdLine, UserName: node.User,
 			EventId: node.EventID, EventTime: stamp(node.EventTime), // Để Console mở chi tiết sự kiện khởi chạy.
+			Blocked: node.Blocked, // Console ghi "đã bị chặn, không chạy".
 		})
 	}
 	return out

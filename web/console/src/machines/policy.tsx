@@ -23,7 +23,7 @@ export function PolicyBadge({ state, slow }: { state: PolicyState; slow: boolean
   </span>;
 }
 
-// Policy của một nhóm: phần riêng, lịch có hiệu lực và nhóm nguồn. Khoá truy vấn nằm dưới "machines" để dùng chung nhịp
+// Policy của một nhóm: phần riêng, phần đang có hiệu lực và nhóm nguồn. Khoá truy vấn nằm dưới "machines" để dùng chung nhịp
 // tải lại và nút Làm mới của trang Máy. groupID rỗng là chưa chọn nhóm nào nên chưa hỏi.
 export function useGroupPolicy(groupID: string) {
   const { request } = useAuth();

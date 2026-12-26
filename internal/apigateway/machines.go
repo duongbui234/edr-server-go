@@ -30,7 +30,7 @@ type machineJSON struct {
 
 // machinePolicyJSON là tình trạng một mục policy trên Agent hiện hành (LLD 9.3 mục 23.3).
 type machinePolicyJSON struct {
-	Section    string     `json:"section"`     // scan_schedule.
+	Section    string     `json:"section"`     // scan_schedule, scan_exclusions, app_blocks hoặc file_exceptions.
 	State      string     `json:"state"`       // Như policy_state của Máy.
 	Slow       bool       `json:"slow"`        // Như policy_slow của Máy.
 	Failure    *string    `json:"failure"`     // Mã lỗi, chỉ có khi state là failed.

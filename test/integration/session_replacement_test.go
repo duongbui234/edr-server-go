@@ -253,6 +253,8 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 	case checkRPC:
 		rpc.ClientConnInterface = conn // Giữ điều khiển lỗi trên một đường mTLS riêng.
 		opts.AgentManagement = rpc
+	case *lostExceptionReports:
+		rpc.ClientConnInterface = conn
 	default:
 		opts.AgentManagement = conn
 	}

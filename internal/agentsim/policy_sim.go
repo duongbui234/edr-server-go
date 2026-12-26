@@ -119,10 +119,15 @@ func SimulatedPolicy(mode PolicyMode, zone *time.Location, out io.Writer, exit f
 }
 
 // policyLine là dòng cho một mục vừa xử lý. digest là chuỗi băm server gửi, dạng hex; failure là none khi
-// không lỗi; at là giờ Máy lúc báo cáo đi hoặc bị bỏ.
+// không lỗi; at là giờ Máy lúc báo cáo đi hoặc bị bỏ. Ba danh sách về tệp bắt đầu bằng "policy-list": script của lab đếm
+// các dòng "policy" để biết lịch quét được áp mấy lần.
 func policyLine(e PolicyEvent) string {
-	return fmt.Sprintf("policy section=%s digest=%x result=%s failure=%s update_seq=%d reported=%t at=%s\n",
-		enumWord(e.Section, "POLICY_SECTION_"), e.Digest, e.Result, enumWord(e.Failure, "POLICY_FAILURE_"),
+	kind := "policy-list"
+	if e.Section == uplinkv1.PolicySection_POLICY_SECTION_SCAN_SCHEDULE {
+		kind = "policy"
+	}
+	return fmt.Sprintf("%s section=%s digest=%x result=%s failure=%s update_seq=%d reported=%t at=%s\n",
+		kind, enumWord(e.Section, "POLICY_SECTION_"), e.Digest, e.Result, enumWord(e.Failure, "POLICY_FAILURE_"),
 		e.UpdateSeq, e.Reported, e.At.UTC().Format("2006-01-02T15:04:05.000Z07:00"))
 }
 

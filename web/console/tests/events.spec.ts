@@ -440,7 +440,7 @@ test("mở cây tiến trình từ chi tiết sự kiện, đi bằng phím mũi
   const node = (id: string, parent: string, link: string, pid: number, name: string, event = "a".repeat(64)) => ({
     node_id: id, parent_node_id: parent, parent_link: link, pid, started_at: event ? "2026-12-19T01:00:00.000Z" : null,
     ended_at: null, name, path: "", cmd_line: name && `${name} /x`, user_name: "", event_id: event,
-    event_time: event ? "2026-12-19T01:00:00.000Z" : null,
+    event_time: event ? "2026-12-19T01:00:00.000Z" : null, blocked: false,
   });
   let asked = "";
   await page.route(`**/api/v1/events/${eventID}/process-tree?*`, (route) => {
@@ -476,6 +476,29 @@ test("mở cây tiến trình từ chi tiết sự kiện, đi bằng phím mũi
   await expect(tree.getByRole("treeitem")).toHaveCount(3);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+});
+
+// LLD 9.4 mục 8.2: lần chạy bị chặn là sự kiện tiến trình thất bại, và cây không được bày nó như đang chạy.
+test("lần chạy bị chặn: nói rõ ở danh sách, chi tiết và cây tiến trình", async ({ page }) => {
+  await authenticate(page);
+  const blocked = { ...item, class_uid: 1007, status_id: 2 };
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([blocked]) }));
+  await page.route(new RegExp(`/api/v1/events/${eventID}(\\?|$)`), (route) => route.fulfill({ json: {
+    ...blocked, matched_rules: [], ocsf: { class_uid: 1007, process: { pid: 40 }, edr: { app_block: { kind: "file", value: "C:\\CongCu\\psexec.exe", attempts: 4 } } },
+  } }));
+  await page.route(`**/api/v1/events/${eventID}/process-tree?*`, (route) => route.fulfill({ json: { focus_node_id: "p40", truncated: false, complete: true, nodes: [{
+    node_id: "p40", parent_node_id: "", parent_link: "none", pid: 40, started_at: "2026-12-19T01:00:00.000Z", ended_at: null, name: "psexec.exe", path: "",
+    cmd_line: "", user_name: "", event_id: eventID, event_time: "2026-12-19T01:00:00.000Z", blocked: true,
+  }] } }));
+  await page.goto("/events");
+  await expect(page.getByLabel("Loại sự kiện").locator("option", { hasText: "Bản kê cách ly" })).toHaveAttribute("value", "5001");
+  await expect(page.getByRole("row").nth(1)).toContainText("Đã bị chặn, không chạy");
+  await page.getByRole("link", { name: eventID }).click();
+  const block = page.getByRole("region", { name: "Chặn ứng dụng" });
+  await expect(block).toContainText("Khớp mục chặn Tệp C:\\CongCu\\psexec.exe.");
+  await expect(block).toContainText("Số lần thử trong sự kiện này: 4.");
+  await page.getByRole("link", { name: "Cây tiến trình" }).click();
+  await expect(page.getByRole("treeitem", { name: "psexec.exe · PID 40, đã bị chặn, không chạy, đang xem" })).toHaveAccessibleDescription(/^Thử chạy lúc/);
 });
 
 test("sự kiện không gắn tiến trình thì không có nút Cây tiến trình", async ({ page }) => {

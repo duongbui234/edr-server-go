@@ -45,9 +45,11 @@ type treeAuditDetails struct {
 	RestoredFrom  int32         `json:"restored_from,omitempty"`  // Phiên bản được quay về.
 	Before        *auditSetting `json:"before,omitempty"`         // Phần riêng của nhóm trước khi lưu.
 	After         *auditSetting `json:"after,omitempty"`          // Phần riêng của nhóm sau khi lưu.
+	Lists         []auditList   `json:"lists,omitempty"`          // Các danh sách vừa đổi khi lưu hoặc quay về; mục không đổi thì không có.
 	Groups        *uint32       `json:"groups,omitempty"`         // Số nhóm có policy đích đổi.
 	Machines      *uint32       `json:"machines,omitempty"`       // Số Máy hiện hành trong các nhóm đó.
-	Lost          *auditSetting `json:"lost,omitempty"`           // Giá trị nhóm này vừa mất.
+	Lost          *auditSetting `json:"lost,omitempty"`           // Lịch nhóm này vừa mất; vắng khi lịch còn nguyên.
+	LostLists     []auditLoss   `json:"lost_lists,omitempty"`     // Các danh sách nhóm này vừa mất.
 	LockedBy      string        `json:"locked_by,omitempty"`      // Nhóm đang khoá, khiến giá trị bị mất.
 }
 
@@ -77,6 +79,61 @@ func (s scanSetting) audited() *auditSetting {
 	return out
 }
 
+// auditValues là số giá trị tối đa kể ra cho phần thêm, và cho phần bớt, của một danh sách. Nội dung đủ nằm ở lịch sử
+// policy; ghi cả danh sách thì bản ghi có thể vượt trần 1 MiB của topic audit (LLD 9.4 mục 9).
+const auditValues = 100
+
+// auditList là thay đổi của một danh sách trong bản ghi kiểm toán. Sửa ghi chú hay thứ tự thì added và removed là 0.
+type auditList struct {
+	Section       string   `json:"section"`                  // scan_exclusions hoặc app_blocks.
+	Added         int      `json:"added"`                    // Số mục thêm.
+	Removed       int      `json:"removed"`                  // Số mục bớt.
+	AddedValues   []string `json:"added_values,omitempty"`   // Tối đa auditValues giá trị đầu.
+	RemovedValues []string `json:"removed_values,omitempty"` // Như trên.
+	LockedBefore  bool     `json:"locked_before"`
+	LockedAfter   bool     `json:"locked_after"`
+}
+
+// auditLoss là một danh sách bị mất trong bản ghi kiểm toán, cùng khuôn với REST (LLD 9.4 mục 8.4).
+type auditLoss struct {
+	Section string `json:"section"`
+	Entries int    `json:"entries"` // Số mục đã mất.
+	Locked  bool   `json:"locked"`  // Mất cả khoá riêng.
+}
+
+// auditListChanges so hai danh sách của một nhóm trước và sau khi lưu. Trả nil khi không danh sách nào đổi.
+func auditListChanges(before, after groupSetting) []auditList {
+	var out []auditList
+	for i, section := range listSections {
+		old, now := before.lists[i], after.lists[i]
+		if old.equal(now) {
+			continue
+		}
+		change := auditList{Section: section, LockedBefore: old.locked, LockedAfter: now.locked}
+		change.Added, change.AddedValues = missingFrom(old, now)
+		change.Removed, change.RemovedValues = missingFrom(now, old)
+		out = append(out, change)
+	}
+	return out
+}
+
+// missingFrom đếm các mục có trong entries mà base không có, so theo loại và giá trị. Trả kèm auditValues giá trị đầu.
+func missingFrom(base, entries listSetting) (count int, values []string) {
+	known := map[policyEntry]bool{}
+	for _, entry := range base.entries {
+		known[policyEntry{Kind: entry.Kind, Value: entry.Value}] = true
+	}
+	for _, entry := range entries.entries {
+		if known[policyEntry{Kind: entry.Kind, Value: entry.Value}] {
+			continue
+		}
+		if count++; count <= auditValues {
+			values = append(values, entry.Value)
+		}
+	}
+	return count, values
+}
+
 // writeTreeAudit thêm event kèm details vào giao dịch tx của bên gọi. Trả lỗi thì bên gọi phải huỷ cả
 // giao dịch: không có bằng chứng thì không đổi cây, không lưu policy.
 func writeTreeAudit(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, event audit.Event, details treeAuditDetails) error {
@@ -92,8 +149,17 @@ func writeTreeAudit(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, e
 // chính, cho người thực hiện và ID yêu cầu, nên các dòng của cùng một lần khoá nối được với nhau.
 func (s *policyService) auditLosses(ctx context.Context, tx *sql.Tx, event audit.Event, losses []policyLoss) error {
 	for _, loss := range losses {
+		details := treeAuditDetails{LockedBy: loss.cause.String()}
+		if loss.lost.scan.isSet() {
+			details.Lost = loss.lost.scan.audited()
+		}
+		for i, list := range loss.lost.lists {
+			if list.isSet() {
+				details.LostLists = append(details.LostLists, auditLoss{Section: listSections[i], Entries: len(list.entries), Locked: list.locked})
+			}
+		}
 		cleared := operationEvent(event, auditPolicyClear, auditGroupObject, loss.group.String())
-		if err := writeTreeAudit(ctx, tx, s.audit, cleared, treeAuditDetails{Lost: loss.lost.audited(), LockedBy: loss.cause.String()}); err != nil {
+		if err := writeTreeAudit(ctx, tx, s.audit, cleared, details); err != nil {
 			return err
 		}
 	}

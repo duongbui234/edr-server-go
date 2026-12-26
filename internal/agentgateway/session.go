@@ -90,6 +90,10 @@ type sessionServer struct {
 	// commandResultThrottled: bộ đếm edr_agent_gateway_command_result_throttled_total,
 	// tăng mỗi lô bị trả RETRY_LATER vì quá trần đó.
 	commandResultThrottled prometheus.Counter
+	// scanLimit, scanThrottled: như hai trường trên, cho luồng SCAN (LLD 9.4 mục 5.4);
+	// bộ đếm là edr_agent_gateway_scan_throttled_total.
+	scanLimit     *agentLimiter
+	scanThrottled prometheus.Counter
 	// policyReportLimit: trần PolicyReport của từng Agent, dùng chung cho mọi phiên
 	// như commandResultLimit.
 	policyReportLimit *agentLimiter
@@ -290,6 +294,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		HeartbeatIntervalSeconds: uint32(s.heartbeat / time.Second), // #nosec G115 -- chu kỳ cấu hình, vài chục giây
 		Received:                 received,
 		UninstallSecretSession:   secretSession, // Rỗng giữ hợp đồng của Agent Phase 0.
+		// Agent chỉ xếp bản kê cách ly khi thấy trường này, nên lùi Gateway về bản cũ không làm
+		// luồng SCAN đứng (LLD 9.4 mục 8.1).
+		AcceptsQuarantineInventory: true,
 	}}}); err != nil {
 		// Gửi HelloResult lỗi thì offer không bao giờ được truyền: xoá bí mật
 		// khỏi bộ nhớ như mọi nhánh thoát khác sau khi đã nhận offer.
@@ -351,8 +358,12 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	for {
 		f, observedAt, err := s.next(ctx, frames, silence.C, wake)
 		if errors.Is(err, errCommandsWaiting) {
-			if err := s.deliverCommands(ctx, stream, ref, log); err != nil {
+			more, err := s.deliverCommands(ctx, stream, ref, log)
+			if err != nil {
 				return err
+			}
+			if more {
+				checked.wakeCommands() // Lượt sau; frame Agent gửi tới được đọc xen kẽ.
 			}
 			continue // Không đặt lại silence.
 		}
@@ -409,7 +420,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
 		case *uplinkv1.AgentFrame_PolicyReport:
-			s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log)
+			if s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log) && acceptsCommands(hello) {
+				checked.wakeCommands()
+			}
 		default:
 			// Hello lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
 			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
@@ -590,15 +603,25 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		s.presence.observed(ref.GetSessionId(), observedAt)
 	}
 	reachedBus := false // Lô đã tới bước ghi bus chưa; đặt ngay trước khi ghi.
-	// Trần kết quả lệnh của một Agent, sau khi biết lô đúng khuôn dạng và trước
-	// khi tốn lời gọi Agent Management (LLD 9.3 mục 6.4). Chỉ luồng này có trần
-	// riêng: consumer của nó cập nhật từng lệnh trong PostgreSQL nên đọc chậm hơn
-	// Gateway ghi nhiều lần.
-	if b.GetStream() == uplinkv1.Stream_STREAM_COMMAND_RESULT {
-		if wait := s.commandResultLimit.take(ref.GetAgentId(), len(elements)); wait > 0 {
-			s.commandResultThrottled.Inc()
+	// Trần của một Agent ở luồng này, sau khi biết lô đúng khuôn dạng và trước khi
+	// tốn lời gọi Agent Management (LLD 9.3 mục 6.4, LLD 9.4 mục 5.4). Chỉ hai luồng
+	// có trần riêng: consumer của chúng cập nhật từng bản ghi trong PostgreSQL nên đọc
+	// chậm hơn Gateway ghi nhiều lần.
+	var (
+		limit     *agentLimiter
+		throttled prometheus.Counter
+	)
+	switch b.GetStream() {
+	case uplinkv1.Stream_STREAM_COMMAND_RESULT:
+		limit, throttled = s.commandResultLimit, s.commandResultThrottled
+	case uplinkv1.Stream_STREAM_SCAN:
+		limit, throttled = s.scanLimit, s.scanThrottled
+	}
+	if limit != nil {
+		if wait := limit.take(ref.GetAgentId(), len(elements)); wait > 0 {
+			throttled.Inc()
 			// Mức debug: Agent gửi dồn không được làm đầy log; bộ đếm báo cho vận hành.
-			log.DebugContext(ctx, "Agent vượt trần kết quả lệnh", "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
+			log.DebugContext(ctx, "Agent vượt trần của luồng", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
 			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, commandResultRetryAfterMs(wait)), keep
 		}
 		// Mọi lối ra trước bước ghi bus đều trả lại phần vừa trừ, vì Gateway chưa
@@ -606,7 +629,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		// có thể đã lên bus, và consumer vẫn phải đọc phần đó.
 		defer func() {
 			if !reachedBus {
-				s.commandResultLimit.refund(ref.GetAgentId(), len(elements))
+				limit.refund(ref.GetAgentId(), len(elements))
 			}
 		}()
 	}
@@ -670,7 +693,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		}
 		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
 		// broker xác nhận đủ trong hạn riêng của bus.
-		reachedBus = true // Từ đây lô tính vào trần kết quả lệnh, dù ghi có lỗi.
+		reachedBus = true // Từ đây lô tính vào trần của luồng, dù ghi có lỗi.
 		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
 		err = write(writeCtx)
 		cancelWrite()
@@ -967,6 +990,18 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 		for _, e := range payload.GetEvents() {
 			// Phần tử có body đi tiếp để Vector kiểm dữ liệu và chọn DLQ.
 			if e.GetBody() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV2:
+		// Lô bản kê cách ly: cùng khuôn ScanBatchV1 nhưng chỉ chứa bản kê, để mọi sự kiện khác vẫn đi
+		// bằng phiên bản 1 mà Gateway bản cũ đọc được.
+		var payload scanv1.ScanBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+		for _, e := range payload.GetEvents() {
+			if e.GetQuarantineInventory() == nil {
 				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 			}
 		}

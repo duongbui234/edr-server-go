@@ -140,6 +140,7 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+  string quarantine_item_id = 11; // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có. Chỉ có khi đọc theo ID, không có ở danh sách và kết quả tìm.
 }
 
 // Một lượt tìm bằng câu truy vấn. API Gateway điền actor và holds như ReadEventsRequest.
@@ -389,6 +390,7 @@ message ProcessNode {
   string user_name = 10; // Tài khoản chạy tiến trình.
   string event_id = 11; // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
   google.protobuf.Timestamp event_time = 12; // Giờ phát sinh của sự kiện khởi chạy.
+  bool blocked = 13; // Chặn ứng dụng không cho chạy: tiến trình chưa bao giờ chạy, không có con (LLD 9.4 mục 8.2).
 }
 
 // Cách một nút được nối với cha. Nút cha không có event_id khi liên kết là MISSING hoặc

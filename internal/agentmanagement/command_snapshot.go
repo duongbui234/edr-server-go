@@ -228,6 +228,19 @@ func commandReason(reason uplink.CommandResultReason) string {
 		return contract.CommandReasonAgentStopped
 	case uplink.CommandResultReason_COMMAND_RESULT_REASON_EXPIRED_BEFORE_START:
 		return contract.CommandReasonExpiredBeforeStart
+	// Sáu lý do của lệnh khôi phục tệp (LLD 9.4 mục 7).
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_ITEM_NOT_FOUND:
+		return contract.CommandReasonItemNotFound
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_PATH_OCCUPIED:
+		return contract.CommandReasonPathOccupied
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_CONTENT_MISMATCH:
+		return contract.CommandReasonContentMismatch
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_EXCEPTION_MISSING:
+		return contract.CommandReasonExceptionMissing
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_STORAGE:
+		return contract.CommandReasonStorage
+	case uplink.CommandResultReason_COMMAND_RESULT_REASON_PATH_CHANGED:
+		return contract.CommandReasonPathChanged
 	default:
 		return contract.CommandReasonOther
 	}
@@ -237,28 +250,49 @@ func commandReason(reason uplink.CommandResultReason) string {
 // sai. Không chặn thì vài chục mã dài 256 KiB làm trang Lệnh của mọi người vượt
 // trần 4 MiB của gRPC.
 func cleanScanID(id string) sql.NullString {
-	if id == "" || len(id) > contract.MaxCommandScanIDLength {
+	if !printableID(id, contract.MaxCommandScanIDLength) {
 		return sql.NullString{}
-	}
-	for i := range len(id) {
-		if id[i] < ' ' || id[i] > '~' {
-			return sql.NullString{}
-		}
 	}
 	return sql.NullString{String: id, Valid: true}
 }
 
-// cleanDetail đổi lời giải thích của Agent thành văn bản lưu được: thay byte
-// không phải UTF-8, bỏ ký tự điều khiển (PostgreSQL từ chối byte NUL), cắt theo
-// số ký tự. Trả NULL khi không còn gì.
+// printableID báo id dài 1–limit ký tự ASCII in được (từ dấu cách tới dấu ngã).
+// Dùng cho mã do Agent tự cấp: mã sai thì bỏ, không sửa, vì sửa có thể biến hai mã
+// khác nhau thành một.
+func printableID(id string, limit int) bool {
+	if id == "" || len(id) > limit {
+		return false
+	}
+	for i := range len(id) {
+		if id[i] < ' ' || id[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanDetail đổi lời giải thích của Agent thành văn bản lưu được. Trả NULL khi
+// không còn gì.
 func cleanDetail(raw []byte) sql.NullString {
+	return cleanText(string(raw), contract.MaxCommandDetailRunes)
+}
+
+// cleanText đổi chữ do Agent gửi thành văn bản lưu được: thay byte không phải
+// UTF-8, bỏ ký tự điều khiển (PostgreSQL từ chối byte NUL) và ký tự đổi hướng chữ,
+// cắt còn limit ký tự, tính theo ký tự chứ không theo byte như char_length của
+// PostgreSQL. Trả NULL khi không còn gì.
+//
+// Ký tự đổi hướng chữ không hiện ra nhưng đảo thứ tự các chữ quanh nó: trình duyệt
+// hiện "hoadon<U+202E>fdp.exe" thành "hoadonexe.pdf", và người trực cho phép một
+// chương trình mà tưởng là tệp PDF.
+func cleanText(raw string, limit int) sql.NullString {
 	var out strings.Builder
 	kept := 0 // Số ký tự đã giữ, không phải số byte.
-	for _, r := range strings.ToValidUTF8(string(raw), string(unicode.ReplacementChar)) {
-		if unicode.IsControl(r) {
+	for _, r := range strings.ToValidUTF8(raw, string(unicode.ReplacementChar)) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			continue
 		}
-		if kept == contract.MaxCommandDetailRunes {
+		if kept == limit {
 			break
 		}
 		out.WriteRune(r)

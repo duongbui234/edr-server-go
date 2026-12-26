@@ -19,6 +19,8 @@ message ScanItemV1 {
     QuarantineEvent quarantine_event = 11;
     // Phát hiện can thiệp vào Agent.
     TamperEvent tamper_event = 12;
+    // Một phần của bản kê cách ly; chỉ đi trong lô payload_version 2 (LLD 9.4 mục 8.1).
+    QuarantineInventoryV1 quarantine_inventory = 13;
   }
 }
 
@@ -69,6 +71,11 @@ message QuarantineEvent {
   Outcome outcome = 4;
   // Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
   string operation_id = 5;
+  // Bốn trường dưới có từ Đợt 3 của Phase 4 (LLD 9.4 mục 8.1); Agent bản cũ không gửi.
+  string path = 6; // Đường dẫn cũ của tệp.
+  string sha256 = 7; // 64 ký tự hex; rỗng khi không tính được, khi đó không khôi phục được.
+  string detection_type = 8; // Vì sao bị cách ly, cùng giá trị với EndpointAlertV1.detection_type.
+  optional int64 size = 9; // Cỡ tệp theo byte.
 }
 
 // Ghi nhận can thiệp từ Agent vào lịch sử bảo vệ.
@@ -86,4 +93,25 @@ enum ScanSource {
   SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
   SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
   SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
+}
+
+// Một tệp đang trong khu cách ly.
+message QuarantineItemV1 {
+  string item_id = 1; // UUID do Agent cấp, trùng QuarantineEvent.item_id.
+  string file_name = 2; // Tên tệp.
+  string path = 3; // Đường dẫn cũ.
+  string sha256 = 4; // 64 ký tự hex; rỗng khi không có.
+  string detection_type = 5; // Vì sao bị cách ly.
+  optional int64 size = 6; // Cỡ tệp theo byte.
+  int64 quarantined_at_unix_ms = 7; // Giờ cách ly theo Máy, mili giây UTC.
+}
+
+// Một phần của bản kê. Kể đủ mọi mục có mã trong khoảng (after_item_id, through_item_id], so theo byte.
+message QuarantineInventoryV1 {
+  string inventory_id = 1; // UUID chung cho các phần của một bản kê.
+  uint32 part = 2; // Từ 1.
+  uint32 part_count = 3; // 1–1.000.
+  string after_item_id = 4; // Rỗng ở phần đầu.
+  string through_item_id = 5; // Rỗng ở phần cuối, nghĩa là tới hết.
+  repeated QuarantineItemV1 items = 6; // Theo thứ tự mã, không trùng; có thể rỗng.
 }

@@ -1,4 +1,4 @@
-import { FolderInput, Pencil, Plus, Trash2 } from "lucide-react";
+import { FolderInput, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { showsOldData } from "../alerts/contracts";
@@ -6,11 +6,13 @@ import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from "./contracts";
+import { listSections, policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from "./contracts";
 import { PolicyHistory } from "./history";
+import { overLimitText } from "./list-policy";
 import { groupMachinesPath } from "./machine-links";
 import { DeleteGroupDialog, MoveGroupDialog, RenameGroupDialog } from "./manage";
 import { policyIcons } from "./policy-icons";
+import { PolicyListSection } from "./policy-list";
 import { ScheduleSection } from "./schedule";
 import { ancestors, type TreeRow } from "./tree";
 import { useGroupPolicy } from "./use-group-policy";
@@ -35,7 +37,7 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
   return <Link to={groupMachinesPath(groupID, state)} className="text-primary underline">{number.format(count)}<span className="sr-only"> {context}</span></Link>;
 }
 
-// Bên phải trang Nhóm: tên và nút thao tác, tình trạng áp dụng, lịch quét, lịch sử (LLD 9.3 mục 26).
+// Bên phải trang Nhóm: tên và nút thao tác, tình trạng áp dụng, ba mục policy, lịch sử (LLD 9.3 mục 26, LLD 9.4 mục 10).
 //
 // - row:       nhóm đang xem, số liệu đã gồm nhóm con.
 // - rows:      cả cây, để biết nhóm phía trên và mời chọn khi dời.
@@ -45,7 +47,7 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
 // - onCreate:  mở hộp tạo nhóm con; trang giữ hộp, vì cây trống cũng có nút tạo.
 // - onRefresh: đọc lại cây và policy, trả cây vừa đọc như useRefreshGroups.
 // - onSaved:   vừa đổi policy; đọc lại và hỏi nhanh hơn một lúc.
-// - onEditing: như ScheduleSection.
+// - onEditing: như SectionProps.
 export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, onCreate, onRefresh, onSaved, onEditing }: {
   row: TreeRow;
   rows: TreeRow[];
@@ -56,7 +58,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   onCreate: () => void;
   onRefresh: () => Promise<GroupTree | undefined>;
   onSaved: () => Promise<void>;
-  onEditing: (editing: boolean) => void;
+  onEditing: (label: string, editing: boolean) => void;
 }) {
   const { node, machines, policy: counts } = row;
   const navigate = useNavigate();
@@ -74,6 +76,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   const above = ancestors(rows, node.group_id).reverse();
   const children = rows.filter((other) => other.node.parent_id === node.group_id).map((other) => other.node);
   const isRoot = node.group_id === rootGroupID;
+  const sectionProps = { groupID: node.group_id, name: node.name, canEdit, onReload: reload, onSaved, onEditing };
   const close = () => setDialog(null);
   const open = (next: typeof dialog) => {
     onNotice(null);
@@ -121,15 +124,18 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
     </section>
 
     {policy.isError && <div className="space-y-2">
-      <FormAlert>{policyReadError(policy.error)}{shown ? " Lịch bên dưới là lần đọc trước." : ""}</FormAlert>
+      <FormAlert>{policyReadError(policy.error)}{shown ? " Policy bên dưới là lần đọc trước." : ""}</FormAlert>
       <Button variant="outline" onClick={() => {
         title.current?.focus({ preventScroll: true }); // Nút này biến mất khi đọc được.
         void refetch();
-      }}>Thử lại lịch quét</Button>
+      }}>Thử lại policy</Button>
     </div>}
-    {!shown && !policy.isError && <p role="status">Đang tải lịch quét…</p>}
+    {!shown && !policy.isError && <p role="status">Đang tải policy…</p>}
     {shown && <>
-      <ScheduleSection groupID={node.group_id} name={node.name} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} onEditing={onEditing} />
+      <ScheduleSection {...sectionProps} policy={shown} />
+      {shown.lists_over_limit && <p className="flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2.5 text-sm">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600" />{overLimitText(shown)}</p>}
+      {listSections.map((section) => <PolicyListSection key={section} section={section} {...sectionProps} policy={shown} />)}
       <PolicyHistory groupID={node.group_id} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} />
     </>}
 
@@ -154,6 +160,6 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
 
 function policyReadError(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) return "Nhóm không còn. Có thể nhóm vừa bị xoá.";
-  if (error instanceof ApiError && error.status === 403) return "Bạn không có quyền xem lịch quét của nhóm này.";
-  return `Chưa đọc được lịch quét. ${apiErrorMessage(error)}`;
+  if (error instanceof ApiError && error.status === 403) return "Bạn không có quyền xem policy của nhóm này.";
+  return `Chưa đọc được policy của nhóm. ${apiErrorMessage(error)}`;
 }
