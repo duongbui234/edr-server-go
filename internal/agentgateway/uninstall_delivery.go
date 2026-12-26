@@ -23,6 +23,9 @@ import (
 // secretRetryAfter: chưa lấy được bí mật, lúc mở phiên (DEFERRED) hay giữa phiên, thì cứ sau khoảng này Gateway hỏi lại,
 // tới khi được hoặc phiên đóng. Thiếu ở lúc mở thì Agent mới cài phải chờ tới phiên sau mới gỡ được bằng mã. Thiếu ở giữa
 // phiên thì phải chờ một giờ: Agent Management đã ghi là giao rồi, nên cờ đối chiếu tắt trong khoảng đó.
+//
+// Câu trả lời sai hợp đồng cũng được hỏi lại, dù chính Agent Management đó sẽ trả lời y như vậy: nó thường là bản khác đang
+// được thay trong lúc nâng hoặc lùi, còn phiên này có thể sống nhiều ngày. Vòng này luôn dừng cùng phiên.
 const secretRetryAfter = time.Minute
 
 // errSecretWaiting: next thức dậy vì cần hỏi bí mật mã gỡ, không phải vì Agent gửi frame. Đây là tín hiệu cho vòng

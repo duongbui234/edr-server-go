@@ -200,3 +200,36 @@ func TestLockIsSharedBetweenProcesses(t *testing.T) {
 	}
 	require.Contains(t, l.refused(l.code(time.Hour), CodeLocked), "15 phút")
 }
+
+// Mở sẵn nhiều lệnh uninstall lúc đang khoá không mua thêm lượt gõ: hết 15 phút thì mọi tiến trình chung nhau đúng năm lượt,
+// rồi khoá lại đủ 15 phút.
+func TestManyProcessesShareTheSameAttempts(t *testing.T) {
+	l := newCodeLab(t)
+	for range maxCodeFailures {
+		l.refused(l.wrongCode(), CodeWrong)
+	}
+	others := make([]*Uninstaller, 20)
+	for i := range others {
+		u, err := NewUninstaller(t.Context(), l.cfg, l.st)
+		require.NoError(t, err)
+		others[i] = u
+	}
+	compared := func() (n int) {
+		for _, u := range others {
+			for range maxCodeFailures {
+				var refused *CodeRefusedError
+				require.True(t, errors.As(u.Authorize(t.Context(), l.wrongCode()), &refused))
+				if refused.Reason == CodeWrong {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	l.clock.advance(codeLockFor)
+	require.Equal(t, maxCodeFailures, compared())
+	l.clock.advance(codeLockFor - time.Second)
+	require.Zero(t, compared(), "khoá lại đủ 15 phút với mọi tiến trình")
+	l.clock.advance(time.Second)
+	require.Equal(t, maxCodeFailures, compared())
+}

@@ -50,7 +50,8 @@ ALTER TABLE identity_new RENAME TO identity;
 -- Số lần gõ sai mã gỡ liên tiếp, đúng một dòng. Ghi trước khi so mã, nên tắt Agent giữa chừng không được thêm lượt thử.
 CREATE TABLE uninstall_attempt (
   id       INTEGER PRIMARY KEY CHECK (id = 1),
-  failures INTEGER NOT NULL CHECK (failures BETWEEN 0 AND 5) -- 5 là đang bị khoá. Hết khoá thì về 0.
+  failures INTEGER NOT NULL CHECK (failures BETWEEN 0 AND 5), -- 5 là đang bị khoá. Hết khoá thì về 0.
+  lock_seq INTEGER NOT NULL DEFAULT 0 -- Số thứ tự của lần khoá gần nhất, chỉ tăng: tiến trình nào đo xong 15 phút thì chỉ mở được đúng lần khoá nó đã thấy.
 );
 INSERT INTO uninstall_attempt (id, failures) VALUES (1, 0);
 

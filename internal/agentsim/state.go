@@ -35,6 +35,9 @@ type State struct {
 	// path: đường dẫn tệp SQLite chính, để QueueUsage đo dung lượng thật của
 	// tệp chính và hai tệp -wal, -shm cạnh nó.
 	path string
+	// file: tệp chính lúc mở, để biết tệp đang ở path có còn là nó không: một tiến trình khác có thể đã gỡ Agent và Máy đã cài
+	// lại ở cùng đường dẫn.
+	file os.FileInfo
 	// queueLimit: trần byte payload chờ gửi của mọi luồng (06.1 "Hàng đợi
 	// simulator"); mặc định DefaultQueueLimitBytes, đổi bằng SetQueueLimit.
 	// Là cấu hình của tiến trình, không lưu trong tệp.
@@ -105,7 +108,12 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
 	}
-	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1)}, nil
+	file, err := os.Stat(path)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("xem trạng thái %s: %w", path, err)
+	}
+	return &State{db: db, path: path, file: file, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1)}, nil
 }
 
 // SetClock thay đồng hồ ghi giờ xếp hàng và tính tuổi trong Status (đồng
@@ -124,8 +132,9 @@ func (s *State) Close() error { return s.db.Close() }
 
 // stateFileSuffixes: tệp chính và hai tệp SQLite ghi cạnh nó ở chế độ WAL
 // (nhật ký ghi trước và chỉ mục chia sẻ). Ba tệp là một trạng thái: thiếu
-// tệp -wal thì mất các giao dịch đã commit mà chưa gộp vào tệp chính.
-var stateFileSuffixes = []string{"", "-wal", "-shm"}
+// tệp -wal thì mất các giao dịch đã commit mà chưa gộp vào tệp chính. Tệp cuối
+// là khoá của việc gỡ, chỉ có khi Agent đang bị gỡ.
+var stateFileSuffixes = []string{"", "-wal", "-shm", removalSuffix}
 
 // protectStateFiles đặt SQLite ở path và hai tệp phụ đã có về quyền chỉ
 // chủ tiến trình đọc/ghi. Tạo tệp chính rỗng nếu chưa có. Trả lỗi hệ tệp

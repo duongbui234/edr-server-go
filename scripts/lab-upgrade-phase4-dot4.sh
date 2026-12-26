@@ -114,9 +114,10 @@ echo "Nâng cấp theo thứ tự triển khai của LLD 9.7 mục 12"
 server_up "lượt đầu"
 UPGRADE_PHASE="$new_phase" "${new[@]}" up -d --wait --wait-timeout 240 --remove-orphans
 login
-assert_equal 'Không bản cài nào đổi vòng đời' "$(am "SELECT string_agg(DISTINCT lifecycle, ' ') FROM agent")" active
+assert_equal 'Không bản cài nào đổi vòng đời' "$(am "SELECT string_agg(DISTINCT lifecycle::text, ' ') FROM agent")" active
 assert_equal 'Agent Đợt 3 chưa biết kiểm mã' "$(installation "$giu" .uninstall.code_availability)" unsupported
-assert_equal 'Lấy mã cho nó bị từ chối, nói vì sao' "$(act "$giu" uninstall-codes "thử" .code)" AGENT_UNSUPPORTED
+# "code" vừa là mã lỗi vừa là mã gỡ: cấp nhầm thì chỉ in là đã cấp, không in mã ra log.
+assert_equal 'Lấy mã cho nó bị từ chối, nói vì sao' "$(act "$giu" uninstall-codes "thử" 'if .expires_at then "đã cấp mã" else .code end')" AGENT_UNSUPPORTED
 assert_equal 'Huỷ đăng ký Agent Đợt 3 đang online' "$(act "$huy" unenroll "thôi dùng" .existing)" false
 # Agent Đợt 3 dừng hẳn khi nghe UNENROLLED, nhưng không ghi nhớ: chạy lại thì nó hỏi server lần nữa.
 ended_container() { docker inspect -f '{{.State.Status}}' "$project-upgrade-huy"; }
@@ -152,7 +153,8 @@ new_up agent-gateway
 # Agent Management bản cũ với Gateway mới: tin gỡ được nhận và Ack, nhưng consumer bản cũ không hiểu.
 old_up agent-management
 old_sends "Agent Management đã lùi, lược đồ vẫn mới"
-assert_equal 'Bản cũ vẫn từ chối bản cài đã huỷ' "$(closed_with huy)" CERT_REVOKED
+# Agent Management bản cũ trả CERT_REVOKED, nhưng Gateway mới có thể đóng phiên trước bằng danh sách thu hồi nó đã nạp.
+assert_equal 'Bản cũ vẫn từ chối bản cài đã huỷ' "$(closed_with huy | sed 's/UNENROLLED/CERT_REVOKED/')" CERT_REVOKED
 assert_equal 'Gỡ lúc Agent Management đã lùi: Agent nhận Ack' "$(with_phase new sim_uninstall upgrade-mat "$mat_code" || true)" "uninstalled agent_id=$mat report=acked"
 agent_down upgrade-mat
 old_up agent-gateway

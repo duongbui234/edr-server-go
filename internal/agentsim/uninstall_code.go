@@ -60,6 +60,10 @@ type Uninstaller struct {
 	// lockedAt: lúc bắt đầu khoá, theo Config.Clock; giờ 0 là không khoá. Với đồng hồ thật, time.Time mang số đọc đơn
 	// điệu nên chỉnh giờ của Máy không rút ngắn được khoá.
 	lockedAt time.Time
+	// lockSeen: số thứ tự của lần khoá mà lockedAt nói tới. Số trên đĩa khác nó là một tiến trình khác vừa làm Agent khoá lại.
+	lockSeen int64
+	// authorized: chính tiến trình này vừa nhận mã, không phải làm tiếp lần gỡ dở.
+	authorized bool
 }
 
 // NewUninstaller dựng bộ gỡ cho Agent trên tệp trạng thái st, như Agent vừa khởi động.
@@ -71,14 +75,8 @@ type Uninstaller struct {
 // Trả lỗi khi đọc tệp lỗi.
 func NewUninstaller(ctx context.Context, cfg Config, st *State) (*Uninstaller, error) {
 	u := &Uninstaller{cfg: cfg, st: st}
-	failures, err := st.codeFailures(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if failures >= maxCodeFailures {
-		u.lockedAt = cfg.clock().Now()
-	}
-	return u, nil
+	_, err := u.lockLeft(ctx) // Đang khoá thì tính 15 phút từ bây giờ.
+	return u, err
 }
 
 // Authorize kiểm một mã theo sáu bước của mục 4.3, dừng ở bước đầu tiên không đạt. Mã đúng và còn hạn thì ghi dấu "đang
@@ -107,12 +105,12 @@ func (u *Uninstaller) Authorize(ctx context.Context, typed string) error {
 		return &CodeRefusedError{Reason: CodeMalformed, Message: "Mã phải có 16 ký tự, xem lại mã vừa gõ"}
 	}
 	// Bước 3: lần thử phải nằm trên đĩa trước khi so. Không ghi được mà vẫn so thì chỉ cần làm đầy đĩa là dò mã được mãi.
-	failures, err := u.st.countCodeAttempt(ctx)
+	attempts, err := u.st.countCodeAttempt(ctx)
 	if err != nil {
 		return &CodeRefusedError{Reason: CodeUnsaved, Message: "Agent không ghi được xuống đĩa nên chưa kiểm mã. Giải phóng dung lượng ổ đĩa rồi gõ lại", Err: err}
 	}
-	if failures >= maxCodeFailures {
-		u.lockedAt = u.cfg.clock().Now() // Bỏ ở dưới nếu mã đúng.
+	if attempts.failures >= maxCodeFailures {
+		u.lockedAt, u.lockSeen = u.cfg.clock().Now(), attempts.lock // Bỏ ở dưới nếu mã đúng.
 	}
 	owner, found, err := u.matchCode(ctx, code)
 	if err != nil {
@@ -134,23 +132,32 @@ func (u *Uninstaller) Authorize(ctx context.Context, typed string) error {
 	if err := u.st.markUninstalling(ctx, owner, code.ExpiresAt()); err != nil {
 		return err
 	}
+	u.authorized = true
 	u.step(UninstallMarked)
 	return nil
 }
 
 // lockLeft trả thời gian khoá còn lại; 0 khi không khoá. Vừa hết khoá thì đếm lại từ đầu. Trả lỗi khi đọc, ghi tệp lỗi.
+//
+// Số lần sai và số thứ tự của lần khoá luôn đọc từ đĩa, vì nhiều tiến trình có thể cùng nhận mã. Mỗi tiến trình tự đo 15 phút
+// của lần khoá nó thấy, và chỉ mở được đúng lần khoá đó: thiếu điều kiện này thì mở sẵn N lệnh là có thêm N lần năm lượt gõ.
 func (u *Uninstaller) lockLeft(ctx context.Context) (time.Duration, error) {
-	if u.lockedAt.IsZero() {
-		failures, err := u.st.codeFailures(ctx)
-		if err != nil || failures < maxCodeFailures {
-			return 0, err
-		}
-		u.lockedAt = u.cfg.clock().Now() // Tiến trình khác vừa gõ sai tới mức khoá.
+	attempts, err := u.st.codeAttempts(ctx)
+	if err != nil {
+		return 0, err
 	}
-	if left := codeLockFor - u.cfg.clock().Now().Sub(u.lockedAt); left > 0 {
+	if attempts.failures < maxCodeFailures {
+		u.lockedAt = time.Time{}
+		return 0, nil
+	}
+	now := u.cfg.clock().Now()
+	if u.lockedAt.IsZero() || u.lockSeen != attempts.lock {
+		u.lockedAt, u.lockSeen = now, attempts.lock
+	}
+	if left := codeLockFor - now.Sub(u.lockedAt); left > 0 {
 		return left, nil
 	}
-	if err := u.st.resetCodeFailures(ctx); err != nil {
+	if err := u.st.resetCodeFailures(ctx, attempts.lock); err != nil {
 		return 0, err
 	}
 	u.lockedAt = time.Time{}
@@ -204,24 +211,30 @@ func spokenDuration(d time.Duration) string {
 	}
 }
 
-// codeFailures đọc số lần gõ sai liên tiếp. Trả lỗi khi đọc tệp lỗi.
-func (s *State) codeFailures(ctx context.Context) (int, error) {
-	var failures int
-	if err := s.db.QueryRowContext(ctx, `SELECT failures FROM uninstall_attempt WHERE id = 1`).Scan(&failures); err != nil {
-		return 0, fmt.Errorf("đọc số lần gõ sai mã gỡ: %w", err)
-	}
-	return failures, nil
+// codeAttempts là tình trạng gõ mã trên đĩa, chung cho mọi tiến trình.
+type codeAttempts struct {
+	failures int   // Số lần gõ sai liên tiếp; maxCodeFailures là đang khoá.
+	lock     int64 // Số thứ tự của lần khoá gần nhất, chỉ tăng.
 }
 
-// countCodeAttempt ghi một lần thử xuống đĩa và trả số lần liên tiếp kể cả lần này. Trả lỗi khi không ghi được, kể cả khi
-// tiến trình khác vừa dùng hết lượt.
-func (s *State) countCodeAttempt(ctx context.Context) (int, error) {
-	var failures int
-	err := s.db.QueryRowContext(ctx, `UPDATE uninstall_attempt SET failures = failures + 1 WHERE id = 1 AND failures < ? RETURNING failures`, maxCodeFailures).Scan(&failures)
-	if err != nil {
-		return 0, fmt.Errorf("ghi lần thử mã gỡ: %w", err)
+// codeAttempts đọc số lần gõ sai và số thứ tự lần khoá. Trả lỗi khi đọc tệp lỗi.
+func (s *State) codeAttempts(ctx context.Context) (out codeAttempts, err error) {
+	if err := s.db.QueryRowContext(ctx, `SELECT failures, lock_seq FROM uninstall_attempt WHERE id = 1`).Scan(&out.failures, &out.lock); err != nil {
+		return codeAttempts{}, fmt.Errorf("đọc số lần gõ sai mã gỡ: %w", err)
 	}
-	return failures, nil
+	return out, nil
+}
+
+// countCodeAttempt ghi một lần thử xuống đĩa và trả tình trạng kể cả lần này; lần thử chạm trần mở một lần khoá mới. Trả lỗi khi
+// không ghi được, kể cả khi tiến trình khác vừa dùng hết lượt.
+func (s *State) countCodeAttempt(ctx context.Context) (out codeAttempts, err error) {
+	err = s.db.QueryRowContext(ctx, `
+		UPDATE uninstall_attempt SET failures = failures + 1, lock_seq = lock_seq + (failures + 1 = ?1)
+		WHERE id = 1 AND failures < ?1 RETURNING failures, lock_seq`, maxCodeFailures).Scan(&out.failures, &out.lock)
+	if err != nil {
+		return codeAttempts{}, fmt.Errorf("ghi lần thử mã gỡ: %w", err)
+	}
+	return out, nil
 }
 
 // forgiveCodeAttempt bỏ lần thử vừa ghi vì mã hoá ra là mã thật. Các lần sai trước đó vẫn được tính. Trả lỗi khi ghi tệp
@@ -233,9 +246,10 @@ func (s *State) forgiveCodeAttempt(ctx context.Context) error {
 	return nil
 }
 
-// resetCodeFailures đưa số lần gõ sai về 0 khi hết khoá. Trả lỗi khi ghi tệp lỗi.
-func (s *State) resetCodeFailures(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE uninstall_attempt SET failures = 0 WHERE id = 1`); err != nil {
+// resetCodeFailures đưa số lần gõ sai về 0 khi hết lần khoá lock. Agent đã khoá lại lần khác thì không đổi gì. Trả lỗi khi ghi
+// tệp lỗi.
+func (s *State) resetCodeFailures(ctx context.Context, lock int64) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE uninstall_attempt SET failures = 0 WHERE id = 1 AND lock_seq = ?`, lock); err != nil {
 		return fmt.Errorf("mở khoá mã gỡ: %w", err)
 	}
 	return nil

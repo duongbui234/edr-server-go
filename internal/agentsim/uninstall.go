@@ -60,6 +60,8 @@ const (
 	UninstallOldGateway    UninstallOutcome = "old-gateway"    // Gateway bản cũ không nhận tin gỡ (mục 8.1).
 	UninstallQueueFull     UninstallOutcome = "queue-full"     // Hàng đợi đầy mà không còn telemetry để bỏ.
 	UninstallCodeExpired   UninstallOutcome = "code-expired"   // Máy tắt giữa chừng, bật lại thì mã đã hết hạn: báo thì thành một cảnh báo mức Cao sai.
+	UninstallNotSaved      UninstallOutcome = "not-saved"      // Đĩa không ghi được nên không xếp được tin gỡ.
+	UninstallByOther       UninstallOutcome = "by-other"       // Một tiến trình khác vừa gỡ xong Agent này; xem kết quả nó in.
 	UninstallRefused       UninstallOutcome = "refused"        // Gateway từ chối luồng SCAN hoặc phiên bằng lý do không thử lại được.
 )
 
@@ -88,7 +90,12 @@ func (u *Uninstaller) step(at UninstallStep) {
 // uninstallReportTimeout; rồi xoá khu cách ly, khoá, chứng chỉ, bí mật, hàng đợi, và tệp trạng thái sau cùng. Đĩa giả nằm
 // trong tệp trạng thái nên cũng mất theo.
 //
-// Trả kết quả khi đã xoá hết; State đã đóng. Lỗi khi chưa có dấu "đang gỡ", khi đọc hay ghi tệp lỗi, hoặc ctx bị huỷ: dấu
+// Mỗi lúc chỉ một tiến trình gỡ: bên tới sau chờ bên trước, rồi trả UninstallByOther.
+//
+// Đĩa không ghi được thì vẫn gỡ: bỏ phần không ghi được và xoá thẳng tệp. Mã đã đúng mà chạy lại lần nào cũng dừng ở cùng một
+// chỗ thì không ai gỡ nổi Máy đó.
+//
+// Trả kết quả khi đã xoá hết; State đã đóng. Lỗi khi chưa có dấu "đang gỡ", khi đọc hay xoá tệp lỗi, hoặc ctx bị huỷ: dấu
 // còn trên đĩa, gọi lại là làm tiếp.
 func (u *Uninstaller) Remove(ctx context.Context) (UninstallReport, error) {
 	mark, found, err := u.st.uninstallMark(ctx)
@@ -97,6 +104,17 @@ func (u *Uninstaller) Remove(ctx context.Context) (UninstallReport, error) {
 	}
 	if !found {
 		return UninstallReport{}, errors.New("chưa có mã gỡ nào được nhận nên không gỡ Agent")
+	}
+	release, gone, err := u.claimRemoval(ctx)
+	if err != nil {
+		return UninstallReport{}, err
+	}
+	defer release()
+	if gone {
+		return UninstallReport{AgentID: mark.agentID, Outcome: UninstallByOther}, u.st.Close()
+	}
+	if mark, _, err = u.st.uninstallMark(ctx); err != nil { // Bên trước có thể đã báo xong rồi chết.
+		return UninstallReport{}, err
 	}
 	// Một hạn cho cả lúc chờ lệnh session dừng lẫn lúc báo server.
 	reportCtx, stop := cancelAfter(ctx, u.cfg.clock(), uninstallReportTimeout)
@@ -112,18 +130,28 @@ func (u *Uninstaller) Remove(ctx context.Context) (UninstallReport, error) {
 		if err != nil {
 			return UninstallReport{}, err
 		}
-		if err := u.st.setUninstallOutcome(ctx, mark.outcome); err != nil {
+		if err := u.st.setUninstallOutcome(ctx, mark.outcome); err != nil && !u.pressOn(ctx, err) {
 			return UninstallReport{}, err
 		}
 	}
 	u.step(UninstallReported)
-	if err := u.erase(ctx); err != nil {
+	if err := u.erase(ctx); err != nil && !u.pressOn(ctx, err) {
 		return UninstallReport{}, err
 	}
 	if err := errors.Join(u.st.Close(), RemoveState(u.st.path)); err != nil {
 		return UninstallReport{}, err
 	}
 	return UninstallReport{AgentID: mark.agentID, Outcome: mark.outcome}, nil
+}
+
+// pressOn quyết định có gỡ tiếp sau lỗi ghi đĩa err không: có, trừ khi ctx đã bị huỷ, vì khi đó tiến trình đang bị bảo dừng và lần
+// chạy sau làm tiếp được.
+func (u *Uninstaller) pressOn(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	u.cfg.logger().WarnContext(ctx, "không ghi được tệp trạng thái lúc gỡ, bỏ qua và xoá thẳng tệp", "err", err)
+	return true
 }
 
 // erase xoá nội dung tệp trạng thái theo từng phần (mục 5.1 bước 3), trừ dấu "đang gỡ". Mỗi phần là một giao dịch và làm
@@ -200,7 +228,7 @@ func (u *Uninstaller) waitForHolder(ctx context.Context) error {
 //   - ctx:  bị huỷ khi hết uninstallReportTimeout hoặc khi tiến trình bị bảo dừng.
 //   - mark: dấu "đang gỡ", outcome còn rỗng.
 //
-// Trả việc báo đã kết thúc thế nào. Lỗi khi đọc, ghi tệp trạng thái lỗi; mọi lỗi mạng thành một UninstallOutcome.
+// Trả việc báo đã kết thúc thế nào. Lỗi khi đọc tệp trạng thái lỗi; mọi lỗi mạng, và lỗi ghi tin, thành một UninstallOutcome.
 func (u *Uninstaller) report(ctx context.Context, mark uninstallMark) (UninstallOutcome, error) {
 	// Đọc và ghi tệp thì không theo hạn 30 giây: hết hạn không phải là lỗi đĩa.
 	diskCtx := context.WithoutCancel(ctx)
@@ -209,7 +237,8 @@ func (u *Uninstaller) report(ctx context.Context, mark uninstallMark) (Uninstall
 	} else if acked {
 		return UninstallAcked, nil // Lần chạy trước chết ngay sau khi nhận Ack.
 	}
-	if !u.machineNow().Before(mark.expiresAt) {
+	// Chỉ lần làm tiếp mới xét: mã vừa được nhận mà hết hạn trong vài giây chờ thì server vẫn coi là đúng hạn.
+	if !u.authorized && !u.machineNow().Before(mark.expiresAt) {
 		return UninstallCodeExpired, nil
 	}
 	stored, _, err := u.st.loadIdentity(diskCtx, currentInstall)
@@ -224,7 +253,10 @@ func (u *Uninstaller) report(ctx context.Context, mark uninstallMark) (Uninstall
 		return "", err
 	}
 	if queued, err := u.queueEvent(diskCtx, mark); err != nil {
-		return "", err
+		if !u.pressOn(ctx, err) {
+			return "", err
+		}
+		return UninstallNotSaved, nil
 	} else if !queued {
 		return UninstallQueueFull, nil
 	}

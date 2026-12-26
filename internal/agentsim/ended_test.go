@@ -102,9 +102,9 @@ func requireCleaned(t *testing.T, st *State, agentID string, reason uplinkv1.Clo
 		require.Zero(t, count(t, st, table), table)
 	}
 	require.Equal(t, []int64{1}, secretVersions(t, st, agentID), "còn bí mật để kiểm mã gỡ")
-	failures, err := st.codeFailures(t.Context())
+	attempts, err := st.codeAttempts(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, 1, failures)
+	require.Equal(t, 1, attempts.failures)
 	require.Len(t, quarantined(t, st), 1)
 	require.Equal(t, 1, count(t, st, "policy_section"), "còn danh sách ngoại lệ tệp")
 }

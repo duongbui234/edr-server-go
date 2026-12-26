@@ -3,6 +3,7 @@ package agentsim
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -158,11 +159,14 @@ func alerts(t *testing.T, st *State) []*uplinkv1.EndpointAlertV1 {
 	return out
 }
 
-// copyState chép nguyên ba tệp SQLite, như ảnh đĩa đúng lúc Agent bị giết.
+// copyState chép nguyên các tệp trạng thái, như ảnh đĩa đúng lúc Agent bị giết. Tệp khoá của việc gỡ có thể chưa có.
 func copyState(t *testing.T, from, to string) {
 	t.Helper()
 	for _, suffix := range stateFileSuffixes {
 		body, err := os.ReadFile(from + suffix) // #nosec G304 -- tệp của chính bài thử.
+		if suffix == removalSuffix && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(to+suffix, body, 0o600))
 	}

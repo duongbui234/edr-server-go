@@ -267,7 +267,8 @@ func TestUninstallWaitsAtMostThirtySeconds(t *testing.T) {
 			report, err := u.Remove(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, UninstallTimedOut, report.Outcome)
-			require.GreaterOrEqual(t, reported.Sub(marked), 25*time.Second)
+			// Đồng hồ của lab nhảy từng bước nên có thể quá hạn một chút.
+			require.WithinRange(t, reported, marked.Add(25*time.Second), marked.Add(uninstallReportTimeout+5*time.Second))
 			requireGone(t, l.st.path)
 		})
 	}
@@ -523,4 +524,87 @@ func TestHoldStopsWhenInstallChangesElsewhere(t *testing.T) {
 	_, err = Reenroll(t.Context(), l.cfg, l.st)
 	require.ErrorIs(t, err, ErrUninstalling)
 	require.False(t, errors.Is(err, ErrUnenrolled))
+}
+
+// Mã hết hạn trong lúc Agent còn đang chờ lệnh session nhường: vẫn báo, vì server cho lệch 5 phút. Chỉ lần chạy sau, khi Máy đã
+// tắt rồi bật lại, mới không báo nữa.
+func TestUninstallReportsWhenCodeExpiresWhileStarting(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	u := l.authorized()
+	u.cfg.ClockOffset = 2 * time.Hour // Từ lúc mã được nhận tới lúc xếp tin, giờ của Máy đã qua hạn.
+	report, err := u.Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallAcked, report.Outcome)
+}
+
+// Đĩa không ghi được nữa thì Agent không báo được, nhưng vẫn gỡ: mã đúng thì phải gỡ được, và chạy lại lần nào cũng kẹt ở cùng
+// một chỗ thì không ai gỡ nổi Máy đó.
+func TestUninstallFinishesOnAFullDisk(t *testing.T) {
+	for _, table := range []string{"queue_record", "uninstall", "identity"} {
+		t.Run("không ghi được "+table, func(t *testing.T) {
+			l := newUninstallLab(t, true, nil)
+			u := l.authorized()
+			for _, change := range []string{"INSERT ON", "UPDATE ON", "DELETE ON"} {
+				_, err := l.st.db.ExecContext(t.Context(), `CREATE TRIGGER "full `+change+`" BEFORE `+change+` `+table+` BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`)
+				require.NoError(t, err)
+			}
+			report, err := u.Remove(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, l.id.AgentID, report.AgentID)
+			if table == "queue_record" {
+				require.Equal(t, UninstallNotSaved, report.Outcome)
+			}
+			requireGone(t, l.st.path)
+		})
+	}
+}
+
+// Hai tiến trình cùng gỡ một Agent, như lệnh session được trình quản lý dịch vụ bật lại đúng lúc người ở Máy đang gỡ: chỉ một bên
+// báo và xoá. Bên kia chờ, rồi không đụng tới tệp của bản cài mới vừa đăng ký ở cùng đường dẫn.
+func TestOnlyOneProcessUninstalls(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	first := l.authorized()
+	path := l.st.path
+	otherState, err := OpenState(t.Context(), path)
+	require.NoError(t, err)
+	other, err := NewUninstaller(t.Context(), l.cfg, otherState)
+	require.NoError(t, err)
+
+	started := make(chan struct{})
+	type result struct {
+		report UninstallReport
+		err    error
+	}
+	done := make(chan result, 1)
+	first.Step = func(at UninstallStep) {
+		if at != UninstallQueued {
+			return
+		}
+		go func() {
+			close(started)
+			report, err := other.Remove(t.Context())
+			done <- result{report, err}
+		}()
+		<-started
+		l.clock.await(t, holderPoll) // Bên thứ hai đang chờ, chưa mở phiên nào.
+	}
+	report, err := first.Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallAcked, report.Outcome)
+	requireGone(t, path)
+
+	// Máy cài lại ngay, trước khi bên thứ hai kịp nhìn lại.
+	fresh, err := OpenState(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fresh.Close() })
+	installAs(t, fresh, uuid.NewString())
+	l.clock.advance(holderPoll)
+	second := receive(t, done)
+	require.NoError(t, second.err)
+	require.Equal(t, UninstallReport{AgentID: l.id.AgentID, Outcome: UninstallByOther}, second.report)
+	require.FileExists(t, path)
+	require.NoError(t, VerifyState(t.Context(), path))
+	require.Equal(t, 1, count(t, fresh, "identity"))
+	events, _, _ := l.log.uninstalls()
+	require.Len(t, events, 1)
 }
