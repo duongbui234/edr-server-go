@@ -194,11 +194,16 @@ func (u *Uninstaller) waitForHolder(ctx context.Context) error {
 //
 // Trả việc báo đã kết thúc thế nào. Lỗi khi đọc, ghi tệp trạng thái lỗi; mọi lỗi mạng thành một UninstallOutcome.
 func (u *Uninstaller) report(ctx context.Context, mark uninstallMark) (UninstallOutcome, error) {
+	// Đọc và ghi tệp thì không theo hạn 30 giây: hết hạn không phải là lỗi đĩa.
+	diskCtx := context.WithoutCancel(ctx)
+	if acked, err := u.st.uninstallAcked(diskCtx); err != nil {
+		return "", err
+	} else if acked {
+		return UninstallAcked, nil // Lần chạy trước chết ngay sau khi nhận Ack.
+	}
 	if !u.machineNow().Before(mark.expiresAt) {
 		return UninstallCodeExpired, nil
 	}
-	// Đọc và ghi tệp thì không theo hạn 30 giây: hết hạn không phải là lỗi đĩa.
-	diskCtx := context.WithoutCancel(ctx)
 	stored, _, err := u.st.loadIdentity(diskCtx, currentInstall)
 	if err != nil {
 		return "", err
@@ -334,15 +339,18 @@ func (u *Uninstaller) sendEvent(ctx context.Context, id Identity, mark uninstall
 // lỗi; lỗi như Session.Flush.
 func (u *Uninstaller) flushEvent(ctx context.Context, session *Session) (bool, error) {
 	_, sendErr := session.flushStream(ctx, uplinkv1.Stream_STREAM_SCAN, uplinkcontract.ScanPayloadV1)
-	mark, _, err := u.st.uninstallMark(context.WithoutCancel(ctx))
-	if err != nil {
+	acked, err := u.st.uninstallAcked(context.WithoutCancel(ctx))
+	return acked, errors.Join(sendErr, err)
+}
+
+// uninstallAcked cho biết tin gỡ đã được xếp và mốc server nhận đã tới nó chưa. Trả lỗi khi đọc tệp lỗi.
+func (s *State) uninstallAcked(ctx context.Context) (bool, error) {
+	mark, _, err := s.uninstallMark(ctx)
+	if err != nil || mark.eventSeq == 0 {
 		return false, err
 	}
-	progress, err := u.st.Progress(context.WithoutCancel(ctx), uplinkv1.Stream_STREAM_SCAN)
-	if err != nil {
-		return false, err
-	}
-	return mark.eventSeq > 0 && progress.AckedSeq >= mark.eventSeq, sendErr
+	progress, err := s.Progress(ctx, uplinkv1.Stream_STREAM_SCAN)
+	return err == nil && progress.AckedSeq >= mark.eventSeq, err
 }
 
 // cancelAfter trả một context con bị huỷ khi clock đã qua d. Khác context.WithTimeout ở chỗ dùng đồng hồ tiêm vào.
