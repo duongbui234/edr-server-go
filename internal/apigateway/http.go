@@ -48,8 +48,10 @@ type gateway struct {
 	policies am.AgentPolicyServiceClient
 	// quarantine là đường tệp cách ly và ngoại lệ tệp của Agent Management, vắng khi chưa gắn.
 	quarantine am.AgentQuarantineServiceClient
-	origin     string
-	mux        *http.ServeMux
+	// lifecycle là đường huỷ đăng ký, mã gỡ và cấp lại bí mật của Agent Management, vắng khi chưa gắn.
+	lifecycle am.AgentLifecycleServiceClient
+	origin    string
+	mux       *http.ServeMux
 
 	// Ngân sách đăng nhập theo giây (admitLogin). now là đồng hồ, tiêm qua
 	// WithClock để test không phụ thuộc giờ thật.
@@ -126,6 +128,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerCommands()
 	g.registerPolicies()
 	g.registerQuarantine()
+	g.registerLifecycle()
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
