@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="634" viewBox="0 0 1120 634" role="img" aria-labelledby="p4-kien-truc-title" aria-describedby="p4-kien-truc-desc">
+<title id="p4-kien-truc-title">EDR Server Phase 4 trong lab</title>
+<desc id="p4-kien-truc-desc">Trình duyệt gọi API Gateway; API Gateway kiểm quyền ở Identity &amp; Access rồi gọi Agent Management, nơi giữ nhóm, policy, lệnh, tệp cách ly, vòng đời Agent và mã gỡ. Thông báo xuống đi qua agent.downlink tới Agent Gateway; Agent Gateway hỏi lại Agent Management nội dung rồi đẩy xuống Agent. Kết quả lệnh và lịch sử quét về qua agent.cmdresult và agent.scan.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p4-kien-truc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1120" height="634" rx="14"/>
+<text x="560" y="36" class="heading">EDR Server Phase 4 trong lab</text>
+<rect x="40" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="140" y="88" class="head">Trình duyệt</text>
+<text x="140" y="107" class="small">Web Console</text>
+<rect x="320" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="420" y="88" class="head">API Gateway</text>
+<text x="420" y="107" class="small">phiên, quyền, nhóm</text>
+<rect x="600" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="700" y="88" class="head">Identity &amp; Access</text>
+<text x="700" y="107" class="small">quyền, kho kiểm toán</text>
+<rect x="320" y="212" width="480" height="64" rx="8" class="head-box"/>
+<text x="560" y="238" class="head">Agent Management</text>
+<text x="560" y="257" class="small">nhóm, policy, lệnh, tệp cách ly, vòng đời, mã gỡ</text>
+<rect x="880" y="214" width="200" height="60" rx="8" class="note-box"/>
+<text x="980" y="240" class="">PostgreSQL</text>
+<text x="980" y="259" class="sub">của Agent Management</text>
+<rect x="40" y="214" width="200" height="60" rx="8" class="head-box"/>
+<text x="140" y="240" class="head">Alert Management</text>
+<text x="140" y="259" class="small">cảnh báo gỡ, huỷ</text>
+<rect x="40" y="376" width="1040" height="58" rx="8" class="note-box"/>
+<text x="560" y="402" class="">Redpanda</text>
+<text x="560" y="421" class="sub">agent.downlink · agent.cmdresult · agent.scan · agent.events.raw · alert · audit</text>
+<rect x="320" y="520" width="200" height="60" rx="8" class="head-box"/>
+<text x="420" y="546" class="head">Agent Gateway</text>
+<text x="420" y="565" class="small">giữ phiên, đẩy xuống</text>
+<rect x="40" y="520" width="200" height="60" rx="8" class="note-box"/>
+<text x="140" y="546" class="">Agent giả lập</text>
+<text x="140" y="565" class="sub">đóng vai EDR Agent</text>
+<rect x="600" y="520" width="200" height="60" rx="8" class="head-box"/>
+<text x="700" y="546" class="head">Vector</text>
+<text x="700" y="565" class="small">chuẩn hoá, ghi kho</text>
+<rect x="880" y="520" width="200" height="60" rx="8" class="note-box"/>
+<text x="980" y="546" class="">ClickHouse</text>
+<text x="980" y="565" class="sub">lịch sử sự kiện</text>
+<path class="wire" d="M240 92 H318" marker-end="url(#p4-kien-truc-tip)"/>
+<path class="wire" d="M520 92 H598" marker-end="url(#p4-kien-truc-tip)"/>
+<path class="wire" d="M420 122 V208" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="505" y="170" class="label">lệnh, policy, mã gỡ</text>
+<path class="wire" d="M800 244 H878" marker-start="url(#p4-kien-truc-tip)" marker-end="url(#p4-kien-truc-tip)"/>
+<path class="wire" d="M320 104 L200 210" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="176" y="152" class="label">xem cảnh báo</text>
+<path class="wire" d="M360 276 V372" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="398" y="330" class="label">downlink</text>
+<path class="wire" d="M480 372 V280" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="548" y="330" class="label">cmdresult, scan</text>
+<path class="wire" d="M620 276 V372" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="650" y="330" class="label">alert</text>
+<path class="wire" d="M740 276 V372" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="768" y="330" class="label">audit</text>
+<path class="wire" d="M140 372 V278" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="166" y="330" class="label">alert</text>
+<path class="wire" d="M360 434 V516" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="398" y="480" class="label">downlink</text>
+<path class="wire" d="M470 516 V438" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="536" y="480" class="label">cmdresult, scan</text>
+<path class="wire" d="M240 550 H318" marker-start="url(#p4-kien-truc-tip)" marker-end="url(#p4-kien-truc-tip)"/>
+<path class="wire" d="M700 438 V516" marker-start="url(#p4-kien-truc-tip)" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="790" y="478" class="label">raw, scan → norm</text>
+<path class="wire" d="M800 550 H878" marker-end="url(#p4-kien-truc-tip)"/>
+<path class="wire" d="M320 566 H280 V350 H300 V256 H318" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="206" y="466" class="label">FetchCommands,</text>
+<text x="206" y="484" class="label">FetchPolicy</text>
+<path class="wire" d="M900 372 V340 H1100 V92 H804" marker-end="url(#p4-kien-truc-tip)"/>
+<text x="1010" y="332" class="label">audit</text>
+<text x="560" y="614" class="sub">Agent Gateway không giữ trạng thái của lệnh hay policy: mất thông báo thì vòng đối chiếu 60 giây hỏi lại.</text>
+</svg>

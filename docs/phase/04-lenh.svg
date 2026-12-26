@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="750" viewBox="0 0 1180 750" role="img" aria-labelledby="p4-lenh-title" aria-describedby="p4-lenh-desc">
+<title id="p4-lenh-title">Quét KT-05 theo lệnh</title>
+<desc id="p4-lenh-desc">SOC tạo lệnh; Agent Management ghi lệnh và kiểm toán rồi báo qua agent.downlink; Agent Gateway lấy lệnh và đẩy xuống; Agent ghi sổ lệnh rồi mới quét; kết quả về qua agent.cmdresult.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p4-lenh-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1180" height="750" rx="14"/>
+<text x="590" y="36" class="heading">Quét KT-05 theo lệnh</text>
+<path class="axis" d="M130 104 V736"/>
+<path class="axis" d="M360 104 V736"/>
+<path class="axis" d="M590 104 V736"/>
+<path class="axis" d="M820 104 V736"/>
+<path class="axis" d="M1050 104 V736"/>
+<rect x="32" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="130" y="77" class="head">SOC</text>
+<text x="130" y="96" class="small">qua API Gateway</text>
+<rect x="262" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="360" y="77" class="head">Agent Management</text>
+<text x="360" y="96" class="small">PostgreSQL</text>
+<rect x="492" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="590" y="87" class="head">Redpanda</text>
+<rect x="722" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="820" y="77" class="head">Agent Gateway</text>
+<text x="820" y="96" class="small">giữ phiên</text>
+<rect x="952" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="1050" y="77" class="head">Agent giả lập</text>
+<text x="1050" y="96" class="small">trên KT-05</text>
+<text x="245" y="140" class="label">Quét nhanh KT-05</text>
+<path class="wire" d="M143 148 H357" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="130" cy="148" r="11" class="step"/><text x="130" y="153" class="number">1</text>
+<rect x="258" y="182" width="212" height="52" rx="8" class="note-box"/>
+<text x="366" y="201" class="sub">một giao dịch: lệnh</text>
+<text x="366" y="220" class="sub">Chờ gửi, kiểm toán</text>
+<circle cx="258" cy="184" r="11" class="step"/><text x="258" y="189" class="number">2</text>
+<text x="475" y="266" class="label">downlink: có lệnh</text>
+<path class="wire" d="M373 274 H587" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="360" cy="274" r="11" class="step"/><text x="360" y="279" class="number">3</text>
+<text x="705" y="310" class="label">đánh thức phiên</text>
+<path class="wire" d="M603 318 H817" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="590" cy="318" r="11" class="step"/><text x="590" y="323" class="number">4</text>
+<text x="705" y="354" class="label">FetchCommands</text>
+<path class="wire" d="M807 362 H363" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="820" cy="362" r="11" class="step"/><text x="820" y="367" class="number">5</text>
+<text x="475" y="398" class="label">lệnh, nay là Đã gửi</text>
+<path class="wire reply" d="M373 406 H817" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="360" cy="406" r="11" class="step"/><text x="360" y="411" class="number">6</text>
+<text x="935" y="442" class="label">frame Command</text>
+<path class="wire" d="M833 450 H1047" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="820" cy="450" r="11" class="step"/><text x="820" y="455" class="number">7</text>
+<rect x="948" y="484" width="212" height="52" rx="8" class="note-box"/>
+<text x="1056" y="503" class="sub">ghi sổ lệnh xuống</text>
+<text x="1056" y="522" class="sub">đĩa rồi mới quét</text>
+<circle cx="948" cy="486" r="11" class="step"/><text x="948" y="491" class="number">8</text>
+<text x="935" y="568" class="label">Đã nhận, Xong</text>
+<path class="wire" d="M1037 576 H823" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="1050" cy="576" r="11" class="step"/><text x="1050" y="581" class="number">9</text>
+<text x="705" y="612" class="label">agent.cmdresult</text>
+<path class="wire" d="M807 620 H593" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="820" cy="620" r="11" class="step"/><text x="820" y="625" class="number">10</text>
+<text x="475" y="656" class="label">số tệp, phát hiện</text>
+<path class="wire" d="M577 664 H363" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="590" cy="664" r="11" class="step"/><text x="590" y="669" class="number">11</text>
+<text x="245" y="700" class="label">Xong</text>
+<path class="wire reply" d="M347 708 H133" marker-end="url(#p4-lenh-tip)"/>
+<circle cx="360" cy="708" r="11" class="step"/><text x="360" y="713" class="number">12</text>
+</svg>
