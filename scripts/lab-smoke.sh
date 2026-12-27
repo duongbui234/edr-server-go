@@ -902,6 +902,37 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # siem_certutil đòi đúng một dòng mang AlertID của cảnh báo, nên cũng bắt được lần gửi hai lần.
   check "SIEM nhận dòng của cảnh báo phát lúc tắt, cùng AlertID" eventually 60 siem_certutil "$certutil_off"
 
+  # Khôi phục database của Integration Service về bản cũ (LLD 06.22 mục 6.6, phiếu 10 Phase 5), bằng đúng script
+  # người vận hành dùng: cấu hình và vị trí đọc topic cùng lùi về bản sao, nên SIEM nhận lại từ lúc sao lưu với
+  # cùng ID bản tin.
+  # siem_restore chạy lab-restore.sh cho Integration Service. $1 = backup hoặc restore, $2 = tệp bản sao.
+  siem_restore() { EDR_RESTORE_SERVICE=integration-service "$root/scripts/lab-restore.sh" "$@" "${compose[@]}"; }
+  siem_dump="$(mktemp)"
+  check "sao lưu database của Integration Service" siem_restore backup "$siem_dump"
+  certutil_restore="$(certutil_agent siem-restore)"
+  check "sau bản sao: Agent gửi được ba sự kiện certutil" certutil_sent siem-restore "$certutil_restore"
+  check "sau bản sao: SIEM nhận dòng của cảnh báo đó" eventually 90 siem_certutil "$certutil_restore"
+  # Một lần đổi cấu hình sau bản sao, để thấy nó mất khi khôi phục.
+  check "sau bản sao: tắt gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: false}')
+  check "khôi phục database của Integration Service" siem_restore restore "$siem_dump"
+  rm -f "$siem_dump"
+  # siem_config_is đạt khi cấu hình đang lưu đúng version $1 và đang bật.
+  siem_config_is() {
+    console_curl -b "$jar" "$console_base/api/v1/integrations/siem" |
+      jq -e --argjson version "$1" '.version == $version and .enabled' >/dev/null
+  }
+  check "cấu hình quay về bản sao: version lúc sao lưu, đang bật" eventually 60 siem_config_is "$siem_version"
+  check "khôi phục xong thì việc gửi chạy lại" eventually 90 siem_connected
+  # siem_again đạt khi SIEM có từ hai dòng của cảnh báo certutil thuộc bản cài $1, tất cả cùng một ID bản tin.
+  siem_again() {
+    local id
+    id="$(certutil_alert_id "$1")"
+    test -n "$id" && siem_events "$id" |
+      jq -es 'length >= 2 and ([.[].cef.extensions.externalId] | unique | length) == 1' >/dev/null
+  }
+  check "SIEM nhận lại dòng phát sau bản sao, cùng ID bản tin" eventually 90 siem_again "$certutil_restore"
+
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
@@ -1421,6 +1452,16 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
   for place in log bus edr_agent_management edr_identity_access; do
     check "không có bí mật hay mã gỡ trong $place" test "$(grep -ciFf "$life_dir/patterns" "$life_dir/$place")" = 0
   done
+  # Khoá phía EDR của SIEM (06.22 mục 4.4) cũng không được ra khỏi Integration Service: không ở log, không trên
+  # topic nào (topic audit mang bản sao kiểm toán) và không ở bản gom kiểm toán. Database của chính dịch vụ giữ
+  # nó ở dạng mã hoá; test tích hợp soát database đó. Thấy được hành động lưu trên bus là bằng chứng phần gom
+  # có bản tin của Integration Service.
+  siem_key_hex="$(printf %s "$key_line" | od -An -tx1 | tr -d ' \n')"
+  check "phần gom có bản ghi kiểm toán của Integration Service trên bus" \
+    test "$(grep -cF "$(printf %s integration.siem.save | od -An -tx1 | tr -d ' \n')" "$life_dir/bus")" -gt 0
+  check "không có khoá phía EDR của SIEM trong log, topic hay hai database" test -n "$siem_key_hex" \
+    -a "$(cat "$life_dir/log" "$life_dir/edr_agent_management" "$life_dir/edr_identity_access" | grep -cF -e "$key_line")" = 0 \
+    -a "$(grep -cF -e "$siem_key_hex" "$life_dir/bus")" = 0
   rm -rf "$life_dir"
   sim_log="" # Trở lại bỏ đi.
   trap - EXIT
