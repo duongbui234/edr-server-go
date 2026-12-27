@@ -157,6 +157,10 @@ ENTRYPOINT ["/app/edr-alert-management"]
 
 # Integration Service phục vụ gRPC nội bộ cho API Gateway.
 FROM runtime AS edr-integration-service
+# Thư mục tệp khoá mã hoá bí mật mà "secret-key init" ghi (xem tầng build).
+# Image không có thư mục này thì volume integration-key thuộc root và job sinh
+# khoá, chạy bằng nonroot, bị từ chối ghi.
+COPY --from=build --chown=nonroot:nonroot /out/fs/etc/edr/integration-key /etc/edr/integration-key
 # Cổng gRPC mTLS nội bộ (EDR_INTEGRATION_SERVICE_GRPC_ADDR).
 EXPOSE 8080
 # Image không có curl, nên binary tự gọi /readyz của chính nó.
