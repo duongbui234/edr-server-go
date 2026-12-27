@@ -2,7 +2,9 @@
 // của EDR Server nối ra hệ thống của tổ chức (SIEM; đợt sau là máy chủ thư và nguồn
 // IoC). API Gateway gọi nó qua gRPC để đọc tình trạng và sửa cấu hình.
 //
-// Bản này khai được đích SIEM và gửi bản thử; luồng gửi cảnh báo tới SIEM chưa có.
+// Bản này khai, bật và gửi thử được đích SIEM, và gửi mọi cảnh báo tới đó. Chưa gửi lại
+// sau khi đứt (ticket 07), chưa ghi khoảng SIEM tắt (ticket 08) và chưa báo khi SIEM hỏng
+// (ticket 09).
 package integrationservice
 
 import (
@@ -20,8 +22,10 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -40,6 +44,9 @@ const (
 
 	// busCheckTimeout là hạn của lần hỏi Redpanda lúc khởi động.
 	busCheckTimeout = 10 * time.Second
+	// siemGroup là consumer group của luồng gửi SIEM, chỉ để xem độ trễ; vị trí thật nằm
+	// trong PostgreSQL. Tên cố định: ACL của Redpanda cấp đúng tên này.
+	siemGroup = "edr-integration-service-siem-v1"
 )
 
 // Config là cấu hình của Integration Service: phần chung cộng biến riêng. app.Run đọc
@@ -50,8 +57,8 @@ type Config struct {
 	// integration_service_runtime. Bắt buộc.
 	DatabaseURL string `env:"EDR_INTEGRATION_SERVICE_DATABASE_URL,required"`
 	// KafkaBrokers: địa chỉ Redpanda, cách nhau bằng dấu phẩy. TLS và danh tính đọc
-	// từ các biến EDR_KAFKA_* chung. Dùng để gửi bản sao kiểm toán lên topic audit;
-	// luồng gửi cảnh báo tới SIEM sẽ đọc topic alert qua đây.
+	// từ các biến EDR_KAFKA_* chung. Luồng gửi SIEM đọc topic alert qua đây; bản sao
+	// kiểm toán gửi lên topic audit.
 	KafkaBrokers []string `env:"EDR_INTEGRATION_SERVICE_KAFKA_BROKERS,required" envSeparator:","`
 	// GRPCAddr: cổng gRPC nội bộ, chỉ API Gateway được gọi.
 	GRPCAddr string `env:"EDR_INTEGRATION_SERVICE_GRPC_ADDR" envDefault:":8080"`
@@ -141,7 +148,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
-	// Một chính sách địa chỉ cho mọi kết nối ra ngoài (06.22 mục 4.2).
+	// Một chính sách địa chỉ cho mọi kết nối ra ngoài, cả bản thử lẫn luồng gửi (06.22
+	// mục 4.2). Hai đường dùng hai chính sách thì một đường lách được danh sách chặn.
 	network, err := cfg.addressRules()
 	if err != nil {
 		return err
@@ -163,13 +171,32 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("mở cổng gRPC Integration Service: %w", err)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
+	// Luồng gửi SIEM dùng client đọc riêng, cùng danh tính bus.
+	sendLoop, err := siem.NewLoop(NewSendStore(db, cfg.SecretKeyDir), siem.LoopOptions{
+		Brokers:     append([]kgo.Opt{kgo.SeedBrokers(cfg.KafkaBrokers...)}, kafkaOpts...), // Redpanda của EDR.
+		Topic:       alertcontract.Topic,                                                   // Bản tin cảnh báo.
+		Group:       siemGroup,                                                             // Chỉ để xem độ trễ.
+		Hostname:    cfg.SyslogHostname,                                                    // Tên máy trong dòng syslog.
+		Dialer:      outbound.NewDialer(policy),                                            // Đường nối ra ngoài.
+		Now:         time.Now,                                                              // Đồng hồ thật.
+		Log:         rt.Log,                                                                // Logger đã gắn tên dịch vụ.
+		Metrics:     rt.Metrics,                                                            // Số đo edr_integration_siem_*.
+		StopTimeout: cfg.DrainTimeout(),                                                    // Dừng cùng lúc với cổng gRPC.
+	})
+	if err != nil {
+		return err
+	}
 	server := NewGRPCServer(NewStore(db, audit.New(Name, rt.Log, rt.Metrics)), identity, ServerOptions{
 		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
 		SecretKeyDir:     cfg.SecretKeyDir,     // Volume khoá bí mật.
 		SecretKeyVersion: cfg.SecretKeyVersion, // Phiên bản khoá cho bí mật mới.
-		Policy:           policy,               // Chặn dải cố định, mạng EDR và máy chủ EDR.
+		Policy:           policy,               // Chung với luồng gửi: chặn dải cố định, mạng và máy chủ EDR.
 		SyslogHostname:   cfg.SyslogHostname,   // Tên máy trong dòng syslog.
 		Now:              time.Now,             // Đồng hồ thật.
+		TopicHead: func(ctx context.Context) (siem.Head, error) { // Lúc bật SIEM.
+			return siem.ReadHead(ctx, bus, alertcontract.Topic)
+		},
+		SiemChanged: sendLoop.Notify, // Lưu xong thì luồng đọc lại ngay.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
@@ -184,6 +211,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { checkBus(ctx, bus, rt.Log) })
 	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ trong kho, không ảnh hưởng API.
 	workers.Go(func() { auditCopies.Run(ctx) })
+	// SIEM hay Redpanda hỏng không làm dịch vụ thoát: luồng tự thử lại.
+	workers.Go(func() { sendLoop.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())

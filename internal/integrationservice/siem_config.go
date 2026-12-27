@@ -15,6 +15,7 @@ import (
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
 )
 
 // certClockSkew là dung sai khi so hạn chứng chỉ với đồng hồ của máy này: chứng chỉ
@@ -33,6 +34,9 @@ type siemConfig struct {
 	KeySealed   []byte // Khoá riêng của CertPEM đã mã hoá; nil khi không dùng.
 	KeyVersion  string // Tệp khoá đã mã hoá KeySealed.
 	Enabled     bool   // true khi luồng gửi phải chạy.
+	// start là vị trí cuối topic đã hỏi cho lời lưu này; chỉ dùng khi ghi một lần chuyển
+	// từ tắt sang bật, không đọc từ kho.
+	start *siem.Head
 }
 
 // sameDestination cho biết hai cấu hình có cùng đích hay không: địa chỉ, cổng và CA
@@ -56,6 +60,7 @@ type siemDraft struct {
 	minSeverity int          // 2–5.
 	ca          *string      // nil: giữ CA đang lưu; rỗng: CA hệ thống.
 	client      *clientDraft // nil: giữ chứng chỉ đang lưu.
+	enabled     bool         // Công tắc Bật.
 }
 
 // clear xoá khoá dạng rõ còn trong lời lưu.
@@ -76,7 +81,7 @@ func (d siemDraft) clear() {
 // Không lỗi nào mang theo nội dung người dùng gửi.
 func parseSiemDraft(req *integrationv1.SaveSiemConfigRequest, now time.Time) (siemDraft, map[string]string) {
 	fields := map[string]string{}
-	draft := siemDraft{version: req.GetVersion()}
+	draft := siemDraft{version: req.GetVersion(), enabled: req.GetEnabled()}
 
 	host, code := normalizeHost(req.GetHost())
 	if code != "" {
@@ -94,12 +99,6 @@ func parseSiemDraft(req *integrationv1.SaveSiemConfigRequest, now time.Time) (si
 	} else {
 		draft.minSeverity = int(severity)
 	}
-	// Luồng gửi chưa có (ticket 06): bật bây giờ thì trang nói "đang bật" mà không
-	// cảnh báo nào được gửi.
-	if req.GetEnabled() {
-		fields["enabled"] = contract.FieldNotSupportedYet
-	}
-
 	if req.CaPem != nil {
 		ca, code := parseCA(req.GetCaPem())
 		if code != "" {
@@ -324,7 +323,7 @@ func (d siemDraft) apply(current *siemConfig, seal func(next siemConfig, key []b
 		old = *current
 	}
 	next := old
-	next.Host, next.Port, next.MinSeverity = d.host, d.port, d.minSeverity
+	next.Host, next.Port, next.MinSeverity, next.Enabled = d.host, d.port, d.minSeverity, d.enabled
 	if d.ca != nil {
 		next.CAPEM = *d.ca
 	}
@@ -337,6 +336,7 @@ func (d siemDraft) apply(current *siemConfig, seal func(next siemConfig, key []b
 		{"port", next.Port != old.Port},
 		{"min_severity", next.MinSeverity != old.MinSeverity},
 		{"ca", next.CAPEM != old.CAPEM},
+		{"enabled", next.Enabled != old.Enabled},
 	} {
 		if field.diff {
 			changed = append(changed, field.name)

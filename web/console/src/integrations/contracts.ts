@@ -54,6 +54,7 @@ export const integrationsSchema = z.object({
     resend: resendSchema.nullable(), // null khi chưa gửi lại lần nào.
   }),
 });
+export type SiemStatus = z.infer<typeof integrationsSchema>["siem"]; // Thứ thẻ tình trạng vẽ.
 
 // ---------------------------------------------------------------------------------------------------
 // Cấu hình đích SIEM và bản thử (06.22 mục 9.2 và 11). Chỉ Administrator gọi được. API Gateway dựng thân ở
@@ -98,6 +99,7 @@ export const siemFormSchema = z.object({
   port: z.number("Cổng phải từ 1 đến 65535.").int("Cổng phải là số nguyên.")
     .min(1, "Cổng phải từ 1 đến 65535.").max(65535, "Cổng phải từ 1 đến 65535."),
   min_severity: z.number().int().min(2).max(5), // Chọn từ danh sách nên không có câu lỗi riêng.
+  enabled: z.boolean(), // Công tắc Bật: có gửi cảnh báo tới đích này hay không.
   ca_mode: z.enum(["keep", "system", "custom"]), // Giữ CA đã lưu, dùng CA hệ thống, hay nạp CA nội bộ.
   ca_pem: z.string(), // Chỉ dùng khi ca_mode là custom.
   client_mode: z.enum(["keep", "none", "upload"]), // Giữ chứng chỉ đã lưu, không dùng, hay nạp mới.
@@ -124,6 +126,7 @@ export function toSiemForm(config: SiemConfig): SiemForm {
     host: config.host,
     port: saved ? config.port : 6514,
     min_severity: saved ? config.min_severity : 3,
+    enabled: config.enabled, // Công tắc hiện đúng trạng thái đang lưu.
     ca_mode: config.ca.length > 0 ? "keep" : "system",
     ca_pem: "",
     client_mode: config.client_certificate ? "keep" : "none",
@@ -139,7 +142,7 @@ export function toSaveBody(config: SiemConfig, form: SiemForm) {
     host: form.host.trim(),
     port: form.port,
     min_severity: form.min_severity,
-    enabled: config.enabled, // Bản này chưa có công tắc Bật: luồng gửi chưa có (phiếu 06).
+    enabled: form.enabled, // Trạng thái công tắc người dùng chọn; server ghi nhận mốc bật hoặc tắt.
     ...(form.ca_mode === "keep" ? {} : { ca_pem: form.ca_mode === "custom" ? form.ca_pem : "" }),
     ...(form.client_mode === "upload"
       ? { client_certificate: { remove: false, cert_pem: form.cert_pem, key_pem: form.key_pem } }
@@ -203,7 +206,6 @@ const siemFieldMessages: Readonly<Record<string, string>> = {
   KEY_MISMATCH: "Khoá không khớp với chứng chỉ.",
   CERTIFICATE_EXPIRED: "Chứng chỉ đã hết hạn hoặc chưa tới hạn dùng.",
   SECRET_REQUIRED: "Đã đổi địa chỉ, cổng hoặc CA: phải nạp lại chứng chỉ và khoá phía EDR.",
-  NOT_SUPPORTED: "Bản này chưa bật được việc gửi cảnh báo.",
 };
 
 // Ô của form và câu lỗi cho một cặp (trường, mã) trong phản hồi 422; undefined khi form không có ô đó.

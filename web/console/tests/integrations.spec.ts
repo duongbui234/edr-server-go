@@ -115,6 +115,7 @@ type Answer = { status: number; json: object };
 async function mockSIEM(page: Page, config: object) {
   const server = {
     config,
+    overview: notConfigured as object, // Thân GET /integrations mà thẻ tình trạng đọc.
     reads: 0,
     bodies: [] as unknown[],
     write: (): Answer => ({ status: 200, json: { version: 1 } }),
@@ -131,7 +132,7 @@ async function mockSIEM(page: Page, config: object) {
     } else if (path === "/api/v1/auth/session/activity") {
       await route.fulfill({ status: 204 });
     } else if (path === "/api/v1/integrations") {
-      await route.fulfill({ json: notConfigured });
+      await route.fulfill({ json: server.overview });
     } else if (path === "/api/v1/integrations/siem" && method === "GET") {
       server.reads++;
       await route.fulfill({ json: server.config });
@@ -256,6 +257,49 @@ test("kết quả bản thử hỏng được nói bằng câu, và khoá không
   server.send = () => ({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
   await sendTest(page).click();
   await expect(page.getByRole("alert").filter({ hasText: "Chưa thể kết nối" })).toBeVisible();
+});
+
+// Công tắc Bật (06.22 mục 11): trang nói rõ chỉ gửi từ lúc bật, lưu gửi đúng trạng thái công tắc, và thẻ tình
+// trạng đổi theo.
+test("bật gửi cảnh báo, thẻ báo đang gửi và lần gửi cuối", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.overview = { siem: { ...notConfigured.siem, state: "disabled" } };
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.getByText("Đang tắt")).toBeVisible();
+
+  const toggle = form(page).getByRole("switch", { name: "Bật gửi cảnh báo tới SIEM" });
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(/Chỉ gửi cảnh báo phát từ lúc bật/);
+  await toggle.focus();
+  await page.keyboard.press("Space"); // Bật được bằng bàn phím.
+  server.write = () => {
+    server.config = { ...configured, version: 4, enabled: true };
+    server.overview = { siem: {
+      ...notConfigured.siem, state: "connected", last_sent_at: "2026-12-28T03:04:05Z", updated_at: "2026-12-28T03:04:06Z",
+    } };
+    return { status: 200, json: { version: 4 } };
+  };
+  await save(page).click();
+  expect(server.bodies).toEqual([{ version: 3, host: "siem.example", port: 6514, min_severity: 4, enabled: true }]);
+  await expect(toggle).toBeChecked();
+  await expect(card.getByText("Đang gửi")).toBeVisible();
+  await expect(card.locator('time[datetime="2026-12-28T03:04:05Z"]')).toBeVisible();
+  await expect(card.getByText("Gửi lần cuối")).toBeVisible();
+});
+
+test("không nối được thì thẻ nói lý do thành câu và lúc nào", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = { siem: {
+    ...notConfigured.siem, state: "reconnecting", last_error_code: "TLS_UNKNOWN_CA", last_error_at: "2026-12-28T03:04:05Z",
+    updated_at: "2026-12-28T03:04:06Z",
+  } };
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.getByRole("status")).toHaveText("Không nối được");
+  await expect(card.getByText("Chứng chỉ của máy chủ không do CA đã khai ký")).toBeVisible();
+  await expect(card.locator('time[datetime="2026-12-28T03:04:05Z"]')).toBeVisible();
+  await expect(card).not.toContainText("TLS_UNKNOWN_CA"); // Không hiện mã thô.
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

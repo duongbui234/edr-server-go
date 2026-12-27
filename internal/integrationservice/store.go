@@ -3,6 +3,7 @@ package integrationservice
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -14,8 +15,8 @@ import (
 // errVersionConflict báo người khác đã lưu sau bản mà lời lưu này dựa trên.
 var errVersionConflict = errors.New("cấu hình đã được người khác lưu")
 
-// Store đọc và ghi database edr_integration_service bằng role runtime. Mọi câu SQL
-// của dịch vụ nằm ở đây.
+// Store đọc và ghi database edr_integration_service bằng role runtime cho cổng gRPC.
+// Câu SQL của luồng gửi nằm ở store_send.go.
 type Store struct {
 	db    *sql.DB         // Pool kết nối của role integration_service_runtime.
 	audit *audit.Recorder // Ghi kiểm toán, cùng giao dịch với thay đổi khi có thay đổi.
@@ -52,6 +53,32 @@ func scanSiemConfig(row *sql.Row) (siemConfig, bool, error) {
 	// CHECK của bảng giữ version ≥ 1 và port trong 1–65535 nên hai phép đổi kiểu an toàn.
 	c.Version, c.Port = uint64(version), uint16(port) // #nosec G115 -- đã bị CHECK của bảng chặn miền.
 	return c, true, nil
+}
+
+// siemStatus là phần tình trạng do luồng gửi ghi mà trang Tích hợp đọc.
+type siemStatus struct {
+	AppliedCurrent bool         // Luồng đã áp đúng lần bật hiện tại của cấu hình.
+	Connected      bool         // Đang có kết nối tới SIEM.
+	LastSentAt     sql.NullTime // Lần gần nhất ghi được một dòng.
+	LastErrorCode  string       // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
+	LastErrorAt    sql.NullTime // Giờ của lỗi đó.
+	UpdatedAt      sql.NullTime // Luồng gửi ghi lần cuối.
+}
+
+// SiemStatus đọc tình trạng của luồng gửi. Luồng chưa ghi lần nào thì trả giá trị rỗng.
+func (s *Store) SiemStatus(ctx context.Context) (siemStatus, error) {
+	var out siemStatus
+	err := s.db.QueryRowContext(ctx, `SELECT s.applied_enable_seq = c.enable_seq, s.connected, s.last_sent_at,
+			COALESCE(s.last_error_code, ''), s.last_error_at, s.updated_at
+		FROM siem_status s JOIN siem_config c ON c.id = 1 WHERE s.id = 1`).
+		Scan(&out.AppliedCurrent, &out.Connected, &out.LastSentAt, &out.LastErrorCode, &out.LastErrorAt, &out.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return siemStatus{}, nil
+	}
+	if err != nil {
+		return siemStatus{}, fmt.Errorf("đọc tình trạng SIEM: %w", err)
+	}
+	return out, nil
 }
 
 // SiemConfig đọc cấu hình đích SIEM. found=false khi chưa ai khai.
@@ -95,21 +122,44 @@ func (s *Store) SaveSiemConfig(ctx context.Context, expected uint64, actor uuid.
 		return 0, err
 	}
 	version := expected + 1
-	// NULLIF: cột NULL nghĩa là "không có"; khoá nil cũng thành NULL.
+	// Lần bật mới: lời lưu chuyển từ tắt sang bật. Khi đó ghi chỗ bắt đầu và tăng
+	// enable_seq để luồng gửi biết.
+	enabling := next.Enabled && !current.Enabled
+	var startTopic, startOffsets any // NULL khi không bật mới: câu UPDATE giữ giá trị cũ.
+	if enabling {
+		if next.start == nil {
+			// Kho đang tắt mà lúc hỏi broker lại thấy đang bật: người khác vừa lưu.
+			return 0, errVersionConflict
+		}
+		offsets, err := json.Marshal(next.start.Ends) // {"0": 512}.
+		if err != nil {
+			return 0, fmt.Errorf("ghi start_offsets: %w", err)
+		}
+		startTopic, startOffsets = uuid.UUID(next.start.TopicID), string(offsets)
+	}
+	// NULLIF: cột NULL nghĩa là "không có"; khoá nil cũng thành NULL. Trong SET, tên cột
+	// ở vế phải là giá trị cũ của dòng.
 	statement := `UPDATE siem_config SET version = $1, host = $2, port = $3, min_severity = $4,
 		ca_pem = NULLIF($5, ''), client_cert_pem = NULLIF($6, ''), client_key_sealed = $7, key_version = NULLIF($8, ''),
-		updated_at = clock_timestamp(), updated_by = $9 WHERE id = 1`
+		updated_at = clock_timestamp(), updated_by = $9, enabled = $10,
+		enable_seq = CASE WHEN $11 THEN enable_seq + 1 ELSE enable_seq END,
+		start_topic_id = CASE WHEN $11 THEN $12::uuid ELSE start_topic_id END,
+		start_offsets = CASE WHEN $11 THEN $13::jsonb ELSE start_offsets END,
+		enabled_at = CASE WHEN $11 THEN clock_timestamp() ELSE enabled_at END,
+		disabled_at = CASE WHEN enabled AND NOT $10 THEN clock_timestamp() ELSE disabled_at END
+		WHERE id = 1`
 	if !found {
 		// Lần khai đầu chưa có dòng để khoá: hai người cùng khai thì ON CONFLICT làm
 		// người sau không chèn được gì.
 		statement = `INSERT INTO siem_config (version, host, port, min_severity, ca_pem, client_cert_pem,
-			client_key_sealed, key_version, updated_at, updated_by)
-			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, NULLIF($8, ''), clock_timestamp(), $9)
+			client_key_sealed, key_version, updated_at, updated_by, enabled, enable_seq, start_topic_id, start_offsets, enabled_at)
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, NULLIF($8, ''), clock_timestamp(), $9, $10,
+			CASE WHEN $11 THEN 1 ELSE 0 END, $12::uuid, $13::jsonb, CASE WHEN $11 THEN clock_timestamp() END)
 			ON CONFLICT (id) DO NOTHING`
 	}
 	// version < 2^63: mỗi lần lưu tăng một từ giá trị bigint đang có.
 	result, err := tx.ExecContext(ctx, statement, int64(version), next.Host, int(next.Port), next.MinSeverity, // #nosec G115 -- như trên.
-		next.CAPEM, next.CertPEM, next.KeySealed, next.KeyVersion, actor)
+		next.CAPEM, next.CertPEM, next.KeySealed, next.KeyVersion, actor, next.Enabled, enabling, startTopic, startOffsets)
 	if err != nil {
 		return 0, fmt.Errorf("ghi cấu hình SIEM: %w", err)
 	}

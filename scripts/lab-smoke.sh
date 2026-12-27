@@ -365,6 +365,9 @@ check "Detection engine không được ghi sự kiện" fails_with 'TOPIC_AUTHO
 # gì. Sai mật khẩu hay chưa tạo tài khoản thì lỗi là SASL chứ không phải quyền topic, nên bước này đỏ.
 check "Integration Service không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as integration-service "$EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD" topic consume agent.events.raw -n 1
+# 06.22 Đ8: giờ của bản ghi trên alert là giờ broker nhận, để tuổi bản chờ không theo đồng hồ của bên phát.
+check "topic alert ghi giờ của broker (LogAppendTime)" \
+  grep -Eq '^message\.timestamp\.type[[:space:]]+LogAppendTime' <(redpanda_rpk topic describe alert -c)
 check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
@@ -765,6 +768,63 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "lưu lại đích là bộ nhận của lab" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
     <(siem_save "$siem_version" '+ {client_certificate: {remove: false, cert_pem: $cert, key_pem: $key}}')
   check "sau các lần bị chặn, bộ nhận của lab vẫn nối được" eventually 60 siem_written
+
+  # Cảnh báo của KT-05 hiện ở SIEM (LLD 06.22 mục 6 và 14): bật công tắc qua đúng API của trang Tích hợp,
+  # gây một cảnh báo certutil trên một bản cài mới, rồi đọc dòng đó trong thứ Filebeat đã nhận và tự đọc.
+  # certutil_alert_id in AlertID (hex) của cảnh báo certutil thuộc bản cài $1, rỗng khi chưa có. Đây là ID mà
+  # Console dùng, và dòng ở SIEM phải mang đúng nó ở cs1.
+  certutil_alert_id() {
+    psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT encode(alert_id, 'hex') FROM alert WHERE rule_id = '$certutil_rule' AND entity_value = '$1'"
+  }
+  # siem_events in các sự kiện Filebeat của những dòng cảnh báo có AlertID $1, mỗi sự kiện một dòng JSON.
+  siem_events() {
+    "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*' |
+      jq -c --arg id "$1" 'select(.cef.extensions.deviceCustomString1 == $id)'
+  }
+  # siem_certutil đạt khi SIEM có đúng một dòng của cảnh báo certutil thuộc bản cài $1, với đúng đầu syslog và
+  # các trường CEF. Filebeat đổi tên trường CEF: cnt thành baseEventCount, dhost thành destinationHostName,
+  # cs1, cs4 thành deviceCustomString1, deviceCustomString4.
+  siem_certutil() {
+    local id
+    id="$(certutil_alert_id "$1")"
+    test -n "$id" && siem_events "$id" | jq -es --arg rule "$certutil_rule" '
+      length == 1 and (.[0]
+        | .log.syslog.hostname == "edr-server" and .log.syslog.msgid == "alert"
+          and .cef.device.event_class_id == $rule and .cef.name == "Tải tệp bằng certutil -urlcache"
+          and .cef.severity == "8" and .cef.extensions.deviceCustomString1Label == "AlertID"
+          and .cef.extensions.baseEventCount == 3 and .cef.extensions.destinationHostName == "KT-05"
+          and .cef.extensions.deviceCustomString4 == "KT-05"
+          and (.cef.extensions.externalId | test("^[0-9a-f-]{36}$")))' >/dev/null
+  }
+  siem_version=$((siem_version + 1)) # Lần lưu lại bộ nhận ở trên.
+  check "bật gửi cảnh báo tới bộ nhận" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: true}')
+  siem_connected() {
+    console_curl -b "$jar" "$console_base/api/v1/integrations" | grep -q '"siem":{"state":"connected"'
+  }
+  check "tình trạng SIEM thành Đang gửi" eventually 60 siem_connected
+  certutil_siem="$(certutil_agent siem)"
+  check "KT-05 gửi ba sự kiện certutil sau khi bật SIEM" certutil_sent siem "$certutil_siem"
+  check "SIEM nhận đúng một dòng của cảnh báo đó, đọc đúng các trường" eventually 90 siem_certutil "$certutil_siem"
+  siem_alert_id="$(certutil_alert_id "$certutil_siem")"
+  check "AlertID trên SIEM mở đúng cảnh báo qua API của Console" grep -qF "\"alert_id\":\"$siem_alert_id\"" \
+    <(console_curl -b "$jar" "$console_base/api/v1/alerts/${siem_alert_id:-khong-co}")
+  # Cảnh báo của ca 1 đã lên topic trước khi bật, và dòng phát sau đã tới: nên nó không được gửi nữa.
+  old_alert_id="$(certutil_alert_id "$certutil_first")"
+  check "SIEM không nhận cảnh báo phát trước khi bật" \
+    test -n "$old_alert_id" -a -z "$(siem_events "${old_alert_id:-khong-co}")"
+  # SIEM ngừng: cảnh báo vẫn vào Alert Management và Console; dòng của nó chờ trên topic rồi tới khi SIEM chạy lại.
+  "${compose[@]}" stop siem-receiver
+  certutil_down="$(certutil_agent siem-down)"
+  check "SIEM ngừng: Agent vẫn gửi được ba sự kiện certutil" certutil_sent siem-down "$certutil_down"
+  check "SIEM ngừng: Alert Management vẫn ghi cảnh báo" eventually 60 certutil_once "$certutil_down"
+  down_alert_id="$(certutil_alert_id "$certutil_down")"
+  check "SIEM ngừng: Console vẫn mở được cảnh báo đó" grep -qF "\"alert_id\":\"$down_alert_id\"" \
+    <(console_curl -b "$jar" "$console_base/api/v1/alerts/${down_alert_id:-khong-co}")
+  "${compose[@]}" start siem-receiver
+  check "SIEM chạy lại thì nhận dòng của cảnh báo phát lúc nó ngừng" eventually 90 siem_certutil "$certutil_down"
+
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
@@ -904,6 +964,14 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   locked_alert_id="$(grep -oE '"alert_id":"[a-f0-9]{64}"' <<<"$locked_alert" | cut -d'"' -f4 || true)"
   check "mở chi tiết cảnh báo khoá tạm theo ID" \
     grep -qF "\"alert_id\":\"$locked_alert_id\"" <(console_curl -b "$jar" "$console_base/api/v1/alerts/${locked_alert_id:-khong-co}")
+  # Cảnh báo hệ thống không gắn Máy nào, phát khi SIEM đã bật: cũng phải thành một dòng Filebeat đọc được.
+  siem_locked() {
+    test -n "$locked_alert_id" && siem_events "$locked_alert_id" | jq -es '
+      length == 1 and (.[0]
+        | .cef.name == "Tài khoản quản trị bị khoá tạm" and .log.syslog.msgid == "alert"
+          and (.cef.extensions | has("destinationHostName") | not))' >/dev/null
+  }
+  check "SIEM nhận cảnh báo hệ thống không gắn Máy thành một dòng đọc được" eventually 60 siem_locked
   # Trang Luật: API Gateway → IAM → Detection engine qua mTLS, tới cặp khoá nhận
   # lời gọi. Luật certutil là luật mẫu của lab, ID cố định.
   check "API luật trả luật mẫu certutil trong danh sách" \

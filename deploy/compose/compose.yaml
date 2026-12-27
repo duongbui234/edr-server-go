@@ -931,10 +931,11 @@ services:
     network_mode: none
 
   # Integration Service: giữ cấu hình kết nối ra ngoài (SIEM) và gửi cảnh báo
-  # tới đó (04.3 mục 8.1; LLD 06.22). Nay trả tình trạng, lưu cấu hình SIEM và gửi
-  # bản thử cho API Gateway trên cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ.
-  # Không service nào depends_on nó: nó dừng thì chỉ trang Tích hợp báo không lấy
-  # được tình trạng.
+  # tới đó (04.3 mục 8.1; LLD 06.22). Trả tình trạng, lưu cấu hình SIEM và gửi bản
+  # thử cho API Gateway trên cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ; bật
+  # SIEM thì gửi từng bản tin của topic alert. Không service nào depends_on nó: nó
+  # dừng thì cảnh báo nằm chờ trên topic và trang Tích hợp báo không lấy được tình
+  # trạng.
   integration-service:
     build: *integration-service-build
     image: edr-integration-service:dev
