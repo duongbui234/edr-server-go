@@ -365,8 +365,11 @@ func TestLinesNeverConfirmedGetAFullWindowWhenSentAgain(t *testing.T) {
 	siemNetwork.setDown(false)
 	delivered(t, sent, receiver)
 
+	peers := len(receiver.Peers())
 	clock.advance(46 * time.Second)
 	s.waitForCleanClose(t, time.Time{})
+	// Chờ nối lại xong mới làm đứt: đứt lúc chưa có kết nối thì luồng gửi không gửi lại gì.
+	eventually(t, func() bool { return len(receiver.Peers()) > peers }, "nối lại sau lần đóng sạch")
 	before := len(receiver.Frames())
 	siemNetwork.setDown(true)
 	siemNetwork.setDown(false)
