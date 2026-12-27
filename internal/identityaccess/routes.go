@@ -109,6 +109,10 @@ var routeActions = map[string]string{
 	"GET " + integrations.SIEMPath:            integrations.IntegrationsWrite, // Cấu hình SIEM; chỉ Administrator xem.
 	"PUT " + integrations.SIEMPath:            integrations.IntegrationsWrite, // Lưu đích SIEM; tuyến ghi nên đòi Origin và CSRF.
 	"POST " + integrations.SIEMTestPath:       integrations.IntegrationsWrite, // Gửi bản thử: mở một kết nối ra ngoài.
+
+	// Gửi lại đưa cảnh báo ra ngoài lần nữa, nên cũng đòi quyền ghi. Dòng trống ở trên để gofmt canh cột riêng.
+	"POST " + integrations.SIEMResendsPath:      integrations.IntegrationsWrite, // Gửi lại cảnh báo của một khoảng.
+	"POST " + integrations.SIEMResendCancelPath: integrations.IntegrationsWrite, // Huỷ lần gửi lại đang chạy.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
