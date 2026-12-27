@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Lab có Filebeat nhận syslog TLS và tự đọc CEF. Bản thử hiện ở đó với các trường đọc đúng.
+- [x] Lab có Filebeat nhận syslog TLS và tự đọc CEF. Bản thử hiện ở đó với các trường đọc đúng.
 - [x] Console không dùng chữ "thành công" cho bản thử.
 - [x] Khai được CA hệ thống hoặc nạp CA nội bộ. Ô nhập sai thì báo ngay tại ô đó.
 - [x] Bộ nhận đòi chứng chỉ phía EDR: nạp chứng chỉ và khoá thì gửi được, thiếu thì bị từ chối kèm lý do.
@@ -22,3 +22,5 @@
 - [x] Bản thử được ghi kiểm toán trước khi nối; huỷ yêu cầu giữa chừng vẫn còn dấu vết (06.22 mục 10).
 
 **Kết quả (28/12/2026):** Đã viết phần khai SIEM, bản thử, gói `internal/platform/secretbox`, ba tuyến REST, form ở trang Tích hợp và bộ nhận Filebeat của lab. Kiểm bằng `make check-fast`, test tích hợp `test/integration/...` và `make console-check`; chỗ khác với 06.22 ghi ở dòng "Thay đổi" của nó. Các ô đã đánh dấu kiểm bằng test với máy chủ TLS và PostgreSQL thật. Ô đầu để trống, **chờ CI xác nhận**: cấu hình Filebeat đã chạy thử trong container không mạng với bộ gửi thật và đọc đúng các trường CEF, còn đường qua Compose (`lab-env.sh` sinh chứng chỉ, `integration-key-init`, mạng `external`, `lab-smoke`) chưa chạy ở máy viết mã. Còn thiếu tới ticket 05: dịch vụ mới chặn các dải cố định, chưa chặn mạng container và địa chỉ của máy chủ EDR.
+
+**Kết quả CI (28/12/2026, PR #30 tại `2c1b493`):** `lab-smoke` đạt, nên ô đầu đã đánh dấu. Lượt trước tại `faf3ee3` hỏng ở `lab-smoke`, `lab-console` và `lab-events` vì image của Integration Service không có thư mục khoá, `integration-key-init` bị từ chối ghi; `2c1b493` sửa việc đó.
