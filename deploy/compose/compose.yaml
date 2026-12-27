@@ -66,6 +66,14 @@ x-alert-management-build: &alert-management-build
   args:
     SERVICE: edr-alert-management
 
+# Cùng binary cho dịch vụ và job migration của Integration Service.
+x-integration-service-build: &integration-service-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-integration-service
+  args:
+    SERVICE: edr-integration-service
+
 # Cùng binary cho dịch vụ và job migration của Detection engine.
 x-detection-engine-build: &detection-engine-build
   context: ../..
@@ -134,6 +142,8 @@ services:
       EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD: ${EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD: ${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD: ${EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD: ${EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -291,6 +301,7 @@ services:
       EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_DETECTION_ENGINE_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD: ${EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_EVENT_SEARCH_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
@@ -583,6 +594,7 @@ services:
       - event-search-internal-tls:/etc/edr/internal/event-search
       - alert-management-internal-tls:/etc/edr/internal/alert-management
       - detection-engine-internal-tls:/etc/edr/internal/detection-engine
+      - integration-service-internal-tls:/etc/edr/internal/integration-service
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -880,6 +892,66 @@ services:
     # cho Prometheus.
     networks: [backend, data]
 
+  # Tạo lược đồ cấu hình và trạng thái kết nối ra ngoài (LLD 06.22 mục 5). Chạy
+  # bằng role migration, role sở hữu bảng; dịch vụ dùng role runtime không đổi
+  # được lược đồ.
+  integration-service-migrate:
+    build: *integration-service-build
+    image: edr-integration-service:dev
+    command: ["migrate"]
+    environment:
+      EDR_INTEGRATION_SERVICE_DATABASE_URL: postgres://integration_service_migration:${EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_integration_service?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    # Job chạy một lần rồi thoát: tắt healthcheck /readyz của image.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Integration Service: giữ cấu hình kết nối ra ngoài (SIEM) và gửi cảnh báo
+  # tới đó (04.3 mục 8.1; LLD 06.22). Nay mới trả tình trạng cho API Gateway trên
+  # cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ. Không service nào
+  # depends_on nó: nó dừng thì chỉ trang Tích hợp báo không lấy được tình trạng.
+  integration-service:
+    build: *integration-service-build
+    image: edr-integration-service:dev
+    environment:
+      EDR_INTEGRATION_SERVICE_DATABASE_URL: postgres://integration_service_runtime:${EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_integration_service?sslmode=disable
+      EDR_INTEGRATION_SERVICE_KAFKA_BROKERS: redpanda:9092
+      # Danh tính SCRAM riêng; chỉ được đọc topic alert bằng group của chính nó và
+      # ghi topic alert (LLD 06.22 mục 13).
+      EDR_KAFKA_USER: integration-service
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      integration-service-migrate:
+        condition: service_completed_successfully
+      redpanda-config:
+        condition: service_completed_successfully
+      # Chứng chỉ mTLS phải có trước khi dịch vụ mở cổng gRPC: thiếu thì dịch vụ
+      # thoát với lỗi cấu hình. Cấp lại chứng chỉ thì khởi động lại để đọc bản mới.
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+    volumes:
+      - *store-ca
+      # Danh tính server mTLS riêng của Integration Service; không có khoá ký CA.
+      - integration-service-internal-tls:/etc/edr/internal-tls:ro
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
+    stop_grace_period: 20s
+    # backend: PostgreSQL và gRPC cho API Gateway; data: Redpanda và cổng số đo
+    # cho Prometheus.
+    networks: [backend, data]
+
   # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
   # sở hữu bảng; dịch vụ dùng role runtime không sửa được dòng sổ khớp đã ghi.
   detection-engine-migrate:
@@ -1022,6 +1094,8 @@ services:
       EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR: alert-management:8080
       # Trống thì /api/v1/rules trả 503, các trang khác vẫn chạy.
       EDR_API_GATEWAY_DETECTION_ENGINE_ADDR: detection-engine:8080
+      # Trống, hoặc dịch vụ dừng, thì /api/v1/integrations trả 503, các trang khác vẫn chạy.
+      EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR: integration-service:8080
       EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
       EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
       EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
@@ -1216,6 +1290,7 @@ volumes:
   event-search-internal-tls: {}
   alert-management-internal-tls: {}
   detection-engine-internal-tls: {}
+  integration-service-internal-tls: {}
   # Chứng chỉ và khoá HTTPS tự ký của Web Console.
   console-tls: {}
   # Trạng thái SQLite của agent giả lập.
