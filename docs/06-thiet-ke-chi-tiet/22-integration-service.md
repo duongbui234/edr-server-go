@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Mới có mã hàm dựng CEF (ticket 02) |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03) |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
@@ -10,6 +10,8 @@
 **Thay đổi 28/12/2026** Bản đầu, cho Đợt 1 của Phase 5 (ticket 01). (1) **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2, sau ba vòng review độc lập (mục 18). Sửa theo: [danh mục](README.md), 04.3 v1.19 (mục 11.7, 12.1, 18), ADR 0017, 06.23 mục 1.2, ticket 04, 05, 07, 08, 09. Chưa sửa theo: 04.3 mục 8.1 và 12.2 (khi có mã), 06.19, `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh`, sửa cùng mã của ticket 02, 03, 09 và 10.
 
 **Thay đổi 28/12/2026** Ticket 02: viết mã hàm dựng CEF (tự duyệt, 28/12/2026). (1) `cn1` đếm **bản cài** khác nhau: bản tin và hồ sơ cảnh báo không mang ID Máy, nên một Máy được cài lại giữa cửa sổ được đếm hai lần. Sửa theo: mục 7.2. (2) Số cũ "dưới 3.000 byte" sai: `fileHash` và `src`/`c6a2` không có độ dài cố định. Hàm cắt mỗi giá trị theo trần hợp đồng trước khi ghép; dòng dài nhất còn lại dưới 7.000 byte, trần 8.000 giữ nguyên. Sửa theo: mục 7.3. (3) 06.19 mục 7 đã sửa cùng mã, giải quyết phần của ticket 02 trong dòng trên. Sửa theo: 06.19 mục 7, 8. Chưa sửa theo: không có phần nào mới.
+
+**Thay đổi 28/12/2026** Theo ticket 03, khung Integration Service và trang Tích hợp. (1) **Đã chốt** (tự duyệt, 28/12/2026): `GET /api/v1/integrations` đặt `SiemStatus` trong khoá `siem`, để Đợt 2 và 3 thêm kết nối khác mà không đổi phần đang có. Sửa theo: mục 9.2. (2) Khung chưa có phần ghi: `GetOverview` chỉ trả `NOT_CONFIGURED`; nếu đã có dòng `siem_config` mà bản này chưa dựng được tình trạng thì trả `UNIMPLEMENTED` thay vì báo chưa khai. Identity & Access mới có tuyến đọc, hai tuyến ghi thêm cùng ticket của chúng. Chưa có số đo `edr_integration_*`, chưa gửi lên topic `audit` nên chưa có ACL ghi topic đó, chưa có volume khoá và mạng `external`. Xong phần "Chưa sửa theo" của bản đầu: 04.3 mục 8.1 và 12.2, `.golangci.yml`, `scripts/proto-sync.sh`. Chưa sửa theo: 06.19, `AGENTS.md`, sửa cùng mã của ticket 02, 09 và 10.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -725,7 +727,7 @@ Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng
 
 | Tuyến | Quyền | Trả | Lỗi riêng |
 | --- | --- | --- | --- |
-| `GET /api/v1/integrations` | `integrations.read` | Tình trạng (`SiemStatus`) | — |
+| `GET /api/v1/integrations` | `integrations.read` | `{siem}`: tình trạng (`SiemStatus`) | — |
 | `GET /api/v1/integrations/siem` | `integrations.write` | Cấu hình | — |
 | `PUT /api/v1/integrations/siem` | `integrations.write` | `{version}` | 409 `INTEGRATION_VERSION_CONFLICT`, 422 `VALIDATION_FAILED` kèm `fields` |
 | `POST /api/v1/integrations/siem/test` | `integrations.write` | `{written, code, error_code}` | 409 `SIEM_NOT_CONFIGURED` |
@@ -733,6 +735,8 @@ Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng
 | `POST /api/v1/integrations/siem/resends/{resend_id}/cancel` | `integrations.write` | 200 | 404, 409 `SIEM_RESEND_NOT_RUNNING` |
 
 Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256 KiB (`readJSONWithin`; trần chung 8 KiB); API Gateway đổi `key_pem` sang `[]byte` và xoá cùng thân yêu cầu sau khi chuyển.
+
+Thân của `GET /api/v1/integrations` là `{"siem": {...}}`: trường theo tên ở `SiemStatus`, `state` là `not_configured`, `disabled`, `connected`, `reconnecting` hoặc `secret_required`, mốc giờ chưa có là `null`, `gaps` rỗng là `[]`, `resend` chưa có là `null`.
 
 Mọi tuyến: 400 `INVALID_REQUEST`, 401, 403, 503 `TEMPORARILY_UNAVAILABLE` (Integration Service dừng, hoặc `EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR` rỗng).
 
@@ -911,3 +915,4 @@ Ngày 28/12/2026.
 - **Đã chạy, buf** trên bản chép của `proto/` thêm khối ở mục 9.1: `lint`, `build`, `breaking` đạt.
 - **Review độc lập:** ba vòng và một lượt kiểm lại phần sửa. Vòng một: 10 lỗi, nặng nhất là SIEM không đóng kết nối làm kẹt, SIEM hỏng mà không có cảnh báo, địa chỉ IPv6 có vùng lách chặn, khoá riêng lưu dạng rõ khi dán nhầm PEM. Vòng hai: 5 lỗi mất dữ liệu hoặc kẹt, không còn lỗi quyền (khoảng chưa gửi theo giờ, nhịp đóng chỉ giãn mà không co, topic tạo lại hay cắt lúc đang chạy). Vòng ba, chỉ phần máy trạng thái: 2 lỗi nhỏ. Lượt kiểm lại: 1 chỗ của lỗi offset vượt cuối topic, đã sửa đúng theo đề xuất. Mỗi lỗi đã sửa có ca ở mục 14.
 - **Chưa chạy:** Filebeat (cấu hình input, `decode_cef` và tên trường đầu ra; kiểm ở ticket 04); `LogAppendTime` trên Redpanda (ticket 06); hành vi đóng kết nối và `TCP_USER_TIMEOUT` (test ở ticket 07); chưa có mã Go.
+- **Sau khi viết khung (ticket 03, 28/12/2026):** DDL mục 5 nằm ở migration `00001` và chạy qua test tích hợp; khối Protobuf mục 9.1 khớp `proto/` qua `make proto-sync`.

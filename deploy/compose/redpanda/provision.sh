@@ -42,6 +42,7 @@ provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
 provision_user alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD"
 provision_user detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD"
 provision_user event-search "$EDR_KAFKA_EVENT_SEARCH_PASSWORD"
+provision_user integration-service "$EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD"
 
 # Topic alert (LLD 06.19 mục 3.1): bản tin cảnh báo của Agent Management,
 # Identity & Access và Detection engine, Alert Management đọc. Giữ 7 ngày =
@@ -106,7 +107,7 @@ grant() {
 
 # Quyền idempotence chỉ cấp cho producer; quyền ghi vẫn kiểm từng topic.
 for producer in agent-gateway agent-management identity-access detection-engine event-normalize event-sink dlq \
-  dlq-rewind alert-management event-search; do
+  dlq-rewind alert-management event-search integration-service; do
   grant "$producer" idempotentwrite --cluster
 done
 grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan,agent.cmdresult
@@ -134,6 +135,12 @@ grant detection-engine write --topic alert
 # mục 3.5).
 grant alert-management read --topic alert
 grant alert-management read --group edr-alert-management-v1
+# Integration Service đọc topic alert bằng group riêng của luồng gửi SIEM, và ghi
+# topic alert để báo sự cố của chính kết nối (LLD 06.22 mục 13). Chưa có mã đọc
+# hay ghi; quyền cấp sẵn để ticket luồng gửi không phải cấp lại trên lab đang chạy.
+grant integration-service read --topic alert
+grant integration-service write --topic alert
+grant integration-service read --group edr-integration-service-siem-v1
 grant event-normalize read --topic agent.events.raw,agent.scan
 grant event-normalize read --group edr-event-normalize,edr-event-normalize-scan
 grant event-normalize write --topic events.norm,events.raw.dlq,agent.scan.dlq

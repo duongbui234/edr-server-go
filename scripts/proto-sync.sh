@@ -17,6 +17,8 @@
 #   - agent_policy.proto trong cùng package         ↔ LLD 9.3, mục "23.2 gRPC của Agent Management"
 #   - agent_quarantine.proto trong cùng package     ↔ LLD 9.4, mục "8.3 Agent Management"
 #   - agent_lifecycle.proto trong cùng package      ↔ LLD 9.7, mục "8.3 Dịch vụ mới"
+#   - proto/edr/internal/integrationservice/v1/integration_service.proto
+#                                                  ↔ 06.22, mục "9.1 gRPC"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -97,6 +99,10 @@ extract_block "$lld/19-alert-management.md" "### 9.1 gRPC" \
 mkdir -p "$work/doc/edr/internal/detectionengine/v1"
 extract_block "$lld/16-detection-engine-va-luat.md" "## 10. Hợp đồng gRPC, quyền và kiểm toán" \
   > "$work/doc/edr/internal/detectionengine/v1/detection_engine.proto"
+# Hợp đồng cấu hình và tình trạng tích hợp giữa API Gateway và Integration Service.
+mkdir -p "$work/doc/edr/internal/integrationservice/v1"
+extract_block "$lld/22-integration-service.md" "### 9.1 gRPC" \
+  > "$work/doc/edr/internal/integrationservice/v1/integration_service.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \
@@ -122,9 +128,9 @@ for pair in repo:doc doc:repo lab:doc-uplink doc-uplink:lab; do
   # ${pair%%:*} = phần trước dấu ":", ${pair#*:} = phần sau.
   a="${pair%%:*}" b="${pair#*:}"
   if ! "${buf[@]}" breaking "$work/$a" --against "$work/$b" --config "$config"; then
-    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3, 9.4 và 9.7)" >&2
+    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.22, 06.23, 9.3, 9.4 và 9.7)" >&2
     status=1
   fi
 done
-[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3, 9.4, 9.7; lab/mtls khớp 06.1"
+[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.22, 06.23, 9.3, 9.4, 9.7; lab/mtls khớp 06.1"
 exit $status

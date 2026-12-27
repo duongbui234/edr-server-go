@@ -18,6 +18,7 @@ provision dlq "$EDR_DLQ_DB_MIGRATION_PASSWORD" "$EDR_DLQ_DB_RUNTIME_PASSWORD"
 provision event_search "$EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD" "$EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD"
 provision alert_management "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" "$EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD"
 provision detection_engine "$EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD" "$EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD"
+provision integration_service "$EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD" "$EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD"
 
 # Hạn giao dịch bỏ dở của Agent Management, cho mọi giao dịch của role runtime
 # (LLD 9.3 mục 4.3). Máy chạy dịch vụ mất điện giữa giao dịch thì PostgreSQL nhả

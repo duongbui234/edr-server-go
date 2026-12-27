@@ -81,7 +81,7 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
       /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
       /out/fs/etc/edr/internal/event-search /out/fs/etc/edr/internal/alert-management \
-      /out/fs/etc/edr/internal/detection-engine && \
+      /out/fs/etc/edr/internal/detection-engine /out/fs/etc/edr/internal/integration-service && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
 
@@ -153,6 +153,15 @@ EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-alert-management", "healthcheck"]
 ENTRYPOINT ["/app/edr-alert-management"]
+
+# Integration Service phục vụ gRPC nội bộ cho API Gateway.
+FROM runtime AS edr-integration-service
+# Cổng gRPC mTLS nội bộ (EDR_INTEGRATION_SERVICE_GRPC_ADDR).
+EXPOSE 8080
+# Image không có curl, nên binary tự gọi /readyz của chính nó.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-integration-service", "healthcheck"]
+ENTRYPOINT ["/app/edr-integration-service"]
 
 # Detection engine chỉ gọi ra ngoài, chưa mở cổng nào ngoài cổng quản trị.
 FROM runtime AS edr-detection-engine

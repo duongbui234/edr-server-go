@@ -825,7 +825,7 @@ test("thanh điều hướng của Administrator vẫn nằm trên một dòng t
   await serveList(page, () => listed([]));
   await page.goto("/commands");
   const links = page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link");
-  await expect(links).toHaveCount(11);
+  await expect(links).toHaveCount(12); // Ba mục của Administrator và chín mục chung.
   // Phông rộng nhất hay gặp trên Linux, cũng là phông của máy CI. Ghim ở đây để máy nào chạy cũng ra một kết quả.
   await page.evaluate(() => { document.body.style.fontFamily = '"DejaVu Sans"'; });
   // 1536 và 1680 là hai ngưỡng của header.tsx: hiện icon, rồi hiện chữ vai trò.
