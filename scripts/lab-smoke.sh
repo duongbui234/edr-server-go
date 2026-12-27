@@ -748,6 +748,23 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   key_line="$(sed -n 2p "$receiver_tls/edr-client.key")"
   check "khoá phía EDR không vào log của Integration Service và API Gateway" \
     fails grep -qF -- "$key_line" <("${compose[@]}" logs --no-color integration-service api-gateway)
+  # Kết nối ra ngoài không vào được EDR (LLD 06.22 mục 4.2), thử trên mạng Compose thật: tên service,
+  # loopback, địa chỉ siêu dữ liệu của máy đám mây, IPv4 lồng trong IPv6 và đầu .1 của mạng ingress.
+  # Đổi đích phải bỏ chứng chỉ phía EDR. Mỗi lần lưu tăng version một; kiểm cả lời lưu, vì lưu trượt thì
+  # bản thử vẫn đi tới đích trước đó.
+  siem_blocked() { siem_test | grep -q '"written":false,"code":"","error_code":"ADDRESS_BLOCKED"'; }
+  siem_version=2
+  for target in postgres redpanda api-gateway 127.0.0.1 169.254.169.254 ::ffff:127.0.0.1 172.30.243.1; do
+    check "lưu đích $target" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+      <(siem_save "$siem_version" "+ {host: \"$target\", client_certificate: {remove: true}}")
+    siem_version=$((siem_version + 1))
+    check "bản thử tới $target bị từ chối vì địa chỉ bị chặn" siem_blocked
+  done
+  # Bộ nhận của lab nằm trên địa chỉ nội bộ của "tổ chức" (mạng external) nên vẫn nối được.
+  siem_written() { siem_test | grep -q '"written":true'; }
+  check "lưu lại đích là bộ nhận của lab" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {client_certificate: {remove: false, cert_pem: $cert, key_pem: $key}}')
+  check "sau các lần bị chặn, bộ nhận của lab vẫn nối được" eventually 60 siem_written
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"

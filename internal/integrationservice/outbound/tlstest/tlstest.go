@@ -1,6 +1,6 @@
-// Package tlstest dựng CA, chứng chỉ và máy chủ TLS cho test của Integration Service
-// (LLD 06.22 mục 14: "máy chủ TLS do test điều khiển"). Chỉ test dùng gói này; khoá
-// sinh ra chỉ sống trong tiến trình test.
+// Package tlstest dựng CA, chứng chỉ, máy chủ TLS và bộ phân giải tên giả cho test
+// của Integration Service (LLD 06.22 mục 14: "máy chủ TLS do test điều khiển"). Chỉ
+// test dùng gói này; khoá sinh ra chỉ sống trong tiến trình test.
 package tlstest
 
 import (

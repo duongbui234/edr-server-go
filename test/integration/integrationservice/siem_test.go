@@ -36,13 +36,13 @@ type siemLab struct {
 	edr    tlstest.Leaf // Chứng chỉ phía EDR do cùng CA cấp.
 }
 
-// newSIEMLab dựng dịch vụ cùng CA thử.
-func newSIEMLab(t *testing.T) *siemLab {
+// newSIEMLab dựng dịch vụ cùng CA thử. edits đi thẳng vào l.client.
+func newSIEMLab(t *testing.T, edits ...func(*integrationservice.ServerOptions)) *siemLab {
 	t.Helper()
 	l := newLab(t)
 	ca := tlstest.NewCA(t, "Lab Org CA")
 	return &siemLab{
-		lab: l, t: t, client: l.client(t, mtls.APIGateway), ca: ca,
+		lab: l, t: t, client: l.client(t, mtls.APIGateway, edits...), ca: ca,
 		server: ca.Issue(t, "siem", []string{"localhost"}),
 		edr:    ca.Issue(t, "edr-client", nil),
 	}

@@ -43,6 +43,15 @@ type Target struct {
 // Dialer nối tới đích theo chính sách địa chỉ đã cho.
 type Dialer struct {
 	policy Policy // Quyết định địa chỉ nào được nối.
+	// Resolver phân giải tên máy đã khai; nil là của hệ thống. Test tiêm bộ phân giải
+	// giả để đổi địa chỉ của một tên mà không cần DNS thật.
+	Resolver *net.Resolver
+}
+
+// preparer là chính sách phải nhận ra mạng quanh nó trước khi kiểm được địa chỉ
+// (EDRPolicy). Dialer gọi Prepare trước mỗi lần nối, đây cũng là lượt thử lại.
+type preparer interface {
+	Prepare(ctx context.Context) error
 }
 
 // NewDialer dựng Dialer với chính sách địa chỉ policy.
@@ -55,12 +64,23 @@ func NewDialer(policy Policy) *Dialer { return &Dialer{policy: policy} }
 func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
+	if policy, ok := d.policy.(preparer); ok {
+		// Người gọi đã huỷ thì để bước nối bên dưới trả đúng lỗi huỷ.
+		if err := policy.Prepare(ctx); err != nil && ctx.Err() == nil {
+			return nil, &Error{Code: contract.CodePolicyUnready, Err: err}
+		}
+	}
 	var allowed atomic.Bool // Control chạy song song khi tên có cả IPv4 và IPv6.
 	dialer := net.Dialer{
+		Resolver: d.Resolver, // nil: bộ phân giải của hệ thống.
 		// Control chạy sau khi phân giải tên và trước khi nối, với đúng địa chỉ sắp nối:
 		// tên miền đổi IP sau lúc lưu vẫn bị kiểm, và tên có nhiều IP chỉ thử IP được phép.
 		Control: func(_, address string, _ syscall.RawConn) error {
 			if err := d.check(address); err != nil {
+				var coded *Error
+				if errors.As(err, &coded) { // Chính sách tự nói mã, ví dụ POLICY_UNREADY.
+					return coded
+				}
 				return &Error{Code: contract.CodeAddressBlocked, Err: err}
 			}
 			allowed.Store(true)
@@ -99,11 +119,15 @@ func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 }
 
 // check đọc địa chỉ "ip:port" mà Control đưa và hỏi chính sách. Địa chỉ không đọc
-// được cũng là bị chặn.
+// được, hoặc có vùng ("%eth0"), cũng là bị chặn, dù chính sách nói gì: netip.Prefix
+// không so được địa chỉ có vùng nên chính sách nào quên việc đó sẽ cho lọt.
 func (d *Dialer) check(address string) error {
 	addrPort, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return fmt.Errorf("không đọc được địa chỉ %q: %w", address, err)
+	}
+	if addrPort.Addr().Zone() != "" {
+		return fmt.Errorf("địa chỉ có vùng: %q", address)
 	}
 	return d.policy.Check(addrPort.Addr())
 }
