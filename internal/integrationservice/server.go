@@ -89,6 +89,9 @@ func NewServer(store *Store, options ServerOptions) *Server {
 	}
 }
 
+// staleAfter là tuổi nhịp của luồng gửi mà từ đó số liệu bị coi là cũ (mục 9.1).
+const staleAfter = time.Minute
+
 // unavailable là lỗi trả ra khi kho, kiểm toán hay tệp khoá không dùng được. Chi tiết
 // chỉ nằm trong log.
 func unavailable(message string) error { return status.Error(codes.Unavailable, message) }
@@ -153,13 +156,26 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 			ErrorCode: resend.ErrorCode,
 		}
 	}
+	// SIEM tắt thì không có gì đang hỏng, đang chờ hay cũ.
+	if config.Enabled {
+		out.DownSince = timestamp(progress.DownSince)
+		out.PendingMessages = uint64(progress.Pending) // #nosec G115 -- hiệu hai offset đã kiểm end > next.
+		out.OldestPendingAt = timestamp(progress.OldestPending)
+		// Nhịp muộn hơn trong hai mốc: vừa bật mà luồng chưa kịp ghi thì chưa phải số cũ.
+		beat := progress.UpdatedAt.Time
+		if progress.EnabledAt.Time.After(beat) {
+			beat = progress.EnabledAt.Time
+		}
+		out.Stale = !beat.IsZero() && s.now().Sub(beat) > staleAfter
+	}
 	switch {
 	case !s.secretReadable(config):
 		out.State = integrationv1.ConnectionState_CONNECTION_STATE_SECRET_REQUIRED
 	case !config.Enabled:
 		out.State = integrationv1.ConnectionState_CONNECTION_STATE_DISABLED
-	// Luồng chưa áp lần bật này thì kết nối (nếu có) không phải của nó.
-	case progress.Connected && progress.AppliedCurrent:
+	// Luồng chưa áp lần bật này thì kết nối (nếu có) không phải của nó. Vòng theo dõi thấy kẹt
+	// thì không được nói "đang gửi" dù kết nối còn mở; lý do nằm ở last_error_code.
+	case progress.Connected && progress.AppliedCurrent && progress.Fault == "":
 		out.State = integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED
 	default:
 		out.State = integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING

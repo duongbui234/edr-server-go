@@ -192,8 +192,14 @@ type SiemStatus struct {
 	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"` // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
 	Gaps            []*SiemGap             `protobuf:"bytes,8,rep,name=gaps,proto3" json:"gaps,omitempty"`                            // Khoảng chưa gửi còn gửi lại được, mới trước.
 	Resend          *SiemResend            `protobuf:"bytes,9,opt,name=resend,proto3,oneof" json:"resend,omitempty"`                  // Lần gửi lại gần nhất.
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Cảnh báo không tới SIEM đều đặn từ lúc nào (06.22 mục 8); vắng khi đang khoẻ. Vẫn có
+	// thể đi cùng state = CONNECTED: đã nối lại nhưng chưa đủ lâu để coi là khoẻ.
+	DownSince *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=down_since,json=downSince,proto3,oneof" json:"down_since,omitempty"`
+	// updated_at cũ quá 1 phút: các số trên đây không còn là hiện tại. Server so bằng đồng hồ
+	// của nó, để trình duyệt chạy sai giờ không làm lời báo sai.
+	Stale         bool `protobuf:"varint,11,opt,name=stale,proto3" json:"stale,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SiemStatus) Reset() {
@@ -287,6 +293,20 @@ func (x *SiemStatus) GetResend() *SiemResend {
 		return x.Resend
 	}
 	return nil
+}
+
+func (x *SiemStatus) GetDownSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DownSince
+	}
+	return nil
+}
+
+func (x *SiemStatus) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
 }
 
 type SiemGap struct {
@@ -1211,7 +1231,7 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\"Y\n" +
 	"\x13GetOverviewResponse\x12B\n" +
-	"\x04siem\x18\x01 \x01(\v2..edr.internal.integrationservice.v1.SiemStatusR\x04siem\"\x8c\x05\n" +
+	"\x04siem\x18\x01 \x01(\v2..edr.internal.integrationservice.v1.SiemStatusR\x04siem\"\xf1\x05\n" +
 	"\n" +
 	"SiemStatus\x12I\n" +
 	"\x05state\x18\x01 \x01(\x0e23.edr.internal.integrationservice.v1.ConnectionStateR\x05state\x12A\n" +
@@ -1224,11 +1244,16 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\n" +
 	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12?\n" +
 	"\x04gaps\x18\b \x03(\v2+.edr.internal.integrationservice.v1.SiemGapR\x04gaps\x12K\n" +
-	"\x06resend\x18\t \x01(\v2..edr.internal.integrationservice.v1.SiemResendH\x03R\x06resend\x88\x01\x01B\x0f\n" +
+	"\x06resend\x18\t \x01(\v2..edr.internal.integrationservice.v1.SiemResendH\x03R\x06resend\x88\x01\x01\x12>\n" +
+	"\n" +
+	"down_since\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampH\x04R\tdownSince\x88\x01\x01\x12\x14\n" +
+	"\x05stale\x18\v \x01(\bR\x05staleB\x0f\n" +
 	"\r_last_sent_atB\x10\n" +
 	"\x0e_last_error_atB\x14\n" +
 	"\x12_oldest_pending_atB\t\n" +
-	"\a_resend\"\xad\x01\n" +
+	"\a_resendB\r\n" +
+	"\v_down_since\"\xad\x01\n" +
 	"\aSiemGap\x12.\n" +
 	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12/\n" +
 	"\x02to\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x02to\x88\x01\x01\x12\x16\n" +
@@ -1371,39 +1396,40 @@ var file_edr_internal_integrationservice_v1_integration_service_proto_depIdxs = 
 	19, // 6: edr.internal.integrationservice.v1.SiemStatus.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 7: edr.internal.integrationservice.v1.SiemStatus.gaps:type_name -> edr.internal.integrationservice.v1.SiemGap
 	5,  // 8: edr.internal.integrationservice.v1.SiemStatus.resend:type_name -> edr.internal.integrationservice.v1.SiemResend
-	19, // 9: edr.internal.integrationservice.v1.SiemGap.from:type_name -> google.protobuf.Timestamp
-	19, // 10: edr.internal.integrationservice.v1.SiemGap.to:type_name -> google.protobuf.Timestamp
-	19, // 11: edr.internal.integrationservice.v1.SiemResend.from:type_name -> google.protobuf.Timestamp
-	19, // 12: edr.internal.integrationservice.v1.SiemResend.to:type_name -> google.protobuf.Timestamp
-	19, // 13: edr.internal.integrationservice.v1.SiemResend.sent_until:type_name -> google.protobuf.Timestamp
-	18, // 14: edr.internal.integrationservice.v1.GetSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 15: edr.internal.integrationservice.v1.CertificateInfo.not_after:type_name -> google.protobuf.Timestamp
-	7,  // 16: edr.internal.integrationservice.v1.GetSiemConfigResponse.ca:type_name -> edr.internal.integrationservice.v1.CertificateInfo
-	7,  // 17: edr.internal.integrationservice.v1.GetSiemConfigResponse.client_certificate:type_name -> edr.internal.integrationservice.v1.CertificateInfo
-	18, // 18: edr.internal.integrationservice.v1.SaveSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	10, // 19: edr.internal.integrationservice.v1.SaveSiemConfigRequest.client_certificate:type_name -> edr.internal.integrationservice.v1.ClientCertificate
-	18, // 20: edr.internal.integrationservice.v1.TestSiemRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	18, // 21: edr.internal.integrationservice.v1.StartSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 22: edr.internal.integrationservice.v1.StartSiemResendRequest.from:type_name -> google.protobuf.Timestamp
-	19, // 23: edr.internal.integrationservice.v1.StartSiemResendRequest.to:type_name -> google.protobuf.Timestamp
-	18, // 24: edr.internal.integrationservice.v1.CancelSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	1,  // 25: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
-	6,  // 26: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
-	9,  // 27: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
-	12, // 28: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
-	14, // 29: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
-	16, // 30: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
-	2,  // 31: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
-	8,  // 32: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
-	11, // 33: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
-	13, // 34: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
-	15, // 35: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
-	17, // 36: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
-	31, // [31:37] is the sub-list for method output_type
-	25, // [25:31] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	19, // 9: edr.internal.integrationservice.v1.SiemStatus.down_since:type_name -> google.protobuf.Timestamp
+	19, // 10: edr.internal.integrationservice.v1.SiemGap.from:type_name -> google.protobuf.Timestamp
+	19, // 11: edr.internal.integrationservice.v1.SiemGap.to:type_name -> google.protobuf.Timestamp
+	19, // 12: edr.internal.integrationservice.v1.SiemResend.from:type_name -> google.protobuf.Timestamp
+	19, // 13: edr.internal.integrationservice.v1.SiemResend.to:type_name -> google.protobuf.Timestamp
+	19, // 14: edr.internal.integrationservice.v1.SiemResend.sent_until:type_name -> google.protobuf.Timestamp
+	18, // 15: edr.internal.integrationservice.v1.GetSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 16: edr.internal.integrationservice.v1.CertificateInfo.not_after:type_name -> google.protobuf.Timestamp
+	7,  // 17: edr.internal.integrationservice.v1.GetSiemConfigResponse.ca:type_name -> edr.internal.integrationservice.v1.CertificateInfo
+	7,  // 18: edr.internal.integrationservice.v1.GetSiemConfigResponse.client_certificate:type_name -> edr.internal.integrationservice.v1.CertificateInfo
+	18, // 19: edr.internal.integrationservice.v1.SaveSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	10, // 20: edr.internal.integrationservice.v1.SaveSiemConfigRequest.client_certificate:type_name -> edr.internal.integrationservice.v1.ClientCertificate
+	18, // 21: edr.internal.integrationservice.v1.TestSiemRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	18, // 22: edr.internal.integrationservice.v1.StartSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 23: edr.internal.integrationservice.v1.StartSiemResendRequest.from:type_name -> google.protobuf.Timestamp
+	19, // 24: edr.internal.integrationservice.v1.StartSiemResendRequest.to:type_name -> google.protobuf.Timestamp
+	18, // 25: edr.internal.integrationservice.v1.CancelSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	1,  // 26: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
+	6,  // 27: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
+	9,  // 28: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
+	12, // 29: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
+	14, // 30: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
+	16, // 31: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
+	2,  // 32: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
+	8,  // 33: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
+	11, // 34: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
+	13, // 35: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
+	15, // 36: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
+	17, // 37: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
+	32, // [32:38] is the sub-list for method output_type
+	26, // [26:32] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_integrationservice_v1_integration_service_proto_init() }

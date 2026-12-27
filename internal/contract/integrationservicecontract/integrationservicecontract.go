@@ -103,6 +103,9 @@ const (
 	CodeConnectionLost        = "CONNECTION_LOST"
 	CodePeerNotClosing        = "PEER_NOT_CLOSING"
 	CodeSecretUnreadable      = "SECRET_UNREADABLE" // #nosec G101 -- tên một mã lỗi, không phải bí mật.
+	// Hai mã do vòng theo dõi ghi (mục 8): kết nối có thể vẫn mở mà cảnh báo không tới SIEM.
+	CodeTopicUnreadable = "TOPIC_UNREADABLE" // Không đọc được topic cảnh báo, hoặc bản ghi đang chờ bị hỏng.
+	CodeSenderStalled   = "SENDER_STALLED"   // Luồng gửi không ghi nhịp, hoặc còn bản chờ mà không tiến.
 )
 
 // Hành động ghi kiểm toán của Integration Service (06.22 mục 10).

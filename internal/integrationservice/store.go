@@ -65,15 +65,23 @@ type siemStatus struct {
 	LastErrorCode  string       // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
 	LastErrorAt    sql.NullTime // Giờ của lỗi đó.
 	UpdatedAt      sql.NullTime // Luồng gửi ghi lần cuối.
+	EnabledAt      sql.NullTime // Giờ bật gần nhất: luồng chưa kịp ghi nhịp thì số liệu chưa cũ.
+	DownSince      sql.NullTime // Cảnh báo không tới SIEM đều đặn từ lúc nào; NULL khi khoẻ.
+	Pending        int64        // Số bản tin chờ, do vòng theo dõi đếm.
+	OldestPending  sql.NullTime // Giờ trên topic của phần chờ cũ nhất.
+	Fault          string       // Kẹt mà vòng theo dõi thấy dù kết nối còn mở; rỗng khi không.
 }
 
-// SiemStatus đọc tình trạng của luồng gửi. Luồng chưa ghi lần nào thì trả giá trị rỗng.
+// SiemStatus đọc tình trạng do luồng gửi và vòng theo dõi ghi. Chưa ai ghi lần nào thì trả giá
+// trị rỗng.
 func (s *Store) SiemStatus(ctx context.Context) (siemStatus, error) {
 	var out siemStatus
 	err := s.db.QueryRowContext(ctx, `SELECT s.applied_enable_seq = c.enable_seq, s.connected, s.last_sent_at,
-			COALESCE(s.last_error_code, ''), s.last_error_at, s.updated_at
+			COALESCE(s.last_error_code, ''), s.last_error_at, s.updated_at, c.enabled_at, s.down_since,
+			s.pending_messages, s.oldest_pending_at, COALESCE(s.fault, '')
 		FROM siem_status s JOIN siem_config c ON c.id = 1 WHERE s.id = 1`).
-		Scan(&out.AppliedCurrent, &out.Connected, &out.LastSentAt, &out.LastErrorCode, &out.LastErrorAt, &out.UpdatedAt)
+		Scan(&out.AppliedCurrent, &out.Connected, &out.LastSentAt, &out.LastErrorCode, &out.LastErrorAt, &out.UpdatedAt,
+			&out.EnabledAt, &out.DownSince, &out.Pending, &out.OldestPending, &out.Fault)
 	if errors.Is(err, sql.ErrNoRows) {
 		return siemStatus{}, nil
 	}

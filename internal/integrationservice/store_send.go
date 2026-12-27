@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
 )
 
@@ -26,12 +27,8 @@ const senderLock = 0x45445253494d01 // "EDRSIM" + 1.
 // mainStream là stream của luồng chính trong siem_sent; lần gửi lại dùng ID của nó.
 var mainStream = uuid.Nil
 
-// Loại cảnh báo hệ thống "bản tin chờ gửi SIEM sắp mất hoặc đã mất" (mục 8) và tên kết
-// nối của nó trong alert_outbox. Ticket 09 đưa dòng này lên topic alert.
-const (
-	alertSIEMBacklog = "integration.siem_backlog"
-	connectionSIEM   = "siem"
-)
+// connectionSIEM là tên kết nối trong alert_outbox, thành giá trị thực thể của cảnh báo.
+const connectionSIEM = "siem"
 
 // SendStore là kho của luồng gửi trên database edr_integration_service.
 type SendStore struct {
@@ -250,7 +247,7 @@ func stopStream(ctx context.Context, tx *sql.Tx, at time.Time, stop siem.Stop) e
 	}
 	// Tắt là kết thúc đợt hỏng đang có: down_since và hai cờ đã báo về không.
 	if _, err := tx.ExecContext(ctx, `UPDATE siem_status SET active = false, connected = false, up_since = NULL, down_since = NULL,
-		alerted_unreachable = false, alerted_backlog = false, updated_at = $1 WHERE id = 1`, at); err != nil {
+		alerted_unreachable = false, alerted_backlog = false, fault = NULL, updated_at = $1 WHERE id = 1`, at); err != nil {
 		return fmt.Errorf("ghi luồng đã dừng: %w", err)
 	}
 	return nil
@@ -518,9 +515,8 @@ func (s *sendSession) Reset(ctx context.Context, at time.Time, reset siem.Reset)
 		}
 	}
 	if reset.Alert {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO alert_outbox (id, kind, connection, occurred_at) VALUES ($1, $2, $3, $4)",
-			uuid.New(), alertSIEMBacklog, connectionSIEM, at); err != nil {
-			return fmt.Errorf("xếp cảnh báo hệ thống: %w", err)
+		if err := queueAlert(ctx, tx, alertcontract.KindSIEMBacklog, at); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE siem_status SET updated_at = $1 WHERE id = 1", at); err != nil {

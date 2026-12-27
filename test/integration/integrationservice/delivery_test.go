@@ -39,11 +39,17 @@ func (s *sendLab) publishFindings(t *testing.T, count int) []uuid.UUID {
 }
 
 // externalIDs đọc externalId của từng dòng đã nhận. Một ID nhận hai lần thì hai dòng phải
-// giống hệt nhau: bản gửi lại không được khác bản đầu.
+// giống hệt nhau: bản gửi lại không được khác bản đầu. Dòng của hai cảnh báo về chính kết nối
+// SIEM được bỏ qua: Integration Service tự sinh chúng trong lúc test chạy, nên chúng không
+// thuộc tập bản tin test đưa lên (alert_test.go kiểm chúng trên topic).
 func externalIDs(t *testing.T, lines []string) map[uuid.UUID]string {
 	t.Helper()
 	got := map[uuid.UUID]string{}
 	for _, line := range lines {
+		// ID luật đứng giữa hai dấu "|" trong phần đầu CEF.
+		if strings.Contains(line, "|"+unreachableRule+"|") || strings.Contains(line, "|"+backlogRule+"|") {
+			continue
+		}
 		_, after, found := strings.Cut(line, " externalId=")
 		require.True(t, found, "dòng không có externalId: %s", line)
 		value, _, _ := strings.Cut(after, " ")
@@ -95,9 +101,15 @@ func deliveredWithin(t *testing.T, limit time.Duration, sent []uuid.UUID, receiv
 // như `kill -9` giết Integration Service: không defer nào chạy, không đóng sạch.
 func (s *sendLab) startSender(t *testing.T) (kill func()) {
 	t.Helper()
+	return s.startSenderAhead(t, 0)
+}
+
+// startSenderAhead như startSender, với đồng hồ của tiến trình đi trước giờ thật ahead.
+func (s *sendLab) startSenderAhead(t *testing.T, ahead time.Duration) (kill func()) {
+	t.Helper()
 	config, err := json.Marshal(senderProcess{
 		DSN: dsnFor(s.database, "integration_service_runtime"), KeyDir: s.keyDir,
-		Broker: brokers[0], Topic: s.topic, Group: s.group,
+		Broker: brokers[0], Topic: s.topic, Group: s.group, ClockOffset: ahead,
 	})
 	require.NoError(t, err)
 	command := exec.Command(os.Args[0])                              // #nosec G204 -- chính tệp test đang chạy.

@@ -37,13 +37,13 @@ func (s *sendLab) lostGaps(t *testing.T) []lostGap {
 	return gaps
 }
 
-// backlogAlerts đếm cảnh báo integration.siem_backlog đang chờ lên topic.
+// backlogAlerts đếm cảnh báo integration.siem_backlog đã lên topic. Nó chờ bảng chờ
+// alert_outbox vơi hết trước: dòng chỉ bị xoá sau khi đã lên topic, nên bảng rỗng nghĩa là
+// mọi cảnh báo đã ghi đều đếm được. Đừng gọi nó trong hàm điều kiện của eventually.
 func (s *sendLab) backlogAlerts(t *testing.T) int {
 	t.Helper()
-	var count int
-	require.NoError(t, s.admin.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM alert_outbox WHERE kind = 'integration.siem_backlog' AND connection = 'siem'").Scan(&count))
-	return count
+	eventually(t, func() bool { return s.queuedAlerts(t) == 0 }, "bảng chờ cảnh báo đã vơi")
+	return len(s.systemAlerts(t, backlogRule))
 }
 
 // TestRecreatedTopicIsNoticedAndTheNewOneIsSentFromTheStart: topic bị xoá rồi tạo lại thì
@@ -62,9 +62,10 @@ func TestRecreatedTopicIsNoticedAndTheNewOneIsSentFromTheStart(t *testing.T) {
 	sent = append(sent, s.publishFindings(t, 3)...) // Lên topic mới ngay, có thể trước khi luồng nhận ra.
 	delivered(t, sent, receiver)
 
-	eventually(t, func() bool { return s.position(t) == 3 }, "vị trí theo topic mới")
 	require.Equal(t, []lostGap{{From: 2, To: 2}}, s.lostGaps(t))
 	require.Equal(t, 1, s.backlogAlerts(t))
+	// Topic mới có ba bản của test cộng cảnh báo tồn mà Integration Service vừa đưa lên.
+	eventually(t, func() bool { return s.position(t) == 4 }, "vị trí theo topic mới")
 	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
 }
 
@@ -89,7 +90,8 @@ func TestRecordsDeletedByRetentionBecomeALostGapAndTheRestIsSent(t *testing.T) {
 
 	siemNetwork.setDown(false)
 	delivered(t, sent[2:], receiver)
-	eventually(t, func() bool { return s.position(t) == 3 }, "vị trí qua phần đã xoá")
+	// Ba bản của test và cảnh báo tồn nối sau chúng.
+	eventually(t, func() bool { return s.position(t) == 4 }, "vị trí qua phần đã xoá")
 	require.Len(t, s.lostGaps(t), 1, "một lần cắt chỉ ghi một khoảng")
 }
 
@@ -149,12 +151,14 @@ func TestShortenedTopicIsReadAgainFromItsStart(t *testing.T) {
 	// trạng mà luồng nhìn thấy.
 	_, err := s.admin.ExecContext(t.Context(), "UPDATE siem_position SET next_offset = 50")
 	require.NoError(t, err)
-	eventually(t, func() bool { return s.backlogAlerts(t) == 1 }, "cảnh báo topic ngắn lại")
+	eventually(t, func() bool { return len(s.lostGaps(t)) == 1 }, "khoảng mất do topic ngắn lại")
+	require.Equal(t, 1, s.backlogAlerts(t))
 	gaps := s.lostGaps(t)
 	require.Len(t, gaps, 1)
 	require.EqualValues(t, 50, gaps[0].To)
 
 	sent = append(sent, s.publishFindings(t, 1)...)
 	delivered(t, sent, receiver)
-	eventually(t, func() bool { return s.position(t) == 3 }, "vị trí đặt theo topic")
+	// Hai bản đầu, cảnh báo tồn, rồi bản đưa lên sau.
+	eventually(t, func() bool { return s.position(t) == 4 }, "vị trí đặt theo topic")
 }

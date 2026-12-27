@@ -20,6 +20,9 @@ type metrics struct {
 	failures  *prometheus.CounterVec
 	skipped   *prometheus.CounterVec
 	delay     prometheus.Histogram
+	pending   prometheus.Gauge
+	dropped   *prometheus.CounterVec
+	watched   prometheus.Counter
 }
 
 // newMetrics đăng ký số đo vào registry của tiến trình.
@@ -51,7 +54,22 @@ func newMetrics(registry prometheus.Registerer) *metrics {
 			Name: "edr_integration_siem_send_delay_seconds", Help: "Từ giờ trên topic tới lúc ghi lên kết nối.",
 			Buckets: []float64{0.1, 0.5, 1, 2, 5, 15, 60, 300, 900, 3600, 21600, 86400},
 		}),
+		// Số bản tin trên topic chưa xử lý, do vòng theo dõi đếm mỗi lượt. Bằng 0 khi SIEM tắt.
+		//   edr_integration_siem_pending_messages > 1000
+		pending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_integration_siem_pending_messages", Help: "Số bản tin cảnh báo đang chờ gửi tới SIEM.",
+		}),
+		// Cảnh báo hệ thống bị bỏ khỏi hàng chờ: quá 7 ngày, hoặc không dựng được bản tin.
+		//   increase(edr_integration_siem_alerts_dropped_total[1h]) > 0
+		dropped: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_integration_siem_alerts_dropped_total", Help: "Số cảnh báo hệ thống về SIEM bị bỏ, theo lý do.",
+		}, []string{"reason"}),
 	}
-	registry.MustRegister(m.lines, m.connected, m.failures, m.skipped, m.delay)
+	// Số lượt theo dõi đã xong. Đứng yên nghĩa là không còn ai canh SIEM.
+	//   rate(edr_integration_siem_watch_runs_total[5m]) == 0
+	m.watched = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_integration_siem_watch_runs_total", Help: "Số lượt vòng theo dõi SIEM đã chạy trọn.",
+	})
+	registry.MustRegister(m.lines, m.connected, m.failures, m.skipped, m.delay, m.pending, m.dropped, m.watched)
 	return m
 }

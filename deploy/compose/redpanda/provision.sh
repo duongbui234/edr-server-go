@@ -139,7 +139,7 @@ grant alert-management read --topic alert
 grant alert-management read --group edr-alert-management-v1
 # Integration Service đọc topic alert để gửi SIEM; group riêng chỉ để xem độ trễ,
 # vị trí thật nằm trong PostgreSQL. Quyền ghi topic alert để báo sự cố của chính
-# kết nối (LLD 06.22 mục 13), chưa có mã dùng. Bản sao kiểm toán của nó đã gửi qua
+# kết nối (LLD 06.22 mục 8 và 13). Bản sao kiểm toán của nó đã gửi qua
 # vòng ở trên.
 grant integration-service read --topic alert
 grant integration-service write --topic alert

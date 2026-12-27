@@ -4,7 +4,7 @@
 //
 // Bản này khai, bật và gửi thử được đích SIEM, gửi mọi cảnh báo tới đó, và gửi lại phần
 // SIEM chưa xác nhận sau khi kết nối đứt, ghi khoảng SIEM tắt và gửi lại bằng tay một
-// khoảng. Chưa báo khi SIEM hỏng (ticket 09).
+// khoảng. Khi việc gửi hỏng quá lâu hay bản tin chờ sắp mất, nó phát cảnh báo hệ thống.
 package integrationservice
 
 import (

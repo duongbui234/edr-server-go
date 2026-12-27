@@ -58,6 +58,12 @@ message SiemStatus {
   google.protobuf.Timestamp updated_at = 7; // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
   repeated SiemGap gaps = 8; // Khoảng chưa gửi còn gửi lại được, mới trước.
   optional SiemResend resend = 9; // Lần gửi lại gần nhất.
+  // Cảnh báo không tới SIEM đều đặn từ lúc nào (06.22 mục 8); vắng khi đang khoẻ. Vẫn có
+  // thể đi cùng state = CONNECTED: đã nối lại nhưng chưa đủ lâu để coi là khoẻ.
+  optional google.protobuf.Timestamp down_since = 10;
+  // updated_at cũ quá 1 phút: các số trên đây không còn là hiện tại. Server so bằng đồng hồ
+  // của nó, để trình duyệt chạy sai giờ không làm lời báo sai.
+  bool stale = 11;
 }
 
 message SiemGap {
