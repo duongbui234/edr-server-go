@@ -58,6 +58,8 @@
 
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), theo [LLD 9.3](09-03-gui-xuong-agent.md), giữ nguyên như mã đang chạy: `GET /alerts/summary` nhận `group_id`. Dòng này giải quyết phần "chờ người dùng xem ở PR Đợt 2" của dòng ticket 23 của Phase 4 ở trên. Sửa theo: tài liệu này. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** Theo vòng hỏi [Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) (người dùng, 27/12/2026) và [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md); chưa có mã. (1) Gửi SIEM viết bằng Go và dùng chung hàm dựng CEF với việc xuất tệp. Sửa theo: đoạn về bộ mẫu ở mục 7. (2) Quy tắc email xét ở mọi bản tin, không chỉ lúc tạo cảnh báo (Q6). Sửa theo: việc mở 7. Chưa sửa theo: bảng CEF ở mục 7 (thêm số Máy, tên Máy và giá trị IoC, Q31), sửa cùng mã ở Đợt 1; chú thích "Việc 5.4 xếp email ngay tại đây" ở mục 3.3 và phần quy tắc email, viết ở LLD Đợt 2.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -697,7 +699,7 @@ CEF:0|EDR Server|EDR Server|1.0|0190f3c2-…|IP đăng nhập sai quá 10 lần|
 
 Trường không có giá trị thì bỏ cả khoá lẫn nhãn. Các quy tắc lấy giá trị trong bảng là **đề xuất của người viết, chưa chốt**.
 
-Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([kế hoạch, việc mở 6](../04-ke-hoach-trien-khai-backend-va-console.md)). Hai bên dùng chung một bộ mẫu ở `internal/contract/alertcontract/testdata/cef/`: mỗi mẫu gồm một bản tin và dòng CEF phải ra. Mẫu có tên luật chứa dấu gạch đứng và xuống dòng, đường dẫn Windows, IPv6 và tiếng Việt.
+Phần gửi SIEM của Phase 5 cũng viết bằng Go và dùng lại hàm dựng này ([ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md)). Bộ mẫu ở `internal/contract/alertcontract/testdata/cef/`: mỗi mẫu gồm một bản tin và dòng CEF phải ra. Mẫu có tên luật chứa dấu gạch đứng và xuống dòng, đường dẫn Windows, IPv6 và tiếng Việt.
 
 **STIX 2.1**, một `bundle` cho cả lần xuất:
 
@@ -1204,7 +1206,7 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 4 | **Ngoại lệ thử lại không giới hạn** khi PostgreSQL dừng, ghi vào `CODING_STANDARDS.md`. **Đã chốt** (người dùng, 22/12/2026): đồng ý, đã ghi. | Mục 3.5 | Người dùng | Trước bước 3 |
 | 5 | **STIX với TIP thật.** `pattern_type` của `indicator` là giá trị riêng của EDR. Chưa thử OpenCTI có nhận không. | Mục 7 | Dev backend | Bước 7 |
 | 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. **Đã chốt** (người dùng, 24/12/2026, [LLD 17 mục 6](17-ioc.md#6-cảnh-báo)): trường `edr.ioc` mang tên các danh sách; không có độ tin cậy vì tệp nhập không có. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
-| 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
+| 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. **Đã chốt** (người dùng, 27/12/2026, Q6 Phase 5): có. Mỗi cặp quy tắc và cảnh báo tối đa một email, vào lần đầu khớp, kể cả khi khớp muộn. Vì vậy quy tắc phải xét ở mọi bản tin, không chỉ khi `created` là true. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. **Đã làm** (ticket 18 của Phase 3, 24/12/2026): tuyến nhận `time`, `ReadEventsRequest` thêm `event_time`; liên kết từ danh sách và từ cảnh báo đều mang giờ. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. **Đã làm** (ticket 17 của Phase 3, 24/12/2026): [06.1](01-giao-tiep-agent-server.md) "IP kết nối của Máy", mục 6.4 ở đây. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
 | 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã chốt** (người dùng, 23/12/2026): giữ kết quả rỗng. | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |

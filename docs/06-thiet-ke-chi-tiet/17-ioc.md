@@ -20,11 +20,13 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4 Đ11](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) đã duyệt (người dùng, 26/12/2026). (1) Ba loại sự kiện nay có mã băm nên cũng được đối chiếu: tệp bị cách ly, tệp được khôi phục và chương trình bị chặn. Mã đối chiếu, cột `ioc_keys` và cách gộp không đổi. Sửa theo: mục 4, 6, 11. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** Theo vòng hỏi [Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) (người dùng, 27/12/2026; Q10–Q12, Q22–Q27); chưa có mã. (1) Thêm nguồn IoC kéo tự động, mỗi nguồn giữ một danh sách riêng, và nhập tệp STIX 2.1. (2) IoC đã thu hồi ở danh sách của nguồn chỉ sống lại khi nguồn phát hành phiên bản mới hơn; danh sách nhập từ tệp giữ quy tắc Đ5. (3) Trần cho nguồn. Sửa theo: mục 1, 3.4, việc mở 2. Chưa sửa theo: mục 3.1–3.3, 7, 8, 9 (tệp STIX, lược đồ, RPC, trang), viết ở LLD Đợt 3 của Phase 5.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
 
-Phase 5 thêm việc kéo từ nguồn TAXII và đọc STIX, nạp vào cùng đường nhập này. Ngoài phạm vi: tên miền, URL, dải IP (Q33), nhập tay từng IoC, đẩy IoC xuống Agent để chặn.
+Phase 5 thêm việc kéo từ nguồn TAXII và nhập tệp STIX, nạp vào cùng đường nhập này. Ngoài phạm vi: tên miền, URL, dải IP (Q33), nhập tay từng IoC, đẩy IoC xuống Agent để chặn.
 
 ### 1.1 Đã chốt
 
@@ -198,6 +200,8 @@ Mọi thao tác là **một giao dịch**, mở đầu bằng khoá `FOR NO KEY 
 | Xoá danh sách, kèm lý do (Đ7) | Xoá cả danh sách | Không |
 
 **Thu hồi khác loại trừ ở chỗ nào.** Thu hồi nghĩa là "bản này sai"; tuần sau hãng gửi bản mới mà vẫn có nó thì nó sống lại, và kết quả kiểm nói rõ. Loại trừ nghĩa là "với chúng ta, giá trị này không bao giờ là dấu hiệu xấu". Hộp thoại đặt hai lựa chọn cạnh nhau với đúng hai câu này.
+
+**Danh sách của nguồn IoC, từ Phase 5** (**đã chốt**, người dùng, 27/12/2026, Q10 Phase 5): nguồn tự kéo lại mỗi đêm và không có ai xem trước, nên thu hồi theo quy tắc trên sẽ mất tác dụng sau một đêm. Với danh sách này, IoC đã thu hồi chỉ có hiệu lực lại khi nguồn phát hành phiên bản mới hơn của chính IoC đó.
 
 Cả hai chỉ dừng kết quả mới. Cảnh báo đã tạo giữ nguyên; người trực đóng chúng ở trang Cảnh báo.
 
@@ -491,7 +495,7 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
 | 1 | **Tám điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả tám. | Mục 1.2 | Người dùng | Trước khi chia ticket |
-| 2 | **Danh sách thật lớn cỡ nào.** Trần 50.000 IoC là quyết định, chưa phải số đo từ nguồn thật. Mỗi giây gửi 400 KB khoá tới kho khi danh sách đầy. | 04.3 việc mở 11 | Người dùng | Trước Phase 5 |
+| 2 | **Danh sách thật lớn cỡ nào.** Trần 50.000 IoC là quyết định, chưa phải số đo từ nguồn thật. Mỗi giây gửi 400 KB khoá tới kho khi danh sách đầy. **Đã chốt một phần** (người dùng, 27/12/2026, Q24 Phase 5): giữ trần 50.000; mỗi nguồn mặc định 20.000, tổng các nguồn 40.000, vượt thì giữ phần mới nhất. Chưa có nguồn thật để đo. | 04.3 việc mở 11 | Người dùng | Khi có nguồn thật |
 | 3 | **Không bỏ kết quả đầu của mỗi cảnh báo IoC** (mục 5.4). **Đã chốt** (người dùng, 25/12/2026): giữ mức này, bổ sung cho Đ8. | Review trước khi viết mã (ticket 38) | Người dùng | Khi duyệt PR Đợt 6 |
 
 ## 15. Kiểm tra bản nháp

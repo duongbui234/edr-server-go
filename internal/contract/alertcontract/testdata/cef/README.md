@@ -2,8 +2,8 @@
 
 Mỗi mẫu gồm một bản tin của topic `alert` (`<tên>.json`) và dòng CEF phải ra
 (`<tên>.cef`, kết thúc bằng một ký tự xuống dòng). Hàm dựng CEF viết bằng Go ở
-`internal/alertmanagement` (xuất tệp, 06.19 mục 7) và Alert sink viết bằng VRL
-(Phase 5) cùng kiểm theo bộ này.
+`internal/alertmanagement` (xuất tệp, 06.19 mục 7) kiểm theo bộ này. Phần gửi SIEM
+của Phase 5 cũng viết bằng Go và dùng lại hàm đó (ADR 0017), nên cũng theo bộ này.
 
 Cách đọc một mẫu:
 

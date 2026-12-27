@@ -75,6 +75,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 26/12/2026** Nghiệm thu Đợt 4 của Phase 4 (ticket 40): LLD luồng 9.7 đã có mã. **Đã chốt** (người dùng, 26/12/2026) chín điểm phát sinh khi viết mã. Sửa theo: danh mục tính năng. Dòng này giải quyết phần "trừ các tài liệu đổi cùng mã" của dòng trên. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** Theo ba vòng hỏi [Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) (người dùng, 27/12/2026). Sửa theo: 06.4 mục 1, 06.17 mục 1, 3.4 và việc mở 2, 06.19 mục 7 và việc mở 7, 06.23 mục 1.2. Chưa sửa theo: ba LLD của Phase 5 (Integration Service và gửi SIEM, email, nguồn IoC) chưa viết, mỗi đợt một bản.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.

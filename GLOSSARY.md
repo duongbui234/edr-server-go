@@ -134,7 +134,7 @@ Hồ sơ về một phát hiện mà đội SOC có thể xem và xử lý trên
 Một lần cập nhật của **cảnh báo** gửi từ nơi phát hiện tới nơi lưu **cảnh báo**. Bản tin đầu tạo **cảnh báo**, các bản tin sau cộng thêm số lần. Gửi lại cùng một bản tin không làm số lần tăng.
 
 **Cảnh báo hệ thống**
-**Cảnh báo** do chính EDR Server sinh ra về Agent, tài khoản quản trị hoặc tình trạng phát hiện, không phải từ việc so **sự kiện** với **luật phát hiện** của đội SOC.
+**Cảnh báo** do chính EDR Server sinh ra về Agent, tài khoản quản trị, tình trạng phát hiện hoặc kết nối tới SIEM, máy chủ email và **nguồn IoC**, không phải từ việc so **sự kiện** với **luật phát hiện** của đội SOC.
 
 **Đối tượng**
 Giá trị cụ thể có trong **cảnh báo** mà đội SOC tìm được, như địa chỉ IP, tài khoản, tên tệp hoặc hash. Khác với **thực thể**, vốn là thứ dùng để gộp.
@@ -142,17 +142,32 @@ Giá trị cụ thể có trong **cảnh báo** mà đội SOC tìm được, nh
 **Trạng thái xử lý**
 Mới, Đang xử lý, Đã xử lý hoặc Cảnh báo sai. **Cảnh báo** đã đóng mà còn nhận **bản tin cảnh báo** thì giữ nguyên trạng thái và hiện là còn tiếp diễn.
 
+**Gửi lại sang SIEM**
+Việc gửi thêm lần nữa các **bản tin cảnh báo** đã gửi sang SIEM, giữ nguyên ID của chúng. Xảy ra tự động khi kết nối bị đứt, hoặc theo khoảng giờ Administrator chọn. Khác với **quét bù**, vốn đọc lại **sự kiện**.
+
+**Quy tắc email**
+Điều kiện chọn **cảnh báo** cần báo qua email, kèm danh sách người nhận. Mỗi **cảnh báo** sinh tối đa một email cho mỗi quy tắc, vào lần đầu nó khớp, kể cả khi khớp muộn vì tăng mức độ hoặc lan sang **nhóm Máy** khác.
+
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
 
 **Danh sách IoC**
-Tập **IoC** có tên, nhập từ một tệp. Nhập lại cùng tên thì thay trọn nội dung.
+Tập **IoC** có tên, nhập từ một tệp hoặc do một **nguồn IoC** cung cấp. Nhập lại tệp cùng tên thì thay trọn nội dung; danh sách của nguồn thì không nhập đè bằng tệp được.
+
+**Nguồn IoC**
+Nơi bên ngoài công bố **IoC** mà EDR Server tự kéo về theo lịch. Mỗi nguồn giữ đúng một **danh sách IoC** riêng.
+
+**Kéo thử**
+Lần kéo đầu của một **nguồn IoC**, cho Administrator xem nhận được gì và bỏ qua gì trước khi bật nguồn. Chưa **IoC** nào có hiệu lực. Khác với **luật phát hiện** ở chế độ Chạy thử.
+
+**Bản kéo chờ xác nhận**
+Kết quả kéo làm mất quá nửa **danh sách IoC** của nguồn. EDR Server giữ danh sách cũ cho tới khi Administrator xác nhận.
 
 **Thu hồi IoC**
-Đánh dấu một **IoC** là sai ở mọi **danh sách IoC** đang có nó. Lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại.
+Đánh dấu một **IoC** là sai ở mọi **danh sách IoC** đang có nó. Ở danh sách nhập từ tệp, lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại. Ở danh sách của **nguồn IoC**, chỉ khi nguồn phát hành phiên bản mới hơn của chính IoC đó; kéo lại phiên bản cũ thì vẫn là đã thu hồi.
 
 **Loại trừ**
-Khai rằng một giá trị không bao giờ là dấu hiệu xấu với tổ chức, kể cả khi **danh sách IoC** nhập sau có nó.
+Khai rằng một giá trị không bao giờ là dấu hiệu xấu với tổ chức, kể cả khi **danh sách IoC** nhập hoặc kéo về sau có nó.
 
 **Truy vấn đã lưu**
 Một câu truy vấn trên trang Sự kiện được đặt tên để chạy lại, của một người dùng hoặc chia sẻ cho cả đội. Chạy truy vấn được chia sẻ vẫn chỉ thấy **sự kiện** trong phạm vi nhóm của người chạy.
