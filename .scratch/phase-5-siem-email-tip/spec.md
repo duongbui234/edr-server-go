@@ -6,7 +6,7 @@ Status: ready-for-agent
 
 **Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.18 mục 9.10 bước 14, 9.11, 9.12 bước 8–9, 11.7; [ADR 0017](../../docs/adr/0017-gui-siem-bang-go-trong-integration-service.md) cho việc gửi SIEM; [06.17](../../docs/06-thiet-ke-chi-tiet/17-ioc.md) cho danh sách IoC; [06.19](../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) cho bản tin cảnh báo và CEF; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md) cho outbox. Khi spec và thiết kế lệch nhau, thiết kế đúng.
 
-**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả ba đợt. Chưa có LLD nào. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q14), nên [27 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 11, 19. LLD đổi yêu cầu nào thì sửa ticket của đợt đó. Đợt 2 và Đợt 3 không chờ nhau. Ticket 20 (nhập tệp STIX) chỉ chờ LLD của nó, không chờ Đợt 1.
+**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả ba đợt. Chưa có LLD nào. Mỗi đợt cần LLD được duyệt trước khi viết mã (Q14), nên [27 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 11, 19. LLD đổi yêu cầu nào thì sửa ticket của đợt đó. Đợt 2 và Đợt 3 không chờ nhau. Ticket 20 (nhập tệp STIX) chỉ chờ LLD của nó, không chờ Đợt 1.
 
 ## Problem Statement
 

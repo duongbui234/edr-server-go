@@ -1,6 +1,6 @@
 # 01: LLD Integration Service và gửi SIEM
 
-**What to build:** Bản thiết kế chi tiết của container Integration Service: phần kết nối ra ngoài dùng chung cho cả ba đợt, và việc gửi cảnh báo sang SIEM. Người dùng duyệt trước khi viết mã Đợt 1. Xem [spec Phase 5](../spec.md), nhu cầu 1–22, mục Ranh giới, Kết nối ra ngoài và SIEM.
+**What to build:** Bản thiết kế chi tiết của container Integration Service: phần kết nối ra ngoài dùng chung cho cả ba đợt, và việc gửi cảnh báo sang SIEM. LLD được duyệt trước khi viết mã Đợt 1. Xem [spec Phase 5](../spec.md), nhu cầu 1–22, mục Ranh giới, Kết nối ra ngoài và SIEM.
 
 **Blocked by:** Không có, làm được ngay.
 
@@ -15,4 +15,4 @@
 - [ ] Chốt điểm (a), (b), (h) ở mục Further Notes của spec, và phần SIEM của điểm (g). Chốt chỗ chạy ca 10.000 bản tin.
 - [ ] Chốt tên ba quyền mới đang là đề xuất ở [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2.
 - [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
-- [ ] Người dùng đã duyệt. Ticket 02–10 sửa lại nếu LLD đổi yêu cầu.
+- [ ] LLD đã duyệt. Ticket 02–10 sửa lại nếu LLD đổi yêu cầu.

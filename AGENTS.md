@@ -17,7 +17,7 @@ edr-server-go is a personal project: the backend (EDR Server) of an endpoint det
 
 ## How the Documents Fit Together
 
-- 04.3 is the overview; the LLDs hold the detail of each part and the ADRs the reasons for the decisions. An LLD that needs a different container, topic or flow changes 04.3 first, with an ADR when the decision is hard to reverse. The owner reviews an LLD before coding.
+- 04.3 is the overview; the LLDs hold the detail of each part and the ADRs the reasons for the decisions. An LLD that needs a different container, topic or flow changes 04.3 first, with an ADR when the decision is hard to reverse. The owner decides while being grilled and does not read LLDs: the LLD's author approves it before coding, by step 5 of `docs/agents/lld-guide.md`.
 - Each flow in 04.3 mục 9 opens with a `Hiện trạng` line saying what runs on `main`. A change that finishes or adds part of a flow updates that line, and the matching diagram when a dashed box becomes real.
 - "bản 01/04" and M1 in older text name the first planned release.
 - When pages disagree, the newest dated decision governs. Bringing another page in line is a separate change.
@@ -56,7 +56,7 @@ When you edit code, comment the lines you touch to this standard.
 
 Note a substantive revision of the plan or an LLD in a `**Thay đổi dd/mm/yyyy**` line under the title block: the decision source as `(người dùng, dd/mm/yyyy)`, then numbered items (1), (2), … In each item, list the sections already updated under `Sửa theo:` and those still inconsistent under `Chưa sửa theo:`. A later line that resolves those says so explicitly. Older lines are history: keep their wording. Track open items in the document's `Việc còn mở` table.
 
-Decisions in the body follow the same split: `Đã chốt (người dùng, dd/mm/yyyy)` for decided items, "Đề xuất của người viết, chưa chốt" for author proposals. "PO" and "Techlead" in older lines are historical roles; the owner now decides both.
+Decisions in the body follow the same split: `Đã chốt (người dùng, dd/mm/yyyy)` for what the owner decided, `Đã chốt (tự duyệt, dd/mm/yyyy)` for what an LLD's author settled, "Đề xuất của người viết, chưa chốt" for author proposals. "PO" and "Techlead" in older lines are historical roles; the owner now decides both.
 
 ## Build, Test and Lab
 
@@ -76,7 +76,7 @@ Khi người dùng yêu cầu giải thích một đoạn code, một hàm hay c
 
 ## Viết LLD
 
-Trước khi viết, sửa hay review một LLD trong `docs/06-thiet-ke-chi-tiet/`, đọc `docs/agents/lld-guide.md`: các bước tới lúc người dùng duyệt, khuôn các mục và câu hỏi soát lỗi.
+Trước khi viết, sửa hay review một LLD trong `docs/06-thiet-ke-chi-tiet/`, đọc `docs/agents/lld-guide.md`: các bước tới lúc tự duyệt, khuôn các mục và câu hỏi soát lỗi.
 
 ## Hoàn thành một phase
 
