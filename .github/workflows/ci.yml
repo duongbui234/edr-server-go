@@ -147,7 +147,7 @@ jobs:
           go-version-file: lab/mtls/go.mod
       - run: make lab-mtls
 
-  # Bốn lab dưới đây dùng cùng dải IP cố định của mạng ingress, nhưng mỗi job có
+  # Năm lab dưới đây dùng cùng dải IP cố định của mạng ingress, nhưng mỗi job có
   # máy riêng nên chạy song song được. Không có job build image riêng: lab-smoke
   # build đủ các image đó bằng "up --build".
   lab-console:
@@ -178,6 +178,18 @@ jobs:
         env:
           # Bỏ phần 2: các test Go đó nằm trong test/integration, job test đã chạy.
           EDR_LAB_EVENTS_GO_TESTS: "0"
+
+  lab-siem:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # Build vài image rồi vài phút phần Compose: tồn 10.000 bản tin phải hết trong 5 phút,
+    # nên quá hạn này là treo.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Project Compose tạm tự dọn khi xong, kể cả khi lỗi (in log trước khi dọn).
+      - run: make lab-siem
 
   lab-smoke:
     needs: changes

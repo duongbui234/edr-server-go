@@ -19,14 +19,14 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check check-fast ci-scope-selftest test-unit test-shard proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
+.PHONY: check check-fast ci-scope-selftest test-unit test-shard proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-siem lab-load lab-upgrade lab-down lab-clean
 
 # Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
 # tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
 #
 # Không có images: lab-smoke dựng lab bằng "up --build", tức đã build đủ các
 # image đó.
-check: ci-scope-selftest proto vector-bin-check lint test secrets console-check lab-mtls lab-smoke lab-down lab-events lab-upgrade lab-console
+check: ci-scope-selftest proto vector-bin-check lint test secrets console-check lab-mtls lab-smoke lab-down lab-events lab-siem lab-upgrade lab-console
 
 # Các test Go mà lab-events chạy ở phần 2 nằm trong test/integration, và "test"
 # ở trên đã chạy chúng. Biến này chỉ có hiệu lực khi chạy qua "make check";
@@ -180,6 +180,12 @@ lab-smoke: lab-env
 # tạm; không đụng lab làm việc.
 lab-events:
 	scripts/lab-events.sh
+
+# SIEM hỏng rồi chạy lại thì không sót dòng nào (ticket 07 Phase 5, LLD 06.22 mục 14):
+# 10.000 bản tin tồn rồi đẩy hết trong 5 phút, và giết bộ nhận rồi Integration Service giữa
+# lúc gửi. Chạy trên project Compose tạm với cổng riêng; không đụng lab làm việc.
+lab-siem:
+	scripts/lab-siem.sh
 
 # Thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải Phase 2B"): tải đều
 # 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút; mỗi bài một
