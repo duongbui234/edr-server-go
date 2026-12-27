@@ -164,7 +164,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	// lúc khởi động; lời gọi đầu tiên mới nối và lỗi thì tuyến trả 503.
 	var integrationClient integrationv1.IntegrationServiceClient
 	if cfg.IntegrationServiceAddr != "" {
-		integrationConn, err := dialInternal(cfg.IntegrationServiceAddr, identity, mtls.IntegrationService, integrationRPCTimeout)
+		// Hạn của kết nối là hạn dài nhất (gửi bản thử); các tuyến khác tự đặt hạn ngắn hơn.
+		integrationConn, err := dialInternal(cfg.IntegrationServiceAddr, identity, mtls.IntegrationService, siemTestRPCTimeout)
 		if err != nil {
 			return fmt.Errorf("tạo kết nối tới Integration Service: %w", err)
 		}

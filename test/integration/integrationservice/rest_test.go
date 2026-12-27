@@ -36,7 +36,19 @@ import (
 const consoleOrigin = "https://console.test" // Origin mà API Gateway của test chấp nhận.
 
 // console là cổng HTTPS thật của API Gateway, nối Identity & Access thật.
-type console struct{ http *httptest.Server }
+type console struct {
+	http *httptest.Server // Cổng HTTPS mà test gọi như trình duyệt.
+	iam  *sql.DB          // Database của Identity & Access, mở bằng superuser để đọc kiểm toán.
+}
+
+// denied đếm bản ghi access_denied mà Identity & Access đã ghi cho một hành động.
+func (c console) denied(t *testing.T, action string) int {
+	t.Helper()
+	var count int
+	require.NoError(t, c.iam.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events
+		WHERE event_type = 'access_denied' AND action = $1 AND outcome = 'failure'`, action).Scan(&count))
+	return count
+}
 
 // account là một phiên đăng nhập trong test.
 type account struct {
@@ -91,7 +103,7 @@ func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceCli
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
-	return console{http: https}
+	return console{http: https, iam: open("postgres")}
 }
 
 // call gửi một yêu cầu với phiên đã cho như trình duyệt. body rỗng là không có thân.

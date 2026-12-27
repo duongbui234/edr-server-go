@@ -185,6 +185,16 @@ func TestIntegrationPermissions(t *testing.T) {
 	action, ok := routeAction("GET", "/api/v1/integrations")
 	require.True(t, ok)
 	require.Equal(t, "integrations.read", action)
+	// Xem, lưu và gửi thử đích SIEM đều đòi quyền ghi: bảng này quyết định ai làm được.
+	for _, route := range []struct{ method, template string }{
+		{"GET", "/api/v1/integrations/siem"},
+		{"PUT", "/api/v1/integrations/siem"},
+		{"POST", "/api/v1/integrations/siem/test"},
+	} {
+		action, ok := routeAction(route.method, route.template)
+		require.True(t, ok, "%s %s", route.method, route.template)
+		require.Equal(t, "integrations.write", action, "%s %s", route.method, route.template)
+	}
 	for _, tt := range []struct {
 		action          string // Tên hành động, đúng chuỗi của LLD.
 		analyst, reader bool   // SOC Analyst, Read-only có được làm không; Administrator luôn được.

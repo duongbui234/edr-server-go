@@ -105,7 +105,10 @@ var routeActions = map[string]string{
 	"PUT " + contract.SecurityPolicyPath:      contract.SecurityPolicyWriteAction,
 	"GET " + contract.AuditPath:               contract.AuditReadAction, // Kho gom kiểm toán.
 	"POST " + contract.AuditExportPath:        contract.AuditExportAction,
-	"GET " + integrations.IntegrationsPath:    integrations.IntegrationsRead, // Tình trạng kết nối ra ngoài, không có địa chỉ hay cấu hình.
+	"GET " + integrations.IntegrationsPath:    integrations.IntegrationsRead,  // Tình trạng kết nối ra ngoài, không có địa chỉ hay cấu hình.
+	"GET " + integrations.SIEMPath:            integrations.IntegrationsWrite, // Cấu hình SIEM; chỉ Administrator xem.
+	"PUT " + integrations.SIEMPath:            integrations.IntegrationsWrite, // Lưu đích SIEM; tuyến ghi nên đòi Origin và CSRF.
+	"POST " + integrations.SIEMTestPath:       integrations.IntegrationsWrite, // Gửi bản thử: mở một kết nối ra ngoài.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
