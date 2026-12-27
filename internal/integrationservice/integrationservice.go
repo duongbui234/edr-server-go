@@ -3,8 +3,8 @@
 // IoC). API Gateway gọi nó qua gRPC để đọc tình trạng và sửa cấu hình.
 //
 // Bản này khai, bật và gửi thử được đích SIEM, gửi mọi cảnh báo tới đó, và gửi lại phần
-// SIEM chưa xác nhận sau khi kết nối đứt. Chưa ghi khoảng SIEM tắt (ticket 08) và chưa báo
-// khi SIEM hỏng (ticket 09).
+// SIEM chưa xác nhận sau khi kết nối đứt, ghi khoảng SIEM tắt và gửi lại bằng tay một
+// khoảng. Chưa báo khi SIEM hỏng (ticket 09).
 package integrationservice
 
 import (
@@ -195,6 +195,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		Now:              time.Now,             // Đồng hồ thật.
 		TopicHead: func(ctx context.Context) (siem.Head, error) { // Lúc bật SIEM.
 			return siem.ReadHead(ctx, bus, alertcontract.Topic)
+		},
+		TopicRange: func(ctx context.Context, from time.Time) (siem.Range, error) { // Gửi lại theo giờ.
+			return siem.ReadRange(ctx, bus, alertcontract.Topic, from)
 		},
 		SiemChanged: sendLoop.Notify, // Lưu xong thì luồng đọc lại ngay.
 	})

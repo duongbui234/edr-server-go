@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  connectionErrorMessages, integrationsSchema, siemConfigSchema, siemFieldError, siemFormSchema, siemStateLabels, siemTestMessage,
-  toSaveBody, toSiemForm,
+  connectionErrorMessages, gapText, integrationsSchema, resendFieldError, resendFormSchema, resendRefusal, resendText,
+  siemConfigSchema, siemFieldError, siemFormSchema, siemStateLabels, siemTestMessage, toResendBody, toSaveBody, toSiemForm,
+  type SiemGap, type SiemResend,
 } from "./contracts";
 
 // Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng như test tích hợp của API Gateway đòi
@@ -125,5 +126,98 @@ describe("lỗi trường của cấu hình SIEM", () => {
       .toEqual({ name: "client_mode", message: "Đã đổi địa chỉ, cổng hoặc CA: phải nạp lại chứng chỉ và khoá phía EDR." });
     expect(siemFieldError("port", "OUT_OF_RANGE")).toEqual({ name: "port", message: "Cổng phải từ 1 đến 65535." });
     expect(siemFieldError("truong_la", "INVALID")).toBeUndefined();
+  });
+});
+
+// Mốc giờ giữ nguyên chuỗi của server để câu mong đợi đọc được; trang truyền hàm định dạng của trình duyệt.
+const raw = (value: string) => value;
+
+const gap: SiemGap = {
+  id: "0b5f3c7e-6a43-4d55-9a55-2a9b8f6f7a11", from: "2026-12-28T01:00:00Z", to: "2026-12-28T02:00:00Z",
+  resent: false, lost: false,
+};
+
+const resend: SiemResend = {
+  id: "3f0d5a1e-9f0c-4d8a-9c41-6b7a3f2c1d90", state: "running", from: "2026-12-28T01:00:00Z", to: "2026-12-28T02:00:00Z",
+  sent_count: 120, sent_until: "2026-12-28T01:30:00Z", error_code: "",
+};
+
+describe("khoảng chưa gửi", () => {
+  // Đúng hai câu của 06.22 mục 11, và chỉ khoảng đã đóng, chưa mất, chưa gửi lại mới có nút "Gửi lại".
+  it("nói khoảng nào chưa gửi, khoảng nào đã mất", () => {
+    expect(gapText(gap, raw)).toEqual({ text: "Chưa gửi: từ 2026-12-28T01:00:00Z đến 2026-12-28T02:00:00Z", resendable: true });
+    expect(gapText({ ...gap, lost: true }, raw)).toEqual({
+      text: "Đã mất: từ 2026-12-28T01:00:00Z đến 2026-12-28T02:00:00Z, quá hạn lưu, không gửi lại được", resendable: false,
+    });
+    expect(gapText({ ...gap, to: null }, raw)).toEqual({ text: "Chưa gửi: từ 2026-12-28T01:00:00Z, SIEM đang tắt", resendable: false });
+    expect(gapText({ ...gap, resent: true }, raw)).toEqual({
+      text: "Đã gửi lại: từ 2026-12-28T01:00:00Z đến 2026-12-28T02:00:00Z", resendable: false,
+    });
+    // Khoảng đã mất thắng "đã gửi lại": mất là điều người dùng phải biết.
+    expect(gapText({ ...gap, resent: true, lost: true }, raw).text).toMatch(/^Đã mất/);
+  });
+});
+
+describe("tiến độ gửi lại", () => {
+  const range = "2026-12-28T01:00:00Z – 2026-12-28T02:00:00Z";
+
+  it("nói đã gửi bao nhiêu dòng và tới lúc nào khi đang chạy", () => {
+    expect(resendText(resend, raw)).toBe(`Đang gửi lại khoảng ${range}, đã gửi 120 dòng, tới 2026-12-28T01:30:00Z.`);
+    expect(resendText({ ...resend, sent_count: 0, sent_until: null, error_code: "CONNECT_FAILED" }, raw))
+      .toBe(`Đang gửi lại khoảng ${range}, đã gửi 0 dòng. Đang thử lại: Không nối được (bị từ chối hoặc quá hạn 10 giây).`);
+  });
+
+  it("chỉ nói xong khi server nói done", () => {
+    expect(resendText({ ...resend, state: "done" }, raw)).toBe(`Đã gửi lại xong khoảng ${range}: 120 dòng đã lên kết nối.`);
+    expect(resendText({ ...resend, state: "done", sent_count: 0 }, raw))
+      .toBe(`Đã gửi lại xong khoảng ${range}: không có cảnh báo nào từ mức tối thiểu đang đặt.`);
+  });
+
+  // Huỷ và hỏng không bao giờ được đọc như đã xong.
+  it("nói vì sao bị huỷ hay không xong", () => {
+    const cases: [Partial<SiemResend>, string][] = [
+      [{ state: "cancelled" }, `Đã huỷ lần gửi lại khoảng ${range}, sau 120 dòng.`],
+      [{ state: "cancelled", error_code: "SIEM_DISABLED" }, `Đã huỷ lần gửi lại khoảng ${range} vì SIEM bị tắt, sau 120 dòng.`],
+      [{ state: "cancelled", error_code: "DESTINATION_CHANGED" }, `Đã huỷ lần gửi lại khoảng ${range} vì đích SIEM đã đổi, sau 120 dòng.`],
+      [{ state: "failed", error_code: "RANGE_EXPIRED" },
+        `Không gửi lại được hết khoảng ${range}: một phần bản ghi của khoảng đã bị xoá theo hạn lưu. Đã gửi 120 dòng.`],
+      [{ state: "failed", error_code: "MA_LA" }, `Không gửi lại được hết khoảng ${range}: mã MA_LA. Đã gửi 120 dòng.`],
+    ];
+    for (const [change, text] of cases) {
+      expect(resendText({ ...resend, ...change }, raw)).toBe(text);
+      expect(text).not.toMatch(/xong|thành công|đã nhận/);
+    }
+  });
+
+  it("đổi lời từ chối của server thành câu", () => {
+    expect(resendRefusal("SIEM_DISABLED")).toBe("SIEM đang tắt. Hãy bật rồi gửi lại.");
+    expect(resendRefusal("SIEM_RESEND_RUNNING")).toBe("Đang có một lần gửi lại. Hãy chờ nó xong hoặc huỷ nó.");
+    expect(resendRefusal("SIEM_RESEND_NOT_RUNNING")).toBe("Lần gửi lại này đã kết thúc.");
+    expect(resendRefusal("MA_LA")).toBeUndefined();
+  });
+});
+
+describe("form gửi lại theo khoảng giờ", () => {
+  it("đòi đủ hai mốc và Đến sau Từ", () => {
+    const paths = (value: { from: string; to: string }) => resendFormSchema.safeParse(value).error?.issues.map((issue) => issue.path[0]);
+    expect(paths({ from: "2026-12-28T01:00", to: "2026-12-28T02:00" })).toBeUndefined();
+    expect(paths({ from: "", to: "" })).toEqual(["from", "to"]);
+    expect(paths({ from: "2026-12-28T02:00", to: "2026-12-28T02:00" })).toEqual(["to"]);
+  });
+
+  // Ô datetime-local cho giờ của trình duyệt; API nhận UTC, mịn tới mili giây.
+  it("gửi hai mốc theo UTC", () => {
+    expect(toResendBody({ from: "2026-12-28T01:00", to: "2026-12-28T02:00:00.500" })).toEqual({
+      from: new Date("2026-12-28T01:00").toISOString(), to: new Date("2026-12-28T02:00:00.500").toISOString(),
+    });
+  });
+
+  it("đặt lỗi 422 đúng ô", () => {
+    expect(resendFieldError("from", "OUT_OF_RANGE"))
+      .toEqual({ name: "from", message: "Mốc này phải nằm trong 7 ngày gần nhất." });
+    expect(resendFieldError("to", "INVALID")).toEqual({ name: "to", message: "Phải sau mốc Từ." });
+    expect(resendFieldError("from", "INVALID")).toEqual({ name: "from", message: "Giá trị không hợp lệ." });
+    expect(resendFieldError("to", "REQUIRED")).toEqual({ name: "to", message: "Không được để trống." });
+    expect(resendFieldError("gap_id", "INVALID")).toBeUndefined();
   });
 });

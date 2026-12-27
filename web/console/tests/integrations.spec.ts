@@ -110,6 +110,27 @@ const pem = (label: string) => `-----BEGIN ${label}-----\nAAAA\n-----END ${label
 
 type Answer = { status: number; json: object };
 
+const resendID = "3f0d5a1e-9f0c-4d8a-9c41-6b7a3f2c1d90";
+const gapID = "0b5f3c7e-6a43-4d55-9a55-2a9b8f6f7a11";
+
+// Ba khoảng, mới trước: còn gửi lại được, đã mất, đã gửi lại.
+const gaps = [
+  { id: gapID, from: "2026-12-28T01:00:00Z", to: "2026-12-28T02:00:00Z", resent: false, lost: false },
+  { id: "c1a0f6b2-7d1e-4a4b-8c33-1f9b2e5d4a02", from: "2026-12-20T01:00:00Z", to: "2026-12-20T02:00:00Z", resent: false, lost: true },
+  { id: "d2b1a7c3-8e2f-4b5c-9d44-2a0c3f6e5b13", from: "2026-12-27T01:00:00Z", to: "2026-12-27T02:00:00Z", resent: true, lost: false },
+];
+
+// Lần gửi lại đang chạy, đúng hợp đồng của GET /integrations.
+const running = {
+  id: resendID, state: "running", from: "2026-12-28T01:00:00Z", to: "2026-12-28T02:00:00Z",
+  sent_count: 120, sent_until: "2026-12-28T01:30:00Z", error_code: "",
+};
+
+// Thẻ tình trạng của một SIEM đang gửi; change ghi đè trường cần thử.
+const connected = (change: object) => ({ siem: {
+  ...notConfigured.siem, state: "connected", updated_at: "2026-12-28T03:04:06Z", ...change,
+} });
+
 // API giả cho form của Administrator. config là thân GET hiện tại; write và send là câu trả lời của PUT và
 // của bản thử. bodies giữ mọi thân PUT, reads đếm số lần đọc cấu hình.
 async function mockSIEM(page: Page, config: object) {
@@ -118,6 +139,10 @@ async function mockSIEM(page: Page, config: object) {
     overview: notConfigured as object, // Thân GET /integrations mà thẻ tình trạng đọc.
     reads: 0,
     bodies: [] as unknown[],
+    resends: [] as unknown[], // Thân mọi lượt POST …/siem/resends.
+    cancels: [] as string[], // Đường dẫn mọi lượt huỷ.
+    resend: (): Answer => ({ status: 202, json: { id: resendID } }),
+    cancel: (): Answer => ({ status: 200, json: {} }),
     write: (): Answer => ({ status: 200, json: { version: 1 } }),
     send: (): Answer => ({ status: 200, json: { written: true, code: "EDR-TEST-7K3Q9F2M", error_code: "" } }),
   };
@@ -141,6 +166,12 @@ async function mockSIEM(page: Page, config: object) {
       await route.fulfill(server.write());
     } else if (path === "/api/v1/integrations/siem/test" && method === "POST") {
       await route.fulfill(server.send());
+    } else if (path === "/api/v1/integrations/siem/resends" && method === "POST") {
+      server.resends.push(route.request().postDataJSON());
+      await route.fulfill(server.resend());
+    } else if (path.startsWith("/api/v1/integrations/siem/resends/") && method === "POST") {
+      server.cancels.push(path);
+      await route.fulfill(server.cancel());
     } else {
       await route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
     }
@@ -306,8 +337,10 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`form SIEM đạt axe trên màn hình hẹp, nền ${colorScheme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await mockSIEM(page, configured);
+    const server = await mockSIEM(page, configured);
+    server.overview = connected({ gaps, resend: running });
     await page.goto("/integrations");
+    await expect(page.getByRole("button", { name: "Huỷ lần gửi lại" })).toBeVisible();
     await caGroup(page).getByRole("radio", { name: "Thay bằng CA khác" }).check();
     await clientGroup(page).getByRole("radio", { name: "Nạp chứng chỉ và khoá mới" }).check();
     await save(page).click(); // Lỗi của ba ô PEM còn trống.
@@ -321,5 +354,116 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(violations).toEqual([]);
     // Không có gì tràn ngang trên màn hình 390 px.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+}
+
+const card = (page: Page) => page.getByRole("region", { name: "SIEM" });
+const rangeForm = (page: Page) => page.getByRole("form", { name: "Gửi lại theo khoảng giờ" });
+const gapItem = (page: Page, text: string | RegExp) => card(page).getByRole("listitem").filter({ hasText: text });
+
+test("gửi lại một khoảng chưa gửi, xem tiến độ rồi huỷ", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = connected({ gaps });
+  await page.goto("/integrations");
+  await expect(gapItem(page, /^Chưa gửi: từ .* đến /)).toHaveCount(1);
+  await expect(gapItem(page, /Đã mất: từ .* đến .*, quá hạn lưu, không gửi lại được/)).toHaveCount(1);
+  await expect(gapItem(page, /Đã gửi lại: từ /)).toHaveCount(1);
+  // Chỉ khoảng còn gửi lại được mới có nút.
+  const button = card(page).getByRole("button", { name: "Gửi lại", exact: true });
+  await expect(button).toHaveCount(1);
+  await expect(button).toHaveAccessibleDescription(/^Chưa gửi: từ /);
+
+  server.resend = () => {
+    server.overview = connected({ gaps, resend: running });
+    return { status: 202, json: { id: resendID } };
+  };
+  await button.focus();
+  await page.keyboard.press("Enter");
+  // Nút bị khoá trong lúc đang chạy nên focus về câu báo, không rơi mất.
+  await expect(card(page).getByText("Đã tạo lần gửi lại.")).toBeVisible();
+  await expect(card(page).getByText("Đã tạo lần gửi lại.").locator("..")).toBeFocused();
+  expect(server.resends).toEqual([{ gap_id: gapID }]);
+  await expect(card(page).getByText(/Đang gửi lại khoảng .*, đã gửi 120 dòng, tới /)).toBeVisible();
+  await expect(button).toBeDisabled();
+  await expect(rangeForm(page).getByRole("button", { name: "Gửi lại khoảng này" })).toBeDisabled();
+
+  server.cancel = () => {
+    server.overview = connected({ gaps, resend: { ...running, state: "cancelled" } });
+    return { status: 200, json: {} };
+  };
+  await card(page).getByRole("button", { name: "Huỷ lần gửi lại" }).click();
+  await expect(card(page).getByText("Đã huỷ lần gửi lại.")).toBeVisible();
+  expect(server.cancels).toEqual([`/api/v1/integrations/siem/resends/${resendID}/cancel`]);
+  await expect(card(page).getByText(/Đã huỷ lần gửi lại khoảng .*, sau 120 dòng\./)).toBeVisible();
+  await expect(card(page).getByRole("button", { name: "Huỷ lần gửi lại" })).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await expect(page.locator("body")).not.toContainText(/thành công|SIEM đã nhận/);
+});
+
+test("gửi lại theo khoảng giờ, lỗi hiện tại ô và lời từ chối thành câu", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = connected({});
+  await page.goto("/integrations");
+  const from = rangeForm(page).getByLabel("Từ", { exact: true });
+  const to = rangeForm(page).getByLabel("Đến", { exact: true });
+  const submit = rangeForm(page).getByRole("button", { name: "Gửi lại khoảng này" });
+
+  await submit.click(); // Bỏ trống: chặn ngay ở trang.
+  await expect(from).toHaveAttribute("aria-invalid", "true");
+  await expect(from).toHaveAccessibleDescription(/Không được để trống/);
+  expect(server.resends).toEqual([]);
+
+  await from.fill("2026-12-28T01:00");
+  await to.fill("2026-12-28T02:00");
+  server.resend = () => ({ status: 422, json: { code: "VALIDATION_FAILED", fields: { from: "OUT_OF_RANGE" } } });
+  await submit.click();
+  await expect(from).toHaveAccessibleDescription(/7 ngày gần nhất/);
+  await expect(from).toBeFocused();
+
+  server.resend = () => ({ status: 409, json: { code: "SIEM_RESEND_RUNNING" } });
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Đang có một lần gửi lại" })).toBeVisible();
+
+  server.resend = () => ({ status: 202, json: { id: resendID } });
+  await submit.click();
+  await expect(card(page).getByText("Đã tạo lần gửi lại.")).toBeVisible();
+  // Hai mốc đi ra theo UTC, đổi từ giờ của trình duyệt.
+  const sent = await page.evaluate(() => ({
+    from: new Date("2026-12-28T01:00").toISOString(), to: new Date("2026-12-28T02:00").toISOString(),
+  }));
+  expect(server.resends.at(-1)).toEqual(sent);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("SIEM đang tắt thì thấy khoảng chưa gửi nhưng chưa gửi lại được", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.overview = connected({ state: "disabled", gaps: [{ ...gaps[0], to: null }, gaps[2], { ...gaps[0], id: gaps[1].id }] });
+  await page.goto("/integrations");
+  await expect(gapItem(page, /Chưa gửi: từ .*, SIEM đang tắt/)).toHaveCount(1);
+  await expect(card(page).getByRole("button", { name: "Gửi lại", exact: true })).toBeDisabled();
+  await expect(rangeForm(page).getByRole("button", { name: "Gửi lại khoảng này" })).toBeDisabled();
+  await expect(card(page).getByText("Bật SIEM để gửi lại.")).toBeVisible();
+});
+
+for (const role of ["soc_analyst", "read_only"]) {
+  test(`${role} thấy khoảng chưa gửi và tiến độ nhưng không có nút hay form`, async ({ page }) => {
+    await page.route("**/api/v1/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/auth/session") {
+        await route.fulfill({ json: {
+          user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role, password_change_required: false,
+          csrf_token: "a".repeat(43), idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
+        } });
+      } else if (path === "/api/v1/integrations") {
+        await route.fulfill({ json: connected({ gaps, resend: running }) });
+      } else {
+        await route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
+      }
+    });
+    await page.goto("/integrations");
+    await expect(gapItem(page, /^Chưa gửi: từ /)).toHaveCount(1);
+    await expect(card(page).getByText(/Đang gửi lại khoảng .*, đã gửi 120 dòng/)).toBeVisible();
+    await expect(card(page).getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("form")).toHaveCount(0);
   });
 }

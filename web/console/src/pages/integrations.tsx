@@ -5,6 +5,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { connectionErrorMessages, integrationsSchema, siemStateLabels, type SiemStatus } from "../integrations/contracts";
+import { dateTime, SiemResend } from "../integrations/siem-resend";
 import { SiemSettings } from "../integrations/siem-settings";
 
 // Trang Tích hợp (06.22 mục 11): một thẻ cho mỗi kết nối ra ngoài, nay chỉ có SIEM. Cả ba vai trò mở được;
@@ -33,9 +34,11 @@ function IntegrationsStatus() {
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
     queryFn: async ({ signal }) => integrationsSchema.parse(await request<unknown>("/integrations", { signal })),
     // Tình trạng đổi mà không ai bấm gì, nên tự tải lại. Đang không nối được (gồm vài giây ngay sau khi bật)
-    // thì hỏi dày hơn, để thẻ không báo lỗi lâu sau khi đã nối được. Tải lỗi thì dừng, chờ nút "Thử lại".
+    // hoặc đang gửi lại thì hỏi dày hơn, để thẻ không báo lỗi hay tiến độ cũ lâu. Tải lỗi thì dừng, chờ nút
+    // "Thử lại".
     refetchInterval: (query) => query.state.status === "error" ? false
-      : query.state.data?.siem.state === "reconnecting" ? 5_000 : 30_000,
+      : query.state.data?.siem.state === "reconnecting" || query.state.data?.siem.resend?.state === "running" ? 5_000
+      : 30_000,
     refetchIntervalInBackground: false, // Tab ẩn thì không hỏi.
   });
   // Đang thử lại sau một lần lỗi thì TanStack Query quay về pending. Vẫn giữ khối báo lỗi, để nút "Thử lại"
@@ -58,7 +61,8 @@ function IntegrationsStatus() {
         {overview.isFetching ? "Đang thử lại…" : "Thử lại"}
       </Button>
     </div>}
-    {overview.isSuccess && <SiemCard siem={overview.data.siem} />}
+    {overview.isSuccess && <SiemCard siem={overview.data.siem} canResend={session?.role === "administrator"}
+      onChanged={() => overview.refetch()} />}
     {/* Theo data chứ không theo isSuccess: lượt tải lại thẻ bị lỗi không được xoá form đang gõ. */}
     {overview.data && session?.role === "administrator" && <div className="mt-5">
       <SiemSettings onSaved={() => void overview.refetch()} />
@@ -66,18 +70,17 @@ function IntegrationsStatus() {
   </>;
 }
 
-// Giờ trên thẻ: ngày và giờ tới giây, theo múi giờ của trình duyệt.
-const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium" });
-
 // Một mốc giờ từ server, kèm giá trị máy đọc được.
 function Time({ value }: { value: string }) {
   return <time dateTime={value}>{dateTime.format(new Date(value))}</time>;
 }
 
 // Thẻ của kết nối SIEM. Số bản tin chờ và tuổi bản chờ (06.22 mục 11) chưa hiện: server chưa đếm (phiếu 09).
-function SiemCard({ siem }: {
+function SiemCard({ siem, canResend, onChanged }: {
   // Tình trạng đã kiểm bằng zod, lấy từ siem của phản hồi.
   siem: SiemStatus;
+  canResend: boolean; // Phiên là Administrator: có nút và form gửi lại.
+  onChanged: () => Promise<unknown>; // Tải lại thẻ sau khi tạo hay huỷ một lần gửi lại.
 }) {
   // Tên vùng là tiêu đề thẻ, để trình đọc màn hình và test tìm đúng thẻ khi Đợt 2, 3 thêm thẻ.
   const headingId = useId();
@@ -100,5 +103,6 @@ function SiemCard({ siem }: {
         {siem.updated_at && <><dt>Cập nhật lúc</dt><dd><Time value={siem.updated_at} /></dd></>}
       </dl>
     )}
+    <SiemResend siem={siem} canResend={canResend} onChanged={onChanged} />
   </section>;
 }

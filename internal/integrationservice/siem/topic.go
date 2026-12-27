@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -56,6 +57,64 @@ func ReadHead(ctx context.Context, client *kgo.Client, topic string) (Head, erro
 		return Head{}, fmt.Errorf("hỏi offset đầu của %s: %w", topic, err)
 	}
 	return head, nil
+}
+
+// resendMargin là phần đọc lùi khi gửi lại theo giờ (mục 6.4): bản ghi cũ mang giờ của bên
+// gửi, có thể lệch so với thứ tự trên topic.
+const resendMargin = 10 * time.Minute
+
+// Range là đoạn topic mà một lần gửi lại theo giờ phải đọc.
+type Range struct {
+	TopicID [16]byte        // Topic của các offset dưới đây.
+	Start   map[int32]int64 // partition → offset đầu tiên có giờ ≥ from − 10 phút.
+	End     map[int32]int64 // partition → cuối topic lúc hỏi: điểm dừng.
+	// Truncated: có partition đã xoá bản ghi mà không còn bản nào cũ hơn from, nên không thể
+	// biết đã xoá mất bản nào của đầu khoảng hay chưa.
+	Truncated bool
+}
+
+// ReadRange hỏi đoạn topic của một lần gửi lại có đầu khoảng from. Trả lỗi khi broker không
+// trả lời được hoặc topic không có.
+func ReadRange(ctx context.Context, client *kgo.Client, topic string, from time.Time) (Range, error) {
+	head, err := ReadHead(ctx, client, topic)
+	if err != nil {
+		return Range{}, err
+	}
+	partitions := make([]kmsg.MetadataResponseTopicPartition, 0, len(head.Ends))
+	for partition := range head.Ends {
+		p := kmsg.NewMetadataResponseTopicPartition()
+		p.Partition = partition
+		partitions = append(partitions, p)
+	}
+	// Offset đầu tiên có giờ ≥ at; không có bản nào như vậy thì broker trả -1: cuối topic.
+	since := func(at time.Time) (map[int32]int64, error) {
+		offsets, err := listOffsets(ctx, client, topic, partitions, at.UnixMilli())
+		if err != nil {
+			return nil, fmt.Errorf("hỏi offset theo giờ của %s: %w", topic, err)
+		}
+		for partition, offset := range offsets {
+			if offset < 0 {
+				offsets[partition] = head.Ends[partition]
+			}
+		}
+		return offsets, nil
+	}
+	out := Range{TopicID: head.TopicID, End: head.Ends}
+	if out.Start, err = since(from.Add(-resendMargin)); err != nil {
+		return Range{}, err
+	}
+	atFrom, err := since(from)
+	if err != nil {
+		return Range{}, err
+	}
+	for partition, offset := range atFrom {
+		// Đầu topic khác 0 là đã từng xoá; không còn bản nào đứng trước from là phần bị xoá có
+		// thể chạm tới khoảng cần gửi.
+		if start := head.Starts[partition]; start > 0 && offset <= start {
+			out.Truncated = true
+		}
+	}
+	return out, nil
 }
 
 // Hai mốc giờ đặc biệt của ListOffsets.

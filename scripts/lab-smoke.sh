@@ -825,6 +825,40 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   "${compose[@]}" start siem-receiver
   check "SIEM chạy lại thì nhận dòng của cảnh báo phát lúc nó ngừng" eventually 90 siem_certutil "$certutil_down"
 
+  # Tắt, bật lại và gửi lại đúng khoảng chưa gửi (LLD 06.22 mục 6.3 và 6.4, phiếu 08 Phase 5). Cảnh báo phát
+  # lúc tắt không tự gửi; trang nêu khoảng đó, và nút "Gửi lại" (API mà Console gọi) đưa nó tới SIEM.
+  # siem_overview in thân GET /api/v1/integrations.
+  siem_overview() { console_curl -b "$jar" "$console_base/api/v1/integrations"; }
+  siem_version=$((siem_version + 1)) # Lần bật ở trên.
+  check "tắt gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: false}')
+  siem_version=$((siem_version + 1))
+  # siem_gap_open đạt khi luồng gửi đã áp lần tắt: khoảng mới nhất chưa có điểm cuối.
+  siem_gap_open() { siem_overview | jq -e '.siem.gaps[0] | . != null and .to == null' >/dev/null; }
+  check "tắt rồi thì trang thấy một khoảng chưa gửi đang mở" eventually 60 siem_gap_open
+  certutil_off="$(certutil_agent siem-off)"
+  check "SIEM tắt: Agent vẫn gửi được ba sự kiện certutil" certutil_sent siem-off "$certutil_off"
+  check "SIEM tắt: Alert Management vẫn ghi cảnh báo" eventually 60 certutil_once "$certutil_off"
+  check "bật lại gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: true}')
+  siem_version=$((siem_version + 1))
+  # siem_gap_id in ID của khoảng mới nhất khi nó đã đóng, rỗng khi chưa.
+  siem_gap_id() { siem_overview | jq -r '.siem.gaps[0] | select(.to != null) | .id'; }
+  siem_gap_closed() { test -n "$(siem_gap_id)"; }
+  check "bật lại thì khoảng chưa gửi có điểm cuối" eventually 60 siem_gap_closed
+  gap_id="$(siem_gap_id || true)"
+  check "gửi lại đúng khoảng chưa gửi được nhận" grep -qE '"id":"[0-9a-f-]{36}"' \
+    <(console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d "{\"gap_id\":\"$gap_id\"}" "$console_base/api/v1/integrations/siem/resends")
+  # siem_resent đạt khi lần gửi lại đã xong và khoảng được đánh dấu đã gửi lại.
+  siem_resent() {
+    siem_overview | jq -e --arg gap "$gap_id" \
+      '.siem.resend.state == "done" and any(.siem.gaps[]; .id == $gap and .resent)' >/dev/null
+  }
+  check "lần gửi lại xong và khoảng được đánh dấu đã gửi lại" eventually 90 siem_resent
+  # siem_certutil đòi đúng một dòng mang AlertID của cảnh báo, nên cũng bắt được lần gửi hai lần.
+  check "SIEM nhận dòng của cảnh báo phát lúc tắt, cùng AlertID" eventually 60 siem_certutil "$certutil_off"
+
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"

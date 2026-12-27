@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
+	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
@@ -79,6 +81,40 @@ func (s *Store) SiemStatus(ctx context.Context) (siemStatus, error) {
 		return siemStatus{}, fmt.Errorf("đọc tình trạng SIEM: %w", err)
 	}
 	return out, nil
+}
+
+// maxGaps là số khoảng chưa gửi tối đa trả cho trang Tích hợp (mục 9.1).
+const maxGaps = 20
+
+// siemGap là một khoảng chưa gửi như trang Tích hợp thấy; offset của nó ở lại trong kho.
+type siemGap struct {
+	ID     uuid.UUID    // Để gửi lại đúng khoảng này.
+	From   time.Time    // Giờ trên topic của bản đầu, hoặc giờ tắt.
+	To     sql.NullTime // Giờ bật lại; NULL: SIEM còn đang tắt.
+	Lost   bool         // Topic đã xoá bản ghi.
+	Resent bool         // Một lần gửi lại đúng khoảng này đã xong.
+}
+
+// SiemGaps đọc các khoảng chưa gửi, mới trước, tối đa maxGaps.
+func (s *Store) SiemGaps(ctx context.Context) ([]siemGap, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, from_time, to_time, lost, resent FROM siem_gap
+		ORDER BY from_time DESC, id LIMIT $1`, maxGaps)
+	if err != nil {
+		return nil, fmt.Errorf("đọc khoảng chưa gửi: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var gaps []siemGap
+	for rows.Next() {
+		var gap siemGap
+		if err := rows.Scan(&gap.ID, &gap.From, &gap.To, &gap.Lost, &gap.Resent); err != nil {
+			return nil, fmt.Errorf("đọc khoảng chưa gửi: %w", err)
+		}
+		gaps = append(gaps, gap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("đọc khoảng chưa gửi: %w", err)
+	}
+	return gaps, nil
 }
 
 // SiemConfig đọc cấu hình đích SIEM. found=false khi chưa ai khai.
@@ -167,6 +203,20 @@ func (s *Store) SaveSiemConfig(ctx context.Context, expected uint64, actor uuid.
 		return 0, fmt.Errorf("ghi cấu hình SIEM: %w", err)
 	} else if changed == 0 {
 		return 0, errVersionConflict
+	}
+	// Tắt hay đổi đích thì lần gửi lại đang chạy dừng ngay trong giao dịch này (mục 6.1), để
+	// sau khi người dùng được trả lời không dòng nào của nó được ghi thêm.
+	stopped := ""
+	switch {
+	case current.Enabled && !next.Enabled:
+		stopped = contract.CodeSIEMDisabled
+	case found && destinationOf(current) != destinationOf(next):
+		stopped = contract.CodeDestinationChanged
+	}
+	if stopped != "" {
+		if err := stopResend(ctx, tx, stopped); err != nil {
+			return 0, err
+		}
 	}
 	if err := s.audit.Write(ctx, tx, event); err != nil {
 		return 0, err

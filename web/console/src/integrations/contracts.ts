@@ -31,7 +31,7 @@ const gapSchema = z.object({
 // Lần gửi lại bằng tay gần nhất.
 const resendSchema = z.object({
   id: z.string(), // Để huỷ.
-  state: z.string(), // running, done, cancelled hoặc failed.
+  state: z.enum(["running", "done", "cancelled", "failed"]), // Giá trị lạ làm cả phản hồi thành lỗi, như state của SIEM.
   from: time, // Đầu khoảng gửi lại.
   to: time, // Cuối khoảng gửi lại.
   sent_count: z.number().int().nonnegative(), // Số dòng đã gửi.
@@ -55,6 +55,8 @@ export const integrationsSchema = z.object({
   }),
 });
 export type SiemStatus = z.infer<typeof integrationsSchema>["siem"]; // Thứ thẻ tình trạng vẽ.
+export type SiemGap = z.infer<typeof gapSchema>; // Một dòng của danh sách khoảng chưa gửi.
+export type SiemResend = z.infer<typeof resendSchema>; // Lần gửi lại gần nhất.
 
 // ---------------------------------------------------------------------------------------------------
 // Cấu hình đích SIEM và bản thử (06.22 mục 9.2 và 11). Chỉ Administrator gọi được. API Gateway dựng thân ở
@@ -216,4 +218,87 @@ export function siemFieldError(field: string, code: string): { name: keyof SiemF
   if (name === "port" && code === "OUT_OF_RANGE") message = "Cổng phải từ 1 đến 65535.";
   if (name === "host" && code === "INVALID") message = "Nhập tên máy hoặc địa chỉ IP, không kèm cổng hay https://.";
   return { name, message };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Khoảng chưa gửi và gửi lại bằng tay (06.22 mục 6.4 và 11). Không câu nào ở đây nói SIEM đã nhận: syslog không
+// có lời xác nhận, EDR chỉ biết dòng đã lên kết nối và SIEM đóng kết nối được.
+
+// Câu cho một khoảng và khoảng đó có nút "Gửi lại" hay không. format đổi mốc của server thành chữ theo múi giờ
+// trình duyệt. from, to vắng (không xảy ra với khoảng đã đóng) hiện là "không rõ".
+export function gapText({ from, to, resent, lost }: SiemGap, format: (value: string) => string) {
+  const at = (value: string | null) => value ? format(value) : "không rõ";
+  const span = `từ ${at(from)} đến ${at(to)}`;
+  // Đã mất xét trước: bản ghi không còn thì không gì khác đáng nói hơn.
+  if (lost) return { text: `Đã mất: ${span}, quá hạn lưu, không gửi lại được`, resendable: false };
+  if (!to) return { text: `Chưa gửi: từ ${at(from)}, SIEM đang tắt`, resendable: false }; // Khoảng còn mở.
+  if (resent) return { text: `Đã gửi lại: ${span}`, resendable: false };
+  return { text: `Chưa gửi: ${span}`, resendable: true };
+}
+
+// Vì sao một lần gửi lại bị huỷ hay không xong (error_code ở 06.22 mục 9.1).
+const resendReasons: Readonly<Record<string, string>> = {
+  SIEM_DISABLED: "SIEM bị tắt",
+  DESTINATION_CHANGED: "đích SIEM đã đổi",
+  RANGE_EXPIRED: "một phần bản ghi của khoảng đã bị xoá theo hạn lưu",
+};
+
+// Lần gửi lại gần nhất thành một câu. Chỉ state done mới được đọc là xong. format như ở gapText.
+export function resendText(resend: SiemResend, format: (value: string) => string): string {
+  const { state, from, to, sent_count: count, sent_until: until, error_code: code } = resend;
+  const at = (value: string | null) => value ? format(value) : "không rõ";
+  const range = `${at(from)} – ${at(to)}`;
+  switch (state) {
+    case "running": {
+      const progress = `Đang gửi lại khoảng ${range}, đã gửi ${count} dòng${until ? `, tới ${format(until)}` : ""}.`;
+      // Đang chạy mà có mã lỗi thì đó là lỗi của lần nối gần nhất, dịch vụ còn đang thử lại.
+      return code ? `${progress} Đang thử lại: ${connectionErrorMessages[code] ?? `lỗi kết nối (mã ${code})`}.` : progress;
+    }
+    case "done":
+      return count === 0
+        ? `Đã gửi lại xong khoảng ${range}: không có cảnh báo nào từ mức tối thiểu đang đặt.`
+        : `Đã gửi lại xong khoảng ${range}: ${count} dòng đã lên kết nối.`;
+    case "cancelled": {
+      const reason = code ? ` vì ${resendReasons[code] ?? `mã ${code}`}` : ""; // Không mã: Administrator bấm Huỷ.
+      return `Đã huỷ lần gửi lại khoảng ${range}${reason}, sau ${count} dòng.`;
+    }
+    case "failed":
+      return `Không gửi lại được hết khoảng ${range}: ${resendReasons[code] ?? `mã ${code}`}. Đã gửi ${count} dòng.`;
+  }
+}
+
+// Câu cho lý do server từ chối tạo hay huỷ (HTTP 409); undefined khi không phải một trong các lý do đó.
+export function resendRefusal(code: string): string | undefined {
+  return ({
+    SIEM_DISABLED: "SIEM đang tắt. Hãy bật rồi gửi lại.",
+    SIEM_RESEND_RUNNING: "Đang có một lần gửi lại. Hãy chờ nó xong hoặc huỷ nó.",
+    SIEM_RESEND_NOT_RUNNING: "Lần gửi lại này đã kết thúc.",
+  } as Readonly<Record<string, string>>)[code];
+}
+
+// Thân trả về 202 của POST …/siem/resends.
+export const resendCreatedSchema = z.object({ id: z.string() });
+
+// Form gửi lại theo khoảng giờ: giá trị của hai ô datetime-local. Hạn 7 ngày do server kiểm, vì so với đồng hồ
+// trình duyệt thì máy lệch giờ sẽ bị chặn oan.
+export const resendFormSchema = z.object({
+  from: z.string().min(1, "Không được để trống."), // Đầu khoảng, giờ của trình duyệt.
+  to: z.string().min(1, "Không được để trống."), // Cuối khoảng, giờ của trình duyệt.
+}).refine((form) => !form.from || !form.to || new Date(form.from) < new Date(form.to), {
+  path: ["to"], message: "Phải sau mốc Từ.",
+});
+export type ResendForm = z.infer<typeof resendFormSchema>;
+
+// Thân POST theo khoảng giờ. toISOString đổi giờ trình duyệt sang UTC, mịn tới mili giây như API đòi.
+export function toResendBody(form: ResendForm) {
+  return { from: new Date(form.from).toISOString(), to: new Date(form.to).toISOString() };
+}
+
+// Ô của form và câu lỗi cho một cặp (trường, mã) trong phản hồi 422; undefined khi form không có ô đó.
+export function resendFieldError(field: string, code: string): { name: keyof ResendForm; message: string } | undefined {
+  if (field !== "from" && field !== "to") return undefined;
+  let message = code === "REQUIRED" ? "Không được để trống." : "Giá trị không hợp lệ.";
+  if (code === "OUT_OF_RANGE") message = "Mốc này phải nằm trong 7 ngày gần nhất."; // Quá hạn lưu, hoặc cả khoảng ở tương lai.
+  if (field === "to" && code === "INVALID") message = "Phải sau mốc Từ.";
+  return { name: field, message };
 }

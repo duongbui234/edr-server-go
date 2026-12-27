@@ -32,6 +32,9 @@ func (g *gateway) registerIntegrations() {
 	g.protected(http.MethodGet, integrations.SIEMPath, integrations.IntegrationsWrite, g.getSIEMConfig)
 	g.protected(http.MethodPut, integrations.SIEMPath, integrations.IntegrationsWrite, g.putSIEMConfig)
 	g.protected(http.MethodPost, integrations.SIEMTestPath, integrations.IntegrationsWrite, g.testSIEM)
+	// Gửi lại và huỷ: quyết định dữ liệu nào đi ra ngoài lần nữa, nên cũng chỉ Administrator.
+	g.protected(http.MethodPost, integrations.SIEMResendsPath, integrations.IntegrationsWrite, g.startSIEMResend)
+	g.protected(http.MethodPost, integrations.SIEMResendCancelPath, integrations.IntegrationsWrite, g.cancelSIEMResend)
 }
 
 // integrationsJSON là thân GET /api/v1/integrations. Mỗi kết nối một khoá, để đợt sau

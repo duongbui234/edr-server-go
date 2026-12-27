@@ -15,6 +15,9 @@ type Store interface {
 	// Acquire thử lấy khoá gửi, không chờ. held=false: bản khác đang giữ, chưa có phiên.
 	// Lỗi khi không hỏi được kho.
 	Acquire(ctx context.Context) (session Session, held bool, err error)
+	// Resends là phần kho của việc gửi lại bằng tay. Nó đi trên kết nối riêng, không chung
+	// phiên giữ khoá, vì chạy song song với luồng chính; chỉ được dùng khi đang giữ khoá.
+	Resends() ResendStore
 }
 
 // Session là quyền làm việc khi đang giữ khoá gửi. Mọi câu của phiên đi trên đúng kết
@@ -26,8 +29,9 @@ type Session interface {
 	Unlinked(ctx context.Context, at time.Time) error
 	// Load đọc cấu hình, lần bật hay tắt còn chờ áp và vị trí của luồng.
 	Load(ctx context.Context) (State, error)
-	// Apply áp lần bật hoặc lần tắt còn chờ, trong một giao dịch.
-	Apply(ctx context.Context, at time.Time) error
+	// Apply áp lần bật hoặc lần tắt còn chờ, trong một giao dịch. Lần tắt ghi khoảng chưa
+	// gửi (mục 6.1) theo stop; lần bật đóng khoảng đang mở ở chỗ bắt đầu của nó.
+	Apply(ctx context.Context, at time.Time, stop Stop) error
 	// Window đọc tóm tắt các dòng còn giữ, để biết phải gửi lại từ đâu.
 	Window(ctx context.Context) (Window, error)
 	// Confirm ghi một lần đóng sạch (mục 6.3), trong một giao dịch: xác nhận mọi dòng nằm
@@ -67,6 +71,8 @@ type Sent struct {
 // State là ảnh chụp những gì quyết định luồng gửi làm gì tiếp.
 type State struct {
 	Enabled bool // Công tắc Bật của cấu hình đã lưu.
+	// Active: luồng đã áp một lần bật và chưa làm việc tắt của nó.
+	Active bool
 	// Pending: có lần bật hoặc lần tắt mà luồng chưa áp; phải gọi Apply trước khi gửi.
 	Pending     bool
 	MinSeverity int // Dưới mức này không gửi.
@@ -78,6 +84,17 @@ type State struct {
 	// Target dựng đích nối, mở khoá riêng đã lưu. Chỉ gọi ngay trước khi nối. Lỗi là
 	// *outbound.Error mang mã ở mục 4.3.
 	Target func() (outbound.Target, error)
+}
+
+// Stop là những gì chỉ luồng gửi biết về lần dừng, để kho ghi khoảng chưa gửi.
+type Stop struct {
+	// Clean: kết nối vừa đóng sạch và mọi dòng phải gửi lại đã được gửi lại trên nó, nên
+	// khoảng chỉ tính dòng chưa được xác nhận. false thì tính mọi dòng còn giữ, gồm cả dòng
+	// của 5 phút trước lúc đứt.
+	Clean bool
+	// Since là giờ trên topic của bản đầu tiên chưa đọc tới lúc tắt; zero khi không có bản
+	// nào hay không đọc được. Chỉ để hiện.
+	Since time.Time
 }
 
 // Batch là một đoạn liên tiếp của một partition đã xử lý xong: dòng cần gửi đã ghi lên

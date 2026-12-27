@@ -161,6 +161,14 @@ func toCertificateJSON(info *integrationv1.CertificateInfo) certificateJSON {
 	return certificateJSON{Subject: info.GetSubject(), NotAfter: optionalEventTime(info.GetNotAfter())}
 }
 
+// resendRefusals là câu trả cho mỗi lý do dịch vụ từ chối tạo hay huỷ một lần gửi lại. Lý do
+// ra HTTP 409 với mã cùng tên.
+var resendRefusals = map[string]string{
+	integrations.ReasonSIEMDisabled:     "SIEM đang tắt. Hãy bật rồi gửi lại.",
+	integrations.ReasonResendRunning:    "Đang có một lần gửi lại. Hãy chờ nó xong hoặc huỷ nó.",
+	integrations.ReasonResendNotRunning: "Lần gửi lại này đã kết thúc.",
+}
+
 // writeIntegrationError đổi lỗi của Integration Service sang REST. Chỉ các quyết định
 // nghiệp vụ đã biết đi ra; lỗi khác là 503 và thông báo gRPC không đi ra.
 //
@@ -171,6 +179,10 @@ func writeIntegrationError(w http.ResponseWriter, id string, err error) {
 	switch code, reason := status.Code(err), rpcerr.Reason(err); {
 	case code == codes.Aborted && reason == integrations.ReasonVersionConflict:
 		writeError(w, id, http.StatusConflict, codeIntegrationConflict, "Cấu hình đã được người khác lưu. Hãy tải lại rồi sửa tiếp.")
+	case code == codes.FailedPrecondition && resendRefusals[reason] != "":
+		writeError(w, id, http.StatusConflict, reason, resendRefusals[reason])
+	case code == codes.NotFound && reason == integrations.ReasonResendNotFound:
+		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không tìm thấy lần gửi lại.")
 	case code == codes.FailedPrecondition && reason == integrations.ReasonSIEMNotConfigured:
 		writeError(w, id, http.StatusConflict, codeSIEMNotConfigured, "Chưa khai SIEM. Hãy lưu cấu hình trước khi gửi thử.")
 	case code == codes.InvalidArgument && reason == integrations.ReasonValidationFailed:

@@ -92,7 +92,10 @@ CREATE TABLE siem_resend (
   error_code text, -- Vì sao cancelled hoặc failed.
   start_offsets jsonb NOT NULL, -- Offset bắt đầu đọc.
   end_offsets jsonb NOT NULL, -- Điểm dừng.
-  next_offsets jsonb, -- Đã ghi tới đâu; NULL: chưa bắt đầu.
+  next_offsets jsonb NOT NULL, -- Đã xử lý tới đâu; lúc tạo bằng start_offsets.
+  -- true: theo giờ, lúc tạo topic đã xoá hết bản cũ hơn from_time, nên đầu khoảng có thể thiếu.
+  -- Lần đó gửi phần còn lại rồi kết thúc failed, không bao giờ done.
+  truncated boolean NOT NULL DEFAULT false,
   sent_count bigint NOT NULL DEFAULT 0, -- Số dòng đã ghi, hiện làm tiến độ.
   sent_until timestamptz, -- Giờ trên topic của bản tin cuối đã ghi.
   requested_by uuid NOT NULL, -- Administrator tạo lần gửi lại.
