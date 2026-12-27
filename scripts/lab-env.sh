@@ -76,3 +76,31 @@ if [[ ! -d "$dir/store-tls" ]]; then
   mv -T "$tls_stage" "$dir/store-tls"
   echo "đã cấp chứng chỉ TLS của kho trong $dir/store-tls"
 fi
+
+# Chứng chỉ của bộ nhận SIEM giả (LLD 06.22 mục 13): một CA riêng của "tổ chức", chứng chỉ máy chủ
+# tên siem.lab và một chứng chỉ phía EDR để thử mTLS. EDR chỉ tin CA này khi Administrator nạp nó
+# trên trang Tích hợp. edr-client.key là khoá lab, chỉ lab-smoke đọc để nạp qua API.
+if [[ ! -d "$dir/receiver-tls" ]]; then
+  tls_stage="$(mktemp -d "$dir/.receiver-tls.XXXXXX")"
+  # Lần chạy lỗi không để lại bộ chứng chỉ dở; chạy trọn thì thư mục tạm đã đổi tên, không còn gì xoá.
+  trap 'rm -f "$tls_stage"/* 2>/dev/null; rmdir "$tls_stage" 2>/dev/null || true' EXIT
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+    -subj '/CN=EDR Lab SIEM CA' -addext 'basicConstraints=critical,CA:true,pathlen:0' \
+    -addext 'keyUsage=critical,keyCertSign' -keyout "$tls_stage/ca.key" -out "$tls_stage/ca.crt" 2>/dev/null
+  # Tệp mở rộng của từng lá: tên và mục đích dùng quyết định bên kia có nhận chứng chỉ hay không.
+  printf 'subjectAltName=DNS:siem.lab\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\n' >"$tls_stage/server.ext"
+  printf 'extendedKeyUsage=clientAuth\nkeyUsage=critical,digitalSignature\n' >"$tls_stage/edr-client.ext"
+  for leaf in server:siem.lab edr-client:edr-server; do
+    name="${leaf%%:*}"
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+      -subj "/CN=${leaf#*:}" -keyout "$tls_stage/$name.key" -out "$tls_stage/$name.csr" 2>/dev/null
+    openssl x509 -req -in "$tls_stage/$name.csr" -CA "$tls_stage/ca.crt" -CAkey "$tls_stage/ca.key" \
+      -CAcreateserial -days 365 -extfile "$tls_stage/$name.ext" -out "$tls_stage/$name.crt" 2>/dev/null
+  done
+  openssl verify -CAfile "$tls_stage/ca.crt" -verify_hostname siem.lab -purpose sslserver "$tls_stage/server.crt" >/dev/null
+  openssl verify -CAfile "$tls_stage/ca.crt" -purpose sslclient "$tls_stage/edr-client.crt" >/dev/null
+  rm "$tls_stage"/{ca.key,ca.srl,server.ext,edr-client.ext,server.csr,edr-client.csr}
+  chmod 0444 "$tls_stage"/* # User trong container của Filebeat chỉ cần đọc.
+  mv -T "$tls_stage" "$dir/receiver-tls"
+  echo "đã cấp chứng chỉ TLS của bộ nhận SIEM trong $dir/receiver-tls"
+fi

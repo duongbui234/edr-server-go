@@ -705,6 +705,49 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # Đường của trang Tích hợp trong lab thật: Gateway → mTLS → Integration Service → PostgreSQL.
   check "tình trạng tích hợp qua HTTPS báo chưa khai SIEM" \
     grep -q '"siem":{"state":"not_configured"' <(console_curl -b "$jar" "$console_base/api/v1/integrations")
+
+  # Bản thử SIEM đi hết đường (LLD 06.22 mục 7.4 và 13): khai bộ nhận Filebeat của lab qua đúng API mà trang
+  # Tích hợp dùng, gửi bản thử, rồi tìm nó trong thứ Filebeat đã nhận và tự đọc.
+  receiver_tls="${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../receiver-tls"
+  # siem_save lưu cấu hình SIEM. $1 = version đang có (0 khi khai lần đầu); $2 = biểu thức jq thêm trường vào
+  # thân, được dùng $cert và $key. Khoá đi qua --rawfile và stdin nên không nằm trên dòng lệnh.
+  siem_save() {
+    jq -n --argjson version "$1" --rawfile ca "$receiver_tls/ca.crt" --rawfile cert "$receiver_tls/edr-client.crt" \
+      --rawfile key "$receiver_tls/edr-client.key" \
+      "{version: \$version, host: \"siem.lab\", port: 6514, min_severity: 2, enabled: false, ca_pem: \$ca} $2" |
+      console_curl -b "$jar" -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary @- "$console_base/api/v1/integrations/siem"
+  }
+  # siem_test gửi một bản thử và in thân trả về. --max-time dài hơn mặc định của console_curl: gửi có thể mất
+  # hàng chục giây khi bên nhận chậm.
+  siem_test() {
+    console_curl --max-time 60 -b "$jar" -X POST -H "X-CSRF-Token: $csrf" "$console_base/api/v1/integrations/siem/test"
+  }
+  # siem_refused đạt khi bộ nhận từ chối vì thiếu chứng chỉ phía EDR.
+  siem_refused() { siem_test | grep -q '"written":false,"code":"","error_code":"TLS_CLIENT_CERT_REQUIRED"'; }
+  # siem_received đạt khi Filebeat đã đọc được bản thử mã $1 với đúng đầu syslog và các trường CEF.
+  siem_received() {
+    "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*' |
+      jq -e --arg code "$1" 'select(.cef.extensions.externalId == $code)
+        | .cef.name == "Bản thử kết nối" and .cef.device.vendor == "EDR Server"
+          and .cef.device.event_class_id == "edr-test" and .cef.extensions.message == "Gửi từ trang Tích hợp"
+          and .log.syslog.hostname == "edr-server" and .log.syslog.msgid == "test"'
+  }
+  check "lưu đích SIEM là bộ nhận của lab, tin CA của nó" grep -q '"version":1' <(siem_save 0 '')
+  check "bản thử thiếu chứng chỉ phía EDR bị bộ nhận từ chối kèm lý do" eventually 60 siem_refused
+  check "nạp chứng chỉ và khoá phía EDR" grep -q '"version":2' \
+    <(siem_save 1 '+ {client_certificate: {remove: false, cert_pem: $cert, key_pem: $key}}')
+  sent="$(siem_test || true)"
+  siem_code="$(sed -nE 's/.*"written":true,"code":"(EDR-TEST-[0-9A-Z]{8})","error_code":"".*/\1/p' <<<"$sent")"
+  check "gửi bản thử ghi được lên kết nối và đóng sạch: ${sent:-không có phản hồi}" test -n "$siem_code"
+  # Filebeat gom sự kiện vài giây rồi mới ghi ra tệp.
+  check "Filebeat nhận bản thử ${siem_code:-?} và đọc đúng các trường CEF" eventually 60 siem_received "${siem_code:-khong-co-ma}"
+  check "đọc lại cấu hình chỉ thấy tên chứng chỉ, không thấy khoá" \
+    grep -q '"client_certificate":{"subject":"CN=edr-server"' <(console_curl -b "$jar" "$console_base/api/v1/integrations/siem")
+  # Dòng thứ hai của tệp PEM là phần đầu của khoá.
+  key_line="$(sed -n 2p "$receiver_tls/edr-client.key")"
+  check "khoá phía EDR không vào log của Integration Service và API Gateway" \
+    fails grep -qF -- "$key_line" <("${compose[@]}" logs --no-color integration-service api-gateway)
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
@@ -1231,7 +1274,8 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
     console_curl -b "$jar" "$console_base/api/v1/audit?service=$1&limit=1&from=2020-01-01T00:00:00Z" |
       grep -qF "\"service\":\"$1\""
   }
-  for service in identity-access agent-management detection-engine alert-management event-search edr-dlq; do
+  for service in identity-access agent-management detection-engine alert-management event-search integration-service \
+    edr-dlq; do
     check "trang Kiểm toán có bản ghi của $service" eventually 60 audit_has "$service"
   done
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \

@@ -912,10 +912,29 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
 
+  # Sinh tệp khoá mã hoá bí mật kết nối ra ngoài (khoá riêng phía EDR) trong volume
+  # riêng khi chưa có (LLD 06.22 mục 4.4). Khoá đã có thì giữ nguyên: thay khoá là
+  # mất mọi bí mật đã lưu.
+  integration-key-init:
+    build: *integration-service-build
+    image: edr-integration-service:dev
+    command: ["secret-key", "init"]
+    environment:
+      EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR: /etc/edr/integration-key
+    volumes:
+      - integration-key:/etc/edr/integration-key
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
   # Integration Service: giữ cấu hình kết nối ra ngoài (SIEM) và gửi cảnh báo
-  # tới đó (04.3 mục 8.1; LLD 06.22). Nay mới trả tình trạng cho API Gateway trên
-  # cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ. Không service nào
-  # depends_on nó: nó dừng thì chỉ trang Tích hợp báo không lấy được tình trạng.
+  # tới đó (04.3 mục 8.1; LLD 06.22). Nay trả tình trạng, lưu cấu hình SIEM và gửi
+  # bản thử cho API Gateway trên cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ.
+  # Không service nào depends_on nó: nó dừng thì chỉ trang Tích hợp báo không lấy
+  # được tình trạng.
   integration-service:
     build: *integration-service-build
     image: edr-integration-service:dev
@@ -927,9 +946,12 @@ services:
       EDR_KAFKA_USER: integration-service
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR: /etc/edr/integration-key
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       integration-service-migrate:
+        condition: service_completed_successfully
+      integration-key-init:
         condition: service_completed_successfully
       redpanda-config:
         condition: service_completed_successfully
@@ -942,6 +964,8 @@ services:
       - *store-ca
       # Danh tính server mTLS riêng của Integration Service; không có khoá ký CA.
       - integration-service-internal-tls:/etc/edr/internal-tls:ro
+      # Khoá mã hoá bí mật: chỉ đọc, dịch vụ không tự sinh hay thay khoá.
+      - integration-key:/etc/edr/integration-key:ro
     restart: "no"
     read_only: true
     cap_drop: [ALL]
@@ -949,8 +973,37 @@ services:
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
     # backend: PostgreSQL và gRPC cho API Gateway; data: Redpanda và cổng số đo
-    # cho Prometheus.
-    networks: [backend, data]
+    # cho Prometheus; external: mạng của tổ chức, nơi SIEM nằm.
+    networks: [backend, data, external]
+
+  # Bộ nhận SIEM giả (LLD 06.22 mục 13): Filebeat đóng vai SIEM của tổ chức, nhận
+  # syslog TLS tên siem.lab:6514, đòi chứng chỉ phía EDR và tự đọc CEF. Cấu hình ở
+  # siem-receiver/filebeat.yml; chứng chỉ do make lab-env sinh.
+  siem-receiver:
+    image: docker.elastic.co/beats/filebeat:9.5.9@sha256:61e03b8aab202327a3508639b9fa526935482e2647c32d6ea58bfe0e05dc3568
+    # strict.perms=false: tệp cấu hình gắn từ repo thuộc user của máy chủ, không
+    # phải user trong container, nên Filebeat mặc định từ chối đọc.
+    command: ["--environment", "container", "--strict.perms=false"]
+    volumes:
+      - ./siem-receiver/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      # receiver-tls nằm cạnh store-tls (lab-env.sh sinh cả hai), nên script lab nào
+      # dời EDR_STORE_TLS_DIR sang thư mục tạm thì chứng chỉ của bộ nhận dời theo.
+      # Gắn từng tệp: thư mục chỉ chủ máy mở được, user trong container thì không.
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../receiver-tls/ca.crt:/etc/siem-tls/ca.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../receiver-tls/server.crt:/etc/siem-tls/server.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../receiver-tls/server.key:/etc/siem-tls/server.key:ro
+      # Registry và tệp sự kiện đã nhận, để lab-smoke đọc lại.
+      - siem-receiver-data:/usr/share/filebeat/data
+    restart: "no"
+    read_only: true
+    # Filebeat ghi tệp log sự kiện của riêng nó vào đây.
+    tmpfs: [/usr/share/filebeat/logs]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Chỉ ở mạng của tổ chức: không thấy kho hay dịch vụ nào của EDR.
+    networks:
+      external:
+        aliases: [siem.lab]
 
   # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
   # sở hữu bảng; dịch vụ dùng role runtime không sửa được dòng sổ khớp đã ghi.
@@ -1263,6 +1316,11 @@ networks:
   # không gắn cổng nào ra máy chủ; chỉ container được nối vào mới thấy kho.
   data:
     internal: true
+  # "Mạng của tổ chức" (LLD 06.22 mục 13): nơi SIEM, sau này máy chủ email và nguồn
+  # IoC giả đứng. Chỉ Integration Service nối sang đây. internal: bộ nhận bên thứ
+  # ba không ra được Internet.
+  external:
+    internal: true
 
 volumes:
   pg-data: {}
@@ -1291,6 +1349,10 @@ volumes:
   alert-management-internal-tls: {}
   detection-engine-internal-tls: {}
   integration-service-internal-tls: {}
+  # Khoá mã hoá bí mật kết nối ra ngoài. Mất volume này thì phải nạp lại bí mật.
+  integration-key: {}
+  # Registry và sự kiện mà bộ nhận SIEM giả đã đọc.
+  siem-receiver-data: {}
   # Chứng chỉ và khoá HTTPS tự ký của Web Console.
   console-tls: {}
   # Trạng thái SQLite của agent giả lập.
