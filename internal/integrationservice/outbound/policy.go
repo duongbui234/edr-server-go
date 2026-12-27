@@ -7,11 +7,12 @@ import (
 
 // Policy quyết định có được nối tới một địa chỉ IP hay không. Dialer hỏi nó ngay lúc
 // nối, trên địa chỉ thật đã phân giải, nên tên miền đổi IP sau lúc lưu vẫn bị chặn
-// (LLD 06.22 mục 4.2). Dịch vụ dùng FixedPolicy; test tiêm chính sách cho phép
-// loopback để chạy máy chủ TLS trong tiến trình test. Không biến môi trường nào thay
-// được chính sách.
+// (LLD 06.22 mục 4.2). Dịch vụ dùng EDRPolicy; test tiêm chính sách cho phép loopback
+// để chạy máy chủ TLS trong tiến trình test. Không biến môi trường nào thay được chính
+// sách.
 type Policy interface {
-	// Check trả nil khi được nối tới ip, lỗi khi bị chặn.
+	// Check trả nil khi được nối tới ip, lỗi khi bị chặn. Lỗi thường thành mã
+	// ADDRESS_BLOCKED; *Error thì giữ mã của nó.
 	Check(ip netip.Addr) error
 }
 
@@ -20,8 +21,8 @@ type Policy interface {
 // đám mây đặt dịch vụ metadata chứa khoá), multicast và dải dành riêng. IP mạng nội bộ
 // của tổ chức vẫn được nối.
 //
-// Bản này chưa chặn mạng container của EDR và địa chỉ của máy chủ EDR (mục 4.2,
-// ticket 05).
+// Đây chỉ là phần biết trước khi cài: mạng container của EDR và địa chỉ máy chủ EDR do
+// EDRPolicy chặn thêm, nên dịch vụ chạy thật không dùng riêng FixedPolicy.
 type FixedPolicy struct{}
 
 // blockedRanges là các dải cố định của mục 4.2.

@@ -219,14 +219,15 @@ func internalIdentities(t *testing.T) (dir string, load func(name string) *mtls.
 // client mở cổng gRPC của Integration Service trên kho của test và trả client gọi
 // vào đó bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi
 // lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
-func (l *lab) client(t *testing.T, caller string) integrationv1.IntegrationServiceClient {
+// edits sửa options trước khi dựng, cho test cần chính sách địa chỉ hay DNS khác.
+func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) integrationv1.IntegrationServiceClient {
 	t.Helper()
 	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
 	// Log đi cả vào đầu ra của test lẫn vào l.logs.
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &l.logs), nil))
 	store := integrationservice.NewStore(l.runtime, audit.New(integrationservice.Name, log, prometheus.NewRegistry()))
-	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), integrationservice.ServerOptions{
+	options := integrationservice.ServerOptions{
 		Log:              log,             // Logger được thu lại.
 		SecretKeyDir:     l.keyDir,        // Thư mục khoá riêng của test.
 		SecretKeyVersion: "v1",            // Phiên bản khoá mặc định.
@@ -234,7 +235,11 @@ func (l *lab) client(t *testing.T, caller string) integrationv1.IntegrationServi
 		SyslogHostname:   "edr-server",    // Giá trị mặc định khi chạy thật.
 		Now:              time.Now,        // Đồng hồ thật: hạn chứng chỉ thử tính từ giờ thật.
 		CloseTimeout:     2 * time.Second, // Ngắn hơn 10 giây để ca "SIEM không đóng" chạy nhanh.
-	})
+	}
+	for _, edit := range edits {
+		edit(&options)
+	}
+	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), options)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///integration-service",

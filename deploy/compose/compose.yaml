@@ -947,6 +947,12 @@ services:
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR: /etc/edr/integration-key
+      # Kết nối ra ngoài không được vào EDR (LLD 06.22 mục 4.2). Dịch vụ tự nhận ra
+      # mạng của PostgreSQL và Redpanda; hai biến dưới cho nó biết phần còn lại của máy
+      # chủ EDR: địa chỉ Web Console, và dải mạng ingress (nó không có card ở đó) cộng
+      # với địa chỉ người vận hành khai thêm.
+      EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
+      EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS: 172.30.243.0/24,${EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS:-}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       integration-service-migrate:

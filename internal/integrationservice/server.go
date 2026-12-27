@@ -3,6 +3,7 @@ package integrationservice
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/netip"
 	"time"
 
@@ -27,6 +28,8 @@ type ServerOptions struct {
 	Now              func() time.Time // Đồng hồ: hạn chứng chỉ lúc lưu và giờ ghi vào dòng gửi.
 	// CloseTimeout là hạn chờ SIEM đóng kết nối sau một bản thử; 0 là 10 giây.
 	CloseTimeout time.Duration
+	// Resolver phân giải tên đích lúc nối; nil là của hệ thống. Test truyền DNS giả.
+	Resolver *net.Resolver
 }
 
 // Server là cổng gRPC của Integration Service (06.22 mục 9.1): kiểm người gọi, gọi
@@ -44,15 +47,17 @@ type Server struct {
 
 // NewServer dựng cổng gRPC trên store với options.
 func NewServer(store *Store, options ServerOptions) *Server {
+	dialer := outbound.NewDialer(options.Policy) // Mọi kết nối ra ngoài qua đây.
+	dialer.Resolver = options.Resolver
 	return &Server{
 		store:      store,
 		log:        options.Log,
 		keyDir:     options.SecretKeyDir,
 		keyVersion: options.SecretKeyVersion,
 		sender: siem.Sender{
-			Dialer:       outbound.NewDialer(options.Policy), // Mọi kết nối ra ngoài qua đây.
-			Hostname:     options.SyslogHostname,             // Tên máy trong đầu syslog.
-			CloseTimeout: options.CloseTimeout,               // 0: mặc định.
+			Dialer:       dialer,                 // Đã gắn chính sách địa chỉ.
+			Hostname:     options.SyslogHostname, // Tên máy trong đầu syslog.
+			CloseTimeout: options.CloseTimeout,   // 0: mặc định.
 		},
 		now: options.Now,
 	}

@@ -138,13 +138,15 @@ func TestSIEMConfigRESTRefusals(t *testing.T) {
 	require.Equal(t, "INTEGRATION_VERSION_CONFLICT", decodeError(t, stale, http.StatusConflict).Code)
 
 	for name, body := range map[string]string{
-		"thiếu version":   siemBody(t, 1, 6514, map[string]any{"version": nil}),
-		"thiếu enabled":   siemBody(t, 1, 6514, map[string]any{"enabled": nil}),
-		"trường lạ":       siemBody(t, 1, 6514, map[string]any{"ca": "x"}),
-		"port là chữ":     siemBody(t, 1, 6514, map[string]any{"port": "6514"}),
-		"khoá không chữ":  siemBody(t, 1, 6514, map[string]any{"client_certificate": map[string]any{"key_pem": 7}}),
-		"không phải JSON": "{",
-		"quá trần thân":   siemBody(t, 1, 6514, map[string]any{"ca_pem": strings.Repeat("a", 300<<10)}),
+		"thiếu version": siemBody(t, 1, 6514, map[string]any{"version": nil}),
+		"thiếu enabled": siemBody(t, 1, 6514, map[string]any{"enabled": nil}),
+		"trường lạ":     siemBody(t, 1, 6514, map[string]any{"ca": "x"}),
+		// API không có ô nào tắt kiểm chứng chỉ; lời xin như vậy bị từ chối cả thân.
+		"tắt kiểm chứng chỉ": siemBody(t, 1, 6514, map[string]any{"insecure_skip_verify": true}),
+		"port là chữ":        siemBody(t, 1, 6514, map[string]any{"port": "6514"}),
+		"khoá không chữ":     siemBody(t, 1, 6514, map[string]any{"client_certificate": map[string]any{"key_pem": 7}}),
+		"không phải JSON":    "{",
+		"quá trần thân":      siemBody(t, 1, 6514, map[string]any{"ca_pem": strings.Repeat("a", 300<<10)}),
 	} {
 		out := c.call(t, admin, http.MethodPut, "/integrations/siem", body)
 		require.Equal(t, "INVALID_REQUEST", decodeError(t, out, http.StatusBadRequest).Code, name)

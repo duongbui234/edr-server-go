@@ -203,6 +203,31 @@ func TestDialNeverReachesABlockedAddress(t *testing.T) {
 	require.Zero(t, receiver.Accepted())
 }
 
+// TestDialRefusesZonedAddresses: địa chỉ có vùng ("::1%lo") lách được phép so dải nên
+// Dialer tự từ chối lúc nối, dù chính sách có cho mọi địa chỉ (06.22 mục 4.2). Xem ở
+// phía đích: bộ nhận không thấy kết nối nào.
+func TestDialRefusesZonedAddresses(t *testing.T) {
+	t.Parallel()
+	ca := tlstest.NewCA(t, "CA thử")
+	config := serverTLS(ca.Issue(t, "siem", []string{"localhost"}))
+	for _, tt := range []struct {
+		name   string // Tên ca.
+		listen string // Nơi bộ nhận đứng.
+		host   string // Địa chỉ đã khai, kèm vùng.
+	}{
+		{name: "loopback IPv6", listen: "[::1]:0", host: "::1%lo"},
+		{name: "IPv4 lồng trong IPv6", listen: "127.0.0.1:0", host: "::ffff:127.0.0.1%lo"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			receiver := tlstest.NewReceiverAt(t, tt.listen, config, tlstest.CloseCleanly)
+			_, err := outbound.NewDialer(allowAll{}).Dial(t.Context(), outbound.Target{Host: tt.host, Port: receiver.Port, RootCAs: ca.Pool()})
+			require.Equal(t, contract.CodeAddressBlocked, outbound.Code(err), "%v", err)
+			require.Zero(t, receiver.Accepted())
+		})
+	}
+}
+
 // portOf trả cổng của listener.
 func portOf(t *testing.T, listener net.Listener) uint16 {
 	t.Helper()

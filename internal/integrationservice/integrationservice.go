@@ -69,6 +69,12 @@ type Config struct {
 	// SyslogHostname: trường HOSTNAME của mọi dòng gửi tới SIEM, để SIEM biết dòng đến
 	// từ bản cài nào. 1–255 ký tự ASCII in được, không dấu cách (RFC 5424).
 	SyslogHostname string `env:"EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME" envDefault:"edr-server"`
+	// BlockedCIDRs: dải không được nối tới, thêm vào những gì dịch vụ tự nhận ra (06.22
+	// mục 4.2), cách nhau bằng dấu phẩy. Dùng cho địa chỉ khác của máy chủ EDR.
+	BlockedCIDRs []string `env:"EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS" envSeparator:","`
+	// ConsoleOrigin: địa chỉ Web Console, cùng biến với API Gateway. Dịch vụ chỉ lấy tên
+	// máy để không nối tới chính máy chủ EDR; rỗng thì bỏ phần đó.
+	ConsoleOrigin string `env:"EDR_API_GATEWAY_ORIGIN"`
 }
 
 // validate kiểm các biến mà thư viện đọc cấu hình không tự kiểm, trước khi mở gì.
@@ -81,12 +87,14 @@ func (cfg Config) validate() error {
 	if len(host) < 1 || len(host) > 255 || strings.ContainsFunc(host, func(r rune) bool { return r < 33 || r > 126 }) {
 		return errors.New("EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME phải dài 1 tới 255 ký tự ASCII in được, không dấu cách")
 	}
-	return nil
+	_, err := cfg.addressRules()
+	return err
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp danh
-// tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng gửi kiểm toán → mở cổng
-// gRPC → đăng ký kiểm tra sẵn sàng → chạy cổng gRPC tới khi có tín hiệu dừng.
+// tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng gửi kiểm toán → nhận ra mạng
+// EDR cho chính sách địa chỉ → mở cổng gRPC → đăng ký kiểm tra sẵn sàng → chạy cổng
+// gRPC tới khi có tín hiệu dừng.
 //
 // Thiếu tệp khoá bí mật không làm dịch vụ thoát (06.22 mục 4.4): trang Tích hợp vẫn
 // phải mở được và nói cần làm gì.
@@ -98,8 +106,9 @@ func (cfg Config) validate() error {
 //   - kafkaOpts: TLS và danh tính SCRAM của tài khoản bus integration-service.
 //
 // Trả lỗi khi một biến cấu hình sai, chứng chỉ nội bộ không dùng được, không mở được
-// PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Redpanda chưa tới được không làm dịch vụ thoát; chỉ
-// cổng gRPC dừng bất thường mới trả lỗi, để tiến trình được khởi động lại.
+// PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Redpanda chưa tới được hay chưa
+// nhận ra mạng EDR không làm dịch vụ thoát; chỉ cổng gRPC dừng bất thường mới trả lỗi,
+// để tiến trình được khởi động lại.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if err := cfg.validate(); err != nil {
 		return err
@@ -132,6 +141,22 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	// Một chính sách địa chỉ cho mọi kết nối ra ngoài (06.22 mục 4.2).
+	network, err := cfg.addressRules()
+	if err != nil {
+		return err
+	}
+	if network.StoreHosts, err = storeHosts(cfg.DatabaseURL, cfg.KafkaBrokers); err != nil {
+		return err
+	}
+	network.Log = rt.Log
+	policy := outbound.NewEDRPolicy(network)
+	// Nhận ra ngay để lần bấm đầu tiên không phải chờ và để người vận hành thấy sớm khi
+	// hỏng; không được thì mỗi lần nối sau thử lại, còn trang Tích hợp vẫn chạy.
+	if err := policy.Prepare(ctx); err != nil {
+		rt.Log.Warn("chưa nối ra ngoài được", "err", err)
+	}
+
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -139,12 +164,12 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
 	server := NewGRPCServer(NewStore(db, audit.New(Name, rt.Log, rt.Metrics)), identity, ServerOptions{
-		Log:              rt.Log,                 // Logger đã gắn tên dịch vụ.
-		SecretKeyDir:     cfg.SecretKeyDir,       // Volume khoá bí mật.
-		SecretKeyVersion: cfg.SecretKeyVersion,   // Phiên bản khoá cho bí mật mới.
-		Policy:           outbound.FixedPolicy{}, // Chặn loopback, link-local và các dải cố định.
-		SyslogHostname:   cfg.SyslogHostname,     // Tên máy trong dòng syslog.
-		Now:              time.Now,               // Đồng hồ thật.
+		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
+		SecretKeyDir:     cfg.SecretKeyDir,     // Volume khoá bí mật.
+		SecretKeyVersion: cfg.SecretKeyVersion, // Phiên bản khoá cho bí mật mới.
+		Policy:           policy,               // Chặn dải cố định, mạng EDR và máy chủ EDR.
+		SyslogHostname:   cfg.SyslogHostname,   // Tên máy trong dòng syslog.
+		Now:              time.Now,             // Đồng hồ thật.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.

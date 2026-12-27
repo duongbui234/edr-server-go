@@ -49,8 +49,16 @@ type Receiver struct {
 // đóng khi test xong.
 func NewReceiver(t testing.TB, config *tls.Config, behavior Behavior) *Receiver {
 	t.Helper()
+	return NewReceiverAt(t, "127.0.0.1:0", config, behavior)
+}
+
+// NewReceiverAt như NewReceiver nhưng nghe ở address ("ip:cổng"; cổng 0 là chọn cổng
+// trống). Test chặn địa chỉ cần nhiều đích trên nhiều IP loopback, có khi cùng một
+// cổng vì một tên trả nhiều IP.
+func NewReceiverAt(t testing.TB, address string, config *tls.Config, behavior Behavior) *Receiver {
+	t.Helper()
 	var listen net.ListenConfig
-	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	listener, err := listen.Listen(t.Context(), "tcp", address)
 	require.NoError(t, err)
 	_, port, err := net.SplitHostPort(listener.Addr().String())
 	require.NoError(t, err)

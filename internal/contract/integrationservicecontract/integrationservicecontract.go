@@ -65,6 +65,7 @@ const (
 const (
 	CodeDNSFailed             = "DNS_FAILED"
 	CodeAddressBlocked        = "ADDRESS_BLOCKED"
+	CodePolicyUnready         = "POLICY_UNREADY"
 	CodeConnectFailed         = "CONNECT_FAILED"
 	CodeTLSUnknownCA          = "TLS_UNKNOWN_CA"
 	CodeTLSHostnameMismatch   = "TLS_HOSTNAME_MISMATCH"
