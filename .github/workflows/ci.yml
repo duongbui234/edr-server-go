@@ -221,8 +221,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Build image của chín đời mã rồi nâng cấp lần lượt. Quá hạn này là treo.
-    timeout-minutes: 60
+    # Build image của mười đời mã rồi nâng cấp lần lượt. Chín bài đầu đã mất khoảng 51 phút; bài của Phase 5
+    # (cuối Phase 4 lên Đợt 1) build thêm một lab cũ và một lab mới nên hạn nâng từ 60 lên 75. Quá hạn này là treo.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
