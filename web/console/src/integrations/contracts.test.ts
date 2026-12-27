@@ -33,7 +33,7 @@ const saved = siemConfigSchema.parse({
 describe("cấu hình SIEM", () => {
   it("điền form từ cấu hình đã lưu, giữ nguyên CA và chứng chỉ, ô PEM để trống", () => {
     expect(toSiemForm(saved)).toEqual({
-      host: "siem.example", port: 6514, min_severity: 4,
+      host: "siem.example", port: 6514, min_severity: 4, enabled: false,
       ca_mode: "keep", ca_pem: "", client_mode: "keep", cert_pem: "", key_pem: "",
     });
   });
@@ -49,6 +49,12 @@ describe("cấu hình SIEM", () => {
   it("không gửi CA và chứng chỉ khi giữ nguyên", () => {
     const body = toSaveBody(saved, { ...toSiemForm(saved), host: " siem.example " });
     expect(body).toEqual({ version: 3, host: "siem.example", port: 6514, min_severity: 4, enabled: false });
+  });
+
+  // Công tắc là thứ người dùng chọn trên form, không phải giá trị đang lưu.
+  it("gửi công tắc Bật đúng như trên form", () => {
+    expect(toSaveBody(saved, { ...toSiemForm(saved), enabled: true })).toMatchObject({ enabled: true });
+    expect(toSiemForm({ ...saved, enabled: true }).enabled).toBe(true);
   });
 
   it("gửi CA rỗng khi chuyển sang CA hệ thống, và lệnh bỏ khi bỏ chứng chỉ", () => {

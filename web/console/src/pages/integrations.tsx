@@ -4,7 +4,7 @@ import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { integrationsSchema, siemStateLabels, type SiemState } from "../integrations/contracts";
+import { connectionErrorMessages, integrationsSchema, siemStateLabels, type SiemStatus } from "../integrations/contracts";
 import { SiemSettings } from "../integrations/siem-settings";
 
 // Trang Tích hợp (06.22 mục 11): một thẻ cho mỗi kết nối ra ngoài, nay chỉ có SIEM. Cả ba vai trò mở được;
@@ -32,6 +32,11 @@ function IntegrationsStatus() {
     queryKey: ["integrations"], // Khoá duy nhất của QueryClient riêng của trang.
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
     queryFn: async ({ signal }) => integrationsSchema.parse(await request<unknown>("/integrations", { signal })),
+    // Tình trạng đổi mà không ai bấm gì, nên tự tải lại. Đang không nối được (gồm vài giây ngay sau khi bật)
+    // thì hỏi dày hơn, để thẻ không báo lỗi lâu sau khi đã nối được. Tải lỗi thì dừng, chờ nút "Thử lại".
+    refetchInterval: (query) => query.state.status === "error" ? false
+      : query.state.data?.siem.state === "reconnecting" ? 5_000 : 30_000,
+    refetchIntervalInBackground: false, // Tab ẩn thì không hỏi.
   });
   // Đang thử lại sau một lần lỗi thì TanStack Query quay về pending. Vẫn giữ khối báo lỗi, để nút "Thử lại"
   // không biến mất dưới tay người dùng bàn phím.
@@ -53,7 +58,7 @@ function IntegrationsStatus() {
         {overview.isFetching ? "Đang thử lại…" : "Thử lại"}
       </Button>
     </div>}
-    {overview.isSuccess && <SiemCard state={overview.data.siem.state} />}
+    {overview.isSuccess && <SiemCard siem={overview.data.siem} />}
     {/* Theo data chứ không theo isSuccess: lượt tải lại thẻ bị lỗi không được xoá form đang gõ. */}
     {overview.data && session?.role === "administrator" && <div className="mt-5">
       <SiemSettings onSaved={() => void overview.refetch()} />
@@ -61,15 +66,39 @@ function IntegrationsStatus() {
   </>;
 }
 
-// Thẻ của kết nối SIEM.
-function SiemCard({ state }: {
-  // Tình trạng đã kiểm bằng zod, lấy từ siem.state của phản hồi.
-  state: SiemState;
+// Giờ trên thẻ: ngày và giờ tới giây, theo múi giờ của trình duyệt.
+const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium" });
+
+// Một mốc giờ từ server, kèm giá trị máy đọc được.
+function Time({ value }: { value: string }) {
+  return <time dateTime={value}>{dateTime.format(new Date(value))}</time>;
+}
+
+// Thẻ của kết nối SIEM. Số bản tin chờ và tuổi bản chờ (06.22 mục 11) chưa hiện: server chưa đếm (phiếu 09).
+function SiemCard({ siem }: {
+  // Tình trạng đã kiểm bằng zod, lấy từ siem của phản hồi.
+  siem: SiemStatus;
 }) {
   // Tên vùng là tiêu đề thẻ, để trình đọc màn hình và test tìm đúng thẻ khi Đợt 2, 3 thêm thẻ.
   const headingId = useId();
+  // Lý do không nối được, đọc thành câu. Chỉ hiện khi đang lỗi: lỗi cũ không còn nghĩa khi đã nối lại.
+  const problem = siem.state === "reconnecting" && siem.last_error_code
+    ? connectionErrorMessages[siem.last_error_code] ?? `Lỗi kết nối (mã ${siem.last_error_code})`
+    : "";
   return <section aria-labelledby={headingId} className="max-w-xl rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">SIEM</h2>
-    <p className="mt-2 text-sm">{siemStateLabels[state]}</p>
+    {/* role="status": trang tự tải lại, nên trình đọc màn hình được báo khi tình trạng đổi. */}
+    <p role="status" className="mt-2 text-sm">{siemStateLabels[siem.state]}</p>
+    {(problem || siem.last_sent_at || siem.updated_at) && (
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        {problem && <>
+          <dt>Lý do</dt><dd>{problem}</dd>
+          {siem.last_error_at && <><dt>Lỗi gần nhất</dt><dd><Time value={siem.last_error_at} /></dd></>}
+        </>}
+        {siem.last_sent_at && <><dt>Gửi lần cuối</dt><dd><Time value={siem.last_sent_at} /></dd></>}
+        {/* Luôn ghi giờ của số liệu: so với đồng hồ trình duyệt để đoán "đã cũ" thì lệch giờ sẽ đoán sai. */}
+        {siem.updated_at && <><dt>Cập nhật lúc</dt><dd><Time value={siem.updated_at} /></dd></>}
+      </dl>
+    )}
   </section>;
 }

@@ -191,6 +191,18 @@ function SiemEditor({ config, onSaved, reload }: {
         </select>
       </FormField>
 
+      <div className="grid gap-1">
+        {/* role="switch": trình đọc màn hình đọc là công tắc bật, tắt thay vì ô đánh dấu. */}
+        <label className="inline-flex min-h-9 items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" role="switch" className="size-4 accent-primary" disabled={isSubmitting}
+            aria-describedby="siem-enabled-hint" {...register("enabled")} />
+          Bật gửi cảnh báo tới SIEM
+        </label>
+        <p id="siem-enabled-hint" className="text-xs text-muted-foreground">
+          Chỉ gửi cảnh báo phát từ lúc bật. Cảnh báo phát trong lúc tắt không tự gửi.
+        </p>
+      </div>
+
       <Choices legend="Chứng chỉ CA của SIEM" error={errors.ca_mode?.message} errorId="siem-ca_mode-error">
         {storedCA && <ul className="text-sm text-muted-foreground">
           {config.ca.map((certificate, index) => <li key={index}>Đã lưu: {certificateText(certificate)}</li>)}
