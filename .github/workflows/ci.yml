@@ -195,20 +195,27 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Smoke thường chạy vài phút (build image, kéo image kho, dựng lab hai
-    # lần). Quá hạn này là có bước treo: dừng job để log khi lỗi còn đọc được,
-    # thay vì chờ tới hạn 6 giờ mặc định của GitHub.
-    timeout-minutes: 20
+    # Smoke chạy khoảng 11–13 phút lúc hết Phase 4 (build image, kéo image kho, dựng lab hai lần); Phase 5
+    # thêm Integration Service, bộ nhận SIEM và các ca gửi cảnh báo, nên đã vượt hạn 20 phút cũ lúc gần xong.
+    # Quá hạn này là có bước treo: dừng job để log khi lỗi còn đọc được, thay vì chờ tới hạn 6 giờ mặc định.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
       - run: make lab-smoke
+        env:
+          # Tệp lab-smoke ghi các kiểm không đạt và kiểm chậm; bước cuối in lại.
+          EDR_SMOKE_REPORT: ${{ runner.temp }}/smoke-report.txt
       - name: Log của lab khi lỗi
         if: failure()
         run: scripts/compose.sh logs --no-color
       - name: Dọn lab
         if: always()
         run: make lab-clean
+      # Đứng sau cùng để nằm ở cuối log của job, kể cả khi job bị cắt vì quá hạn.
+      - name: Tóm tắt các kiểm không đạt và kiểm chậm
+        if: always()
+        run: cat "${{ runner.temp }}/smoke-report.txt" || true
 
   lab-upgrade:
     needs: changes

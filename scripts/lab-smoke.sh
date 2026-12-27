@@ -13,16 +13,34 @@ env_file="$root/deploy/compose/.env"
 compose=("$root/scripts/compose.sh")
 project="${COMPOSE_PROJECT_NAME:-edr-lab}"
 failed=0
+# smoke_report là tệp ghi lại các kiểm không đạt và các kiểm chậm, để CI in lại ở cuối log: log của smoke dài, và
+# khi job bị cắt vì quá hạn thì dòng ✘ nằm ở đoạn đầu, không còn trong phần cuối đọc được. CI đặt
+# EDR_SMOKE_REPORT; để trống (chạy ở máy) thì không ghi.
+smoke_report="${EDR_SMOKE_REPORT:-}"
+
+# smoke_note ghi một dòng vào smoke_report, kèm số giây kể từ lúc smoke bắt đầu (biến started). $1 = nội dung.
+smoke_note() {
+  if [[ -n $smoke_report ]]; then
+    echo "giây $((SECONDS - started)): $1" >>"$smoke_report"
+  fi
+}
 
 # check in kết quả của một kiểm tra. $1 = mô tả, phần còn lại = lệnh;
 # lệnh thoát 0 là đạt.
 check() {
   local desc="$1"; shift
+  # Hai biến mang tiền tố check_ vì lệnh được kiểm thấy biến local của hàm này (bash cấp phạm vi theo lời gọi).
+  local check_began=$SECONDS check_mark="✔"
   if "$@" >/dev/null 2>&1; then
     echo "  ✔ $desc"
   else
+    check_mark="✘"
     echo "  ✘ $desc"
     failed=$((failed + 1))
+  fi
+  # Kiểm không đạt làm smoke đỏ; kiểm phải chờ từ 20 giây kéo smoke tới gần hạn của job CI.
+  if [[ $check_mark == "✘" ]] || ((SECONDS - check_began >= 20)); then
+    smoke_note "$check_mark sau $((SECONDS - check_began)) giây: $desc"
   fi
 }
 
@@ -230,6 +248,8 @@ echo "Dựng lab…"
 # --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
 # đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
 "${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
+# Phần dựng lab (kéo image, build) thường chiếm nhiều thời gian nhất và đổi theo máy chạy.
+smoke_note "dựng lab xong"
 
 echo "Service"
 check "mọi service sẵn sàng trong 60 giây sau khi dựng" wait_ready
@@ -1706,6 +1726,7 @@ check "lần chạy sau agent giả lập dừng ngay, không nối lại" \
 
 echo
 echo "Smoke chạy $((SECONDS - started)) giây."
+smoke_note "smoke chạy hết, $failed kiểm không đạt"
 if ((failed > 0)); then
   echo "$failed kiểm tra KHÔNG đạt"
   exit 1
