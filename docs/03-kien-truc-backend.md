@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.19 |
+| Phiên bản | 1.20 |
 | Ngày | 27/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -51,6 +51,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 28/12/2026 (v1.19).** Theo [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) đã duyệt (tự duyệt, 28/12/2026); chưa có mã. (1) Topic `alert` ghi giờ broker nhận thay cho giờ của bên gửi (Đ8). (2) Gửi SIEM chỉ coi một dòng là xong khi SIEM đóng sạch kết nối; EDR đóng và mở lại kết nối định kỳ (Đ2). Sửa theo: mục 11.7, 12.1, 18; [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md), 06.23 mục 1.2, danh mục LLD. Chưa sửa theo: mã, sửa cùng ticket của Đợt 1.
 
+**Thay đổi 28/12/2026 (v1.20).** Theo ticket 03 của Phase 5: đã có khung Integration Service (container, database, gRPC tình trạng), tuyến `GET /api/v1/integrations` và trang Tích hợp; chưa gửi gì ra ngoài. Sửa theo: mục 1, 8.1, 12.2, 18. Chưa sửa theo: không; sơ đồ giữ nguyên vì chưa luồng nào chạy hết.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -64,9 +66,9 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
-| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Phase 5 và 6 |
+| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp báo tình trạng SIEM; phần gửi và kéo ở Phase 5, báo cáo ở Phase 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
-| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, quản trị |
+| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, Tích hợp (mới báo tình trạng), quản trị |
 
 ### 1.3 Ngoài phạm vi
 
@@ -157,7 +159,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất. Quy tắc email ở Phase 5 |
-| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Phase 5 |
+| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung: database riêng, trả tình trạng "chưa khai" cho trang Tích hợp. Gửi SIEM, email và kéo IoC ở Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -649,7 +651,7 @@ Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agen
 
 Hạn của sự kiện tính từ **giờ nhận lần đầu**. Phát lại không gia hạn. Sự kiện hết hạn bị ẩn ngay lúc đọc, dù ClickHouse chưa kịp xoá khỏi đĩa.
 
-PostgreSQL có database riêng cho mỗi service: `edr_agent_management`, `edr_identity_access`, `edr_event_search`, `edr_alert_management`, `edr_dlq`. `edr_agent_gateway` còn lại từ Phase 0–1 và Gateway không mở nó nữa.
+PostgreSQL có database riêng cho mỗi service: `edr_agent_management`, `edr_identity_access`, `edr_event_search`, `edr_alert_management`, `edr_dlq`, `edr_integration_service`. `edr_agent_gateway` còn lại từ Phase 0–1 và Gateway không mở nó nữa.
 
 ### 12.3 Giao tiếp giữa Agent và server
 
@@ -769,7 +771,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) | Detection engine và luật | 9.10 |
 | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
-| [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Chưa có mã | 9.10 |
+| [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Mới có khung | 9.10 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
