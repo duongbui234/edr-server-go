@@ -5,8 +5,10 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { integrationsSchema, siemStateLabels, type SiemState } from "../integrations/contracts";
+import { SiemSettings } from "../integrations/siem-settings";
 
-// Trang Tích hợp (06.22 mục 11): một thẻ cho mỗi kết nối ra ngoài, nay chỉ có SIEM. Cả ba vai trò mở được.
+// Trang Tích hợp (06.22 mục 11): một thẻ cho mỗi kết nối ra ngoài, nay chỉ có SIEM. Cả ba vai trò mở được;
+// phần cấu hình chỉ hiện cho Administrator.
 export function IntegrationsPage() {
   // Bấm nút là người dùng đang thao tác, nên phiên được gia hạn; riêng việc tải trang thì không.
   const { signalActivity } = useSessionActivity();
@@ -16,15 +18,16 @@ export function IntegrationsPage() {
     defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } },
   }));
   return <QueryClientProvider client={client}>
-    {/* Bấm bằng chuột hay phím đều phát sự kiện click, nên một chỗ này đủ cho mọi nút trong trang. */}
-    <div onClick={signalActivity}><IntegrationsStatus /></div>
+    {/* Bấm bằng chuột hay phím đều phát sự kiện click; gõ PEM hay chọn tệp phát change. Sự kiện nổi lên đây
+        nên một chỗ này đủ cho cả trang. */}
+    <div onClick={signalActivity} onChange={signalActivity}><IntegrationsStatus /></div>
   </QueryClientProvider>;
 }
 
 // Tải GET /integrations rồi hiện thẻ. Integration Service dừng thì API Gateway trả 503: trang nói không lấy
 // được tình trạng và cho thử lại, các trang khác không bị ảnh hưởng.
 function IntegrationsStatus() {
-  const { request } = useAuth();
+  const { request, session } = useAuth();
   const overview = useQuery({
     queryKey: ["integrations"], // Khoá duy nhất của QueryClient riêng của trang.
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
@@ -51,6 +54,10 @@ function IntegrationsStatus() {
       </Button>
     </div>}
     {overview.isSuccess && <SiemCard state={overview.data.siem.state} />}
+    {/* Theo data chứ không theo isSuccess: lượt tải lại thẻ bị lỗi không được xoá form đang gõ. */}
+    {overview.data && session?.role === "administrator" && <div className="mt-5">
+      <SiemSettings onSaved={() => void overview.refetch()} />
+    </div>}
   </>;
 }
 

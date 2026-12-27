@@ -74,37 +74,16 @@ func TestOnlyAPIGatewayMayCall(t *testing.T) {
 	}
 }
 
-// TestOtherRPCsAreNotImplementedYet: cấu hình, bản thử và gửi lại chưa làm. Chúng trả
-// UNIMPLEMENTED, không phải PERMISSION_DENIED, tức bảng quyền RPC đã cho API Gateway đi qua.
-func TestOtherRPCsAreNotImplementedYet(t *testing.T) {
+// TestResendRPCsAreNotImplementedYet: gửi lại chưa làm. Hai RPC đó trả UNIMPLEMENTED,
+// không phải PERMISSION_DENIED, tức bảng quyền RPC đã cho API Gateway đi qua.
+func TestResendRPCsAreNotImplementedYet(t *testing.T) {
 	t.Parallel()
 	client := newLab(t).client(t, mtls.APIGateway)
 	admin := actor(auth.RoleAdministrator)
-	calls := map[string]func() error{
-		"GetSiemConfig": func() error {
-			_, err := client.GetSiemConfig(t.Context(), &integrationv1.GetSiemConfigRequest{Actor: admin})
-			return err
-		},
-		"SaveSiemConfig": func() error {
-			_, err := client.SaveSiemConfig(t.Context(), &integrationv1.SaveSiemConfigRequest{Actor: admin})
-			return err
-		},
-		"TestSiem": func() error {
-			_, err := client.TestSiem(t.Context(), &integrationv1.TestSiemRequest{Actor: admin})
-			return err
-		},
-		"StartSiemResend": func() error {
-			_, err := client.StartSiemResend(t.Context(), &integrationv1.StartSiemResendRequest{Actor: admin})
-			return err
-		},
-		"CancelSiemResend": func() error {
-			_, err := client.CancelSiemResend(t.Context(), &integrationv1.CancelSiemResendRequest{Actor: admin})
-			return err
-		},
-	}
-	for name, call := range calls {
-		require.Equal(t, codes.Unimplemented, status.Code(call()), name)
-	}
+	_, err := client.StartSiemResend(t.Context(), &integrationv1.StartSiemResendRequest{Actor: admin})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	_, err = client.CancelSiemResend(t.Context(), &integrationv1.CancelSiemResendRequest{Actor: admin})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
 }
 
 // TestOverviewIsUnavailableWhenStoreCannotBeRead: kho hỏng thì trả UNAVAILABLE để
@@ -119,13 +98,14 @@ func TestOverviewIsUnavailableWhenStoreCannotBeRead(t *testing.T) {
 	require.NotContains(t, status.Convert(err).Message(), "sql")
 }
 
-// TestOverviewDoesNotClaimUnconfiguredWhenConfigExists: chỉ xảy ra khi bản mới hơn đã
-// lưu cấu hình rồi bị hạ về bản này. Nói "chưa khai" lúc đó là nói sai.
-func TestOverviewDoesNotClaimUnconfiguredWhenConfigExists(t *testing.T) {
+// TestOverviewDoesNotGuessTheStateOfAnEnabledSIEM: chỉ xảy ra khi bản mới hơn đã bật
+// gửi rồi bị hạ về bản chưa có luồng gửi. Nói "đang tắt" lúc đó là nói sai.
+func TestOverviewDoesNotGuessTheStateOfAnEnabledSIEM(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
-	_, err := l.admin.ExecContext(t.Context(), `INSERT INTO siem_config (version, host, port, min_severity, updated_at, updated_by)
-		VALUES (1, 'siem.lab', 6514, 2, now(), gen_random_uuid())`)
+	_, err := l.admin.ExecContext(t.Context(), `INSERT INTO siem_config
+		(version, host, port, min_severity, enabled, enable_seq, start_topic_id, start_offsets, enabled_at, updated_at, updated_by)
+		VALUES (1, 'siem.lab', 6514, 2, true, 1, gen_random_uuid(), '{"0": 0}', now(), now(), gen_random_uuid())`)
 	require.NoError(t, err)
 	_, err = l.client(t, mtls.APIGateway).GetOverview(t.Context(), &integrationv1.GetOverviewRequest{Actor: actor(auth.RoleAdministrator)})
 	require.Equal(t, codes.Unimplemented, status.Code(err))

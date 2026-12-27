@@ -36,8 +36,9 @@ func freeAddress(t *testing.T) string {
 }
 
 // TestServiceServesOverviewEvenWhenRedpandaIsUnreachable chạy cả dịch vụ như trong
-// lab, trừ Redpanda trỏ vào cổng không ai nghe: dịch vụ vẫn sẵn sàng, vẫn trả tình
-// trạng qua mTLS và dừng êm. Trang Tích hợp không được hỏng theo bus.
+// lab, trừ Redpanda trỏ vào cổng không ai nghe và chưa có tệp khoá bí mật: dịch vụ vẫn
+// sẵn sàng, vẫn trả tình trạng qua mTLS và dừng êm. Trang Tích hợp không được hỏng
+// theo bus hay theo volume khoá.
 func TestServiceServesOverviewEvenWhenRedpandaIsUnreachable(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
@@ -56,6 +57,9 @@ func TestServiceServesOverviewEvenWhenRedpandaIsUnreachable(t *testing.T) {
 			InternalCAFile:   filepath.Join(identity, "ca.crt"),                 // CA nội bộ.
 			InternalCertFile: filepath.Join(identity, "tls.crt"),                // Chứng chỉ server của dịch vụ.
 			InternalKeyFile:  filepath.Join(identity, "tls.key"),                // Khoá riêng của chứng chỉ đó.
+			SecretKeyDir:     t.TempDir(),                                       // Rỗng: chưa có tệp khoá, dịch vụ vẫn phải chạy.
+			SecretKeyVersion: "v1",                                              // Phiên bản mặc định.
+			SyslogHostname:   "edr-server",                                      // Mặc định.
 		})
 	}()
 	t.Cleanup(func() {

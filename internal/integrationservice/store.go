@@ -3,24 +3,126 @@ package integrationservice
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
+
+// errVersionConflict báo người khác đã lưu sau bản mà lời lưu này dựa trên.
+var errVersionConflict = errors.New("cấu hình đã được người khác lưu")
 
 // Store đọc và ghi database edr_integration_service bằng role runtime. Mọi câu SQL
 // của dịch vụ nằm ở đây.
 type Store struct {
-	db *sql.DB // Pool kết nối của role integration_service_runtime.
+	db    *sql.DB         // Pool kết nối của role integration_service_runtime.
+	audit *audit.Recorder // Ghi kiểm toán, cùng giao dịch với thay đổi khi có thay đổi.
 }
 
-// NewStore dựng Store trên db, pool đã mở bằng role runtime.
-func NewStore(db *sql.DB) *Store { return &Store{db: db} }
+// NewStore dựng Store trên db, pool đã mở bằng role runtime, và recorder kiểm toán của
+// dịch vụ.
+func NewStore(db *sql.DB, recorder *audit.Recorder) *Store {
+	return &Store{db: db, audit: recorder}
+}
 
-// SiemConfigured cho biết Administrator đã khai đích SIEM hay chưa: bảng
-// siem_config có nhiều nhất một dòng. Trả lỗi khi không đọc được kho.
-func (s *Store) SiemConfigured(ctx context.Context) (bool, error) {
-	var configured bool // true khi đã có dòng cấu hình.
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM siem_config)`).Scan(&configured); err != nil {
-		return false, fmt.Errorf("đọc cấu hình SIEM: %w", err)
+// RecordAudit ghi một bản ghi kiểm toán trong giao dịch riêng, cho việc không đổi dữ
+// liệu nào (bản thử, lần bị từ chối). Trả audit.ErrWrite khi không ghi được.
+func (s *Store) RecordAudit(ctx context.Context, event audit.Event) error {
+	return s.audit.Record(ctx, s.db, event)
+}
+
+// selectSiemConfig là các cột đọc của cấu hình SIEM, theo thứ tự scanSiemConfig đọc.
+const selectSiemConfig = `SELECT version, host, port, min_severity, COALESCE(ca_pem, ''),
+	COALESCE(client_cert_pem, ''), client_key_sealed, COALESCE(key_version, ''), enabled
+	FROM siem_config WHERE id = 1`
+
+// scanSiemConfig đọc dòng cấu hình; found=false khi chưa khai.
+func scanSiemConfig(row *sql.Row) (siemConfig, bool, error) {
+	var c siemConfig
+	var version, port int64
+	err := row.Scan(&version, &c.Host, &port, &c.MinSeverity, &c.CAPEM, &c.CertPEM, &c.KeySealed, &c.KeyVersion, &c.Enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return siemConfig{}, false, nil
 	}
-	return configured, nil
+	if err != nil {
+		return siemConfig{}, false, fmt.Errorf("đọc cấu hình SIEM: %w", err)
+	}
+	// CHECK của bảng giữ version ≥ 1 và port trong 1–65535 nên hai phép đổi kiểu an toàn.
+	c.Version, c.Port = uint64(version), uint16(port) // #nosec G115 -- đã bị CHECK của bảng chặn miền.
+	return c, true, nil
+}
+
+// SiemConfig đọc cấu hình đích SIEM. found=false khi chưa ai khai.
+func (s *Store) SiemConfig(ctx context.Context) (config siemConfig, found bool, err error) {
+	return scanSiemConfig(s.db.QueryRowContext(ctx, selectSiemConfig))
+}
+
+// SaveSiemConfig lưu cấu hình và bản ghi kiểm toán của nó trong một giao dịch, khi
+// người lưu dựa trên đúng bản đang có (mục 9.1).
+//
+// Tham số:
+//   - expected: version người dùng đang sửa; 0 khi khai lần đầu.
+//   - actor:    ID tài khoản đã xác thực, ghi vào updated_by.
+//   - apply:    dựng cấu hình mới và bản ghi kiểm toán từ cấu hình đang có (nil khi
+//     chưa khai), chạy khi dòng đang bị khoá.
+//
+// Trả version mới; errVersionConflict khi người khác đã lưu; lỗi của apply nguyên vẹn;
+// audit.ErrWrite khi không ghi được kiểm toán. Mọi lỗi đều để cấu hình không đổi.
+func (s *Store) SaveSiemConfig(ctx context.Context, expected uint64, actor uuid.UUID, apply func(current *siemConfig) (siemConfig, audit.Event, error)) (uint64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("mở giao dịch lưu cấu hình: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // Không làm gì sau khi Commit thành công.
+
+	// FOR UPDATE: người lưu thứ hai chờ ở đây tới khi người thứ nhất commit, rồi đọc
+	// được version mới và bị từ chối, thay vì ghi đè.
+	current, found, err := scanSiemConfig(tx.QueryRowContext(ctx, selectSiemConfig+" FOR UPDATE"))
+	if err != nil {
+		return 0, err
+	}
+	if found && current.Version != expected || !found && expected != 0 {
+		return 0, errVersionConflict
+	}
+	var existing *siemConfig
+	if found {
+		existing = &current
+	}
+	next, event, err := apply(existing)
+	if err != nil {
+		return 0, err
+	}
+	version := expected + 1
+	// NULLIF: cột NULL nghĩa là "không có"; khoá nil cũng thành NULL.
+	statement := `UPDATE siem_config SET version = $1, host = $2, port = $3, min_severity = $4,
+		ca_pem = NULLIF($5, ''), client_cert_pem = NULLIF($6, ''), client_key_sealed = $7, key_version = NULLIF($8, ''),
+		updated_at = clock_timestamp(), updated_by = $9 WHERE id = 1`
+	if !found {
+		// Lần khai đầu chưa có dòng để khoá: hai người cùng khai thì ON CONFLICT làm
+		// người sau không chèn được gì.
+		statement = `INSERT INTO siem_config (version, host, port, min_severity, ca_pem, client_cert_pem,
+			client_key_sealed, key_version, updated_at, updated_by)
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, NULLIF($8, ''), clock_timestamp(), $9)
+			ON CONFLICT (id) DO NOTHING`
+	}
+	// version < 2^63: mỗi lần lưu tăng một từ giá trị bigint đang có.
+	result, err := tx.ExecContext(ctx, statement, int64(version), next.Host, int(next.Port), next.MinSeverity, // #nosec G115 -- như trên.
+		next.CAPEM, next.CertPEM, next.KeySealed, next.KeyVersion, actor)
+	if err != nil {
+		return 0, fmt.Errorf("ghi cấu hình SIEM: %w", err)
+	}
+	if changed, err := result.RowsAffected(); err != nil {
+		return 0, fmt.Errorf("ghi cấu hình SIEM: %w", err)
+	} else if changed == 0 {
+		return 0, errVersionConflict
+	}
+	if err := s.audit.Write(ctx, tx, event); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("lưu cấu hình SIEM: %w", err)
+	}
+	return version, nil
 }

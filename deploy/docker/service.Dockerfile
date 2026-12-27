@@ -75,6 +75,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 #   /etc/edr/internal/*    volume chứng chỉ riêng cho từng dịch vụ
 #   /var/lib/edr-agent-sim  trạng thái SQLite của agent giả lập
 #   /etc/edr/console-tls    chứng chỉ và khoá HTTPS của Web Console
+#   /etc/edr/integration-key  khoá AES-256 cho bí mật kết nối ra ngoài (khoá riêng phía EDR)
 RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/edr/uninstall-key && \
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
@@ -83,7 +84,7 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/
       /out/fs/etc/edr/internal/event-search /out/fs/etc/edr/internal/alert-management \
       /out/fs/etc/edr/internal/detection-engine /out/fs/etc/edr/internal/integration-service && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
-    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls /out/fs/etc/edr/integration-key
 
 # ---- Tầng chạy chung: distroless static, không shell, không trình quản lý gói. ----
 # Ít thành phần thì ít lỗ hổng phải vá; không có shell thì kẻ tấn công chiếm

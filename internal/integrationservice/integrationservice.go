@@ -2,8 +2,7 @@
 // của EDR Server nối ra hệ thống của tổ chức (SIEM; đợt sau là máy chủ thư và nguồn
 // IoC). API Gateway gọi nó qua gRPC để đọc tình trạng và sửa cấu hình.
 //
-// Bản này mới trả tình trạng "chưa khai"; lưu cấu hình, gửi bản thử và gửi cảnh báo
-// tới SIEM chưa có.
+// Bản này khai được đích SIEM và gửi bản thử; luồng gửi cảnh báo tới SIEM chưa có.
 package integrationservice
 
 import (
@@ -12,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,10 +20,14 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/secretbox"
 )
 
 const (
@@ -46,8 +50,8 @@ type Config struct {
 	// integration_service_runtime. Bắt buộc.
 	DatabaseURL string `env:"EDR_INTEGRATION_SERVICE_DATABASE_URL,required"`
 	// KafkaBrokers: địa chỉ Redpanda, cách nhau bằng dấu phẩy. TLS và danh tính đọc
-	// từ các biến EDR_KAFKA_* chung. Bản này mới dùng để kiểm tài khoản bus; luồng
-	// gửi cảnh báo tới SIEM sẽ đọc topic alert qua đây.
+	// từ các biến EDR_KAFKA_* chung. Dùng để gửi bản sao kiểm toán lên topic audit;
+	// luồng gửi cảnh báo tới SIEM sẽ đọc topic alert qua đây.
 	KafkaBrokers []string `env:"EDR_INTEGRATION_SERVICE_KAFKA_BROKERS,required" envSeparator:","`
 	// GRPCAddr: cổng gRPC nội bộ, chỉ API Gateway được gọi.
 	GRPCAddr string `env:"EDR_INTEGRATION_SERVICE_GRPC_ADDR" envDefault:":8080"`
@@ -56,11 +60,36 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_INTEGRATION_SERVICE_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_INTEGRATION_SERVICE_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_INTEGRATION_SERVICE_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// SecretKeyDir: thư mục tệp khoá 32 byte mã hoá bí mật của kết nối ra ngoài, ở
+	// volume riêng ngoài database (Q39). Job "secret-key init" tạo tệp.
+	SecretKeyDir string `env:"EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR" envDefault:"/etc/edr/integration-key"`
+	// SecretKeyVersion: tên tệp khoá (không kèm .key) dùng cho bí mật lưu mới. Bí mật
+	// cũ vẫn mở bằng phiên bản đã ghi cạnh nó.
+	SecretKeyVersion string `env:"EDR_INTEGRATION_SERVICE_SECRET_KEY_VERSION" envDefault:"v1"`
+	// SyslogHostname: trường HOSTNAME của mọi dòng gửi tới SIEM, để SIEM biết dòng đến
+	// từ bản cài nào. 1–255 ký tự ASCII in được, không dấu cách (RFC 5424).
+	SyslogHostname string `env:"EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME" envDefault:"edr-server"`
 }
 
-// Run là phần việc của dịch vụ, chạy trong khung app.Run: nạp danh tính mTLS → mở
-// PostgreSQL → dựng client Redpanda → mở cổng gRPC → đăng ký kiểm tra sẵn sàng → chạy
-// cổng gRPC tới khi có tín hiệu dừng.
+// validate kiểm các biến mà thư viện đọc cấu hình không tự kiểm, trước khi mở gì.
+func (cfg Config) validate() error {
+	if err := secretbox.Check(cfg.SecretKeyDir, cfg.SecretKeyVersion); err != nil {
+		return fmt.Errorf("EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR, _VERSION: %w", err)
+	}
+	host := cfg.SyslogHostname
+	// PRINTUSASCII của RFC 5424 là byte 33–126: dấu cách sẽ làm lệch mọi trường sau nó.
+	if len(host) < 1 || len(host) > 255 || strings.ContainsFunc(host, func(r rune) bool { return r < 33 || r > 126 }) {
+		return errors.New("EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME phải dài 1 tới 255 ký tự ASCII in được, không dấu cách")
+	}
+	return nil
+}
+
+// Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp danh
+// tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng gửi kiểm toán → mở cổng
+// gRPC → đăng ký kiểm tra sẵn sàng → chạy cổng gRPC tới khi có tín hiệu dừng.
+//
+// Thiếu tệp khoá bí mật không làm dịch vụ thoát (06.22 mục 4.4): trang Tích hợp vẫn
+// phải mở được và nói cần làm gì.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -68,10 +97,13 @@ type Config struct {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của tài khoản bus integration-service.
 //
-// Trả lỗi khi chứng chỉ nội bộ không dùng được, không mở được PostgreSQL hay cổng
-// gRPC, hoặc cấu hình Kafka sai. Redpanda chưa tới được không làm dịch vụ thoát; chỉ
+// Trả lỗi khi một biến cấu hình sai, chứng chỉ nội bộ không dùng được, không mở được
+// PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Redpanda chưa tới được không làm dịch vụ thoát; chỉ
 // cổng gRPC dừng bất thường mới trả lỗi, để tiến trình được khởi động lại.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
+	if err := cfg.validate(); err != nil {
+		return err
+	}
 	identity, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
@@ -85,19 +117,35 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			rt.Log.Warn("đóng PostgreSQL", "err", err)
 		}
 	}()
-	// Dựng client không mở kết nối nào; chỉ kiểm cấu hình (địa chỉ, TLS, SCRAM).
-	bus, err := kgo.NewClient(append([]kgo.Opt{kgo.SeedBrokers(cfg.KafkaBrokers...)}, kafkaOpts...)...)
+	// Dựng client không mở kết nối nào; chỉ kiểm cấu hình (địa chỉ, TLS, SCRAM). Client
+	// này gửi bản sao kiểm toán lên topic audit (06.23 mục 8).
+	bus, err := kgo.NewClient(append([]kgo.Opt{
+		kgo.SeedBrokers(cfg.KafkaBrokers...),     // Redpanda của EDR.
+		kgo.RequiredAcks(kgo.AllISRAcks()),       // Chỉ xoá dòng chờ khi mọi bản sao đồng bộ đã ghi.
+		kgo.AllowIdempotentProduceCancellation(), // Dừng được khi broker treo; dòng chưa xác nhận gửi lại sau.
+	}, kafkaOpts...)...)
 	if err != nil {
 		return fmt.Errorf("cấu hình Redpanda: %w", err)
 	}
 	defer bus.Close() // Chạy sau workers.Wait ở dưới, khi không còn ai dùng client.
+	auditCopies, err := audit.NewSender(db, bus, auditcontract.NewRecord, auditcontract.NewWatermark(Name), rt.Log, rt.Metrics)
+	if err != nil {
+		return err
+	}
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
 		return fmt.Errorf("mở cổng gRPC Integration Service: %w", err)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
-	server := NewGRPCServer(NewStore(db), identity, rt.Log)
+	server := NewGRPCServer(NewStore(db, audit.New(Name, rt.Log, rt.Metrics)), identity, ServerOptions{
+		Log:              rt.Log,                 // Logger đã gắn tên dịch vụ.
+		SecretKeyDir:     cfg.SecretKeyDir,       // Volume khoá bí mật.
+		SecretKeyVersion: cfg.SecretKeyVersion,   // Phiên bản khoá cho bí mật mới.
+		Policy:           outbound.FixedPolicy{}, // Chặn loopback, link-local và các dải cố định.
+		SyslogHostname:   cfg.SyslogHostname,     // Tên máy trong dòng syslog.
+		Now:              time.Now,               // Đồng hồ thật.
+	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
@@ -109,6 +157,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// pool ở các defer phía trên.
 	var workers sync.WaitGroup
 	workers.Go(func() { checkBus(ctx, bus, rt.Log) })
+	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ trong kho, không ảnh hưởng API.
+	workers.Go(func() { auditCopies.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -160,17 +210,17 @@ func rpcPolicy() mtls.RPCPolicy {
 // Tham số:
 //   - store:    kho của dịch vụ, đã chạy migration.
 //   - identity: chứng chỉ server của dịch vụ và Internal CA, từ mtls.Load.
-//   - log:      logger của tiến trình, ghi chi tiết lỗi kho.
+//   - options:  logger, khoá bí mật, chính sách địa chỉ, đồng hồ.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(store *Store, identity *mtls.Identity, log *slog.Logger) *grpc.Server {
+func NewGRPCServer(store *Store, identity *mtls.Identity, options ServerOptions) *grpc.Server {
 	policy := rpcPolicy()
 	server := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
 	)
-	integrationv1.RegisterIntegrationServiceServer(server, NewServer(store, log))
+	integrationv1.RegisterIntegrationServiceServer(server, NewServer(store, options))
 	return server
 }
 

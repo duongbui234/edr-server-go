@@ -1,6 +1,7 @@
 package apigateway
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -12,8 +13,9 @@ import (
 	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 )
 
-// integrationRPCTimeout là hạn của mỗi RPC tới Integration Service. GetOverview chỉ
-// đọc PostgreSQL, nên quá hạn này là dịch vụ treo.
+// integrationRPCTimeout là hạn của các RPC đọc và lưu cấu hình tới Integration Service:
+// chúng chỉ đụng PostgreSQL, nên quá hạn này là dịch vụ treo. RPC gửi bản thử có hạn
+// riêng, siemTestRPCTimeout.
 const integrationRPCTimeout = 5 * time.Second
 
 // WithIntegrationService gắn client mTLS của Integration Service. Không gắn, hoặc gắn
@@ -26,6 +28,10 @@ func WithIntegrationService(client integrationv1.IntegrationServiceClient) Optio
 // Access phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerIntegrations() {
 	g.protected(http.MethodGet, integrations.IntegrationsPath, integrations.IntegrationsRead, g.getIntegrations)
+	// Cấu hình và bản thử chỉ Administrator làm được, kể cả lượt đọc: địa chỉ SIEM và tên chứng chỉ.
+	g.protected(http.MethodGet, integrations.SIEMPath, integrations.IntegrationsWrite, g.getSIEMConfig)
+	g.protected(http.MethodPut, integrations.SIEMPath, integrations.IntegrationsWrite, g.putSIEMConfig)
+	g.protected(http.MethodPost, integrations.SIEMTestPath, integrations.IntegrationsWrite, g.testSIEM)
 }
 
 // integrationsJSON là thân GET /api/v1/integrations. Mỗi kết nối một khoá, để đợt sau
@@ -83,7 +89,9 @@ func (g *gateway) getIntegrations(w http.ResponseWriter, r *http.Request, sessio
 		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
-	out, err := g.integrations.GetOverview(r.Context(), &integrationv1.GetOverviewRequest{
+	ctx, cancel := context.WithTimeout(r.Context(), integrationRPCTimeout)
+	defer cancel()
+	out, err := g.integrations.GetOverview(ctx, &integrationv1.GetOverviewRequest{
 		Actor: adminActor(actor), RequestId: session.GetRequestId(),
 	})
 	if err != nil {

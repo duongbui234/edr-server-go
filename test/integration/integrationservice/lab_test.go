@@ -4,20 +4,25 @@
 package integrationservice_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
@@ -30,8 +35,11 @@ import (
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound/tlstest"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/secretbox"
 )
 
 const (
@@ -122,11 +130,49 @@ func dsnFor(database, role string) string {
 	return address.String()
 }
 
-// lab là môi trường riêng của một test: một database chép từ bản mẫu.
+// lab là môi trường riêng của một test: một database chép từ bản mẫu và một thư mục
+// khoá mã hoá bí mật.
 type lab struct {
-	database string  // Tên database riêng.
-	runtime  *sql.DB // Role runtime, đúng như dịch vụ.
-	admin    *sql.DB // Superuser trên database này: gây lỗi và xem quyền.
+	database string    // Tên database riêng.
+	runtime  *sql.DB   // Role runtime, đúng như dịch vụ.
+	admin    *sql.DB   // Superuser trên database này: gây lỗi và xem quyền.
+	keyDir   string    // Thư mục tệp khoá, đã có khoá "v1" như sau job integration-key-init.
+	logs     logBuffer // Mọi dòng log của dịch vụ, để test tìm bí mật trong đó.
+}
+
+// logBuffer gom log của dịch vụ; nhiều goroutine ghi cùng lúc nên cần khoá.
+type logBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+// Write thêm một đoạn log.
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+// String trả toàn bộ log đã gom.
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
+// allowLoopback là chính sách địa chỉ của test: bộ nhận thử đứng trên 127.0.0.1, dải
+// mà dịch vụ thật luôn chặn.
+type allowLoopback struct{}
+
+// Check cho mọi địa chỉ.
+func (allowLoopback) Check(netip.Addr) error { return nil }
+
+// requireClientCert là chế độ máy chủ đòi và kiểm chứng chỉ phía EDR.
+const requireClientCert = tls.RequireAndVerifyClientCert
+
+// serverTLS dựng cấu hình TLS của bộ nhận từ một chứng chỉ.
+func serverTLS(leaf tlstest.Leaf) *tls.Config {
+	return &tls.Config{Certificates: []tls.Certificate{leaf.TLS}, MinVersion: tls.VersionTLS12}
 }
 
 // newLab tạo database cho test hiện tại. Kết nối tự đóng khi test xong.
@@ -139,6 +185,8 @@ func newLab(t *testing.T) *lab {
 	require.NoError(t, err)
 	l.runtime = l.open(t, "integration_service_runtime")
 	l.admin = l.open(t, "postgres")
+	l.keyDir = t.TempDir()
+	require.NoError(t, secretbox.Init(l.keyDir, "v1"))
 	return l
 }
 
@@ -175,7 +223,18 @@ func (l *lab) client(t *testing.T, caller string) integrationv1.IntegrationServi
 	t.Helper()
 	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
-	server := integrationservice.NewGRPCServer(integrationservice.NewStore(l.runtime), load(mtls.IntegrationService), logger(t))
+	// Log đi cả vào đầu ra của test lẫn vào l.logs.
+	log := slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &l.logs), nil))
+	store := integrationservice.NewStore(l.runtime, audit.New(integrationservice.Name, log, prometheus.NewRegistry()))
+	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), integrationservice.ServerOptions{
+		Log:              log,             // Logger được thu lại.
+		SecretKeyDir:     l.keyDir,        // Thư mục khoá riêng của test.
+		SecretKeyVersion: "v1",            // Phiên bản khoá mặc định.
+		Policy:           allowLoopback{}, // Cho nối tới bộ nhận trên loopback.
+		SyslogHostname:   "edr-server",    // Giá trị mặc định khi chạy thật.
+		Now:              time.Now,        // Đồng hồ thật: hạn chứng chỉ thử tính từ giờ thật.
+		CloseTimeout:     2 * time.Second, // Ngắn hơn 10 giây để ca "SIEM không đóng" chạy nhanh.
+	})
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///integration-service",
