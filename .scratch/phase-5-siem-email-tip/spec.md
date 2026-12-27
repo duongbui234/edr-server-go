@@ -1,12 +1,12 @@
 # Spec Phase 5 — SIEM, email và nguồn IoC
 
-Status: ready-for-human
+Status: ready-for-agent
 
-**Chờ người dùng duyệt spec này.** Phạm vi đã thống nhất ngày 27/12/2026 theo Q1–Q40 trong [kế hoạch triển khai, Phase 5](../../docs/04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5). Số Q bên dưới là câu hỏi của Phase 5, không trùng nghĩa với Q cùng số của các phase trước. Dùng [thuật ngữ EDR Server](../../GLOSSARY.md). Phần chưa có số Q là đề xuất của người viết, chưa chốt.
+**Đã chốt** (người dùng, 27/12/2026): duyệt spec này. Phạm vi đã thống nhất ngày 27/12/2026 theo Q1–Q40 trong [kế hoạch triển khai, Phase 5](../../docs/04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5). Số Q bên dưới là câu hỏi của Phase 5, không trùng nghĩa với Q cùng số của các phase trước. Dùng [thuật ngữ EDR Server](../../GLOSSARY.md). Phần không có số Q là đề xuất của người viết, đã chốt cùng lần duyệt này, trừ các điểm ở mục Để LLD chốt.
 
 **Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.18 mục 9.10 bước 14, 9.11, 9.12 bước 8–9, 11.7; [ADR 0017](../../docs/adr/0017-gui-siem-bang-go-trong-integration-service.md) cho việc gửi SIEM; [06.17](../../docs/06-thiet-ke-chi-tiet/17-ioc.md) cho danh sách IoC; [06.19](../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) cho bản tin cảnh báo và CEF; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md) cho outbox. Khi spec và thiết kế lệch nhau, thiết kế đúng.
 
-**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả ba đợt. Chưa có LLD nào. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q14). Ticket chia sau khi spec này được duyệt.
+**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả ba đợt. Chưa có LLD nào. Mỗi đợt cần LLD được duyệt trước khi viết mã (Q14), nên [27 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 11, 19. LLD đổi yêu cầu nào thì sửa ticket của đợt đó. Đợt 2 và Đợt 3 không chờ nhau. Ticket 20 (nhập tệp STIX) chỉ chờ LLD của nó, không chờ Đợt 1.
 
 ## Problem Statement
 
@@ -182,7 +182,7 @@ Tên hành động ở 06.23 mục 1.2. Mọi thao tác ghi có kiểm toán tro
 
 **Thế nào là test tốt.** Test quan sát hành vi qua interface công khai: dòng mà bộ nhận SIEM đọc được, thư trong hộp thư giả lập, IoC có hiệu lực, phản hồi API, nội dung Web Console. Không đọc bảng nội bộ khi interface cho thấy được. Đồng hồ được tiêm vào, không `sleep` dài. PostgreSQL và Redpanda là bản thật theo phiên bản ghim.
 
-**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). **Đề xuất của người viết, chưa chốt.**
+**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). **Đã chốt** (người dùng, 27/12/2026).
 
 1. **Biên lab: Agent giả lập và Web Console vào; Filebeat, máy chủ SMTP giả lập và máy chủ TAXII giả lập ra.** Seam chính, mọi ca nghiệm thu đi qua đây. Filebeat tự đọc CEF nên kết quả không phụ thuộc mã của ta.
 2. **Biên Integration Service: bản tin trên topic `alert` và gRPC một đầu, máy chủ TLS do test điều khiển đầu kia.** Service thật với PostgreSQL và Redpanda thật. Dùng khi cần ngắt kết nối đúng một thời điểm, nhận chậm, trả lỗi SMTP từng mã, hay ngắt giữa hai trang TAXII.
@@ -234,7 +234,7 @@ Quy tắc email được thử ở biên đang có của Alert Management: bản
 ## Further Notes
 
 - **Đã có trên `main`:** topic `alert` một partition, giữ 7 ngày; hàm dựng CEF và bộ mẫu ở `internal/contract/alertcontract/testdata/cef/`; đường nhập IoC một giao dịch, đối chiếu lùi, thu hồi, loại trừ; cách mã hoá bằng tệp khoá của bí mật mã gỡ; `EDR_API_GATEWAY_ORIGIN` làm địa chỉ Console.
-- **LLD cần viết**, mỗi đợt một bản, đề xuất của người viết: Đợt 1 là LLD của container Integration Service, gồm phần kết nối chung và gửi SIEM; Đợt 2 thêm phần email vào đó và phần quy tắc vào 06.19; Đợt 3 thêm phần nguồn vào đó, phần tệp STIX và danh sách của nguồn vào 06.17.
+- **LLD cần viết**, mỗi đợt một bản: Đợt 1 là LLD của container Integration Service, gồm phần kết nối chung và gửi SIEM; Đợt 2 thêm phần email vào đó và phần quy tắc vào 06.19; Đợt 3 thêm phần nguồn vào đó, phần tệp STIX và danh sách của nguồn vào 06.17.
 - **Để LLD chốt:**
   - (a) Hàm dựng CEF nằm trong `internal/alertmanagement`, mà linter cấm container này dùng mã của container kia (ADR 0001). Phải chuyển sang gói dùng chung.
   - (b) Cỡ dòng CEF. RFC 5425 chỉ buộc bên nhận đọc được 2.048 byte, và khuyên 8.192. Dòng có 10 tên Máy và đường dẫn dài có thể vượt mức đầu; cần trần và thứ tự bỏ trường.

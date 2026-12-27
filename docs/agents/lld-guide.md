@@ -1,6 +1,6 @@
 # Viết LLD
 
-Một LLD xong khi người dùng duyệt được trong một lượt đọc, và người viết mã không phải tự quyết điều gì ảnh hưởng tới người dùng, dữ liệu hay container khác. Mẫu để noi theo là [LLD 9.9](../06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](../06-thiet-ke-chi-tiet/17-ioc.md), mỗi bản khoảng 500–600 dòng.
+Một LLD xong khi người viết mã đọc một lượt là làm được, không phải tự quyết điều gì ảnh hưởng tới người dùng, dữ liệu hay container khác. Mẫu để noi theo là [LLD 9.9](../06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](../06-thiet-ke-chi-tiet/17-ioc.md), mỗi bản khoảng 500–600 dòng.
 
 Luồng đi qua nhiều container là **LLD luồng 9.N**, tệp `09-NN-ten.md`, số lấy từ mục 9 của 04.3. Phần nằm trong một container là **06.NN**, tệp `NN-ten.md`. Luồng đã có LLD thì viết thêm vào bản đó.
 
@@ -21,7 +21,7 @@ Theo [khuôn](#khuôn) bên dưới. Thiết kế cần container, topic hay lu�
 Gặp một lựa chọn, xét xem ai nên quyết:
 
 - **Đã chốt** ở spec, ADR hay kế hoạch: dẫn số Q, giữ nguyên ý. Thấy cần đổi thì đưa thành một điểm Đ.
-- **Người dùng nên quyết**: đổi điều người dùng thấy, đổi quyền, mất dữ liệu, tốn tài nguyên rõ rệt, hoặc khó đảo ngược. Thành một điểm Đ ở mục 1.2, kèm hậu quả "Nếu không theo".
+- **Người dùng nên biết**: đổi điều người dùng thấy, đổi quyền, mất dữ liệu, tốn tài nguyên rõ rệt, hoặc khó đảo ngược. Thành một điểm Đ ở mục 1.2, kèm hậu quả "Nếu không theo". Bước 5 nói ai chốt.
 - **Còn lại**: chọn cách đơn giản nhất và ghi lý do ngay tại chỗ.
 
 **Xong khi** mọi mục của khuôn có nội dung hoặc một câu nói vì sao không áp dụng.
@@ -38,17 +38,22 @@ Tự soát theo [các câu hỏi soát lỗi](#câu-hỏi-soát-lỗi) trước.
 
 **Xong khi** một vòng review không còn lỗi mất dữ liệu, sai quyền hay kẹt. Mỗi điểm nêu ra đã được sửa, hoặc có lý do ghi trong LLD; mỗi lỗi đã sửa có một ca ở mục Kiểm thử.
 
-### 5. Đưa người dùng duyệt
+### 5. Tự duyệt
 
-Mở PR chỉ có tài liệu. Thêm một dòng cho LLD vào [README của thư mục](../06-thiet-ke-chi-tiet/README.md). Trong chat, trình bày theo thứ tự: ví dụ xuyên suốt, bảng các điểm Đ, chỗ khác với spec, phần chưa chạy thử.
+Người dùng ra quyết định lúc grill và không đọc LLD (người dùng, 27/12/2026). Người viết tự duyệt khi bước 1–4 đều đạt "Xong khi", vì bước 4 là lần cuối có người soát trước khi viết mã.
 
-**Xong khi** người dùng nói duyệt. Trước đó, Trạng thái là "Bản nháp, chờ duyệt" và chưa viết mã.
+- Điểm Đ làm khác một điều người dùng đã chốt: hỏi trong chat và chờ trả lời. Nêu điều đang chốt, đề xuất, và hậu quả nếu giữ nguyên.
+- Điểm Đ còn lại: chốt theo đề xuất, ghi `Đã chốt (tự duyệt, dd/mm/yyyy)`. Nhãn `(người dùng, …)` chỉ dành cho điều người dùng đã nói.
+
+Thêm một dòng cho LLD vào [README của thư mục](../06-thiet-ke-chi-tiet/README.md). Gộp nhánh theo mục Commits and Pull Requests của `AGENTS.md` như mọi ticket. Trong chat, báo ngắn bằng lời thường: tính năng chạy thế nào, đã chốt điểm Đ nào và vì sao, phần nào chưa chạy thử.
+
+**Xong khi** mọi điểm Đ đã có nhãn `Đã chốt`. Trước đó, Trạng thái là "Bản nháp" và chưa viết mã.
 
 ### 6. Sau khi duyệt
 
 Đổi Trạng thái, đánh dấu từng điểm Đ, sửa các tài liệu ở mục "Tài liệu sửa sau khi duyệt", và sửa các ticket mà LLD làm đổi.
 
-Khi viết mã mà phải khác LLD thì sửa LLD trong cùng commit, kèm dòng **Thay đổi** nêu số ticket. Khác với một điểm đã duyệt thì hỏi người dùng trước.
+Khi viết mã mà phải khác LLD thì sửa LLD trong cùng commit, kèm dòng **Thay đổi** nêu số ticket. Khác với điều người dùng đã chốt thì hỏi trước.
 
 ## Khuôn
 
