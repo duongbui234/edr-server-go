@@ -168,8 +168,10 @@ func startPostgres(ctx context.Context) error {
 	pgContainer, err = tcpostgres.Run(ctx, "postgres:16.16-alpine",
 		tcpostgres.WithDatabase("postgres"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword(password),
 		testcontainers.WithEnv(env), testcontainers.WithFiles(files...),
+		// max_connections=400: các bài chạy song song, mỗi bài có người gửi, vòng theo dõi và
+		// người đưa cảnh báo cùng dùng database; mặc định 100 làm bài hỏng vì hết chỗ nối.
 		// fsync=off: dữ liệu test không cần sống qua mất điện.
-		testcontainers.WithCmd("postgres", "-c", "fsync=off"),
+		testcontainers.WithCmd("postgres", "-c", "max_connections=400", "-c", "fsync=off"),
 		tcpostgres.BasicWaitStrategies())
 	if err != nil {
 		return fmt.Errorf("dựng PostgreSQL: %w", err)

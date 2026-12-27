@@ -834,6 +834,8 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   old_alert_id="$(certutil_alert_id "$certutil_first")"
   check "SIEM không nhận cảnh báo phát trước khi bật" \
     test -n "$old_alert_id" -a -z "$(siem_events "${old_alert_id:-khong-co}")"
+  # siem_overview in thân GET /api/v1/integrations.
+  siem_overview() { console_curl -b "$jar" "$console_base/api/v1/integrations"; }
   # SIEM ngừng: cảnh báo vẫn vào Alert Management và Console; dòng của nó chờ trên topic rồi tới khi SIEM chạy lại.
   "${compose[@]}" stop siem-receiver
   certutil_down="$(certutil_agent siem-down)"
@@ -842,13 +844,34 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   down_alert_id="$(certutil_alert_id "$certutil_down")"
   check "SIEM ngừng: Console vẫn mở được cảnh báo đó" grep -qF "\"alert_id\":\"$down_alert_id\"" \
     <(console_curl -b "$jar" "$console_base/api/v1/alerts/${down_alert_id:-khong-co}")
+  # Trang Tích hợp không được báo đang gửi trong lúc đó (LLD 06.22 mục 8 và 11, phiếu 09 Phase 5): giờ bắt đầu
+  # hỏng, số bản chờ và tuổi bản chờ đi từ vòng theo dõi của Integration Service qua gRPC và API Gateway tới
+  # đúng API mà trang đọc. Hai mốc 15 phút và 5 ngày của cảnh báo hệ thống do test tích hợp thử bằng đồng hồ
+  # tiêm vào; lab không chờ thật.
+  siem_broken() {
+    siem_overview | jq -e '.siem | .state == "reconnecting" and .down_since != null and .pending_messages > 0
+      and .oldest_pending_at != null and (.stale | not)' >/dev/null
+  }
+  check "SIEM ngừng: trang Tích hợp nói hỏng từ lúc nào và còn bản chờ" eventually 90 siem_broken
+  # Cảnh báo hệ thống chỉ phát sau 15 phút hỏng. Lab không chờ mà đẩy giờ bắt đầu hỏng lùi lại, rồi kiểm đoạn
+  # đường test tích hợp không có: quyền ghi topic alert của tài khoản integration-service trên Redpanda thật,
+  # Alert Management nhận nó, và API cảnh báo trả nó.
+  psql_as integration_service_migration "$EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD" edr_integration_service \
+    "UPDATE siem_status SET down_since = clock_timestamp() - interval '16 minutes'" >/dev/null
+  # siem_system_alert đạt khi danh sách cảnh báo chưa đóng có cảnh báo của luật "không gửi được" (06.19 mục 3.2).
+  siem_system_alert() {
+    console_curl -b "$jar" \
+      "$console_base/api/v1/alerts?status=new,in_progress&rule_id=7ecaae7f-df4a-43cb-a468-6777ddcd695b" |
+      grep -qF '"title":"Không gửi được cảnh báo tới SIEM"'
+  }
+  check "SIEM hỏng quá 15 phút: cảnh báo hệ thống tới được API cảnh báo" eventually 90 siem_system_alert
   "${compose[@]}" start siem-receiver
   check "SIEM chạy lại thì nhận dòng của cảnh báo phát lúc nó ngừng" eventually 90 siem_certutil "$certutil_down"
+  siem_drained() { siem_overview | jq -e '.siem.pending_messages == 0 and .siem.oldest_pending_at == null' >/dev/null; }
+  check "SIEM chạy lại thì trang hết bản chờ" eventually 90 siem_drained
 
   # Tắt, bật lại và gửi lại đúng khoảng chưa gửi (LLD 06.22 mục 6.3 và 6.4, phiếu 08 Phase 5). Cảnh báo phát
   # lúc tắt không tự gửi; trang nêu khoảng đó, và nút "Gửi lại" (API mà Console gọi) đưa nó tới SIEM.
-  # siem_overview in thân GET /api/v1/integrations.
-  siem_overview() { console_curl -b "$jar" "$console_base/api/v1/integrations"; }
   siem_version=$((siem_version + 1)) # Lần bật ở trên.
   check "tắt gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
     <(siem_save "$siem_version" '+ {enabled: false}')

@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng hợp đồng của API Gateway.
 const notConfigured = { siem: {
-  state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, pending_messages: 0,
-  oldest_pending_at: null, updated_at: null, gaps: [], resend: null,
+  state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, down_since: null,
+  pending_messages: 0, oldest_pending_at: null, updated_at: null, stale: false, gaps: [], resend: null,
 } };
 
 // Dựng API giả cho một phiên của role. available quyết định GET /integrations trả thân hay 503, và có thể trả
@@ -333,12 +333,69 @@ test("không nối được thì thẻ nói lý do thành câu và lúc nào", a
   await expect(card).not.toContainText("TLS_UNKNOWN_CA"); // Không hiện mã thô.
 });
 
+// Phiếu 09: cả ba vai trò đọc được từ lúc nào việc gửi hỏng, còn bao nhiêu bản chờ, bản cũ nhất từ lúc nào và
+// lỗi gần nhất; và thẻ không đọc là đang gửi bình thường khi cảnh báo có thể không tới SIEM.
+test("thẻ SIEM đang hỏng nói hỏng từ lúc nào và còn bao nhiêu bản chờ", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  // SIEM không đóng theo yêu cầu: lúc này đang nối, nhưng đợt hỏng chưa hết.
+  server.overview = connected({
+    down_since: "2026-12-28T02:00:00Z", last_error_code: "PEER_NOT_CLOSING", last_error_at: "2026-12-28T03:00:00Z",
+    pending_messages: 1234, oldest_pending_at: "2026-12-28T01:30:00Z",
+  });
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.getByRole("status")).toHaveText("Đã nối lại, chưa ổn định");
+  for (const at of ["2026-12-28T02:00:00Z", "2026-12-28T03:00:00Z", "2026-12-28T01:30:00Z"]) {
+    await expect(card.locator(`time[datetime="${at}"]`)).toBeVisible();
+  }
+  for (const label of ["Hỏng từ", "Lỗi gần nhất", "Bản tin chờ", "Chờ lâu nhất từ", "Lý do"]) {
+    await expect(card.getByText(label, { exact: true })).toBeVisible();
+  }
+  await expect(card.getByText("1.234", { exact: true })).toBeVisible();
+  await expect(card.getByText("Máy chủ không đóng kết nối khi được yêu cầu, EDR sẽ gửi lại")).toBeVisible();
+});
+
+test("dòng đã gửi mà SIEM chưa xác nhận thì thẻ nói rõ thay vì chỉ ghi 0 bản chờ", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = connected({ pending_messages: 0, oldest_pending_at: "2026-12-28T01:30:00Z" });
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.locator('time[datetime="2026-12-28T01:30:00Z"]')).toBeVisible();
+  await expect(card.getByText("Đã gửi, SIEM chưa xác nhận")).toBeVisible();
+});
+
+test("thẻ SIEM khoẻ vẫn nói lỗi gần nhất và số bản chờ, không nói hỏng", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = connected({ last_error_code: "CONNECTION_LOST", last_error_at: "2026-12-28T01:00:00Z" });
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.getByRole("status")).toHaveText("Đang gửi");
+  await expect(card.getByText("Lỗi gần nhất", { exact: true })).toBeVisible();
+  await expect(card.getByText("Kết nối bị đứt")).toBeVisible();
+  await expect(card.getByText("Bản tin chờ", { exact: true })).toBeVisible();
+  await expect(card).not.toContainText("Hỏng từ");
+  await expect(card).not.toContainText("Lý do");
+});
+
+test("số liệu cũ thì thẻ không nói đang gửi", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, enabled: true });
+  server.overview = connected({ stale: true });
+  await page.goto("/integrations");
+  const card = page.getByRole("region", { name: "SIEM" });
+  await expect(card.getByRole("status")).toHaveText("Không rõ tình trạng");
+  await expect(card.getByText(/Luồng gửi không còn cập nhật/)).toBeVisible();
+  await expect(card.locator('time[datetime="2026-12-28T03:04:06Z"]')).toBeVisible(); // Số liệu là của lúc này.
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`form SIEM đạt axe trên màn hình hẹp, nền ${colorScheme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const server = await mockSIEM(page, configured);
-    server.overview = connected({ gaps, resend: running });
+    server.overview = connected({
+      gaps, resend: running, stale: true, down_since: "2026-12-28T02:00:00Z", pending_messages: 12,
+      oldest_pending_at: "2026-12-28T01:30:00Z",
+    });
     await page.goto("/integrations");
     await expect(page.getByRole("button", { name: "Huỷ lần gửi lại" })).toBeVisible();
     await caGroup(page).getByRole("radio", { name: "Thay bằng CA khác" }).check();

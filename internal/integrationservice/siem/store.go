@@ -18,6 +18,10 @@ type Store interface {
 	// Resends là phần kho của việc gửi lại bằng tay. Nó đi trên kết nối riêng, không chung
 	// phiên giữ khoá, vì chạy song song với luồng chính; chỉ được dùng khi đang giữ khoá.
 	Resends() ResendStore
+	// Health là phần kho của vòng theo dõi (mục 8), chạy cả khi chưa giữ khoá.
+	Health() HealthStore
+	// Alerts là alert_outbox, đưa lên topic cả khi chưa giữ khoá.
+	Alerts() AlertQueue
 }
 
 // Session là quyền làm việc khi đang giữ khoá gửi. Mọi câu của phiên đi trên đúng kết

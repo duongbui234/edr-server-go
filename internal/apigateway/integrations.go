@@ -50,9 +50,11 @@ type siemStatusJSON struct {
 	LastSentAt      *string         `json:"last_sent_at"`      // Lần gần nhất ghi được lên kết nối.
 	LastErrorCode   string          `json:"last_error_code"`   // Mã lỗi kết nối; rỗng khi chưa lỗi lần nào.
 	LastErrorAt     *string         `json:"last_error_at"`     // Giờ của lỗi trên.
+	DownSince       *string         `json:"down_since"`        // Việc gửi hỏng từ lúc nào; null khi đang ổn hoặc SIEM tắt.
 	PendingMessages uint64          `json:"pending_messages"`  // Bản tin cảnh báo chưa gửi.
 	OldestPendingAt *string         `json:"oldest_pending_at"` // Tuổi của phần chờ.
 	UpdatedAt       *string         `json:"updated_at"`        // Số liệu trên cập nhật lúc nào; null khi chưa có luồng gửi.
+	Stale           bool            `json:"stale"`             // Luồng gửi không còn ghi nhịp: số liệu trên đã cũ.
 	Gaps            []siemGapJSON   `json:"gaps"`              // Khoảng chưa gửi; [] khi không có.
 	Resend          *siemResendJSON `json:"resend"`            // Lần gửi lại gần nhất; null khi chưa có.
 }
@@ -114,9 +116,11 @@ func (g *gateway) getIntegrations(w http.ResponseWriter, r *http.Request, sessio
 		LastSentAt:      optionalEventTime(siem.GetLastSentAt()),
 		LastErrorCode:   siem.GetLastErrorCode(),
 		LastErrorAt:     optionalEventTime(siem.GetLastErrorAt()),
+		DownSince:       optionalEventTime(siem.GetDownSince()),
 		PendingMessages: siem.GetPendingMessages(),
 		OldestPendingAt: optionalEventTime(siem.GetOldestPendingAt()),
 		UpdatedAt:       optionalEventTime(siem.GetUpdatedAt()),
+		Stale:           siem.GetStale(),
 		Gaps:            make([]siemGapJSON, 0, len(siem.GetGaps())), // make thay vì nil để JSON là [] chứ không phải null.
 	}
 	for _, gap := range siem.GetGaps() {

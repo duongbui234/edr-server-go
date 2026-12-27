@@ -157,7 +157,7 @@ func (c console) createUser(t *testing.T, admin account, username, role string) 
 // notConfigured là thân GET /api/v1/integrations khi chưa ai khai SIEM. Đây là hợp
 // đồng với trang Tích hợp của Console (web/console/src/integrations/contracts.ts).
 const notConfigured = `{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,` +
-	`"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"gaps":[],"resend":null}}`
+	`"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null}}`
 
 // TestEveryRoleSeesSIEMNotConfigured đi hết đường của trang Tích hợp: HTTPS → Check ở
 // Identity & Access → mTLS tới Integration Service → PostgreSQL. Chưa đăng nhập thì 401.
@@ -201,5 +201,38 @@ func TestIntegrationsReturn503WithoutTheServiceWhileOtherPagesWork(t *testing.T)
 		require.Equal(t, http.StatusOK, other.status, "%s: %s", name, other.body)
 		// Chưa đăng nhập vẫn là 401, không lộ rằng tính năng đang tắt.
 		require.Equal(t, http.StatusUnauthorized, c.call(t, account{}, http.MethodGet, "/integrations", "").status, name)
+	}
+}
+
+// TestEveryRoleSeesSinceWhenTheSIEMHasBeenBroken: cả ba vai trò đọc được từ lúc nào việc gửi
+// hỏng, và số liệu có còn được cập nhật không. Luồng gửi ngừng ghi thì trang không được nhận
+// số cũ như số mới.
+func TestEveryRoleSeesSinceWhenTheSIEMHasBeenBroken(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	s.downSIEM(t)
+	s.stop() // Không còn ai ghi nhịp.
+	// Đẩy hai mốc về quá khứ thay vì chờ hơn một phút thật.
+	s.exec(t, "UPDATE siem_status SET updated_at = now() - interval '2 minutes'")
+	s.exec(t, "UPDATE siem_config SET enabled_at = now() - interval '2 minutes'")
+	c := startConsole(t, s.client)
+	admin := c.login(t, "primary", "permanent-password")
+
+	for _, who := range []account{
+		admin,
+		c.createUser(t, admin, "phan-tich", auth.RoleSOCAnalyst),
+		c.createUser(t, admin, "chi-xem", auth.RoleReadOnly),
+	} {
+		out := c.call(t, who, http.MethodGet, "/integrations", "")
+		require.Equal(t, http.StatusOK, out.status, out.body)
+		var body struct {
+			SIEM struct {
+				DownSince *string `json:"down_since"` // Giờ bắt đầu hỏng; null khi đang ổn.
+				Stale     bool    `json:"stale"`      // Số liệu đã cũ.
+			} `json:"siem"` // Khoá duy nhất của thân.
+		}
+		require.NoError(t, json.Unmarshal([]byte(out.body), &body), out.body)
+		require.NotNil(t, body.SIEM.DownSince, out.body)
+		require.True(t, body.SIEM.Stale, out.body)
 	}
 }

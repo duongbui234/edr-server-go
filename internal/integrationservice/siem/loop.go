@@ -8,9 +8,8 @@ package siem
 // các dòng còn giữ trong kho và gửi lại chúng. Trùng thì SIEM bỏ được theo ID; sót thì
 // không ai biết.
 //
-// Gửi lại bằng tay ở resend.go. Bản này chưa làm việc của ticket 09: chưa có cảnh báo hệ
-// thống khi SIEM hỏng lâu hay sắp mất bản tin, và cảnh báo đã xếp vào alert_outbox chưa
-// được đưa lên topic.
+// Gửi lại bằng tay ở resend.go. Việc theo dõi SIEM hỏng lâu hay sắp mất bản tin ở watch.go,
+// và việc đưa cảnh báo hệ thống lên topic ở publish.go (mục 8).
 
 import (
 	"context"
@@ -71,6 +70,9 @@ type LoopOptions struct {
 	StopTimeout time.Duration
 	// ResendRate là trần dòng mỗi giây của một lần gửi lại; 0 lấy 500 (mục 6.4).
 	ResendRate int
+	// MonitorEvery là nhịp của vòng theo dõi và vòng đưa cảnh báo hệ thống lên topic
+	// (mục 8); 0 lấy 10 giây.
+	MonitorEvery time.Duration
 }
 
 // Loop là luồng gửi chính. Run chạy ở một goroutine; Notify gọi được từ goroutine khác.
@@ -82,6 +84,7 @@ type Loop struct {
 	// resendWake như wake, cho goroutine gửi lại: mỗi goroutine một kênh, để bên này không
 	// nhận mất lời báo của bên kia.
 	resendWake chan struct{}
+	alertWake  chan struct{} // Vòng theo dõi báo vừa xếp cảnh báo, để không chờ hết nhịp.
 }
 
 // NewLoop dựng luồng gửi trên store và đăng ký số đo. Trả lỗi khi cấu hình Redpanda sai.
@@ -97,6 +100,7 @@ func NewLoop(store Store, options LoopOptions) (*Loop, error) {
 		{&options.WriteTimeout, defaultWriteTimeout},
 		{&options.CloseTimeout, defaultCloseTimeout},
 		{&options.StopTimeout, defaultStopTimeout},
+		{&options.MonitorEvery, defaultMonitorEvery},
 	} {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -112,7 +116,7 @@ func NewLoop(store Store, options LoopOptions) (*Loop, error) {
 	}
 	check.Close()
 	return &Loop{store: store, options: options, metrics: newMetrics(options.Metrics),
-		wake: make(chan struct{}, 1), resendWake: make(chan struct{}, 1)}, nil
+		wake: make(chan struct{}, 1), resendWake: make(chan struct{}, 1), alertWake: make(chan struct{}, 1)}, nil
 }
 
 // Notify báo luồng rằng cấu hình hay lần gửi lại vừa đổi. Không chờ.
@@ -128,6 +132,13 @@ func (l *Loop) Notify() {
 // Run giành khoá gửi rồi gửi tới khi ctx bị huỷ. Bản khác đang giữ khoá, hay kho không
 // dùng được, thì chờ và thử lại: cảnh báo vẫn nằm trên topic.
 func (l *Loop) Run(ctx context.Context) {
+	// Vòng theo dõi và vòng đưa cảnh báo lên topic (mục 8) đứng ngoài khoá gửi: chờ khoá hay
+	// kẹt lúc giành khoá cũng phải thấy được, và cảnh báo về chỗ kẹt đó không được chờ chính
+	// cái khoá đang kẹt.
+	var watch sync.WaitGroup
+	watch.Go(func() { l.runMonitor(ctx) })
+	watch.Go(func() { l.runAlerts(ctx) })
+	defer watch.Wait()
 	failed := 0 // Số phiên bị bỏ liên tiếp: giãn dần, để kho ghi hỏng không làm cùng một lô gửi đi mãi.
 	for ctx.Err() == nil {
 		session, held, err := l.store.Acquire(ctx)

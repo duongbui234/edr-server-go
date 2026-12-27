@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   connectionErrorMessages, gapText, integrationsSchema, resendFieldError, resendFormSchema, resendRefusal, resendText,
-  siemConfigSchema, siemFieldError, siemFormSchema, siemStateLabels, siemTestMessage, toResendBody, toSaveBody, toSiemForm,
+  siemConfigSchema, siemFieldError, siemFormSchema, siemHeadline, siemStateLabels, siemTestMessage, toResendBody, toSaveBody, toSiemForm,
   type SiemGap, type SiemResend,
 } from "./contracts";
 
 // Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng như test tích hợp của API Gateway đòi
 // (test/integration/integrationservice/rest_test.go). Hai bên chép cùng một chuỗi để lệch hợp đồng thì đỏ.
 const notConfigured = JSON.parse('{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,'
-  + '"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"gaps":[],"resend":null}}') as { siem: object };
+  + '"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null}}') as { siem: object };
 
 describe("hợp đồng tình trạng tích hợp", () => {
   it("đọc được thân khi chưa khai SIEM và gọi đúng tên", () => {
@@ -21,6 +21,43 @@ describe("hợp đồng tình trạng tích hợp", () => {
   it("từ chối tình trạng không biết", () => {
     expect(integrationsSchema.safeParse({ siem: { ...notConfigured.siem, state: "unspecified" } }).success).toBe(false);
     expect(integrationsSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+// Dòng đầu thẻ (phiếu 09): không được đọc là đang gửi bình thường khi cảnh báo có thể không tới SIEM.
+describe("dòng đầu của thẻ SIEM", () => {
+  // Một SIEM đang gửi và khoẻ; change ghi đè phần cần thử.
+  const card = (change: object) => integrationsSchema.parse({ siem: {
+    ...notConfigured.siem, state: "connected", updated_at: "2026-12-28T03:04:06Z", ...change,
+  } }).siem;
+  const since = "2026-12-28T03:00:00Z";
+
+  it("đang khoẻ thì nói đang gửi", () => {
+    expect(siemHeadline(card({}))).toBe("Đang gửi");
+    // Lỗi cũ đã qua không đổi dòng đầu.
+    expect(siemHeadline(card({ last_error_code: "CONNECTION_LOST", last_error_at: since }))).toBe("Đang gửi");
+  });
+
+  it("nối lại được mà chưa hết đợt hỏng thì chưa nói là đang gửi", () => {
+    expect(siemHeadline(card({ down_since: since }))).toBe("Đã nối lại, chưa ổn định");
+  });
+
+  it("luồng kẹt thì không nói là lỗi đường nối", () => {
+    for (const last_error_code of ["TOPIC_UNREADABLE", "SENDER_STALLED"]) {
+      expect(siemHeadline(card({ state: "reconnecting", down_since: since, last_error_code }))).toBe("Không gửi được");
+      expect(connectionErrorMessages[last_error_code]).toBeTruthy(); // Mã nào cũng có câu, không hiện mã thô.
+    }
+    expect(siemHeadline(card({ state: "reconnecting", down_since: since, last_error_code: "CONNECT_FAILED" }))).toBe("Không nối được");
+  });
+
+  it("số liệu cũ thì nói không rõ, dù lần ghi cuối là đang gửi", () => {
+    expect(siemHeadline(card({ stale: true }))).toBe("Không rõ tình trạng");
+    expect(siemHeadline(card({ stale: true, state: "reconnecting", down_since: since }))).toBe("Không rõ tình trạng");
+  });
+
+  it("đang tắt hay chưa khai giữ nguyên tên", () => {
+    expect(siemHeadline(card({ state: "disabled" }))).toBe("Đang tắt");
+    expect(siemHeadline(card({ state: "not_configured" }))).toBe("Chưa khai SIEM");
   });
 });
 

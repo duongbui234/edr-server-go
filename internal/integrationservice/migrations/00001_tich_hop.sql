@@ -65,6 +65,7 @@ CREATE TABLE siem_status (
   oldest_pending_at timestamptz, -- Giờ trên topic của bản tin chờ cũ nhất.
   alerted_unreachable boolean NOT NULL DEFAULT false, -- Đã báo "không gửi được" cho đợt hỏng này.
   alerted_backlog boolean NOT NULL DEFAULT false, -- Đã báo "sắp mất" cho đợt tồn này.
+  fault text, -- Vòng theo dõi thấy kẹt dù kết nối còn mở (TOPIC_UNREADABLE, SENDER_STALLED); NULL: không.
   updated_at timestamptz NOT NULL -- Luồng gửi ghi lần cuối lúc nào; cũ quá 1 phút thì số liệu đã cũ.
 );
 

@@ -93,6 +93,7 @@ func (s *sendLab) startLoop(t *testing.T, metrics *prometheus.Registry, edit fun
 		WriteTimeout: 5 * time.Second,                     // Đủ rộng cho máy CI chậm.
 		CloseTimeout: 2 * time.Second,                     // Ca "SIEM không đóng" chạy nhanh.
 		StopTimeout:  3 * time.Second,                     // Ngân sách dừng.
+		MonitorEvery: 50 * time.Millisecond,               // Vòng theo dõi chạy dày; mốc dài do đồng hồ test đẩy.
 	}
 	if edit != nil {
 		edit(&options)

@@ -4,7 +4,7 @@ import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { connectionErrorMessages, integrationsSchema, siemStateLabels, type SiemStatus } from "../integrations/contracts";
+import { connectionErrorMessages, integrationsSchema, siemHeadline, type SiemStatus } from "../integrations/contracts";
 import { dateTime, SiemResend } from "../integrations/siem-resend";
 import { SiemSettings } from "../integrations/siem-settings";
 
@@ -75,7 +75,10 @@ function Time({ value }: { value: string }) {
   return <time dateTime={value}>{dateTime.format(new Date(value))}</time>;
 }
 
-// Thẻ của kết nối SIEM. Số bản tin chờ và tuổi bản chờ (06.22 mục 11) chưa hiện: server chưa đếm (phiếu 09).
+// Số đếm viết theo kiểu Việt (1.234).
+const countFormat = new Intl.NumberFormat("vi-VN");
+
+// Thẻ của kết nối SIEM (06.22 mục 11): tình trạng, lần gửi cuối, lỗi gần nhất, số bản tin chờ và bản chờ cũ nhất.
 function SiemCard({ siem, canResend, onChanged }: {
   // Tình trạng đã kiểm bằng zod, lấy từ siem của phản hồi.
   siem: SiemStatus;
@@ -84,22 +87,40 @@ function SiemCard({ siem, canResend, onChanged }: {
 }) {
   // Tên vùng là tiêu đề thẻ, để trình đọc màn hình và test tìm đúng thẻ khi Đợt 2, 3 thêm thẻ.
   const headingId = useId();
-  // Lý do không nối được, đọc thành câu. Chỉ hiện khi đang lỗi: lỗi cũ không còn nghĩa khi đã nối lại.
-  const problem = siem.state === "reconnecting" && siem.last_error_code
+  // Đang hỏng: đang nối lại, hoặc đã nối lại mà đợt hỏng chưa hết.
+  const broken = siem.state === "reconnecting" || siem.down_since !== null;
+  // Lỗi gần nhất đọc thành câu; rỗng khi chưa lỗi lần nào. Đang hỏng thì nó là "Lý do", đã khoẻ thì chỉ là
+  // chuyện đã qua, ghi cạnh giờ lỗi.
+  const reason = siem.last_error_code
     ? connectionErrorMessages[siem.last_error_code] ?? `Lỗi kết nối (mã ${siem.last_error_code})`
     : "";
+  // SIEM chưa khai hay đang tắt thì không bản nào chờ gửi, nên không hiện số 0 như thể đã gửi hết.
+  const enabled = siem.state !== "not_configured" && siem.state !== "disabled";
   return <section aria-labelledby={headingId} className="max-w-xl rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">SIEM</h2>
     {/* role="status": trang tự tải lại, nên trình đọc màn hình được báo khi tình trạng đổi. */}
-    <p role="status" className="mt-2 text-sm">{siemStateLabels[siem.state]}</p>
-    {(problem || siem.last_sent_at || siem.updated_at) && (
+    <p role="status" className="mt-2 text-sm">{siemHeadline(siem)}</p>
+    {siem.stale && <p className="mt-1 text-sm">
+      Luồng gửi không còn cập nhật số liệu. Số bên dưới là của lần cập nhật cuối; cảnh báo có thể chưa tới SIEM.
+    </p>}
+    {(enabled || reason || siem.last_sent_at || siem.updated_at) && (
       <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        {problem && <>
-          <dt>Lý do</dt><dd>{problem}</dd>
-          {siem.last_error_at && <><dt>Lỗi gần nhất</dt><dd><Time value={siem.last_error_at} /></dd></>}
-        </>}
+        {broken && reason && <><dt>Lý do</dt><dd>{reason}</dd></>}
+        {siem.down_since && <><dt>Hỏng từ</dt><dd><Time value={siem.down_since} /></dd></>}
+        {reason && siem.last_error_at && <><dt>Lỗi gần nhất</dt><dd>
+          <Time value={siem.last_error_at} />
+          {!broken && <span className="block">{reason}</span>}
+        </dd></>}
         {siem.last_sent_at && <><dt>Gửi lần cuối</dt><dd><Time value={siem.last_sent_at} /></dd></>}
-        {/* Luôn ghi giờ của số liệu: so với đồng hồ trình duyệt để đoán "đã cũ" thì lệch giờ sẽ đoán sai. */}
+        {enabled && <><dt>Bản tin chờ</dt><dd>{countFormat.format(siem.pending_messages)}</dd></>}
+        {siem.oldest_pending_at && <><dt>Chờ lâu nhất từ</dt><dd>
+          <Time value={siem.oldest_pending_at} />
+          {/* Dòng đã ghi mà SIEM chưa đóng sạch để xác nhận vẫn là phần chờ (06.22 mục 8). Không nói thì "0 bản
+              tin chờ" đứng cạnh một mốc "chờ từ" đọc như mâu thuẫn. */}
+          {siem.pending_messages === 0 && <span className="block">Đã gửi, SIEM chưa xác nhận</span>}
+        </dd></>}
+        {/* Luôn ghi giờ của số liệu: so với đồng hồ trình duyệt để đoán "đã cũ" thì lệch giờ sẽ đoán sai, nên
+            việc đó do server làm và trả ở stale. */}
         {siem.updated_at && <><dt>Cập nhật lúc</dt><dd><Time value={siem.updated_at} /></dd></>}
       </dl>
     )}

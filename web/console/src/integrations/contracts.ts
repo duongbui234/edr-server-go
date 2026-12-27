@@ -47,9 +47,11 @@ export const integrationsSchema = z.object({
     last_sent_at: time, // Lần gần nhất ghi được lên kết nối.
     last_error_code: z.string(), // Mã lỗi kết nối; rỗng khi chưa lỗi lần nào.
     last_error_at: time, // Giờ của lỗi trên.
+    down_since: time, // Việc gửi hỏng từ lúc nào; null khi đang ổn hoặc SIEM tắt.
     pending_messages: z.number().int().nonnegative(), // Bản tin cảnh báo chưa gửi.
     oldest_pending_at: time, // Tuổi của phần chờ.
     updated_at: time, // Các số trên cập nhật lúc nào; null khi chưa có luồng gửi.
+    stale: z.boolean(), // Server thấy luồng gửi không còn ghi nhịp: tình trạng và số liệu đã cũ.
     gaps: z.array(gapSchema), // Khoảng chưa gửi; [] khi không có.
     resend: resendSchema.nullable(), // null khi chưa gửi lại lần nào.
   }),
@@ -57,6 +59,20 @@ export const integrationsSchema = z.object({
 export type SiemStatus = z.infer<typeof integrationsSchema>["siem"]; // Thứ thẻ tình trạng vẽ.
 export type SiemGap = z.infer<typeof gapSchema>; // Một dòng của danh sách khoảng chưa gửi.
 export type SiemResend = z.infer<typeof resendSchema>; // Lần gửi lại gần nhất.
+
+// Mã server đặt khi luồng gửi không tiến được mà không phải do đường nối (06.22 mục 8): tiêu đề "Không nối
+// được" sẽ chỉ người đọc đi tìm lỗi sai chỗ.
+const stuckCodes: ReadonlySet<string> = new Set(["TOPIC_UNREADABLE", "SENDER_STALLED"]);
+
+// Dòng đầu của thẻ SIEM. Nó không được đọc là đang gửi bình thường khi cảnh báo có thể không tới SIEM: số
+// liệu cũ thì không biết gì về hiện tại, còn nối lại được giữa một đợt hỏng thì chưa có gì xác nhận SIEM đã
+// đọc (server chỉ xoá down_since sau lần đóng sạch và 5 phút nối liền).
+export function siemHeadline(siem: SiemStatus): string {
+  if (siem.stale) return "Không rõ tình trạng";
+  if (siem.state === "reconnecting" && stuckCodes.has(siem.last_error_code)) return "Không gửi được";
+  if (siem.state === "connected" && siem.down_since) return "Đã nối lại, chưa ổn định";
+  return siemStateLabels[siem.state];
+}
 
 // ---------------------------------------------------------------------------------------------------
 // Cấu hình đích SIEM và bản thử (06.22 mục 9.2 và 11). Chỉ Administrator gọi được. API Gateway dựng thân ở
@@ -169,6 +185,9 @@ export const connectionErrorMessages: Readonly<Record<string, string>> = {
   CONNECTION_LOST: "Kết nối bị đứt",
   PEER_NOT_CLOSING: "Máy chủ không đóng kết nối khi được yêu cầu, EDR sẽ gửi lại",
   SECRET_UNREADABLE: "Không mở được khoá đã lưu, hãy nạp lại",
+  // Hai mã của vòng theo dõi: đường nối có thể vẫn mở mà cảnh báo không đi.
+  TOPIC_UNREADABLE: "Không đọc được hàng đợi cảnh báo",
+  SENDER_STALLED: "Luồng gửi bị kẹt, cảnh báo chưa tới SIEM",
 };
 
 // Câu cho kết quả của bản thử (06.22 mục 7.4). sent là dòng đã lên kết nối; câu nào cũng không nói SIEM đã

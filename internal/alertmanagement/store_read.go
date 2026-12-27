@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,16 +48,19 @@ const inScope = `($1::boolean OR m.group_id = ANY ($2::uuid[]))`
 const ownedAlert = `($1::boolean OR EXISTS (
 	SELECT 1 FROM alert_agent AS m WHERE m.alert_id = a.alert_id AND ` + inScope + `))`
 
-// healthAlert là điều kiện "cảnh báo a là cảnh báo tình trạng phát hiện" (06.16 mục 8.3).
-// Phép NOT EXISTS giữ ngoại lệ đúng với lý do của nó: chỉ cảnh báo không mang dữ liệu của
-// Máy nào mới hiện cho người bị giới hạn nhóm.
-const healthAlert = `(a.source = 'system' AND a.rule_id = '` + alertcontract.HealthRuleID + `'
+// globalAlert là điều kiện "cảnh báo a là cảnh báo hệ thống mà mọi tài khoản xem được":
+// cảnh báo tình trạng phát hiện (06.16 mục 8.3) và hai cảnh báo về kết nối SIEM (06.22
+// mục 8), liệt kê ở alertcontract.GlobalRuleIDs (06.19 mục 6.1). Phép NOT EXISTS giữ ngoại
+// lệ đúng với lý do của nó: chỉ cảnh báo không mang dữ liệu của Máy nào mới hiện cho người
+// bị giới hạn nhóm. Danh sách là hằng trong mã, nên ghép thẳng vào câu truy vấn được.
+var globalAlert = `(a.source = 'system' AND a.rule_id IN ('` + strings.Join(alertcontract.GlobalRuleIDs(), `', '`) + `')
 	AND NOT EXISTS (SELECT 1 FROM alert_agent AS m WHERE m.alert_id = a.alert_id))`
 
 // visibleAlert là điều kiện "người xem được thấy cảnh báo a": thuộc phạm vi của họ, hoặc
-// là cảnh báo tình trạng, để người trực bị giới hạn nhóm vẫn biết luật đang lỗi hay chậm.
-// Mọi vai trò xem được cảnh báo cũng xem được luật (rules.read), nên không xét quyền riêng.
-const visibleAlert = `(` + ownedAlert + ` OR ` + healthAlert + `)`
+// là cảnh báo toàn cục, để người trực bị giới hạn nhóm vẫn biết luật đang lỗi hay chậm và
+// cảnh báo không tới SIEM. Mọi vai trò xem được cảnh báo cũng xem được luật (rules.read) và
+// trang Tích hợp, nên không xét quyền riêng.
+var visibleAlert = `(` + ownedAlert + ` OR ` + globalAlert + `)`
 
 // alertColumns là các cột của Alert, đúng thứ tự mà scanAlert đọc.
 const alertColumns = `a.alert_id, a.source, a.rule_id, a.rule_version, a.title, to_json(a.attack), a.severity_id, a.risk_score,
