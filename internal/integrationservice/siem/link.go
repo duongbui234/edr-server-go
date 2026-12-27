@@ -51,6 +51,14 @@ func (l *link) dead() bool {
 	}
 }
 
+// cause trả vì sao việc đọc dừng, cho log. Chỉ gọi khi dead() đã đúng.
+func (l *link) cause() error {
+	if l.readErr == nil {
+		return io.EOF // io.Copy trả nil khi SIEM đóng phía của nó.
+	}
+	return l.readErr
+}
+
 // write ghi một khung. Trả lỗi khi quá limit hoặc kết nối hỏng; sau lỗi thì chiều ghi
 // TLS không dùng lại được, phải bỏ kết nối.
 func (l *link) write(frame []byte, limit time.Duration) error {
@@ -84,7 +92,7 @@ func (l *link) close(ctx context.Context, limit, grace time.Duration) error {
 	<-l.done
 	var timeout net.Error
 	if !errors.As(l.readErr, &timeout) || !timeout.Timeout() { // Đọc đã dừng vì SIEM đóng, không phải vì hạn vừa đặt.
-		return &outbound.Error{Code: contract.CodeConnectionLost, Err: fmt.Errorf("SIEM đã đóng trước: %w", l.readErr)}
+		return &outbound.Error{Code: contract.CodeConnectionLost, Err: fmt.Errorf("SIEM đã đóng trước: %w", l.cause())}
 	}
 	if ctx.Err() != nil {
 		limit = min(limit, grace)

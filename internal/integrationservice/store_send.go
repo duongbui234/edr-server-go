@@ -26,6 +26,13 @@ const senderLock = 0x45445253494d01 // "EDRSIM" + 1.
 // mainStream là stream của luồng chính trong siem_sent; lần gửi lại dùng ID của nó.
 var mainStream = uuid.Nil
 
+// Loại cảnh báo hệ thống "bản tin chờ gửi SIEM sắp mất hoặc đã mất" (mục 8) và tên kết
+// nối của nó trong alert_outbox. Ticket 09 đưa dòng này lên topic alert.
+const (
+	alertSIEMBacklog = "integration.siem_backlog"
+	connectionSIEM   = "siem"
+)
+
 // SendStore là kho của luồng gửi trên database edr_integration_service.
 type SendStore struct {
 	db     *sql.DB // Pool của role integration_service_runtime.
@@ -216,8 +223,139 @@ func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic
 	return nil
 }
 
+// Window tóm tắt siem_sent của luồng chính theo partition (mục 6.2, chỗ bắt đầu phiên).
+func (s *sendSession) Window(ctx context.Context) (siem.Window, error) {
+	window := siem.Window{Partitions: map[int32]siem.Sent{}}
+	var lastSent sql.NullTime
+	err := s.conn.QueryRowContext(ctx, "SELECT last_sent_at FROM siem_status WHERE id = 1").Scan(&lastSent)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return siem.Window{}, fmt.Errorf("đọc giờ gửi gần nhất: %w", err)
+	}
+	window.LastSentAt = lastSent.Time // Zero khi chưa gửi lần nào.
+	// Mọi dòng còn trong bảng đều phải gửi lại khi mở phiên mới: chưa xác nhận, hoặc đã xác
+	// nhận nhưng còn trong cửa sổ Q15 ở lần đóng sạch gần nhất (Confirm đã bỏ dòng cũ hơn).
+	rows, err := s.conn.QueryContext(ctx, `SELECT partition, min(from_offset),
+			COALESCE(min(from_offset) FILTER (WHERE NOT confirmed), -1), min(first_at) FILTER (WHERE NOT confirmed)
+		FROM siem_sent WHERE stream = $1 GROUP BY partition`, mainStream)
+	if err != nil {
+		return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var partition int32
+		var sent siem.Sent
+		var since sql.NullTime // NULL khi mọi dòng của partition đã xác nhận.
+		if err := rows.Scan(&partition, &sent.Oldest, &sent.Unconfirmed, &since); err != nil {
+			return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+		}
+		sent.UnconfirmedAt = since.Time
+		window.Partitions[partition] = sent
+	}
+	if err := rows.Err(); err != nil {
+		return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+	}
+	return window, nil
+}
+
+// Confirm ghi một lần đóng sạch bằng hai câu của mục 6.3 cho từng partition.
+func (s *sendSession) Confirm(ctx context.Context, at time.Time, next map[int32]int64, keep time.Duration) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mở giao dịch xác nhận dòng: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for partition, offset := range next {
+		// Chỉ dòng nằm hẳn trước chỗ đã ghi tới: dòng của kết nối trước mà chưa gửi lại hết
+		// (to_offset lớn hơn) phải ở lại.
+		if _, err := tx.ExecContext(ctx, "UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND to_offset <= $3",
+			mainStream, partition, offset); err != nil {
+			return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
+		}
+		// Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ gửi lại.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3",
+			mainStream, partition, at.Add(-keep)); err != nil {
+			return fmt.Errorf("dọn dòng đã xác nhận: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_status SET last_clean_close_at = $1, updated_at = $1 WHERE id = 1", at); err != nil {
+		return fmt.Errorf("ghi giờ đóng sạch: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
+	}
+	return nil
+}
+
+// Reset ghi mọi việc của một lần đặt lại trong một giao dịch: chết giữa chừng thì hoặc
+// chưa có gì đổi (lần kiểm sau làm lại), hoặc khoảng mất và cảnh báo đã nằm trong kho
+// cùng vị trí mới.
+func (s *sendSession) Reset(ctx context.Context, at time.Time, reset siem.Reset) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mở giao dịch đặt lại vị trí: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	topic := uuid.UUID(reset.TopicID)
+	for partition, next := range reset.Positions {
+		// Đặt thẳng, không qua GREATEST: topic ngắn lại thì vị trí phải lùi được.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_position (partition, topic_id, next_offset) VALUES ($1, $2, $3)
+			ON CONFLICT (partition) DO UPDATE SET topic_id = EXCLUDED.topic_id, next_offset = EXCLUDED.next_offset`,
+			partition, topic, next); err != nil {
+			return fmt.Errorf("đặt lại vị trí: %w", err)
+		}
+	}
+	// Mọi dòng vị trí phải thuộc một topic, kể cả partition không đổi offset.
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_position SET topic_id = $1", topic); err != nil {
+		return fmt.Errorf("ghi ID topic mới: %w", err)
+	}
+	for _, partition := range reset.Drop {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2", mainStream, partition); err != nil {
+			return fmt.Errorf("bỏ dòng chờ xác nhận: %w", err)
+		}
+	}
+	for partition, below := range reset.TrimBelow {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND to_offset <= $3",
+			mainStream, partition, below); err != nil {
+			return fmt.Errorf("bỏ dòng mà topic đã xoá: %w", err)
+		}
+		// Dòng vắt ngang chỗ cắt: phần còn trên topic vẫn phải gửi lại được.
+		if _, err := tx.ExecContext(ctx, "UPDATE siem_sent SET from_offset = $3 WHERE stream = $1 AND partition = $2 AND from_offset < $3",
+			mainStream, partition, below); err != nil {
+			return fmt.Errorf("kẹp dòng theo đầu topic: %w", err)
+		}
+	}
+	if gap := reset.Gap; gap != nil {
+		from, err := json.Marshal(gap.From) // {"0": 100}, cùng khuôn với start_offsets.
+		if err != nil {
+			return fmt.Errorf("mã hoá khoảng đã mất: %w", err)
+		}
+		to, err := json.Marshal(gap.To)
+		if err != nil {
+			return fmt.Errorf("mã hoá khoảng đã mất: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_gap (id, topic_id, from_offsets, to_offsets, from_time, to_time, lost)
+			VALUES ($1, $2, $3, $4, $5, $6, true)`, uuid.New(), uuid.UUID(gap.TopicID), from, to, gap.Since, at); err != nil {
+			return fmt.Errorf("ghi khoảng đã mất: %w", err)
+		}
+	}
+	if reset.Alert {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO alert_outbox (id, kind, connection, occurred_at) VALUES ($1, $2, $3, $4)",
+			uuid.New(), alertSIEMBacklog, connectionSIEM, at); err != nil {
+			return fmt.Errorf("xếp cảnh báo hệ thống: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_status SET updated_at = $1 WHERE id = 1", at); err != nil {
+		return fmt.Errorf("ghi nhịp của luồng gửi: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("đặt lại vị trí: %w", err)
+	}
+	return nil
+}
+
 // Commit ghi dòng đã ghi lên kết nối, dời vị trí và cập nhật tình trạng trong một giao
-// dịch (mục 6.2 bước 4). siem_sent là chỗ ticket 07 dựa vào để gửi lại.
+// dịch (mục 6.2 bước 4). siem_sent là chỗ luồng dựa vào để gửi lại sau khi đứt.
 func (s *sendSession) Commit(ctx context.Context, batch siem.Batch) (bool, error) {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {

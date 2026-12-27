@@ -2,9 +2,9 @@
 // của EDR Server nối ra hệ thống của tổ chức (SIEM; đợt sau là máy chủ thư và nguồn
 // IoC). API Gateway gọi nó qua gRPC để đọc tình trạng và sửa cấu hình.
 //
-// Bản này khai, bật và gửi thử được đích SIEM, và gửi mọi cảnh báo tới đó. Chưa gửi lại
-// sau khi đứt (ticket 07), chưa ghi khoảng SIEM tắt (ticket 08) và chưa báo khi SIEM hỏng
-// (ticket 09).
+// Bản này khai, bật và gửi thử được đích SIEM, gửi mọi cảnh báo tới đó, và gửi lại phần
+// SIEM chưa xác nhận sau khi kết nối đứt. Chưa ghi khoảng SIEM tắt (ticket 08) và chưa báo
+// khi SIEM hỏng (ticket 09).
 package integrationservice
 
 import (
