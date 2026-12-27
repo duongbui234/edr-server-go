@@ -62,6 +62,8 @@
 
 **Thay đổi 28/12/2026** Ticket 02 của Phase 5 (người dùng, 27/12/2026: Q31; tự duyệt, 28/12/2026: Đ4 và Đ5 của [06.22](22-integration-service.md)). (1) Hàm dựng CEF chuyển sang `internal/contract/alertcontract` (`BuildCEF`), để phần gửi SIEM gọi cùng hàm. (2) Tệp CEF thêm số Máy, tối đa 10 tên Máy, giá trị IoC, và có trần 8.000 byte một dòng. Dòng này giải quyết phần "bảng CEF ở mục 7" còn thiếu của dòng 27/12/2026 ở trên. Sửa theo: mục 7, 8. Chưa sửa theo: không có.
 
+**Thay đổi 28/12/2026** Ticket 09 của Phase 5, theo [06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống) (tự duyệt, 28/12/2026). (1) Thêm hai cảnh báo hệ thống của Integration Service về kết nối SIEM. Sửa theo: mục 3.2. (2) Tài khoản giới hạn nhóm xem được hai cảnh báo này, không đổi được trạng thái; điều kiện xem chung so với danh sách `alertcontract.GlobalRuleIDs()` thay cho một ID. Sửa theo: mục 6.1. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -230,10 +232,14 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 | `agent.uninstalled` | Agent đã gỡ bằng mã | Thấp, 10 | **Nhóm** | `193b13e7-a502-4d54-b0a3-f6f211a94d79` |
 | `agent.uninstalled_without_code` | Agent bị gỡ mà không có mã còn hạn | Cao, 70 | Máy | `886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd` |
 | `agent.uninstalled_unverified` | Agent đã gỡ, chưa đối chiếu được mã | Trung bình, 40 | Máy | `67637743-5f72-4202-b3a7-e5ac748a3f29` |
+| `integration.siem_unreachable` | Không gửi được cảnh báo tới SIEM | Trung bình, 50 | Kết nối (`edr.integration` = `siem`) | `7ecaae7f-df4a-43cb-a468-6777ddcd695b` |
+| `integration.siem_backlog` | Bản tin chờ gửi SIEM sắp mất hoặc đã mất | Cao, 70 | Kết nối (`edr.integration` = `siem`) | `14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a` |
 
 "Agent mới đăng ký" gộp theo nhóm vì triển khai 1.000 Máy trong một ngày sẽ sinh 1.000 cảnh báo nếu gộp theo Máy, và che mất cảnh báo thật. Gộp theo nhóm thì mỗi nhóm một dòng mỗi ngày, mở ra có danh sách Máy.
 
-Bốn loại cuối có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
+Hai loại `integration.siem_*` do Integration Service gửi, cùng khuôn và cùng cách tính `alert_id`; điều kiện sinh ra chúng ở [06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống). Chúng không gắn Máy hay nhóm và không nêu địa chỉ SIEM.
+
+Bốn loại về huỷ đăng ký và gỡ Agent (`agent.unenrolled`, `agent.uninstalled…`) có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
 
 **Khuôn cũ.** Bản ghi không có cả hai header `edr-type` và `edr-version` là khuôn Phase 1. `Decode` tự điền tên, mức độ và cách gộp theo bảng trên. Khuôn cũ không có nhóm và tên Máy, nên hồ sơ để trống nhóm và chỉ người có quyền trên toàn bộ nhóm mới thấy; "Agent mới đăng ký" khi đó gộp theo Máy. Key của khuôn cũ là ID bản tin, không phải `alert_id`, nên `Decode` so key theo từng khuôn. ID bản tin giữ nguyên qua hai khuôn, nên một dòng outbox đã gửi bằng khuôn cũ rồi gửi lại bằng khuôn mới vẫn chỉ được cộng một lần.
 
@@ -569,6 +575,8 @@ Mỗi cảnh báo trả về còn mang cờ `still_active`, tính bằng đúng 
 Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách nhóm thấy cảnh báo có **ít nhất một** bản cài thuộc các nhóm đó. Cảnh báo không gắn bản cài nào, ví dụ khoá tài khoản, chỉ người có toàn bộ nhóm mới thấy.
 
 **Ngoại lệ: cảnh báo tình trạng phát hiện** (**đã chốt**, người dùng, 24/12/2026). Cảnh báo nguồn `system`, không gắn bản cài và có `rule_id` là luật "Tình trạng phát hiện" ([06.16 mục 8.3](16-detection-engine-va-luat.md)) thì ai có `alerts.read` đều thấy, trong danh sách, số đếm và chi tiết: chúng không mang dữ liệu của Máy nào, và người trực cần biết luật đang lỗi hay chậm. Người bị giới hạn nhóm chỉ xem; đổi trạng thái thì trả `ALERT_VIEW_ONLY` và cả yêu cầu không đổi gì, vì trạng thái là chung cho mọi nhóm.
+
+**Cùng ngoại lệ cho cảnh báo kết nối SIEM** ([06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống), tự duyệt, 28/12/2026): hai luật `integration.siem_*` ở mục 3.2 ai có `alerts.read` cũng thấy, và người giới hạn nhóm chỉ xem. Chúng nói về đường ra của cả hệ thống, không về Máy nào. Danh sách `rule_id` được xem chung là `alertcontract.GlobalRuleIDs()`.
 
 Trong chi tiết, danh sách Máy và sự kiện chỉ gồm phần thuộc phạm vi, kèm câu "còn Máy ngoài phạm vi của bạn" khi có bản cài mà người xem không thấy dòng nào. Số lần và đối tượng là của cả cảnh báo. Ở bản 01/04 mọi tài khoản có toàn bộ nhóm (04.3 mục 15), nên chỗ này mới là khung; phần còn để ngỏ ở việc mở 3.
 

@@ -178,7 +178,11 @@ export const entityLabels: Readonly<Record<string, string>> = {
   // luật, hoặc một phần của cả hệ thống.
   "edr.rule_id": "Luật",
   "edr.check": "Phần gặp sự cố",
+  // Hai cảnh báo về kết nối SIEM do Integration Service phát (06.22 mục 8): đối tượng là kết nối gặp lỗi.
+  "edr.integration": "Kết nối",
 };
+// Giá trị của edr.integration là tên kết nối do Integration Service ghi. Tên chưa biết hiện nguyên.
+const integrationLabels: Readonly<Record<string, string>> = { siem: "SIEM" };
 // Giá trị của edr.check là mã do Detection engine ghi; đổi mã phía backend thì sửa cả ở đây. Mã chưa biết
 // (server mới hơn console) hiện nguyên.
 const checkLabels: Readonly<Record<string, string>> = {
@@ -203,6 +207,7 @@ export function alertEntity(alert: Alert, groups: GroupNames): { label: string; 
   const named = (field: string, value: string) => (field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
     : field === "edr.group_id" ? groups.get(value)
       : field === "edr.check" ? checkLabels[value]
+      : field === "edr.integration" ? integrationLabels[value]
         : field === "user.uid" ? alert.account_name : undefined) || value || "Không có";
   if (alert.entity_fields.length < 2) return { label, value: named(alert.entity_fields[0] ?? "", alert.entity_value) };
   const parts = entityParts(alert.entity_value, alert.entity_fields.length);
