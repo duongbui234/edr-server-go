@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 (Agent giả lập mở phiên và nhận Ack), 07 (Tải gói có Range trên cùng cổng)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Ghi chú từ ticket 06:** `OpenSession` của Agent Management đã trả `PERMISSION_DENIED` `CERT_REVOKED` khi chứng chỉ có `revoked_at`, và Gateway đã đổi sang `SessionClosed` `CERT_REVOKED` lúc mở phiên. Phần này chưa có test, vì chưa có lệnh thu hồi; ticket này viết test cho nó.
 
@@ -18,3 +18,7 @@
 - [ ] Test qua seam chính cho cả ba trường hợp trên, và một test gom đủ năm điều kiện của việc 0.2.
 - [ ] Kế hoạch: điều kiện mTLS của việc 0.2 đánh dấu đã có test, dẫn tới test.
 - [ ] Comment tiếng Việt theo luật trong AGENTS.md.
+
+## Comments
+
+**27/12/2026 (dọn trạng thái).** Đóng ticket theo phase: mã của Phase 0 vào `main` ngày 18/12/2026, các phase sau xây tiếp trên đó, và cách chạy lại bài kiểm nằm ở [hướng dẫn Phase 0, mục 5](../../../docs/phase/00-lab-va-hop-dong-gia-lap.md#5-chạy-thử-và-đối-chiếu). Các ô tiêu chí ở trên để nguyên vì chưa đối chiếu lại từng ô.
