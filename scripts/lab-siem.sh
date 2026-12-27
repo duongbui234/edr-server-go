@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# make lab-siem: SIEM hỏng rồi chạy lại thì không sót dòng nào, với 10.000 bản tin (LLD 06.22
-# mục 14, ticket 07 Phase 5).
+# make lab-siem: dòng cảnh báo tới SIEM đủ nhanh, và SIEM hỏng rồi chạy lại thì không sót dòng
+# nào, với 10.000 bản tin (LLD 06.22 mục 14, ticket 07 và 10 Phase 5).
 #
 # Bài chạy trên một project Compose tạm (chỉ API Gateway, Integration Service, bộ nhận SIEM giả
 # và kho của chúng) rồi dọn đúng project đó; lab làm việc edr-lab không bị đụng tới. Bản tin là
 # bản tổng hợp từ bản mẫu của hợp đồng, ghi lên topic alert bằng danh tính detection-engine.
 # Các ca:
+#   0. SIEM đang khoẻ: 600 bản tin ghi rải đều trong khoảng một phút, đo từ giờ bản tin lên topic
+#      tới giờ bộ nhận đọc được dòng CEF; p95 không quá 5 giây (ngưỡng Q40). Một bản mang tiếng
+#      Việt, dấu gạch đứng, dấu bằng, gạch chéo ngược và xuống dòng, để thấy bộ đọc CEF của SIEM
+#      lấy lại đúng từng trường.
 #   1. SIEM ngừng tới khi tồn 10.000 bản tin rồi chạy lại: SIEM nhận đủ từng ID, và phần tồn
 #      hết trong 5 phút (ngưỡng Q40).
 #   2. Giết bộ nhận rồi giết Integration Service giữa lúc gửi: dòng đã ghi lên kết nối mà bộ
 #      nhận chưa đọc tới phải được gửi lại; SIEM vẫn nhận đủ từng ID.
-# Cả hai ca so tập ID ở bộ nhận với tập ID đã ghi lên topic, không tin vào số đếm của EDR.
+# Hai ca sau so tập ID ở bộ nhận với tập ID đã ghi lên topic, không tin vào số đếm của EDR.
 # Gửi trùng là đúng thiết kế (cùng ID, SIEM bỏ trùng theo externalId), nên bài chỉ in số dòng
 # trùng chứ không coi là lỗi.
 #
@@ -41,6 +45,9 @@ override="$tmp/override.yaml"
 compose=(docker compose -p "$project" --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" -f "$override")
 # wave là số bản tin của mỗi ca: phần tồn mà Q40 đòi hết trong 5 phút.
 wave=10000
+# latency là số bản tin của ca đo độ trễ. Đánh số sau hai lô trên, ghi cách nhau 0,1 giây nên cả đợt
+# dài hơn một nhịp đóng sạch 45 giây: số đo gồm cả lúc kết nối được đóng và mở lại.
+latency=600
 failed=0
 started=$SECONDS
 
@@ -105,12 +112,14 @@ redpanda_as() {
     -e RPK_BROKERS=redpanda:9092 -e RPK_GLOBALS_COMMAND_TIMEOUT=60s redpanda rpk "$@"
 }
 
-# records in $2 bản tin cảnh báo, đánh số từ $1, mỗi dòng "<key> <value>" đúng khuôn rpk đọc.
+# records in $2 bản tin cảnh báo, đánh số từ $1, mỗi dòng "<key> <value>" đúng khuôn rpk đọc. $3 (không
+# bắt buộc) là số của bản mang ký tự đặc biệt: tên luật, tài khoản, tệp và tên Máy có tiếng Việt, |, =, \
+# và, ở tên tệp, xuống dòng (hợp đồng không nhận xuống dòng ở tên luật).
 # Bản mẫu là bản tin của hợp đồng topic alert (test của gói alertcontract cũng đọc nó); mỗi bản
 # chỉ khác AlertID (key và finding_info.uid) và ID bản tin (metadata.uid, thành externalId ở
 # SIEM). Số thứ tự viết bằng chữ số thập phân, cũng là chữ số hex hợp lệ.
 records() {
-  jq -r --argjson first "$1" --argjson count "$2" '
+  jq -r --argjson first "$1" --argjson count "$2" --argjson special "${3:-0}" '
     . as $template
     | range($first; $first + $count) as $number
     | (("0" * 64) + ($number | tostring))[-64:] as $alert
@@ -118,6 +127,15 @@ records() {
     | $template
     | .finding_info.uid = $alert
     | .metadata.uid = "00000000-0000-4000-8000-" + $tail
+    | if $number == $special then
+        .finding_info.title = "Tải tệp | thử \\ dấu = và nối"
+        | .finding_info.analytic.name = .finding_info.title
+        | .observables = [
+            {name: "user.name", type_id: 4, value: "nguyễn văn a|b=c\\d"},
+            {name: "file.name", type_id: 7, value: "bản|kê=khai\n2.exe"},
+            {name: "file.path", type_id: 99, type: "File Path", value: "C:\\Users\\Kế Toán\\a=b|c.exe"}]
+        | .edr.agents[0].hostname = "KT-05 | phòng=Kế \\ Toán"
+      else . end
     | "\($alert) \(tojson)"' "$root/internal/contract/alertcontract/testdata/message-v1.json"
 }
 
@@ -147,11 +165,42 @@ position_above() {
 # expected_ids in ID (externalId) của các bản tin số $1 tới $1+$2-1, đã sắp xếp.
 expected_ids() { seq "$1" "$(($1 + $2 - 1))" | awk '{ printf "00000000-0000-4000-8000-%012d\n", $1 }'; }
 
+# received_events in mọi sự kiện mà bộ nhận đã ghi ra tệp, mỗi dòng một JSON.
+received_events() { "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*'; }
+
 # received_ids in externalId của mọi dòng mà bộ nhận đã ghi ra tệp, kể cả dòng trùng. Bộ nhận bị
 # giết giữa chừng có thể để lại một dòng JSON ghi dở: fromjson? bỏ dòng đó.
-received_ids() {
-  "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*' |
-    jq -rR 'fromjson? | .cef.extensions.externalId // empty'
+received_ids() { received_events | jq -rR 'fromjson? | .cef.extensions.externalId // empty'; }
+
+# topic_times in "<externalId> <giờ lên topic, mili giây>" của mọi bản đang có trên topic alert. Giờ là
+# LogAppendTime do Redpanda đặt. ID suy ra từ key: key là số thứ tự viết đệm 0, như records tạo.
+topic_times() {
+  redpanda_as edr_provision "$EDR_KAFKA_PROVISION_PASSWORD" topic consume alert --offset :end -f '%d %k\n' |
+    awk '{ printf "00000000-0000-4000-8000-%012d %s\n", $2, $1 }' | sort -k1,1
+}
+
+# read_times in "<externalId> <giờ bộ nhận đọc dòng, mili giây>", mỗi ID một dòng: lần đọc đầu tiên. Giờ
+# do processor script của Filebeat ghi. Redpanda và Filebeat chạy cùng một máy nên cùng một đồng hồ.
+read_times() {
+  received_events |
+    jq -rR 'fromjson? | select(.lab.read_at_ms != null) | "\(.cef.extensions.externalId) \(.lab.read_at_ms)"' |
+    sort -k1,1 -k2,2n | awk '!seen[$1]++'
+}
+
+# percentile in phân vị $1 (1 tới 100) của tệp $2, mỗi dòng một số, đã sắp tăng dần: số đứng ở vị trí
+# làm tròn lên của $1 phần trăm số dòng.
+percentile() { sed -n "$((($1 * $(wc -l <"$2") + 99) / 100))p" "$2"; }
+
+# special_read đạt khi bộ nhận đã đọc bản có ID $1 và lấy lại đúng từng trường mang ký tự đặc biệt.
+special_read() {
+  received_events | jq -eRn --arg id "$1" '
+    [inputs | fromjson? | .cef | select(.extensions.externalId == $id)]
+    | length > 0 and all(.[];
+        .name == "Tải tệp | thử \\ dấu = và nối"
+        and .extensions.sourceUserName == "nguyễn văn a|b=c\\d"
+        and .extensions.filename == "bản|kê=khai\n2.exe"
+        and .extensions.filePath == "C:\\Users\\Kế Toán\\a=b|c.exe"
+        and .extensions.destinationHostName == "KT-05 | phòng=Kế \\ Toán")'
 }
 
 # missing_count in số ID của các bản tin số $1 tới $1+$2-1 mà bộ nhận chưa có. Đọc bộ nhận lỗi thì
@@ -188,7 +237,7 @@ receiver_up() { "${compose[@]}" exec -T siem-receiver bash -c 'ls /usr/share/fil
 # ready đạt khi service $1 trả lời healthcheck của chính nó.
 ready() { "${compose[@]}" exec -T "$1" "/app/edr-$1" healthcheck; }
 
-for tool in jq curl comm seq awk; do
+for tool in jq curl comm seq awk join sed; do
   command -v "$tool" >/dev/null || { echo "lab-siem cần $tool" >&2; exit 1; }
 done
 
@@ -248,12 +297,35 @@ require "lưu đích SIEM là bộ nhận của lab và bật gửi" grep -q '"v
 require "tình trạng SIEM thành Đang gửi" eventually 90 siem_connected
 start="$(psql_super edr_integration_service "SELECT start_offsets->>'0' FROM siem_config")" # Offset đầu của lần bật.
 
+echo "0. SIEM đang khoẻ: $latency bản tin rải đều, đo từ lúc lên topic tới lúc SIEM đọc"
+special=$((2 * wave + latency)) # Bản cuối của đợt đo mang ký tự đặc biệt.
+before="$(last_close)"
+records "$((2 * wave + 1))" "$latency" "$special" |
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    sleep 0.1
+  done |
+  redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic produce alert \
+    -f '%k %v\n' -H edr-type:ocsf-2004 -H edr-version:1 >/dev/null
+require "SIEM nhận đủ $latency dòng của đợt đo" eventually 60 all_received "$((2 * wave + 1))" "$latency"
+check "đợt đo đi qua ít nhất một lần đóng sạch theo nhịp" closed_since "$before"
+join <(topic_times) <(read_times) | awk '{ print $3 - $2 }' | sort -n >"$tmp/latency.ms"
+measured="$(wc -l <"$tmp/latency.ms")"
+require "đo được đủ $latency dòng" test "$measured" -eq "$latency"
+p95="$(percentile 95 "$tmp/latency.ms")"
+echo "  đo: từ lúc lên topic tới lúc SIEM đọc, $measured dòng: p50 $(percentile 50 "$tmp/latency.ms") ms," \
+  "p95 $p95 ms, lớn nhất $(percentile 100 "$tmp/latency.ms") ms (hạn Q40: p95 5000 ms)"
+check "p95 không quá 5 giây" test "$p95" -le 5000
+check "SIEM đọc đúng mọi trường của dòng có tiếng Việt, |, =, \\ và xuống dòng" \
+  special_read "$(printf '00000000-0000-4000-8000-%012d' "$special")"
+require "vị trí đã lưu qua hết đợt đo" eventually 30 position_above "$((start + latency - 1))"
+
 echo "1. SIEM ngừng tới khi tồn $wave bản tin, rồi chạy lại"
 "${compose[@]}" stop siem-receiver >/dev/null 2>&1
 require "Integration Service biết SIEM đã ngừng" eventually 90 siem_not_connected
 produce_alerts 1 "$wave"
-require "topic alert có đủ $wave bản tin" test "$(topic_count)" -eq "$wave"
-check "tồn đúng $wave bản tin: vị trí đã lưu không nhích khi SIEM ngừng" test "$(position)" -eq "$start"
+require "topic alert có thêm đủ $wave bản tin" test "$(topic_count)" -eq "$((latency + wave))"
+check "tồn đúng $wave bản tin: vị trí đã lưu không nhích khi SIEM ngừng" test "$(position)" -eq "$((start + latency))"
 begin=$SECONDS
 "${compose[@]}" start siem-receiver >/dev/null 2>&1
 if eventually 300 all_received 1 "$wave"; then
@@ -275,11 +347,11 @@ require "đang gửi trước khi dừng bộ nhận" eventually 30 siem_connect
 # pause: tiến trình của bộ nhận đứng yên, kết nối vẫn mở, dòng ghi ra nằm lại trong đệm mạng.
 "${compose[@]}" pause siem-receiver >/dev/null
 produce_alerts "$((wave + 1))" "$wave"
-require "Integration Service đã ghi một phần lô thứ hai lên kết nối" eventually 60 position_above "$((start + wave))"
+require "Integration Service đã ghi một phần lô thứ hai lên kết nối" eventually 60 position_above "$((start + latency + wave))"
 # kill: bộ nhận mất mọi thứ trong đệm, bản gửi mất mọi thứ trong bộ nhớ.
 "${compose[@]}" kill siem-receiver >/dev/null
 "${compose[@]}" kill integration-service >/dev/null
-written=$(($(position) - start - wave))
+written=$(($(position) - start - latency - wave))
 "${compose[@]}" start siem-receiver >/dev/null 2>&1
 require "bộ nhận chạy lại" eventually 60 receiver_up
 got=$((wave - $(missing_count "$((wave + 1))" "$wave")))
@@ -299,9 +371,10 @@ fi
 # So cả hai chiều trên toàn bộ bài: không thiếu ID nào đã gửi, không có ID nào lạ.
 all="$tmp/received.ids"
 received_ids >"$all"
-extra="$(comm -13 <(expected_ids 1 "$((2 * wave))") <(sort -u "$all") | wc -l)"
-missing="$(comm -23 <(expected_ids 1 "$((2 * wave))") <(sort -u "$all") | wc -l)"
-echo "  đo: bộ nhận có $(wc -l <"$all") dòng, $(sort -u "$all" | wc -l) ID khác nhau, trên $((2 * wave)) bản tin đã gửi"
+total=$((2 * wave + latency)) # Hai lô của ca 1, 2 và đợt đo của ca 0, đánh số liền nhau từ 1.
+extra="$(comm -13 <(expected_ids 1 "$total") <(sort -u "$all") | wc -l)"
+missing="$(comm -23 <(expected_ids 1 "$total") <(sort -u "$all") | wc -l)"
+echo "  đo: bộ nhận có $(wc -l <"$all") dòng, $(sort -u "$all" | wc -l) ID khác nhau, trên $total bản tin đã gửi"
 check "tập ID ở SIEM đúng bằng tập ID đã gửi (thiếu $missing, lạ $extra)" test "$missing" -eq 0 -a "$extra" -eq 0
 
 echo "lab-siem chạy trong $((SECONDS - started)) giây"

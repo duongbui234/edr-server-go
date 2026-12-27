@@ -28,6 +28,13 @@ processors:
           to: event.original
   - decode_cef:
       field: event.original
+  # Giờ Filebeat xử lý dòng, tính bằng mili giây từ 1970. @timestamp bị processor syslog đặt lại bằng giờ
+  # ghi trong đầu syslog, nên không có trường nào khác cho biết SIEM đọc được dòng lúc nào.
+  # scripts/lab-siem.sh trừ giờ bản tin lên topic để đo độ trễ (Q40: p95 không quá 5 giây).
+  - script:
+      lang: javascript
+      source: >
+        function process(event) { event.Put("lab.read_at_ms", Date.now()); }
 
 # Ghi mỗi sự kiện thành một dòng JSON để scripts/lab-smoke.sh đọc lại.
 output.file:
