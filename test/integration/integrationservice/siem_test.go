@@ -358,7 +358,6 @@ func TestSaveRefusesBadFields(t *testing.T) {
 		{"cổng quá lớn", func(r *integrationv1.SaveSiemConfigRequest) { r.Port = 65536 }, map[string]string{"port": contract.FieldOutOfRange}},
 		{"mức quá thấp", func(r *integrationv1.SaveSiemConfigRequest) { r.MinSeverity = 1 }, map[string]string{"min_severity": contract.FieldOutOfRange}},
 		{"mức quá cao", func(r *integrationv1.SaveSiemConfigRequest) { r.MinSeverity = 6 }, map[string]string{"min_severity": contract.FieldOutOfRange}},
-		{"bật khi chưa có luồng gửi", func(r *integrationv1.SaveSiemConfigRequest) { r.Enabled = true }, map[string]string{"enabled": contract.FieldNotSupportedYet}},
 		{"CA không phải PEM", func(r *integrationv1.SaveSiemConfigRequest) { r.CaPem = pointer("không phải PEM") }, map[string]string{"ca_pem": contract.FieldNotCertificate}},
 		{"CA kèm chữ thừa", func(r *integrationv1.SaveSiemConfigRequest) { r.CaPem = pointer("subject=Lab\n" + ca) }, map[string]string{"ca_pem": contract.FieldNotCertificate}},
 		{"khối hỏng trước khối tốt", func(r *integrationv1.SaveSiemConfigRequest) {

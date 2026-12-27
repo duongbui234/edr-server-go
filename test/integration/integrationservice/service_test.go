@@ -23,8 +23,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
-const waitLimit = 30 * time.Second // Trần chờ một điều kiện. Chỉ chạm tới khi test sắp hỏng.
-
 // freeAddress trả một địa chỉ đang trống trên máy. Dịch vụ tự mở cổng theo cấu hình
 // nên test phải biết cổng trước.
 func freeAddress(t *testing.T) string {

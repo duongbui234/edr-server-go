@@ -2,6 +2,7 @@ package integrationservice
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/netip"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
@@ -27,7 +29,16 @@ type ServerOptions struct {
 	Now              func() time.Time // Đồng hồ: hạn chứng chỉ lúc lưu và giờ ghi vào dòng gửi.
 	// CloseTimeout là hạn chờ SIEM đóng kết nối sau một bản thử; 0 là 10 giây.
 	CloseTimeout time.Duration
+	// TopicHead hỏi vị trí cuối topic alert, lúc bật SIEM; nil thì không bật được.
+	TopicHead func(context.Context) (siem.Head, error)
+	// SiemChanged báo luồng gửi rằng cấu hình SIEM vừa đổi; nil thì luồng tự đọc lại
+	// sau vài giây.
+	SiemChanged func()
 }
+
+// headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
+// giữ người dùng chờ tới hạn của HTTP.
+const headTimeout = 5 * time.Second
 
 // Server là cổng gRPC của Integration Service (06.22 mục 9.1): kiểm người gọi, gọi
 // Store và đổi lỗi sang mã gRPC. Không có SQL ở đây. Hai RPC gửi lại chưa làm nên rơi
@@ -40,10 +51,17 @@ type Server struct {
 	keyVersion string           // Tệp khoá cho bí mật mới.
 	sender     siem.Sender      // Đường gửi bản thử tới SIEM.
 	now        func() time.Time // Đồng hồ tiêm vào.
+
+	topicHead func(context.Context) (siem.Head, error) // Vị trí cuối topic, cho lần bật.
+	changed   func()                                   // Báo luồng gửi.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
 func NewServer(store *Store, options ServerOptions) *Server {
+	changed := options.SiemChanged
+	if changed == nil {
+		changed = func() {}
+	}
 	return &Server{
 		store:      store,
 		log:        options.Log,
@@ -54,7 +72,9 @@ func NewServer(store *Store, options ServerOptions) *Server {
 			Hostname:     options.SyslogHostname,             // Tên máy trong đầu syslog.
 			CloseTimeout: options.CloseTimeout,               // 0: mặc định.
 		},
-		now: options.Now,
+		now:       options.Now,
+		topicHead: options.TopicHead,
+		changed:   changed,
 	}
 }
 
@@ -63,11 +83,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 func unavailable(message string) error { return status.Error(codes.Unavailable, message) }
 
 // GetOverview trả tình trạng các kết nối ra ngoài cho trang Tích hợp, không kèm địa
-// chỉ hay cấu hình nào nên cả ba vai trò được xem. Bản này chưa có luồng gửi, nên SIEM
-// đã khai là "đang tắt" hoặc "phải nạp lại khoá".
+// chỉ hay cấu hình nào nên cả ba vai trò được xem. Số chờ và bản chờ cũ nhất do ticket
+// 09 điền; khoảng chưa gửi và lần gửi lại do ticket 08.
 //
-// Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được
-// kho, UNIMPLEMENTED khi kho ghi SIEM đang bật.
+// Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
 func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverviewRequest) (*integrationv1.GetOverviewResponse, error) {
 	if _, err := requireViewer(req.GetActor()); err != nil {
 		return nil, err
@@ -77,20 +96,42 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
 		return nil, unavailable("chưa đọc được tình trạng tích hợp")
 	}
-	state := integrationv1.ConnectionState_CONNECTION_STATE_NOT_CONFIGURED
-	switch {
-	case !found:
-	case config.Enabled:
-		// Chỉ xảy ra khi bản mới hơn đã bật gửi rồi bị hạ về bản này. Báo lỗi để Console
-		// nói "không lấy được tình trạng", thay vì nói sai là đang tắt.
-		s.log.ErrorContext(ctx, "kho ghi SIEM đang bật mà bản này chưa có luồng gửi")
-		return nil, status.Error(codes.Unimplemented, "bản này chưa đọc được tình trạng của SIEM đang bật")
-	case !s.secretReadable(config):
-		state = integrationv1.ConnectionState_CONNECTION_STATE_SECRET_REQUIRED
-	default:
-		state = integrationv1.ConnectionState_CONNECTION_STATE_DISABLED
+	if !found {
+		return &integrationv1.GetOverviewResponse{Siem: &integrationv1.SiemStatus{
+			State: integrationv1.ConnectionState_CONNECTION_STATE_NOT_CONFIGURED,
+		}}, nil
 	}
-	return &integrationv1.GetOverviewResponse{Siem: &integrationv1.SiemStatus{State: state}}, nil
+	progress, err := s.store.SiemStatus(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
+		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+	}
+	out := &integrationv1.SiemStatus{
+		LastSentAt:    timestamp(progress.LastSentAt),  // Vắng khi chưa gửi lần nào.
+		LastErrorCode: progress.LastErrorCode,          // Giữ cả sau khi đã khoẻ, kèm giờ.
+		LastErrorAt:   timestamp(progress.LastErrorAt), // Vắng khi chưa lỗi lần nào.
+		UpdatedAt:     timestamp(progress.UpdatedAt),   // Console ghi "cập nhật lúc".
+	}
+	switch {
+	case !s.secretReadable(config):
+		out.State = integrationv1.ConnectionState_CONNECTION_STATE_SECRET_REQUIRED
+	case !config.Enabled:
+		out.State = integrationv1.ConnectionState_CONNECTION_STATE_DISABLED
+	// Luồng chưa áp lần bật này thì kết nối (nếu có) không phải của nó.
+	case progress.Connected && progress.AppliedCurrent:
+		out.State = integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED
+	default:
+		out.State = integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING
+	}
+	return &integrationv1.GetOverviewResponse{Siem: out}, nil
+}
+
+// timestamp đổi giờ đọc từ kho sang Protobuf; NULL trong kho là trường vắng.
+func timestamp(at sql.NullTime) *timestamppb.Timestamp {
+	if !at.Valid {
+		return nil
+	}
+	return timestamppb.New(at.Time)
 }
 
 // secretReadable cho biết khoá đã lưu còn mở được hay không. Không có khoá nào thì

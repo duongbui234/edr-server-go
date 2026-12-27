@@ -45,18 +45,17 @@ const (
 // Mã lỗi của từng trường trong VALIDATION_FAILED. Trang Tích hợp đổi mỗi mã thành một
 // câu tiếng Việt đặt ngay tại ô sai.
 const (
-	FieldRequired        = "REQUIRED"            // Ô bắt buộc đang trống.
-	FieldInvalid         = "INVALID"             // Giá trị sai khuôn.
-	FieldOutOfRange      = "OUT_OF_RANGE"        // Số ngoài miền.
-	FieldTooLarge        = "TOO_LARGE"           // PEM dài quá MaxPEM.
-	FieldNotCertificate  = "NOT_CERTIFICATE"     // Ô chứng chỉ hoặc ô CA có thứ khác khối CERTIFICATE (dán nhầm khoá, chữ thừa).
-	FieldNotCA           = "NOT_CA"              // Ô CA không có chứng chỉ CA nào.
-	FieldNotPrivateKey   = "NOT_PRIVATE_KEY"     // Ô khoá không đúng một khối khoá riêng.
-	FieldKeyEncrypted    = "KEY_ENCRYPTED"       // Khoá riêng còn đặt mật khẩu.
-	FieldKeyMismatch     = "KEY_MISMATCH"        // Khoá không khớp chứng chỉ.
-	FieldCertExpired     = "CERTIFICATE_EXPIRED" // Chứng chỉ phía EDR hết hạn hoặc chưa tới hạn.
-	FieldSecretRequired  = "SECRET_REQUIRED"     // Đổi đích mà giữ khoá cũ: phải nạp lại (06.22 Đ1).
-	FieldNotSupportedYet = "NOT_SUPPORTED"       // Bản này chưa làm được việc trường đó yêu cầu.
+	FieldRequired       = "REQUIRED"            // Ô bắt buộc đang trống.
+	FieldInvalid        = "INVALID"             // Giá trị sai khuôn.
+	FieldOutOfRange     = "OUT_OF_RANGE"        // Số ngoài miền.
+	FieldTooLarge       = "TOO_LARGE"           // PEM dài quá MaxPEM.
+	FieldNotCertificate = "NOT_CERTIFICATE"     // Ô chứng chỉ hoặc ô CA có thứ khác khối CERTIFICATE (dán nhầm khoá, chữ thừa).
+	FieldNotCA          = "NOT_CA"              // Ô CA không có chứng chỉ CA nào.
+	FieldNotPrivateKey  = "NOT_PRIVATE_KEY"     // Ô khoá không đúng một khối khoá riêng.
+	FieldKeyEncrypted   = "KEY_ENCRYPTED"       // Khoá riêng còn đặt mật khẩu.
+	FieldKeyMismatch    = "KEY_MISMATCH"        // Khoá không khớp chứng chỉ.
+	FieldCertExpired    = "CERTIFICATE_EXPIRED" // Chứng chỉ phía EDR hết hạn hoặc chưa tới hạn.
+	FieldSecretRequired = "SECRET_REQUIRED"     // Đổi đích mà giữ khoá cũ: phải nạp lại (06.22 Đ1).
 )
 
 // Mã lỗi của một lần nối ra ngoài (06.22 mục 4.3). Đi trong TestSiemResponse và trong

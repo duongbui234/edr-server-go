@@ -1,6 +1,7 @@
-// Package integrationservice_test kiểm Integration Service trên PostgreSQL thật
-// (LLD 06.22 mục 14, seam 2: biên gRPC). Cả gói dùng chung một container
-// PostgreSQL; mỗi test có database riêng chép từ bản mẫu nên chạy song song được.
+// Package integrationservice_test kiểm Integration Service trên PostgreSQL và Redpanda
+// thật (LLD 06.22 mục 14, seam 2: biên gRPC và topic alert một đầu, máy chủ TLS do test
+// điều khiển đầu kia). Cả gói dùng chung một container mỗi loại; mỗi test có database
+// và topic riêng nên chạy song song được.
 package integrationservice_test
 
 import (
@@ -8,6 +9,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,6 +29,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/test/bufconn"
@@ -45,27 +49,99 @@ import (
 const (
 	password   = "test-only-password"      // Mật khẩu chung của mọi role trong container thử.
 	templateDB = "edr_integration_service" // Database do provision.sh tạo và migration dựng bảng. Mỗi test chép ra một bản.
+	waitLimit  = 30 * time.Second          // Trần chờ một điều kiện. Chỉ chạm tới khi test sắp hỏng.
+	pollEvery  = 20 * time.Millisecond     // Khoảng giữa hai lần xem lại điều kiện.
+	// brokerScript khởi động Redpanda sau khi test ghi địa chỉ nhìn từ host: broker chỉ
+	// biết cổng trên host sau khi container chạy.
+	brokerScript = `while [ ! -f /tmp/kafka-address ]; do sleep 0.1; done
+		exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false --reactor-backend=epoll \
+		  --kafka-addr "internal://0.0.0.0:29092,external://0.0.0.0:9092" \
+		  --advertise-kafka-addr "internal://127.0.0.1:29092,external://$(cat /tmp/kafka-address)"`
 )
 
 var (
 	pgContainer *tcpostgres.PostgresContainer // Để chạy provision.sh.
 	pgAddress   url.URL                       // Địa chỉ PostgreSQL với tài khoản superuser, database postgres.
 	serverDB    *sql.DB                       // Superuser trên database postgres: tạo database của test.
+
+	brokerContainer testcontainers.Container // Redpanda dùng chung.
+	brokers         []string                 // Địa chỉ Redpanda nhìn từ host.
+	kafka           *kgo.Client              // Client gửi bản ghi và lệnh quản trị của test.
 )
 
 func TestMain(m *testing.M) { os.Exit(run(m)) }
 
-// run dựng PostgreSQL rồi chạy test. Tách khỏi TestMain để defer dọn container chạy
-// trước os.Exit. Trả 1 khi không dựng được.
+// run dựng PostgreSQL và Redpanda song song rồi chạy test. Tách khỏi TestMain để defer
+// dọn container chạy trước os.Exit. Trả 1 khi không dựng được.
 func run(m *testing.M) int {
 	ctx := context.Background()
-	err := startPostgres(ctx)
-	defer func() { _ = testcontainers.TerminateContainer(pgContainer) }()
-	if err != nil {
+	var pgErr, brokerErr error
+	var starting sync.WaitGroup
+	starting.Go(func() { pgErr = startPostgres(ctx) })
+	starting.Go(func() { brokerErr = startBroker(ctx) })
+	starting.Wait()
+	defer func() {
+		_ = testcontainers.TerminateContainer(pgContainer)
+		_ = testcontainers.TerminateContainer(brokerContainer)
+	}()
+	if err := errors.Join(pgErr, brokerErr); err != nil {
 		fmt.Fprintln(os.Stderr, "dựng môi trường test Integration Service (cần Docker):", err)
 		return 1
 	}
+	defer kafka.Close()
 	return m.Run()
+}
+
+// startBroker dựng Redpanda một node và chờ tới khi nó nhận kết nối.
+func startBroker(ctx context.Context) error {
+	var err error
+	brokerContainer, err = testcontainers.Run(ctx, "redpandadata/redpanda:v26.3.1",
+		testcontainers.WithExposedPorts("9092/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForMappedPort("9092/tcp")),
+		testcontainers.WithEntrypoint("/bin/sh", "-ec"), testcontainers.WithCmd(brokerScript))
+	if err != nil {
+		return fmt.Errorf("dựng Redpanda: %w", err)
+	}
+	address, err := brokerContainer.PortEndpoint(ctx, "9092/tcp", "")
+	if err != nil {
+		return fmt.Errorf("địa chỉ Redpanda: %w", err)
+	}
+	// Ghi tệp tạm rồi đổi tên, để broker không đọc phải địa chỉ ghi dở.
+	code, output, err := brokerContainer.Exec(ctx, []string{"/bin/sh", "-ec",
+		`echo "$1" >/tmp/kafka-address.tmp && mv /tmp/kafka-address.tmp /tmp/kafka-address`, "sh", address}, tcexec.Multiplexed())
+	if err != nil {
+		return fmt.Errorf("ghi địa chỉ Redpanda: %w", err)
+	}
+	if code != 0 {
+		out, _ := io.ReadAll(output)
+		return fmt.Errorf("ghi địa chỉ Redpanda trả mã %d: %s", code, out)
+	}
+	brokers = []string{address}
+	if kafka, err = kgo.NewClient(kgo.SeedBrokers(address)); err != nil {
+		return fmt.Errorf("dựng client Kafka: %w", err)
+	}
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(100 * time.Millisecond) {
+		ping, cancel := context.WithTimeout(ctx, time.Second)
+		err := kafka.Ping(ping)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("chờ Redpanda lên: %w", err)
+		}
+	}
+}
+
+// eventually chờ tới khi condition đúng, trần waitLimit. Không dùng require.Eventually
+// vì nó gọi condition ở goroutine khác, mà condition ở đây có require.
+func eventually(t *testing.T, condition func() bool, what string) {
+	t.Helper()
+	for deadline := time.Now().Add(waitLimit); !condition(); time.Sleep(pollEvery) {
+		if time.Now().After(deadline) {
+			require.FailNow(t, "quá hạn chờ: "+what)
+		}
+	}
 }
 
 // startPostgres dựng PostgreSQL, cấp role bằng đúng provision.sh của Compose và
@@ -219,14 +295,16 @@ func internalIdentities(t *testing.T) (dir string, load func(name string) *mtls.
 // client mở cổng gRPC của Integration Service trên kho của test và trả client gọi
 // vào đó bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi
 // lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
-func (l *lab) client(t *testing.T, caller string) integrationv1.IntegrationServiceClient {
+//
+// edits sửa các tuỳ chọn mặc định của server, như nối luồng gửi vào.
+func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) integrationv1.IntegrationServiceClient {
 	t.Helper()
 	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
 	// Log đi cả vào đầu ra của test lẫn vào l.logs.
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &l.logs), nil))
 	store := integrationservice.NewStore(l.runtime, audit.New(integrationservice.Name, log, prometheus.NewRegistry()))
-	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), integrationservice.ServerOptions{
+	options := integrationservice.ServerOptions{
 		Log:              log,             // Logger được thu lại.
 		SecretKeyDir:     l.keyDir,        // Thư mục khoá riêng của test.
 		SecretKeyVersion: "v1",            // Phiên bản khoá mặc định.
@@ -234,7 +312,11 @@ func (l *lab) client(t *testing.T, caller string) integrationv1.IntegrationServi
 		SyslogHostname:   "edr-server",    // Giá trị mặc định khi chạy thật.
 		Now:              time.Now,        // Đồng hồ thật: hạn chứng chỉ thử tính từ giờ thật.
 		CloseTimeout:     2 * time.Second, // Ngắn hơn 10 giây để ca "SIEM không đóng" chạy nhanh.
-	})
+	}
+	for _, edit := range edits {
+		edit(&options)
+	}
+	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), options)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///integration-service",

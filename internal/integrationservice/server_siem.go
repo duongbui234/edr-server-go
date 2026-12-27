@@ -78,12 +78,13 @@ func certificateInfos(chain string) []*integrationv1.CertificateInfo {
 	return out
 }
 
-// SaveSiemConfig lưu cấu hình đích SIEM cùng bản ghi kiểm toán. Không nối thử: bản thử
-// là RPC riêng.
+// SaveSiemConfig lưu cấu hình đích SIEM, bật hoặc tắt việc gửi, cùng bản ghi kiểm toán.
+// Không nối thử: bản thử là RPC riêng. Lưu xong thì báo luồng gửi.
 //
 // Lỗi: PERMISSION_DENIED khi không phải Administrator; INVALID_ARGUMENT kèm từng ô sai
 // (gồm SECRET_REQUIRED khi đổi đích mà giữ khoá cũ); ABORTED khi người khác đã lưu;
-// UNAVAILABLE khi không ghi được kho hay kiểm toán, hoặc chưa có tệp khoá.
+// UNAVAILABLE khi không ghi được kho hay kiểm toán, không hỏi được broker lúc bật, hoặc
+// chưa có tệp khoá.
 func (s *Server) SaveSiemConfig(ctx context.Context, req *integrationv1.SaveSiemConfigRequest) (*integrationv1.SaveSiemConfigResponse, error) {
 	// Khoá riêng trong yêu cầu được xoá ở mọi nhánh, kể cả khi bị từ chối.
 	defer clear(req.GetClientCertificate().GetKeyPem())
@@ -106,6 +107,11 @@ func (s *Server) SaveSiemConfig(ctx context.Context, req *integrationv1.SaveSiem
 			return nil, unavailable("chưa lưu được bí mật")
 		}
 	}
+	start, err := s.enableFrom(ctx, draft)
+	if err != nil {
+		s.log.ErrorContext(ctx, "chưa bật được SIEM", "err", err)
+		return nil, unavailable("chưa bật được SIEM, thử lại sau")
+	}
 	version, err := s.store.SaveSiemConfig(ctx, draft.version, who.id, func(current *siemConfig) (siemConfig, audit.Event, error) {
 		next, changed, err := draft.apply(current, func(next siemConfig, key []byte) ([]byte, string) {
 			return box.Seal(key, clientKeyAAD(next)), box.Version()
@@ -113,6 +119,7 @@ func (s *Server) SaveSiemConfig(ctx context.Context, req *integrationv1.SaveSiem
 		if err != nil {
 			return siemConfig{}, audit.Event{}, err
 		}
+		next.start = start // Chỉ được dùng khi lời lưu này chuyển từ tắt sang bật.
 		details := map[string]any{
 			"changed": changed, "host": next.Host, "port": next.Port,
 			"min_severity": next.MinSeverity, "enabled": next.Enabled,
@@ -138,7 +145,36 @@ func (s *Server) SaveSiemConfig(ctx context.Context, req *integrationv1.SaveSiem
 		s.log.ErrorContext(ctx, "lưu cấu hình SIEM", "err", err)
 		return nil, unavailable("chưa lưu được cấu hình SIEM")
 	}
+	s.changed() // Báo luồng gửi ngay sau khi commit (mục 6.1).
 	return &integrationv1.SaveSiemConfigResponse{Version: version}, nil
+}
+
+// enableFrom hỏi broker vị trí cuối topic khi lời lưu chuyển SIEM từ tắt sang bật: đó
+// là chỗ "từ lúc bật" bắt đầu. Hỏi trước giao dịch nên không giữ khoá dòng khi chờ mạng;
+// người khác lưu chen vào thì version đổi và lời lưu bị từ chối.
+//
+// Trả nil khi lời lưu không bật mới. Lỗi khi không đọc được kho hay không hỏi được broker.
+func (s *Server) enableFrom(ctx context.Context, draft siemDraft) (*siem.Head, error) {
+	if !draft.enabled {
+		return nil, nil
+	}
+	current, found, err := s.store.SiemConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if found && current.Enabled {
+		return nil, nil // Đang bật sẵn: giữ vị trí đang có.
+	}
+	if s.topicHead == nil {
+		return nil, errors.New("dịch vụ chạy không có luồng gửi")
+	}
+	call, cancel := context.WithTimeout(ctx, headTimeout)
+	defer cancel()
+	head, err := s.topicHead(call)
+	if err != nil {
+		return nil, fmt.Errorf("hỏi vị trí cuối topic cảnh báo: %w", err)
+	}
+	return &head, nil
 }
 
 // TestSiem gửi một bản thử bằng cấu hình đã lưu (mục 7.4). Ý định được ghi kiểm toán
@@ -187,26 +223,41 @@ func (s *Server) TestSiem(ctx context.Context, req *integrationv1.TestSiemReques
 
 // sendTest dựng đích từ cấu hình đã lưu, mở khoá nếu có, rồi gửi một bản thử.
 func (s *Server) sendTest(ctx context.Context, config siemConfig, code string) siem.Result {
-	target := outbound.Target{Host: config.Host, Port: config.Port}
-	if config.CAPEM != "" {
-		target.RootCAs = x509.NewCertPool() // Có CA nội bộ thì chỉ tin CA đó.
-		if !target.RootCAs.AppendCertsFromPEM([]byte(config.CAPEM)) {
-			return siem.Result{ErrorCode: contract.CodeTLSUnknownCA, Err: errors.New("CA đã lưu không đọc được")}
-		}
-	}
-	if config.KeySealed != nil {
-		key, err := openClientKey(s.keyDir, config)
-		if err != nil {
-			return siem.Result{ErrorCode: contract.CodeSecretUnreadable, Err: err}
-		}
-		pair, err := tls.X509KeyPair([]byte(config.CertPEM), key)
-		clear(key) // Bản PEM dạng rõ; khoá đã phân tích sống tới hết lần gửi.
-		if err != nil {
-			return siem.Result{ErrorCode: contract.CodeSecretUnreadable, Err: fmt.Errorf("ghép khoá với chứng chỉ đã lưu: %w", err)}
-		}
-		target.ClientCert = &pair
+	target, err := targetOf(s.keyDir, config)()
+	if err != nil {
+		return siem.Result{ErrorCode: outbound.Code(err), Err: err}
 	}
 	return s.sender.SendTest(ctx, target, code, s.now())
+}
+
+// targetOf trả hàm dựng đích nối từ cấu hình đã lưu. Bản thử và luồng gửi dùng chung,
+// nên thử được thì gửi cũng được. Khoá chỉ được mở khi hàm được gọi, ngay trước khi nối.
+//
+// Hàm trả về *outbound.Error: TLS_UNKNOWN_CA khi CA đã lưu không đọc được,
+// SECRET_UNREADABLE khi không mở được khoá đã lưu.
+func targetOf(keyDir string, config siemConfig) func() (outbound.Target, error) {
+	return func() (outbound.Target, error) {
+		target := outbound.Target{Host: config.Host, Port: config.Port}
+		if config.CAPEM != "" {
+			target.RootCAs = x509.NewCertPool() // Có CA nội bộ thì chỉ tin CA đó.
+			if !target.RootCAs.AppendCertsFromPEM([]byte(config.CAPEM)) {
+				return outbound.Target{}, &outbound.Error{Code: contract.CodeTLSUnknownCA, Err: errors.New("CA đã lưu không đọc được")}
+			}
+		}
+		if config.KeySealed != nil {
+			key, err := openClientKey(keyDir, config)
+			if err != nil {
+				return outbound.Target{}, &outbound.Error{Code: contract.CodeSecretUnreadable, Err: err}
+			}
+			pair, err := tls.X509KeyPair([]byte(config.CertPEM), key)
+			clear(key) // Bản PEM dạng rõ; khoá đã phân tích sống tới hết lần nối.
+			if err != nil {
+				return outbound.Target{}, &outbound.Error{Code: contract.CodeSecretUnreadable, Err: fmt.Errorf("ghép khoá với chứng chỉ đã lưu: %w", err)}
+			}
+			target.ClientCert = &pair
+		}
+		return target, nil
+	}
 }
 
 // recordRefusal ghi một lời lưu bị từ chối, ngoài giao dịch đã rollback. Không ghi

@@ -1,5 +1,5 @@
-// Package siem gửi dòng CEF tới SIEM qua syslog TLS (LLD 06.22 mục 6 và 7). Bản này
-// có đóng khung syslog, bản thử và đóng sạch; luồng gửi cảnh báo chưa làm.
+// Package siem gửi dòng CEF tới SIEM qua syslog TLS (LLD 06.22 mục 6 và 7): đóng khung
+// syslog, bản thử, đóng sạch và luồng gửi cảnh báo từ topic alert.
 package siem
 
 import (
@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 )
 
 const (
@@ -18,6 +20,8 @@ const (
 	appName = "edr-server"
 	// msgIDTest là trường MSGID của bản thử, phân biệt với "alert".
 	msgIDTest = "test"
+	// msgIDAlert là trường MSGID của dòng cảnh báo.
+	msgIDAlert = "alert"
 	// timeLayout: RFC 3339 theo UTC tới micro giây, đúng độ chính xác tối đa của RFC 5424.
 	timeLayout = "2006-01-02T15:04:05.000000Z"
 	// testPrefix mở đầu mã của bản thử, để tìm trên SIEM.
@@ -26,6 +30,28 @@ const (
 	// nhầm khi gõ mã vào ô tìm kiếm của SIEM.
 	crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 )
+
+// alertSeverity đổi mức độ của cảnh báo (OCSF) sang mức syslog của PRI (mục 7.1).
+// Decode chỉ cho bốn giá trị này đi qua.
+var alertSeverity = map[int]int{
+	alertcontract.SeverityLow:      5, // notice.
+	alertcontract.SeverityMedium:   4, // warning.
+	alertcontract.SeverityHigh:     3, // error.
+	alertcontract.SeverityCritical: 2, // critical.
+}
+
+// AlertMessage dựng bản tin syslog của một bản tin cảnh báo (mục 7.1): giờ là CreatedAt
+// của bản tin nên gửi lại ra đúng dòng cũ, MSG là dòng CEF dùng chung với tệp xuất.
+//
+// Tham số:
+//   - m:        bản tin đã qua alertcontract.Decode.
+//   - hostname: EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME.
+//
+// Trả bản tin chưa đóng khung.
+func AlertMessage(m alertcontract.Message, hostname string) []byte {
+	line := alertcontract.BuildCEF(alertcontract.CEFFromMessage(m))
+	return message(alertSeverity[m.Severity], m.CreatedAt, hostname, msgIDAlert, string(line))
+}
 
 // message dựng một bản tin RFC 5424: "<PRI>1 TIMESTAMP HOSTNAME APP-NAME - MSGID - MSG".
 // Không có PROCID, structured data hay BOM.

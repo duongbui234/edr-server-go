@@ -98,15 +98,16 @@ func TestOverviewIsUnavailableWhenStoreCannotBeRead(t *testing.T) {
 	require.NotContains(t, status.Convert(err).Message(), "sql")
 }
 
-// TestOverviewDoesNotGuessTheStateOfAnEnabledSIEM: chỉ xảy ra khi bản mới hơn đã bật
-// gửi rồi bị hạ về bản chưa có luồng gửi. Nói "đang tắt" lúc đó là nói sai.
-func TestOverviewDoesNotGuessTheStateOfAnEnabledSIEM(t *testing.T) {
+// TestEnabledSIEMWithoutARunningSenderIsNotShownAsSending: cấu hình đã bật mà chưa
+// luồng gửi nào nối được (vừa khởi động) thì không nói "đang gửi" hay "đang tắt".
+func TestEnabledSIEMWithoutARunningSenderIsNotShownAsSending(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
 	_, err := l.admin.ExecContext(t.Context(), `INSERT INTO siem_config
 		(version, host, port, min_severity, enabled, enable_seq, start_topic_id, start_offsets, enabled_at, updated_at, updated_by)
 		VALUES (1, 'siem.lab', 6514, 2, true, 1, gen_random_uuid(), '{"0": 0}', now(), now(), gen_random_uuid())`)
 	require.NoError(t, err)
-	_, err = l.client(t, mtls.APIGateway).GetOverview(t.Context(), &integrationv1.GetOverviewRequest{Actor: actor(auth.RoleAdministrator)})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
+	out, err := l.client(t, mtls.APIGateway).GetOverview(t.Context(), &integrationv1.GetOverviewRequest{Actor: actor(auth.RoleReadOnly)})
+	require.NoError(t, err)
+	require.Equal(t, integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING, out.GetSiem().GetState())
 }
