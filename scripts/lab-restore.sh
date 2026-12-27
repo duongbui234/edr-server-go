@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sao lưu và khôi phục một database PostgreSQL của lab theo quy trình bảo trì có
 # kế hoạch: Agent Management (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
-# ADR 0011; ticket 13 Phase 2) hoặc Alert Management (06.19 mục 3.4 và 11).
+# ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11) hoặc
+# Integration Service (06.22 mục 6.6).
 #
 # Dùng:
 #   scripts/lab-restore.sh backup  <tệp.dump> [lệnh compose…]
@@ -10,8 +11,8 @@
 # smoke truyền lệnh compose của project đang thử.
 #
 # Biến môi trường:
-#   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định)
-#                        hoặc alert-management.
+#   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định),
+#                        alert-management hoặc integration-service.
 #   EDR_RESTORE_COMMANDS bắt buộc khi restore Agent Management (LLD 9.3 mục
 #                        10.3): cancel huỷ mọi lệnh đang chờ trong bản sao, dùng
 #                        khi không chắc; keep gửi tiếp lệnh còn hạn, KỂ CẢ lệnh
@@ -27,6 +28,12 @@
 # lại. Không có phạm vi chặn: vị trí đọc nằm trong chính database nên lùi theo,
 # và dịch vụ tự đọc bù từ topic alert (giữ 7 ngày). Trạng thái SOC đổi sau lúc
 # sao lưu thì mất.
+#
+# restore của Integration Service: cùng các bước đó. Vị trí gửi và phần chờ xác
+# nhận lùi cùng bản sao, nên SIEM nhận lại từ lúc sao lưu với cùng ID (nhiều
+# nhất 7 ngày). Cấu hình cũng lùi: sau đó soát trang Tích hợp (đích, công tắc,
+# mức tối thiểu). Lần gửi lại đang chạy trong bản sao sẽ chạy tiếp; huỷ nếu
+# không muốn. Tệp khoá mã hoá bí mật nằm ở volume riêng, không nằm trong bản sao.
 #
 # restore của Agent Management, theo đúng thứ tự:
 #   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
@@ -72,8 +79,12 @@ case "$service" in
     db=edr_alert_management
     services=(alert-management) # Không dịch vụ nào khác đọc database này.
     ;;
+  integration-service)
+    db=edr_integration_service
+    services=(integration-service) # Không dịch vụ nào khác đọc database này.
+    ;;
   *)
-    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management hoặc alert-management" >&2
+    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management hoặc integration-service" >&2
     exit 2
     ;;
 esac
