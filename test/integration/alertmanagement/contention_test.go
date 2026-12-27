@@ -78,11 +78,23 @@ func TestIntakeStatusChangesAndPurgeUnderContention(t *testing.T) {
 		}
 	}
 
+	var changed atomic.Int64 // Số cảnh báo nằm trong các lô đổi được.
+	var purged atomic.Int64  // Số cảnh báo việc xoá theo hạn đã xoá.
+	// Hạn cho việc chờ ở giữa chừng: SOC hay việc xoá hỏng thì không chờ mãi, để lỗi của
+	// chúng hiện ra ở cuối bài.
+	overlapBy := time.Now().Add(30 * time.Second)
+
 	var receiving sync.WaitGroup
 	for w := range intakes {
 		store := l.newStore(t)
 		receiving.Go(func() {
 			for i, m := range messages[w] {
+				// Giữa chừng, chờ tới khi SOC đã đổi được và việc xoá đã xoá được ít nhất một
+				// cảnh báo, rồi mới gửi nửa còn lại. Không chờ thì trên máy chậm các bản nhận
+				// có thể xong trước khi hai bên kia kịp chạy, và bài không kiểm được gì.
+				for i == each/2 && (changed.Load() == 0 || purged.Load() == 0) && time.Now().Before(overlapBy) {
+					time.Sleep(10 * time.Millisecond) // Chờ điều kiện, không phải chờ một khoảng cố định.
+				}
 				at := alertmanagement.Position{Topic: l.topic, Partition: int32(w + 1), Offset: int64(i), Held: int64(i)}
 				result, err := store.Apply(t.Context(), at, m)
 				if err == nil && result == alertmanagement.Duplicate {
@@ -108,7 +120,6 @@ func TestIntakeStatusChangesAndPurgeUnderContention(t *testing.T) {
 
 	client := l.client(t)
 	var others sync.WaitGroup
-	var changed atomic.Int64 // Số cảnh báo nằm trong các lô đổi được.
 	for range analysts {
 		others.Go(func() {
 			for running() {
@@ -144,7 +155,6 @@ func TestIntakeStatusChangesAndPurgeUnderContention(t *testing.T) {
 		})
 	}
 
-	var purged atomic.Int64
 	purger := l.newStore(t)
 	others.Go(func() {
 		for running() {
