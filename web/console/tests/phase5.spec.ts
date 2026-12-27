@@ -1,0 +1,231 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type BrowserContext } from "@playwright/test";
+import { auditRows, compose, login, newUser, tabTo, writeHeaders } from "./lab";
+
+// Ca Web Console của Phase 5 Đợt 1 trên lab thật (phiếu 10): người trực khai SIEM, gửi thử, bật, tắt và gửi lại, chỉ
+// dùng bàn phím ở trang Tích hợp; SIEM của lab (Filebeat) đọc đúng dòng. Chạy qua make lab-console, sau phase4.spec.ts.
+
+const env = process.env;
+
+// Tên luật có tiếng Việt, dấu gạch đứng, gạch chéo ngược và dấu bằng: bốn thứ CEF phải thoát. Tên luật không được
+// xuống dòng (Detection engine từ chối); ca xuống dòng nằm ở make lab-siem, ở tên tệp.
+const ruleName = "P5 | tải tệp \\ certutil = thử";
+
+// Một sự kiện mà Filebeat đã đọc và tách, chỉ những trường ca này xem.
+type SiemEvent = {
+  cef?: {
+    name: string; // Tên cảnh báo, phần đầu dòng CEF.
+    severity: string; // Mức độ trên thang 0–10 của CEF.
+    device: { event_class_id: string }; // ID luật.
+    extensions: {
+      externalId: string; // ID bản tin, hay mã EDR-TEST-… của bản thử.
+      deviceCustomString1?: string; // AlertID.
+      destinationHostName?: string; // Tên Máy.
+    };
+  };
+};
+
+// siemEvents trả các sự kiện bộ nhận SIEM của lab đã ghi ra tệp. Chưa có tệp nào thì rỗng; dòng đang ghi dở bị bỏ.
+async function siemEvents() {
+  const out = await compose(["exec", "-T", "siem-receiver", "bash", "-c", "cat /usr/share/filebeat/data/siem/events* 2>/dev/null || true"]);
+  return out.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line) as SiemEvent];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// linesOf trả các dòng SIEM đã nhận của cảnh báo có AlertID alertID.
+async function linesOf(alertID: string) {
+  return (await siemEvents()).filter((event) => event.cef?.extensions.deviceCustomString1 === alertID);
+}
+
+// alertOf chờ tới khi danh sách cảnh báo mới có đúng cảnh báo thoả match, rồi trả AlertID của nó. query là query của
+// GET /alerts, ngoài status.
+async function alertOf(context: BrowserContext, query: string, match: (alert: { entity_value: string }) => boolean, timeout: number) {
+  let id = "";
+  await expect(async () => {
+    const list = await (await context.request.get(`/api/v1/alerts?status=new${query}`)).json();
+    const found = (list.items as { alert_id: string; entity_value: string }[]).filter(match);
+    expect(found).toHaveLength(1);
+    id = found[0].alert_id;
+  }).toPass({ timeout });
+  return id;
+}
+
+// pem đọc một tệp của bộ chứng chỉ lab-env.sh sinh cho bộ nhận SIEM.
+function pem(name: string) {
+  return readFileSync(join(env.EDR_STORE_TLS_DIR!, "..", "receiver-tls", name), "utf8");
+}
+
+test("Phase 5 · SIEM: khai, gửi thử, bật, tắt, gửi lại bằng bàn phím, Read-only chỉ xem", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(600_000);
+  const origin = new URL(baseURL!).origin;
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const reader = await newUser(context, browser, baseURL!, "p5-chi-xem", "read_only");
+  try {
+    await tabTo(page, page.getByRole("link", { name: "Tích hợp", exact: true }));
+    await page.keyboard.press("Enter");
+    const card = page.getByRole("region", { name: "SIEM", exact: true });
+    await expect(card.getByText("Chưa khai SIEM", { exact: true })).toBeVisible();
+
+    // Khai đích là bộ nhận của lab, chỉ bằng bàn phím. Nhóm nút chọn: Tab tới nút đang chọn rồi bấm mũi tên.
+    const form = page.getByRole("form", { name: "Cấu hình SIEM" });
+    const field = (name: string) => form.getByRole("textbox", { name, exact: true });
+    const save = form.getByRole("button", { name: "Lưu cấu hình" });
+    const enabled = form.getByRole("switch", { name: "Bật gửi cảnh báo tới SIEM" });
+    const type = async (name: string, text: string) => {
+      await tabTo(page, field(name));
+      await page.keyboard.insertText(text);
+    };
+    const press = async (button: ReturnType<typeof form.getByRole>) => {
+      await tabTo(page, button);
+      await page.keyboard.press("Enter");
+    };
+    // saved bấm Lưu và chờ câu báo; trang đưa focus về câu đó.
+    const saved = async () => {
+      await press(save);
+      await expect(form.getByText("Đã lưu cấu hình.")).toBeVisible();
+    };
+    await type("Địa chỉ SIEM", "siem.lab");
+    await expect(form.getByRole("spinbutton", { name: "Cổng" })).toHaveValue("6514");
+    await expect(form.getByRole("combobox", { name: "Mức độ tối thiểu" })).toHaveValue("3");
+    await tabTo(page, form.getByRole("radio", { name: "Dùng CA của hệ thống" }));
+    await page.keyboard.press("ArrowDown");
+    await expect(form.getByRole("radio", { name: "Dùng CA nội bộ" })).toBeChecked();
+    await type("CA dạng PEM", pem("ca.crt"));
+    await tabTo(page, form.getByRole("radio", { name: "Không dùng" }));
+    await page.keyboard.press("ArrowDown");
+    await expect(form.getByRole("radio", { name: "Nạp chứng chỉ và khoá" })).toBeChecked();
+    await type("Chứng chỉ (PEM)", pem("edr-client.crt"));
+    await type("Khoá riêng (PEM)", pem("edr-client.key"));
+    await saved();
+    await expect(card.getByText("Đang tắt", { exact: true })).toBeVisible();
+
+    // Gửi bản thử: dùng cấu hình đã lưu, kể cả khi đang tắt.
+    await press(form.getByRole("button", { name: "Gửi bản thử" }));
+    const sent = form.getByText(/Đã gửi lên kết nối\. Tìm mã EDR-TEST-[0-9A-Z]{8} trên SIEM\./);
+    await expect(sent).toBeVisible({ timeout: 60_000 });
+    const code = (await sent.textContent())!.match(/EDR-TEST-[0-9A-Z]{8}/)![0];
+    await expect.poll(async () => (await siemEvents()).filter((event) => event.cef?.extensions.externalId === code).length,
+      { timeout: 60_000 }).toBe(1);
+
+    // Bật.
+    await tabTo(page, enabled);
+    await page.keyboard.press("Space");
+    await expect(enabled).toBeChecked();
+    await saved();
+    await expect(card.getByText("Đang gửi", { exact: true })).toBeVisible({ timeout: 90_000 });
+
+    // Cảnh báo đi hết đường thật từ Agent giả lập, với tên luật có ký tự đặc biệt.
+    const headers = await writeHeaders(context, origin);
+    const created = await context.request.post("/api/v1/rules", { headers, data: {
+      name: ruleName, description: "", query: 'class_uid=1007 process.cmd_line="*urlcache*"', every_seconds: 60,
+      window_seconds: 0, alert_per_event: false, entity_fields: [], group_seconds: 86_400, cooldown_seconds: 300,
+      severity_id: 4, risk_score: 70, attack: [],
+    } });
+    expect(created.status()).toBe(201);
+    const rule = await created.json() as { rule_id: string; change_seq: number };
+    const mode = await context.request.post(`/api/v1/rules/${rule.rule_id}/mode`, { headers,
+      data: { change_seq: rule.change_seq, mode: "alert", confirm_untrialled: true } });
+    expect(mode.status()).toBe(200);
+    await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", "p5-siem"]);
+    const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+      "token", "create", "--group", "p5-siem", "--max-uses", "1"]);
+    const sim = (command: string, ...names: string[]) => compose(["run", "--rm", "-T", "--no-deps",
+      "-e", "EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p5-siem.db", "-e", "EDR_AGENT_SIM_HOSTNAME=KT-51",
+      ...names.flatMap((name) => ["-e", name]), "agent-sim", command], { EDR_AGENT_SIM_ENROLL_TOKEN: token });
+    await sim("enroll", "EDR_AGENT_SIM_ENROLL_TOKEN");
+    expect(await sim("certutil")).toContain("batches=1 acked=6");
+    // Luật chạy mỗi 60 giây. Luật mẫu certutil cũng khớp các sự kiện này, nên lọc theo đúng luật của ca.
+    const certutil = await alertOf(context, `&rule_id=${rule.rule_id}`, () => true, 200_000);
+    await expect.poll(async () => (await linesOf(certutil)).length, { timeout: 60_000 }).toBeGreaterThan(0);
+    const [line] = await linesOf(certutil);
+    expect(line.cef!.name).toBe(ruleName);
+    expect(line.cef!.severity).toBe("8"); // Cao.
+    expect(line.cef!.device.event_class_id).toBe(rule.rule_id);
+    expect(line.cef!.extensions.destinationHostName).toBe("KT-51");
+
+    // Tắt: trang nói đang tắt, khoá phần gửi lại và mở một khoảng.
+    await tabTo(page, enabled);
+    await page.keyboard.press("Space");
+    await expect(enabled).not.toBeChecked();
+    await saved();
+    await expect(card.getByText("Đang tắt", { exact: true })).toBeVisible();
+    await expect(card.getByText("Bật SIEM để gửi lại.")).toBeVisible();
+    const gaps = card.getByRole("list", { name: "Khoảng không được gửi" });
+    const resendRange = card.getByRole("button", { name: "Gửi lại khoảng này" });
+    await expect(resendRange).toBeDisabled();
+
+    // Một cảnh báo phát lúc tắt: năm lần đăng nhập sai khoá tạm một tài khoản (mức Trung bình).
+    const offFrom = Date.now();
+    const locked = await context.request.post("/api/v1/users", { headers: await writeHeaders(context, origin),
+      data: { username: "p5-khoa", role: "read_only", temporary_password: `tam-${randomUUID()}` } });
+    expect(locked.status()).toBe(201);
+    const stranger = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+    try {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const denied = await stranger.request.post("/api/v1/auth/login", {
+          headers: { Origin: origin }, data: { username: "p5-khoa", password: "sai-mat-khau" },
+        });
+        expect(denied.status(), `lần sai thứ ${attempt}`).toBe(401);
+      }
+    } finally {
+      await stranger.close();
+    }
+    const off = await alertOf(context, "", (alert) => alert.entity_value === "p5-khoa", 90_000);
+
+    // Bật lại: cảnh báo phát lúc tắt không tự gửi; trang nêu đúng khoảng và có nút gửi lại.
+    await tabTo(page, enabled);
+    await page.keyboard.press("Space");
+    await saved();
+    await expect(card.getByText("Đang gửi", { exact: true })).toBeVisible({ timeout: 90_000 });
+    const gap = gaps.getByRole("listitem").filter({ hasText: /^Chưa gửi: từ .+ đến / });
+    await expect(gap).toBeVisible({ timeout: 60_000 });
+    expect(await linesOf(off)).toHaveLength(0);
+    await press(gap.getByRole("button", { name: "Gửi lại" }));
+    await expect(card.getByText("Đã tạo lần gửi lại.")).toBeVisible();
+    await expect(card.getByText(/^Đã gửi lại xong khoảng .+: [1-9][0-9]* dòng đã lên kết nối\.$/)).toBeVisible({ timeout: 90_000 });
+    await expect(gaps.getByRole("listitem").filter({ hasText: /^Đã gửi lại: / })).toBeVisible();
+    await expect.poll(async () => (await linesOf(off)).length, { timeout: 60_000 }).toBe(1);
+
+    // Gửi lại theo khoảng giờ. Ô ngày giờ của trình duyệt chia đoạn theo ngôn ngữ máy, nên điền bằng fill rồi bấm
+    // nút bằng bàn phím. Giờ viết theo múi giờ của trình duyệt; "Đến" ở tương lai được server kẹp lại.
+    const local = (at: number) => page.evaluate((ms) =>
+      new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16), at);
+    await card.getByLabel("Từ", { exact: true }).fill(await local(offFrom - 120_000));
+    await card.getByLabel("Đến", { exact: true }).fill(await local(Date.now() + 300_000));
+    await press(resendRange);
+    await expect(card.getByText("Đã tạo lần gửi lại.")).toBeVisible();
+    await expect.poll(async () => (await linesOf(off)).length, { timeout: 90_000 }).toBe(2);
+    const twice = await linesOf(off);
+    expect(new Set(twice.map((event) => event.cef!.extensions.externalId)).size).toBe(1); // SIEM bỏ trùng theo ID này.
+    await expect(card.getByText(/^Đã gửi lại xong khoảng /)).toBeVisible({ timeout: 60_000 });
+    expect(await auditRows("action = 'integration.siem.resend' AND outcome = 'success'", "edr_integration_service")).toBe("2");
+
+    // Read-only xem được tình trạng, không thấy cấu hình hay nút nào; gọi thẳng API thì bị từ chối và ghi kiểm toán.
+    const readerPage = await reader.context.newPage();
+    await login(readerPage, "p5-chi-xem", reader.password);
+    await readerPage.goto("/integrations");
+    const readerCard = readerPage.getByRole("region", { name: "SIEM", exact: true });
+    await expect(readerCard.getByText("Đang gửi", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(readerPage.getByRole("form")).toHaveCount(0);
+    await expect(readerCard.getByRole("button")).toHaveCount(0);
+    const readerHeaders = await writeHeaders(reader.context, origin);
+    expect((await reader.context.request.get("/api/v1/integrations/siem")).status()).toBe(403);
+    expect((await reader.context.request.put("/api/v1/integrations/siem", { headers: readerHeaders, data: {} })).status()).toBe(403);
+    expect((await reader.context.request.post("/api/v1/integrations/siem/resends", { headers: readerHeaders, data: {} })).status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'integrations.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("3");
+    expect((await reader.context.request.post("/api/v1/auth/logout", { headers: readerHeaders })).status()).toBe(204);
+  } finally {
+    await reader.context.close();
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
