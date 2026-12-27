@@ -105,7 +105,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 
 23. [`alertcontract/system.go`](../../internal/contract/alertcontract/system.go) đọc khuôn cảnh báo quản trị; [`event-normalize.vrl`](../../deploy/vector/event-normalize.vrl) tìm nhánh chuyển phát hiện của Agent và can thiệp vào Agent thành bản tin `alert`.
 24. [`apigateway/alert_events.go`](../../internal/apigateway/alert_events.go) đọc `getAlertEvents`, `getAlertMatches`: sự kiện mẫu, mọi sự kiện từ sổ khớp, và ba tình trạng đọc.
-25. [`alertmanagement/export.go`](../../internal/alertmanagement/export.go) đọc `buildSTIX`, `buildCEF`, `stixID` (xuất hai lần ra cùng định danh).
+25. [`alertmanagement/export.go`](../../internal/alertmanagement/export.go) đọc `buildSTIX`, `buildCEF`, `stixID` (xuất hai lần ra cùng định danh). Từ Phase 5, từng dòng CEF và việc thoát ký tự nằm ở `BuildCEF` của [`alertcontract/cef.go`](../../internal/contract/alertcontract/cef.go).
 
 ### 3.5. Đợt 4: kiểm toán gom
 

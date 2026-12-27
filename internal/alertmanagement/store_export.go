@@ -41,12 +41,13 @@ func (s *Store) Export(ctx context.Context, scope Scope, ids []alertcontract.Ale
 		// Câu đầu kiểm phạm vi: chỉ cảnh báo người này xem được mới vào found, và
 		// các câu sau chỉ ghép thêm vào đó.
 		if err := eachRow(ctx, tx,
-			"SELECT "+alertColumns+", a.created_at, a.status_changed_at FROM alert AS a WHERE "+visibleAlert+" AND a.alert_id = ANY ($3::bytea[])",
+			// Chỉ dấu IoC là của cả cảnh báo, ai xem được cảnh báo cũng thấy nó ở trang chi tiết.
+			"SELECT "+alertColumns+", a.created_at, a.status_changed_at, coalesce(a.ioc_value, '') FROM alert AS a WHERE "+visibleAlert+" AND a.alert_id = ANY ($3::bytea[])",
 			args, func(rows *sql.Rows) error {
 				var r exportRecord
 				var changed sql.NullTime // NULL: chưa ai đổi trạng thái.
 				var err error
-				r.Alert, err = scanAlert(rows, &r.CreatedAt, &changed)
+				r.Alert, err = scanAlert(rows, &r.CreatedAt, &changed, &r.IoC) // IoC rỗng: không phải cảnh báo IoC.
 				r.StatusChangedAt = changed.Time
 				found[r.ID] = &r
 				return err

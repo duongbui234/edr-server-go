@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 
@@ -32,133 +31,52 @@ type exportRecord struct {
 	Agents          []alertcontract.Agent      // Bản cài trong phạm vi, thấy gần nhất trước, mỗi bản cài một dòng.
 	Observables     []alertcontract.Observable // Đối tượng của cả cảnh báo, thứ tự bất kỳ.
 	Disposition     int                        // Kết quả xử lý của sự kiện mẫu muộn nhất trong phạm vi, 0 khi không có.
+	IoC             string                     // Giá trị chỉ dấu đã khớp của cả cảnh báo (cột ioc_value), rỗng khi không phải cảnh báo IoC.
 }
 
-// cefSeverity đổi severity_id của OCSF (2 thấp tới 5 nghiêm trọng) sang thang 0–10
-// của CEF (06.19 mục 7).
-var cefSeverity = map[uint32]string{2: "3", 3: "5", 4: "8", 5: "10"}
-
 // buildCEF dựng tệp CEF, mỗi cảnh báo đúng một dòng kết thúc bằng xuống dòng, theo
-// đúng thứ tự của records. Đây là bước dựng tệp của luồng xuất.
-//
-// Tên luật, tên tệp, tài khoản và tên Máy đều có thể do kẻ tấn công đặt, nên mọi
-// giá trị đi qua cefHeader hoặc cefValue: sót một ký tự xuống dòng là chèn được
-// một dòng CEF giả vào SIEM.
+// đúng thứ tự của records. Đây là bước dựng tệp của luồng xuất. Dòng do
+// alertcontract.BuildCEF dựng, cùng hàm với phần gửi SIEM, nên việc thoát ký tự và
+// trần cỡ dòng nằm ở đó (06.22 mục 7).
 //
 // Tham số records là hồ sơ đã lọc theo phạm vi. Trả nội dung tệp, không có lỗi:
 // mọi đầu vào đều viết ra được.
 func buildCEF(records []exportRecord) []byte {
 	var out bytes.Buffer
 	for _, r := range records {
-		// Bảy phần đầu, ngăn bằng dấu gạch đứng: phiên bản CEF, hãng, sản phẩm,
-		// phiên bản sản phẩm, ID loại sự kiện (ID luật), tên và mức độ.
-		out.WriteString("CEF:0|EDR Server|EDR Server|1.0|" + r.RuleID.String() + "|" +
-			cefHeader(r.Title) + "|" + cefSeverity[r.Severity] + "|")
-
-		ext := cefExtension{out: &out}
-		ext.labelled("cs1", "AlertID", r.ID.String()) // Không dùng externalId vì trường đó chỉ nhận 40 ký tự.
-		ext.add("start", strconv.FormatInt(r.FirstSeen.UnixMilli(), 10))
-		ext.add("end", strconv.FormatInt(r.LastSeen.UnixMilli(), 10))
-		ext.add("cnt", strconv.FormatUint(r.EventCount, 10))
-
-		// src chỉ nhận IPv4; địa chỉ IPv6 có chỗ riêng là c6a2. Chuỗi không phải địa
-		// chỉ thì bỏ, vì SIEM đọc hai trường này theo kiểu địa chỉ.
-		if address, err := netip.ParseAddr(firstObservable(r.Observables, "src_endpoint.ip")); err == nil {
-			if address.Is4() {
-				ext.add("src", address.String())
-			} else {
-				ext.labelled("c6a2", "Source IPv6 Address", address.String())
-			}
-		}
-		ext.add("suser", firstObservable(r.Observables, "user.name"))
-		ext.add("fname", firstObservable(r.Observables, "file.name"))
-		ext.add("filePath", firstObservable(r.Observables, "file.path"))
-		ext.add("fileHash", firstObservable(r.Observables, "file.hash.sha256"))
-		ext.add("dhost", r.LatestHostname)
-		ext.add("cat", r.Source)
-		if r.Disposition != 0 {
-			ext.add("act", strconv.Itoa(r.Disposition)) // Chỉ cảnh báo tại máy mới có.
-		}
-		ext.labelled("cs2", "Status", r.Status)
-		ext.labelled("cs3", "MITRE", strings.Join(r.Attacks, ","))
-		out.WriteByte('\n') // Ký tự xuống dòng duy nhất của một dòng CEF.
+		out.Write(alertcontract.BuildCEF(cefLine(r)))
+		out.WriteByte('\n') // Ngăn hai dòng; bản thân dòng không bao giờ có ký tự này.
 	}
 	return out.Bytes()
 }
 
-// cefExtension viết phần mở rộng "khoá=giá trị" của một dòng CEF, cách nhau bằng
-// dấu cách.
-type cefExtension struct {
-	out     *bytes.Buffer // Tệp đang dựng.
-	started bool          // true: đã có một cặp, cặp sau cần dấu cách đứng trước.
-}
-
-// add viết một cặp khoá=giá trị. Giá trị rỗng thì bỏ cả cặp, để SIEM không hiểu
-// "không biết" thành một chuỗi rỗng.
+// cefLine đổi hồ sơ của một cảnh báo sang dữ kiện của dòng CEF trong tệp xuất: số
+// liệu của cả cảnh báo, có trạng thái, không có ID bản tin.
 //
-// Tham số: key là tên trường CEF do code này đặt, value là giá trị chưa thoát.
-func (e *cefExtension) add(key, value string) {
-	if value == "" {
-		return
+// Tham số r đã lọc theo phạm vi, nên số Máy và tên Máy trên dòng không lộ Máy mà
+// người xuất không được xem.
+func cefLine(r exportRecord) alertcontract.CEFLine {
+	return alertcontract.CEFLine{
+		AlertID:     r.ID,                           // Để tra ngược về cảnh báo.
+		RuleID:      r.RuleID,                       // Loại sự kiện ở SIEM.
+		Title:       r.Title,                        // Tên hiện cho người đọc.
+		Severity:    int(r.Severity),                // Mức độ OCSF.
+		Source:      alertcontract.Source(r.Source), // Ra cat; cũng quyết định có viết IoC không.
+		FirstSeen:   r.FirstSeen,                    // Đầu khoảng của cả cảnh báo.
+		LastSeen:    r.LastSeen,                     // Cuối khoảng của cả cảnh báo.
+		Count:       r.EventCount,                   // Tổng số lần, không phải phần tăng thêm.
+		Observables: r.Observables,                  // Địa chỉ, tài khoản, tệp của cả cảnh báo.
+		// dhost là Máy thấy gần nhất trong phạm vi.
+		LatestHostname: r.LatestHostname,
+		// Lấy từ cột đếm của kho, không đếm Agents: Agents bị cắt ở maxExportMachines,
+		// còn số Máy phải đủ.
+		HostCount:   int(r.AgentCount),
+		Agents:      r.Agents,      // Tên cho cs4, đã lọc theo phạm vi.
+		IoC:         r.IoC,         // Giá trị chỉ dấu đầy đủ.
+		Disposition: r.Disposition, // Kết quả xử lý tại máy.
+		Status:      r.Status,      // Chỉ tệp xuất có trạng thái (Q5).
+		Attacks:     r.Attacks,     // Kỹ thuật MITRE.
 	}
-	if e.started {
-		e.out.WriteByte(' ')
-	}
-	e.started = true
-	e.out.WriteString(key + "=" + cefValue.Replace(blankControls(value, true)))
-}
-
-// labelled viết một trường tự đặt tên của CEF cùng nhãn của nó (cs1Label=… cs1=…).
-//
-// Tham số: key là cs1, cs2, cs3 hoặc c6a2; label là tên hiện ở SIEM; value rỗng
-// thì không viết cả nhãn.
-func (e *cefExtension) labelled(key, label, value string) {
-	if value == "" {
-		return
-	}
-	e.add(key+"Label", label)
-	e.add(key, value)
-}
-
-// cefValue thoát ký tự của phần mở rộng: gạch chéo ngược, dấu bằng (ngăn khoá và
-// giá trị) và hai ký tự xuống dòng, viết thành \r và \n. NewReplacer đi một lượt
-// nên gạch chéo vừa thêm không bị thoát lần nữa.
-var cefValue = strings.NewReplacer(`\`, `\\`, `=`, `\=`, "\r", `\r`, "\n", `\n`)
-
-// cefHeaderReplacer thoát ký tự của phần đầu: gạch chéo ngược và gạch đứng.
-var cefHeaderReplacer = strings.NewReplacer(`\`, `\\`, `|`, `\|`)
-
-// cefHeader đưa s vào phần đầu của dòng CEF. Phần đầu không có cách viết xuống
-// dòng, nên xuống dòng và ký tự điều khiển thành dấu cách.
-func cefHeader(s string) string {
-	return cefHeaderReplacer.Replace(blankControls(s, false))
-}
-
-// blankControls thay ký tự điều khiển và hai ký tự ngắt dòng của Unicode bằng dấu
-// cách. keepBreaks giữ lại CR và LF cho bên gọi tự viết thành \r, \n.
-func blankControls(s string, keepBreaks bool) string {
-	return strings.Map(func(r rune) rune {
-		if keepBreaks && (r == '\r' || r == '\n') {
-			return r
-		}
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return ' '
-		}
-		return r
-	}, s)
-}
-
-// firstObservable trả giá trị nhỏ nhất (so từng byte) của các đối tượng có tên
-// name, rỗng khi không có. Lấy giá trị nhỏ nhất thay vì dòng đầu tiên để kết quả
-// không phụ thuộc thứ tự đọc từ kho.
-func firstObservable(observables []alertcontract.Observable, name string) string {
-	first := ""
-	for _, o := range observables {
-		if o.Name == name && (first == "" || o.Value < first) {
-			first = o.Value
-		}
-	}
-	return first
 }
 
 // stixNamespace là không gian UUIDv5 riêng của EDR Server cho các đối tượng STIX
