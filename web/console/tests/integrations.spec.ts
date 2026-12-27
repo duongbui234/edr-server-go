@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 // Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng hợp đồng của API Gateway.
@@ -10,7 +11,7 @@ const notConfigured = { siem: {
 // Promise để test giữ phản hồi lại; mọi đường dẫn khác ngoài phiên trả 404, đủ cho test vì test không đọc
 // chúng. Trả số lần trang báo người dùng đang thao tác.
 async function mockAPI(page: Page, role: string, available: () => boolean | Promise<boolean>) {
-  const calls = { activity: 0 };
+  const calls = { activity: 0, config: 0 };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/auth/session") {
@@ -21,6 +22,11 @@ async function mockAPI(page: Page, role: string, available: () => boolean | Prom
     } else if (path === "/api/v1/auth/session/activity") {
       calls.activity++;
       await route.fulfill({ status: 204 });
+    } else if (path === "/api/v1/integrations/siem") {
+      calls.config++; // Chỉ Administrator được gọi.
+      await route.fulfill({ json: {
+        version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,
+      } });
     } else if (path === "/api/v1/integrations") {
       if (await available()) await route.fulfill({ json: notConfigured });
       else await route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
@@ -44,6 +50,14 @@ for (const role of ["administrator", "soc_analyst", "read_only"]) {
     await expect(page.getByRole("heading", { name: "Tích hợp", level: 1 })).toBeFocused();
     await expect(page.getByRole("region", { name: "SIEM" }).getByText("Chưa khai SIEM")).toBeVisible();
     await expect(link).toHaveAttribute("aria-current", "page");
+    // Chỉ Administrator thấy form; vai trò khác không gọi tuyến cấu hình.
+    if (role === "administrator") {
+      await expect(page.getByRole("form", { name: "Cấu hình SIEM" })).toBeVisible();
+    } else {
+      await expect(page.getByRole("button")).not.toContainText(["Lưu cấu hình", "Gửi bản thử"]);
+      await expect(page.getByRole("form")).toHaveCount(0);
+      expect(calls.config).toBe(0);
+    }
     expect(calls.activity).toBe(0); // Chỉ xem thì phiên không được gia hạn.
   });
 }
@@ -83,3 +97,185 @@ test("Trang Tích hợp báo không lấy được tình trạng và thử lại
   await page.getByRole("link", { name: "Tình trạng thu thập", exact: true }).click();
   await expect(page).toHaveURL("/collection");
 });
+
+// Cấu hình đã khai, kèm CA nội bộ và chứng chỉ phía EDR, đúng hợp đồng của GET /integrations/siem.
+const configured = {
+  version: 3, host: "siem.example", port: 6514, min_severity: 4, enabled: false,
+  ca: [{ subject: "CN=Lab Org CA", not_after: "2036-01-01T00:00:00.000Z" }],
+  client_certificate: { subject: "CN=edr-client", not_after: "2028-06-30T00:00:00.000Z" }, secret_readable: true,
+};
+
+// PEM giả: trang chỉ chuyển chữ, server mới kiểm nội dung.
+const pem = (label: string) => `-----BEGIN ${label}-----\nAAAA\n-----END ${label}-----\n`;
+
+type Answer = { status: number; json: object };
+
+// API giả cho form của Administrator. config là thân GET hiện tại; write và send là câu trả lời của PUT và
+// của bản thử. bodies giữ mọi thân PUT, reads đếm số lần đọc cấu hình.
+async function mockSIEM(page: Page, config: object) {
+  const server = {
+    config,
+    reads: 0,
+    bodies: [] as unknown[],
+    write: (): Answer => ({ status: 200, json: { version: 1 } }),
+    send: (): Answer => ({ status: 200, json: { written: true, code: "EDR-TEST-7K3Q9F2M", error_code: "" } }),
+  };
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path === "/api/v1/auth/session") {
+      await route.fulfill({ json: {
+        user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role: "administrator", password_change_required: false,
+        csrf_token: "a".repeat(43), idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
+      } });
+    } else if (path === "/api/v1/auth/session/activity") {
+      await route.fulfill({ status: 204 });
+    } else if (path === "/api/v1/integrations") {
+      await route.fulfill({ json: notConfigured });
+    } else if (path === "/api/v1/integrations/siem" && method === "GET") {
+      server.reads++;
+      await route.fulfill({ json: server.config });
+    } else if (path === "/api/v1/integrations/siem" && method === "PUT") {
+      server.bodies.push(route.request().postDataJSON());
+      await route.fulfill(server.write());
+    } else if (path === "/api/v1/integrations/siem/test" && method === "POST") {
+      await route.fulfill(server.send());
+    } else {
+      await route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
+    }
+  });
+  return server;
+}
+
+const form = (page: Page) => page.getByRole("form", { name: "Cấu hình SIEM" });
+const caGroup = (page: Page) => form(page).getByRole("group", { name: "Chứng chỉ CA của SIEM" });
+const clientGroup = (page: Page) => form(page).getByRole("group", { name: "Chứng chỉ phía EDR" });
+const save = (page: Page) => form(page).getByRole("button", { name: "Lưu cấu hình", exact: true });
+const sendTest = (page: Page) => form(page).getByRole("button", { name: "Gửi bản thử", exact: true });
+
+test("khai SIEM lần đầu với CA nội bộ và chứng chỉ phía EDR, rồi gửi bản thử", async ({ page }) => {
+  const server = await mockSIEM(page, {
+    version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,
+  });
+  await page.goto("/integrations");
+  await expect(form(page).getByLabel("Cổng", { exact: true })).toHaveValue("6514");
+  await expect(form(page).getByLabel("Mức độ tối thiểu")).toHaveValue("3");
+  await expect(caGroup(page).getByRole("radio", { name: "Dùng CA của hệ thống" })).toBeChecked();
+  await expect(clientGroup(page).getByRole("radio", { name: "Không dùng" })).toBeChecked();
+  await expect(sendTest(page)).toBeDisabled();
+  await expect(form(page).getByText("Lưu cấu hình trước rồi mới gửi bản thử.")).toBeVisible();
+
+  await form(page).getByLabel("Địa chỉ SIEM").fill("siem.example");
+  await caGroup(page).getByRole("radio", { name: "Dùng CA nội bộ" }).check();
+  // Chọn tệp thì nội dung vào ô PEM, người dùng thấy đúng thứ sẽ gửi.
+  await caGroup(page).getByLabel("Chọn tệp CA").setInputFiles({ name: "ca.pem", mimeType: "application/x-pem-file", buffer: Buffer.from(pem("CERTIFICATE")) });
+  await expect(caGroup(page).getByLabel("CA dạng PEM")).toHaveValue(pem("CERTIFICATE"));
+  await clientGroup(page).getByRole("radio", { name: "Nạp chứng chỉ và khoá" }).check();
+  await clientGroup(page).getByLabel("Chứng chỉ (PEM)", { exact: true }).fill(pem("CERTIFICATE"));
+  await clientGroup(page).getByLabel("Khoá riêng (PEM)", { exact: true }).fill(pem("PRIVATE KEY"));
+
+  server.write = () => {
+    server.config = { ...configured, version: 1, min_severity: 3 };
+    return { status: 200, json: { version: 1 } };
+  };
+  await save(page).click();
+  await expect(page.getByText("Đã lưu cấu hình.")).toBeVisible();
+  expect(server.bodies).toEqual([{
+    version: 0, host: "siem.example", port: 6514, min_severity: 3, enabled: false, ca_pem: pem("CERTIFICATE"),
+    client_certificate: { remove: false, cert_pem: pem("CERTIFICATE"), key_pem: pem("PRIVATE KEY") },
+  }]);
+  // Bí mật đã lưu chỉ hiện là đã có: không còn ô nào giữ khoá.
+  await expect(clientGroup(page).getByText(/Đã lưu: CN=edr-client, hết hạn/)).toBeVisible();
+  await expect(clientGroup(page).getByRole("radio", { name: "Giữ chứng chỉ đã lưu" })).toBeChecked();
+  await expect(clientGroup(page).getByLabel("Khoá riêng (PEM)", { exact: true })).toHaveCount(0);
+  await expect(caGroup(page).getByText(/CN=Lab Org CA/)).toBeVisible();
+
+  await sendTest(page).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã gửi lên kết nối" }))
+    .toHaveText("Đã gửi lên kết nối. Tìm mã EDR-TEST-7K3Q9F2M trên SIEM.");
+  await expect(page.locator("body")).not.toContainText("thành công");
+});
+
+test("sửa một trường thì giữ nguyên CA và chứng chỉ, và phải lưu trước khi gửi thử", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  await page.goto("/integrations");
+  await expect(sendTest(page)).toBeEnabled();
+  await expect(form(page).getByText("Đổi địa chỉ, cổng hoặc CA thì phải nạp lại chứng chỉ và khoá phía EDR.")).toBeVisible();
+  await form(page).getByLabel("Mức độ tối thiểu").selectOption({ label: "Nghiêm trọng" });
+  await expect(sendTest(page)).toBeDisabled();
+  server.write = () => {
+    server.config = { ...configured, version: 4, min_severity: 5 };
+    return { status: 200, json: { version: 4 } };
+  };
+  await save(page).click();
+  await expect(sendTest(page)).toBeEnabled();
+  expect(server.bodies).toEqual([{ version: 3, host: "siem.example", port: 6514, min_severity: 5, enabled: false }]);
+});
+
+test("lỗi của trường hiện tại ô, người khác đã lưu thì mời tải lại", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  await page.goto("/integrations");
+  await clientGroup(page).getByRole("radio", { name: "Nạp chứng chỉ và khoá mới" }).check();
+  await clientGroup(page).getByLabel("Chứng chỉ (PEM)", { exact: true }).fill(pem("PRIVATE KEY"));
+  await clientGroup(page).getByLabel("Khoá riêng (PEM)", { exact: true }).fill(pem("PRIVATE KEY"));
+  server.write = () => ({ status: 422, json: { code: "VALIDATION_FAILED", fields: {
+    "client_certificate.cert_pem": "NOT_CERTIFICATE", "client_certificate.key_pem": "KEY_ENCRYPTED",
+  } } });
+  await save(page).click();
+  const cert = clientGroup(page).getByLabel("Chứng chỉ (PEM)", { exact: true });
+  await expect(cert).toHaveAttribute("aria-invalid", "true");
+  await expect(cert).toHaveAccessibleDescription(/Chỉ dán khối CERTIFICATE/);
+  await expect(cert).toBeFocused();
+  await expect(clientGroup(page).getByLabel("Khoá riêng (PEM)", { exact: true })).toHaveAccessibleDescription(/còn đặt mật khẩu/);
+
+  // Đổi đích mà giữ khoá cũ: server đòi nạp lại, lỗi đứng ở nhóm chứng chỉ.
+  await clientGroup(page).getByRole("radio", { name: "Giữ chứng chỉ đã lưu" }).check();
+  await form(page).getByLabel("Địa chỉ SIEM").fill("khac.example");
+  server.write = () => ({ status: 422, json: { code: "VALIDATION_FAILED", fields: { client_certificate: "SECRET_REQUIRED" } } });
+  await save(page).click();
+  await expect(clientGroup(page)).toHaveAccessibleDescription(/phải nạp lại chứng chỉ và khoá phía EDR/);
+
+  server.write = () => ({ status: 409, json: { code: "INTEGRATION_VERSION_CONFLICT" } });
+  await save(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "người khác" })).toBeVisible();
+  server.config = { ...configured, version: 4, host: "moi.example" };
+  await page.getByRole("button", { name: "Tải lại cấu hình" }).click();
+  await expect(form(page).getByLabel("Địa chỉ SIEM")).toHaveValue("moi.example");
+});
+
+test("kết quả bản thử hỏng được nói bằng câu, và khoá không mở được thì đòi nạp lại", async ({ page }) => {
+  const server = await mockSIEM(page, { ...configured, secret_readable: false });
+  await page.goto("/integrations");
+  await expect(page.getByRole("alert").filter({ hasText: "Không mở được khoá đã lưu" })).toBeVisible();
+  server.send = () => ({ status: 200, json: { written: false, code: "", error_code: "SECRET_UNREADABLE" } });
+  await sendTest(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "hãy nạp lại" }).last()).toBeVisible();
+  server.send = () => ({ status: 200, json: { written: false, code: "", error_code: "TLS_UNKNOWN_CA" } });
+  await sendTest(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "không do CA đã khai ký" })).toBeVisible();
+  server.send = () => ({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
+  await sendTest(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Chưa thể kết nối" })).toBeVisible();
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`form SIEM đạt axe trên màn hình hẹp, nền ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await mockSIEM(page, configured);
+    await page.goto("/integrations");
+    await caGroup(page).getByRole("radio", { name: "Thay bằng CA khác" }).check();
+    await clientGroup(page).getByRole("radio", { name: "Nạp chứng chỉ và khoá mới" }).check();
+    await save(page).click(); // Lỗi của ba ô PEM còn trống.
+    await expect(caGroup(page).getByLabel("CA dạng PEM")).toHaveAttribute("aria-invalid", "true");
+    await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
+    const violations = await page.evaluate(async () => {
+      const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+      const result = await axe.run("#main-content", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+      return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
+    });
+    expect(violations).toEqual([]);
+    // Không có gì tràn ngang trên màn hình 390 px.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+}
