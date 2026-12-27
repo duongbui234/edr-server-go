@@ -274,7 +274,7 @@ func TestAuditIntakeDoesNotCommitUnstoredRecords(t *testing.T) {
 	c.waitArchived(t, id)
 }
 
-// TestAuditSourcesShowLagAndMissing: trang nêu mốc của bốn nơi gửi. Nơi chưa gửi
+// TestAuditSourcesShowLagAndMissing: trang nêu mốc của năm nơi gửi. Nơi chưa gửi
 // mốc nào là "chưa nhận"; nơi có mốc tụt quá 60 giây (đồng hồ database nguồn)
 // hoặc im quá 60 giây (đồng hồ của Identity & Access) là đang trễ (06.23 mục 8.5).
 func TestAuditSourcesShowLagAndMissing(t *testing.T) {
@@ -288,6 +288,7 @@ func TestAuditSourcesShowLagAndMissing(t *testing.T) {
 	page := c.searchAudit(t, admin, nil)
 	require.Equal(t, []auditSource{
 		{Service: "agent-management"}, {Service: "alert-management"}, {Service: "detection-engine"}, {Service: "event-search"},
+		{Service: "integration-service"},
 	}, page.Sources)
 	require.Nil(t, page.CompleteUntil)
 
@@ -299,19 +300,20 @@ func TestAuditSourcesShowLagAndMissing(t *testing.T) {
 		auditMark(t, "alert-management", source, source.Add(-60*time.Second)), // Đúng 60 giây chưa trễ.
 		auditMark(t, "detection-engine", source, lagging),
 		auditMark(t, auditcontract.DLQService, source, source), // edr-dlq không gửi mốc: bản giả.
-		auditMark(t, "event-search", source, source.Add(-time.Second)))
+		auditMark(t, "event-search", source, source.Add(-time.Second)),
+		auditMark(t, "integration-service", source, source))
 	require.Eventually(t, func() bool {
 		page = c.searchAudit(t, admin, nil)
 		return page.CompleteUntil != nil
-	}, 30*time.Second, 200*time.Millisecond, "trang chưa có đủ mốc của bốn nơi")
+	}, 30*time.Second, 200*time.Millisecond, "trang chưa có đủ mốc của năm nơi")
 	require.True(t, page.CompleteUntil.Equal(lagging), "mốc chung %s phải là mốc nhỏ nhất %s", page.CompleteUntil, lagging)
-	require.Equal(t, []bool{false, false, true, false}, staleFlags(page))
+	require.Equal(t, []bool{false, false, true, false, false}, staleFlags(page))
 	require.True(t, page.Sources[0].CompleteUntil.Equal(source))
 	require.Equal(t, []string{auditcontract.CodeService}, c.rejectCodes(t))
 
 	ahead.Store(int64(61 * time.Second))
 	page = c.searchAudit(t, admin, nil)
-	require.Equal(t, []bool{true, true, true, true}, staleFlags(page), "im quá 60 giây thì đang trễ")
+	require.Equal(t, []bool{true, true, true, true, true}, staleFlags(page), "im quá 60 giây thì đang trễ")
 	require.True(t, page.CompleteUntil.Equal(lagging), "mốc đã nhận vẫn còn")
 
 	// Mốc mới thay mốc cũ.

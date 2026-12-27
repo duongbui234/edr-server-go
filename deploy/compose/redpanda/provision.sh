@@ -124,7 +124,7 @@ grant identity-access read --topic audit
 grant identity-access read --group edr-identity-access-audit-v1
 # Bản sao kiểm toán của các nơi ghi (06.23 mục 8). dlq và dlq-rewind là hai danh
 # tính của công cụ DLQ: lệnh nào ghi kiểm toán thì gửi luôn hàng chờ.
-for writer in agent-management detection-engine alert-management event-search dlq dlq-rewind; do
+for writer in agent-management detection-engine alert-management event-search integration-service dlq dlq-rewind; do
   grant "$writer" write --topic audit
 done
 # Detection engine chỉ ghi cảnh báo. Sự kiện nó đọc từ ClickHouse, không từ topic
@@ -137,7 +137,8 @@ grant alert-management read --topic alert
 grant alert-management read --group edr-alert-management-v1
 # Integration Service đọc topic alert bằng group riêng của luồng gửi SIEM, và ghi
 # topic alert để báo sự cố của chính kết nối (LLD 06.22 mục 13). Chưa có mã đọc
-# hay ghi; quyền cấp sẵn để ticket luồng gửi không phải cấp lại trên lab đang chạy.
+# hay ghi topic alert; quyền cấp sẵn để ticket luồng gửi không phải cấp lại trên lab
+# đang chạy. Bản sao kiểm toán của nó đã gửi qua vòng ở trên.
 grant integration-service read --topic alert
 grant integration-service write --topic alert
 grant integration-service read --group edr-integration-service-siem-v1

@@ -45,12 +45,12 @@ const (
 
 // senders là các giá trị service được gửi qua topic. identity-access không có
 // trong danh sách: bản ghi của nó vào thẳng kho gom bằng trigger.
-var senders = []string{mtls.AgentManagement, mtls.DetectionEngine, mtls.AlertManagement, mtls.EventSearch, DLQService}
+var senders = []string{mtls.AgentManagement, mtls.DetectionEngine, mtls.AlertManagement, mtls.EventSearch, mtls.IntegrationService, DLQService}
 
 // watermarkServices là các nơi gửi mốc đầy đủ: những nơi có vòng gửi chạy nền,
 // theo thứ tự hiện trên trang. edr-dlq chỉ gửi khi chạy lệnh nên không có mốc;
 // bản ghi của identity-access vào thẳng kho gom nên luôn đầy đủ.
-var watermarkServices = []string{mtls.AgentManagement, mtls.AlertManagement, mtls.DetectionEngine, mtls.EventSearch}
+var watermarkServices = []string{mtls.AgentManagement, mtls.AlertManagement, mtls.DetectionEngine, mtls.EventSearch, mtls.IntegrationService}
 
 // WatermarkServices trả bản sao danh sách các nơi gửi mốc đầy đủ.
 func WatermarkServices() []string { return slices.Clone(watermarkServices) }
