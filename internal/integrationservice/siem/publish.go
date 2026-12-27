@@ -130,6 +130,10 @@ func (l *Loop) publishAlert(ctx context.Context, producer **kgo.Client, alert Qu
 	call, cancel := context.WithTimeout(ctx, alertTimeout)
 	defer cancel()
 	if err := (*producer).ProduceSync(call, record).FirstErr(); err != nil {
+		// Client nhớ ID của topic: topic bị tạo lại trong lúc chạy thì mọi lần ghi sau đều hỏng
+		// (UNKNOWN_TOPIC_ID) tới khi khởi động lại. Bỏ client để lần thử sau hỏi lại từ đầu.
+		(*producer).Close()
+		*producer = nil
 		return fmt.Errorf("ghi cảnh báo %s lên topic: %w", alert.ID, err)
 	}
 	return l.removeAlert(ctx, alert.ID)

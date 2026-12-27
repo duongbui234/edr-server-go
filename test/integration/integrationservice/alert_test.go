@@ -529,6 +529,122 @@ func TestASenderHungOnTheDatabaseIsNotPresentedAsConnected(t *testing.T) {
 	s.waitForSystemAlerts(t, unreachableRule, 1)
 }
 
+// TestASendSessionThatKeepsFailingIsReported: kho từ chối một câu ghi của luồng gửi thì phiên bị bỏ rồi
+// dựng lại mãi. Nhịp vẫn mới và không lần nối nào hỏng, nhưng cảnh báo không tới SIEM: phải thành "hỏng từ
+// lúc nào" và một cảnh báo hệ thống.
+func TestASendSessionThatKeepsFailingIsReported(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name      string
+		revoke    string // Câu rút quyền của role runtime, làm một bước của mọi phiên hỏng.
+		connected bool   // true: rút sau khi luồng đã nối và gửi được một dòng.
+	}{
+		{"hỏng lúc áp lần bật, chưa nối lần nào", "REVOKE INSERT ON siem_position FROM integration_service_runtime", false},
+		{"hỏng lúc ghi vị trí, sau khi đã nối", "REVOKE INSERT ON siem_sent FROM integration_service_runtime", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clock := newTestClock()
+			s := newSendLab(t, clock.use)
+			receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+			if !tt.connected {
+				s.exec(t, tt.revoke)
+			}
+			s.enable(0, receiver.Port, 2)
+			if tt.connected {
+				s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
+				delivered(t, s.publishFindings(t, 1), receiver)
+				s.exec(t, tt.revoke)
+			}
+			s.publishFindings(t, 1)
+
+			s.watched(t)
+			clock.advance(3 * time.Minute) // Quá mốc kẹt 2 phút.
+			s.watched(t)
+			clock.advance(time.Minute) // Trục trặc liền 30 giây mới kết luận.
+			eventually(t, func() bool { return s.overview().GetDownSince() != nil }, "ghi giờ bắt đầu hỏng")
+			clock.advance(15 * time.Minute)
+			s.waitForSystemAlerts(t, unreachableRule, 1)
+		})
+	}
+}
+
+// TestADroppedSendSessionNoLongerClaimsAConnection: phiên gửi bị bỏ vì kho thì không còn kết nối nào tới
+// SIEM. Trang không được nói "đang gửi" trong lúc chờ phiên sau, kể cả khi lần đóng cuối là sạch.
+func TestADroppedSendSessionNoLongerClaimsAConnection(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	s.enable(0, receiver.Port, 2)
+	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
+	delivered(t, s.publishFindings(t, 1), receiver)
+
+	// Xếp hàng chờ sẵn khoá gửi: phiên bị bỏ nhả khoá là test giữ nó, nên không phiên nào chen vào sau.
+	holder, err := s.admin.Conn(t.Context())
+	require.NoError(t, err)
+	granted := make(chan error, 1)
+	go func() {
+		_, err := holder.ExecContext(context.Background(), "SELECT pg_advisory_lock($1)", int64(senderLock))
+		granted <- err
+	}()
+	t.Cleanup(func() {
+		_, _ = holder.ExecContext(context.Background(), "SELECT pg_advisory_unlock_all()") // Trả kết nối sạch về pool.
+		_ = holder.Close()
+	})
+	eventually(t, func() bool {
+		var waiting int
+		err := s.admin.QueryRowContext(t.Context(), "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&waiting)
+		return err == nil && waiting == 1
+	}, "test đã xếp hàng chờ khoá gửi")
+
+	s.exec(t, "REVOKE INSERT ON siem_sent FROM integration_service_runtime")
+	s.publishFindings(t, 1) // Lô này ghi được lên kết nối rồi không commit được.
+	select {
+	case err := <-granted:
+		require.NoError(t, err)
+	case <-time.After(waitLimit):
+		t.Fatal("phiên gửi không bị bỏ")
+	}
+	require.Equal(t, integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING, s.overview().GetState())
+}
+
+// TestTheAlertPublisherSurvivesARecreatedTopic: client ghi nhớ ID của topic. Topic alert bị tạo lại trong
+// lúc service chạy thì cảnh báo sau đó vẫn phải lên được topic mới.
+func TestTheAlertPublisherSurvivesARecreatedTopic(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, func(o *siem.LoopOptions) {
+		// Client hỏi lại metadata sau mỗi giây, thay cho 5 phút mặc định khi chạy thật.
+		o.Brokers = append(o.Brokers, kgo.MetadataMinAge(100*time.Millisecond), kgo.MetadataMaxAge(time.Second))
+	})
+	// Xếp thẳng vào hàng: bài này chỉ thử đoạn từ hàng chờ lên topic.
+	const queue = "INSERT INTO alert_outbox (id, kind, connection, occurred_at) " +
+		"VALUES (gen_random_uuid(), 'integration.siem_unreachable', 'siem', now())"
+	s.exec(t, queue)
+	s.waitForSystemAlerts(t, unreachableRule, 1) // Từ đây client ghi đã nhớ ID topic.
+
+	rpk(t, "topic", "delete", s.topic)
+	kafka.PurgeTopicsFromClient(s.topic) // Client gửi bản ghi của test cũng nhớ ID cũ.
+	s.createTopic(t)
+	time.Sleep(3 * time.Second) // Cho client ghi hỏi lại metadata; từ ngoài không có gì để quan sát.
+	s.exec(t, queue)
+	s.waitForSystemAlerts(t, unreachableRule, 1)
+}
+
+// TestLinesTheSIEMNeverConfirmsAgeIntoTheHighAlert: SIEM đọc hết nhưng không đóng theo, nên vị trí đã qua
+// mọi bản mà chưa dòng nào được xác nhận. Chúng vẫn mất khi topic xoá, nên tuổi của chúng vẫn tính vào mốc
+// 5 ngày.
+func TestLinesTheSIEMNeverConfirmsAgeIntoTheHighAlert(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	s := newSendLab(t, func(o *siem.LoopOptions) { clock.use(o); o.CloseTimeout = 500 * time.Millisecond })
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.NeverClose)
+	s.enable(0, receiver.Port, 2)
+	delivered(t, s.publishFindings(t, 2), receiver)
+
+	s.advance(t, clock, 6*24*time.Hour)
+	s.waitForSystemAlerts(t, backlogRule, 1)
+}
+
 // queuedAlerts đếm dòng đang chờ trong alert_outbox. Chỉ để biết người đưa cảnh báo đã làm
 // tới đâu (khi nào giết tiến trình, khi nào đếm trên topic); điều được khẳng định nằm trên topic.
 func (s *sendLab) queuedAlerts(t *testing.T) int {

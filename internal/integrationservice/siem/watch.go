@@ -5,7 +5,8 @@ package siem
 //
 // Nó chạy ở goroutine riêng và không cần khoá gửi, nên luồng gửi kẹt lúc nối, lúc ghi, lúc
 // đọc topic hay lúc chờ khoá thì các số vẫn mới. Nó không tin lời tự khai của luồng gửi:
-// còn bản chờ mà vị trí đứng yên, hay luồng không ghi nhịp, thì cũng là hỏng.
+// còn bản chờ mà vị trí đứng yên, chưa nối được mà không tự báo hỏng, hay không ghi nhịp,
+// thì cũng là hỏng.
 
 import (
 	"context"
@@ -28,7 +29,7 @@ const (
 	healthyAfter        = 5 * time.Minute    // Nối liền từng này mới được coi là đã khoẻ.
 	backlogAfter        = 5 * 24 * time.Hour // Bản chờ già từng này thì báo mức Cao; topic xoá ở 7 ngày.
 	backlogClearedBelow = 24 * time.Hour     // Không còn bản chờ già hơn mức này thì đợt tồn đã hết.
-	stallAfter          = 2 * time.Minute    // Luồng gửi không ghi nhịp, hay không tiến, quá mức này là kẹt.
+	stallAfter          = 2 * time.Minute    // Luồng gửi không ghi nhịp, hay không gửi được, quá mức này là kẹt.
 	faultAfter          = 30 * time.Second   // Trục trặc liền từng này mới kết luận, để một lần chậm không thành báo động.
 	gapKept             = 7 * 24 * time.Hour // Khoảng đã đóng lâu hơn thì topic không còn bản nào của nó.
 	resendKept          = 30 * 24 * time.Hour
@@ -47,6 +48,7 @@ type Backlog struct {
 	TopicID     [16]byte        // Topic của Positions.
 	Positions   map[int32]int64 // partition → next_offset.
 	Unconfirmed time.Time       // first_at cũ nhất của dòng luồng chính chưa được SIEM xác nhận; zero khi không có.
+	DownSince   time.Time       // down_since đang ghi; khác zero nghĩa là đợt hỏng này đã được biết.
 }
 
 // Observation là điều vòng theo dõi thấy ở một lượt.
@@ -106,6 +108,11 @@ type HealthStore interface {
 func judge(h Health, o Observation) Verdict {
 	v := Verdict{DownSince: h.DownSince, AlertedUnreachable: h.AlertedUnreachable, AlertedBacklog: h.AlertedBacklog,
 		Pending: h.Pending, Oldest: h.Oldest, Fault: h.Fault}
+	// Mốc do bản khác (đồng hồ máy khác) ghi, hay ghi trước khi đồng hồ bị chỉnh lùi, có thể nằm ở
+	// tương lai. Kéo về giờ này: để nguyên thì cảnh báo 15 phút chờ tới khi đồng hồ đuổi kịp.
+	if v.DownSince.After(o.At) {
+		v.DownSince = o.At
+	}
 	if !h.Enabled { // SIEM đang tắt không bị coi là hỏng; không có gì đang chờ nó.
 		v.Pending, v.Oldest, v.Fault = 0, time.Time{}, ""
 		return v
@@ -130,8 +137,11 @@ func judge(h Health, o Observation) Verdict {
 	// SIEM đã xác nhận, bằng một lần đóng sạch, sau lần lỗi gần nhất: đợt hỏng đang lui. Máy
 	// chủ không đóng theo không bao giờ đạt điều này.
 	acknowledged := v.Fault == "" && h.Connected && h.LastCleanCloseAt.After(latest(v.DownSince, h.LastErrorAt))
-	// Khoẻ lại khi còn thêm điều kiện nối liền đủ lâu; đứt nhanh hơn mốc đó thì vẫn là đợt cũ.
-	if acknowledged && !o.Suspect && !h.UpSince.IsZero() && o.At.Sub(h.UpSince) >= healthyAfter {
+	// Khoẻ lại khi còn thêm hai điều kiện: nối liền đủ lâu, và đủ lâu không có lỗi hay chỗ kẹt nào;
+	// hỏng lại nhanh hơn mốc đó thì vẫn là đợt cũ. Riêng up_since không đủ: luồng kẹt trên một kết nối
+	// cũ không làm nó đổi, nên một lô lọt qua rồi kẹt tiếp sẽ xoá đợt hỏng và không bao giờ có cảnh báo.
+	quiet := h.LastErrorAt.IsZero() || o.At.Sub(h.LastErrorAt) >= healthyAfter
+	if acknowledged && quiet && !o.Suspect && !h.UpSince.IsZero() && o.At.Sub(h.UpSince) >= healthyAfter {
 		v.DownSince, v.AlertedUnreachable = time.Time{}, false
 	}
 	// Đang chờ đủ 5 phút để được coi là khoẻ thì chưa báo: hỏng dưới 15 phút không có cảnh báo.
@@ -185,7 +195,8 @@ type watcher struct {
 	// được cộng thành một lần kẹt, ví dụ khi đồng hồ máy vừa nhảy.
 	suspectBeat time.Time
 
-	// Từ idleSince luồng khai đang nối, còn bản chờ, mà vị trí và giờ ghi dòng cuối không đổi.
+	// Từ idleSince luồng không gửi được (xem stalled); idleAt và idleSent là vị trí và giờ ghi dòng cuối
+	// lúc đó, để biết từ đó nó có tiến thêm không.
 	idleSince time.Time
 	idleAt    map[int32]int64
 	idleSent  time.Time
@@ -273,13 +284,9 @@ func (w *watcher) observe(ctx context.Context, b Backlog) Observation {
 	}
 	o.Oldest = earliest(o.Oldest, b.Unconfirmed)
 
-	// Đang nối, còn bản chờ, mà không ghi được dòng nào và vị trí không dời: cảnh báo không tới
-	// SIEM dù luồng vẫn khai đang gửi.
-	switch {
-	case !b.Connected || o.Pending == 0 || !maps.Equal(b.Positions, w.idleAt) || !b.LastSentAt.Equal(w.idleSent):
-		w.idleSince, w.idleAt, w.idleSent = o.At, maps.Clone(b.Positions), b.LastSentAt
-	case o.At.Sub(w.idleSince) > stallAfter && fault == "":
-		fault, since = contract.CodeSenderStalled, w.idleSince
+	// Cảnh báo không tới SIEM dù luồng vẫn ghi nhịp đều.
+	if idle := w.stalled(b, o.Pending, o.At); !idle.IsZero() && fault == "" {
+		fault, since = contract.CodeSenderStalled, idle
 	}
 
 	if fault == "" {
@@ -295,6 +302,34 @@ func (w *watcher) observe(ctx context.Context, b Backlog) Observation {
 	}
 	o.Fault, o.Since = fault, w.since
 	return o
+}
+
+// stalled theo dõi qua các lượt xem luồng gửi có gửi được không. Gửi được nghĩa là đã áp lần bật này,
+// đang nối, và không còn bản chờ hoặc vừa tiến thêm. Không được vậy quá stallAfter là kẹt, kể cả khi
+// nhịp vẫn mới: phiên hỏng ngay từ đầu (kho từ chối một câu ghi) rồi dựng lại mãi thì lần nào cũng ghi
+// nhịp mà không lần nối nào hỏng để ghi down_since.
+//
+// Luồng chưa nối mà down_since đã có thì nó đã tự báo hỏng: không tính, để mã lỗi thật của lần nối được
+// giữ. Còn đang nối, có bản chờ mà đứng yên thì vẫn tính dù đã có down_since, để không được coi là khoẻ.
+//
+// Tham số:
+//   - b:       phần kho đọc ở lượt này.
+//   - pending: số bản chờ đếm được ở lượt này.
+//   - at:      giờ của lượt.
+//
+// Trả mốc bắt đầu không gửi được khi đã quá hạn, zero khi chưa.
+func (w *watcher) stalled(b Backlog, pending int64, at time.Time) time.Time {
+	linked := b.Applied && b.Connected
+	progressed := !maps.Equal(b.Positions, w.idleAt) || !b.LastSentAt.Equal(w.idleSent)
+	reported := !linked && !b.DownSince.IsZero()
+	if w.idleSince.IsZero() || reported || linked && (pending == 0 || progressed) {
+		w.idleSince, w.idleAt, w.idleSent = at, maps.Clone(b.Positions), b.LastSentAt
+		return time.Time{}
+	}
+	if at.Sub(w.idleSince) <= stallAfter {
+		return time.Time{}
+	}
+	return w.idleSince
 }
 
 // count điền Counted, Pending, Oldest và Unread của o từ topic. Trả lỗi khi không hỏi được

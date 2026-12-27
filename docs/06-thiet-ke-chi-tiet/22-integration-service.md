@@ -29,6 +29,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 09, biết SIEM đang hỏng (tự duyệt, 28/12/2026). Đã làm mục 8 cùng số chờ, `down_since` và việc dọn của mục 5, 9, 11; giải quyết các phần "Chưa sửa theo" về chúng ở dòng của ticket 06, 07, 08. Khác bản trước ở các điểm sau. (1) Không xếp `siem_unreachable` khi SIEM đã đóng sạch sau lần lỗi gần nhất và đang nối, dù chưa đủ 5 phút để xoá `down_since`: quy tắc cũ báo cả đợt hỏng 14 phút đã nối lại. Đứt lại trước đủ 5 phút thì vẫn là đợt cũ. Sửa theo: mục 8. (2) Vòng theo dõi không chỉ tin lời luồng gửi: nhịp cũ quá 2 phút, còn bản chờ mà 2 phút không ghi thêm dòng nào và vị trí không dời, hay không đọc được topic, liền 30 giây thì là hỏng. Mã mới `SENDER_STALLED`, `TOPIC_UNREADABLE`; cột mới `siem_status.fault`; có `fault` thì tình trạng không còn là "Đang gửi". Sửa theo: mục 4.3, 5, 6.1, 8, 9.2, 12. (3) Cảnh báo lên topic ở **mọi** bản, ngoài khoá gửi, gửi và xoá từng dòng, thay cho "chỉ bản giữ khoá, xoá cả lô": khoá kẹt thì cảnh báo về chỗ kẹt vẫn phải đi. Bản trùng được Alert Management loại theo ID. Sửa theo: mục 3, 6.1, 8. (4) `SiemStatus` thêm `down_since` và `stale`; trang Tích hợp thêm "Không rõ tình trạng", "Không gửi được", "Đã nối lại, chưa ổn định", ghi lỗi gần nhất cả khi đã khoẻ, và một câu khi 0 bản chờ mà còn dòng chưa được xác nhận. Sửa theo: mục 9.1, 9.2, 11. (5) Có bản chờ mà không đọc được thì `oldest_pending_at` không bao giờ rỗng: lấy mốc cũ nhất đang biết, ít nhất là từ lúc thấy. Sửa theo: mục 8. (6) Topic bị tạo lại trong lúc SIEM tắt **không** sinh cảnh báo Cao, theo câu "SIEM đang tắt thì không xét" của mục 8; phần của topic cũ là khoảng `lost` ở trang Tích hợp. Chốt điểm ticket 08 để ngỏ, mã của ticket 08 không đổi. (7) Số đo thêm `alerts_dropped_total` và `watch_runs_total`. Điều kiện xem chung của Alert Management tên là `globalAlert`. Migration `00001` (chưa có trên `main`) được sửa tại chỗ, nên database đã chạy bản cũ phải tạo lại. Sửa theo: mục 5, 8, 13. Sửa theo chung: mục 14, 17, 18, 06.19 mục 3.2 và 6.1, 04.3 v1.25, ticket 09. Chưa sửa theo: không có phần nào mới; ca `lab-console` vẫn ở ticket 10.
 
+**Thay đổi 28/12/2026** Theo review độc lập ticket 09, ba đường SIEM hỏng mà không có cảnh báo, đều đã tái hiện bằng test (tự duyệt, 28/12/2026). (1) Phiên gửi hỏng rồi dựng lại mãi nay thành `SENDER_STALLED`, và phiên bị bỏ ghi "chưa nối". Sửa theo: mục 8, 14. (2) Vòng đưa cảnh báo bỏ client ghi khi lỗi, nên topic `alert` tạo lại không làm cảnh báo nằm mãi trong hàng. Sửa theo: mục 8, 14. (3) Đợt hỏng chỉ được xoá khi thêm 5 phút không lỗi, không kẹt; thay cho "chỉ `up_since` đủ 5 phút". `down_since` ở tương lai được kéo về giờ hiện tại. Sửa theo: mục 8, 14, 17. Chưa sửa theo: cảnh báo gộp theo ngày là việc mở 12.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -574,14 +576,14 @@ Vòng theo dõi chạy mỗi 10 giây bằng đồng hồ tiêm vào, ở gorout
 
 | Điều kiện | Việc |
 | --- | --- |
-| Đã xác nhận, và `up_since` đủ 5 phút | Xoá `down_since`, `alerted_unreachable` |
+| Đã xác nhận, `up_since` đủ 5 phút, và 5 phút không có lỗi hay chỗ kẹt nào (`last_error_at`) | Xoá `down_since`, `alerted_unreachable` |
 | Thấy kẹt (đoạn dưới) mà `down_since` đang NULL | `down_since` = lúc bắt đầu kẹt |
 | `down_since` cách đây ≥ 15 phút, chưa báo, và SIEM chưa xác nhận | Một giao dịch: `alert_outbox` loại `integration.siem_unreachable`, `alerted_unreachable` |
 | `oldest_pending_at` cách đây ≥ 5 ngày, chưa báo | Một giao dịch: `alert_outbox` loại `integration.siem_backlog`, `alerted_backlog` |
 | Bản chờ đã bị topic xoá (mục 6.2) | Ghi cùng giao dịch nhảy vị trí, dù đã báo hay chưa |
 | Không còn bản tin chờ quá 1 ngày tuổi | Xoá `alerted_backlog` |
 
-Đợt hỏng 14 phút đã nối lại thì không báo, kể cả khi `down_since` chưa được xoá. Đứt lại trước khi đủ 5 phút thì `down_since` vẫn là mốc cũ, nên đủ 15 phút là báo: SIEM chập chờn là một đợt hỏng.
+Đợt hỏng 14 phút đã nối lại thì không báo, kể cả khi `down_since` chưa được xoá. Đứt lại trước khi đủ 5 phút thì `down_since` vẫn là mốc cũ, nên đủ 15 phút là báo: SIEM chập chờn là một đợt hỏng. Mốc 5 phút tính cả từ lần lỗi hay kẹt gần nhất chứ không chỉ từ `up_since`: luồng kẹt trên một kết nối cũ không làm `up_since` đổi, nên nếu chỉ xét nó thì một lô lọt qua sau 13 phút kẹt xoá cả đợt, và kẹt tiếp không bao giờ thành cảnh báo. `down_since` muộn hơn giờ của vòng theo dõi (đồng hồ máy khác, hay vừa bị chỉnh lùi) được kéo về giờ đó.
 
 **Kẹt mà không có lỗi kết nối.** Vòng theo dõi không chỉ tin lời tự khai của luồng gửi:
 
@@ -590,6 +592,9 @@ Vòng theo dõi chạy mỗi 10 giây bằng đồng hồ tiêm vào, ở gorout
 | Không hỏi được đầu và cuối topic, hoặc có bản chờ mà không đọc được nó trong 5 giây | `TOPIC_UNREADABLE` |
 | Không có nhịp quá 2 phút (`updated_at`, hoặc `enabled_at` nếu muộn hơn): luồng treo ở kho hay broker, hoặc không bản nào giành được khoá gửi. Luồng đang chạy ghi nhịp mỗi lượt, kể cả lúc rảnh và lúc chờ nối lại | `SENDER_STALLED` |
 | Đang nối, còn bản chờ, mà quá 2 phút `next_offset` và `last_sent_at` không đổi | `SENDER_STALLED` |
+| Quá 2 phút chưa áp lần bật, hay chưa nối mà `down_since` đang NULL: phiên gửi hỏng ngay từ đầu rồi dựng lại mãi vẫn ghi nhịp đều và không lần nối nào hỏng | `SENDER_STALLED` |
+
+Phiên gửi bị bỏ vì lỗi kho thì ghi `connected = false` trước khi nhả khoá: lần đóng sạch lúc bỏ phiên không tự làm việc đó, và để nguyên thì trang nói "Đang gửi" suốt lúc chờ phiên sau.
 
 Trục trặc liền 30 giây mới kết luận, để một lần chậm không thành báo động; một lượt sạch, hay nhịp đổi, thì đếm lại. Trong lúc còn nghi thì chưa đổi `fault` và chưa xoá `down_since`. Kết luận rồi thì mã vào `fault`, `last_error_code` và `last_error_at`, còn `down_since` lấy lúc bắt đầu kẹt chứ không phải lúc kết luận, nên 15 phút tính từ khi cảnh báo thật sự ngừng đi. Có bản chờ mà không đọc được giờ của nó thì `oldest_pending_at` không bao giờ rỗng: lấy mốc cũ nhất đang biết, ít nhất là từ lúc thấy. Không hỏi được topic thì giữ số chờ cũ, và mốc cũ vẫn già đi.
 
@@ -602,7 +607,7 @@ Hai loại thêm vào `alertcontract.SystemAlert`:
 
 Mô tả cảnh báo không nêu địa chỉ SIEM; người xem mở trang Tích hợp. Alert Management cho **mọi tài khoản** xem hai loại này như cảnh báo tình trạng phát hiện: điều kiện xem chung (`globalAlert`) so `rule_id` với danh sách `alertcontract.GlobalRuleIDs()` thay cho một ID. Người giới hạn nhóm chỉ xem, không đổi trạng thái được.
 
-Vòng gửi outbox chạy ở **mọi** bản, không cần khoá gửi: khoá đang kẹt thì cảnh báo về việc đó vẫn phải đi. Nó không khoá dòng (`FOR UPDATE` đòi thêm quyền `UPDATE`): hai bản cùng lấy một dòng thì topic có hai bản tin cùng `OccurrenceID`, và Alert Management loại bản trùng. Mỗi dòng: ghi bản tin (`acks=all`, hạn 5 giây) rồi xoá dòng, nên service bị giết ở giữa thì lần sau gửi lại đúng ID đó. Lỗi tạm thời thì thử lại, giãn tới 30 giây; dòng quá 7 ngày thì bỏ, ghi log và đếm, nên vòng có giới hạn thời gian. Dòng không dựng được bản tin thì ghi log, đếm và xoá ngay.
+Vòng gửi outbox chạy ở **mọi** bản, không cần khoá gửi: khoá đang kẹt thì cảnh báo về việc đó vẫn phải đi. Nó không khoá dòng (`FOR UPDATE` đòi thêm quyền `UPDATE`): hai bản cùng lấy một dòng thì topic có hai bản tin cùng `OccurrenceID`, và Alert Management loại bản trùng. Mỗi dòng: ghi bản tin (`acks=all`, hạn 5 giây) rồi xoá dòng, nên service bị giết ở giữa thì lần sau gửi lại đúng ID đó. Lỗi tạm thời thì bỏ client ghi rồi thử lại, giãn tới 30 giây: client nhớ ID topic, nên topic `alert` bị tạo lại trong lúc chạy làm mọi lần ghi sau hỏng tới khi khởi động lại. dòng quá 7 ngày thì bỏ, ghi log và đếm, nên vòng có giới hạn thời gian. Dòng không dựng được bản tin thì ghi log, đếm và xoá ngay.
 
 ```sql
 -- $1 = 100: số dòng mỗi lần đọc, cũ trước.
@@ -948,6 +953,10 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | 2 | SIEM ngừng 14 rồi 16 phút; chập chờn 2 giờ; tồn 5 ngày; tắt SIEM đang hỏng (đồng hồ tiêm) | Không báo; một cảnh báo Trung bình; không thêm cảnh báo cùng ngày; một cảnh báo Cao (Đ6) |
 | 2 | Giết service giữa đổi tình trạng và gửi outbox; ghi `alert_outbox` hỏng ngay trong giao dịch đổi cờ | Đúng một cảnh báo, không mất |
 | 2 | Bản ghi đang chờ không đọc được; bảng `siem_sent` bị khoá làm luồng không commit được; bản khác giữ khoá gửi | Trang không còn nói đang gửi, `oldest_pending_at` không rỗng; sau 15 phút có cảnh báo Trung bình (đồng hồ tiêm) |
+| 2 | Kho từ chối ghi `siem_position` ngay lúc bật, và ghi `siem_sent` sau khi đã nối | Trang không còn nói "Đang gửi" khi phiên bị bỏ; có `down_since`; sau 15 phút có cảnh báo Trung bình |
+| 2 | Topic `alert` bị tạo lại sau khi service đã đưa một cảnh báo lên | Cảnh báo sau đó vẫn lên topic mới |
+| unit | Một lô lọt qua sau chỗ kẹt; `down_since` ở tương lai; còn đang nghi | Đợt hỏng không bị xoá; mốc kéo về giờ hiện tại |
+| 2 | SIEM không đóng theo, không có gì chờ trên topic, quá 5 ngày | Dòng chưa xác nhận đủ để báo Cao |
 | 2 | Tạo lại topic trong lúc SIEM tắt, rồi để quá 5 ngày | Không cảnh báo nào; phần của topic cũ là khoảng đã mất |
 | unit | Dòng outbox quá 7 ngày, loại lạ | Bị bỏ, đếm theo lý do, không chặn dòng sau |
 | Alert Management | Người giới hạn nhóm mở danh sách | Thấy hai cảnh báo tích hợp, không đổi được trạng thái |
@@ -999,7 +1008,8 @@ Ca 10.000 bản tin chạy ở `make lab-siem`, project Compose tạm như `lab-
 | 8 | SIEM nhận, đóng sạch rồi bỏ dòng (không phân tích được, bộ lọc, đĩa đầy): syslog không xác nhận nên EDR không thấy được, trang nói "Đang gửi". Chỉ phía SIEM kiểm được, ví dụ báo khi nhiều giờ không có sự kiện EDR | Mục 6.3 | Người triển khai, khi có SIEM |
 | 9 | SIEM chậm nhưng còn tiến: số chờ tăng dần mà trang nói "Đang gửi"; chỉ có cảnh báo Cao khi bản chờ đủ 5 ngày | Mục 8 | Khi có số đo của SIEM thật (việc mở 1) |
 | 10 | Số chờ và cảnh báo tồn đếm cả bản dưới mức tối thiểu mà luồng chưa đọc tới: SIEM hỏng lâu có thể báo Cao dù không bản nào sẽ được gửi. Lệch về phía báo thừa | Mục 8 | Khi có số liệu thật |
-| 11 | Nhiều bản trên nhiều máy: phát hiện kẹt so nhịp ghi bằng đồng hồ của máy này với máy khác; lệch quá khoảng 1 phút rưỡi thì báo nhầm hoặc báo chậm | Mục 8 | Khi làm bản nhiều máy (việc mở 3) |
+| 11 | Nhiều bản trên nhiều máy: phát hiện kẹt so nhịp ghi bằng đồng hồ của máy này với máy khác; lệch quá khoảng 1 phút rưỡi thì báo nhầm hoặc báo chậm. Nhịp nằm ở tương lai thì luồng treo chỉ bị nhận ra khi có bản chờ | Mục 8 | Khi làm bản nhiều máy (việc mở 3) |
+| 12 | **Đề xuất của người viết, chưa chốt:** cảnh báo SIEM gộp theo ngày (06.19 mục 5.3), nên đợt hỏng thứ hai trong ngày chỉ tăng số lần của cảnh báo cũ. Cảnh báo cũ đã đóng thì không có cảnh báo mới nào mở; đóng là "Cảnh báo sai" thì cũng không hiện ở bộ lọc "Đã xử lý nhưng còn tiếp diễn". Đề xuất: mỗi đợt hỏng một cảnh báo (ID theo `down_since` thay cho ngày) cho hai loại của SIEM. Phải sửa 06.19 | Mục 8 | Người dùng, khi duyệt đợt 1 |
 
 ## 18. Kiểm tra bản nháp
 

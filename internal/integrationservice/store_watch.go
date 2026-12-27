@@ -38,19 +38,19 @@ func (s healthStore) Backlog(ctx context.Context) (siem.Backlog, error) {
 	defer func() { _ = tx.Rollback() }() // Chỉ đọc: bỏ hay commit như nhau.
 
 	var out siem.Backlog
-	var enabledAt, beat, sentAt, unconfirmed sql.NullTime
+	var enabledAt, beat, sentAt, unconfirmed, downSince sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT c.enabled, c.enabled_at,
 			COALESCE(s.active AND s.applied_enable_seq = c.enable_seq, false), COALESCE(s.connected, false),
-			s.updated_at, s.last_sent_at
+			s.updated_at, s.last_sent_at, s.down_since
 		FROM siem_config c LEFT JOIN siem_status s ON s.id = 1 WHERE c.id = 1`).
-		Scan(&out.Enabled, &enabledAt, &out.Applied, &out.Connected, &beat, &sentAt)
+		Scan(&out.Enabled, &enabledAt, &out.Applied, &out.Connected, &beat, &sentAt, &downSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return siem.Backlog{}, nil // Chưa khai: không có gì để theo dõi.
 	}
 	if err != nil {
 		return siem.Backlog{}, fmt.Errorf("đọc tình trạng để theo dõi: %w", err)
 	}
-	out.EnabledAt, out.Beat, out.LastSentAt = enabledAt.Time, beat.Time, sentAt.Time
+	out.EnabledAt, out.Beat, out.LastSentAt, out.DownSince = enabledAt.Time, beat.Time, sentAt.Time, downSince.Time
 
 	rows, err := tx.QueryContext(ctx, "SELECT partition, topic_id, next_offset FROM siem_position")
 	if err != nil {
