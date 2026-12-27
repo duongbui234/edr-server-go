@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Một Go module ở gốc repo; `lab/mtls` vẫn là module riêng và vẫn chạy được.
 - [ ] Nền tảng chung dùng cho mọi service: cấu hình từ biến môi trường (thiếu biến bắt buộc thì không khởi động), log JSON bằng `slog` có tên service, cổng quản trị riêng có `/healthz`, `/readyz`, `/metrics`, trace OpenTelemetry bật khi có endpoint OTLP, tắt êm khi nhận SIGTERM/SIGINT trong hạn cấu hình được. Gói trace không đặt tên `telemetry`.
@@ -19,3 +19,7 @@
 - [ ] AGENTS.md mô tả repo đã có code, cách build, test, chạy lab; README ở gốc repo có hướng dẫn nhanh và quy ước (đặt tên binary, trunk-based, commit không có `Co-Authored-By`).
 - [ ] Kế hoạch có dòng `**Thay đổi dd/mm/yyyy**` cho: Web Console hoãn sang đầu Phase 1 (Q3); ranh giới Phase 0 với việc 1.3 và 2.1 (Q10).
 - [ ] Comment tiếng Việt theo luật trong AGENTS.md.
+
+## Comments
+
+**27/12/2026 (dọn trạng thái).** Đóng ticket theo phase: mã của Phase 0 vào `main` ngày 18/12/2026, các phase sau xây tiếp trên đó, và cách chạy lại bài kiểm nằm ở [hướng dẫn Phase 0, mục 5](../../../docs/phase/00-lab-va-hop-dong-gia-lap.md#5-chạy-thử-và-đối-chiếu). Các ô tiêu chí ở trên để nguyên vì chưa đối chiếu lại từng ô.
