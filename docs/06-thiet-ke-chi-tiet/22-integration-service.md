@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03) |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04) |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
@@ -12,6 +12,8 @@
 **Thay đổi 28/12/2026** Ticket 02: viết mã hàm dựng CEF (tự duyệt, 28/12/2026). (1) `cn1` đếm **bản cài** khác nhau: bản tin và hồ sơ cảnh báo không mang ID Máy, nên một Máy được cài lại giữa cửa sổ được đếm hai lần. Sửa theo: mục 7.2. (2) Số cũ "dưới 3.000 byte" sai: `fileHash` và `src`/`c6a2` không có độ dài cố định. Hàm cắt mỗi giá trị theo trần hợp đồng trước khi ghép; dòng dài nhất còn lại dưới 7.000 byte, trần 8.000 giữ nguyên. Sửa theo: mục 7.3. (3) 06.19 mục 7 đã sửa cùng mã, giải quyết phần của ticket 02 trong dòng trên. Sửa theo: 06.19 mục 7, 8. Chưa sửa theo: không có phần nào mới.
 
 **Thay đổi 28/12/2026** Theo ticket 03, khung Integration Service và trang Tích hợp. (1) **Đã chốt** (tự duyệt, 28/12/2026): `GET /api/v1/integrations` đặt `SiemStatus` trong khoá `siem`, để Đợt 2 và 3 thêm kết nối khác mà không đổi phần đang có. Sửa theo: mục 9.2. (2) Khung chưa có phần ghi: `GetOverview` chỉ trả `NOT_CONFIGURED`; nếu đã có dòng `siem_config` mà bản này chưa dựng được tình trạng thì trả `UNIMPLEMENTED` thay vì báo chưa khai. Identity & Access mới có tuyến đọc, hai tuyến ghi thêm cùng ticket của chúng. Chưa có số đo `edr_integration_*`, chưa gửi lên topic `audit` nên chưa có ACL ghi topic đó, chưa có volume khoá và mạng `external`. Xong phần "Chưa sửa theo" của bản đầu: 04.3 mục 8.1 và 12.2, `.golangci.yml`, `scripts/proto-sync.sh`. Chưa sửa theo: 06.19, `AGENTS.md`, sửa cùng mã của ticket 02, 09 và 10.
+
+**Thay đổi 28/12/2026** Theo ticket 04, khai SIEM và gửi bản thử (tự duyệt, 28/12/2026). (1) Chính sách địa chỉ mới có các dải cố định của mục 4.2. Mạng container EDR, máy chủ EDR, `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS` và `POLICY_UNREADY` làm ở ticket 05; tới lúc đó Administrator còn gửi bản thử được vào địa chỉ nội bộ của EDR và đọc mã lỗi để dò cổng. Thiết kế ở mục 4.2 giữ nguyên. (2) `SaveSiemConfig` từ chối `enabled: true` (ô `enabled`, `NOT_SUPPORTED`) và Console chưa có công tắc Bật cho tới khi có luồng gửi (ticket 06); `GetOverview` trả `disabled` hoặc `secret_required` cho đích đã khai, các số liệu khác rỗng. Mục 11 giữ nguyên. (3) Ghi tên ô và mã lỗi ô; hạn chứng chỉ phía EDR so với dung sai 5 phút. Sửa theo: mục 9.1, 9.2. (4) Khoá riêng đã nằm trong message gRPC gửi đi thì API Gateway không sửa được nữa (`CODING_STANDARDS.md`), nên chỉ xoá thân yêu cầu; câu cũ ở mục 9.2 nói xoá cả hai. Ghi khuôn thân `GET` và `PUT …/siem`. Sửa theo: mục 9.2. (5) Lời lưu bị từ chối cũng được ghi kiểm toán; `test_result` thêm `written`. Sửa theo: mục 10. (6) Lab: mạng `external` không ra Internet, bộ nhận đòi chứng chỉ phía EDR, và `lab-smoke` kiểm bản thử. Sửa theo: mục 13, 14, 18. Chưa sửa theo: 06.19, `AGENTS.md`, sửa cùng mã của ticket 02, 09 và 10.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -721,7 +723,9 @@ message CancelSiemResendResponse {}
 
 Trần: CA và chứng chỉ PEM tối đa 64 KiB mỗi trường; `gaps` tối đa 20; yêu cầu gRPC trong trần mặc định 4 MiB.
 
-Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng, dấu cách hay `%`; `ca_pem` và `cert_pem` chỉ gồm khối `CERTIFICATE` (mục 4.4), `ca_pem` có ít nhất một chứng chỉ CA; `key_pem` đúng một khối khoá riêng; chứng chỉ và khoá khớp nhau (`tls.X509KeyPair`) và chứng chỉ còn hạn. Lưu không nối thử: bản thử là nút riêng.
+Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng, dấu cách hay `%`, được lưu ở dạng chuẩn (tên viết thường, IP viết gọn); `ca_pem` và `cert_pem` chỉ gồm khối `CERTIFICATE` (mục 4.4), `ca_pem` có ít nhất một chứng chỉ CA; `key_pem` đúng một khối khoá riêng không đặt mật khẩu; chứng chỉ và khoá khớp nhau (`tls.X509KeyPair`) và chứng chỉ còn hạn, so với dung sai 5 phút vì đồng hồ máy cấp có thể lệch. Lưu không nối thử: bản thử là nút riêng.
+
+Lỗi trường trả theo tên ô (`host`, `port`, `min_severity`, `enabled`, `ca_pem`, `client_certificate`, `client_certificate.cert_pem`, `client_certificate.key_pem`) kèm một mã: `REQUIRED`, `INVALID`, `OUT_OF_RANGE`, `TOO_LARGE`, `NOT_CERTIFICATE`, `NOT_CA`, `NOT_PRIVATE_KEY`, `KEY_ENCRYPTED`, `KEY_MISMATCH`, `CERTIFICATE_EXPIRED`, `SECRET_REQUIRED` hoặc `NOT_SUPPORTED`. Lỗi không mang theo giá trị người dùng gửi.
 
 ### 9.2 REST
 
@@ -734,7 +738,9 @@ Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng
 | `POST /api/v1/integrations/siem/resends` (`{from, to}` hoặc `{gap_id}`) | `integrations.write` | 202 `{id}` | 422 (`from`, `to`, `gap_id`), 409 `SIEM_DISABLED`, `SIEM_RESEND_RUNNING` |
 | `POST /api/v1/integrations/siem/resends/{resend_id}/cancel` | `integrations.write` | 200 | 404, 409 `SIEM_RESEND_NOT_RUNNING` |
 
-Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256 KiB (`readJSONWithin`; trần chung 8 KiB); API Gateway đổi `key_pem` sang `[]byte` và xoá cùng thân yêu cầu sau khi chuyển.
+Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256 KiB (trần chung 8 KiB). `version`, `host`, `port`, `min_severity`, `enabled` bắt buộc; `ca_pem` và `client_certificate` (`{remove, cert_pem, key_pem}`) được vắng, nghĩa là giữ giá trị đang lưu; trường lạ là 400. API Gateway đọc thân vào một bộ đệm cấp sẵn, giải `key_pem` thẳng thành `[]byte` không qua `string` (chuỗi thoát `\uXXXX` trong ô này bị từ chối) và xoá mọi bản chép của thân. Bản đã đưa vào message gRPC gửi đi thì không sửa nữa (`CODING_STANDARDS.md`, "Bí mật trong bộ nhớ"); Integration Service xoá bản nó nhận.
+
+Thân của `GET …/siem` là `{version, host, port, min_severity, enabled, ca, client_certificate, secret_readable}`; `ca` là danh sách và `client_certificate` là một `{subject, not_after}` hoặc `null`; không trả PEM nào. Chưa khai thì `version` là 0. Bản thử có hạn 45 giây ở API Gateway.
 
 Thân của `GET /api/v1/integrations` là `{"siem": {...}}`: trường theo tên ở `SiemStatus`, `state` là `not_configured`, `disabled`, `connected`, `reconnecting` hoặc `secret_required`, mốc giờ chưa có là `null`, `gaps` rỗng là `[]`, `resend` chưa có là `null`.
 
@@ -752,9 +758,9 @@ Identity & Access thêm các tuyến và quyền trên; lần bị từ chối �
 
 | Hành động kiểm toán | `details` (không bao giờ có bí mật) | Ghi cùng giao dịch với |
 | --- | --- | --- |
-| `integration.siem.save` | Trường đã đổi, host, port, min_severity, enabled, CA (sha256), chứng chỉ phía EDR (sha256) | Cấu hình |
+| `integration.siem.save` | Trường đã đổi, host, port, min_severity, enabled, CA (sha256), chứng chỉ phía EDR (sha256). Bị từ chối: `reason_code` là `validation_failed` (kèm tên ô và mã), `version_conflict` hoặc `secret_required` (kèm host, port định chuyển tới) | Cấu hình; lời bị từ chối ghi giao dịch riêng |
 | `integration.siem.test` | Mã bản thử, host, port | Giao dịch riêng **trước** khi nối; không ghi được thì không gửi, trả 503 |
-| `integration.siem.test_result` | Mã bản thử, `error_code` | Sau khi gửi, bằng `context.WithoutCancel` nên người gọi huỷ yêu cầu không xoá được dấu vết |
+| `integration.siem.test_result` | Mã bản thử, `written`, `error_code`; `reason_code` là `error_code` viết thường | Sau khi gửi, bằng `context.WithoutCancel` nên người gọi huỷ yêu cầu không xoá được dấu vết |
 | `integration.siem.resend` | `from`, `to`, `gap_id` | `siem_resend` |
 | `integration.siem.resend_cancel` | ID lần gửi lại | `siem_resend` |
 
@@ -817,7 +823,7 @@ Cửa sổ 5 phút, nhịp đóng sạch 45 giây (giãn tới 60 phút), hạn 
 
 Số đo: `edr_integration_siem_lines_total{stream}`, `edr_integration_siem_connected`, `edr_integration_siem_pending_messages`, `edr_integration_siem_connect_failures_total{code}`, `edr_integration_siem_skipped_total{reason}` (`severity`, `invalid`, `expired`), histogram `edr_integration_siem_send_delay_seconds` (từ giờ trên topic tới lúc ghi). Prometheus thu từ cổng quản trị như các service khác; có `/healthz`, `/readyz` (chưa sẵn sàng khi không đọc được PostgreSQL quá 1 phút).
 
-**Lab (Compose).** Mạng mới `external` là "mạng của tổ chức". `integration-service` vào `backend`, `data`, `external`. Bộ nhận `siem-receiver` (Filebeat) chỉ vào `external`, có tên `siem.lab`. `scripts/lab-env.sh` sinh CA, chứng chỉ máy chủ `siem.lab` và một chứng chỉ phía EDR vào `deploy/compose/receiver-tls/`, như `store-tls`. Filebeat nhận bằng input `tcp` có `framing: rfc6587` và `ssl`, đọc đầu bằng processor `syslog` (`format: rfc5424`), đọc CEF bằng `decode_cef`, ghi JSON ra tệp trong volume. Máy chủ email (Đợt 2) và nguồn TAXII (Đợt 3) giả lập cũng chỉ vào `external`, nên không ca nào phải nới quy tắc chặn.
+**Lab (Compose).** Mạng mới `external` là "mạng của tổ chức". `integration-service` vào `backend`, `data`, `external`. Bộ nhận `siem-receiver` (Filebeat) chỉ vào `external`, có tên `siem.lab`. `scripts/lab-env.sh` sinh CA, chứng chỉ máy chủ `siem.lab` và một chứng chỉ phía EDR vào `deploy/compose/receiver-tls/`, như `store-tls`. Filebeat nhận bằng input `tcp` có `framing: rfc6587` và `ssl`, đọc đầu bằng processor `syslog` (`format: rfc5424`), đọc CEF bằng `decode_cef`, ghi JSON ra tệp trong volume. Mạng `external` đặt `internal: true` nên không ra Internet. Bộ nhận đòi chứng chỉ phía EDR, và đổi `message` thành `event.original` trước `decode_cef` vì processor này đọc trường đó. `make lab-smoke` khai SIEM, gửi thử khi thiếu rồi đủ chứng chỉ, và đọc tệp sự kiện của Filebeat. Máy chủ email (Đợt 2) và nguồn TAXII (Đợt 3) giả lập cũng chỉ vào `external`, nên không ca nào phải nới quy tắc chặn.
 
 **Redpanda** (`provision.sh`): tài khoản `integration-service`, `idempotentwrite`, đọc `alert`, ghi `alert` và `audit`, đọc và ghi offset của group `edr-integration-service-siem-v1`; `rpk topic alter-config alert --set message.timestamp.type=LogAppendTime` (Đ8). PostgreSQL: `provision integration_service`. Internal CA: thêm cặp server cho `integration-service`.
 
@@ -867,6 +873,7 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | Alert Management | Người giới hạn nhóm mở danh sách | Thấy hai cảnh báo tích hợp, không đổi được trạng thái |
 | 2 | SOC Analyst, Read-only gọi tuyến ghi; tìm PEM khoá trong log, bus, kiểm toán, phản hồi | Bị từ chối và có kiểm toán; không thấy |
 | 1 | KT-05 gây cảnh báo, tên luật có tiếng Việt, gạch đứng, xuống dòng | Filebeat đọc đúng trường; p95 ≤ 5 giây từ giờ trên topic |
+| 1 | `lab-smoke`: khai, gửi thử khi thiếu rồi đủ chứng chỉ phía EDR | Sự kiện của Filebeat có đúng trường CEF và đầu syslog; khoá không vào log |
 | 1 | `lab-console`: khai, gửi thử, tắt, bật, gửi lại, Read-only, bàn phím | Đúng như mục 11 |
 | 1 | `lab-upgrade` từ cuối Phase 4 | SIEM chưa khai; luật và cảnh báo cũ chạy |
 | 1 | `lab-siem` (mới): 10.000 bản tin tổng hợp do một công cụ lab gửi bằng danh tính `detection-engine`; giết Filebeat rồi Integration Service giữa chừng; Filebeat ngừng tới khi tồn 10.000 rồi chạy lại | Tập ID ở Filebeat bằng tập ID đã gửi; hết tồn ≤ 5 phút; in số đo |
@@ -916,3 +923,4 @@ Ngày 28/12/2026.
 - **Review độc lập:** ba vòng và một lượt kiểm lại phần sửa. Vòng một: 10 lỗi, nặng nhất là SIEM không đóng kết nối làm kẹt, SIEM hỏng mà không có cảnh báo, địa chỉ IPv6 có vùng lách chặn, khoá riêng lưu dạng rõ khi dán nhầm PEM. Vòng hai: 5 lỗi mất dữ liệu hoặc kẹt, không còn lỗi quyền (khoảng chưa gửi theo giờ, nhịp đóng chỉ giãn mà không co, topic tạo lại hay cắt lúc đang chạy). Vòng ba, chỉ phần máy trạng thái: 2 lỗi nhỏ. Lượt kiểm lại: 1 chỗ của lỗi offset vượt cuối topic, đã sửa đúng theo đề xuất. Mỗi lỗi đã sửa có ca ở mục 14.
 - **Chưa chạy:** Filebeat (cấu hình input, `decode_cef` và tên trường đầu ra; kiểm ở ticket 04); `LogAppendTime` trên Redpanda (ticket 06); hành vi đóng kết nối và `TCP_USER_TIMEOUT` (test ở ticket 07); chưa có mã Go.
 - **Sau khi viết khung (ticket 03, 28/12/2026):** DDL mục 5 nằm ở migration `00001` và chạy qua test tích hợp; khối Protobuf mục 9.1 khớp `proto/` qua `make proto-sync`.
+- **Sau bản thử (ticket 04, 28/12/2026):** Filebeat 9.5.9 chạy trong container không mạng với cấu hình của lab và bộ gửi thật: thiếu chứng chỉ phía EDR thì `TLS_CLIENT_CERT_REQUIRED`, đủ thì đóng sạch, sự kiện ra tệp có `cef.name`, `cef.extensions.externalId`, `cef.extensions.message`, `cef.device.*`, `log.syslog.hostname`, `appname` và `msgid` (tệp đầu ra chậm khoảng 10 giây). Đường qua Compose (`lab-smoke`) chờ CI chạy.
