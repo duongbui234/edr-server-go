@@ -16,6 +16,7 @@ Syslog không có xác nhận ở tầng ứng dụng, nên viết bằng Go cũ
 ## Consequences
 
 - SIEM có thể nhận trùng và phải bỏ trùng theo ID bản tin. Không bỏ trùng thì cộng `cnt` ra số lớn hơn thật.
+- Chỉ "5 phút trước lúc đứt" thì một SIEM treo lâu hơn 5 phút vẫn làm mất dòng trong bộ đệm. Vì vậy một dòng chỉ được coi là xong khi SIEM đã đóng sạch kết nối sau nó; EDR đóng và mở lại kết nối định kỳ để lấy tín hiệu đó ([06.22 mục 6.3](../06-thiet-ke-chi-tiet/22-integration-service.md#63-khi-nào-một-dòng-được-coi-là-xong), bổ sung ngày 28/12/2026).
 - SIEM ngừng quá 7 ngày thì mất phần đã hết hạn trên topic. Cảnh báo vẫn còn ở Alert Management.
 - Integration Service là nơi duy nhất gọi ra ngoài, nhưng chiếm được nó thì đọc được mọi cảnh báo và mọi bí mật kết nối.
 - Ba việc của service dùng chung một tiến trình, nên một việc treo không được giữ hai việc kia.

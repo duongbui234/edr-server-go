@@ -1,0 +1,911 @@
+# 06.22 · Integration Service: kết nối ra ngoài và gửi SIEM
+
+| Thuộc tính | Giá trị |
+| --- | --- |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Chưa có mã |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
+| Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
+| Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
+
+**Thay đổi 28/12/2026** Bản đầu, cho Đợt 1 của Phase 5 (ticket 01). (1) **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2, sau ba vòng review độc lập (mục 18). Sửa theo: [danh mục](README.md), 04.3 v1.19 (mục 11.7, 12.1, 18), ADR 0017, 06.23 mục 1.2, ticket 04, 05, 07, 08, 09. Chưa sửa theo: 04.3 mục 8.1 và 12.2 (khi có mã), 06.19, `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh`, sửa cùng mã của ticket 02, 03, 09 và 10.
+
+Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
+
+## 1. Mục tiêu và ranh giới
+
+Xong Đợt 1, người dùng làm được:
+
+- Administrator khai SIEM ở trang **Tích hợp**, gửi một bản thử, rồi bật.
+- Mỗi bản tin cảnh báo thành một dòng CEF ở SIEM sau vài giây.
+- SIEM ngừng rồi chạy lại thì phần thiếu tự tới; Administrator gửi lại được một khoảng giờ trong 7 ngày.
+- Mọi vai trò thấy kết nối đang thế nào; SIEM hỏng lâu thì có cảnh báo hệ thống.
+
+**Phần dễ sai nhất** là không mất dòng khi giao thức không có xác nhận (mục 6), và không để tài khoản quản trị bị chiếm dùng service này dò kho nội bộ hay lấy bí mật (mục 4).
+
+**Ngoài phạm vi:** email, nguồn IoC, tệp STIX; nhiều đích SIEM; lọc SIEM theo nhóm; gửi telemetry hay việc đổi trạng thái sang SIEM; proxy HTTP; LEEF. Không chứng minh được SIEM đã phân tích dòng nào: Console chỉ nói "đã gửi lên kết nối" (Q18).
+
+### 1.1 Quyết định đã chốt
+
+**Đã chốt** (người dùng, 27/12/2026). Bảng đầy đủ ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5).
+
+| Q | Nội dung dùng ở đây | Mục |
+| --- | --- | --- |
+| 4 | Một container Integration Service viết bằng Go gửi SIEM, email và kéo IoC | 3 |
+| 5 | Mỗi bản tin một dòng; chung `AlertID`; `cnt` là phần tăng thêm; có ID bản tin; không có trạng thái xử lý | 7 |
+| 13 | Chỉ Administrator cấu hình; cả ba vai trò xem tình trạng; bí mật không xem lại được | 10 |
+| 15, 16 | Nối lại thì gửi lại 5 phút trước lúc đứt; gửi lại tay một khoảng trong 7 ngày, giữ ID, có kiểm toán | 6 |
+| 17 | Một đích; chỉ lọc theo mức độ tối thiểu | 5 |
+| 18, 19 | Bản thử chỉ báo đã gửi kèm mã `EDR-TEST-…`; cảnh báo hệ thống khi hỏng quá 15 phút, mức Cao khi tồn quá 5 ngày | 8, 9 |
+| 28, 29 | Bắt buộc TLS; nối được IP nội bộ; chặn loopback, link-local, mạng container EDR | 4 |
+| 31, 32 | Dòng CEF có số Máy, tối đa 10 tên Máy, giá trị IoC, IP, tài khoản, đường dẫn, mã băm | 7 |
+| 33 | Bật thì gửi từ lúc bật; phần lúc tắt không tự gửi; đổi địa chỉ thì phần đang chờ sang đích mới | 6 |
+| 39 | Bí mật mã hoá bằng tệp khoá ngoài database; mất khoá thì nhập lại | 4.4 |
+| 40 | Ngưỡng nghiệm thu lab | 14 |
+
+### 1.2 Các điểm duyệt cùng LLD
+
+**Đã chốt** (tự duyệt, 28/12/2026): cả mười hai điểm theo cột Đề xuất. Không điểm nào làm khác điều người dùng đã chốt. Đ2 gửi lại **nhiều hơn** mức Q15 đòi khi SIEM không xác nhận được, không bao giờ ít hơn.
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ1 | Đổi địa chỉ, cổng hoặc CA thì phải nạp lại chứng chỉ và khoá phía EDR. SMTP và TAXII cũng vậy với mật khẩu và token (mục 4.4) | Người chiếm một tài khoản Administrator trỏ đích sang máy của họ và nhận được mật khẩu đã lưu |
+| Đ2 | Một dòng chỉ được coi là xong khi SIEM đã đóng kết nối sạch sau dòng đó. EDR tự đóng và mở lại kết nối mỗi 45 giây, kể cả lúc rảnh; SIEM không đóng theo thì giãn dần tới 60 phút, SIEM tự ngắt sớm thì co lại tới 5 giây (mục 6.3). SIEM thấy khoảng 1.900 kết nối mới mỗi ngày | SIEM treo quá 5 phút rồi đứt thì mất các dòng nằm trong bộ đệm, không ai biết. SIEM hay bộ cân tải tự ngắt kết nối rảnh thì EDR gửi lại mãi |
+| Đ3 | Dữ liệu không được ACK, cửa sổ nhận bằng 0, hoặc yêu cầu đóng không được đáp trong 30 giây thì coi là đứt. SIEM treo lúc ít cảnh báo được phát hiện trong khoảng 75 giây | Linux giữ một kết nối chết tới khoảng 15 phút |
+| Đ4 | Dòng CEF tối đa 8.000 byte; vượt thì bỏ trường theo thứ tự ở mục 7.3. Số Máy và `AlertID` luôn còn | SIEM cắt cụt dòng ở giữa một trường |
+| Đ5 | Số Máy và tên Máy ở dòng SIEM là của **bản tin** (phần mới, như `cnt`); ở tệp xuất là của **cả cảnh báo** trong phạm vi người xuất | Integration Service phải hỏi Alert Management cho mỗi bản tin, và Alert Management dừng thì SIEM dừng theo |
+| Đ6 | Hai cảnh báo hệ thống (mục 8), mỗi loại gộp một cảnh báo một ngày; SIEM được coi là khoẻ lại sau 5 phút nối liền | SIEM chập chờn sinh một loạt cảnh báo |
+| Đ7 | Gửi lại tay: mỗi lúc một lần, tối đa 500 dòng/giây, huỷ được, tự huỷ khi tắt SIEM | Gửi lại 7 ngày chiếm hết sức nhận của SIEM, cảnh báo mới bị chậm |
+| Đ8 | Topic `alert` ghi **giờ broker nhận** (`LogAppendTime`) thay cho giờ của bên gửi | Chọn khoảng giờ gửi lại có thể sót bản tin ở hai đầu vì đồng hồ các bên gửi lệch nhau |
+| Đ9 | Mạng EDR được nhận ra tự động (mục 4.2). IP LAN của máy chủ EDR nhận ra qua địa chỉ Web Console; địa chỉ khác của máy chủ thì khai thêm bằng biến | Phải khai tay dải mạng ở mọi nơi cài, khai thiếu là hở |
+| Đ10 | Ba quyền giữ tên đề xuất ở 06.23: `integrations.read`, `integrations.write`, `email_rules.write` | Không có hậu quả ngoài việc đổi tên trước khi có mã |
+| Đ11 | Khôi phục PostgreSQL của Integration Service thì SIEM nhận lại phần từ mốc sao lưu (trùng ID), nhiều nhất 7 ngày | Nhảy tới cuối topic thì mất cảnh báo chưa gửi lúc sao lưu |
+| Đ12 | Bộ nhận lab là Filebeat bản đầy đủ (Elastic License 2.0, image khoảng 600 MB), ghim digest, chỉ dùng trong lab và CI | Bộ nhận tự viết thì kết quả phụ thuộc mã của ta, trái Q1 |
+
+## 2. Ví dụ xuyên suốt
+
+Ngày 27/12, giờ Việt Nam.
+
+1. 09:00 `quantri` khai SIEM `siem.lab:6514`, nạp CA "Lab Org CA", mức tối thiểu Trung bình, lưu (đang tắt). 09:01 gửi bản thử, nhận mã `EDR-TEST-7K3Q9F2M` và tìm thấy ở SIEM. 09:02 bật.
+2. 09:15:04 KT-05 chạy `certutil -urlcache`. 09:15:05 bản tin M1 (mức Cao, `AlertID` 7c0c…d7fe) lên topic `alert`. 09:15:06 SIEM có dòng `cs1=7c0c… externalId=M1 cnt=1 cs4=KT-05`.
+3. 09:20 thêm 5 lần. Bản tin M2 thành dòng thứ hai cùng `AlertID`, `externalId=M2 cnt=5`.
+4. Cứ 45 giây EDR đóng sạch rồi nối lại: M1 và M2 được xác nhận trong vòng một phút. Dòng đã xác nhận vẫn được nhớ đủ 5 phút để gửi lại nếu đứt (Q15).
+5. 10:00:02 dòng cuối được ghi. SIEM treo: không đọc, không đóng. 10:00:30 tới nhịp đóng sạch, không thấy SIEM đóng lại trong 30 giây: 10:01:00 báo `PEER_NOT_CLOSING`, `down_since` là 10:01:00. Sẽ gửi lại mọi dòng chưa xác nhận và mọi dòng ghi từ 09:56:00.
+6. 10:16:00 cảnh báo hệ thống "Không gửi được cảnh báo tới SIEM" (Trung bình). `an.ktv` (Read-only) mở trang Tích hợp: "Đang nối lại, lần gửi cuối 10:00:02, 37 bản tin chờ, bản cũ nhất 10:00:02".
+7. 10:40 SIEM chạy lại. Lần nối kế tiếp (nhiều nhất 30 giây sau) gửi lại các dòng trên rồi 37 bản tin chờ.
+8. 11:00 `quantri` tắt SIEM để bảo trì. 12:00 bật lại. Trang nêu "Chưa gửi: 11:00–12:00" kèm nút **Gửi lại**. Bấm nút: 14 bản tin của khoảng đó được gửi với đúng ID cũ, trong lúc cảnh báo mới vẫn đi ngay.
+
+## 3. Thành phần và ranh giới mã
+
+Container mới `integration-service`, một binary `edr-integration-service`, database `edr_integration_service`, role `integration_service_migration` và `integration_service_runtime`, danh tính mTLS và tài khoản SCRAM cùng tên `integration-service`, consumer group `edr-integration-service-siem-v1`.
+
+| Gói | Việc |
+| --- | --- |
+| `cmd/edr-integration-service` | Lệnh `migrate` và chạy dịch vụ, như `cmd/edr-alert-management` |
+| `internal/integrationservice` | gRPC, kho PostgreSQL, ghép các phần |
+| `internal/integrationservice/outbound` | Nối TLS ra ngoài, chặn địa chỉ, mã lỗi (mục 4). Đợt 2, 3 dùng lại |
+| `internal/integrationservice/siem` | Đóng khung syslog, luồng gửi, gửi lại, theo dõi sức khoẻ |
+| `internal/platform/secretbox` | Mã hoá bằng tệp khoá, chuyển ra từ `internal/agentmanagement` (mục 4.4) |
+| `internal/contract/alertcontract` | Thêm hàm dựng CEF (mục 7), chuyển ra từ `internal/alertmanagement`. Giải điểm (a) của spec: cả hai container được import `internal/contract` |
+| `internal/contract/integrationservicecontract` | Đường dẫn REST, tên quyền, reason lỗi |
+
+Trong tiến trình, gRPC, luồng gửi chính, luồng gửi lại và vòng gửi outbox chạy ở goroutine riêng. Luồng gửi bị SIEM chặn thì gRPC vẫn trả lời; Đợt 2 và 3 thêm goroutine của mình, không đi qua luồng gửi SIEM.
+
+Chỉ API Gateway gọi được gRPC của service. Đợt 1 service không gọi service nội bộ nào.
+
+## 4. Kết nối ra ngoài
+
+Dùng chung cho SIEM, SMTP và TAXII. Mọi kết nối ra ngoài đi qua `outbound.Dialer`; không chỗ nào gọi `net.Dial` hay `tls.Dial` trực tiếp.
+
+### 4.1 TLS
+
+| Thiết lập | Giá trị |
+| --- | --- |
+| Phiên bản tối thiểu | TLS 1.2 (RFC 5425 bắt buộc) |
+| Kiểm chứng chỉ | Luôn kiểm chuỗi và tên máy. Không có tuỳ chọn bỏ kiểm, ở Console, API hay biến môi trường |
+| CA tin cậy | Nạp CA nội bộ thì **chỉ** tin CA đó; không nạp thì dùng CA hệ thống của image |
+| `ServerName` | Đúng `host` đã khai, kể cả khi là IP (khi đó chứng chỉ phải có IP SAN) |
+| Chứng chỉ phía EDR | Nạp thì trình ra khi máy chủ hỏi |
+| Sau bắt tay | Đọc thử 1 giây. Máy chủ TLS 1.3 từ chối chứng chỉ phía EDR bằng một cảnh báo TLS gửi sau bắt tay; không đọc thử thì lần ghi đầu vẫn "thành công" |
+
+### 4.2 Địa chỉ bị chặn
+
+Kiểm trên **địa chỉ IP thật ngay lúc nối**, trong `net.Dialer.Control`. Đây là một chỗ duy nhất: tên miền đổi IP sau lúc lưu vẫn bị chặn, tên miền trả nhiều IP thì chỉ thử IP được phép.
+
+Địa chỉ IPv6 có vùng (`::1%lo`) lách được so dải: `netip.Prefix.Contains` trả false với địa chỉ có vùng. Vì vậy `host` chứa `%` bị từ chối lúc lưu, và `Control` từ chối (`ADDRESS_BLOCKED`) mọi địa chỉ không phân tích được hoặc có vùng.
+
+| Nhóm | Dải |
+| --- | --- |
+| IPv4 cố định | `0.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16`, `224.0.0.0/4`, `240.0.0.0/4` |
+| IPv6 cố định | `::/128`, `::1/128`, `fe80::/10`, `ff00::/8`, `fd00:ec2::254/128` (metadata của máy ảo) |
+| IPv4 lồng trong IPv6 | `::ffff:0:0/96`, `::/96`, `64:ff9b::/96`, `2002::/16`: lấy IPv4 bên trong rồi kiểm lại |
+| Mạng container EDR | Mọi dải của card mạng mà trong đó có IP của PostgreSQL hoặc Redpanda |
+| Máy chủ EDR | Địa chỉ `.1` của mỗi dải card mạng, gateway mặc định, địa chỉ của chính tiến trình, mọi IP mà host của `EDR_API_GATEWAY_ORIGIN` phân giải ra |
+| Khai thêm | `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS`; Compose đặt sẵn dải của mạng `ingress` |
+
+Cách nhận ra mạng EDR: lúc khởi động, service phân giải host PostgreSQL và **từng** broker, đối chiếu với dải của từng card (`net.Interfaces`). Chỉ cần **một** kho chưa phân giải được, hoặc IP không nằm trong dải của card nào (trừ loopback, đã bị chặn sẵn), thì **từ chối mọi kết nối ra ngoài** với `POLICY_UNREADY` và thử lại. Host của `EDR_API_GATEWAY_ORIGIN` không phân giải được trong container thì bỏ qua phần đó và ghi log cảnh báo: tên miền nội bộ của Console thường không có trong DNS của Docker, chặn hết sẽ làm tích hợp không dùng được. Địa chỉ của máy chủ trên mạng Docker khác (ví dụ `172.17.0.1`) và IP LAN không tự nhận ra được (việc mở 2).
+
+`outbound.Policy` là một interface nhận lúc dựng; test tiêm chính sách cho phép loopback để chạy máy chủ TLS trong tiến trình test. Không có biến môi trường nào nới được các dải cố định.
+
+Lab: bộ nhận giả lập đứng ở mạng `external` riêng, không có PostgreSQL hay Redpanda, nên không rơi vào dải chặn nào. Không phải nới quy tắc (mục 13).
+
+### 4.3 Mã lỗi kết nối
+
+Console hiện câu tiếng Việt theo mã. Không hiện chuỗi lỗi gốc: nó có thể chứa địa chỉ hay tên trong chứng chỉ.
+
+| Mã | Console ghi |
+| --- | --- |
+| `DNS_FAILED` | Không phân giải được tên máy |
+| `ADDRESS_BLOCKED` | Địa chỉ bị chặn: loopback, link-local hoặc trỏ vào EDR Server |
+| `POLICY_UNREADY` | Chưa nhận ra mạng nội bộ của EDR, chưa được nối ra ngoài |
+| `CONNECT_FAILED` | Không nối được (bị từ chối hoặc quá hạn 10 giây) |
+| `TLS_UNKNOWN_CA` | Chứng chỉ của máy chủ không do CA đã khai ký |
+| `TLS_HOSTNAME_MISMATCH` | Chứng chỉ của máy chủ không khớp tên máy đã khai |
+| `TLS_CERT_EXPIRED` | Chứng chỉ của máy chủ hết hạn hoặc chưa tới hạn |
+| `TLS_CERT_INVALID` | Chứng chỉ của máy chủ không hợp lệ |
+| `TLS_CLIENT_CERT_REQUIRED` | Máy chủ đòi chứng chỉ phía EDR |
+| `TLS_CLIENT_CERT_REJECTED` | Máy chủ không chấp nhận chứng chỉ phía EDR |
+| `TLS_HANDSHAKE_FAILED` | Bắt tay TLS thất bại |
+| `CONNECTION_LOST` | Kết nối bị đứt |
+| `PEER_NOT_CLOSING` | Máy chủ không đóng kết nối khi được yêu cầu, EDR sẽ gửi lại |
+| `SECRET_UNREADABLE` | Không mở được khoá đã lưu, hãy nạp lại |
+
+### 4.4 Bí mật
+
+Đợt 1 có một bí mật: khoá riêng của chứng chỉ phía EDR. Đợt 2 thêm mật khẩu SMTP, Đợt 3 thêm mật khẩu và token TAXII.
+
+- Mã hoá AES-256-GCM, khoá 32 byte trong tệp quyền `0600` ở volume riêng `integration-key`, job `integration-key-init` tạo nếu chưa có. Đây là cách của bí mật mã gỡ; phần đó chuyển sang `internal/platform/secretbox` **giữ nguyên khuôn dạng**, nên bí mật mã gỡ đã lưu vẫn mở được.
+- AAD buộc bản mã vào đích của nó: `edr:integration:siem:client-key:<host>:<port>:<sha256 của CA PEM>`. Sửa đích thẳng trong database thì bản mã không mở được, nên quy tắc Đ1 không lách được bằng cách sửa dòng.
+- **PEM dán nhầm:** `ca_pem` và `cert_pem` chỉ được chứa khối `CERTIFICATE`; có khối khác (nhất là khoá riêng) hay chữ thừa thì `VALIDATION_FAILED`. Lưu bản **mã hoá lại từ DER**, không lưu nguyên chuỗi nhập. `tls.X509KeyPair` bỏ qua khối lạ, nên không dựa vào nó: tệp gộp chứng chỉ và khoá dán vào ô chứng chỉ sẽ để khoá dạng rõ trong database.
+- **Đổi host, cổng hoặc CA mà giữ bí mật cũ:** API trả `VALIDATION_FAILED` ở trường `client_certificate` với mã `SECRET_REQUIRED`. Không có đường nào gửi bí mật đã lưu tới đích mới (Đ1).
+- **Mất tệp khoá** (volume bị xoá, init tạo khoá mới): service vẫn khởi động; mở bản mã lỗi thì tình trạng là `secret_required`, Console yêu cầu nạp lại chứng chỉ và khoá. Tệp khoá chưa có thì lưu bí mật trả 503.
+- Bí mật dạng rõ được `clear` ở mọi nhánh thoát; không vào log, lỗi, kiểm toán, bus hay phản hồi API.
+
+## 5. Dữ liệu
+
+Database `edr_integration_service`, migration `00001`. Bảng mới, không đụng dữ liệu cũ.
+
+```sql
+-- Cấu hình đích SIEM, đúng một dòng. Chỉ API ghi; luồng gửi chỉ đọc.
+CREATE TABLE siem_config (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), -- Một đích SIEM (Q17); CHECK chặn dòng thứ hai.
+  version bigint NOT NULL CHECK (version >= 1), -- Tăng mỗi lần lưu; người lưu dựa trên bản cũ bị từ chối.
+  host text NOT NULL CHECK (char_length(host) BETWEEN 1 AND 253), -- Tên máy hoặc IP, không kèm cổng.
+  port integer NOT NULL CHECK (port BETWEEN 1 AND 65535), -- Cổng syslog TLS; mặc định trên Console là 6514.
+  min_severity smallint NOT NULL CHECK (min_severity BETWEEN 2 AND 5), -- Dưới mức này không gửi.
+  ca_pem text, -- CA nội bộ của SIEM; NULL thì tin CA hệ thống.
+  client_cert_pem text, -- Chứng chỉ phía EDR; công khai nên không mã hoá.
+  client_key_sealed bytea, -- Khoá riêng của chứng chỉ trên, đã mã hoá (mục 4.4).
+  key_version text, -- Tệp khoá đã dùng để mã hoá.
+  enabled boolean NOT NULL DEFAULT false, -- true thì luồng gửi chạy.
+  enable_seq bigint NOT NULL DEFAULT 0, -- Tăng mỗi lần bật; luồng gửi so để biết có lần bật mới.
+  start_topic_id uuid, -- ID của topic alert lúc bật.
+  start_offsets jsonb, -- {"0": 512}: offset đầu tiên được gửi của lần bật đó, theo partition.
+  enabled_at timestamptz, -- Giờ bật gần nhất; điểm cuối của khoảng chưa gửi.
+  disabled_at timestamptz, -- Giờ tắt gần nhất; dùng khi không có bản tin chờ lúc tắt.
+  updated_at timestamptz NOT NULL,
+  updated_by uuid NOT NULL, -- Người lưu lần cuối.
+  CHECK ((client_cert_pem IS NULL) = (client_key_sealed IS NULL)), -- Chứng chỉ và khoá luôn đi cặp.
+  CHECK ((client_key_sealed IS NULL) = (key_version IS NULL)),
+  CHECK (NOT enabled OR (enable_seq > 0 AND start_topic_id IS NOT NULL AND start_offsets IS NOT NULL AND enabled_at IS NOT NULL))
+);
+
+-- Vị trí của luồng chính, mỗi partition một dòng. Chỉ luồng gửi ghi.
+CREATE TABLE siem_position (
+  partition integer PRIMARY KEY,
+  topic_id uuid NOT NULL, -- Khác ID hiện tại của topic nghĩa là topic đã bị tạo lại.
+  next_offset bigint NOT NULL CHECK (next_offset >= 0) -- Offset nhỏ nhất chưa từng ghi lên kết nối.
+);
+
+-- Dòng đã ghi lên kết nối mà còn có thể phải gửi lại (mục 6.3): SIEM chưa xác nhận
+-- bằng cách đóng sạch, hoặc ghi chưa đủ 5 phút.
+CREATE TABLE siem_sent (
+  stream uuid NOT NULL, -- 00000000-0000-0000-0000-000000000000: luồng chính; còn lại: ID lần gửi lại.
+  partition integer NOT NULL,
+  written_at timestamptz NOT NULL, -- Giờ ghi, làm tròn xuống giây, nên mỗi luồng tối đa một dòng một giây.
+  from_offset bigint NOT NULL CHECK (from_offset >= 0), -- Offset đầu tiên đã ghi trong giây đó.
+  to_offset bigint NOT NULL, -- Offset ngay sau bản ghi cuối đã ghi trong giây đó.
+  first_at timestamptz NOT NULL, -- Giờ trên topic của bản ghi ở from_offset: tuổi phần chờ, đầu khoảng chưa gửi.
+  confirmed boolean NOT NULL DEFAULT false, -- true: một lần đóng sạch đã phủ tới to_offset.
+  PRIMARY KEY (stream, partition, written_at),
+  CHECK (to_offset > from_offset)
+);
+
+-- Tình trạng của luồng gửi, một dòng. Luồng gửi ghi, API đọc để hiện cho người dùng.
+CREATE TABLE siem_status (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  applied_enable_seq bigint NOT NULL DEFAULT 0, -- Lần bật luồng đã áp dụng.
+  active boolean NOT NULL DEFAULT false, -- true: luồng đang chạy, chưa làm xong việc tắt.
+  connected boolean NOT NULL DEFAULT false, -- Đang có kết nối tới SIEM.
+  up_since timestamptz, -- Nối liền không lỗi từ lúc nào; đóng sạch rồi nối lại không tính là đứt.
+  down_since timestamptz, -- Hỏng từ lúc nào; NULL khi khoẻ.
+  last_sent_at timestamptz, -- Lần gần nhất ghi được một dòng lên kết nối.
+  last_clean_close_at timestamptz, -- Lần gần nhất đóng sạch được; so với last_error_at để biết đã khoẻ.
+  last_error_code text, -- Mã ở mục 4.3; giữ lại sau khi đã khoẻ, kèm giờ.
+  last_error_at timestamptz,
+  pending_messages bigint NOT NULL DEFAULT 0, -- Số bản tin trên topic chưa xử lý.
+  oldest_pending_at timestamptz, -- Giờ trên topic của bản tin chờ cũ nhất.
+  alerted_unreachable boolean NOT NULL DEFAULT false, -- Đã báo "không gửi được" cho đợt hỏng này.
+  alerted_backlog boolean NOT NULL DEFAULT false, -- Đã báo "sắp mất" cho đợt tồn này.
+  updated_at timestamptz NOT NULL
+);
+
+-- Khoảng không được gửi, theo offset: vì SIEM tắt (gửi lại được) hoặc vì topic đã xoá theo hạn (mất).
+CREATE TABLE siem_gap (
+  id uuid PRIMARY KEY,
+  topic_id uuid NOT NULL, -- Topic của các offset; topic tạo lại thì khoảng không gửi lại được.
+  from_offsets jsonb NOT NULL, -- {"0": 100}: offset đầu tiên không được gửi, theo partition.
+  to_offsets jsonb, -- Offset ngay sau khoảng; NULL: SIEM còn đang tắt.
+  from_time timestamptz NOT NULL, -- Chỉ để hiện: giờ trên topic của bản ghi đầu, hoặc giờ tắt.
+  to_time timestamptz, -- Chỉ để hiện: giờ bật lại. Đồng hồ nhảy có thể làm nó nhỏ hơn from_time.
+  lost boolean NOT NULL DEFAULT false, -- true: bản ghi đã bị topic xoá, không gửi lại được.
+  resent boolean NOT NULL DEFAULT false -- true: một lần gửi lại đúng khoảng này đã xong.
+);
+CREATE UNIQUE INDEX siem_gap_open ON siem_gap ((true)) WHERE to_offsets IS NULL; -- Chỉ một khoảng đang mở.
+
+-- Lần gửi lại bằng tay: theo khoảng giờ, hoặc đúng một khoảng chưa gửi.
+CREATE TABLE siem_resend (
+  id uuid PRIMARY KEY, -- Cũng là stream của siem_sent.
+  gap_id uuid, -- Khoảng chưa gửi được gửi lại; NULL: theo khoảng giờ.
+  topic_id uuid NOT NULL, -- Topic lúc tạo; khác đi thì offset bên dưới vô nghĩa.
+  from_time timestamptz NOT NULL, -- Theo giờ: khoảng [from_time, to_time) trên topic. Theo gap: chỉ để hiện.
+  to_time timestamptz NOT NULL,
+  state text NOT NULL CHECK (state IN ('running', 'done', 'cancelled', 'failed')),
+  error_code text, -- Vì sao cancelled hoặc failed.
+  start_offsets jsonb NOT NULL, -- Offset bắt đầu đọc.
+  end_offsets jsonb NOT NULL, -- Điểm dừng.
+  next_offsets jsonb, -- Đã ghi tới đâu; NULL: chưa bắt đầu.
+  sent_count bigint NOT NULL DEFAULT 0, -- Số dòng đã ghi, hiện làm tiến độ.
+  sent_until timestamptz, -- Giờ trên topic của bản tin cuối đã ghi.
+  requested_by uuid NOT NULL,
+  requested_at timestamptz NOT NULL,
+  finished_at timestamptz,
+  CHECK (gap_id IS NOT NULL OR to_time > from_time)
+);
+CREATE UNIQUE INDEX siem_resend_one_running ON siem_resend ((true)) WHERE state = 'running'; -- Đ7.
+
+-- Cảnh báo hệ thống chờ gửi lên topic alert, ghi cùng giao dịch đổi tình trạng.
+CREATE TABLE alert_outbox (
+  id uuid PRIMARY KEY, -- OccurrenceID của bản tin; gửi lại giữ nguyên.
+  kind text NOT NULL, -- Loại ở mục 8.
+  connection text NOT NULL, -- "siem"; Đợt 2, 3 thêm "smtp" và nguồn IoC.
+  occurred_at timestamptz NOT NULL
+);
+
+-- Kiểm toán, cùng khuôn với Alert Management (06.19 mục 4).
+CREATE TABLE audit_events (
+  id uuid PRIMARY KEY,
+  occurred_at timestamptz(0) NOT NULL,
+  service text NOT NULL, -- Luôn là integration-service.
+  event_type text NOT NULL,
+  actor_type text NOT NULL CHECK (actor_type IN ('user', 'operator', 'system', 'agent', 'anonymous')),
+  actor_id text,
+  actor_ip inet,
+  agent_id uuid,
+  action text NOT NULL,
+  object_type text NOT NULL,
+  object_id text,
+  outcome text NOT NULL CHECK (outcome IN ('success', 'failure')),
+  reason_code text,
+  operation_reason text,
+  request_id uuid NOT NULL,
+  details jsonb,
+  CHECK ((actor_type = 'anonymous') = (actor_id IS NULL)),
+  CHECK ((actor_type = 'agent') = (agent_id IS NOT NULL)),
+  CHECK ((outcome = 'failure') = (reason_code IS NOT NULL))
+);
+
+-- Hàng chờ gửi bản sao kiểm toán lên topic audit (06.23 mục 8.3).
+CREATE TABLE audit_outbox (
+  audit_id uuid PRIMARY KEY,
+  record jsonb NOT NULL,
+  queued_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX audit_outbox_queued_idx ON audit_outbox (queued_at, audit_id);
+
+-- +goose StatementBegin
+CREATE FUNCTION audit_enqueue() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO audit_outbox (audit_id, record) VALUES (NEW.id, to_jsonb(NEW));
+  RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER audit_events_enqueue AFTER INSERT ON audit_events
+  FOR EACH ROW EXECUTE FUNCTION audit_enqueue();
+
+GRANT SELECT, INSERT, UPDATE ON siem_config, siem_position, siem_status TO integration_service_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON siem_sent, siem_gap, siem_resend TO integration_service_runtime;
+GRANT SELECT, INSERT, DELETE ON alert_outbox TO integration_service_runtime; -- Xoá dòng đã gửi.
+REVOKE ALL ON audit_events FROM PUBLIC, integration_service_runtime;
+GRANT INSERT ON audit_events TO integration_service_runtime; -- Chỉ thêm: chiếm được service cũng không xoá được dấu vết.
+REVOKE ALL ON audit_outbox FROM PUBLIC, integration_service_runtime;
+GRANT SELECT, DELETE, UPDATE (queued_at) ON audit_outbox TO integration_service_runtime;
+```
+
+Dọn: vòng theo dõi (mục 8) xoá khoảng đã đóng quá 7 ngày (topic không còn giữ) và lần gửi lại đã kết thúc quá 30 ngày. Kiểm toán không tự xoá, như các service khác.
+
+## 6. Trạng thái
+
+### 6.1 Ai ghi gì
+
+API chỉ ghi `siem_config` và `siem_resend` (tạo, huỷ). Mọi thứ còn lại do luồng gửi ghi. Một người ghi cho mỗi bảng nên khởi động lại chỉ cần đọc database.
+
+| Từ | Sự kiện | Ai, trong giao dịch nào | Sang |
+| --- | --- | --- | --- |
+| Chưa khai | Lưu lần đầu | API: cấu hình và kiểm toán | Đang tắt |
+| Đang tắt | Bật | API: hỏi broker ID topic và offset cuối, rồi một giao dịch: `enabled`, `enable_seq + 1`, `start_offsets`, `enabled_at`, kiểm toán. Không hỏi được thì 503, không bật | Bật, chưa áp |
+| Bật, chưa áp (`enable_seq` > `applied_enable_seq`) | Luồng gửi thấy | Luồng: còn `active` của lần bật trước thì làm việc tắt trước (dòng dưới). Đặt `siem_position` = `start_offsets`, xoá `siem_sent` của luồng chính, đóng khoảng đang mở với `to_offsets = start_offsets`, `to_time = enabled_at` (khoảng rỗng thì xoá), `applied_enable_seq`, `active` | Đang nối |
+| Đang nối | Nối xong (mục 4.1) | Luồng: `connected`, `up_since` nếu đang NULL | Đang gửi |
+| Đang nối | Nối thất bại: phân giải, địa chỉ bị chặn, TCP, TLS, không mở được khoá | Luồng: `down_since` nếu đang NULL, mã lỗi và giờ | Đang nối, chờ giãn |
+| Bất kỳ | Một bản giành được khoá gửi (khởi động) | Luồng: `connected = false`, `up_since = NULL`; `down_since` giữ nguyên | Đang nối |
+| Đang gửi | Lỗi ghi, máy chủ đóng, đóng sạch thất bại | Luồng: `connected = false`, `down_since` nếu đang NULL, `up_since = NULL`, mã lỗi | Đang nối, lùi về mục 6.3 |
+| Đang nối, đang gửi | Tắt | API: `enabled = false`, `disabled_at`, huỷ lần gửi lại đang chạy (`SIEM_DISABLED`), kiểm toán. Rồi báo luồng qua kênh trong tiến trình | Tắt, chưa áp |
+| Tắt, chưa áp (`active` và không `enabled`) | Luồng gửi thấy | Luồng: đóng sạch nếu còn kết nối; một giao dịch: mở khoảng chưa gửi (đoạn dưới bảng), xoá `siem_sent`, `active = false`, xoá `down_since` và hai cờ đã báo | Đang tắt |
+| Đang nối, đang gửi | Đổi host, cổng, CA, chứng chỉ phía EDR | API lưu, cùng giao dịch huỷ lần gửi lại đang chạy (`DESTINATION_CHANGED`) để nó không gửi tiếp vào đích cũ. Luồng đóng kết nối rồi nối đích mới. Vị trí và `siem_sent` giữ nguyên, nên phần đang chờ sang đích mới | Đang nối |
+| Bất kỳ | Đổi mức độ tối thiểu | Luồng áp từ lô kế tiếp, không đóng kết nối. Phần đã bỏ qua không tự gửi lại | Như cũ |
+
+Khoảng chưa gửi ghi theo **offset**, nên lệch đồng hồ không làm sót dòng. Nó bắt đầu ở offset nhỏ nhất trong `siem_sent` mà chưa xác nhận, **kể cả khi đóng sạch cuối cùng thành công**; lúc tắt mà kết nối đã đứt hoặc đóng không sạch thì tính cả dòng ghi trong 5 phút cuối; không còn dòng nào thì từ `next_offset`. Luồng luôn áp lần bật chưa áp trước khi làm việc tắt, nên tắt rồi bật nhanh hơn luồng kịp thấy vẫn ra đúng khoảng. `from_time` (giờ trên topic của bản ghi đầu, không có thì `disabled_at`) và `to_time` chỉ để hiện.
+
+Luồng gửi đọc lại cấu hình **sau khi** lấy được lô, ngay trước khi ghi, và mỗi 5 giây. API báo luồng ngay sau khi commit, nên bản tin lên topic sau khi API đã trả lời lệnh tắt không được gửi.
+
+### 6.2 Luồng gửi
+
+Chỉ một bản gửi tại một thời điểm: luồng giữ `pg_try_advisory_lock` trên một kết nối PostgreSQL riêng; bản khác chờ.
+
+Luồng đọc thẳng partition của `alert` từ offset trong database, và ghi offset đã gửi vào group `edr-integration-service-siem-v1` chỉ để xem độ trễ. Offset của group **không** quyết định bắt đầu từ đâu: Redpanda xoá offset của group không hoạt động sau 7 ngày, còn SIEM có thể tắt lâu hơn.
+
+Mỗi vòng:
+
+1. Lấy một lô tối đa 100 bản ghi. Bản ghi sai hợp đồng (`alertcontract.Decode` lỗi): ghi log, đếm, bỏ qua.
+2. Chưa có kết nối thì nối, chờ giãn 1, 2, 4… tới 30 giây (có xê dịch ngẫu nhiên), đếm lại từ đầu khi một kết nối sống được quá 1 phút. Lô đang cầm giữ nguyên; bản đầu của nó là "bản chờ cũ nhất".
+3. Ghi từng dòng đạt mức tối thiểu. Mỗi lần ghi hạn 30 giây.
+4. Một giao dịch: thêm `siem_sent` (nếu lô có ghi dòng nào), dời `siem_position`, cập nhật `siem_status`.
+
+```sql
+-- Bước 4, phần dòng đã gửi: $1 luồng, $2 partition, $3 giờ ghi, $4 offset đầu của lô,
+-- $5 offset ngay sau lô, $6 giờ trên topic của bản ghi đầu.
+INSERT INTO siem_sent (stream, partition, written_at, from_offset, to_offset, first_at)
+VALUES ($1, $2, date_trunc('second', $3::timestamptz), $4, $5, $6)
+ON CONFLICT (stream, partition, written_at) DO UPDATE SET
+  from_offset = LEAST(siem_sent.from_offset, EXCLUDED.from_offset),
+  to_offset = GREATEST(siem_sent.to_offset, EXCLUDED.to_offset),
+  first_at = LEAST(siem_sent.first_at, EXCLUDED.first_at),
+  confirmed = false; -- Cùng giây mà ghi thêm sau lần đóng sạch thì dòng lại thành chưa xác nhận.
+
+-- Bước 4, phần vị trí: chỉ dời khi giá trị trong kho đúng là giá trị luồng đang giữ ($3).
+-- Không dòng nào đổi nghĩa là kho vừa được khôi phục hoặc có người khác ghi: bỏ phiên, đọc lại từ đầu.
+UPDATE siem_position SET next_offset = GREATEST(next_offset, $2) WHERE partition = $1 AND next_offset = $3;
+```
+
+Chỗ bắt đầu của một phiên (khởi động, sau đứt, sau khi bỏ phiên):
+
+```sql
+-- $1 luồng, $2 partition, $3 giờ đứt trừ 5 phút (Q15). Lấy offset nhỏ nhất còn phải gửi lại:
+-- chưa được xác nhận, hoặc mới ghi trong 5 phút trước lúc đứt. NULL: bắt đầu từ siem_position.next_offset.
+SELECT min(from_offset) FROM siem_sent WHERE stream = $1 AND partition = $2 AND (NOT confirmed OR written_at >= $3);
+```
+
+Topic bị tạo lại hay bị cắt theo hạn phải được nhận ra **cả khi đang chạy**, ở luồng gửi, luồng gửi lại và vòng theo dõi: gặp `UnknownTopicID`, `OffsetOutOfRange`, offset đang đọc lớn hơn cuối topic, hoặc vòng theo dõi thấy ID topic khác thì bỏ phiên, dựng client mới và đọc lại ID (như consumer của Alert Management).
+
+- **ID khác:** đặt vị trí 0, xoá `siem_sent` của luồng chính: mọi bản ghi của topic mới đều chưa gửi.
+- **ID như cũ nhưng `next_offset` lớn hơn cuối topic** (broker mất phần đuôi hay khôi phục từ bản cũ), dù chỗ sắp đọc (từ `siem_sent`) còn thấp hơn. Đọc `next_offset` **trước** khi hỏi cuối topic, để lần gửi chen giữa không gây báo nhầm. Một giao dịch đặt `next_offset` về đầu topic, xoá `siem_sent` của luồng chính, thêm `alert_outbox` loại `integration.siem_backlog`. SIEM nhận trùng phần còn trên topic; không làm thì bản ghi mới nằm dưới vị trí cũ không bao giờ được gửi. Phải đặt thẳng giá trị, không qua câu `GREATEST` ở trên.
+- **Chỗ phải đọc nhỏ hơn đầu topic** (bản ghi đã bị xoá theo hạn): một giao dịch nhảy tới đầu topic, xoá dòng `siem_sent` nằm hẳn trước đó, thêm `siem_gap` với `lost`, và thêm `alert_outbox` loại `integration.siem_backlog`; đếm số bản mất.
+
+Vòng nối lại SIEM là giữ kết nối, không phải thử lại một bản ghi: mỗi bản ghi chỉ chờ tối đa bằng hạn 7 ngày của topic, quá thì thành khoảng `lost` kèm cảnh báo. Vì vậy `CODING_STANDARDS.md` không cần thêm ngoại lệ.
+
+### 6.3 Khi nào một dòng được coi là xong
+
+Syslog không có xác nhận. Ghi được vào kết nối chỉ nghĩa là byte đã vào bộ đệm của máy này. Tín hiệu mạnh nhất có được là **đóng sạch**: EDR gửi `close_notify` và FIN, rồi chờ máy chủ đóng phía của nó. Máy chủ chỉ đọc tới FIN sau khi đã đọc mọi byte trước đó; còn dữ liệu chưa đọc mà đóng thì hệ điều hành gửi RST chứ không gửi FIN.
+
+| Sau khi gửi `close_notify` và FIN | Kết luận |
+| --- | --- |
+| Đọc tới EOF của TLS, rồi đọc tiếp socket TCP tới FIN | Sạch |
+| Lỗi kết nối (RST, …) ở bất kỳ bước nào | Đứt: `CONNECTION_LOST` |
+| Quá 30 giây không thấy FIN | Đứt: `PEER_NOT_CLOSING` |
+
+`crypto/tls` trả EOF ngay khi đọc được `close_notify`, trước FIN; máy chủ còn dữ liệu chưa đọc có thể gửi `close_notify` rồi RST, nên phải đọc tiếp `NetConn()`.
+
+Luồng đóng sạch khi kết nối đã mở đủ một **nhịp**, kể cả lúc không có gì để gửi (Đ2); trước khi tắt, trước khi đổi đích, khi lần gửi lại xong và khi dịch vụ dừng (hạn lấy từ ngân sách tắt máy). Đóng sạch xong thì nối lại ngay và đọc tiếp; `up_since` không đổi. Nhịp ban đầu 45 giây, rồi tự chỉnh:
+
+| Sự kiện | Nhịp kế tiếp |
+| --- | --- |
+| Đóng sạch được | Đang trên 45 giây thì về 45; dưới 45 thì cộng 5 giây, tối đa 45 |
+| `PEER_NOT_CLOSING` | Gấp đôi, tối đa 60 phút |
+| Đứt vì lý do khác (máy chủ đóng trước, lỗi ghi hay đọc) | Nửa tuổi kết nối vừa đứt, kẹp trong 5–45 giây |
+
+Trong lúc gửi lại sau khi đứt vẫn đóng theo nhịp, để dòng được xác nhận dần và điểm bắt đầu tiến lên. Riêng sau `PEER_NOT_CLOSING` thì chưa đóng cho tới khi ghi qua `next_offset` của lúc mở phiên, để mỗi phiên đều tới được bản tin mới. Nhờ vậy:
+
+- SIEM không bao giờ đóng khi được yêu cầu vẫn nhận mọi dòng, kèm bản trùng thưa dần; tình trạng báo lỗi và có cảnh báo.
+- SIEM hay bộ cân tải ngắt kết nối rảnh hoặc quá tuổi thì EDR học được và đóng trước khi bị ngắt; hạn dưới 10 giây thì lỗi còn lặp và có cảnh báo.
+
+Đóng sạch khi đã ghi tới offset C, và việc dọn:
+
+```sql
+-- $1 luồng, $2 partition, $3 = C. Chỉ xác nhận dòng nằm hẳn trước C: dòng của kết nối trước
+-- mà phiên này chưa gửi lại hết (to_offset > C) phải ở lại.
+UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND to_offset <= $3;
+-- $3 = giờ hiện tại trừ 5 phút. Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ của Q15.
+DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3;
+```
+
+Nhờ vậy: nối lại sau khi đứt thì gửi lại **mọi dòng từ lần đóng sạch gần nhất hoặc từ 5 phút trước, lấy mốc xa hơn**. Đây là nhiều hơn hoặc bằng điều Q15 yêu cầu. Dòng trùng mang đúng ID cũ. Không có lần đóng sạch nào thì không dòng nào bị bỏ, nên máy ngủ hay đồng hồ nhảy không làm mất dòng.
+
+Kết nối chết được phát hiện bằng ba cách (Đ3): `TCP_USER_TIMEOUT` 30 giây (dữ liệu không được ACK, hoặc cửa sổ nhận bằng 0); một goroutine luôn đọc kết nối để thấy FIN hay cảnh báo TLS; và nhịp đóng sạch. Đầu nhận treo lúc ít cảnh báo vẫn ACK và đệm được hàng trăm KB, nên hai cách đầu không thấy; nhịp đóng sạch thấy sau nhiều nhất 45 + 30 giây.
+
+Giới hạn còn lại: máy chủ đọc hết vào bộ nhớ rồi chết trước khi xử lý, và đóng sạch đã xong, thì dòng mất. Administrator gửi lại khoảng đó.
+
+### 6.4 Gửi lại bằng tay
+
+Chạy ở goroutine riêng, kết nối TLS riêng, nên cảnh báo mới không chờ.
+
+1. API kiểm: SIEM đang bật; không có lần nào đang chạy; và một trong hai:
+   - **Theo giờ:** `from < to`; `from >= now - 7 ngày`. `to` lớn hơn `now` cộng 1 phút thì lấy `now` cộng 1 phút. Chỗ bắt đầu là offset đầu tiên có giờ ≥ `from - 10 phút` (ListOffsets theo giờ; 10 phút cho bản ghi cũ mang giờ của bên gửi), điểm dừng là cuối topic.
+   - **Theo khoảng chưa gửi (`gap_id`):** khoảng đã đóng, không `lost`, cùng `topic_id` hiện tại. Bắt đầu ở `from_offsets`, dừng ở `to_offsets`, không lọc giờ.
+2. Một giao dịch: thêm `siem_resend` (`running`) và kiểm toán.
+3. Luồng gửi lại đọc từ chỗ bắt đầu tới điểm dừng, gửi bản ghi đạt mức tối thiểu hiện tại (theo giờ thì thêm điều kiện giờ trong `[from, to)`), tối đa 500 dòng/giây. Sau mỗi lô: cùng giao dịch ở mục 6.2 với `stream = id`, cập nhật `next_offsets`, `sent_count`, `sent_until`. Nhịp đóng sạch như luồng chính.
+4. Hết thì đóng sạch. Sạch: `done`, theo `gap_id` thì đánh dấu `resent`, xoá dòng `siem_sent` của nó. Đứt: lùi theo mục 6.3 rồi gửi tiếp.
+
+Chỗ phải đọc nhỏ hơn đầu topic (hết hạn giữa chừng, kể cả sau nhiều ngày đứt), lớn hơn cuối topic, hoặc topic ID đổi: `failed` với `RANGE_EXPIRED`, không bao giờ `done`, khoảng không được đánh dấu `resent`.
+
+Lần gửi lại kết thúc vì bất kỳ lý do gì (`done`, `cancelled`, `failed`) thì luồng gửi lại xoá dòng `siem_sent` của nó; khởi động lại thì xoá dòng của mọi lần không còn `running`.
+
+Huỷ: API đặt `cancelled` và kiểm toán trong một giao dịch; luồng kiểm `state` sau khi lấy lô, trước khi ghi. Đổi đích cũng huỷ (mục 6.1).
+
+### 6.5 Tiến trình chết giữa chừng
+
+| Chết lúc | Vị trí | `siem_sent` | Gửi lại tay | Khởi động lại |
+| --- | --- | --- | --- | --- |
+| Trước khi ghi lên kết nối | Chưa dời | Không đổi | Theo `next_offsets` đã commit | Gửi từ chỗ cũ |
+| Đã ghi, chưa commit | Chưa dời | Chưa có dòng cho lô này | Như trên | Gửi lại lô, trùng ID |
+| Đã commit, dòng còn trong bộ đệm gửi (kernel gửi RST) | Đã dời | Còn | Còn | Lùi về `min(from_offset)`, gửi lại |
+| Giữa đóng sạch và đánh dấu xác nhận | Đã dời | Chưa xác nhận | Như trên | Gửi lại thừa |
+| API đã commit bật, luồng chưa áp | Cũ | Cũ | Không có | `enable_seq` mới hơn: áp như mục 6.1 |
+| API đã commit tắt, luồng chưa áp | Cũ | Còn | Đã `cancelled` | `active` mà không `enabled`: mở khoảng như mục 6.1 |
+| Đang gửi lại | — | Theo `stream` của lần đó | `running` | Chạy tiếp từ `min(from_offset)` hoặc `next_offsets` |
+
+### 6.6 Khôi phục PostgreSQL về bản cũ
+
+Vị trí và cửa sổ lùi theo bản sao, nên SIEM nhận lại phần từ lúc sao lưu, trùng ID, nhiều nhất 7 ngày (Đ11). Cấu hình cũng lùi: kiểm trang Tích hợp sau khi khôi phục, nhất là đích, trạng thái bật và mức tối thiểu. Lần gửi lại đang `running` trong bản sao chạy tiếp; muốn dừng thì huỷ. Khôi phục khi service đang chạy: câu dời vị trí ở mục 6.2 không đổi dòng nào, luồng bỏ phiên và đọc lại.
+
+## 7. Dòng gửi SIEM
+
+### 7.1 Đóng khung
+
+RFC 5425: `MSG-LEN SP SYSLOG-MSG`, `MSG-LEN` là số byte của `SYSLOG-MSG`. `SYSLOG-MSG` theo RFC 5424:
+
+```text
+<PRI>1 TIMESTAMP HOSTNAME edr-server - MSGID - CEF:0|…
+```
+
+| Phần | Giá trị |
+| --- | --- |
+| `PRI` | facility `local0` (16) × 8 + mức syslog: Thấp 5, Trung bình 4, Cao 3, Nghiêm trọng 2; bản thử 6 |
+| `TIMESTAMP` | `CreatedAt` của bản tin, RFC 3339 UTC tới micro giây |
+| `HOSTNAME` | `EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME`, mặc định `edr-server` |
+| `MSGID` | `alert` hoặc `test` |
+
+### 7.2 Trường CEF
+
+Một hàm trong `alertcontract` dựng dòng cho cả tệp xuất và SIEM. Phần đầu như hiện nay: `CEF:0|EDR Server|EDR Server|1.0|<RuleID>|<Title>|<mức>|`. Phần mở rộng, theo thứ tự; trường rỗng thì bỏ:
+
+| Trường | SIEM | Tệp xuất |
+| --- | --- | --- |
+| `cs1Label=AlertID cs1=` | Có | Có |
+| `externalId=` | ID bản tin (36 ký tự) | Không |
+| `start`, `end`, `cnt` | Của bản tin | Của cảnh báo |
+| `src` hoặc `c6a2`, `suser`, `fname`, `filePath`, `fileHash`, `dhost` | Từ bản tin; `dhost` là bản cài thấy muộn nhất có tên | Như hiện nay |
+| `cn1Label=HostCount cn1=` | Số ID Máy khác nhau trong bản tin (Đ5) | Số ID Máy khác nhau người xuất được xem |
+| `cs4Label=Hosts cs4=` | Tối đa 10 tên khác nhau, mới thấy trước, ngăn bằng dấu phẩy; dấu phẩy trong tên thành dấu cách | Như SIEM, trong phạm vi |
+| `cs5Label=IoC cs5=` | Giá trị IoC đầy đủ, chỉ ở cảnh báo nguồn `ioc` | Có |
+| `cat`, `act` | `act` lấy từ sự kiện mẫu muộn nhất có giá trị | Như hiện nay |
+| `cs2Label=Status cs2=` | Không (Q5) | Có |
+| `cs3Label=MITRE cs3=` | Có | Có |
+
+Cảnh báo không gắn Máy (cảnh báo hệ thống) không có `cn1`, `cs4`, `dhost`, vẫn là một dòng đọc được. Thoát ký tự giữ nguyên quy tắc hiện nay (`cefHeader`, `cefValue`), nên tên luật, tên Máy, tên tệp không tạo thêm được trường hay dòng.
+
+### 7.3 Trần
+
+RFC 5425 buộc bên nhận đọc được 2.048 byte và khuyên 8.192. Trần của dòng CEF là **8.000 byte** (đầu syslog dưới 190 byte). Vượt thì bỏ lần lượt tới khi vừa:
+
+1. Tên trong `cs4`, bớt từng tên từ cuối; hết tên thì bỏ cả `cs4`.
+2. `cs3` (MITRE).
+3. `filePath`.
+4. `fname`.
+5. `suser`.
+
+Bỏ cả trường, không cắt giữa giá trị, nên không bao giờ đứt giữa một ký tự. Sau bước 5, phần còn lại lớn nhất (tên luật 200 ký tự, `dhost` 255 ký tự bốn byte, các trường độ dài cố định) dưới 3.000 byte, nên mọi đầu vào đều vừa. Fuzz test giữ tính chất này.
+
+### 7.4 Bản thử
+
+`CEF:0|EDR Server|EDR Server|1.0|edr-test|Bản thử kết nối|1|externalId=EDR-TEST-7K3Q9F2M msg=Gửi từ trang Tích hợp`. Mã là `EDR-TEST-` cộng 8 ký tự base32 Crockford từ `crypto/rand`. Bản thử dùng cấu hình **đã lưu**, một kết nối riêng, không xét mức tối thiểu, chạy được khi đang tắt; ghi xong thì đóng sạch (hạn 10 giây). Ý định gửi được ghi kiểm toán **trước** khi nối (mục 10). Kết quả:
+
+| Kết quả | Console ghi |
+| --- | --- |
+| Đóng sạch | "Đã gửi lên kết nối. Tìm mã `EDR-TEST-…` trên SIEM." |
+| Ghi được, máy chủ không đóng | "Đã gửi lên kết nối, nhưng SIEM không đóng kết nối khi được yêu cầu; EDR sẽ gửi lặp." |
+| Không ghi được | Câu của mã lỗi ở mục 4.3 |
+
+## 8. Cảnh báo hệ thống
+
+Vòng theo dõi chạy mỗi 10 giây bằng đồng hồ tiêm vào, ở goroutine riêng, nên luồng gửi kẹt lúc nối hay lúc ghi thì số liệu vẫn mới. SIEM đang tắt thì không xét. Mỗi vòng nó tính số chờ (offset cuối trừ `next_offset`) và `oldest_pending_at`: mốc cũ nhất giữa `first_at` của dòng chưa xác nhận **của luồng chính** và giờ trên topic của bản ghi ở `next_offset` (đọc một bản ghi). Dòng của lần gửi lại không tính: chúng cũ theo ý người bấm, không phải cảnh báo đang chờ. Dòng chưa xác nhận cũng là phần chờ: SIEM không xác nhận thì chúng cũng mất khi topic xoá.
+
+| Điều kiện | Việc |
+| --- | --- |
+| Đang nối, `up_since` đủ 5 phút, và đã có lần đóng sạch sau lần lỗi gần nhất | Xoá `down_since`, `alerted_unreachable` |
+| `down_since` cách đây ≥ 15 phút, chưa báo | Một giao dịch: `alert_outbox` loại `integration.siem_unreachable`, `alerted_unreachable` |
+| `oldest_pending_at` cách đây ≥ 5 ngày, chưa báo | Một giao dịch: `alert_outbox` loại `integration.siem_backlog`, `alerted_backlog` |
+| Bản chờ đã bị topic xoá (mục 6.2) | Ghi cùng giao dịch nhảy vị trí, dù đã báo hay chưa |
+| Không còn bản tin chờ quá 1 ngày tuổi | Xoá `alerted_backlog` |
+
+Hai loại thêm vào `alertcontract.SystemAlert`:
+
+| Loại | Rule ID | Tên | Mức, điểm | Gộp theo |
+| --- | --- | --- | --- | --- |
+| `integration.siem_unreachable` | `7ecaae7f-df4a-43cb-a468-6777ddcd695b` | Không gửi được cảnh báo tới SIEM | Trung bình, 50 | `edr.integration` = `siem`, mỗi ngày |
+| `integration.siem_backlog` | `14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a` | Bản tin chờ gửi SIEM sắp mất hoặc đã mất | Cao, 70 | `edr.integration` = `siem`, mỗi ngày |
+
+Mô tả cảnh báo không nêu địa chỉ SIEM; người xem mở trang Tích hợp. Alert Management cho **mọi tài khoản** xem hai loại này như cảnh báo tình trạng phát hiện: điều kiện `healthAlert` đổi từ một `rule_id` thành danh sách `alertcontract.GlobalRuleIDs()`. Người giới hạn nhóm chỉ xem, không đổi trạng thái được.
+
+Vòng gửi outbox chạy trong bản đang giữ khoá gửi nên không cần khoá dòng (`FOR UPDATE` đòi thêm quyền `UPDATE`). Lỗi tạm thời thì thử lại, giãn tới 30 giây; dòng quá 7 ngày thì bỏ, ghi log và đếm, nên vòng có giới hạn thời gian. Dòng không dựng được bản tin thì ghi log, đếm và xoá ngay.
+
+```sql
+SELECT id, kind, connection, occurred_at FROM alert_outbox ORDER BY occurred_at, id LIMIT 100;
+-- Sau khi broker xác nhận cả lô; $1 là các id đã gửi.
+DELETE FROM alert_outbox WHERE id = ANY($1::uuid[]);
+```
+
+## 9. Hợp đồng
+
+### 9.1 gRPC
+
+Tệp mới `proto/edr/internal/integrationservice/v1/integration_service.proto`, do LLD này giữ (`scripts/proto-sync.sh` thêm một cặp). Lỗi kèm `ErrorInfo` domain `integration-service.edr`; lỗi trường kèm `google.rpc.BadRequest`.
+
+```proto
+// Hợp đồng nội bộ API Gateway ↔ Integration Service (06.22 mục 9.1). API Gateway đã kiểm
+// phiên và quyền qua Identity & Access; service kiểm lại vai trò của actor.
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+service IntegrationService {
+  // GetOverview trả tình trạng các kết nối cho mọi vai trò, không có địa chỉ hay cấu hình.
+  // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+  // GetSiemConfig trả cấu hình, không có bí mật. Chỉ Administrator. Lỗi như GetOverview.
+  rpc GetSiemConfig(GetSiemConfigRequest) returns (GetSiemConfigResponse);
+  // SaveSiemConfig lưu cấu hình, bật hoặc tắt. Chỉ Administrator. Lỗi: INVALID_ARGUMENT
+  // (trường sai, gồm SECRET_REQUIRED), ABORTED (VERSION_CONFLICT), UNAVAILABLE khi không
+  // ghi được kho hay kiểm toán, không hỏi được broker lúc bật, hoặc chưa có tệp khoá.
+  rpc SaveSiemConfig(SaveSiemConfigRequest) returns (SaveSiemConfigResponse);
+  // TestSiem gửi một bản thử bằng cấu hình đã lưu. Chỉ Administrator. Kết nối thất bại
+  // vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
+  rpc TestSiem(TestSiemRequest) returns (TestSiemResponse);
+  // StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
+  // sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+  rpc StartSiemResend(StartSiemResendRequest) returns (StartSiemResendResponse);
+  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+  rpc CancelSiemResend(CancelSiemResendRequest) returns (CancelSiemResendResponse);
+}
+
+message GetOverviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+}
+
+message GetOverviewResponse {
+  SiemStatus siem = 1; // Đợt 2 thêm smtp, Đợt 3 thêm nguồn IoC.
+}
+
+// Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
+enum ConnectionState {
+  CONNECTION_STATE_UNSPECIFIED = 0; // Không có trong phản hồi.
+  CONNECTION_STATE_NOT_CONFIGURED = 1; // Chưa khai.
+  CONNECTION_STATE_DISABLED = 2; // Đang tắt.
+  CONNECTION_STATE_CONNECTED = 3; // Đang gửi.
+  CONNECTION_STATE_RECONNECTING = 4; // Bật nhưng chưa nối được.
+  CONNECTION_STATE_SECRET_REQUIRED = 5; // Phải nạp lại chứng chỉ và khoá.
+}
+
+message SiemStatus {
+  ConnectionState state = 1;
+  optional google.protobuf.Timestamp last_sent_at = 2; // Lần gần nhất ghi được lên kết nối.
+  string last_error_code = 3; // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
+  optional google.protobuf.Timestamp last_error_at = 4;
+  uint64 pending_messages = 5; // Bản tin trên topic chưa xử lý.
+  optional google.protobuf.Timestamp oldest_pending_at = 6;
+  google.protobuf.Timestamp updated_at = 7; // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
+  repeated SiemGap gaps = 8; // Khoảng chưa gửi còn gửi lại được, mới trước.
+  optional SiemResend resend = 9; // Lần gửi lại gần nhất.
+}
+
+message SiemGap {
+  google.protobuf.Timestamp from = 1;
+  optional google.protobuf.Timestamp to = 2; // Vắng: SIEM còn đang tắt.
+  bool resent = 3;
+  string id = 4; // Để gửi lại đúng khoảng này.
+  bool lost = 5; // true: topic đã xoá bản ghi, không gửi lại được.
+}
+
+message SiemResend {
+  string id = 1;
+  string state = 2; // running, done, cancelled hoặc failed.
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+  uint64 sent_count = 5;
+  optional google.protobuf.Timestamp sent_until = 6; // Giờ trên topic của bản tin cuối đã gửi.
+  string error_code = 7; // SIEM_DISABLED, DESTINATION_CHANGED, RANGE_EXPIRED, hoặc mã kết nối gần nhất khi đang thử lại.
+}
+
+message GetSiemConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message CertificateInfo {
+  string subject = 1; // Để người dùng nhận ra chứng chỉ đã nạp.
+  google.protobuf.Timestamp not_after = 2; // Hạn dùng.
+}
+
+message GetSiemConfigResponse {
+  uint64 version = 1; // 0: chưa khai.
+  string host = 2;
+  uint32 port = 3;
+  uint32 min_severity = 4; // 2–5.
+  bool enabled = 5;
+  repeated CertificateInfo ca = 6; // Rỗng: dùng CA hệ thống.
+  optional CertificateInfo client_certificate = 7; // Vắng: không dùng.
+  bool secret_readable = 8; // false: phải nạp lại khoá.
+}
+
+message SaveSiemConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  uint64 version = 3; // Bản người dùng đang sửa; 0 khi khai lần đầu.
+  string host = 4;
+  uint32 port = 5;
+  uint32 min_severity = 6;
+  bool enabled = 7;
+  optional string ca_pem = 8; // Vắng: giữ; rỗng: dùng CA hệ thống; khác rỗng: thay.
+  optional ClientCertificate client_certificate = 9; // Vắng: giữ.
+}
+
+message ClientCertificate {
+  bool remove = 1; // true: bỏ chứng chỉ phía EDR; hai trường dưới phải rỗng.
+  string cert_pem = 2; // Chứng chỉ kèm chuỗi trung gian.
+  bytes key_pem = 3; // Khoá riêng dạng PEM, không mã hoá mật khẩu. bytes để hai bên xoá được sau khi dùng.
+}
+
+message SaveSiemConfigResponse {
+  uint64 version = 1;
+}
+
+message TestSiemRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message TestSiemResponse {
+  bool written = 1; // true: đã ghi lên kết nối; không nghĩa là SIEM đã đọc.
+  string code = 2; // EDR-TEST-…, có khi written.
+  string error_code = 3; // Mã ở mục 4.3; PEER_NOT_CLOSING có thể đi cùng written.
+}
+
+message StartSiemResendRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  google.protobuf.Timestamp from = 3; // Bỏ qua khi có gap_id.
+  google.protobuf.Timestamp to = 4; // Bỏ qua khi có gap_id.
+  string gap_id = 5; // Khác rỗng: gửi lại đúng khoảng chưa gửi này, theo offset.
+}
+
+message StartSiemResendResponse {
+  string id = 1;
+}
+
+message CancelSiemResendRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  string id = 3;
+}
+
+message CancelSiemResendResponse {}
+```
+
+Trần: CA và chứng chỉ PEM tối đa 64 KiB mỗi trường; `gaps` tối đa 20; yêu cầu gRPC trong trần mặc định 4 MiB.
+
+Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng, dấu cách hay `%`; `ca_pem` và `cert_pem` chỉ gồm khối `CERTIFICATE` (mục 4.4), `ca_pem` có ít nhất một chứng chỉ CA; `key_pem` đúng một khối khoá riêng; chứng chỉ và khoá khớp nhau (`tls.X509KeyPair`) và chứng chỉ còn hạn. Lưu không nối thử: bản thử là nút riêng.
+
+### 9.2 REST
+
+| Tuyến | Quyền | Trả | Lỗi riêng |
+| --- | --- | --- | --- |
+| `GET /api/v1/integrations` | `integrations.read` | Tình trạng (`SiemStatus`) | — |
+| `GET /api/v1/integrations/siem` | `integrations.write` | Cấu hình | — |
+| `PUT /api/v1/integrations/siem` | `integrations.write` | `{version}` | 409 `INTEGRATION_VERSION_CONFLICT`, 422 `VALIDATION_FAILED` kèm `fields` |
+| `POST /api/v1/integrations/siem/test` | `integrations.write` | `{written, code, error_code}` | 409 `SIEM_NOT_CONFIGURED` |
+| `POST /api/v1/integrations/siem/resends` (`{from, to}` hoặc `{gap_id}`) | `integrations.write` | 202 `{id}` | 422 (`from`, `to`, `gap_id`), 409 `SIEM_DISABLED`, `SIEM_RESEND_RUNNING` |
+| `POST /api/v1/integrations/siem/resends/{resend_id}/cancel` | `integrations.write` | 200 | 404, 409 `SIEM_RESEND_NOT_RUNNING` |
+
+Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256 KiB (`readJSONWithin`; trần chung 8 KiB); API Gateway đổi `key_pem` sang `[]byte` và xoá cùng thân yêu cầu sau khi chuyển.
+
+Mọi tuyến: 400 `INVALID_REQUEST`, 401, 403, 503 `TEMPORARILY_UNAVAILABLE` (Integration Service dừng, hoặc `EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR` rỗng).
+
+## 10. Quyền và kiểm toán
+
+| Quyền | Vai trò | Gồm |
+| --- | --- | --- |
+| `integrations.read` | Cả ba | Tình trạng, lỗi gần nhất, số chờ, khoảng chưa gửi, tiến độ gửi lại. Không có địa chỉ hay cấu hình |
+| `integrations.write` | Administrator | Xem và sửa cấu hình, bản thử, gửi lại, huỷ gửi lại |
+| `email_rules.write` | Administrator | Đợt 2 |
+
+Identity & Access thêm các tuyến và quyền trên; lần bị từ chối được nó ghi kiểm toán như mọi tuyến khác. Không quyền nào theo nhóm: SIEM nhận mọi cảnh báo (Q17).
+
+| Hành động kiểm toán | `details` (không bao giờ có bí mật) | Ghi cùng giao dịch với |
+| --- | --- | --- |
+| `integration.siem.save` | Trường đã đổi, host, port, min_severity, enabled, CA (sha256), chứng chỉ phía EDR (sha256) | Cấu hình |
+| `integration.siem.test` | Mã bản thử, host, port | Giao dịch riêng **trước** khi nối; không ghi được thì không gửi, trả 503 |
+| `integration.siem.test_result` | Mã bản thử, `error_code` | Sau khi gửi, bằng `context.WithoutCancel` nên người gọi huỷ yêu cầu không xoá được dấu vết |
+| `integration.siem.resend` | `from`, `to`, `gap_id` | `siem_resend` |
+| `integration.siem.resend_cancel` | ID lần gửi lại | `siem_resend` |
+
+Bản ghi vào `audit_events` rồi `audit_outbox`, gửi lên topic `audit`. `auditcontract` thêm `integration-service` vào danh sách nơi gửi và nơi gửi mốc đầy đủ; Identity & Access nâng cấp trước.
+
+## 11. Trang Tích hợp
+
+Một mục mới **Tích hợp** trên thanh điều hướng, mọi vai trò. Một thẻ cho SIEM; Đợt 2, 3 thêm thẻ.
+
+| Tình huống | Người dùng thấy |
+| --- | --- |
+| Chưa khai | "Chưa khai SIEM". Administrator thấy form |
+| Đang tắt | "Đang tắt", các khoảng chưa gửi |
+| Đang gửi | "Đang gửi", lần gửi cuối, số chờ |
+| Đang nối lại | "Không nối được", mã lỗi thành câu, từ lúc nào, số chờ, bản chờ cũ nhất |
+| Phải nạp lại khoá | "Không mở được khoá đã lưu, hãy nạp lại chứng chỉ và khoá" |
+| Đang gửi lại | "Đang gửi lại khoảng …, đã gửi N dòng, tới HH:MM", nút Huỷ (Administrator) |
+| Khoảng chưa gửi | "Chưa gửi: từ … đến …" và nút **Gửi lại** đúng khoảng đó (Administrator) |
+| Khoảng đã mất | "Đã mất: từ … đến …, quá hạn lưu, không gửi lại được" |
+| Không lấy được tình trạng (503) | "Không lấy được tình trạng tích hợp", nút thử lại; các trang khác vẫn chạy |
+| Số liệu cũ quá 1 phút | Ghi rõ giờ cập nhật cuối |
+| Không phải Administrator | Chỉ thẻ tình trạng, không có form hay nút ghi |
+
+Form (Administrator): địa chỉ, cổng (mặc định 6514), mức độ tối thiểu, CA (CA hệ thống, hoặc dán/chọn tệp PEM), chứng chỉ và khoá phía EDR (hiện "Đã lưu" kèm tên và hạn; không hiện lại khoá), công tắc Bật. Lỗi trường hiện tại ô. "Gửi bản thử" chỉ bấm được khi không còn thay đổi chưa lưu. Người khác đã lưu trong lúc đang sửa: báo xung đột, mời tải lại. Đổi địa chỉ, cổng hoặc CA thì form nói trước là phải nạp lại chứng chỉ và khoá. Không chữ nào nói "thành công" hay "SIEM đã nhận".
+
+## 12. Hành vi khi lỗi
+
+| Tình huống | Hệ thống làm gì | Người dùng thấy |
+| --- | --- | --- |
+| SIEM ngừng | Bản tin chờ trên topic (tối đa 7 ngày), nối lại giãn tới 30 giây | Đang nối lại; sau 15 phút có cảnh báo |
+| SIEM treo, không đọc | Cắt sau nhiều nhất 75 giây (Đ3), gửi lại | Như trên |
+| SIEM không đóng kết nối theo yêu cầu | Coi là đứt, gửi lại, nhịp đóng giãn tới 60 phút; bản tin mới vẫn đi | `PEER_NOT_CLOSING`, sau 15 phút có cảnh báo; SIEM thấy bản trùng |
+| SIEM hoặc bộ cân tải tự ngắt kết nối sớm | Gửi lại, co nhịp để đóng trước khi bị ngắt | `CONNECTION_LOST` một lúc; hạn dưới 10 giây thì có cảnh báo |
+| Redpanda ngừng | Luồng chờ; không nối lại SIEM vì việc này | Số chờ không đổi, lỗi đọc topic trong log |
+| PostgreSQL ngừng | Luồng dừng sau lô đang ghi, thử lại commit; API trả 503 | Trang báo không lấy được tình trạng |
+| Integration Service ngừng | Alert Management không bị ảnh hưởng; khởi động lại gửi tiếp | Trang báo không lấy được tình trạng |
+| Alert Management ngừng | SIEM vẫn nhận (đọc topic riêng) | Trang Cảnh báo lỗi; SIEM vẫn có dòng |
+| Identity & Access ngừng | Không kiểm được quyền, API trả 503; gửi SIEM vẫn chạy | Không vào được Console |
+| Bản tin sai hợp đồng | Bỏ qua, đếm, log | Không có |
+| Topic bị tạo lại | Gửi mọi bản ghi của topic mới | SIEM có thể nhận trùng |
+| SIEM ngừng quá 7 ngày | Đọc từ bản cũ nhất còn lại, ghi khoảng đã mất | Cảnh báo Cao từ ngày thứ 5; khoảng đã mất ở trang Tích hợp |
+| Mạng EDR chưa nhận ra | Không nối ra ngoài | `POLICY_UNREADY` |
+| Đồng hồ máy chủ nhảy tới | Dòng chưa xác nhận không bị bỏ | Không có |
+
+## 13. Cấu hình, số đo, triển khai
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `EDR_INTEGRATION_SERVICE_DATABASE_URL` | bắt buộc | Role runtime |
+| `EDR_INTEGRATION_SERVICE_KAFKA_BROKERS` | bắt buộc | |
+| `EDR_INTEGRATION_SERVICE_GRPC_ADDR` | `:8080` | |
+| `EDR_INTEGRATION_SERVICE_INTERNAL_CA_FILE`, `_CERT_FILE`, `_KEY_FILE` | `/etc/edr/internal-tls/…` | mTLS server |
+| `EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR`, `_SECRET_KEY_VERSION` | `/etc/edr/integration-key`, `v1` | |
+| `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS` | rỗng | Danh sách CIDR; giá trị sai thì không khởi động |
+| `EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME` | `edr-server` | 1–255 ký tự ASCII in được |
+| `EDR_API_GATEWAY_ORIGIN` | đã có | Chỉ để chặn địa chỉ của chính server |
+| `EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR` | rỗng | Rỗng: các tuyến tích hợp trả 503 |
+
+Cửa sổ 5 phút, nhịp đóng sạch 45 giây (giãn tới 60 phút), hạn ghi, hạn chờ đóng và `TCP_USER_TIMEOUT` 30 giây, khoẻ lại 5 phút, ngưỡng 15 phút và 5 ngày, tốc độ gửi lại 500 dòng/giây là hằng trong mã; test tiêm giá trị ngắn qua tuỳ chọn khi dựng.
+
+Số đo: `edr_integration_siem_lines_total{stream}`, `edr_integration_siem_connected`, `edr_integration_siem_pending_messages`, `edr_integration_siem_connect_failures_total{code}`, `edr_integration_siem_skipped_total{reason}` (`severity`, `invalid`, `expired`), histogram `edr_integration_siem_send_delay_seconds` (từ giờ trên topic tới lúc ghi). Prometheus thu từ cổng quản trị như các service khác; có `/healthz`, `/readyz` (chưa sẵn sàng khi không đọc được PostgreSQL quá 1 phút).
+
+**Lab (Compose).** Mạng mới `external` là "mạng của tổ chức". `integration-service` vào `backend`, `data`, `external`. Bộ nhận `siem-receiver` (Filebeat) chỉ vào `external`, có tên `siem.lab`. `scripts/lab-env.sh` sinh CA, chứng chỉ máy chủ `siem.lab` và một chứng chỉ phía EDR vào `deploy/compose/receiver-tls/`, như `store-tls`. Filebeat nhận bằng input `tcp` có `framing: rfc6587` và `ssl`, đọc đầu bằng processor `syslog` (`format: rfc5424`), đọc CEF bằng `decode_cef`, ghi JSON ra tệp trong volume. Máy chủ email (Đợt 2) và nguồn TAXII (Đợt 3) giả lập cũng chỉ vào `external`, nên không ca nào phải nới quy tắc chặn.
+
+**Redpanda** (`provision.sh`): tài khoản `integration-service`, `idempotentwrite`, đọc `alert`, ghi `alert` và `audit`, đọc và ghi offset của group `edr-integration-service-siem-v1`; `rpk topic alter-config alert --set message.timestamp.type=LogAppendTime` (Đ8). PostgreSQL: `provision integration_service`. Internal CA: thêm cặp server cho `integration-service`.
+
+**Thứ tự nâng cấp:** (1) job của PostgreSQL, Redpanda, Internal CA và khoá; (2) Identity & Access; (3) Alert Management; (4) Integration Service (chưa khai nên chưa gửi gì); (5) API Gateway và Console. `docker compose up` làm đúng thứ tự này bằng `depends_on`.
+
+**Đường lùi:** dừng `integration-service`, hạ API Gateway và Console; database giữ lại. Identity & Access bản cũ đưa bản ghi kiểm toán của service vào `audit_archive_reject` (bản gốc còn trong database của service). Alert Management bản cũ chỉ cho người có toàn bộ nhóm xem hai cảnh báo tích hợp. `LogAppendTime` giữ được.
+
+## 14. Kiểm thử
+
+Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: bản tin trên `alert` và gRPC một đầu, máy chủ TLS do test điều khiển đầu kia, PostgreSQL và Redpanda thật, đồng hồ tiêm.
+
+| Seam | Kịch bản | Dấu hiệu đúng |
+| --- | --- | --- |
+| unit | Dòng CEF theo bộ mẫu ở `alertcontract/testdata/cef/` (tên Máy, số Máy, IoC, 15 Máy) | Đúng từng byte; 15 Máy ra 10 tên, `cn1=15` |
+| unit, fuzz | Đầu vào bất kỳ, gồm xuống dòng, gạch đứng, dấu bằng, ký tự điều khiển, chuỗi 4 byte | Một dòng, UTF-8 hợp lệ, ≤ 8.000 byte, trường bỏ đúng thứ tự (Đ4) |
+| unit | Chính sách địa chỉ với từng dải ở mục 4.2, gồm IPv4 lồng IPv6 và tên nhiều IP | IP bị chặn không bao giờ được nối; IP nội bộ tổ chức nối được |
+| 2 | CA sai, tên sai, hết hạn, đòi chứng chỉ phía EDR | Đúng mã ở mục 4.3 |
+| 2 | `127.0.0.1`, `169.254.169.254`, host PostgreSQL; tên đổi sang chúng sau khi lưu | Phía đích không thấy kết nối nào |
+| 2 | Lưu với đích mới mà không nạp lại khoá; sửa host thẳng trong database | 422 `SECRET_REQUIRED`; bản mã không mở được (Đ1) |
+| 2 | Xoá tệp khoá rồi khởi động lại | Service chạy, `secret_required`, nạp lại thì gửi được |
+| 2 | Nạp bí mật mã gỡ đã lưu bằng gói mới | Mở được |
+| 2 | Hai lần lưu cùng `version`; kiểm toán lỗi | Lần sau bị từ chối; cấu hình không đổi |
+| 2 | Bật, gửi, tắt, gửi thêm, bật | Phần lúc tắt không tới; khoảng chưa gửi đúng; phần trước khi bật không tới |
+| 2 | Máy chủ ngừng đọc, giữ kết nối quá 5 phút (đồng hồ tiêm), rồi đứt | Mọi dòng trong bộ đệm được gửi lại (Đ2) |
+| 2 | Máy chủ ngừng đọc khi đang gửi nhiều (đầy bộ đệm) và khi chỉ có vài dòng | Cắt sau khoảng 30 giây, và sau nhiều nhất một nhịp cộng 30 giây (Đ3); dừng service lúc đó vẫn thoát trong hạn |
+| 2 | Máy chủ không đóng sau FIN, chạy lâu với bản tin mới tới đều | Mọi ID tới ít nhất một lần; nhịp giãn dần; `down_since` không bị xoá; có một cảnh báo |
+| 2 | Máy chủ tự ngắt kết nối rảnh sau 60 giây và sau 15 giây; ngắt mọi kết nối sau 10 phút, ngay sau một đợt treo hai giờ | 60 giây: không lần gửi lại nào. Hai ca kia: nhịp co, không mất ID, `down_since` được xoá |
+| 2 | Máy chủ gửi `close_notify` rồi RST | Coi là đứt, gửi lại |
+| 2 | Tắt khi còn dòng chưa xác nhận, lúc đang gửi lại và lúc mất kết nối, rồi gửi lại khoảng | Đủ mọi ID |
+| 2 | Tắt rồi bật nhanh khi luồng đang kẹt, PostgreSQL ngừng 2 phút; đồng hồ lùi | Không kẹt, khoảng đúng theo offset |
+| 2 | Tạo lại topic khi đang chạy | Nhận ra trong một vòng theo dõi, gửi đủ bản mới |
+| 2 | Topic cắt phần đang chờ, và cắt giữa một lần gửi lại | Khoảng `lost` và cảnh báo Cao; lần gửi lại `failed` với `RANGE_EXPIRED` |
+| 2 | Topic cùng ID nhưng ngắn lại (cắt đuôi), cả khi còn dòng `siem_sent` thấp hơn cuối mới, rồi có bản mới | Bản mới tới SIEM; có cảnh báo Cao |
+| 2 | Huỷ một lần gửi lại khoảng 6 ngày trước khi còn dòng chưa xác nhận, rồi cho SIEM ngừng 5 ngày (đồng hồ tiêm) | Không cảnh báo tồn giả; đúng một cảnh báo Cao khi phần chờ thật đủ 5 ngày |
+| 2 | SIEM không nối được ngay từ lúc bật; service bị giết khi đang nối | `down_since` đặt từ lần thất bại đầu; số chờ và tuổi vẫn tăng; có cảnh báo |
+| 2 | Đứt giữa lúc đang gửi lại, broker ngừng 6 phút, khởi động lại | Không thiếu ID nào (dòng chỉ xác nhận tới `to_offset`) |
+| 2 | Đổi đích khi đang gửi lại | Lần gửi lại `cancelled` với `DESTINATION_CHANGED`; đích cũ không nhận thêm |
+| 2 | Dán tệp gộp chứng chỉ và khoá vào ô chứng chỉ hoặc ô CA | 422; database không có khoá dạng rõ |
+| unit | `host` là `::1%lo`, `::ffff:127.0.0.1%lo` | Từ chối lúc lưu và trong `Control` |
+| 2 | Gửi bản thử rồi huỷ yêu cầu giữa chừng; kiểm toán lỗi | Có bản ghi ý định; không ghi được thì không nối |
+| 2 | Giết service trước ghi, sau ghi trước commit, sau commit, giữa lần gửi lại (mục 6.5) | Đủ ID; dòng trùng giữ ID; lần gửi lại chạy tiếp |
+| 2 | Khôi phục PostgreSQL (`pg_dump`) khi dừng và khi đang chạy; tạo lại topic | Không thiếu ID nào (Đ11) |
+| 2 | Bản ghi hỏng xen giữa | Bản sau vẫn tới, số đo tăng |
+| 2 | Gửi lại khoảng trong khi bản mới tới; khoảng 8 ngày trước; lần thứ hai; huỷ; tắt SIEM khi đang gửi lại | Bản mới không chậm hơn; bị từ chối đúng lý do; ≤ 500 dòng/giây (Đ7); một bản ghi kiểm toán mỗi lần |
+| 2 | SIEM ngừng 14 rồi 16 phút; chập chờn 2 giờ; tồn 5 ngày; tắt SIEM đang hỏng (đồng hồ tiêm) | Không báo; một cảnh báo Trung bình; không thêm cảnh báo cùng ngày; một cảnh báo Cao (Đ6) |
+| 2 | Giết service giữa đổi tình trạng và gửi outbox | Đúng một cảnh báo |
+| Alert Management | Người giới hạn nhóm mở danh sách | Thấy hai cảnh báo tích hợp, không đổi được trạng thái |
+| 2 | SOC Analyst, Read-only gọi tuyến ghi; tìm PEM khoá trong log, bus, kiểm toán, phản hồi | Bị từ chối và có kiểm toán; không thấy |
+| 1 | KT-05 gây cảnh báo, tên luật có tiếng Việt, gạch đứng, xuống dòng | Filebeat đọc đúng trường; p95 ≤ 5 giây từ giờ trên topic |
+| 1 | `lab-console`: khai, gửi thử, tắt, bật, gửi lại, Read-only, bàn phím | Đúng như mục 11 |
+| 1 | `lab-upgrade` từ cuối Phase 4 | SIEM chưa khai; luật và cảnh báo cũ chạy |
+| 1 | `lab-siem` (mới): 10.000 bản tin tổng hợp do một công cụ lab gửi bằng danh tính `detection-engine`; giết Filebeat rồi Integration Service giữa chừng; Filebeat ngừng tới khi tồn 10.000 rồi chạy lại | Tập ID ở Filebeat bằng tập ID đã gửi; hết tồn ≤ 5 phút; in số đo |
+
+Ca 10.000 bản tin chạy ở `make lab-siem`, project Compose tạm như `lab-events`, có trong `make check` và CI. Ngưỡng Q40 không đạt thì báo số thật cho người dùng, không tự nới.
+
+## 15. Tài liệu sửa sau khi duyệt
+
+| Tài liệu | Sửa |
+| --- | --- |
+| [04.3](../03-kien-truc-backend.md) | 8.1 (Integration Service), 11.7 (dẫn LLD này, địa chỉ bị chặn, đóng sạch), 12.1 (`alert` dùng `LogAppendTime`), 12.2 (database mới), 18 (danh mục) |
+| [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md) | Thêm hệ quả: đóng sạch định kỳ làm mức xác nhận |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: ba quyền hết là đề xuất |
+| [06.19](19-alert-management.md) | 3.2 (hai loại cảnh báo), 6.1 (xem chung), 7 (trường CEF mới) |
+| [Danh mục](README.md) | Một dòng cho LLD này |
+| `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh` | Container mới, `lab-siem`, cặp proto |
+
+## 16. Thứ tự làm
+
+| Bước | Ticket | Nội dung |
+| --- | --- | --- |
+| 1 | [02](../../.scratch/phase-5-siem-email-tip/issues/02-dong-cef-co-ten-may-va-gia-tri-ioc.md) | Chuyển hàm CEF sang `alertcontract`, thêm trường và trần; sửa bộ mẫu |
+| 2 | [03](../../.scratch/phase-5-siem-email-tip/issues/03-trang-tich-hop.md) | Khung service, database, danh tính, `GetOverview`, trang Tích hợp |
+| 3 | [04](../../.scratch/phase-5-siem-email-tip/issues/04-khai-siem-va-gui-ban-thu.md) | `secretbox`, cấu hình, bản thử, Filebeat trong lab |
+| 4 | [05](../../.scratch/phase-5-siem-email-tip/issues/05-tu-choi-ket-noi-sai-chung-chi-hoac-vao-edr.md) | Đủ mã lỗi TLS và chính sách địa chỉ |
+| 5 | [06](../../.scratch/phase-5-siem-email-tip/issues/06-canh-bao-hien-o-siem.md) | Luồng gửi, bật |
+| 6 | [07](../../.scratch/phase-5-siem-email-tip/issues/07-siem-hong-roi-chay-lai-khong-sot.md) | Cửa sổ chưa xác nhận, đóng sạch, `lab-siem` |
+| 7 | [08](../../.scratch/phase-5-siem-email-tip/issues/08-tat-bat-lai-va-gui-lai-khoang-gio.md) | Tắt, khoảng chưa gửi, gửi lại |
+| 8 | [09](../../.scratch/phase-5-siem-email-tip/issues/09-biet-siem-dang-hong.md) | Theo dõi, cảnh báo hệ thống |
+| 9 | [10](../../.scratch/phase-5-siem-email-tip/issues/10-nghiem-thu-dot-1.md) | Nghiệm thu |
+
+## 17. Việc còn mở
+
+| # | Việc | Căn cứ | Ai quyết, khi nào |
+| --- | --- | --- | --- |
+| 1 | SIEM thật có đóng kết nối theo FIN, có hạn ngắt kết nối dưới 45 giây, nhận dòng 8.000 byte và đòi chứng chỉ phía EDR không | Mục 6.3, 7.3; việc 5.3 của kế hoạch | Người triển khai, khi có SIEM (việc 7.4) |
+| 2 | Địa chỉ của máy chủ EDR ngoài địa chỉ Web Console (nhiều card mạng) phải khai bằng `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS`; tài liệu cài đặt phải nói | Đ9 | Phase 7 |
+| 3 | Nhiều bản Integration Service cùng chạy: chỉ một bản gửi nhờ khoá; chưa thử | Mục 6.2 | Khi làm bản nhiều máy |
+| 4 | Topic `alert` mất phần đuôi rồi có bản mới vượt qua `next_offset` trước khi service kịp kiểm (service đang dừng lúc đó): so offset không nhận ra, các bản mới nằm dưới `next_offset` không được gửi. Lab một broker; cần nhiều bản sao thì phần đuôi không mất | Mục 6.2 | Khi làm kho bus nhiều máy (việc 7 của kế hoạch) |
+
+## 18. Kiểm tra bản nháp
+
+Ngày 28/12/2026.
+
+- **Đã chạy, PostgreSQL 16.16** (container tạm không mạng, đã xoá): DDL mục 5 bằng role migration; bằng role runtime chạy các câu ở mục 6.2, 6.3, 8 và các ràng buộc. Hai lô trong một giây giữ offset nhỏ hơn; dời vị trí sai giá trị đang giữ không đổi dòng nào; phiên mới đóng sạch giữa chừng chỉ xác nhận dòng nằm hẳn trước chỗ đã ghi, dòng chưa gửi lại hết ở lại và phiên sau bắt đầu từ đó; dòng đã xác nhận còn trong 5 phút vẫn được gửi lại; ghi thêm cùng giây làm dòng thành chưa xác nhận; `alert_outbox` đọc và xoá được; khoá lẻ chứng chỉ, bật thiếu offset, khoảng mở thứ hai và lần gửi lại thứ hai bị từ chối; bản ghi kiểm toán tự vào hàng chờ, runtime không xoá được. Khoảng chưa gửi đóng được với giờ lùi; lần gửi lại theo khoảng nhận giờ ngược, theo giờ thì bị từ chối.
+- **Đã chạy, buf** trên bản chép của `proto/` thêm khối ở mục 9.1: `lint`, `build`, `breaking` đạt.
+- **Review độc lập:** ba vòng và một lượt kiểm lại phần sửa. Vòng một: 10 lỗi, nặng nhất là SIEM không đóng kết nối làm kẹt, SIEM hỏng mà không có cảnh báo, địa chỉ IPv6 có vùng lách chặn, khoá riêng lưu dạng rõ khi dán nhầm PEM. Vòng hai: 5 lỗi mất dữ liệu hoặc kẹt, không còn lỗi quyền (khoảng chưa gửi theo giờ, nhịp đóng chỉ giãn mà không co, topic tạo lại hay cắt lúc đang chạy). Vòng ba, chỉ phần máy trạng thái: 2 lỗi nhỏ. Lượt kiểm lại: 1 chỗ của lỗi offset vượt cuối topic, đã sửa đúng theo đề xuất. Mỗi lỗi đã sửa có ca ở mục 14.
+- **Chưa chạy:** Filebeat (cấu hình input, `decode_cef` và tên trường đầu ra; kiểm ở ticket 04); `LogAppendTime` trên Redpanda (ticket 06); hành vi đóng kết nối và `TCP_USER_TIMEOUT` (test ở ticket 07); chưa có mã Go.

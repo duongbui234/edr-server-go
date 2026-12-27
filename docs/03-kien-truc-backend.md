@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.18 |
+| Phiên bản | 1.19 |
 | Ngày | 27/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -48,6 +48,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 26/12/2026 (v1.17).** Nghiệm thu Đợt 4 của [Phase 4](../.scratch/phase-4-policy-lenh/spec.md) (ticket 40). (1) Huỷ đăng ký, cài lại, mã gỡ, tin gỡ và cấp lại bí mật chạy từ Console tới Agent và về. Sửa theo: dòng Hiện trạng của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3. Sơ đồ vòng đời của 9.7 không còn khung nét đứt. Dòng này giải quyết phần "Chưa sửa theo" của v1.16. Chưa sửa theo: không có.
 
 **Thay đổi 27/12/2026 (v1.18).** Theo ba vòng hỏi Phase 5 (người dùng, 27/12/2026; bảng Q1–Q40 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5)); chưa có mã. (1) Alert sink không còn là container Vector riêng mà là một phần của Integration Service, viết bằng Go ([ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md)). Sửa theo: mục 4, 7, 8.1, 9.10 bước 14, 11.4, 11.7, 12.1, sơ đồ của mục 1 và 9.10. (2) SIEM chỉ nhận cảnh báo, chỉ CEF; nhánh SIEM của Event sink không thuộc Phase 5. Sửa theo: mục 7, 8.1, 11.4. (3) Quy tắc email xét ở mọi bản tin, không chỉ lúc tạo cảnh báo. Sửa theo: mục 9.12 bước 8, 9. (4) Nguồn IoC có kéo thử, trần và bản kéo chờ xác nhận; nhập được tệp STIX. Sửa theo: mục 9.11 bước 1–5. (5) Integration Service gửi cảnh báo hệ thống khi kết nối hỏng. Sửa theo: mục 12.1. (6) Việc mở 11, và việc mở mới 18 về proxy. Sửa theo: mục 17, 18. Chưa sửa theo: các dòng Hiện trạng, khung nét đứt, mục 12.2 và 16, sửa khi mã xong.
+
+**Thay đổi 28/12/2026 (v1.19).** Theo [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) đã duyệt (tự duyệt, 28/12/2026); chưa có mã. (1) Topic `alert` ghi giờ broker nhận thay cho giờ của bên gửi (Đ8). (2) Gửi SIEM chỉ coi một dòng là xong khi SIEM đóng sạch kết nối; EDR đóng và mở lại kết nối định kỳ (Đ2). Sửa theo: mục 11.7, 12.1, 18; [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md), 06.23 mục 1.2, danh mục LLD. Chưa sửa theo: mã, sửa cùng ticket của Đợt 1.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -602,7 +604,7 @@ Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước
 - **Ba việc không kéo nhau hỏng.** Máy chủ email treo thì SIEM vẫn nhận cảnh báo và IoC vẫn được kéo.
 - **Bắt buộc TLS** với cả ba, không có lựa chọn bỏ kiểm chứng chỉ. Nạp được CA nội bộ của tổ chức.
 - **Địa chỉ đích.** Được nối tới IP nội bộ của tổ chức. Loopback, link-local và mạng container của EDR bị chặn, để tài khoản quản trị bị chiếm không dùng service này dò PostgreSQL hay Redpanda.
-- **Syslog không có xác nhận.** Service chỉ biết đã ghi lên kết nối. Console không ghi "SIEM đã nhận".
+- **Syslog không có xác nhận.** Service chỉ biết đã ghi lên kết nối. Console không ghi "SIEM đã nhận". Tín hiệu mạnh nhất là SIEM đóng sạch kết nối khi được yêu cầu, nên service đóng và nối lại định kỳ rồi mới coi các dòng là xong ([06.22 mục 6.3](06-thiet-ke-chi-tiet/22-integration-service.md#63-khi-nào-một-dòng-được-coi-là-xong)).
 
 ## 12. Dữ liệu và giao tiếp
 
@@ -624,6 +626,8 @@ Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 
 Agent Management có hai consumer group: `edr-agent-management-cmdresult-v1` đọc `agent.cmdresult` và `edr-agent-management-scan-v1` đọc `agent.scan`. Cả hai thử lại không giới hạn khi PostgreSQL tạm thời không ghi được, còn bản tin hỏng thì đếm và bỏ qua ([LLD 9.3 mục 6.4](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)).
+
+Từ Phase 5, topic `alert` ghi giờ broker nhận (`message.timestamp.type=LogAppendTime`), để khoảng giờ gửi lại sang SIEM không phụ thuộc đồng hồ của bên gửi. Consumer group `edr-integration-service-siem-v1` chỉ dùng để xem độ trễ; vị trí đọc nằm ở PostgreSQL của Integration Service ([06.22 mục 6.2](06-thiet-ke-chi-tiet/22-integration-service.md#62-luồng-gửi)).
 
 Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agent có tên Máy và nhóm như cảnh báo của luật. Alert Management vẫn đọc khuôn cũ của Phase 1, dành cho bản ghi còn trên topic và dòng outbox do bản cũ ghi mà chưa gửi lúc nâng cấp ([06.19 mục 3.2](06-thiet-ke-chi-tiet/19-alert-management.md)).
 
@@ -765,6 +769,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) | Detection engine và luật | 9.10 |
 | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
+| [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Chưa có mã | 9.10 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
@@ -772,7 +777,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: Integration Service và gửi SIEM, email, nguồn IoC (Phase 5, mỗi đợt một bản); 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
+Chưa viết: phần email và nguồn IoC của Integration Service (Phase 5, Đợt 2 và 3, nối vào 06.22); 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

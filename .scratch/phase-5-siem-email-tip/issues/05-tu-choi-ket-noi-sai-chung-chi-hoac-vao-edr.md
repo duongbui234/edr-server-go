@@ -13,3 +13,4 @@
 - [ ] Tên miền trả về nhiều IP, trong đó có một IP bị chặn: không nối tới IP bị chặn.
 - [ ] IP nội bộ của tổ chức vẫn nối được.
 - [ ] Phần kiểm này nằm ở một chỗ, để SMTP và TAXII dùng lại mà không viết thêm luật.
+- [ ] Địa chỉ IPv6 có vùng (`::1%lo`, `::ffff:127.0.0.1%lo`) bị từ chối cả lúc lưu lẫn lúc nối (06.22 mục 4.2).
