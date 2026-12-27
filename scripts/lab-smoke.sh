@@ -1332,15 +1332,24 @@ holds_of() {
 # prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một
 # chuỗi. Job agent-management giữ hai số đo phạm vi chặn (06.1 Q50 bước 5);
 # Prometheus scrape 15 giây một lần nên ca dùng hàm này chờ bằng eventually.
-# Truy vấn được mã hoá "=", ">" và "<" để đi được trong query string.
+# Truy vấn được mã hoá "=", ">", "<", "{", "}" và dấu nháy kép để đi được
+# trong query string.
 prom_has() {
   local query="${1//=/%3D}"
   query="${query//>/%3E}"
   query="${query//</%3C}"
+  query="${query//\{/%7B}"
+  query="${query//\}/%7D}"
+  query="${query//\"/%22}"
   grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
 check "Prometheus scrape số đo xuất tệp của Event Search" eventually 60 prom_has edr_event_export_stored_bytes
+# "up" do chính Prometheus sinh ra cho mỗi đích: bằng 1 khi lần thu gần nhất
+# thành công. Đây là bằng chứng Prometheus gọi được cổng quản trị của
+# Integration Service (LLD 06.22 mục 13) trước khi service có số đo riêng.
+check "Prometheus thu được số đo của Integration Service" \
+  eventually 60 prom_has 'up{job="integration-service"}==1'
 backup_dir="$(mktemp -d)"
 # Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
 # set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
