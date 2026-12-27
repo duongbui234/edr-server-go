@@ -17,3 +17,6 @@
 - [ ] Hai Administrator cùng sửa: người lưu sau, dựa trên dữ liệu đã cũ, bị từ chối.
 - [ ] SOC Analyst và Read-only gọi thẳng API ghi thì bị từ chối, có bản ghi kiểm toán.
 - [ ] Tìm bí mật trong log, bus, kiểm toán, lỗi và phản hồi API: không có.
+- [ ] Đổi địa chỉ, cổng hay CA mà không nạp lại chứng chỉ và khoá phía EDR thì bị từ chối ([06.22](../../../docs/06-thiet-ke-chi-tiet/22-integration-service.md) Đ1).
+- [ ] Dán tệp gộp chứng chỉ và khoá vào ô chứng chỉ hay ô CA thì bị từ chối (06.22 mục 4.4).
+- [ ] Bản thử được ghi kiểm toán trước khi nối; huỷ yêu cầu giữa chừng vẫn còn dấu vết (06.22 mục 10).

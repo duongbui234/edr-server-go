@@ -13,4 +13,6 @@
 - [ ] Cảnh báo đi qua outbox, cùng giao dịch với lần đổi trạng thái. Giết Integration Service ở giữa thì không mất và không thành hai cảnh báo.
 - [ ] Mọi tài khoản thấy cảnh báo này, kể cả tài khoản giới hạn nhóm.
 - [ ] Các mốc thời gian được thử bằng đồng hồ tiêm vào, không chờ thật.
+- [ ] SIEM không đóng theo yêu cầu cũng bị coi là hỏng. Bản tin chờ đã bị topic xoá thì có cảnh báo mức Cao (06.22 mục 8).
+- [ ] Lần gửi lại đã huỷ hay đã hỏng không làm sinh hay làm mất cảnh báo tồn (06.22 mục 8).
 - [ ] Đổi cùng mã: bảng cảnh báo hệ thống ở [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) mục 3.2.
