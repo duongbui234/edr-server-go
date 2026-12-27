@@ -2,12 +2,14 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Chưa có mã |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Mới có mã hàm dựng CEF (ticket 02) |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
 
 **Thay đổi 28/12/2026** Bản đầu, cho Đợt 1 của Phase 5 (ticket 01). (1) **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2, sau ba vòng review độc lập (mục 18). Sửa theo: [danh mục](README.md), 04.3 v1.19 (mục 11.7, 12.1, 18), ADR 0017, 06.23 mục 1.2, ticket 04, 05, 07, 08, 09. Chưa sửa theo: 04.3 mục 8.1 và 12.2 (khi có mã), 06.19, `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh`, sửa cùng mã của ticket 02, 03, 09 và 10.
+
+**Thay đổi 28/12/2026** Ticket 02: viết mã hàm dựng CEF (tự duyệt, 28/12/2026). (1) `cn1` đếm **bản cài** khác nhau: bản tin và hồ sơ cảnh báo không mang ID Máy, nên một Máy được cài lại giữa cửa sổ được đếm hai lần. Sửa theo: mục 7.2. (2) Số cũ "dưới 3.000 byte" sai: `fileHash` và `src`/`c6a2` không có độ dài cố định. Hàm cắt mỗi giá trị theo trần hợp đồng trước khi ghép; dòng dài nhất còn lại dưới 7.000 byte, trần 8.000 giữ nguyên. Sửa theo: mục 7.3. (3) 06.19 mục 7 đã sửa cùng mã, giải quyết phần của ticket 02 trong dòng trên. Sửa theo: 06.19 mục 7, 8. Chưa sửa theo: không có phần nào mới.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -494,7 +496,7 @@ Một hàm trong `alertcontract` dựng dòng cho cả tệp xuất và SIEM. Ph
 | `externalId=` | ID bản tin (36 ký tự) | Không |
 | `start`, `end`, `cnt` | Của bản tin | Của cảnh báo |
 | `src` hoặc `c6a2`, `suser`, `fname`, `filePath`, `fileHash`, `dhost` | Từ bản tin; `dhost` là bản cài thấy muộn nhất có tên | Như hiện nay |
-| `cn1Label=HostCount cn1=` | Số ID Máy khác nhau trong bản tin (Đ5) | Số ID Máy khác nhau người xuất được xem |
+| `cn1Label=HostCount cn1=` | Số bản cài khác nhau trong bản tin (Đ5) | Số bản cài khác nhau người xuất được xem |
 | `cs4Label=Hosts cs4=` | Tối đa 10 tên khác nhau, mới thấy trước, ngăn bằng dấu phẩy; dấu phẩy trong tên thành dấu cách | Như SIEM, trong phạm vi |
 | `cs5Label=IoC cs5=` | Giá trị IoC đầy đủ, chỉ ở cảnh báo nguồn `ioc` | Có |
 | `cat`, `act` | `act` lấy từ sự kiện mẫu muộn nhất có giá trị | Như hiện nay |
@@ -513,7 +515,7 @@ RFC 5425 buộc bên nhận đọc được 2.048 byte và khuyên 8.192. Trần
 4. `fname`.
 5. `suser`.
 
-Bỏ cả trường, không cắt giữa giá trị, nên không bao giờ đứt giữa một ký tự. Sau bước 5, phần còn lại lớn nhất (tên luật 200 ký tự, `dhost` 255 ký tự bốn byte, các trường độ dài cố định) dưới 3.000 byte, nên mọi đầu vào đều vừa. Fuzz test giữ tính chất này.
+Bỏ cả trường, không cắt giữa giá trị, nên không bao giờ đứt giữa một ký tự. Trước khi ghép, hàm cắt mỗi giá trị theo trần của hợp đồng ([06.19 mục 3.1](19-alert-management.md#31-hợp-đồng-bản-tin)); dữ liệu đúng hợp đồng không bị cắt gì. Nhờ vậy sau bước 5 phần còn lại lớn nhất (tên luật 200 ký tự, `dhost` 255, `src` hoặc `c6a2` và `fileHash` 512, tất cả ký tự bốn byte) dưới 7.000 byte, nên mọi đầu vào đều vừa. `c6a2` (địa chỉ kèm tên card mạng) và `fileHash` không có độ dài cố định vì hợp đồng không kiểm nội dung của đối tượng. Unit test và fuzz test giữ tính chất này.
 
 ### 7.4 Bản thử
 

@@ -4,6 +4,7 @@ package alertmanagement_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -102,9 +103,9 @@ func TestExportAlertsBuildsFilesAndAudits(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(string(got.GetContent()), "\n"), "\n")
 	require.Len(t, lines, 2)
 	require.Contains(t, lines[0], "cs1="+alertID(3).String()+" ")
-	require.Contains(t, lines[0], " dhost=KT-01 cat=endpoint act=3 cs2Label=Status cs2=new ", "kết quả của sự kiện muộn nhất có giá trị")
+	require.Contains(t, lines[0], " dhost=KT-01 cn1Label=HostCount cn1=1 cs4Label=Hosts cs4=KT-01 cat=endpoint act=3 cs2Label=Status cs2=new ", "kết quả của sự kiện muộn nhất có giá trị")
 	require.Contains(t, lines[1], "cs1="+alertID(1).String()+" ")
-	require.Contains(t, lines[1], " src=192.0.2.10 suser=nva dhost=KT-01 cat=rule ")
+	require.Contains(t, lines[1], " src=192.0.2.10 suser=nva dhost=KT-01 cn1Label=HostCount cn1=1 cs4Label=Hosts cs4=KT-01 cat=rule ")
 	require.EqualValues(t, 1, l.auditExports(t, "success", "", "cef", ids(3, 1)))
 	require.EqualValues(t, 1, l.number(t, "SELECT count(*) FROM audit_events WHERE actor_id = $1 AND actor_ip = '192.0.2.7'", actor.GetUserId()))
 
@@ -153,6 +154,58 @@ func TestExportAlertsStaysInsideGroupScope(t *testing.T) {
 	_, names := sightings(t, got.GetContent())
 	require.Len(t, names, 1)
 	require.NotContains(t, string(got.GetContent()), "KT-02")
+}
+
+// TestExportAlertsCEFNamesMachinesInScope kiểm tệp CEF nêu số Máy, tối đa 10 tên
+// Máy (mới thấy trước) và giá trị IoC đầy đủ, và người bị giới hạn nhóm chỉ thấy số
+// và tên của Máy trong nhóm mình.
+func TestExportAlertsCEFNamesMachinesInScope(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	// machines gắn các bản cài 1 tới n vào bản tin. Số lớn hơn được thấy muộn hơn;
+	// bản cài trên lastOfA thuộc nhóm B, tức là các Máy mới nhất nằm ngoài nhóm A.
+	machines := func(n, lastOfA int) func(*alertcontract.Message) {
+		return func(m *alertcontract.Message) {
+			m.Agents, m.LastSeen = nil, baseDay.Add(time.Hour)
+			for i := 1; i <= n; i++ {
+				group := groupA
+				if i > lastOfA {
+					group = groupB
+				}
+				m.Agents = append(m.Agents, alertcontract.Agent{
+					ID: agentID(i), GroupID: group, Hostname: fmt.Sprintf("KT-%02d", i), LastSeen: baseDay.Add(time.Duration(i) * time.Second),
+				})
+			}
+		}
+	}
+	const hash = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f" // SHA-256 của tệp thử EICAR, 64 ký tự.
+	l.apply(t,
+		newMessage(t, 1, machines(15, 12)),
+		newMessage(t, 2, machines(3, 3)),
+		newMessage(t, 3, func(m *alertcontract.Message) {
+			m.Source = alertcontract.SourceIoC
+			m.IoC = &alertcontract.Indicator{Kind: "sha256", Value: hash}
+		}),
+	)
+	client := l.client(t)
+	// line xuất một cảnh báo và trả dòng CEF của nó.
+	line := func(actor *am.AdminActor, n int) string {
+		got, err := export(t, client, actor, formatCEF, ids(n)...)
+		require.NoError(t, err)
+		return string(got.GetContent())
+	}
+
+	require.Contains(t, line(everyGroup(), 1),
+		" dhost=KT-15 cn1Label=HostCount cn1=15 cs4Label=Hosts cs4=KT-15,KT-14,KT-13,KT-12,KT-11,KT-10,KT-09,KT-08,KT-07,KT-06 cat=rule ")
+	limited := line(inGroups(groupA), 1)
+	require.Contains(t, limited,
+		" dhost=KT-12 cn1Label=HostCount cn1=12 cs4Label=Hosts cs4=KT-12,KT-11,KT-10,KT-09,KT-08,KT-07,KT-06,KT-05,KT-04,KT-03 cat=rule ")
+	for _, outside := range []string{"KT-13", "KT-14", "KT-15"} {
+		require.NotContains(t, limited, outside, "Máy của nhóm B")
+	}
+	require.Contains(t, line(everyGroup(), 2), " cn1Label=HostCount cn1=3 cs4Label=Hosts cs4=KT-03,KT-02,KT-01 cat=rule ")
+	require.Contains(t, line(everyGroup(), 3), " cs5Label=IoC cs5="+hash+" cat=ioc ")
+	require.NotContains(t, line(everyGroup(), 2), "cs5", "cảnh báo không phải IoC")
 }
 
 // TestExportAlertsRefusesReadOnly kiểm Read-only không xuất được, kể cả cảnh báo họ
