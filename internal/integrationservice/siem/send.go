@@ -82,10 +82,12 @@ func orDefault(d time.Duration) time.Duration {
 // đọc hết những gì đã ghi.
 //
 // Trình tự: close_notify của TLS → FIN của TCP → đọc TLS tới khi máy chủ đóng → đọc
-// TCP tới FIN của máy chủ. Trả *outbound.Error: PEER_NOT_CLOSING khi quá limit,
-// CONNECTION_LOST khi bị cắt ngang (kể cả RST sau close_notify).
+// TCP tới FIN của máy chủ → chờ TCP máy chủ ACK mọi byte đã gửi. Trả *outbound.Error:
+// PEER_NOT_CLOSING khi quá limit mà máy chủ không đóng, CONNECTION_LOST khi bị cắt ngang
+// (kể cả RST sau close_notify) hoặc máy chủ đóng mà chưa nhận hết.
 func closeClean(conn *tls.Conn, limit time.Duration) error {
-	if err := conn.SetDeadline(time.Now().Add(limit)); err != nil {
+	deadline := time.Now().Add(limit)
+	if err := conn.SetDeadline(deadline); err != nil {
 		return &outbound.Error{Code: contract.CodeConnectionLost, Err: err}
 	}
 	if err := conn.CloseWrite(); err != nil { // close_notify: "không còn dữ liệu TLS".
@@ -103,7 +105,32 @@ func closeClean(conn *tls.Conn, limit time.Duration) error {
 	if _, err := io.Copy(io.Discard, raw); err != nil { // Tới FIN; RST hiện ra ở đây.
 		return closeError(err)
 	}
-	return nil
+	// FIN của máy chủ có thể tới trước khi dữ liệu của ta tới: nó đóng vì lý do riêng.
+	return waitAcked(raw, deadline)
+}
+
+// waitAcked chờ tới khi TCP đầu kia đã xác nhận mọi byte đã gửi, kể cả FIN, tối đa tới
+// deadline. Loopback và máy chủ ngoan thì đã xong ngay ở lần xem đầu.
+//
+// Trả *outbound.Error mang CONNECTION_LOST khi còn byte chưa tới lúc hết hạn hoặc socket
+// đã lỗi.
+func waitAcked(conn net.Conn, deadline time.Time) error {
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		return nil // Không phải TCP: không có hàng chờ ACK để hỏi.
+	}
+	for pause := time.Millisecond; ; pause = min(2*pause, 50*time.Millisecond) {
+		pending, err := unacked(tcp)
+		switch {
+		case err != nil:
+			return &outbound.Error{Code: contract.CodeConnectionLost, Err: err}
+		case pending == 0:
+			return nil
+		case !time.Now().Before(deadline):
+			return &outbound.Error{Code: contract.CodeConnectionLost, Err: fmt.Errorf("SIEM đóng khi còn %d byte chưa tới", pending)}
+		}
+		time.Sleep(pause) // Dịch vụ đang dừng thì abortAfter đóng socket và lần xem sau trả lỗi.
+	}
 }
 
 // closeError phân loại lỗi trong lúc đóng sạch.

@@ -28,6 +28,15 @@ type Session interface {
 	Load(ctx context.Context) (State, error)
 	// Apply áp lần bật hoặc lần tắt còn chờ, trong một giao dịch.
 	Apply(ctx context.Context, at time.Time) error
+	// Window đọc tóm tắt các dòng còn giữ, để biết phải gửi lại từ đâu.
+	Window(ctx context.Context) (Window, error)
+	// Confirm ghi một lần đóng sạch (mục 6.3), trong một giao dịch: xác nhận mọi dòng nằm
+	// hẳn trước next (partition → offset đã ghi tới), bỏ dòng vừa đã xác nhận vừa ghi
+	// trước at-keep, và ghi giờ đóng sạch.
+	Confirm(ctx context.Context, at time.Time, next map[int32]int64, keep time.Duration) error
+	// Reset đặt lại vị trí khi kho không còn khớp topic (mục 6.2): vị trí, dòng chờ, khoảng
+	// đã mất và cảnh báo hệ thống, trong một giao dịch.
+	Reset(ctx context.Context, at time.Time, reset Reset) error
 	// Commit ghi nhận một lô đã xử lý xong và dời vị trí. moved=false: vị trí trong kho
 	// khác giá trị luồng đang giữ (kho vừa được khôi phục), không có gì được ghi.
 	Commit(ctx context.Context, batch Batch) (moved bool, err error)
@@ -40,6 +49,19 @@ type Session interface {
 	Heartbeat(ctx context.Context, at time.Time) error
 	// Close nhả khoá gửi. Gọi đúng một lần.
 	Close()
+}
+
+// Window là phần đã ghi lên kết nối mà kho còn giữ của luồng chính.
+type Window struct {
+	Partitions map[int32]Sent // partition → tóm tắt các dòng; không có khoá là không còn dòng.
+	LastSentAt time.Time      // Lần gần nhất ghi được một dòng; zero khi chưa lần nào.
+}
+
+// Sent tóm tắt các dòng còn giữ của một partition.
+type Sent struct {
+	Oldest        int64     // Offset nhỏ nhất phải gửi lại khi mở phiên mới.
+	Unconfirmed   int64     // Offset nhỏ nhất chưa được SIEM xác nhận; -1 khi đã xác nhận hết.
+	UnconfirmedAt time.Time // Giờ trên topic của bản ghi ở Unconfirmed; zero khi là -1.
 }
 
 // State là ảnh chụp những gì quyết định luồng gửi làm gì tiếp.
@@ -63,7 +85,7 @@ type State struct {
 type Batch struct {
 	Partition int32
 	Held      int64     // Vị trí trong kho lúc đọc lô; chỉ dời khi kho còn đúng giá trị này.
-	From      int64     // Offset bản ghi đầu của lô; lớn hơn Held khi topic đã xoá một đoạn.
+	From      int64     // Offset bản ghi đầu của lô; nhỏ hơn Held khi đang gửi lại.
 	Next      int64     // Offset ngay sau bản ghi cuối đã xử lý.
 	FirstAt   time.Time // Giờ trên topic của bản ghi ở From.
 	Written   int       // Số dòng đã ghi lên kết nối; 0 thì không có gì để gửi lại.

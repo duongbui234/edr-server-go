@@ -28,6 +28,8 @@ const (
 	// phía EDR bằng một cảnh báo gửi sau bắt tay; không đọc thử thì lần ghi đầu vẫn
 	// "thành công" và bản tin mất mà không ai biết.
 	probeTimeout = time.Second
+	// userTimeout là TCP_USER_TIMEOUT của mọi kết nối ra ngoài (Đ3).
+	userTimeout = 30 * time.Second
 )
 
 // Target là một đích và thứ cần để tin nó.
@@ -46,6 +48,8 @@ type Dialer struct {
 	// Resolver phân giải tên máy đã khai; nil là của hệ thống. Test tiêm bộ phân giải
 	// giả để đổi địa chỉ của một tên mà không cần DNS thật.
 	Resolver *net.Resolver
+	// UserTimeout là TCP_USER_TIMEOUT của kết nối; 0 là 30 giây. Test đặt giá trị ngắn.
+	UserTimeout time.Duration
 }
 
 // preparer là chính sách phải nhận ra mạng quanh nó trước khi kiểm được địa chỉ
@@ -75,7 +79,7 @@ func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 		Resolver: d.Resolver, // nil: bộ phân giải của hệ thống.
 		// Control chạy sau khi phân giải tên và trước khi nối, với đúng địa chỉ sắp nối:
 		// tên miền đổi IP sau lúc lưu vẫn bị kiểm, và tên có nhiều IP chỉ thử IP được phép.
-		Control: func(_, address string, _ syscall.RawConn) error {
+		Control: func(_, address string, raw syscall.RawConn) error {
 			if err := d.check(address); err != nil {
 				var coded *Error
 				if errors.As(err, &coded) { // Chính sách tự nói mã, ví dụ POLICY_UNREADY.
@@ -84,6 +88,13 @@ func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 				return &Error{Code: contract.CodeAddressBlocked, Err: err}
 			}
 			allowed.Store(true)
+			limit := d.UserTimeout
+			if limit <= 0 {
+				limit = userTimeout
+			}
+			if err := setUserTimeout(raw, limit); err != nil {
+				return &Error{Code: contract.CodeConnectFailed, Err: fmt.Errorf("đặt TCP_USER_TIMEOUT: %w", err)}
+			}
 			return nil
 		},
 	}

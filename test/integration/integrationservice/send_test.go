@@ -235,6 +235,15 @@ func count(t *testing.T, metrics *prometheus.Registry, name string, labels ...st
 	return int(total)
 }
 
+// waitForSkipped chờ số đo bản tin không gửi theo lý do reason đạt want. Số đo tăng sau
+// khi giao dịch commit, nên thấy vị trí mới trong kho chưa chắc đã thấy số mới.
+func (s *sendLab) waitForSkipped(t *testing.T, reason string, want int) {
+	t.Helper()
+	eventually(t, func() bool {
+		return count(t, s.metrics, "edr_integration_siem_skipped_total", "reason="+reason) == want
+	}, "số bản không gửi vì "+reason)
+}
+
 // position trả vị trí đã lưu của partition 0, -1 khi luồng chưa áp lần bật nào.
 func (s *sendLab) position(t *testing.T) int64 {
 	t.Helper()
@@ -255,9 +264,10 @@ type proxy struct {
 	Port uint16
 
 	mu       sync.Mutex
-	down     bool       // true: kết nối mới bị đóng ngay, như SIEM ngừng.
-	conns    []net.Conn // Cả hai đầu của mọi kết nối đang nối.
-	accepted int        // Số kết nối đã được chuyển tiếp.
+	down     bool          // true: kết nối mới bị đóng ngay, như SIEM ngừng.
+	stalled  chan struct{} // Khác nil: SIEM ngừng đọc; đóng kênh khi kết nối bị cắt.
+	conns    []net.Conn    // Cả hai đầu của mọi kết nối đang nối.
+	accepted int           // Số kết nối đã được chuyển tiếp.
 	wg       sync.WaitGroup
 }
 
@@ -288,7 +298,7 @@ func newProxy(t *testing.T, backend uint16) *proxy {
 			p.conns = append(p.conns, front, back)
 			p.mu.Unlock()
 			// Chuyển cả hai chiều; một đầu gửi FIN thì đầu kia cũng nhận FIN.
-			p.wg.Go(func() { pipe(back, front) })
+			p.wg.Go(func() { p.forward(back, front) })
 			p.wg.Go(func() { pipe(front, back) })
 		}
 	})
@@ -308,6 +318,54 @@ func pipe(dst, src net.Conn) {
 	}
 }
 
+// forward chép chiều EDR → bộ nhận. Khi proxy đang treo thì thôi đọc src: cửa sổ TCP
+// đầy dần và dòng nằm lại trong bộ đệm, như SIEM giữ kết nối mà ngừng đọc. Đoạn vừa
+// đọc ra lúc đó bị bỏ, như đoạn SIEM đọc vào bộ nhớ rồi chết.
+func (p *proxy) forward(dst, src net.Conn) {
+	buffer := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buffer)
+		p.mu.Lock()
+		stalled := p.stalled
+		p.mu.Unlock()
+		if stalled != nil {
+			<-stalled // Chờ cut: kết nối này không bao giờ được chuyển tiếp nữa.
+			return
+		}
+		if n > 0 {
+			if _, werr := dst.Write(buffer[:n]); werr != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if tcp, ok := dst.(*net.TCPConn); ok {
+		_ = tcp.CloseWrite()
+	}
+}
+
+// stall làm như SIEM ngừng đọc trên các kết nối đang có. Chỉ dùng trước cut.
+func (p *proxy) stall() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stalled = make(chan struct{})
+}
+
+// cut giết "SIEM": mọi kết nối đang có bị huỷ bằng RST, nên dữ liệu còn trong bộ đệm mất,
+// và kết nối mới bị đóng ngay cho tới setDown(false).
+func (p *proxy) cut() {
+	p.mu.Lock()
+	for _, c := range p.conns {
+		if tcp, ok := c.(*net.TCPConn); ok {
+			_ = tcp.SetLinger(0) // Linger 0: Close gửi RST thay vì FIN.
+		}
+	}
+	p.mu.Unlock()
+	p.setDown(true)
+}
+
 // setDown bật tắt "SIEM ngừng". Ngừng thì mọi kết nối đang có bị cắt.
 func (p *proxy) setDown(down bool) {
 	p.mu.Lock()
@@ -318,7 +376,18 @@ func (p *proxy) setDown(down bool) {
 			_ = c.Close()
 		}
 		p.conns = nil
+		if p.stalled != nil {
+			close(p.stalled) // Cho goroutine chuyển tiếp đang treo thoát.
+			p.stalled = nil
+		}
 	}
+}
+
+// live cho biết proxy đang giữ ít nhất một kết nối.
+func (p *proxy) live() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.conns) > 0
 }
 
 // count trả số kết nối đã được chuyển tiếp.
@@ -370,7 +439,7 @@ func TestAlertsBelowTheMinimumAreNotSentAndTheLevelChangesLive(t *testing.T) {
 	require.Contains(t, frames(t, receiver, 1)[0], "|mức cao|")
 	eventually(t, func() bool { return s.position(t) == 2 }, "vị trí qua cả bản không gửi")
 	require.Len(t, receiver.Frames(), 1)
-	require.Equal(t, 1, count(t, s.metrics, "edr_integration_siem_skipped_total", "reason=severity"))
+	s.waitForSkipped(t, "severity", 1)
 
 	s.enable(version, receiver.Port, 2)
 	low := finding(t, func(m *alertcontract.Message) { m.Severity, m.Title = alertcontract.SeverityLow, "mức thấp" })
@@ -419,7 +488,7 @@ func TestBrokenRecordIsCountedAndDoesNotBlockTheNextOnes(t *testing.T) {
 	frames(t, receiver, 2)
 	eventually(t, func() bool { return s.position(t) == 3 }, "vị trí qua cả bản hỏng")
 	require.Len(t, receiver.Frames(), 2)
-	require.Equal(t, 1, count(t, s.metrics, "edr_integration_siem_skipped_total", "reason=invalid"))
+	s.waitForSkipped(t, "invalid", 1)
 	require.Equal(t, 2, count(t, s.metrics, "edr_integration_siem_lines_total", "stream=main"))
 	eventually(t, func() bool { return s.groupOffset(t) == 3 }, "group thấy vị trí đã gửi")
 }
@@ -510,14 +579,15 @@ func TestIdleConnectionClosedBySIEMIsNoticedBeforeTheNextAlert(t *testing.T) {
 	s.enable(0, siemNetwork.Port, 2)
 	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
 
-	for round := range 3 {
+	var sent []uuid.UUID
+	for range 3 {
 		before := siemNetwork.count()
 		siemNetwork.setDown(true) // Cắt kết nối đang có.
 		siemNetwork.setDown(false)
 		eventually(t, func() bool { return siemNetwork.count() > before && len(receiver.Peers()) == siemNetwork.count() }, "nối lại")
 		s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
-		s.publish(t, record(t, finding(t, nil)))
-		require.Len(t, frames(t, receiver, round+1), round+1)
+		sent = append(sent, s.publishFindings(t, 1)...)
+		delivered(t, sent, receiver) // Dòng trước đó được gửi lại, trùng ID.
 	}
 }
 
@@ -581,17 +651,16 @@ func TestOnlyOneSenderRunsAndAnotherTakesOver(t *testing.T) {
 	s.startLoop(t, second, nil)
 	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
 	s.enable(0, receiver.Port, 2)
+	var sent []uuid.UUID
 	for range 20 {
-		s.publish(t, record(t, finding(t, nil)))
+		sent = append(sent, s.publishFindings(t, 1)...)
 	}
-	require.Len(t, frames(t, receiver, 20), 20)
+	require.Len(t, frames(t, receiver, 20), 20, "hai bản cùng chạy vẫn chỉ gửi mỗi bản tin một lần")
 	require.Len(t, receiver.Peers(), 1, "chỉ một bản được nối")
 
 	s.stop()
-	s.publish(t, record(t, finding(t, func(m *alertcontract.Message) { m.Title = "sau khi đổi bản" })))
-	got := frames(t, receiver, 21)
-	require.Len(t, got, 21)
-	require.Contains(t, got[20], "|sau khi đổi bản|")
+	sent = append(sent, s.publishFindings(t, 1)...)
+	delivered(t, sent, receiver)
 }
 
 // TestEnablingNeedsTheBroker: không hỏi được vị trí cuối topic thì không bật, vì không
@@ -646,51 +715,6 @@ func TestNothingPublishedAfterDisableIsSent(t *testing.T) {
 		return !active
 	}, "luồng đã làm việc tắt")
 	require.Len(t, receiver.Frames(), 1)
-}
-
-// TestRecreatedTopicStopsSendingUntilEnabledAgain: topic bị xoá rồi tạo lại thì vị trí
-// đã lưu vô nghĩa. Bản này ngừng gửi và không nói "đang gửi"; tắt rồi bật lại thì gửi
-// tiếp. Ticket 07 làm phần tự nhận và gửi mọi bản của topic mới.
-func TestRecreatedTopicStopsSendingUntilEnabledAgain(t *testing.T) {
-	t.Parallel()
-	s := newSendLab(t, nil)
-	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
-	version := s.enable(0, receiver.Port, 2)
-	s.publish(t, record(t, finding(t, nil)), record(t, finding(t, nil)))
-	frames(t, receiver, 2)
-
-	rpk(t, "topic", "delete", s.topic)
-	kafka.PurgeTopicsFromClient(s.topic) // Client gửi bản ghi cũng nhớ ID của topic cũ.
-	s.createTopic(t)
-	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING)
-	require.Len(t, receiver.Frames(), 2, "không gửi lại hay bỏ sót khi chưa biết vị trí")
-
-	version = s.save(s.config(version, receiver.Port)) // Tắt.
-	s.enable(version, receiver.Port, 2)
-	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
-	s.publish(t, record(t, finding(t, func(m *alertcontract.Message) { m.Title = "topic mới" })))
-	require.Contains(t, frames(t, receiver, 3)[2], "|topic mới|")
-}
-
-// TestRecordsDeletedByRetentionAreCountedAndTheRestStillSent: topic xoá bản ghi trước khi
-// gửi được thì phần còn lại vẫn đi, và số bản mất nằm trong số đo.
-func TestRecordsDeletedByRetentionAreCountedAndTheRestStillSent(t *testing.T) {
-	t.Parallel()
-	s := newSendLab(t, nil)
-	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
-	siemNetwork := newProxy(t, receiver.Port)
-	siemNetwork.setDown(true)
-	s.enable(0, siemNetwork.Port, 2)
-	eventually(t, func() bool { return s.position(t) == 0 }, "lần bật đã áp")
-
-	last := finding(t, func(m *alertcontract.Message) { m.Title = "còn lại" })
-	s.publish(t, record(t, finding(t, nil)), record(t, finding(t, nil)), record(t, last))
-	rpk(t, "topic", "trim-prefix", s.topic, "--offset", "2", "--no-confirm")
-	siemNetwork.setDown(false)
-
-	require.Contains(t, frames(t, receiver, 1)[0], "|còn lại|")
-	eventually(t, func() bool { return s.position(t) == 3 }, "vị trí qua phần đã xoá")
-	require.Equal(t, 2, count(t, s.metrics, "edr_integration_siem_skipped_total", "reason=expired"))
 }
 
 // rpk chạy lệnh quản trị Redpanda trong container.

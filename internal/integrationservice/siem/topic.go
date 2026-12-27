@@ -1,13 +1,11 @@
 package siem
 
-// Đọc topic alert cho luồng gửi: hỏi vị trí cuối, đọc thẳng partition từ vị trí trong
-// PostgreSQL và ghi offset vào group chỉ để xem độ trễ (06.22 mục 6.2).
+// Đọc topic alert cho luồng gửi: hỏi ID, đầu và cuối, đọc thẳng partition từ chỗ cho
+// trước và ghi offset vào group chỉ để xem độ trễ (06.22 mục 6.2).
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -15,14 +13,16 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// Head là ID và offset cuối của topic tại một thời điểm.
+// Head là ID, đầu và cuối của topic tại một thời điểm.
 type Head struct {
 	TopicID [16]byte        // Đổi khi topic bị xoá rồi tạo lại.
+	Starts  map[int32]int64 // partition → offset của bản ghi cũ nhất còn lại.
 	Ends    map[int32]int64 // partition → offset của bản ghi sẽ được ghi kế tiếp.
 }
 
-// ReadHead hỏi broker ID, các partition và offset cuối của topic. Lần bật SIEM dùng nó
-// để biết "từ lúc bật" bắt đầu ở đâu.
+// ReadHead hỏi broker ID, các partition, đầu và cuối của topic. Lần bật SIEM dùng nó để
+// biết "từ lúc bật" bắt đầu ở đâu; luồng gửi dùng nó để nhận ra topic bị tạo lại, ngắn
+// lại hay đã xoá theo hạn.
 //
 // Tham số:
 //   - ctx:    hạn của việc hỏi.
@@ -47,86 +47,90 @@ func ReadHead(ctx context.Context, client *kgo.Client, topic string) (Head, erro
 		return Head{}, fmt.Errorf("topic %s: %w", topic, err)
 	}
 
+	head := Head{TopicID: got.TopicID}
+	// Một yêu cầu chỉ hỏi được một mốc giờ cho mỗi partition, nên đầu và cuối là hai yêu cầu.
+	if head.Ends, err = listOffsets(ctx, client, topic, got.Partitions, timestampLatest); err != nil {
+		return Head{}, fmt.Errorf("hỏi offset cuối của %s: %w", topic, err)
+	}
+	if head.Starts, err = listOffsets(ctx, client, topic, got.Partitions, timestampEarliest); err != nil {
+		return Head{}, fmt.Errorf("hỏi offset đầu của %s: %w", topic, err)
+	}
+	return head, nil
+}
+
+// Hai mốc giờ đặc biệt của ListOffsets.
+const (
+	timestampLatest   = -1 // Offset của bản ghi sẽ được ghi kế tiếp.
+	timestampEarliest = -2 // Offset của bản ghi cũ nhất còn lại.
+)
+
+// listOffsets hỏi một mốc của mọi partition. Trả lỗi khi broker không trả đủ: phản hồi
+// thiếu partition không được hiểu là "partition đó ở offset 0".
+func listOffsets(ctx context.Context, client *kgo.Client, topic string,
+	partitions []kmsg.MetadataResponseTopicPartition, timestamp int64,
+) (map[int32]int64, error) {
 	request := kmsg.NewPtrListOffsetsRequest()
 	request.ReplicaID = -1 // Client thường, không phải broker sao chép.
 	listTopic := kmsg.NewListOffsetsRequestTopic()
 	listTopic.Topic = topic
-	for _, p := range got.Partitions {
+	for _, p := range partitions {
 		partition := kmsg.NewListOffsetsRequestTopicPartition()
 		partition.Partition = p.Partition
-		partition.Timestamp = -1 // -1: offset kế tiếp sẽ ghi.
+		partition.Timestamp = timestamp
 		listTopic.Partitions = append(listTopic.Partitions, partition)
 	}
 	request.Topics = append(request.Topics, listTopic)
 	listed, err := request.RequestWith(ctx, client)
 	if err != nil {
-		return Head{}, fmt.Errorf("hỏi offset cuối của %s: %w", topic, err)
+		return nil, err
 	}
-	head := Head{TopicID: got.TopicID, Ends: map[int32]int64{}}
+	offsets := map[int32]int64{}
 	for _, t := range listed.Topics {
 		for _, p := range t.Partitions {
 			if err := kerr.ErrorForCode(p.ErrorCode); err != nil {
-				return Head{}, fmt.Errorf("hỏi offset cuối của %s/%d: %w", topic, p.Partition, err)
+				return nil, fmt.Errorf("partition %d: %w", p.Partition, err)
 			}
-			head.Ends[p.Partition] = p.Offset
+			offsets[p.Partition] = p.Offset
 		}
 	}
-	// Phản hồi thiếu partition không được hiểu là "partition đó bắt đầu từ 0".
-	if len(head.Ends) != len(got.Partitions) || len(head.Ends) == 0 {
-		return Head{}, fmt.Errorf("không xác định được offset cuối của %s", topic)
+	if len(offsets) != len(partitions) || len(offsets) == 0 {
+		return nil, fmt.Errorf("broker chỉ trả %d trên %d partition", len(offsets), len(partitions))
 	}
-	return head, nil
+	return offsets, nil
 }
 
-// errTopicChanged: vị trí trong kho không còn khớp topic (topic bị tạo lại hoặc ngắn
-// lại). Đọc tiếp sẽ bỏ sót bản mới nằm dưới vị trí cũ, hoặc gửi lại mãi một đoạn.
-var errTopicChanged = errors.New("topic alert đã bị tạo lại hoặc ngắn lại so với vị trí đã lưu")
-
-// reader đọc thẳng các partition từ một vị trí cho trước, không qua consumer group.
+// reader đọc thẳng các partition từ một chỗ cho trước, không qua consumer group.
 type reader struct {
 	client  *kgo.Client
 	topic   string
 	topicID [16]byte
-	next    map[int32]int64 // partition → offset của bản ghi mà lần đọc kế tiếp trả về.
 }
 
-// openReader dựng client đọc từ vị trí đã lưu, sau khi kiểm vị trí còn khớp topic.
+// openReader dựng client đọc bắt đầu ở next. Lời gọi không hỏi broker: bên gọi đã kiểm
+// topic còn khớp chỗ đọc.
 //
 // Tham số:
-//   - ctx:   hạn của việc hỏi broker.
-//   - base:  seed broker, TLS và danh tính SCRAM.
-//   - topic: topic alert.
-//   - state: ID topic và vị trí đã lưu.
+//   - base:    seed broker, TLS và danh tính SCRAM.
+//   - topic:   topic alert.
+//   - topicID: ID topic mà next thuộc về, để ghi offset của group.
+//   - next:    partition → offset đọc kế tiếp.
 //
-// Trả errTopicChanged khi không được đọc tiếp.
-func openReader(ctx context.Context, base []kgo.Opt, topic string, state State) (*reader, error) {
+// Trả lỗi khi cấu hình client sai.
+func openReader(base []kgo.Opt, topic string, topicID [16]byte, next map[int32]int64) (*reader, error) {
 	offsets := map[int32]kgo.Offset{}
-	for partition, next := range state.Positions {
-		offsets[partition] = kgo.NewOffset().At(next)
+	for partition, offset := range next {
+		offsets[partition] = kgo.NewOffset().At(offset)
 	}
 	client, err := kgo.NewClient(append(slices.Clone(base),
 		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}),
-		// Vị trí cần đọc đã bị xoá theo hạn: đọc từ bản cũ nhất còn lại. Phần đã xoá
-		// không còn cách nào lấy lại; ticket 07 ghi nó thành khoảng đã mất và cảnh báo.
-		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+		// Chỗ đọc không còn trên broker thì báo lỗi, không tự nhảy sang chỗ khác: mục 6.2
+		// phải ghi khoảng mất và cảnh báo trước khi đọc tiếp.
+		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
 	)...)
 	if err != nil {
 		return nil, fmt.Errorf("dựng client đọc %s: %w", topic, err)
 	}
-	head, err := ReadHead(ctx, client, topic)
-	if err != nil {
-		client.Close()
-		return nil, err
-	}
-	// Ticket 07 thay phép dừng này bằng việc tự đặt lại vị trí (mục 6.2).
-	for partition, next := range state.Positions {
-		end, known := head.Ends[partition]
-		if head.TopicID != state.TopicID || !known || next > end {
-			client.Close()
-			return nil, errTopicChanged
-		}
-	}
-	return &reader{client: client, topic: topic, topicID: head.TopicID, next: maps.Clone(state.Positions)}, nil
+	return &reader{client: client, topic: topic, topicID: topicID}, nil
 }
 
 // commitGroup ghi offset đã gửi vào group, chỉ để công cụ giám sát thấy độ trễ. Vị trí

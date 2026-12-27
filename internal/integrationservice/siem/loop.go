@@ -1,16 +1,17 @@
 package siem
 
-// Luồng gửi chính (06.22 mục 6.1 và 6.2): mỗi bản tin của topic alert thành một dòng
-// syslog tới SIEM, đúng thứ tự trên topic, và vị trí chỉ dời sau khi dòng đã ghi lên
-// kết nối.
+// Luồng gửi chính (06.22 mục 6): mỗi bản tin của topic alert thành một dòng syslog tới
+// SIEM, đúng thứ tự trên topic, và vị trí chỉ dời sau khi dòng đã ghi lên kết nối.
 //
-// Bản này chưa làm các việc sau, nên còn những đường làm mất dòng:
-//   - Ticket 07: syslog không có xác nhận. Dòng đã ghi vào bộ đệm của máy này mà kết
-//     nối đứt hay SIEM treo trước khi đọc thì mất, vì chưa có đóng sạch theo nhịp,
-//     chưa gửi lại phần chưa xác nhận và chưa đặt TCP_USER_TIMEOUT. Topic bị tạo lại
-//     hay ngắn lại thì luồng dừng đọc; bị cắt theo hạn thì đọc tiếp từ bản cũ nhất.
+// Syslog không có xác nhận, nên dòng đã ghi chỉ được coi là xong sau một lần đóng sạch
+// (mục 6.3). Kết nối gặp bất cứ trục trặc nào thì luồng quên chỗ đang đọc, tính lại từ
+// các dòng còn giữ trong kho và gửi lại chúng. Trùng thì SIEM bỏ được theo ID; sót thì
+// không ai biết.
+//
+// Bản này chưa làm hai việc:
 //   - Ticket 08: khoảng SIEM tắt không được ghi lại và chưa gửi lại được.
-//   - Ticket 09: chưa có cảnh báo hệ thống khi SIEM hỏng lâu hay sắp mất bản tin.
+//   - Ticket 09: chưa có cảnh báo hệ thống khi SIEM hỏng lâu hay sắp mất bản tin, và
+//     cảnh báo đã xếp vào alert_outbox chưa được đưa lên topic.
 
 import (
 	"context"
@@ -65,8 +66,8 @@ type LoopOptions struct {
 	StableAfter  time.Duration // Kết nối sống bao lâu thì đếm giãn lại.
 	WriteTimeout time.Duration // Hạn ghi một dòng.
 	CloseTimeout time.Duration // Hạn chờ SIEM đóng theo khi tắt hay đổi đích.
-	// StopTimeout là ngân sách của cả việc dừng: ghi nốt dòng đang ghi, commit và đóng
-	// sạch, mỗi việc một phần ba. Suy ra từ EDR_SHUTDOWN_TIMEOUT.
+	// StopTimeout là ngân sách của cả việc dừng: ghi nốt dòng đang ghi, commit, đóng sạch
+	// và ghi nhận lần đóng, mỗi việc một phần tư. Suy ra từ EDR_SHUTDOWN_TIMEOUT.
 	StopTimeout time.Duration
 }
 
@@ -153,7 +154,7 @@ func (l *Loop) Run(ctx context.Context) {
 
 // hold gửi trong khi còn giữ khoá. Trả nil khi ctx bị huỷ, lỗi khi phiên phải bỏ.
 func (l *Loop) hold(ctx context.Context, session Session) error {
-	s := &sending{Loop: l, session: session}
+	s := &sending{Loop: l, session: session, interval: rhythmBase}
 	defer s.stop(ctx)
 	if err := session.Unlinked(ctx, l.options.Now()); err != nil { // Bản vừa giành khoá chưa nối gì.
 		return err
@@ -166,27 +167,102 @@ func (l *Loop) hold(ctx context.Context, session Session) error {
 	return nil
 }
 
-// sending là trạng thái trong bộ nhớ của một phiên đang giữ khoá. Mất nó chỉ làm gửi lại
+// sending là trạng thái trong bộ nhớ của một bản đang giữ khoá. Mất nó chỉ làm gửi lại
 // một đoạn: mọi thứ quyết định không mất dòng nằm trong kho.
 type sending struct {
 	*Loop
 	session Session
 
-	link        *link     // nil khi chưa nối.
-	reader      *reader   // nil khi phải đọc lại từ vị trí đã lưu.
+	link   *link   // nil khi chưa nối.
+	reader *reader // nil khi phải dựng lại client đọc ở cursor.next.
+	cursor *cursor // nil khi phải tính lại chỗ đọc từ kho (mục 6.2, "chỗ bắt đầu").
+
 	destination string    // Đích của lần nối gần nhất; đổi thì nối ngay, không chờ giãn.
 	failures    int       // Số lần nối hỏng hoặc đứt liên tiếp, quyết định độ giãn.
 	retryAt     time.Time // Chưa tới giờ này thì chưa nối lại.
-	blocked     bool      // Đã ghi log "topic đã đổi" cho đợt này.
+
+	interval time.Duration // Nhịp đóng sạch đang dùng (mục 6.3).
+	// stubborn: SIEM vừa không đóng theo, nên chưa đóng theo nhịp cho tới khi ghi qua
+	// cursor.target, để phiên nào cũng tới được bản tin mới.
+	stubborn bool
+
+	admin     *kgo.Client // Client chỉ để hỏi ID, đầu và cuối topic; nil khi chưa cần.
+	checked   bool        // Đã kiểm được topic kể từ lần quên chỗ đọc gần nhất.
+	checkedAt time.Time   // Lần kiểm gần nhất; zero thì kiểm ngay.
+	seen      Head        // Kết quả lần kiểm khớp gần nhất: topic bị tạo lại thì cho biết topic cũ dài tới đâu.
 }
 
-// stop đóng sạch kết nối và bỏ client đọc khi phiên kết thúc.
-func (s *sending) stop(ctx context.Context) {
-	s.closeLink(ctx)
+// cursor là chỗ đọc của một chuỗi kết nối, tách khỏi client Kafka: client dựng lại được ở
+// next mà không gửi lại gì. Chuỗi còn khi các kết nối nối tiếp nhau bằng lần đóng sạch.
+type cursor struct {
+	topicID [16]byte
+	held    map[int32]int64 // next_offset mà kho đang giữ; lệch đi là kho vừa bị đổi từ ngoài.
+	target  map[int32]int64 // next_offset lúc mở chuỗi: mọi thứ trước đó là phần gửi lại.
+	next    map[int32]int64 // Offset sẽ đọc kế tiếp; nhỏ hơn held khi đang gửi lại.
+}
+
+// newCursor tính chỗ bắt đầu (mục 6.2): offset nhỏ nhất còn phải gửi lại, không có thì
+// next_offset. partitions là các partition topic đang có.
+func newCursor(state State, window Window, partitions map[int32]int64) *cursor {
+	c := &cursor{topicID: state.TopicID, held: maps.Clone(state.Positions), target: maps.Clone(state.Positions), next: map[int32]int64{}}
+	for partition, next := range state.Positions {
+		if _, exists := partitions[partition]; !exists {
+			continue // Dòng vị trí thừa của một topic cũ nhiều partition hơn.
+		}
+		if sent, ok := window.Partitions[partition]; ok {
+			next = min(next, sent.Oldest)
+		}
+		c.next[partition] = next
+	}
+	return c
+}
+
+// passed cho biết đã ghi qua mọi chỗ mà lúc mở chuỗi còn chưa tới.
+func (c *cursor) passed() bool {
+	for partition, next := range c.next {
+		if next < c.target[partition] {
+			return false
+		}
+	}
+	return true
+}
+
+// closeReader bỏ client đọc; lần đọc kế tiếp dựng lại ở cursor.next.
+func (s *sending) closeReader() {
+	if s.reader != nil {
+		s.reader.client.Close()
+		s.reader = nil
+	}
+}
+
+// forget bỏ cả chỗ đọc: lần sau tính lại từ kho, tức gửi lại phần chưa được xác nhận.
+func (s *sending) forget() {
 	s.closeReader()
+	s.cursor = nil
+	s.checked, s.checkedAt = false, time.Time{}
 }
 
-// step làm một việc: áp lần bật hay tắt, nối, hoặc đọc và gửi một lô.
+// recheck bỏ client đọc và cho kiểm topic ngay: broker trả thứ không khớp chỗ đang đọc.
+func (s *sending) recheck() {
+	s.closeReader()
+	s.checkedAt = time.Time{}
+}
+
+// stop đóng sạch kết nối và bỏ các client khi phiên kết thúc.
+func (s *sending) stop(ctx context.Context) {
+	if err := s.closeLink(ctx); err != nil {
+		// Dòng vẫn chưa được đánh dấu xác nhận, nên lần chạy sau gửi lại chúng.
+		s.options.Log.WarnContext(ctx, "chưa ghi được lần đóng kết nối tới SIEM", "err", err)
+	}
+	s.closeReader()
+	if s.admin != nil {
+		s.admin.Close()
+		s.admin = nil
+	}
+}
+
+// step làm một việc: áp lần bật hay tắt, đóng sạch theo nhịp, kiểm topic, nối, hoặc đọc
+// và gửi một lô. Trả lỗi khi kho không dùng được: phiên phải bỏ.
 func (s *sending) step(ctx context.Context) error {
 	state, err := s.session.Load(ctx)
 	if err != nil {
@@ -195,30 +271,45 @@ func (s *sending) step(ctx context.Context) error {
 	switch {
 	case state.Pending:
 		// Tắt, hoặc một lần bật mới: đóng sạch kết nối của lần trước rồi mới đổi kho.
-		s.closeLink(ctx)
-		s.closeReader()
-		// Lần bật mới bắt đầu lại từ đầu: nối ngay, và nếu topic lại lệch thì ghi log lần nữa.
-		s.failures, s.retryAt, s.blocked = 0, time.Time{}, false
+		if err := s.restart(ctx); err != nil {
+			return err
+		}
 		return s.session.Apply(ctx, s.options.Now())
 	case !state.Enabled:
-		s.closeLink(ctx)
-		s.closeReader()
+		if err := s.restart(ctx); err != nil {
+			return err
+		}
 		return s.idle(ctx, s.options.Reload)
 	}
 	if state.Destination != s.destination {
 		// Đích hay chứng chỉ đổi: đóng kết nối cũ rồi nối đích mới ngay. Vị trí giữ nguyên
 		// nên phần đang chờ sang đích mới.
 		if s.link != nil {
-			s.closeLink(ctx)
+			if err := s.closeLink(ctx); err != nil {
+				return err
+			}
 			// Trang không được nói "đang gửi" trong lúc chưa nối được đích mới.
 			if err := s.session.Unlinked(ctx, s.options.Now()); err != nil {
 				return err
 			}
 		}
 		s.destination, s.failures, s.retryAt = state.Destination, 0, time.Time{}
+		s.interval, s.stubborn = rhythmBase, false
+	}
+	if s.cursor != nil && (s.cursor.topicID != state.TopicID || !maps.Equal(s.cursor.held, state.Positions)) {
+		s.forget() // Kho đổi từ ngoài (khôi phục bản cũ): tính lại chỗ đọc.
 	}
 	if s.link != nil && s.link.dead() {
-		return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối: %w", s.link.readErr))
+		return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối: %w", s.link.cause()))
+	}
+	if s.rotationDue() {
+		return s.closeLink(ctx) // Vòng sau nối lại ngay.
+	}
+	if s.checkedAt.IsZero() || s.options.Now().Sub(s.checkedAt) >= s.options.Reload {
+		changed, err := s.check(ctx, state)
+		if err != nil || changed {
+			return err // changed: đọc lại cấu hình và vị trí ở vòng sau.
+		}
 	}
 	if s.link == nil {
 		if wait := s.retryAt.Sub(s.options.Now()); wait > 0 {
@@ -226,7 +317,17 @@ func (s *sending) step(ctx context.Context) error {
 		}
 		return s.connect(ctx, state)
 	}
-	records, err := s.read(ctx, state)
+	if s.cursor == nil {
+		if !s.checked { // Chưa biết topic còn khớp kho thì chưa đọc.
+			return s.idle(ctx, s.options.RetryMin)
+		}
+		window, err := s.session.Window(ctx)
+		if err != nil {
+			return err
+		}
+		s.cursor = newCursor(state, window, s.seen.Ends)
+	}
+	records, err := s.read(ctx)
 	if err != nil {
 		return err
 	}
@@ -234,6 +335,16 @@ func (s *sending) step(ctx context.Context) error {
 		return s.session.Heartbeat(ctx, s.options.Now())
 	}
 	return s.send(ctx, records)
+}
+
+// restart đóng kết nối và quên mọi thứ của lần bật trước, để lần sau bắt đầu lại từ đầu.
+func (s *sending) restart(ctx context.Context) error {
+	if err := s.closeLink(ctx); err != nil {
+		return err
+	}
+	s.forget()
+	s.failures, s.retryAt, s.interval, s.stubborn = 0, time.Time{}, rhythmBase, false
+	return nil
 }
 
 // idle ghi nhịp còn sống rồi chờ d, hoặc tới khi có lời báo đổi cấu hình.
@@ -251,6 +362,79 @@ func (s *sending) idle(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
+// head hỏi topic bằng client riêng. Lỗi thì bỏ client, để lần sau không dùng lại metadata cũ.
+func (s *sending) head(ctx context.Context) (Head, error) {
+	if s.admin == nil {
+		client, err := kgo.NewClient(s.options.Brokers...)
+		if err != nil {
+			return Head{}, fmt.Errorf("dựng client hỏi topic: %w", err)
+		}
+		s.admin = client
+	}
+	call, cancel := context.WithTimeout(ctx, s.options.Reload+s.options.RetryMax) // Broker treo không giữ luồng gửi.
+	defer cancel()
+	head, err := ReadHead(call, s.admin, s.options.Topic)
+	if err != nil {
+		s.admin.Close()
+		s.admin = nil
+		return Head{}, err
+	}
+	return head, nil
+}
+
+// check hỏi topic và đặt lại vị trí khi kho không còn khớp (mục 6.2). Chạy cả khi chưa
+// nối được SIEM, để khoảng mất được ghi ngay lúc topic xoá.
+//
+// Trả changed=true khi vừa đổi kho hoặc kết nối: vòng này dừng ở đây. Không hỏi được
+// broker không phải lỗi của phiên.
+func (s *sending) check(ctx context.Context, state State) (changed bool, err error) {
+	head, err := s.head(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.options.Log.WarnContext(ctx, "chưa kiểm được topic cảnh báo", "err", err)
+		}
+		if s.checked {
+			s.checkedAt = s.options.Now() // Đã từng kiểm được: thử lại ở nhịp sau.
+		}
+		return false, nil
+	}
+	window, err := s.session.Window(ctx)
+	if err != nil {
+		return false, err
+	}
+	var reading map[int32]int64
+	if s.cursor != nil {
+		reading = s.cursor.next
+	}
+	reset, needed := planReset(state, head, window, reading, s.seen, s.options.Now())
+	if !needed {
+		s.seen, s.checked, s.checkedAt = head, true, s.options.Now()
+		return false, nil
+	}
+	if s.link != nil {
+		// Đóng sạch trước: dòng đã ghi trên kết nối này mà SIEM xác nhận được thì không bị
+		// coi là mất. Vòng sau kiểm lại với kho đã cập nhật.
+		s.checkedAt = time.Time{}
+		return true, s.closeLink(ctx)
+	}
+	s.forget()
+	if err := s.session.Reset(ctx, s.options.Now(), reset); err != nil {
+		return false, err
+	}
+	s.seen = head
+	if reset.Expired > 0 {
+		s.metrics.skipped.WithLabelValues(skippedExpired).Add(float64(reset.Expired))
+	}
+	level := slog.LevelInfo
+	attrs := []any{"reason", reset.Reason, "positions", reset.Positions}
+	if reset.Gap != nil {
+		level = slog.LevelError // Có bản tin không tới SIEM và không gửi lại được.
+		attrs = append(attrs, "lost_from", reset.Gap.From, "lost_to", reset.Gap.To)
+	}
+	s.options.Log.Log(ctx, level, "đặt lại vị trí gửi SIEM theo topic", attrs...)
+	return true, nil
+}
+
 // connect nối tới đích của state. Nối hỏng không phải lỗi của phiên: ghi mã, giãn rồi
 // thử lại ở vòng sau.
 func (s *sending) connect(ctx context.Context, state State) error {
@@ -260,7 +444,7 @@ func (s *sending) connect(ctx context.Context, state State) error {
 		if dialErr == nil {
 			s.link = openLink(dialed, state.Destination, s.options.Now())
 			s.metrics.connected.Set(1)
-			s.options.Log.InfoContext(ctx, "đã nối tới SIEM")
+			s.options.Log.DebugContext(ctx, "đã nối tới SIEM")
 			return s.session.Connected(ctx, s.options.Now())
 		}
 		err = dialErr
@@ -273,107 +457,105 @@ func (s *sending) connect(ctx context.Context, state State) error {
 	code := outbound.Code(err)
 	s.metrics.failures.WithLabelValues(code).Inc()
 	s.options.Log.WarnContext(ctx, "chưa nối được SIEM", "error_code", code, "err", err)
+	// SIEM có thể vừa chết ngay sau lần đóng sạch, mang theo phần còn trong bộ nhớ của nó:
+	// nối lại được thì gửi lại cả cửa sổ của Q15.
+	s.forget()
 	s.backoff()
 	return s.session.Disconnected(ctx, s.options.Now(), code)
 }
 
-// lost bỏ một kết nối đã đứt và ghi tình trạng. cause chỉ để ghi log.
+// lost bỏ một kết nối đã đứt, giãn nối lại và chỉnh nhịp. cause chỉ để ghi log. Trả lỗi
+// khi không ghi được tình trạng.
 func (s *sending) lost(ctx context.Context, cause error) error {
-	if s.options.Now().Sub(s.link.openedAt) >= s.options.StableAfter {
-		s.failures = 0 // Kết nối sống đủ lâu: đây là một sự cố mới.
-	}
+	age := s.options.Now().Sub(s.link.openedAt)
 	s.link.drop()
 	s.link = nil
-	s.closeReader() // Đọc lại từ vị trí đã lưu.
 	s.metrics.connected.Set(0)
-	s.metrics.failures.WithLabelValues(contract.CodeConnectionLost).Inc()
-	s.options.Log.WarnContext(ctx, "mất kết nối tới SIEM", "err", cause)
-	s.backoff()
+	s.interval, s.stubborn = afterBreak(age), false
+	s.broken(ctx, age, contract.CodeConnectionLost, "mất kết nối tới SIEM", cause)
 	return s.session.Disconnected(ctx, s.options.Now(), contract.CodeConnectionLost)
+}
+
+// broken là phần chung của mọi kiểu đứt: quên chỗ đọc để gửi lại, giãn và đếm.
+func (s *sending) broken(ctx context.Context, age time.Duration, code, message string, cause error) {
+	s.forget()
+	if age >= s.options.StableAfter {
+		s.failures = 0 // Kết nối sống đủ lâu: đây là một sự cố mới.
+	}
+	s.backoff()
+	s.metrics.failures.WithLabelValues(code).Inc()
+	s.options.Log.WarnContext(ctx, message, "error_code", code, "err", cause)
 }
 
 // backoff đặt giờ được nối lại: RetryMin gấp đôi theo số lần hỏng, tối đa RetryMax, rồi
 // xê dịch ngẫu nhiên trong nửa trên để nhiều bản cài không dội cùng lúc vào một SIEM.
 func (s *sending) backoff() {
-	delay := s.options.RetryMax
-	if s.failures < 30 { // Chặn tràn số khi dịch trái.
-		delay = min(s.options.RetryMin<<s.failures, s.options.RetryMax)
-	}
+	delay := backoffDelay(s.failures, s.options.RetryMin, s.options.RetryMax)
 	s.failures++
 	delay = delay/2 + rand.N(delay/2+1) // #nosec G404 -- xê dịch thời gian chờ, không phải bí mật.
 	s.retryAt = s.options.Now().Add(delay)
 }
 
-// closeLink đóng sạch kết nối đang có, chờ tối đa CloseTimeout; dịch vụ đang dừng thì
-// chỉ một phần ba ngân sách. Đóng không sạch thì ghi mã; dòng đã ghi mà SIEM chưa đọc có
-// thể mất (ticket 07 gửi lại chúng).
-func (s *sending) closeLink(ctx context.Context) {
-	if s.link == nil {
-		return
+// rotationDue cho biết đã tới lúc đóng sạch theo nhịp.
+func (s *sending) rotationDue() bool {
+	if s.link == nil || s.options.Now().Sub(s.link.openedAt) < s.interval {
+		return false
 	}
-	err := s.link.close(ctx, s.options.CloseTimeout, s.options.StopTimeout/3)
+	return !s.stubborn || s.cursor != nil && s.cursor.passed()
+}
+
+// closeLink đóng sạch kết nối đang có, chờ tối đa CloseTimeout; dịch vụ đang dừng thì
+// chỉ một phần tư ngân sách. Đóng sạch được thì xác nhận các dòng đã ghi và chỉnh nhịp.
+// Không sạch thì quên chỗ đọc để gửi lại, ghi mã và giãn.
+//
+// Trả lỗi chỉ khi kho không ghi được.
+func (s *sending) closeLink(ctx context.Context) error {
+	if s.link == nil {
+		return nil
+	}
+	quarter := s.options.StopTimeout / 4
+	age := s.options.Now().Sub(s.link.openedAt)
+	err := s.link.close(ctx, s.options.CloseTimeout, quarter)
 	s.link = nil
 	s.metrics.connected.Set(0)
+	record, cancel := detach(ctx, quarter) // Đã đóng rồi: dừng dịch vụ không được bỏ việc ghi nhận.
+	defer cancel()
 	if err == nil {
-		return
+		s.interval, s.stubborn, s.failures, s.retryAt = afterCleanClose(s.interval), false, 0, time.Time{}
+		if s.cursor == nil {
+			return nil // Không biết đã ghi tới đâu: để dòng lại, lần sau gửi trùng.
+		}
+		return s.session.Confirm(record, s.options.Now(), s.cursor.next, replayWindow)
 	}
 	code := outbound.Code(err)
-	s.metrics.failures.WithLabelValues(code).Inc()
-	s.options.Log.WarnContext(ctx, "đóng kết nối tới SIEM không sạch", "error_code", code, "err", err)
-	record, cancel := detach(ctx, s.options.StopTimeout/3)
-	defer cancel()
-	if err := s.session.Disconnected(record, s.options.Now(), code); err != nil {
-		s.options.Log.WarnContext(ctx, "chưa ghi được tình trạng SIEM", "err", err)
+	if code == contract.CodePeerNotClosing {
+		s.interval, s.stubborn = afterNotClosing(s.interval), true
+	} else {
+		s.interval, s.stubborn = afterBreak(age), false
 	}
+	s.broken(ctx, age, code, "đóng kết nối tới SIEM không sạch", err)
+	return s.session.Disconnected(record, s.options.Now(), code)
 }
 
-// closeReader bỏ client đọc; lần đọc kế tiếp bắt đầu lại từ vị trí đã lưu.
-func (s *sending) closeReader() {
-	if s.reader != nil {
-		s.reader.client.Close()
-		s.reader = nil
-	}
-}
-
-// read lấy một lô từ vị trí đã lưu, chờ tối đa Reload. Lời báo đổi cấu hình hay kết nối
-// đứt làm nó trả về sớm. Redpanda không tới được thì trả lô rỗng: kết nối SIEM giữ
-// nguyên (mục 12).
-func (s *sending) read(ctx context.Context, state State) ([]*kgo.Record, error) {
-	if s.reader != nil && (s.reader.topicID != state.TopicID || !maps.Equal(s.reader.next, state.Positions)) {
-		s.closeReader() // Vị trí trong kho không phải chỗ client đang đứng.
-	}
+// read lấy một lô từ cursor.next, chờ tối đa Reload hay tới nhịp đóng sạch. Lời báo đổi
+// cấu hình hay kết nối đứt làm nó trả về sớm. Redpanda không tới được thì trả lô rỗng:
+// kết nối SIEM giữ nguyên (mục 12).
+func (s *sending) read(ctx context.Context) ([]*kgo.Record, error) {
 	if s.reader == nil {
-		call, cancel := context.WithTimeout(ctx, s.options.Reload+s.options.RetryMax)
-		defer cancel()
-		opened, err := openReader(call, s.options.Brokers, s.options.Topic, state)
-		if errors.Is(err, errTopicChanged) {
-			if !s.blocked {
-				s.options.Log.ErrorContext(ctx, "ngừng gửi SIEM: tắt rồi bật lại để gửi tiếp từ cuối topic", "err", err)
-				s.blocked = true
-			}
-			// Trang Tích hợp không được nói "đang gửi" khi không gửi gì. Kết nối giữ nguyên
-			// để không nối lại liên tục vào SIEM.
-			if err := s.session.Disconnected(ctx, s.options.Now(), ""); err != nil {
-				return nil, err
-			}
-			return nil, s.idle(ctx, s.options.Reload)
-		}
+		opened, err := openReader(s.options.Brokers, s.options.Topic, s.cursor.topicID, s.cursor.next)
 		if err != nil {
-			if ctx.Err() == nil {
-				s.options.Log.WarnContext(ctx, "chưa đọc được topic cảnh báo", "err", err)
-			}
+			s.options.Log.WarnContext(ctx, "chưa đọc được topic cảnh báo", "err", err)
 			return nil, s.idle(ctx, s.options.RetryMin)
 		}
 		s.reader = opened
-		if s.blocked {
-			s.blocked = false
-			if err := s.session.Connected(ctx, s.options.Now()); err != nil {
-				return nil, err
-			}
-		}
 	}
 
-	poll, cancel := context.WithTimeout(ctx, s.options.Reload)
+	wait := s.options.Reload
+	if !s.stubborn || s.cursor.passed() { // Không ngủ quá lúc phải đóng sạch.
+		due := s.link.openedAt.Add(s.interval).Sub(s.options.Now())
+		wait = min(wait, max(due, 10*time.Millisecond))
+	}
+	poll, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	lost := s.link.done
 	polled := make(chan struct{})
@@ -399,9 +581,9 @@ func (s *sending) read(ctx context.Context, state State) ([]*kgo.Record, error) 
 		broken = true
 	}
 	if broken {
-		// Bỏ cả lô rồi dựng lại client từ vị trí đã lưu: topic có thể đã bị tạo lại. Chờ
-		// một nhịp để lỗi lặp không thành vòng quay không nghỉ.
-		s.closeReader()
+		// Offset ngoài log, mất dữ liệu hay ID topic lạ: bỏ cả lô, kiểm topic rồi dựng lại
+		// client. Chờ một nhịp để lỗi lặp không thành vòng quay không nghỉ.
+		s.recheck()
 		return nil, s.idle(ctx, s.options.RetryMin)
 	}
 	return fetches.Records(), nil
@@ -415,9 +597,10 @@ func (s *sending) send(ctx context.Context, records []*kgo.Record) error {
 	if err != nil {
 		return err
 	}
-	// Vị trí trong kho khác chỗ lô bắt đầu (kho vừa được khôi phục) thì cũng bỏ lô: coi nó
-	// là phần tiếp theo sẽ nhảy qua đoạn ở giữa.
-	if state.Pending || !state.Enabled || state.Destination != s.link.destination || !maps.Equal(state.Positions, s.reader.next) {
+	// Vị trí trong kho khác chỗ chuỗi đang giữ (kho vừa được khôi phục) thì cũng bỏ lô:
+	// coi nó là phần tiếp theo sẽ nhảy qua đoạn ở giữa.
+	if state.Pending || !state.Enabled || state.Destination != s.link.destination ||
+		state.TopicID != s.cursor.topicID || !maps.Equal(state.Positions, s.cursor.held) {
 		s.closeReader() // Lô này chưa được gửi: lần sau đọc lại.
 		return nil
 	}
@@ -426,13 +609,24 @@ func (s *sending) send(ctx context.Context, records []*kgo.Record) error {
 		partitions[r.Partition] = append(partitions[r.Partition], r)
 	}
 	for _, partition := range slices.Sorted(maps.Keys(partitions)) {
-		held, known := state.Positions[partition]
-		if !known || partitions[partition][0].Offset < held {
-			// Broker trả bản đứng trước vị trí đang giữ: topic đã đổi. openReader quyết định.
-			s.closeReader()
+		next, known := s.cursor.next[partition]
+		first := partitions[partition][0].Offset
+		switch {
+		case !known || first < next:
+			// Broker trả bản đứng trước chỗ đang đọc: topic đã ngắn lại hoặc bị tạo lại.
+			s.recheck()
 			return nil
+		case first > next:
+			// Bản đầu tiên đứng sau chỗ cần đọc: đoạn ở giữa đã bị topic xoá, hoặc chỉ là chỗ trống
+			// bình thường của log. Hỏi topic trước khi nhận, vì nhận nhầm là nhảy qua bản tin.
+			head, err := s.head(ctx)
+			if err != nil || head.TopicID != s.cursor.topicID || head.Starts[partition] > next {
+				s.recheck()
+				return nil
+			}
+			// Chỗ trống giữa log (bản ghi điều khiển của giao dịch): không mất bản tin nào.
 		}
-		if err := s.sendPartition(ctx, state, partition, held, partitions[partition]); err != nil {
+		if err := s.sendPartition(ctx, state, partition, partitions[partition]); err != nil {
 			return err
 		}
 		if s.link == nil || s.reader == nil {
@@ -446,35 +640,36 @@ func (s *sending) send(ctx context.Context, records []*kgo.Record) error {
 //
 // Tham số:
 //   - state:     cấu hình đọc sau khi lấy lô.
-//   - held:      vị trí đang lưu của partition.
+//   - partition: partition của các bản ghi.
 //   - records:   các bản ghi theo thứ tự offset, không rỗng.
-func (s *sending) sendPartition(ctx context.Context, state State, partition int32, held int64, records []*kgo.Record) error {
-	// Dịch vụ dừng giữa lúc ghi: dòng đang ghi còn một phần ba ngân sách, rồi bị cắt.
-	defer abortAfter(ctx, s.link.conn.NetConn(), s.options.StopTimeout/3)()
+func (s *sending) sendPartition(ctx context.Context, state State, partition int32, records []*kgo.Record) error {
+	quarter := s.options.StopTimeout / 4
+	// Dịch vụ dừng giữa lúc ghi: dòng đang ghi còn một phần tư ngân sách, rồi bị cắt.
+	defer abortAfter(ctx, s.link.conn.NetConn(), quarter)()
 
+	held := s.cursor.held[partition] // Bản từ offset này trở đi mới được ghi lần đầu.
 	batch := Batch{Partition: partition, Held: held, From: records[0].Offset, FirstAt: records[0].Timestamp}
 	skipped := map[string]int{}
-	if gap := batch.From - held; gap > 0 {
-		skipped[skippedExpired] = int(gap)
-		s.options.Log.ErrorContext(ctx, "topic đã xoá bản tin trước khi gửi được tới SIEM",
-			"partition", partition, "from_offset", held, "to_offset", batch.From)
-	}
 	batch.Next = batch.From
 	for _, r := range records {
 		if ctx.Err() != nil {
 			break // Đang dừng: commit phần đã xử lý.
 		}
 		if s.link.dead() { // SIEM đã đóng: ghi vào đó vẫn "được" ở máy này rồi mất.
-			return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối: %w", s.link.readErr))
+			return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối: %w", s.link.cause()))
 		}
 		m, err := alertcontract.Decode(r)
 		switch {
 		case err != nil:
-			// Lỗi vĩnh viễn: ghi log, đếm, đi tiếp. Không log nội dung bản tin.
-			s.options.Log.WarnContext(ctx, "bỏ qua bản tin cảnh báo sai hợp đồng", "partition", r.Partition, "offset", r.Offset, "err", err)
-			skipped[skippedInvalid]++
+			if r.Offset >= held { // Bản gửi lại đã được đếm ở lần đầu.
+				// Lỗi vĩnh viễn: ghi log, đếm, đi tiếp. Không log nội dung bản tin.
+				s.options.Log.WarnContext(ctx, "bỏ qua bản tin cảnh báo sai hợp đồng", "partition", r.Partition, "offset", r.Offset, "err", err)
+				skipped[skippedInvalid]++
+			}
 		case m.Severity < state.MinSeverity:
-			skipped[skippedSeverity]++
+			if r.Offset >= held {
+				skipped[skippedSeverity]++
+			}
 		default:
 			if err := s.link.write(Frame(AlertMessage(m, s.options.Hostname)), s.options.WriteTimeout); err != nil {
 				// Không commit gì của lô: cả phần đã ghi cũng có thể chưa tới. Gửi lại mang
@@ -483,7 +678,9 @@ func (s *sending) sendPartition(ctx context.Context, state State, partition int3
 			}
 			batch.Written++
 			s.metrics.lines.WithLabelValues(streamMain).Inc()
-			s.metrics.delay.Observe(s.options.Now().Sub(r.Timestamp).Seconds())
+			if r.Offset >= held {
+				s.metrics.delay.Observe(s.options.Now().Sub(r.Timestamp).Seconds())
+			}
 		}
 		batch.Next = r.Offset + 1
 	}
@@ -491,32 +688,34 @@ func (s *sending) sendPartition(ctx context.Context, state State, partition int3
 		return nil // Dừng trước khi xử lý được bản nào.
 	}
 	if s.link.dead() {
-		return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối trong lúc ghi: %w", s.link.readErr))
+		return s.lost(ctx, fmt.Errorf("SIEM đóng kết nối trong lúc ghi: %w", s.link.cause()))
 	}
 	batch.At = s.options.Now()
-	commit, cancel := detach(ctx, s.options.StopTimeout/3) // Dòng đã ghi: dừng dịch vụ không được bỏ việc ghi nhận.
+	commit, cancel := detach(ctx, quarter) // Dòng đã ghi: dừng dịch vụ không được bỏ việc ghi nhận.
 	defer cancel()
 	moved, err := s.session.Commit(commit, batch)
-	if err != nil {
-		return err
-	}
-	if !moved {
+	if err != nil || !moved {
+		// Không biết kho đang giữ gì: quên chỗ đọc, để lần đóng kết nối sắp tới không xác
+		// nhận dòng nào theo một vị trí đã cũ.
+		s.forget()
+		if err != nil {
+			return err
+		}
 		return errors.New("vị trí trong kho không còn là vị trí đang giữ")
 	}
 	for reason, count := range skipped { // Đếm sau commit để lô gửi lại không đếm hai lần.
 		s.metrics.skipped.WithLabelValues(reason).Add(float64(count))
 	}
-	if s.reader != nil {
-		s.reader.next[partition] = batch.Next
-		if batch.Next != records[len(records)-1].Offset+1 {
-			s.closeReader() // Dừng giữa lô: phần còn lại phải đọc lại.
-			return nil
-		}
-		call, done := context.WithTimeout(commit, groupTimeout) // Broker treo không được giữ luồng gửi.
-		defer done()
-		if err := s.reader.commitGroup(call, s.options.Group, partition, batch.Next); err != nil {
-			s.options.Log.DebugContext(ctx, "chưa ghi được offset để xem độ trễ", "err", err)
-		}
+	s.cursor.held[partition] = max(held, batch.Next) // Đúng như câu GREATEST của kho.
+	s.cursor.next[partition] = batch.Next
+	if batch.Next != records[len(records)-1].Offset+1 {
+		s.closeReader() // Dừng giữa lô: phần còn lại phải đọc lại.
+		return nil
+	}
+	call, done := context.WithTimeout(commit, groupTimeout) // Broker treo không được giữ luồng gửi.
+	defer done()
+	if err := s.reader.commitGroup(call, s.options.Group, partition, s.cursor.held[partition]); err != nil {
+		s.options.Log.DebugContext(ctx, "chưa ghi được offset để xem độ trễ", "err", err)
 	}
 	return nil
 }
