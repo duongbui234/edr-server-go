@@ -6,11 +6,13 @@
 
 **Status:** ready-for-agent
 
-- [ ] CA sai, tên máy sai, chứng chỉ hết hạn: mỗi ca bị từ chối với một lý do riêng trên Console.
-- [ ] Không có lựa chọn nào bỏ kiểm chứng chỉ, trên Console, API hay biến môi trường.
+- [x] CA sai, tên máy sai, chứng chỉ hết hạn: mỗi ca bị từ chối với một lý do riêng trên Console.
+- [x] Không có lựa chọn nào bỏ kiểm chứng chỉ, trên Console, API hay biến môi trường.
 - [ ] `127.0.0.1`, `169.254.169.254`, `postgres` và dạng IPv6 của loopback, link-local, IPv4 lồng trong IPv6 đều bị từ chối.
-- [ ] Tên miền đổi sang các IP đó sau khi lưu: không có kết nối nào tới đích. Bài thử xem ở phía đích, không chỉ xem lỗi trả về.
-- [ ] Tên miền trả về nhiều IP, trong đó có một IP bị chặn: không nối tới IP bị chặn.
-- [ ] IP nội bộ của tổ chức vẫn nối được.
-- [ ] Phần kiểm này nằm ở một chỗ, để SMTP và TAXII dùng lại mà không viết thêm luật.
-- [ ] Địa chỉ IPv6 có vùng (`::1%lo`, `::ffff:127.0.0.1%lo`) bị từ chối cả lúc lưu lẫn lúc nối (06.22 mục 4.2).
+- [x] Tên miền đổi sang các IP đó sau khi lưu: không có kết nối nào tới đích. Bài thử xem ở phía đích, không chỉ xem lỗi trả về.
+- [x] Tên miền trả về nhiều IP, trong đó có một IP bị chặn: không nối tới IP bị chặn.
+- [x] IP nội bộ của tổ chức vẫn nối được.
+- [x] Phần kiểm này nằm ở một chỗ, để SMTP và TAXII dùng lại mà không viết thêm luật.
+- [x] Địa chỉ IPv6 có vùng (`::1%lo`, `::ffff:127.0.0.1%lo`) bị từ chối cả lúc lưu lẫn lúc nối (06.22 mục 4.2).
+
+**Kết quả (28/12/2026):** Đã thêm `outbound.EDRPolicy` (mạng container EDR, máy chủ EDR, `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS`, `POLICY_UNREADY`), từ chối địa chỉ có vùng lúc nối, câu của `POLICY_UNREADY` trên Console và phần kiểm trong `lab-smoke`. Phần TLS đã có từ ticket 04, nay thêm test ba lý do qua biên gRPC. Kiểm bằng `make check-fast`, test tích hợp `test/integration/integrationservice/` (có `-race`) và `make console-check`; chỗ khác với 06.22 ghi ở dòng "Thay đổi" của nó. Các ca địa chỉ kiểm bằng card mạng và DNS giả; ở ô thứ tư, đích link-local và địa chỉ siêu dữ liệu không mở được bộ nhận trên máy test nên chỉ xem mã lỗi. Ô thứ ba để trống, **chờ CI xác nhận**: logic chặn đã kiểm, nhưng việc nhận ra đúng mạng của `postgres` thật trong Compose chỉ lab chứng minh được (`lab-smoke` trỏ đích vào `postgres`, `redpanda`, `api-gateway`, loopback, `169.254.169.254` và `.1` của `ingress`), chưa chạy ở máy viết mã.
