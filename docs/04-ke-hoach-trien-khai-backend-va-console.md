@@ -98,6 +98,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), ba vòng hỏi của Phase 5, ghi thành Q1–Q40 ở mục [Quyết định của Phase 5](#quyết-định-của-phase-5). (1) Gửi SIEM viết bằng Go trong Integration Service, không dùng Vector ([ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md)). (2) Chỉ gửi cảnh báo, chỉ CEF; chuyển telemetry sang SIEM và LEEF ra khỏi Phase 5. (3) Quy tắc email, nguồn IoC, tệp STIX, giao theo ba đợt. Sửa theo: hàng 9.10 và 9.11 ở bảng đối chiếu luồng, phần mở đầu và việc 5.1–5.5, việc mở 6 và 8, [thuật ngữ](../GLOSSARY.md), 04.3 v1.18, 06.23 mục 1.2, 06.19 việc mở 7, 06.17 việc mở 2, 06.4 mục 1, `AGENTS.md`. Chưa sửa theo: hợp đồng, lược đồ, tuyến API và phần thân của 06.17, 06.19, viết ở LLD của từng đợt.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026): duyệt [spec Phase 5](../.scratch/phase-5-siem-email-tip/spec.md) và cách chia thành [27 ticket](../.scratch/phase-5-siem-email-tip/issues/). (1) Nhập tệp STIX chỉ chờ LLD Đợt 3, không chờ Đợt 1, vì nó chỉ đụng Detection engine. Đợt 2 và Đợt 3 không chờ nhau. Sửa theo: bảng đợt ở mục [Quyết định của Phase 5](#quyết-định-của-phase-5), "Sẵn sàng tới đâu" của spec. Chưa sửa theo: không có.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -830,7 +832,7 @@ Các ngưỡng dưới đây chưa đo. Lab không đạt thì báo số thật 
 | --- | --- | --- | --- |
 | 1 | Cảnh báo của KT-05 hiện ở bộ nhận SIEM của lab | Khung Integration Service (lưu bí mật, kiểm TLS, chặn địa chỉ), trang Tích hợp, gửi SIEM, gửi lại, cảnh báo khi SIEM hỏng | Duyệt LLD Đợt 1 |
 | 2 | Cảnh báo Nghiêm trọng tới hộp thư của đội trực trong một phút | SMTP, quy tắc email, gom, lịch sử gửi | Đợt 1, duyệt LLD Đợt 2 |
-| 3 | IoC từ nguồn ngoài tự về mỗi giờ và khớp với sự kiện | Nguồn TAXII, tệp STIX, thu hồi theo phiên bản, nghiệm thu cả phase | Đợt 1, duyệt LLD Đợt 3 |
+| 3 | IoC từ nguồn ngoài tự về mỗi giờ và khớp với sự kiện | Nguồn TAXII, tệp STIX, thu hồi theo phiên bản, nghiệm thu cả phase | Duyệt LLD Đợt 3. Phần nguồn TAXII cần Đợt 1; nghiệm thu cả phase cần Đợt 2 |
 
 ### Phase 6 — Cập nhật, dashboard và báo cáo
 
