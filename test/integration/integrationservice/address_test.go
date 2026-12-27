@@ -21,6 +21,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/integrationservice"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound/tlstest"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
@@ -100,6 +101,53 @@ func TestSendTestRechecksTheNameAfterItWasSaved(t *testing.T) {
 	require.False(t, got.GetWritten())
 	require.Equal(t, contract.CodeAddressBlocked, got.GetErrorCode())
 	require.Zero(t, trap.Accepted(), "không kết nối nào được tới đích bị chặn")
+}
+
+// TestTheSenderRefusesANameThatMovedToABlockedAddressAfterItWasSaved: cùng tình huống như
+// bài trên nhưng trên luồng gửi thật (spec Phase 5, "Ca bắt buộc"). Tên trỏ đúng SIEM lúc
+// lưu; kết nối đứt, rồi lần nối lại phân giải ra loopback hay địa chỉ siêu dữ liệu của máy
+// đám mây thì luồng gửi không mở kết nối nào tới đó, trang Tích hợp nói địa chỉ bị chặn, và
+// bản tin chờ trên topic tới khi tên trỏ lại đúng.
+func TestTheSenderRefusesANameThatMovedToABlockedAddressAfterItWasSaved(t *testing.T) {
+	t.Parallel()
+	good := netip.MustParseAddr("127.0.0.9") // SIEM hợp lệ của bài; mọi địa chỉ khác theo luật cố định.
+	var answer atomic.Pointer[netip.Addr]    // DNS đang trả gì.
+	answer.Store(&good)
+	s := newSendLab(t, func(o *siem.LoopOptions) {
+		o.Dialer = outbound.NewDialer(onlyAddress{good}) // Chính sách địa chỉ thật của luồng gửi.
+		o.Dialer.Resolver = tlstest.NewResolver(func(string) []netip.Addr { return []netip.Addr{*answer.Load()} })
+	})
+	certificate := serverTLS(s.ca.Issue(t, "siem", []string{"siem.corp.test"}))
+	receiver := tlstest.NewReceiver(t, certificate, tlstest.CloseCleanly)
+	network := newProxyAt(t, netip.AddrPortFrom(good, 0).String(), receiver.Port) // "SIEM" ở địa chỉ hợp lệ.
+	// Bẫy ở loopback, cùng cổng: kiểm trượt thì lần nối lại sẽ tới đây.
+	trap := tlstest.NewReceiverAt(t, netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), network.Port).String(), certificate, tlstest.CloseCleanly)
+	request := s.config(0, network.Port)
+	request.Host, request.Enabled, request.MinSeverity = "siem.corp.test", true, 2
+	s.save(request)
+	first := s.publishFindings(t, 1)
+	delivered(t, first, receiver)
+
+	// refusals đếm số lần luồng gửi tự từ chối vì địa chỉ bị chặn.
+	refusals := func() int {
+		return count(t, s.metrics, "edr_integration_siem_connect_failures_total", "code="+contract.CodeAddressBlocked)
+	}
+	for _, blocked := range []string{"127.0.0.1", "169.254.169.254"} {
+		address := netip.MustParseAddr(blocked)
+		answer.Store(&address)
+		before := refusals()
+		network.setDown(true) // Đứt kết nối đang có: luồng phải nối lại, và lúc đó phân giải lại tên.
+		// Hai lần từ chối: lần đầu có thể đã phân giải tên từ trước khi DNS đổi.
+		eventually(t, func() bool { return refusals() >= before+2 }, "bị chặn: "+blocked)
+		require.Equal(t, contract.CodeAddressBlocked, s.overview().GetLastErrorCode(), blocked)
+	}
+	missed := s.publishFindings(t, 3)
+	require.Zero(t, trap.Accepted(), "không kết nối nào được tới đích bị chặn")
+	require.Len(t, externalIDs(t, receiver.Frames()), 1, "trong lúc đó SIEM không nhận thêm gì")
+
+	answer.Store(&good)
+	network.setDown(false)
+	delivered(t, append(first, missed...), receiver)
 }
 
 // runService chạy cả dịch vụ (integrationservice.Run) trên kho của l, với Redpanda trỏ

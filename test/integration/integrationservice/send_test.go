@@ -278,8 +278,15 @@ type proxy struct {
 // newProxy mở proxy chuyển tiếp tới backend. Proxy tự đóng khi test xong.
 func newProxy(t *testing.T, backend uint16) *proxy {
 	t.Helper()
+	return newProxyAt(t, "127.0.0.1:0", backend)
+}
+
+// newProxyAt như newProxy nhưng nghe ở address ("ip:cổng"; cổng 0 là chọn cổng trống), cho
+// test cần "SIEM" đứng ở một địa chỉ loopback khác bộ nhận phía sau.
+func newProxyAt(t *testing.T, address string, backend uint16) *proxy {
+	t.Helper()
 	var listen net.ListenConfig
-	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	listener, err := listen.Listen(t.Context(), "tcp", address)
 	require.NoError(t, err)
 	p := &proxy{Port: uint16(listener.Addr().(*net.TCPAddr).Port)} // #nosec G115 -- cổng TCP.
 	p.wg.Go(func() {
