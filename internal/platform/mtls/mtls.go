@@ -20,6 +20,9 @@ const (
 	EventSearch     = "event-search"
 	AlertManagement = "alert-management"
 	DetectionEngine = "detection-engine"
+	// IntegrationService là danh tính của container nối ra hệ thống ngoài (SIEM, máy chủ
+	// thư, nguồn IoC). Chỉ API Gateway gọi nó (06.22 mục 3).
+	IntegrationService = "integration-service"
 
 	// ServerPairDir là thư mục con giữ cặp khoá nhận lời gọi của dịch vụ vừa
 	// gọi vừa nhận mà gốc volume là cặp để gọi (Detection engine).

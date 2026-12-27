@@ -178,3 +178,25 @@ func TestAgentLifecycleRoutePermissions(t *testing.T) {
 		})
 	}
 }
+
+// TestIntegrationPermissions: cả ba vai trò xem được tình trạng tích hợp; chỉ
+// Administrator xem và sửa cấu hình SIEM hay quy tắc email (06.22 mục 10).
+func TestIntegrationPermissions(t *testing.T) {
+	action, ok := routeAction("GET", "/api/v1/integrations")
+	require.True(t, ok)
+	require.Equal(t, "integrations.read", action)
+	for _, tt := range []struct {
+		action          string // Tên hành động, đúng chuỗi của LLD.
+		analyst, reader bool   // SOC Analyst, Read-only có được làm không; Administrator luôn được.
+	}{
+		{action: "integrations.read", analyst: true, reader: true},
+		{action: "integrations.write"},
+		{action: "email_rules.write"},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			require.True(t, roleAllowed(contract.RoleAdministrator, tt.action))
+			require.Equal(t, tt.analyst, roleAllowed(contract.RoleSOCAnalyst, tt.action))
+			require.Equal(t, tt.reader, roleAllowed(contract.RoleReadOnly, tt.action))
+		})
+	}
+}

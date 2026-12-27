@@ -1,0 +1,152 @@
+// Hợp đồng nội bộ API Gateway ↔ Integration Service (06.22 mục 9.1). API Gateway đã kiểm
+// phiên và quyền qua Identity & Access; service kiểm lại vai trò của actor.
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+service IntegrationService {
+  // GetOverview trả tình trạng các kết nối cho mọi vai trò, không có địa chỉ hay cấu hình.
+  // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+  // GetSiemConfig trả cấu hình, không có bí mật. Chỉ Administrator. Lỗi như GetOverview.
+  rpc GetSiemConfig(GetSiemConfigRequest) returns (GetSiemConfigResponse);
+  // SaveSiemConfig lưu cấu hình, bật hoặc tắt. Chỉ Administrator. Lỗi: INVALID_ARGUMENT
+  // (trường sai, gồm SECRET_REQUIRED), ABORTED (VERSION_CONFLICT), UNAVAILABLE khi không
+  // ghi được kho hay kiểm toán, không hỏi được broker lúc bật, hoặc chưa có tệp khoá.
+  rpc SaveSiemConfig(SaveSiemConfigRequest) returns (SaveSiemConfigResponse);
+  // TestSiem gửi một bản thử bằng cấu hình đã lưu. Chỉ Administrator. Kết nối thất bại
+  // vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
+  rpc TestSiem(TestSiemRequest) returns (TestSiemResponse);
+  // StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
+  // sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+  rpc StartSiemResend(StartSiemResendRequest) returns (StartSiemResendResponse);
+  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+  rpc CancelSiemResend(CancelSiemResendRequest) returns (CancelSiemResendResponse);
+}
+
+message GetOverviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+}
+
+message GetOverviewResponse {
+  SiemStatus siem = 1; // Đợt 2 thêm smtp, Đợt 3 thêm nguồn IoC.
+}
+
+// Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
+enum ConnectionState {
+  CONNECTION_STATE_UNSPECIFIED = 0; // Không có trong phản hồi.
+  CONNECTION_STATE_NOT_CONFIGURED = 1; // Chưa khai.
+  CONNECTION_STATE_DISABLED = 2; // Đang tắt.
+  CONNECTION_STATE_CONNECTED = 3; // Đang gửi.
+  CONNECTION_STATE_RECONNECTING = 4; // Bật nhưng chưa nối được.
+  CONNECTION_STATE_SECRET_REQUIRED = 5; // Phải nạp lại chứng chỉ và khoá.
+}
+
+message SiemStatus {
+  ConnectionState state = 1;
+  optional google.protobuf.Timestamp last_sent_at = 2; // Lần gần nhất ghi được lên kết nối.
+  string last_error_code = 3; // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
+  optional google.protobuf.Timestamp last_error_at = 4;
+  uint64 pending_messages = 5; // Bản tin trên topic chưa xử lý.
+  optional google.protobuf.Timestamp oldest_pending_at = 6;
+  google.protobuf.Timestamp updated_at = 7; // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
+  repeated SiemGap gaps = 8; // Khoảng chưa gửi còn gửi lại được, mới trước.
+  optional SiemResend resend = 9; // Lần gửi lại gần nhất.
+}
+
+message SiemGap {
+  google.protobuf.Timestamp from = 1;
+  optional google.protobuf.Timestamp to = 2; // Vắng: SIEM còn đang tắt.
+  bool resent = 3;
+  string id = 4; // Để gửi lại đúng khoảng này.
+  bool lost = 5; // true: topic đã xoá bản ghi, không gửi lại được.
+}
+
+message SiemResend {
+  string id = 1;
+  string state = 2; // running, done, cancelled hoặc failed.
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+  uint64 sent_count = 5;
+  optional google.protobuf.Timestamp sent_until = 6; // Giờ trên topic của bản tin cuối đã gửi.
+  string error_code = 7; // SIEM_DISABLED, DESTINATION_CHANGED, RANGE_EXPIRED, hoặc mã kết nối gần nhất khi đang thử lại.
+}
+
+message GetSiemConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message CertificateInfo {
+  string subject = 1; // Để người dùng nhận ra chứng chỉ đã nạp.
+  google.protobuf.Timestamp not_after = 2; // Hạn dùng.
+}
+
+message GetSiemConfigResponse {
+  uint64 version = 1; // 0: chưa khai.
+  string host = 2;
+  uint32 port = 3;
+  uint32 min_severity = 4; // 2–5.
+  bool enabled = 5;
+  repeated CertificateInfo ca = 6; // Rỗng: dùng CA hệ thống.
+  optional CertificateInfo client_certificate = 7; // Vắng: không dùng.
+  bool secret_readable = 8; // false: phải nạp lại khoá.
+}
+
+message SaveSiemConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  uint64 version = 3; // Bản người dùng đang sửa; 0 khi khai lần đầu.
+  string host = 4;
+  uint32 port = 5;
+  uint32 min_severity = 6;
+  bool enabled = 7;
+  optional string ca_pem = 8; // Vắng: giữ; rỗng: dùng CA hệ thống; khác rỗng: thay.
+  optional ClientCertificate client_certificate = 9; // Vắng: giữ.
+}
+
+message ClientCertificate {
+  bool remove = 1; // true: bỏ chứng chỉ phía EDR; hai trường dưới phải rỗng.
+  string cert_pem = 2; // Chứng chỉ kèm chuỗi trung gian.
+  bytes key_pem = 3; // Khoá riêng dạng PEM, không mã hoá mật khẩu. bytes để hai bên xoá được sau khi dùng.
+}
+
+message SaveSiemConfigResponse {
+  uint64 version = 1;
+}
+
+message TestSiemRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message TestSiemResponse {
+  bool written = 1; // true: đã ghi lên kết nối; không nghĩa là SIEM đã đọc.
+  string code = 2; // EDR-TEST-…, có khi written.
+  string error_code = 3; // Mã ở mục 4.3; PEER_NOT_CLOSING có thể đi cùng written.
+}
+
+message StartSiemResendRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  google.protobuf.Timestamp from = 3; // Bỏ qua khi có gap_id.
+  google.protobuf.Timestamp to = 4; // Bỏ qua khi có gap_id.
+  string gap_id = 5; // Khác rỗng: gửi lại đúng khoảng chưa gửi này, theo offset.
+}
+
+message StartSiemResendResponse {
+  string id = 1;
+}
+
+message CancelSiemResendRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  string id = 3;
+}
+
+message CancelSiemResendResponse {}

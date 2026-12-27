@@ -8,6 +8,7 @@ import (
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 )
 
 // routeActions là bảng phương thức + mẫu tuyến → hành động của 06.23 mục 1.1.
@@ -104,6 +105,7 @@ var routeActions = map[string]string{
 	"PUT " + contract.SecurityPolicyPath:      contract.SecurityPolicyWriteAction,
 	"GET " + contract.AuditPath:               contract.AuditReadAction, // Kho gom kiểm toán.
 	"POST " + contract.AuditExportPath:        contract.AuditExportAction,
+	"GET " + integrations.IntegrationsPath:    integrations.IntegrationsRead, // Tình trạng kết nối ra ngoài, không có địa chỉ hay cấu hình.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
@@ -155,6 +157,9 @@ var actionRoles = map[string][]string{
 	contract.SecurityPolicyWriteAction: {contract.RoleAdministrator},
 	contract.AuditReadAction:           {contract.RoleAdministrator}, // ADR 0014: chỉ Administrator xem.
 	contract.AuditExportAction:         {contract.RoleAdministrator}, // Và chỉ Administrator mang ra ngoài.
+	integrations.IntegrationsRead:      everyRole,                    // Ba vai trò xem SIEM đang thế nào (06.22 mục 10).
+	integrations.IntegrationsWrite:     {contract.RoleAdministrator}, // Cấu hình quyết định cảnh báo đi tới đâu.
+	integrations.EmailRulesWrite:       {contract.RoleAdministrator}, // Quy tắc email của Đợt 2.
 }
 
 // restrictedActions là các hành động phiên hạn chế (mật khẩu tạm hoặc hết
