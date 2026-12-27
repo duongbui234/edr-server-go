@@ -177,7 +177,7 @@ func (s *sendSession) Apply(ctx context.Context, at time.Time, stop siem.Stop) e
 		}
 	}
 	if unapplied {
-		if err := startStream(ctx, tx, at, enableSeq, topic.UUID, offsets); err != nil {
+		if err := startStream(ctx, tx, at, enableSeq, topic.UUID, offsets, stop.Starts); err != nil {
 			return err
 		}
 		if !enabled {
@@ -263,12 +263,15 @@ func stopStream(ctx context.Context, tx *sql.Tx, at time.Time, stop siem.Stop) e
 //   - seq:     enable_seq của lần bật.
 //   - topic:   ID topic lúc bật.
 //   - offsets: start_offsets, JSON {"partition": offset}.
-func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic uuid.UUID, offsets []byte) error {
+//   - oldest:  offset của bản cũ nhất còn trên topic (siem.Stop.Starts); nil khi không biết.
+func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic uuid.UUID, offsets []byte,
+	oldest map[int32]int64,
+) error {
 	var start map[int32]int64
 	if err := json.Unmarshal(offsets, &start); err != nil {
 		return fmt.Errorf("đọc start_offsets: %w", err)
 	}
-	if err := closeGap(ctx, tx, topic, start); err != nil {
+	if err := closeGap(ctx, tx, topic, start, oldest); err != nil {
 		return err
 	}
 	for partition, next := range start {
@@ -291,7 +294,7 @@ func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic
 
 // closeGap đóng khoảng đang mở ở start, chỗ lần bật bắt đầu gửi, và đánh dấu lost mọi
 // khoảng của một topic không còn nữa. Khoảng không có bản nào thì xoá.
-func closeGap(ctx context.Context, tx *sql.Tx, topic uuid.UUID, start map[int32]int64) error {
+func closeGap(ctx context.Context, tx *sql.Tx, topic uuid.UUID, start, oldest map[int32]int64) error {
 	var id, gapTopic uuid.UUID
 	var encoded []byte
 	err := tx.QueryRowContext(ctx, "SELECT id, topic_id, from_offsets FROM siem_gap WHERE to_offsets IS NULL").
@@ -305,7 +308,16 @@ func closeGap(ctx context.Context, tx *sql.Tx, topic uuid.UUID, start map[int32]
 		if err := json.Unmarshal(encoded, &from); err != nil {
 			return fmt.Errorf("đọc from_offsets: %w", err)
 		}
-		if err := settleGap(ctx, tx, id, gapTopic == topic, from, topic, start); err != nil {
+		// Cuối topic lúc bật thấp hơn chỗ khoảng bắt đầu: topic cùng ID đã mất phần đuôi trong
+		// lúc tắt. Offset từ đó không còn chỉ đúng bản tin, nên xử lý như topic tạo lại; nếu
+		// không, khoảng trông như rỗng, bị xoá và các bản ghi vào chỗ đó không ai biết.
+		intact := gapTopic == topic
+		for partition, offset := range from {
+			if end, ok := start[partition]; ok && end < offset {
+				intact = false
+			}
+		}
+		if err := settleGap(ctx, tx, id, intact, from, topic, start, oldest); err != nil {
 			return err
 		}
 	}
@@ -316,12 +328,15 @@ func closeGap(ctx context.Context, tx *sql.Tx, topic uuid.UUID, start map[int32]
 	return nil
 }
 
-// settleGap đóng một khoảng đang mở. sameTopic=false: topic bị tạo lại trong lúc tắt, nên
-// phần của topic cũ đã mất, còn bản của topic mới tới start là một khoảng gửi lại được.
-func settleGap(ctx context.Context, tx *sql.Tx, id uuid.UUID, sameTopic bool, from map[int32]int64, topic uuid.UUID, start map[int32]int64) error {
+// settleGap đóng một khoảng đang mở. intact=false: trong lúc tắt topic bị tạo lại hay mất
+// phần đuôi, nên phần cũ của khoảng đã mất, còn những gì đang có trên topic (từ oldest tới
+// start) là một khoảng gửi lại được.
+func settleGap(ctx context.Context, tx *sql.Tx, id uuid.UUID, intact bool, from map[int32]int64, topic uuid.UUID,
+	start, oldest map[int32]int64,
+) error {
 	// Giờ đóng là enabled_at, giờ người dùng bật lại; chỉ để hiện.
 	const enabledAt = "(SELECT enabled_at FROM siem_config WHERE id = 1)"
-	if sameTopic {
+	if intact {
 		to := map[int32]int64{}
 		empty := true // Không partition nào có bản giữa hai lần.
 		for partition, offset := range from {
@@ -348,16 +363,16 @@ func settleGap(ctx context.Context, tx *sql.Tx, id uuid.UUID, sameTopic bool, fr
 	if _, err := tx.ExecContext(ctx, "UPDATE siem_gap SET lost = true, to_offsets = from_offsets, to_time = "+enabledAt+" WHERE id = $1", id); err != nil {
 		return fmt.Errorf("đóng khoảng của topic cũ: %w", err)
 	}
-	zero := map[int32]int64{} // Đầu của topic mới.
+	first := map[int32]int64{} // Bản cũ nhất đang có; partition không biết thì 0.
 	recorded := false
 	for partition, next := range start {
-		zero[partition] = 0
-		recorded = recorded || next > 0
+		first[partition] = min(oldest[partition], next)
+		recorded = recorded || next > first[partition]
 	}
 	if !recorded {
-		return nil // Topic mới chưa có bản nào trước lúc bật.
+		return nil // Topic không có bản nào trước lúc bật.
 	}
-	begin, err := json.Marshal(zero)
+	begin, err := json.Marshal(first)
 	if err != nil {
 		return fmt.Errorf("mã hoá khoảng của topic mới: %w", err)
 	}

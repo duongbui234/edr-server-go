@@ -107,6 +107,9 @@ type resending struct {
 	reader *reader
 	cursor map[int32]int64 // Offset sẽ đọc kế tiếp; nil khi phải tính lại từ kho.
 	target map[int32]int64 // Next của kho lúc tính cursor: trước đó là phần gửi lại.
+	// held là Next mà kho đang giữ theo hiểu biết của goroutine này. Kho khác đi nghĩa là nó
+	// vừa bị đổi từ ngoài (khôi phục PostgreSQL), nên cursor đang đi trước và phải tính lại.
+	held map[int32]int64
 
 	destination string
 	failures    int
@@ -245,8 +248,14 @@ func (r *resending) step(ctx context.Context) error {
 			break
 		}
 	}
+	// Như luồng chính so vị trí trong kho (mục 6.2): không so thì lô kế tiếp ghi next_offsets
+	// nhảy qua phần vừa bị khôi phục, lần đứt sau gửi lại quá muộn mà vẫn báo "done".
+	if r.cursor != nil && !maps.Equal(r.held, job.Next) {
+		r.forget()
+	}
 	if r.cursor == nil {
 		r.cursor, r.target = resendStart(job, window, r.head), maps.Clone(job.Next)
+		r.held = maps.Clone(job.Next)
 		r.closeReader()
 	}
 	if reached(r.cursor, job.End) {
@@ -642,6 +651,7 @@ func (r *resending) sendPartition(ctx context.Context, job Resend, partition int
 		return err
 	}
 	r.cursor[partition] = batch.Next
+	r.held = batch.Moved // Kho giờ giữ đúng giá trị này.
 	if batch.Written > 0 {
 		pace := r.paceAt
 		if now := r.options.Now(); pace.Before(now) {

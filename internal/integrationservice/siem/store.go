@@ -95,6 +95,10 @@ type Stop struct {
 	// Since là giờ trên topic của bản đầu tiên chưa đọc tới lúc tắt; zero khi không có bản
 	// nào hay không đọc được. Chỉ để hiện.
 	Since time.Time
+	// Starts là offset của bản cũ nhất còn trên topic, theo partition, hỏi ngay trước khi áp;
+	// nil khi không hỏi được. Chỉ dùng khi phần của khoảng chưa gửi đã mất (topic tạo lại hay
+	// mất đuôi): khoảng thay thế bắt đầu từ đây, để còn gửi lại được.
+	Starts map[int32]int64
 }
 
 // Batch là một đoạn liên tiếp của một partition đã xử lý xong: dòng cần gửi đã ghi lên

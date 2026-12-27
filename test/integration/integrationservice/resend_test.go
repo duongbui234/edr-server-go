@@ -554,3 +554,40 @@ func TestResendingAGapWhoseRecordsExpiredFailsAndShowsItLost(t *testing.T) {
 	require.True(t, s.gaps()[0].GetLost())
 	require.False(t, s.gaps()[0].GetResent())
 }
+
+// TestARestoreUnderARunningResendLosesNothing: PostgreSQL được khôi phục về bản chụp cũ hơn
+// trong lúc lần gửi lại đang chạy (06.22 mục 6.6). Chỗ đọc trong bộ nhớ khi đó đi trước kho.
+// Nếu luồng ghi tiếp từ đó thì next_offsets nhảy qua phần vừa khôi phục, lần đứt sau gửi lại
+// quá muộn và lần gửi lại báo "done" trong khi SIEM thiếu bản tin.
+func TestARestoreUnderARunningResendLosesNothing(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, func(o *siem.LoopOptions) { o.ResendRate = 500 })
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	version := s.enable(0, siemNetwork.Port, 2)
+	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
+	var missed []uuid.UUID
+	gap, _ := s.gapOf(t, version, siemNetwork.Port, func() { missed = s.publishFindings(t, 2000) })
+
+	id := s.resendGap(t, gap.GetId())
+	eventually(t, func() bool { return len(receiver.Frames()) >= 50 }, "đang gửi lại")
+	siemNetwork.stall() // Từ đây dòng ghi ra nằm trong bộ đệm, chưa tới nơi.
+	written := s.overview().GetResend().GetSentCount()
+	eventually(t, func() bool { return s.overview().GetResend().GetSentCount() >= written+300 }, "đã ghi quá chỗ SIEM đọc tới")
+
+	// Bản sao lưu chụp lúc lần gửi lại vừa tạo: chưa xử lý gì, chưa có dòng nào.
+	_, err := s.admin.ExecContext(t.Context(), "UPDATE siem_resend SET next_offsets = start_offsets, sent_count = 0 WHERE id = $1", id)
+	require.NoError(t, err)
+	_, err = s.admin.ExecContext(t.Context(), "DELETE FROM siem_sent WHERE stream = $1", id)
+	require.NoError(t, err)
+	// Cho luồng một lúc để ghi tiếp, là lúc code thiếu phép so sẽ ghi đè lên phần vừa khôi
+	// phục. Không đòi: bộ đệm của máy chạy test có thể đã đầy, khi đó lệnh ghi chỉ nằm chờ.
+	for until := time.Now().Add(2 * time.Second); s.overview().GetResend().GetSentCount() == 0 && time.Now().Before(until); {
+		time.Sleep(pollEvery)
+	}
+	siemNetwork.cut() // Phần trong bộ đệm mất.
+	siemNetwork.setDown(false)
+
+	s.waitResend(t, id, contract.ResendDone)
+	delivered(t, missed, receiver)
+}

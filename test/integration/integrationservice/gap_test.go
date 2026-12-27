@@ -247,3 +247,45 @@ func TestDisablingWhileTheConnectionIsBrokenCountsTheLastFiveMinutesToo(t *testi
 		require.Equal(t, 2, count[id], "dòng của 5 phút trước lúc đứt được gửi lại")
 	}
 }
+
+// TestAGapSurvivesATopicThatLostItsTailWhileDisabled: broker mất phần đuôi topic trong lúc SIEM
+// tắt (ID topic giữ nguyên), bản mới ghi vào đúng các offset đó, nên lúc bật lại cuối topic
+// không vượt quá chỗ đã tắt. Khoảng đó không được coi là rỗng rồi bị xoá: nó thành "đã mất" và
+// phần đang có trên topic thành một khoảng gửi lại được.
+func TestAGapSurvivesATopicThatLostItsTailWhileDisabled(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, receiver.Port, 2)
+	before := s.publishFindings(t, 2)
+	delivered(t, before, receiver)
+	version = s.disable(version, receiver.Port)
+	s.openGap(t)
+
+	// Không cắt được đuôi topic qua giao thức Kafka: đẩy điểm đầu của khoảng lên quá cuối
+	// topic, đúng là trạng thái của kho sau khi topic mất đuôi.
+	_, err := s.admin.ExecContext(t.Context(), `UPDATE siem_gap SET from_offsets = '{"0": 100}' WHERE to_offsets IS NULL`)
+	require.NoError(t, err)
+	missed := s.publishFindings(t, 5)
+	// Topic thật còn xoá phần đầu theo hạn: khoảng mới phải bắt đầu ở bản cũ nhất còn lại.
+	rpk(t, "topic", "trim-prefix", s.topic, "--offset", "2", "--no-confirm")
+	s.enable(version, receiver.Port, 2)
+
+	var usable *integrationv1.SiemGap
+	eventually(t, func() bool {
+		var lost int
+		usable = nil
+		for _, gap := range s.gaps() {
+			switch {
+			case gap.GetLost():
+				lost++
+			case gap.GetTo() != nil:
+				usable = gap
+			}
+		}
+		return lost == 1 && usable != nil
+	}, "một khoảng đã mất và một khoảng gửi lại được")
+
+	s.resendGapAndWait(t, usable.GetId())
+	delivered(t, append(append([]uuid.UUID{}, before...), missed...), receiver)
+}

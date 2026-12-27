@@ -298,6 +298,13 @@ func (s *sending) step(ctx context.Context) error {
 		if stop.Clean, err = s.restart(ctx); err != nil {
 			return err
 		}
+		// Hỏi không được thì để nil: việc áp không chờ broker, khoảng thay thế (nếu cần) bắt
+		// đầu từ 0 và "Gửi lại" theo giờ vẫn dùng được.
+		if head, err := s.head(ctx); err == nil {
+			stop.Starts = head.Starts
+		} else if ctx.Err() == nil {
+			s.options.Log.WarnContext(ctx, "chưa hỏi được đầu topic lúc áp bật, tắt", "err", err)
+		}
 		return s.session.Apply(ctx, s.options.Now(), stop)
 	case !state.Enabled:
 		if _, err := s.restart(ctx); err != nil {
