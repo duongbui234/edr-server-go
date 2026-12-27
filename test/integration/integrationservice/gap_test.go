@@ -1,0 +1,249 @@
+package integrationservice_test
+
+// Kiểm khoảng chưa gửi của lúc SIEM tắt (LLD 06.22 mục 6.1): bật lại thì không tự gửi bù,
+// trang Tích hợp nêu đúng khoảng, gồm cả dòng đã ghi mà SIEM chưa xác nhận. Mọi lời khẳng
+// định về việc giao đều xem ở bộ nhận, theo ID bản tin.
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound/tlstest"
+)
+
+// disable lưu cấu hình trỏ tới port với công tắc Bật tắt, như Administrator bấm tắt. Trả
+// version mới.
+func (s *sendLab) disable(version uint64, port uint16) uint64 {
+	s.t.Helper()
+	req := s.config(version, port) // Enabled để mặc định false.
+	req.MinSeverity = 2            // Cùng mức với lúc bật, để chỉ công tắc đổi.
+	return s.save(req)
+}
+
+// gaps đọc các khoảng chưa gửi mà trang Tích hợp hiện, mới trước.
+func (s *sendLab) gaps() []*integrationv1.SiemGap {
+	s.t.Helper()
+	return s.overview().GetGaps()
+}
+
+// closedGap chờ tới khi khoảng mới nhất đã có điểm cuối (luồng đã áp lần bật lại) rồi trả nó.
+func (s *sendLab) closedGap(t *testing.T) *integrationv1.SiemGap {
+	t.Helper()
+	var gap *integrationv1.SiemGap
+	eventually(t, func() bool {
+		gaps := s.gaps()
+		if len(gaps) == 0 || gaps[0].GetTo() == nil {
+			return false
+		}
+		gap = gaps[0]
+		return true
+	}, "khoảng chưa gửi đã đóng")
+	return gap
+}
+
+// openGap chờ tới khi trang Tích hợp thấy khoảng đang mở (SIEM còn tắt) rồi trả nó.
+func (s *sendLab) openGap(t *testing.T) *integrationv1.SiemGap {
+	t.Helper()
+	var gap *integrationv1.SiemGap
+	eventually(t, func() bool {
+		gaps := s.gaps()
+		if len(gaps) == 0 || gaps[0].GetTo() != nil {
+			return false
+		}
+		gap = gaps[0]
+		return true
+	}, "khoảng chưa gửi đang mở")
+	return gap
+}
+
+// publishAt ghi count cảnh báo mới mang giờ at trên topic và trả ID bản tin của chúng.
+// Topic của test giữ giờ của bên gửi (CreateTime) nên test đặt được giờ trên topic.
+func (s *sendLab) publishAt(t *testing.T, at time.Time, count int) []uuid.UUID {
+	t.Helper()
+	ids := make([]uuid.UUID, 0, count)
+	records := make([]*kgo.Record, 0, count)
+	for range count {
+		m := finding(t, nil)
+		ids = append(ids, m.OccurrenceID)
+		r := record(t, m)
+		r.Timestamp = at // Giờ "bản tin lên topic" mà luồng gửi lại lọc theo.
+		records = append(records, r)
+	}
+	s.publish(t, records...)
+	return ids
+}
+
+// TestMessagesPublishedWhileDisabledAreNotSentAndTheGapIsShown: tắt thì bản tin mới không
+// được gửi; bật lại thì không tự gửi bù, và trang nêu đúng khoảng đó.
+func TestMessagesPublishedWhileDisabledAreNotSentAndTheGapIsShown(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, receiver.Port, 2)
+	before := s.publishFindings(t, 2)
+	delivered(t, before, receiver)
+
+	version = s.disable(version, receiver.Port)
+	open := s.openGap(t)
+	require.False(t, open.GetLost())
+	require.False(t, open.GetResent())
+	at := time.Now().UTC().Truncate(time.Millisecond) // Topic chỉ giữ tới mili giây.
+	s.publishAt(t, at, 3)
+	s.enable(version, receiver.Port, 2)
+
+	closed := s.closedGap(t)
+	require.Equal(t, open.GetId(), closed.GetId(), "vẫn là khoảng của lần tắt đó")
+	require.False(t, closed.GetFrom().AsTime().After(at), "khoảng phải bắt đầu trước bản đầu tiên chưa gửi")
+	require.False(t, closed.GetTo().AsTime().Before(at), "khoảng phải kéo tới lúc bật lại")
+	require.False(t, closed.GetResent())
+
+	after := s.publishFindings(t, 1)
+	// Bộ nhận có đúng các bản trước khi tắt và sau khi bật lại, không có bản nào của lúc tắt.
+	delivered(t, append(append([]uuid.UUID{}, before...), after...), receiver)
+	require.Len(t, s.gaps(), 1)
+}
+
+// TestTheGapIncludesLinesWrittenButNotConfirmed: dòng đã ghi và commit mà SIEM chưa nhận,
+// rồi người dùng tắt lúc kết nối đang đứt: khoảng phải gồm cả chúng.
+func TestTheGapIncludesLinesWrittenButNotConfirmed(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	version := s.enable(0, siemNetwork.Port, 2)
+	first := s.publishFindings(t, 1)
+	delivered(t, first, receiver)
+
+	siemNetwork.stall()
+	buffered := s.publishFindings(t, 200)
+	eventually(t, func() bool { return s.position(t) == 201 }, "mọi dòng đã ghi lên kết nối và đã commit")
+	require.Less(t, len(externalIDs(t, receiver.Frames())), 201, "SIEM treo thì phải còn dòng chưa tới")
+	siemNetwork.cut() // SIEM chết: dữ liệu trong bộ đệm mất.
+	version = s.disable(version, siemNetwork.Port)
+	s.openGap(t)
+	siemNetwork.setDown(false)
+	s.enable(version, siemNetwork.Port, 2)
+
+	s.resendGapAndWait(t, s.closedGap(t).GetId())
+	delivered(t, append(first, buffered...), receiver)
+}
+
+// TestTheGapStartsAtTheFirstUnsentMessageOfABacklog: SIEM đang ngừng và đang tồn thì tắt:
+// khoảng chưa gửi bắt đầu từ bản tồn cũ nhất, không phải từ lúc tắt.
+func TestTheGapStartsAtTheFirstUnsentMessageOfABacklog(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	siemNetwork.setDown(true) // SIEM ngừng ngay từ đầu: chưa dòng nào được ghi.
+	version := s.enable(0, siemNetwork.Port, 2)
+	eventually(t, func() bool { return s.position(t) == 0 }, "lần bật đã áp")
+	oldest := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Millisecond)
+	backlog := s.publishAt(t, oldest, 4)
+
+	version = s.disable(version, siemNetwork.Port)
+	require.Equal(t, oldest, s.openGap(t).GetFrom().AsTime(), "khoảng bắt đầu từ bản tồn cũ nhất")
+	siemNetwork.setDown(false)
+	s.enable(version, siemNetwork.Port, 2)
+
+	s.resendGapAndWait(t, s.closedGap(t).GetId())
+	delivered(t, backlog, receiver)
+}
+
+// TestAQuickOffAndOnWhileTheSenderIsStoppedStillRecordsTheGap: tắt rồi bật lại mà luồng gửi
+// chưa kịp thấy (dịch vụ đang dừng) thì vẫn có khoảng, và không tự gửi bù.
+func TestAQuickOffAndOnWhileTheSenderIsStoppedStillRecordsTheGap(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, receiver.Port, 2)
+	first := s.publishFindings(t, 1)
+	delivered(t, first, receiver)
+	eventually(t, func() bool { return s.position(t) == 1 }, "đã commit")
+	s.stop()
+
+	version = s.disable(version, receiver.Port)
+	missed := s.publishFindings(t, 3)
+	s.enable(version, receiver.Port, 2)
+	s.startLoop(t, prometheus.NewRegistry(), nil)
+
+	gap := s.closedGap(t)
+	after := s.publishFindings(t, 1)
+	delivered(t, append(append([]uuid.UUID{}, first...), after...), receiver)
+	s.resendGapAndWait(t, gap.GetId())
+	delivered(t, append(append(append([]uuid.UUID{}, first...), after...), missed...), receiver)
+}
+
+// TestEnableThenDisableThatTheSenderNeverSawIsStillAGap: bật rồi tắt lại trong lúc luồng gửi
+// đang dừng: bản tin lên topic từ lúc bật chưa được gửi, nên phải nằm trong khoảng.
+func TestEnableThenDisableThatTheSenderNeverSawIsStillAGap(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	s.stop()
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	s.publish(t, record(t, finding(t, nil))) // Trước khi bật: không thuộc khoảng nào.
+	version := s.enable(0, receiver.Port, 2)
+	missed := s.publishFindings(t, 2)
+	version = s.disable(version, receiver.Port)
+	s.startLoop(t, prometheus.NewRegistry(), nil)
+
+	open := s.openGap(t)
+	s.enable(version, receiver.Port, 2)
+	gap := s.closedGap(t)
+	require.Equal(t, open.GetId(), gap.GetId())
+	s.resendGapAndWait(t, gap.GetId())
+	delivered(t, missed, receiver)
+}
+
+// TestAPeriodWithNothingToSendLeavesNoGap: tắt rồi bật lại mà không có bản tin nào thì không
+// có gì để hiện.
+func TestAPeriodWithNothingToSendLeavesNoGap(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	s := newSendLab(t, clock.use)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, receiver.Port, 2)
+	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
+
+	version = s.disable(version, receiver.Port)
+	s.openGap(t)
+	s.enable(version, receiver.Port, 2)
+	eventually(t, func() bool { return len(s.gaps()) == 0 }, "khoảng rỗng được bỏ")
+}
+
+// TestDisablingWhileTheConnectionIsBrokenCountsTheLastFiveMinutesToo: tắt lúc kết nối đã đứt
+// thì khoảng gồm cả dòng đã được xác nhận trong 5 phút trước đó (mục 6.1): SIEM có thể đã
+// đọc chúng vào bộ nhớ rồi chết.
+func TestDisablingWhileTheConnectionIsBrokenCountsTheLastFiveMinutesToo(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	s := newSendLab(t, clock.use)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	version := s.enable(0, siemNetwork.Port, 2)
+	confirmed := s.publishFindings(t, 2)
+	delivered(t, confirmed, receiver)
+	eventually(t, func() bool { return s.position(t) == 2 }, "đã commit")
+	clock.advance(46 * time.Second) // Tới nhịp đóng sạch: hai dòng được xác nhận.
+	s.waitForCleanClose(t, time.Time{})
+
+	siemNetwork.setDown(true)
+	siemNetwork.cut()
+	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING)
+	version = s.disable(version, siemNetwork.Port)
+	s.openGap(t)
+	siemNetwork.setDown(false)
+	s.enable(version, siemNetwork.Port, 2)
+
+	s.resendGapAndWait(t, s.closedGap(t).GetId())
+	count := deliveries(t, receiver.Frames())
+	for _, id := range confirmed {
+		require.Equal(t, 2, count[id], "dòng của 5 phút trước lúc đứt được gửi lại")
+	}
+}

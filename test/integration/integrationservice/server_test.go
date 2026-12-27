@@ -74,18 +74,6 @@ func TestOnlyAPIGatewayMayCall(t *testing.T) {
 	}
 }
 
-// TestResendRPCsAreNotImplementedYet: gửi lại chưa làm. Hai RPC đó trả UNIMPLEMENTED,
-// không phải PERMISSION_DENIED, tức bảng quyền RPC đã cho API Gateway đi qua.
-func TestResendRPCsAreNotImplementedYet(t *testing.T) {
-	t.Parallel()
-	client := newLab(t).client(t, mtls.APIGateway)
-	admin := actor(auth.RoleAdministrator)
-	_, err := client.StartSiemResend(t.Context(), &integrationv1.StartSiemResendRequest{Actor: admin})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
-	_, err = client.CancelSiemResend(t.Context(), &integrationv1.CancelSiemResendRequest{Actor: admin})
-	require.Equal(t, codes.Unimplemented, status.Code(err))
-}
-
 // TestOverviewIsUnavailableWhenStoreCannotBeRead: kho hỏng thì trả UNAVAILABLE để
 // Console nói "không lấy được tình trạng", và thông điệp không lộ chi tiết của kho.
 func TestOverviewIsUnavailableWhenStoreCannotBeRead(t *testing.T) {

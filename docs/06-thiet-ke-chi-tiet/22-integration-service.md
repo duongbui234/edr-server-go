@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07) |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08) |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
@@ -20,6 +20,8 @@
 **Thay đổi 28/12/2026** Theo ticket 06, luồng gửi cảnh báo và công tắc Bật (tự duyệt, 28/12/2026). Thiết kế không đổi trừ (1) và (2); các mục còn lại ghi phần mục 6 chưa làm và hành vi tạm cho tới ticket làm nó. (1) Trước khi ghi một lô, luồng còn so vị trí trong database với vị trí đang đọc; khác thì bỏ lô và đọc lại từ database. Không so thì vị trí bị lùi (khôi phục PostgreSQL) làm lô đang cầm trông như phần đã bị xoá theo hạn, và các bản ghi ở giữa bị nhảy qua vĩnh viễn. Sửa theo: mục 6.2. (2) `SaveSiemConfig` nhận `enabled: true`; ô `enabled` và mã lỗi ô `NOT_SUPPORTED` không còn, giải quyết mục (2) của dòng trên. Sửa theo: mục 9.1. (3) **Chưa có đóng sạch theo nhịp, gửi lại khi đứt và `TCP_USER_TIMEOUT`** (mục 6.3, ticket 07). Vì vậy vị trí dời ngay khi ghi được: dòng còn trong bộ đệm lúc kết nối đứt, SIEM treo hay tiến trình chết là **mất**; SIEM nhận kết nối rồi ngừng đọc chỉ bị phát hiện khi bộ đệm đầy (hạn ghi 30 giây). Kết nối chỉ được đóng sạch khi tắt, đổi đích và dừng dịch vụ, và kết quả không đổi vị trí. `siem_sent` được ghi nhưng chưa ai đọc hay dọn, trừ lúc tắt và bật. Chưa sửa theo: mục 6.3 giữ nguyên, ticket 07. (4) **Topic bị cắt theo hạn:** đọc tiếp từ đầu topic, đếm `skipped_total{reason="expired"}` và ghi log lỗi; chưa có khoảng `lost` hay cảnh báo. **Topic bị tạo lại hay ngắn lại:** luồng ngừng đọc, ghi log lỗi và tình trạng thành "Không nối được" (không kèm mã lỗi) thay vì đặt lại vị trí; tắt rồi bật lại thì gửi tiếp, từ lúc bật. Chưa sửa theo: mục 6.2 giữ nguyên, ticket 07. (5) **Tắt chưa ghi khoảng chưa gửi** (ticket 08): bản tin lúc tắt không được gửi và không gửi lại được. Chưa có cảnh báo hệ thống `integration.siem_*`, `pending_messages`, `oldest_pending_at`, số đo `edr_integration_siem_pending_messages`, và `down_since` chỉ được xoá khi tắt (ticket 09). Trang Tích hợp chưa có số chờ, bản chờ cũ nhất và "từ lúc nào"; khi không nối được nó hiện giờ của lỗi gần nhất, và luôn ghi giờ cập nhật của số liệu thay vì chỉ khi cũ quá 1 phút. Chưa sửa theo: mục 11 và 13 giữ nguyên, ticket 09. (6) Lab: `provision.sh` đặt `LogAppendTime` cho `alert`; `lab-smoke` bật SIEM rồi kiểm dòng của cảnh báo KT-05 và của một cảnh báo hệ thống ở Filebeat, và dừng bộ nhận để kiểm Alert Management, Console vẫn chạy rồi dòng tới sau. Ca "trong 5 giây (p95)" và `lab-siem` chưa làm (ticket 10). Sửa theo: mục 18.
 
 **Thay đổi 28/12/2026** Theo ticket 07, SIEM hỏng rồi chạy lại không sót dòng (tự duyệt, 28/12/2026). (1) Đã làm mục 6.3 (đóng sạch theo nhịp, cửa sổ chưa xác nhận, gửi lại khi đứt, `TCP_USER_TIMEOUT` 30 giây) và phần nhận ra topic đổi của mục 6.2, giải quyết (3) và (4) của dòng ticket 06. (2) Đóng sạch còn đòi mọi byte đã gửi được ACK: hàng đợi gửi của TCP rỗng (`SIOCOUTQ`) và socket không có lỗi (`SO_ERROR`), chờ trong cùng hạn 30 giây. Máy chủ đóng chiều ghi của nó trước khi đọc hết vẫn cho EDR thấy EOF và FIN trong khi dữ liệu còn nằm trong hàng đợi. Ngoài Linux không có phần này. Bản thử cũng theo. Sửa theo: mục 6.3. (3) Phiên bắt đầu từ `min(from_offset)` của **mọi** dòng `siem_sent` còn lại của luồng chính, không lọc `written_at` theo giờ đứt: câu dọn lúc đóng sạch đã giữ đúng cửa sổ, còn giờ đứt thì tiến trình chết không ghi lại được. Gửi lại nhiều hơn hoặc bằng. Sửa theo: mục 6.2. (4) Nối hỏng cũng bỏ chỗ đọc và tính lại từ database, thay cho "lô đang cầm giữ nguyên": SIEM chết ngay sau một lần đóng sạch mang theo phần còn trong bộ nhớ của nó, và lần nối hỏng có thể là dấu hiệu duy nhất. Đóng sạch được cũng đếm giãn lại từ đầu. Sửa theo: mục 6.2, 6.3. (5) Topic: luồng gửi kiểm mỗi 5 giây kể cả khi chưa nối được SIEM. Topic tạo lại thì ngoài việc đặt vị trí 0 còn ghi khoảng `lost` và cảnh báo (phần của topic cũ chưa xử lý); topic ngắn lại cũng ghi khoảng `lost`; topic cắt mà phần bị cắt chỉ gồm dòng đã xác nhận thì không khoảng, không cảnh báo; partition mới bắt đầu ở 0; cần đặt lại khi đang nối thì đóng sạch trước. Cảnh báo nằm trong `alert_outbox` tới ticket 09. Sửa theo: mục 6.2. (6) Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Sửa theo: mục 6.3. (7) `lab-siem`: bản tin dựng từ bản mẫu của hợp đồng, ghi bằng `rpk` với danh tính `detection-engine`. Ca giết `pause` bộ nhận trước khi ghi, để chắc chắn có dòng đã ghi mà chưa được đọc, rồi giết cả bộ nhận lẫn service. Sửa theo: mục 13, 14, 18, `AGENTS.md`. Chưa sửa theo: `down_since` chỉ được xoá khi tắt cho tới ticket 09, nên hai ca của mục 14 đòi "`down_since` được xoá" mới kiểm được phần nhịp và ID; khoảng `lost` chưa hiện trên trang Tích hợp (ticket 08); tắt khi còn dòng chưa xác nhận vẫn làm mất các dòng đó cho tới ticket 08 (mục 6.1).
+
+**Thay đổi 28/12/2026** Theo ticket 08, tắt, bật lại và gửi lại một khoảng (tự duyệt, 28/12/2026). Đã làm mục 6.4 và phần khoảng chưa gửi của mục 6.1; giải quyết (5) của dòng ticket 06, và hai phần "Chưa sửa theo" của dòng ticket 07 về khoảng `lost` chưa hiện trên trang và dòng chưa xác nhận bị mất khi tắt. (1) Lần đóng sạch lúc tắt chỉ được tính khi phiên đã ghi lại hết phần phải gửi lại; đang gửi dở mà đóng được thì vẫn tính mọi dòng còn giữ. Sửa theo: mục 6.1. (2) Topic bị tạo lại trong lúc tắt: khoảng đang mở thành `lost`, và bản của topic mới có trước lúc bật thành một khoảng gửi lại được. Khoảng này không sinh cảnh báo hệ thống. Sửa theo: mục 6.1. (3) Theo giờ, lúc tạo mà topic đã xoá hết bản cũ hơn `from` thì đầu khoảng có thể thiếu: cột `truncated`, gửi phần còn lại rồi `failed` với `RANGE_EXPIRED`. Phép xét này đoán dè dặt: topic thưa gần hạn 7 ngày có thể báo hỏng dù không thiếu bản nào. `next_offsets` thành `NOT NULL`. Sửa theo: mục 5, 6.4. (4) Gửi lại một khoảng mà topic không còn bản nào của nó thì khoảng thành `lost`. Khoảng mới hết hạn một phần vẫn giữ nút "Gửi lại" và mỗi lần bấm đều hỏng; gửi lại theo giờ lấy được phần còn. Sửa theo: mục 6.4. (5) Reason `SIEM_RESEND_NOT_FOUND` cho `NOT_FOUND`; khuôn lỗi REST của hai tuyến gửi lại; lời tạo hay huỷ bị từ chối không ghi kiểm toán ở service. Sửa theo: mục 9.1, 9.2, 10. (6) Trang Tích hợp: thêm câu cho khoảng đang mở, khoảng đã gửi lại và lần gửi lại đã kết thúc, form theo giờ, nút khoá khi SIEM tắt hay đang gửi lại. Sửa theo: mục 11. (7) `lab-smoke` tắt, bật lại và gửi lại đúng khoảng; ca của `lab-console` ở ticket 10. Sửa theo: mục 14, 18, 04.3 v1.24. Chưa sửa theo: không có phần nào mới; `down_since`, cảnh báo hệ thống, số chờ và việc dọn khoảng, lần gửi lại cũ (mục 5) vẫn là ticket 09.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -265,7 +267,10 @@ CREATE TABLE siem_resend (
   error_code text, -- Vì sao cancelled hoặc failed.
   start_offsets jsonb NOT NULL, -- Offset bắt đầu đọc.
   end_offsets jsonb NOT NULL, -- Điểm dừng.
-  next_offsets jsonb, -- Đã ghi tới đâu; NULL: chưa bắt đầu.
+  next_offsets jsonb NOT NULL, -- Đã xử lý tới đâu; lúc tạo bằng start_offsets.
+  -- true: theo giờ, lúc tạo topic đã xoá hết bản cũ hơn from_time, nên đầu khoảng có thể thiếu.
+  -- Lần đó gửi phần còn lại rồi kết thúc failed, không bao giờ done.
+  truncated boolean NOT NULL DEFAULT false,
   sent_count bigint NOT NULL DEFAULT 0, -- Số dòng đã ghi, hiện làm tiến độ.
   sent_until timestamptz, -- Giờ trên topic của bản tin cuối đã ghi.
   requested_by uuid NOT NULL,
@@ -356,7 +361,7 @@ API chỉ ghi `siem_config` và `siem_resend` (tạo, huỷ). Mọi thứ còn l
 | Đang nối, đang gửi | Đổi host, cổng, CA, chứng chỉ phía EDR | API lưu, cùng giao dịch huỷ lần gửi lại đang chạy (`DESTINATION_CHANGED`) để nó không gửi tiếp vào đích cũ. Luồng đóng kết nối rồi nối đích mới. Vị trí và `siem_sent` giữ nguyên, nên phần đang chờ sang đích mới | Đang nối |
 | Bất kỳ | Đổi mức độ tối thiểu | Luồng áp từ lô kế tiếp, không đóng kết nối. Phần đã bỏ qua không tự gửi lại | Như cũ |
 
-Khoảng chưa gửi ghi theo **offset**, nên lệch đồng hồ không làm sót dòng. Nó bắt đầu ở offset nhỏ nhất trong `siem_sent` mà chưa xác nhận, **kể cả khi đóng sạch cuối cùng thành công**; lúc tắt mà kết nối đã đứt hoặc đóng không sạch thì tính cả dòng ghi trong 5 phút cuối; không còn dòng nào thì từ `next_offset`. Luồng luôn áp lần bật chưa áp trước khi làm việc tắt, nên tắt rồi bật nhanh hơn luồng kịp thấy vẫn ra đúng khoảng. `from_time` (giờ trên topic của bản ghi đầu, không có thì `disabled_at`) và `to_time` chỉ để hiện.
+Khoảng chưa gửi ghi theo **offset**, nên lệch đồng hồ không làm sót dòng. Nó bắt đầu ở offset nhỏ nhất trong `siem_sent` mà chưa xác nhận, **kể cả khi đóng sạch cuối cùng thành công**; lúc tắt mà kết nối đã đứt hoặc đóng không sạch thì tính cả dòng ghi trong 5 phút cuối; không còn dòng nào thì từ `next_offset`. Lần đóng lúc tắt chỉ được tính là sạch khi phiên đã ghi lại hết phần phải gửi lại của nó: đang gửi dở sau một lần đứt mà đóng được thì các dòng chưa ghi lại vẫn chưa được xác nhận, nên tính như đóng không sạch. Luồng luôn áp lần bật chưa áp trước khi làm việc tắt, nên tắt rồi bật nhanh hơn luồng kịp thấy vẫn ra đúng khoảng. Topic bị tạo lại trong lúc tắt: khoảng đang mở thành `lost`, và nếu topic mới đã có bản trước lúc bật thì thêm một khoảng gửi lại được từ offset 0 tới `start_offsets`; khoảng đã đóng của topic cũ thành `lost`. `from_time` (giờ trên topic của bản ghi đầu, không có thì `disabled_at`) và `to_time` chỉ để hiện.
 
 Luồng gửi đọc lại cấu hình **sau khi** lấy được lô, ngay trước khi ghi, và mỗi 5 giây. API báo luồng ngay sau khi commit, nên bản tin lên topic sau khi API đã trả lời lệnh tắt không được gửi.
 
@@ -457,13 +462,13 @@ Giới hạn còn lại: máy chủ đọc hết vào bộ nhớ rồi chết tr
 Chạy ở goroutine riêng, kết nối TLS riêng, nên cảnh báo mới không chờ.
 
 1. API kiểm: SIEM đang bật; không có lần nào đang chạy; và một trong hai:
-   - **Theo giờ:** `from < to`; `from >= now - 7 ngày`. `to` lớn hơn `now` cộng 1 phút thì lấy `now` cộng 1 phút. Chỗ bắt đầu là offset đầu tiên có giờ ≥ `from - 10 phút` (ListOffsets theo giờ; 10 phút cho bản ghi cũ mang giờ của bên gửi), điểm dừng là cuối topic.
+   - **Theo giờ:** `from < to`; `from >= now - 7 ngày`. `to` lớn hơn `now` cộng 1 phút thì lấy `now` cộng 1 phút. Chỗ bắt đầu là offset đầu tiên có giờ ≥ `from - 10 phút` (ListOffsets theo giờ; 10 phút cho bản ghi cũ mang giờ của bên gửi), điểm dừng là cuối topic. Lúc đó topic đã xoá bản đầu (đầu partition lớn hơn 0 và không còn bản nào cũ hơn `from`) thì đầu khoảng có thể thiếu: ghi `truncated`.
    - **Theo khoảng chưa gửi (`gap_id`):** khoảng đã đóng, không `lost`, cùng `topic_id` hiện tại. Bắt đầu ở `from_offsets`, dừng ở `to_offsets`, không lọc giờ.
 2. Một giao dịch: thêm `siem_resend` (`running`) và kiểm toán.
 3. Luồng gửi lại đọc từ chỗ bắt đầu tới điểm dừng, gửi bản ghi đạt mức tối thiểu hiện tại (theo giờ thì thêm điều kiện giờ trong `[from, to)`), tối đa 500 dòng/giây. Sau mỗi lô: cùng giao dịch ở mục 6.2 với `stream = id`, cập nhật `next_offsets`, `sent_count`, `sent_until`. Nhịp đóng sạch như luồng chính.
-4. Hết thì đóng sạch. Sạch: `done`, theo `gap_id` thì đánh dấu `resent`, xoá dòng `siem_sent` của nó. Đứt: lùi theo mục 6.3 rồi gửi tiếp.
+4. Hết thì đóng sạch. Sạch và không còn dòng nào chưa xác nhận: `done`, theo `gap_id` thì đánh dấu `resent`, xoá dòng `siem_sent` của nó; riêng lần có `truncated` thì `failed` với `RANGE_EXPIRED`. Đứt: lùi theo mục 6.3 rồi gửi tiếp. Nối hỏng hay đứt ghi mã vào `error_code` cho trang hiện; đóng sạch được thì xoá.
 
-Chỗ phải đọc nhỏ hơn đầu topic (hết hạn giữa chừng, kể cả sau nhiều ngày đứt), lớn hơn cuối topic, hoặc topic ID đổi: `failed` với `RANGE_EXPIRED`, không bao giờ `done`, khoảng không được đánh dấu `resent`.
+Chỗ phải đọc nhỏ hơn đầu topic (hết hạn giữa chừng, kể cả sau nhiều ngày đứt), lớn hơn cuối topic, hoặc topic ID đổi: `failed` với `RANGE_EXPIRED`, không bao giờ `done`, khoảng không được đánh dấu `resent`. Theo `gap_id` mà topic không còn bản nào trước `to_offsets` thì khoảng thành `lost`. Dòng đã xác nhận mà topic xoá mất thì không tính: chúng đã tới.
 
 Lần gửi lại kết thúc vì bất kỳ lý do gì (`done`, `cancelled`, `failed`) thì luồng gửi lại xoá dòng `siem_sent` của nó; khởi động lại thì xoá dòng của mọi lần không còn `running`.
 
@@ -602,10 +607,11 @@ service IntegrationService {
   // vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
   rpc TestSiem(TestSiemRequest) returns (TestSiemResponse);
   // StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
-  // sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+  // sai hoặc quá 7 ngày, gap_id không gửi lại được), FAILED_PRECONDITION (SIEM_DISABLED,
+  // SIEM_RESEND_RUNNING), UNAVAILABLE.
   rpc StartSiemResend(StartSiemResendRequest) returns (StartSiemResendResponse);
-  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
-  // FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND (SIEM_RESEND_NOT_FOUND,
+  // gồm ID sai dạng), FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
   rpc CancelSiemResend(CancelSiemResendRequest) returns (CancelSiemResendResponse);
 }
 
@@ -739,6 +745,8 @@ Kiểm khi lưu: `host` là tên DNS hoặc IP, không có lược đồ, cổng
 
 Lỗi trường trả theo tên ô (`host`, `port`, `min_severity`, `ca_pem`, `client_certificate`, `client_certificate.cert_pem`, `client_certificate.key_pem`) kèm một mã: `REQUIRED`, `INVALID`, `OUT_OF_RANGE`, `TOO_LARGE`, `NOT_CERTIFICATE`, `NOT_CA`, `NOT_PRIVATE_KEY`, `KEY_ENCRYPTED`, `KEY_MISMATCH`, `CERTIFICATE_EXPIRED` hoặc `SECRET_REQUIRED`. Lỗi không mang theo giá trị người dùng gửi.
 
+Yêu cầu gửi lại (mục 6.4) có ba ô. `from`, `to`: `REQUIRED` khi vắng, `INVALID` khi `to` không sau `from` hay mốc ngoài miền, `OUT_OF_RANGE` khi `from` cũ hơn 7 ngày hoặc cả khoảng ở tương lai. `gap_id`: `INVALID` khi sai dạng hay khoảng đó không gửi lại được.
+
 ### 9.2 REST
 
 | Tuyến | Quyền | Trả | Lỗi riêng |
@@ -755,6 +763,8 @@ Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256
 Thân của `GET …/siem` là `{version, host, port, min_severity, enabled, ca, client_certificate, secret_readable}`; `ca` là danh sách và `client_certificate` là một `{subject, not_after}` hoặc `null`; không trả PEM nào. Chưa khai thì `version` là 0. Bản thử có hạn 45 giây ở API Gateway.
 
 Thân của `GET /api/v1/integrations` là `{"siem": {...}}`: trường theo tên ở `SiemStatus`, `state` là `not_configured`, `disabled`, `connected`, `reconnecting` hoặc `secret_required`, mốc giờ chưa có là `null`, `gaps` rỗng là `[]`, `resend` chưa có là `null`.
+
+Hai tuyến gửi lại có hạn 10 giây ở API Gateway vì tạo lần gửi lại còn hỏi broker. Thân của `POST …/siem/resends` chỉ theo một trong hai dạng: có cả `gap_id` lẫn `from` hay `to`, thân sai khuôn hay trường lạ là 400; `from`, `to` theo RFC3339, mịn tới mili giây, không đọc được là 422 `INVALID`; `gap_id` rỗng cũng là 422. Huỷ không nhận thân: có thân hay `resend_id` không đúng dạng UUID là 400, ID không có là 404 `NOT_FOUND`, huỷ được trả 200 `{}`.
 
 Mọi tuyến: 400 `INVALID_REQUEST`, 401, 403, 503 `TEMPORARILY_UNAVAILABLE` (Integration Service dừng, hoặc `EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR` rỗng).
 
@@ -776,6 +786,8 @@ Identity & Access thêm các tuyến và quyền trên; lần bị từ chối �
 | `integration.siem.resend` | `from`, `to`, `gap_id` | `siem_resend` |
 | `integration.siem.resend_cancel` | ID lần gửi lại | `siem_resend` |
 
+Lời tạo hay huỷ gửi lại mà service từ chối (ô sai, SIEM đang tắt, đang có lần khác, lần đó đã kết thúc) không đổi gì nên không ghi kiểm toán.
+
 Bản ghi vào `audit_events` rồi `audit_outbox`, gửi lên topic `audit`. `auditcontract` thêm `integration-service` vào danh sách nơi gửi và nơi gửi mốc đầy đủ; Identity & Access nâng cấp trước.
 
 ## 11. Trang Tích hợp
@@ -789,14 +801,19 @@ Một mục mới **Tích hợp** trên thanh điều hướng, mọi vai trò. 
 | Đang gửi | "Đang gửi", lần gửi cuối, số chờ |
 | Đang nối lại | "Không nối được", mã lỗi thành câu, từ lúc nào, số chờ, bản chờ cũ nhất |
 | Phải nạp lại khoá | "Không mở được khoá đã lưu, hãy nạp lại chứng chỉ và khoá" |
-| Đang gửi lại | "Đang gửi lại khoảng …, đã gửi N dòng, tới HH:MM", nút Huỷ (Administrator) |
+| Đang gửi lại | "Đang gửi lại khoảng …, đã gửi N dòng, tới …", đang lỗi nối thì thêm "Đang thử lại: …"; nút Huỷ (Administrator) |
+| Gửi lại đã kết thúc | "Đã gửi lại xong khoảng …: N dòng đã lên kết nối" (N bằng 0: "không có cảnh báo nào từ mức tối thiểu đang đặt"), "Đã huỷ … sau N dòng" hoặc "Không gửi lại được hết khoảng …" kèm lý do. Chỉ `done` được đọc là xong |
+| Khoảng đang mở | "Chưa gửi: từ …, SIEM đang tắt", chưa có nút |
 | Khoảng chưa gửi | "Chưa gửi: từ … đến …" và nút **Gửi lại** đúng khoảng đó (Administrator) |
+| Khoảng đã gửi lại | "Đã gửi lại: từ … đến …" |
 | Khoảng đã mất | "Đã mất: từ … đến …, quá hạn lưu, không gửi lại được" |
 | Không lấy được tình trạng (503) | "Không lấy được tình trạng tích hợp", nút thử lại; các trang khác vẫn chạy |
 | Số liệu cũ quá 1 phút | Ghi rõ giờ cập nhật cuối |
 | Không phải Administrator | Chỉ thẻ tình trạng, không có form hay nút ghi |
 
 Form (Administrator): địa chỉ, cổng (mặc định 6514), mức độ tối thiểu, CA (CA hệ thống, hoặc dán/chọn tệp PEM), chứng chỉ và khoá phía EDR (hiện "Đã lưu" kèm tên và hạn; không hiện lại khoá), công tắc Bật. Lỗi trường hiện tại ô. "Gửi bản thử" chỉ bấm được khi không còn thay đổi chưa lưu. Người khác đã lưu trong lúc đang sửa: báo xung đột, mời tải lại. Đổi địa chỉ, cổng hoặc CA thì form nói trước là phải nạp lại chứng chỉ và khoá. Không chữ nào nói "thành công" hay "SIEM đã nhận".
+
+Dưới thẻ SIEM, Administrator có form **Gửi lại theo khoảng giờ** (hai ô `Từ`, `Đến` theo giờ của trình duyệt, chỉ trong 7 ngày gần nhất), trừ khi chưa khai. Đang tắt thì form và nút **Gửi lại** bị khoá kèm "Bật SIEM để gửi lại."; đang có một lần gửi lại thì cũng khoá. Thẻ tải lại mỗi 5 giây trong lúc gửi lại, trình đọc màn hình chỉ được báo lúc nó kết thúc.
 
 ## 12. Hành vi khi lỗi
 
@@ -885,7 +902,7 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | Alert Management | Người giới hạn nhóm mở danh sách | Thấy hai cảnh báo tích hợp, không đổi được trạng thái |
 | 2 | SOC Analyst, Read-only gọi tuyến ghi; tìm PEM khoá trong log, bus, kiểm toán, phản hồi | Bị từ chối và có kiểm toán; không thấy |
 | 1 | KT-05 gây cảnh báo, tên luật có tiếng Việt, gạch đứng, xuống dòng | Filebeat đọc đúng trường; p95 ≤ 5 giây từ giờ trên topic |
-| 1 | `lab-smoke`: khai, gửi thử khi thiếu rồi đủ chứng chỉ phía EDR | Sự kiện của Filebeat có đúng trường CEF và đầu syslog; khoá không vào log |
+| 1 | `lab-smoke`: khai, gửi thử khi thiếu rồi đủ chứng chỉ phía EDR; tắt, sinh một cảnh báo, bật lại và gửi lại đúng khoảng đó | Sự kiện của Filebeat có đúng trường CEF và đầu syslog; khoá không vào log; khoảng đóng khi bật, gửi lại `done`, cảnh báo của lúc tắt tới đúng một dòng |
 | 1 | `lab-console`: khai, gửi thử, tắt, bật, gửi lại, Read-only, bàn phím | Đúng như mục 11 |
 | 1 | `lab-upgrade` từ cuối Phase 4 | SIEM chưa khai; luật và cảnh báo cũ chạy |
 | 1 | `lab-siem` (mới): 10.000 bản tin tổng hợp do một công cụ lab gửi bằng danh tính `detection-engine`; giết Filebeat rồi Integration Service giữa chừng; Filebeat ngừng tới khi tồn 10.000 rồi chạy lại | Tập ID ở Filebeat bằng tập ID đã gửi; hết tồn ≤ 5 phút; in số đo |
@@ -939,3 +956,4 @@ Ngày 28/12/2026.
 - **Sau chính sách địa chỉ (ticket 05, 28/12/2026):** test đơn vị với card mạng và DNS giả, test tích hợp qua gRPC và qua cả dịch vụ đang chạy; các ca của mục 4.2 kiểm ở phía đích. Đọc card mạng và bảng định tuyến thật chỉ kiểm được trên máy chạy test; đường qua Compose (`lab-smoke` với `postgres`, `redpanda`) chờ CI chạy.
 - **Sau luồng gửi (ticket 06, 28/12/2026):** test tích hợp chạy luồng gửi với PostgreSQL, Redpanda v26.3.1 và máy chủ TLS của test. `message.timestamp.type=LogAppendTime` đặt bằng `rpk topic alter-config` trên Redpanda v26.3.1: bản ghi mang giờ 1970 nhận giờ của broker. Filebeat 9.5.9 với processor của lab (container không mạng, không TLS) đọc đúng tên luật có tiếng Việt, gạch đứng, gạch chéo ngược và dấu bằng, tên tệp có xuống dòng, và cảnh báo hệ thống không gắn Máy; tên luật không tới được SIEM kèm xuống dòng vì hợp đồng đã đổi nó thành dấu cách. Phần mới của `lab-smoke` chờ CI chạy.
 - **Sau phần gửi lại (ticket 07, 28/12/2026):** test tích hợp với PostgreSQL, Redpanda v26.3.1 và máy chủ TLS của test, chạy lặp với `-race` và trên 2 CPU: 10.000 bản tin tồn hết trong 3–5 giây; giết tiến trình gửi khi vị trí đã lưu khoảng 4.000 mà bộ nhận mới có khoảng 1.000 ID thì chạy lại đủ 10.000 ID; dừng khi đang kẹt ghi thoát sau khoảng một phần tư ngân sách. `TCP_USER_TIMEOUT` đọc lại được 30.000 ms trên socket, và với giá trị 1 giây thì đầu nhận ngừng đọc làm kết nối hỏng (`ETIMEDOUT`). `make lab-siem` chưa chạy ở máy viết mã, chờ CI; mới kiểm riêng khuôn bản tin của nó (`alertcontract.Decode` đọc được), cờ `-E` của Filebeat 9.5.9, cấu hình Compose sau khi ghép override, và `docker kill` giết được container đang `pause`.
+- **Sau tắt, bật lại và gửi lại (ticket 08, 28/12/2026):** test tích hợp với PostgreSQL, Redpanda v26.3.1 và máy chủ TLS của test, xét theo ID tới bộ nhận: tắt lúc còn dòng chưa xác nhận rồi gửi lại khoảng thì đủ ID; theo giờ đúng mức tối thiểu; bản mới không chậm đi khi đang gửi lại; giết tiến trình thì chạy tiếp; topic hết hạn giữa chừng thì `failed`. Trang Tích hợp kiểm bằng vitest và Playwright với API giả. Phần mới của `lab-smoke` chỉ kiểm cú pháp và biểu thức `jq` ở máy viết mã, chờ CI chạy.

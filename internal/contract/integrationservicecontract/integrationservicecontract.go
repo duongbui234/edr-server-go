@@ -27,6 +27,13 @@ const (
 	SIEMPath = IntegrationsPath + "/siem"
 	// SIEMTestPath: tuyến REST gửi một bản thử (POST) bằng cấu hình đã lưu.
 	SIEMTestPath = SIEMPath + "/test"
+	// SIEMResendsPath: tuyến REST tạo một lần gửi lại (POST), theo khoảng giờ hoặc theo một
+	// khoảng chưa gửi.
+	SIEMResendsPath = SIEMPath + "/resends"
+	// SIEMResendID là tên biến đường dẫn mang ID lần gửi lại.
+	SIEMResendID = "resend_id"
+	// SIEMResendCancelPath: tuyến REST huỷ lần gửi lại đang chạy (POST).
+	SIEMResendCancelPath = SIEMResendsPath + "/{" + SIEMResendID + "}/cancel"
 
 	// MaxPEM: trần của mỗi ô PEM (CA, chứng chỉ, khoá) khi lưu, tính bằng byte.
 	MaxPEM = 64 << 10
@@ -37,9 +44,13 @@ const (
 
 // Reason của ErrorInfo trong lỗi Integration Service trả API Gateway.
 const (
-	ReasonValidationFailed  = "VALIDATION_FAILED"   // Có trường sai; kèm google.rpc.BadRequest.
-	ReasonVersionConflict   = "VERSION_CONFLICT"    // Người khác đã lưu sau bản người gọi đang sửa.
-	ReasonSIEMNotConfigured = "SIEM_NOT_CONFIGURED" // Gửi bản thử khi chưa khai đích.
+	ReasonValidationFailed  = "VALIDATION_FAILED"       // Có trường sai; kèm google.rpc.BadRequest.
+	ReasonVersionConflict   = "VERSION_CONFLICT"        // Người khác đã lưu sau bản người gọi đang sửa.
+	ReasonSIEMNotConfigured = "SIEM_NOT_CONFIGURED"     // Gửi bản thử khi chưa khai đích.
+	ReasonSIEMDisabled      = "SIEM_DISABLED"           // Gửi lại khi SIEM đang tắt hoặc chưa khai.
+	ReasonResendRunning     = "SIEM_RESEND_RUNNING"     // Đang có một lần gửi lại: mỗi lúc một lần.
+	ReasonResendNotRunning  = "SIEM_RESEND_NOT_RUNNING" // Huỷ một lần đã kết thúc.
+	ReasonResendNotFound    = "SIEM_RESEND_NOT_FOUND"   // Không có lần gửi lại mang ID đó.
 )
 
 // Mã lỗi của từng trường trong VALIDATION_FAILED. Trang Tích hợp đổi mỗi mã thành một
@@ -56,6 +67,22 @@ const (
 	FieldKeyMismatch    = "KEY_MISMATCH"        // Khoá không khớp chứng chỉ.
 	FieldCertExpired    = "CERTIFICATE_EXPIRED" // Chứng chỉ phía EDR hết hạn hoặc chưa tới hạn.
 	FieldSecretRequired = "SECRET_REQUIRED"     // Đổi đích mà giữ khoá cũ: phải nạp lại (06.22 Đ1).
+)
+
+// Trạng thái của một lần gửi lại, ở gRPC và REST (06.22 mục 6.4).
+const (
+	ResendRunning   = "running"   // Đang gửi, hoặc đang chờ nối lại.
+	ResendDone      = "done"      // Mọi dòng của nó đã ghi lên một kết nối đóng sạch.
+	ResendCancelled = "cancelled" // Bị huỷ, hoặc dừng vì SIEM tắt hay đổi đích.
+	ResendFailed    = "failed"    // Topic không còn đủ bản cần gửi.
+)
+
+// Mã vì sao một lần gửi lại dừng trước khi xong. Khi đang thử lại, error_code mang mã lỗi
+// kết nối bên dưới.
+const (
+	CodeSIEMDisabled       = "SIEM_DISABLED"       // Người dùng tắt SIEM.
+	CodeDestinationChanged = "DESTINATION_CHANGED" // Người dùng đổi đích hay chứng chỉ.
+	CodeRangeExpired       = "RANGE_EXPIRED"       // Topic đã xoá một phần khoảng cần gửi.
 )
 
 // Mã lỗi của một lần nối ra ngoài (06.22 mục 4.3). Đi trong TestSiemResponse và trong
@@ -83,6 +110,9 @@ const (
 	ActionSIEMSave       = "integration.siem.save"        // Lưu cấu hình SIEM.
 	ActionSIEMTest       = "integration.siem.test"        // Ý định gửi bản thử, ghi trước khi nối.
 	ActionSIEMTestResult = "integration.siem.test_result" // Kết quả của bản thử.
+	// ActionSIEMResend ghi cùng giao dịch tạo lần gửi lại, một bản ghi mỗi lần.
+	ActionSIEMResend       = "integration.siem.resend"
+	ActionSIEMResendCancel = "integration.siem.resend_cancel" // Huỷ một lần gửi lại.
 )
 
 // stateNames là tên tình trạng SIEM ở REST; trang Tích hợp của Console rẽ nhánh theo

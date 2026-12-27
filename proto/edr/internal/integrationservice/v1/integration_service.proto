@@ -21,10 +21,11 @@ service IntegrationService {
   // vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
   rpc TestSiem(TestSiemRequest) returns (TestSiemResponse);
   // StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
-  // sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+  // sai hoặc quá 7 ngày, gap_id không gửi lại được), FAILED_PRECONDITION (SIEM_DISABLED,
+  // SIEM_RESEND_RUNNING), UNAVAILABLE.
   rpc StartSiemResend(StartSiemResendRequest) returns (StartSiemResendResponse);
-  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
-  // FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+  // CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND (SIEM_RESEND_NOT_FOUND,
+  // gồm ID sai dạng), FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
   rpc CancelSiemResend(CancelSiemResendRequest) returns (CancelSiemResendResponse);
 }
 

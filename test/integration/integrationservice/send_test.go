@@ -62,6 +62,9 @@ func newSendLab(t *testing.T, edit func(*siem.LoopOptions)) *sendLab {
 	s.client = l.client(t, mtls.APIGateway, func(o *integrationservice.ServerOptions) {
 		// Lúc bật, API hỏi vị trí cuối topic, như Run nối bằng client bus của dịch vụ.
 		o.TopicHead = func(ctx context.Context) (siem.Head, error) { return siem.ReadHead(ctx, kafka, s.topic) }
+		o.TopicRange = func(ctx context.Context, from time.Time) (siem.Range, error) { // Gửi lại theo giờ.
+			return siem.ReadRange(ctx, kafka, s.topic, from)
+		}
 		o.SiemChanged = func() { // Lưu xong thì báo luồng ngay, không đợi lần đọc lại định kỳ.
 			if !s.quiet.Load() {
 				loop.Notify()
@@ -640,6 +643,24 @@ func TestChangingTheDestinationMovesToTheNewSIEM(t *testing.T) {
 	s.publish(t, record(t, finding(t, func(m *alertcontract.Message) { m.Title = "tới đích mới" })))
 	require.Contains(t, frames(t, moved, 1)[0], "|tới đích mới|")
 	require.Len(t, old.Frames(), 1)
+}
+
+// TestChangingTheDestinationTakesTheBacklogAlong: đích cũ không nối được thì phần chờ nằm trên
+// topic; đổi đích là phần đó sang đích mới, không thiếu bản nào (phiếu 08, 06.22 mục 6.1).
+func TestChangingTheDestinationTakesTheBacklogAlong(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	old := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	network := newProxy(t, old.Port)
+	network.setDown(true) // Đích cũ "ngừng" ngay từ đầu.
+	moved := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, network.Port, 2)
+	waiting := s.publishFindings(t, 5)
+	s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING)
+
+	s.enable(version, moved.Port, 2)
+	delivered(t, waiting, moved)
+	require.Empty(t, old.Frames())
 }
 
 // TestOnlyOneSenderRunsAndAnotherTakesOver: hai bản cùng chạy thì mỗi bản tin chỉ được

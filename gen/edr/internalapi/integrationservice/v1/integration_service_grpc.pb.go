@@ -47,10 +47,11 @@ type IntegrationServiceClient interface {
 	// vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
 	TestSiem(ctx context.Context, in *TestSiemRequest, opts ...grpc.CallOption) (*TestSiemResponse, error)
 	// StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
-	// sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+	// sai hoặc quá 7 ngày, gap_id không gửi lại được), FAILED_PRECONDITION (SIEM_DISABLED,
+	// SIEM_RESEND_RUNNING), UNAVAILABLE.
 	StartSiemResend(ctx context.Context, in *StartSiemResendRequest, opts ...grpc.CallOption) (*StartSiemResendResponse, error)
-	// CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
-	// FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+	// CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND (SIEM_RESEND_NOT_FOUND,
+	// gồm ID sai dạng), FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
 	CancelSiemResend(ctx context.Context, in *CancelSiemResendRequest, opts ...grpc.CallOption) (*CancelSiemResendResponse, error)
 }
 
@@ -139,10 +140,11 @@ type IntegrationServiceServer interface {
 	// vẫn trả OK với error_code. Lỗi: FAILED_PRECONDITION (SIEM_NOT_CONFIGURED), UNAVAILABLE.
 	TestSiem(context.Context, *TestSiemRequest) (*TestSiemResponse, error)
 	// StartSiemResend tạo một lần gửi lại. Chỉ Administrator. Lỗi: INVALID_ARGUMENT (khoảng
-	// sai hoặc quá 7 ngày), FAILED_PRECONDITION (SIEM_DISABLED, SIEM_RESEND_RUNNING), UNAVAILABLE.
+	// sai hoặc quá 7 ngày, gap_id không gửi lại được), FAILED_PRECONDITION (SIEM_DISABLED,
+	// SIEM_RESEND_RUNNING), UNAVAILABLE.
 	StartSiemResend(context.Context, *StartSiemResendRequest) (*StartSiemResendResponse, error)
-	// CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND,
-	// FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
+	// CancelSiemResend huỷ lần đang chạy. Chỉ Administrator. Lỗi: NOT_FOUND (SIEM_RESEND_NOT_FOUND,
+	// gồm ID sai dạng), FAILED_PRECONDITION (SIEM_RESEND_NOT_RUNNING), UNAVAILABLE.
 	CancelSiemResend(context.Context, *CancelSiemResendRequest) (*CancelSiemResendResponse, error)
 	mustEmbedUnimplementedIntegrationServiceServer()
 }

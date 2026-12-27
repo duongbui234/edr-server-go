@@ -8,10 +8,9 @@ package siem
 // các dòng còn giữ trong kho và gửi lại chúng. Trùng thì SIEM bỏ được theo ID; sót thì
 // không ai biết.
 //
-// Bản này chưa làm hai việc:
-//   - Ticket 08: khoảng SIEM tắt không được ghi lại và chưa gửi lại được.
-//   - Ticket 09: chưa có cảnh báo hệ thống khi SIEM hỏng lâu hay sắp mất bản tin, và
-//     cảnh báo đã xếp vào alert_outbox chưa được đưa lên topic.
+// Gửi lại bằng tay ở resend.go. Bản này chưa làm việc của ticket 09: chưa có cảnh báo hệ
+// thống khi SIEM hỏng lâu hay sắp mất bản tin, và cảnh báo đã xếp vào alert_outbox chưa
+// được đưa lên topic.
 
 import (
 	"context"
@@ -21,6 +20,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -69,6 +69,8 @@ type LoopOptions struct {
 	// StopTimeout là ngân sách của cả việc dừng: ghi nốt dòng đang ghi, commit, đóng sạch
 	// và ghi nhận lần đóng, mỗi việc một phần tư. Suy ra từ EDR_SHUTDOWN_TIMEOUT.
 	StopTimeout time.Duration
+	// ResendRate là trần dòng mỗi giây của một lần gửi lại; 0 lấy 500 (mục 6.4).
+	ResendRate int
 }
 
 // Loop là luồng gửi chính. Run chạy ở một goroutine; Notify gọi được từ goroutine khác.
@@ -77,6 +79,9 @@ type Loop struct {
 	options LoopOptions
 	metrics *metrics
 	wake    chan struct{} // Đệm một: báo nhiều lần khi luồng đang bận vẫn chỉ cần đọc lại một lần.
+	// resendWake như wake, cho goroutine gửi lại: mỗi goroutine một kênh, để bên này không
+	// nhận mất lời báo của bên kia.
+	resendWake chan struct{}
 }
 
 // NewLoop dựng luồng gửi trên store và đăng ký số đo. Trả lỗi khi cấu hình Redpanda sai.
@@ -97,20 +102,26 @@ func NewLoop(store Store, options LoopOptions) (*Loop, error) {
 			*d.value = d.fallback
 		}
 	}
+	if options.ResendRate <= 0 {
+		options.ResendRate = defaultResendRate
+	}
 	// Client đọc chỉ được dựng khi có việc; dựng thử ở đây để cấu hình sai lộ lúc khởi động.
 	check, err := kgo.NewClient(options.Brokers...)
 	if err != nil {
 		return nil, fmt.Errorf("cấu hình Redpanda của luồng gửi SIEM: %w", err)
 	}
 	check.Close()
-	return &Loop{store: store, options: options, metrics: newMetrics(options.Metrics), wake: make(chan struct{}, 1)}, nil
+	return &Loop{store: store, options: options, metrics: newMetrics(options.Metrics),
+		wake: make(chan struct{}, 1), resendWake: make(chan struct{}, 1)}, nil
 }
 
-// Notify báo luồng rằng cấu hình vừa đổi. Không chờ.
+// Notify báo luồng rằng cấu hình hay lần gửi lại vừa đổi. Không chờ.
 func (l *Loop) Notify() {
-	select {
-	case l.wake <- struct{}{}:
-	default: // Đã có một lời báo chưa xử lý.
+	for _, wake := range []chan struct{}{l.wake, l.resendWake} {
+		select {
+		case wake <- struct{}{}:
+		default: // Đã có một lời báo chưa xử lý.
+		}
 	}
 }
 
@@ -159,6 +170,15 @@ func (l *Loop) hold(ctx context.Context, session Session) error {
 	if err := session.Unlinked(ctx, l.options.Now()); err != nil { // Bản vừa giành khoá chưa nối gì.
 		return err
 	}
+	// Gửi lại bằng tay chạy cạnh luồng chính trong lúc giữ khoá (mục 6.4). Phiên bị bỏ thì nó
+	// cũng dừng, và được chờ xong trước khi nhả khoá cho bản khác.
+	resendCtx, stopResends := context.WithCancel(ctx)
+	var resends sync.WaitGroup
+	resends.Go(func() { l.runResends(resendCtx) })
+	defer func() {
+		stopResends()
+		resends.Wait()
+	}()
 	for ctx.Err() == nil {
 		if err := s.step(ctx); err != nil {
 			return err
@@ -271,12 +291,16 @@ func (s *sending) step(ctx context.Context) error {
 	switch {
 	case state.Pending:
 		// Tắt, hoặc một lần bật mới: đóng sạch kết nối của lần trước rồi mới đổi kho.
-		if err := s.restart(ctx); err != nil {
+		var stop Stop
+		if state.Active { // Lần áp này có việc tắt: hỏi giờ của phần chưa đọc, để hiện đúng khoảng.
+			stop.Since = s.firstUnread(ctx, state)
+		}
+		if stop.Clean, err = s.restart(ctx); err != nil {
 			return err
 		}
-		return s.session.Apply(ctx, s.options.Now())
+		return s.session.Apply(ctx, s.options.Now(), stop)
 	case !state.Enabled:
-		if err := s.restart(ctx); err != nil {
+		if _, err := s.restart(ctx); err != nil {
 			return err
 		}
 		return s.idle(ctx, s.options.Reload)
@@ -338,13 +362,68 @@ func (s *sending) step(ctx context.Context) error {
 }
 
 // restart đóng kết nối và quên mọi thứ của lần bật trước, để lần sau bắt đầu lại từ đầu.
-func (s *sending) restart(ctx context.Context) error {
+//
+// clean=true khi có một kết nối đang sống, nó đóng sạch và chuỗi đã gửi lại hết phần phải
+// gửi lại: lúc đó dòng chưa được xác nhận trong kho là toàn bộ phần SIEM có thể thiếu.
+func (s *sending) restart(ctx context.Context) (clean bool, err error) {
+	replayed := s.link != nil && !s.link.dead() && s.cursor != nil && s.cursor.passed()
 	if err := s.closeLink(ctx); err != nil {
-		return err
+		return false, err
 	}
+	clean = replayed && s.cursor != nil // Đóng không sạch thì closeLink đã quên cursor.
 	s.forget()
 	s.failures, s.retryAt, s.interval, s.stubborn = 0, time.Time{}, rhythmBase, false
-	return nil
+	return clean, nil
+}
+
+// peekTimeout là hạn của việc xem giờ bản chưa đọc lúc tắt. Ngắn: nó chỉ để hiện, không
+// được làm việc tắt chờ một Redpanda đang hỏng.
+const peekTimeout = 2 * time.Second
+
+// firstUnread trả giờ trên topic của bản cũ nhất mà luồng chưa đọc tới (từ vị trí đã lưu),
+// để khoảng chưa gửi hiện đúng điểm đầu khi SIEM bị tắt giữa lúc đang tồn. Trả zero khi
+// không có bản nào hoặc không đọc được trong peekTimeout: khoảng khi đó lấy giờ tắt, và
+// vẫn đúng theo offset.
+func (s *sending) firstUnread(ctx context.Context, state State) time.Time {
+	call, cancel := context.WithTimeout(ctx, peekTimeout)
+	defer cancel()
+	client, err := kgo.NewClient(s.options.Brokers...)
+	if err != nil {
+		return time.Time{}
+	}
+	defer client.Close()
+	head, err := ReadHead(call, client, s.options.Topic)
+	if err != nil || head.TopicID != state.TopicID {
+		return time.Time{}
+	}
+	next := map[int32]int64{} // Chỉ partition còn bản chưa đọc; partition khác đọc sẽ chỉ chờ hết hạn.
+	for partition, offset := range state.Positions {
+		if offset >= head.Starts[partition] && offset < head.Ends[partition] {
+			next[partition] = offset
+		}
+	}
+	if len(next) == 0 {
+		return time.Time{}
+	}
+	opened, err := openReader(s.options.Brokers, s.options.Topic, state.TopicID, next)
+	if err != nil {
+		return time.Time{}
+	}
+	defer opened.client.Close()
+	var first time.Time
+	seen := map[int32]bool{} // Partition đã thấy bản đầu của nó.
+	for len(seen) < len(next) && call.Err() == nil {
+		for _, r := range opened.client.PollRecords(call, len(next)*batchSize).Records() {
+			if seen[r.Partition] {
+				continue
+			}
+			seen[r.Partition] = true
+			if first.IsZero() || r.Timestamp.Before(first) {
+				first = r.Timestamp
+			}
+		}
+	}
+	return first
 }
 
 // idle ghi nhịp còn sống rồi chờ d, hoặc tới khi có lời báo đổi cấu hình.
@@ -362,21 +441,25 @@ func (s *sending) idle(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
-// head hỏi topic bằng client riêng. Lỗi thì bỏ client, để lần sau không dùng lại metadata cũ.
-func (s *sending) head(ctx context.Context) (Head, error) {
-	if s.admin == nil {
-		client, err := kgo.NewClient(s.options.Brokers...)
+// head hỏi topic bằng client riêng của luồng chính.
+func (s *sending) head(ctx context.Context) (Head, error) { return s.askHead(ctx, &s.admin) }
+
+// askHead hỏi topic bằng client của bên gọi, dựng nó khi *admin là nil. Lỗi thì bỏ client,
+// để lần sau không dùng lại metadata cũ.
+func (l *Loop) askHead(ctx context.Context, admin **kgo.Client) (Head, error) {
+	if *admin == nil {
+		client, err := kgo.NewClient(l.options.Brokers...)
 		if err != nil {
 			return Head{}, fmt.Errorf("dựng client hỏi topic: %w", err)
 		}
-		s.admin = client
+		*admin = client
 	}
-	call, cancel := context.WithTimeout(ctx, s.options.Reload+s.options.RetryMax) // Broker treo không giữ luồng gửi.
+	call, cancel := context.WithTimeout(ctx, l.options.Reload+l.options.RetryMax) // Broker treo không giữ goroutine gọi.
 	defer cancel()
-	head, err := ReadHead(call, s.admin, s.options.Topic)
+	head, err := ReadHead(call, *admin, l.options.Topic)
 	if err != nil {
-		s.admin.Close()
-		s.admin = nil
+		(*admin).Close()
+		*admin = nil
 		return Head{}, err
 	}
 	return head, nil

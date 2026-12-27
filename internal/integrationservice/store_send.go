@@ -113,14 +113,15 @@ func (s *sendSession) Load(ctx context.Context) (siem.State, error) {
 	config.Port = uint16(port) // #nosec G115 -- CHECK của bảng giữ trong 1–65535.
 
 	state := siem.State{
-		Enabled:     config.Enabled,
-		Pending:     config.Enabled && enableSeq > applied || !config.Enabled && active,
+		Enabled: config.Enabled,
+		Active:  active,
+		// Lần bật chưa áp cũng còn chờ khi cấu hình đã tắt lại: phải áp nó trước rồi mới tắt,
+		// nếu không bản tin từ chỗ bắt đầu của nó không vào khoảng nào.
+		Pending:     enableSeq > applied || !config.Enabled && active,
 		MinSeverity: config.MinSeverity,
-		// Khoá đã mã hoá đổi mỗi lần nạp lại, nên nạp chứng chỉ mới cũng là đích mới.
-		Destination: digest(config.Host + "\x00" + strconv.FormatInt(port, 10) + "\x00" + config.CAPEM + "\x00" +
-			config.CertPEM + "\x00" + string(config.KeySealed)),
-		Positions: map[int32]int64{},
-		Target:    targetOf(s.keyDir, config),
+		Destination: destinationOf(config),
+		Positions:   map[int32]int64{},
+		Target:      targetOf(s.keyDir, config),
 	}
 	rows, err := s.conn.QueryContext(ctx, "SELECT partition, topic_id, next_offset FROM siem_position")
 	if err != nil {
@@ -142,8 +143,15 @@ func (s *sendSession) Load(ctx context.Context) (siem.State, error) {
 	return state, nil
 }
 
-// Apply làm việc tắt còn nợ rồi áp lần bật mới, trong một giao dịch.
-func (s *sendSession) Apply(ctx context.Context, at time.Time) error {
+// destinationOf là dấu của đích và chứng chỉ trong cấu hình: đổi thì kết nối đang mở không
+// còn đúng. Khoá đã mã hoá đổi mỗi lần nạp lại, nên nạp chứng chỉ mới cũng là đích mới.
+func destinationOf(config siemConfig) string {
+	return digest(config.Host + "\x00" + strconv.Itoa(int(config.Port)) + "\x00" + config.CAPEM + "\x00" +
+		config.CertPEM + "\x00" + string(config.KeySealed))
+}
+
+// Apply làm việc tắt còn nợ rồi áp lần bật mới, trong một giao dịch (mục 6.1).
+func (s *sendSession) Apply(ctx context.Context, at time.Time, stop siem.Stop) error {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("mở giao dịch áp bật, tắt: %w", err)
@@ -152,8 +160,8 @@ func (s *sendSession) Apply(ctx context.Context, at time.Time) error {
 
 	var enabled, active bool
 	var enableSeq, applied int64
-	var topic uuid.NullUUID
-	var offsets []byte
+	var topic uuid.NullUUID // NULL khi chưa bật lần nào.
+	var offsets []byte      // start_offsets của lần bật gần nhất.
 	err = tx.QueryRowContext(ctx, `SELECT c.enabled, c.enable_seq, c.start_topic_id, c.start_offsets,
 			COALESCE(s.applied_enable_seq, 0), COALESCE(s.active, false)
 		FROM siem_config c LEFT JOIN siem_status s ON s.id = 1 WHERE c.id = 1`).
@@ -161,16 +169,23 @@ func (s *sendSession) Apply(ctx context.Context, at time.Time) error {
 	if err != nil {
 		return fmt.Errorf("đọc lần bật cần áp: %w", err)
 	}
-	newEnabling := enabled && enableSeq > applied
-	// Tắt rồi bật lại nhanh hơn luồng kịp thấy vẫn làm việc tắt trước (mục 6.1).
-	if active && (!enabled || newEnabling) {
-		if err := stopStream(ctx, tx, at); err != nil {
+	unapplied := enableSeq > applied
+	// Tắt rồi bật lại nhanh hơn luồng kịp thấy vẫn làm việc tắt trước.
+	if active && (!enabled || unapplied) {
+		if err := stopStream(ctx, tx, at, stop); err != nil {
 			return err
 		}
 	}
-	if newEnabling {
+	if unapplied {
 		if err := startStream(ctx, tx, at, enableSeq, topic.UUID, offsets); err != nil {
 			return err
+		}
+		if !enabled {
+			// Bật rồi tắt lại mà luồng chưa kịp chạy: mọi bản từ chỗ bắt đầu chưa được gửi.
+			// Chưa ghi dòng nào sau lần bật nên không có gì để hỏi thêm (siem.Stop rỗng).
+			if err := stopStream(ctx, tx, at, siem.Stop{}); err != nil {
+				return err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -179,9 +194,57 @@ func (s *sendSession) Apply(ctx context.Context, at time.Time) error {
 	return nil
 }
 
-// stopStream là việc tắt: bỏ các dòng còn chờ xác nhận và đánh dấu luồng đã dừng.
-// Ticket 08 thêm việc ghi khoảng chưa gửi vào đây, trước khi xoá siem_sent.
-func stopStream(ctx context.Context, tx *sql.Tx, at time.Time) error {
+// stopStream là việc tắt: ghi khoảng chưa gửi (đang mở) rồi mới bỏ các dòng còn chờ xác
+// nhận, và đánh dấu luồng đã dừng.
+//
+// Điểm đầu của khoảng ở mỗi partition là offset nhỏ nhất SIEM có thể thiếu: dòng chưa được
+// xác nhận; khi lần đóng không sạch thì mọi dòng còn giữ (gồm 5 phút trước lúc đứt); không
+// còn dòng nào thì vị trí đang đọc. Lấy rộng hơn chỉ làm lần gửi lại trùng ID.
+func stopStream(ctx context.Context, tx *sql.Tx, at time.Time, stop siem.Stop) error {
+	rows, err := tx.QueryContext(ctx, `SELECT p.partition, p.topic_id,
+			LEAST(p.next_offset, min(s.from_offset) FILTER (WHERE NOT s.confirmed OR NOT $2)),
+			min(s.first_at) FILTER (WHERE NOT s.confirmed OR NOT $2)
+		FROM siem_position p LEFT JOIN siem_sent s ON s.stream = $1 AND s.partition = p.partition
+		GROUP BY p.partition, p.topic_id, p.next_offset`, mainStream, stop.Clean)
+	if err != nil {
+		return fmt.Errorf("đọc chỗ bắt đầu khoảng chưa gửi: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	from := map[int32]int64{}
+	var topic uuid.UUID
+	first := stop.Since // Giờ bản đầu tiên chưa gửi; zero khi chưa biết.
+	for rows.Next() {
+		var partition int32
+		var offset int64
+		var since sql.NullTime // NULL khi partition không còn dòng nào phải tính.
+		if err := rows.Scan(&partition, &topic, &offset, &since); err != nil {
+			return fmt.Errorf("đọc chỗ bắt đầu khoảng chưa gửi: %w", err)
+		}
+		from[partition] = offset
+		if since.Valid && (first.IsZero() || since.Time.Before(first)) {
+			first = since.Time
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("đọc chỗ bắt đầu khoảng chưa gửi: %w", err)
+	}
+	if len(from) > 0 {
+		encoded, err := json.Marshal(from) // {"0": 100}, cùng khuôn với start_offsets.
+		if err != nil {
+			return fmt.Errorf("mã hoá khoảng chưa gửi: %w", err)
+		}
+		// Không biết bản đầu thì lấy giờ người dùng tắt. ON CONFLICT: khoảng đang mở từ trước
+		// bắt đầu sớm hơn nên giữ nó.
+		var known any // NULL thì câu lấy disabled_at.
+		if !first.IsZero() {
+			known = first
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_gap (id, topic_id, from_offsets, from_time)
+			SELECT $1, $2, $3, COALESCE($4::timestamptz, disabled_at, $5) FROM siem_config WHERE id = 1
+			ON CONFLICT DO NOTHING`, uuid.New(), topic, string(encoded), known, at); err != nil {
+			return fmt.Errorf("ghi khoảng chưa gửi: %w", err)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1", mainStream); err != nil {
 		return fmt.Errorf("bỏ dòng chờ xác nhận: %w", err)
 	}
@@ -193,8 +256,8 @@ func stopStream(ctx context.Context, tx *sql.Tx, at time.Time) error {
 	return nil
 }
 
-// startStream đặt vị trí của lần bật: "chỉ gửi từ lúc bật". Ticket 08 đóng khoảng chưa
-// gửi đang mở ở đây.
+// startStream đóng khoảng chưa gửi đang mở ở chỗ bắt đầu của lần bật, rồi đặt vị trí:
+// "chỉ gửi từ lúc bật".
 //
 // Tham số:
 //   - seq:     enable_seq của lần bật.
@@ -204,6 +267,9 @@ func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic
 	var start map[int32]int64
 	if err := json.Unmarshal(offsets, &start); err != nil {
 		return fmt.Errorf("đọc start_offsets: %w", err)
+	}
+	if err := closeGap(ctx, tx, topic, start); err != nil {
+		return err
 	}
 	for partition, next := range start {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_position (partition, topic_id, next_offset) VALUES ($1, $2, $3)
@@ -223,38 +289,136 @@ func startStream(ctx context.Context, tx *sql.Tx, at time.Time, seq int64, topic
 	return nil
 }
 
+// closeGap đóng khoảng đang mở ở start, chỗ lần bật bắt đầu gửi, và đánh dấu lost mọi
+// khoảng của một topic không còn nữa. Khoảng không có bản nào thì xoá.
+func closeGap(ctx context.Context, tx *sql.Tx, topic uuid.UUID, start map[int32]int64) error {
+	var id, gapTopic uuid.UUID
+	var encoded []byte
+	err := tx.QueryRowContext(ctx, "SELECT id, topic_id, from_offsets FROM siem_gap WHERE to_offsets IS NULL").
+		Scan(&id, &gapTopic, &encoded)
+	switch {
+	case errors.Is(err, sql.ErrNoRows): // Lần bật đầu tiên: chưa có gì để đóng.
+	case err != nil:
+		return fmt.Errorf("đọc khoảng đang mở: %w", err)
+	default:
+		var from map[int32]int64
+		if err := json.Unmarshal(encoded, &from); err != nil {
+			return fmt.Errorf("đọc from_offsets: %w", err)
+		}
+		if err := settleGap(ctx, tx, id, gapTopic == topic, from, topic, start); err != nil {
+			return err
+		}
+	}
+	// Khoảng đã đóng của topic cũ không gửi lại được nữa.
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_gap SET lost = true WHERE topic_id <> $1 AND NOT lost AND NOT resent", topic); err != nil {
+		return fmt.Errorf("đánh dấu khoảng của topic cũ: %w", err)
+	}
+	return nil
+}
+
+// settleGap đóng một khoảng đang mở. sameTopic=false: topic bị tạo lại trong lúc tắt, nên
+// phần của topic cũ đã mất, còn bản của topic mới tới start là một khoảng gửi lại được.
+func settleGap(ctx context.Context, tx *sql.Tx, id uuid.UUID, sameTopic bool, from map[int32]int64, topic uuid.UUID, start map[int32]int64) error {
+	// Giờ đóng là enabled_at, giờ người dùng bật lại; chỉ để hiện.
+	const enabledAt = "(SELECT enabled_at FROM siem_config WHERE id = 1)"
+	if sameTopic {
+		to := map[int32]int64{}
+		empty := true // Không partition nào có bản giữa hai lần.
+		for partition, offset := range from {
+			to[partition] = offset
+			if next, ok := start[partition]; ok && next > offset {
+				to[partition], empty = next, false
+			}
+		}
+		if empty {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM siem_gap WHERE id = $1", id); err != nil {
+				return fmt.Errorf("bỏ khoảng rỗng: %w", err)
+			}
+			return nil
+		}
+		encoded, err := json.Marshal(to)
+		if err != nil {
+			return fmt.Errorf("mã hoá điểm cuối khoảng: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE siem_gap SET to_offsets = $2, to_time = "+enabledAt+" WHERE id = $1", id, string(encoded)); err != nil {
+			return fmt.Errorf("đóng khoảng chưa gửi: %w", err)
+		}
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_gap SET lost = true, to_offsets = from_offsets, to_time = "+enabledAt+" WHERE id = $1", id); err != nil {
+		return fmt.Errorf("đóng khoảng của topic cũ: %w", err)
+	}
+	zero := map[int32]int64{} // Đầu của topic mới.
+	recorded := false
+	for partition, next := range start {
+		zero[partition] = 0
+		recorded = recorded || next > 0
+	}
+	if !recorded {
+		return nil // Topic mới chưa có bản nào trước lúc bật.
+	}
+	begin, err := json.Marshal(zero)
+	if err != nil {
+		return fmt.Errorf("mã hoá khoảng của topic mới: %w", err)
+	}
+	end, err := json.Marshal(start)
+	if err != nil {
+		return fmt.Errorf("mã hoá khoảng của topic mới: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO siem_gap (id, topic_id, from_offsets, to_offsets, from_time, to_time)
+		SELECT $1, $2, $3, $4, COALESCE(disabled_at, enabled_at), enabled_at FROM siem_config WHERE id = 1`,
+		uuid.New(), topic, string(begin), string(end)); err != nil {
+		return fmt.Errorf("ghi khoảng của topic mới: %w", err)
+	}
+	return nil
+}
+
 // Window tóm tắt siem_sent của luồng chính theo partition (mục 6.2, chỗ bắt đầu phiên).
 func (s *sendSession) Window(ctx context.Context) (siem.Window, error) {
-	window := siem.Window{Partitions: map[int32]siem.Sent{}}
+	var window siem.Window
 	var lastSent sql.NullTime
 	err := s.conn.QueryRowContext(ctx, "SELECT last_sent_at FROM siem_status WHERE id = 1").Scan(&lastSent)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return siem.Window{}, fmt.Errorf("đọc giờ gửi gần nhất: %w", err)
 	}
 	window.LastSentAt = lastSent.Time // Zero khi chưa gửi lần nào.
+	if window.Partitions, err = sentByPartition(ctx, s.conn, mainStream); err != nil {
+		return siem.Window{}, err
+	}
+	return window, nil
+}
+
+// querier là phần đọc chung của *sql.DB và *sql.Conn.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// sentByPartition tóm tắt dòng còn giữ của một luồng (luồng chính hay một lần gửi lại).
+func sentByPartition(ctx context.Context, db querier, stream uuid.UUID) (map[int32]siem.Sent, error) {
 	// Mọi dòng còn trong bảng đều phải gửi lại khi mở phiên mới: chưa xác nhận, hoặc đã xác
 	// nhận nhưng còn trong cửa sổ Q15 ở lần đóng sạch gần nhất (Confirm đã bỏ dòng cũ hơn).
-	rows, err := s.conn.QueryContext(ctx, `SELECT partition, min(from_offset),
+	rows, err := db.QueryContext(ctx, `SELECT partition, min(from_offset),
 			COALESCE(min(from_offset) FILTER (WHERE NOT confirmed), -1), min(first_at) FILTER (WHERE NOT confirmed)
-		FROM siem_sent WHERE stream = $1 GROUP BY partition`, mainStream)
+		FROM siem_sent WHERE stream = $1 GROUP BY partition`, stream)
 	if err != nil {
-		return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+		return nil, fmt.Errorf("đọc dòng đã gửi: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
+	partitions := map[int32]siem.Sent{}
 	for rows.Next() {
 		var partition int32
 		var sent siem.Sent
 		var since sql.NullTime // NULL khi mọi dòng của partition đã xác nhận.
 		if err := rows.Scan(&partition, &sent.Oldest, &sent.Unconfirmed, &since); err != nil {
-			return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+			return nil, fmt.Errorf("đọc dòng đã gửi: %w", err)
 		}
 		sent.UnconfirmedAt = since.Time
-		window.Partitions[partition] = sent
+		partitions[partition] = sent
 	}
 	if err := rows.Err(); err != nil {
-		return siem.Window{}, fmt.Errorf("đọc dòng đã gửi: %w", err)
+		return nil, fmt.Errorf("đọc dòng đã gửi: %w", err)
 	}
-	return window, nil
+	return partitions, nil
 }
 
 // Confirm ghi một lần đóng sạch bằng hai câu của mục 6.3 cho từng partition.
@@ -264,24 +428,33 @@ func (s *sendSession) Confirm(ctx context.Context, at time.Time, next map[int32]
 		return fmt.Errorf("mở giao dịch xác nhận dòng: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for partition, offset := range next {
-		// Chỉ dòng nằm hẳn trước chỗ đã ghi tới: dòng của kết nối trước mà chưa gửi lại hết
-		// (to_offset lớn hơn) phải ở lại.
-		if _, err := tx.ExecContext(ctx, "UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND to_offset <= $3",
-			mainStream, partition, offset); err != nil {
-			return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
-		}
-		// Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ gửi lại.
-		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3",
-			mainStream, partition, at.Add(-keep)); err != nil {
-			return fmt.Errorf("dọn dòng đã xác nhận: %w", err)
-		}
+	if err := confirmSent(ctx, tx, mainStream, at, next, keep); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE siem_status SET last_clean_close_at = $1, updated_at = $1 WHERE id = 1", at); err != nil {
 		return fmt.Errorf("ghi giờ đóng sạch: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
+	}
+	return nil
+}
+
+// confirmSent đánh dấu xác nhận mọi dòng của stream nằm hẳn trước next rồi bỏ dòng đã xác
+// nhận cũ hơn keep, cho một lần đóng sạch lúc at.
+func confirmSent(ctx context.Context, tx *sql.Tx, stream uuid.UUID, at time.Time, next map[int32]int64, keep time.Duration) error {
+	for partition, offset := range next {
+		// Chỉ dòng nằm hẳn trước chỗ đã ghi tới: dòng của kết nối trước mà chưa gửi lại hết
+		// (to_offset lớn hơn) phải ở lại.
+		if _, err := tx.ExecContext(ctx, "UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND to_offset <= $3",
+			stream, partition, offset); err != nil {
+			return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
+		}
+		// Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ gửi lại.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3",
+			stream, partition, at.Add(-keep)); err != nil {
+			return fmt.Errorf("dọn dòng đã xác nhận: %w", err)
+		}
 	}
 	return nil
 }
@@ -325,6 +498,11 @@ func (s *sendSession) Reset(ctx context.Context, at time.Time, reset siem.Reset)
 			return fmt.Errorf("kẹp dòng theo đầu topic: %w", err)
 		}
 	}
+	// Khoảng chưa gửi của topic cũ không gửi lại được nữa (mục 5).
+	if _, err := tx.ExecContext(ctx, "UPDATE siem_gap SET lost = true WHERE topic_id <> $1 AND to_offsets IS NOT NULL AND NOT lost AND NOT resent",
+		topic); err != nil {
+		return fmt.Errorf("đánh dấu khoảng của topic cũ: %w", err)
+	}
 	if gap := reset.Gap; gap != nil {
 		from, err := json.Marshal(gap.From) // {"0": 100}, cùng khuôn với start_offsets.
 		if err != nil {
@@ -354,6 +532,22 @@ func (s *sendSession) Reset(ctx context.Context, at time.Time, reset siem.Reset)
 	return nil
 }
 
+// insertSent ghi đoạn [from, next) vừa ghi lên kết nối vào siem_sent. Câu của mục 6.2: mỗi
+// luồng tối đa một dòng một giây.
+func insertSent(ctx context.Context, tx *sql.Tx, stream uuid.UUID, partition int32, at time.Time, from, next int64, firstAt time.Time) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO siem_sent (stream, partition, written_at, from_offset, to_offset, first_at)
+		VALUES ($1, $2, date_trunc('second', $3::timestamptz), $4, $5, $6)
+		ON CONFLICT (stream, partition, written_at) DO UPDATE SET
+		  from_offset = LEAST(siem_sent.from_offset, EXCLUDED.from_offset),
+		  to_offset = GREATEST(siem_sent.to_offset, EXCLUDED.to_offset),
+		  first_at = LEAST(siem_sent.first_at, EXCLUDED.first_at),
+		  confirmed = false`,
+		stream, partition, at, from, next, firstAt); err != nil {
+		return fmt.Errorf("ghi dòng đã gửi: %w", err)
+	}
+	return nil
+}
+
 // Commit ghi dòng đã ghi lên kết nối, dời vị trí và cập nhật tình trạng trong một giao
 // dịch (mục 6.2 bước 4). siem_sent là chỗ luồng dựa vào để gửi lại sau khi đứt.
 func (s *sendSession) Commit(ctx context.Context, batch siem.Batch) (bool, error) {
@@ -364,16 +558,8 @@ func (s *sendSession) Commit(ctx context.Context, batch siem.Batch) (bool, error
 	defer func() { _ = tx.Rollback() }()
 
 	if batch.Written > 0 {
-		// Câu của mục 6.2: mỗi luồng tối đa một dòng một giây.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_sent (stream, partition, written_at, from_offset, to_offset, first_at)
-			VALUES ($1, $2, date_trunc('second', $3::timestamptz), $4, $5, $6)
-			ON CONFLICT (stream, partition, written_at) DO UPDATE SET
-			  from_offset = LEAST(siem_sent.from_offset, EXCLUDED.from_offset),
-			  to_offset = GREATEST(siem_sent.to_offset, EXCLUDED.to_offset),
-			  first_at = LEAST(siem_sent.first_at, EXCLUDED.first_at),
-			  confirmed = false`,
-			mainStream, batch.Partition, batch.At, batch.From, batch.Next, batch.FirstAt); err != nil {
-			return false, fmt.Errorf("ghi dòng đã gửi: %w", err)
+		if err := insertSent(ctx, tx, mainStream, batch.Partition, batch.At, batch.From, batch.Next, batch.FirstAt); err != nil {
+			return false, err
 		}
 	}
 	// Chỉ dời khi kho còn đúng giá trị luồng đang giữ (mục 6.2).
