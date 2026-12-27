@@ -151,6 +151,8 @@ export function toSaveBody(config: SiemConfig, form: SiemForm) {
 export const connectionErrorMessages: Readonly<Record<string, string>> = {
   DNS_FAILED: "Không phân giải được tên máy",
   ADDRESS_BLOCKED: "Địa chỉ bị chặn: loopback, link-local hoặc trỏ vào EDR Server",
+  // Dịch vụ chưa tìm ra mạng nội bộ của EDR nên không nối đi đâu; lỗi ở phía máy chủ, không ở ô nào.
+  POLICY_UNREADY: "Chưa nhận ra mạng nội bộ của EDR, chưa được nối ra ngoài",
   CONNECT_FAILED: "Không nối được (bị từ chối hoặc quá hạn 10 giây)",
   TLS_UNKNOWN_CA: "Chứng chỉ của máy chủ không do CA đã khai ký",
   TLS_HOSTNAME_MISMATCH: "Chứng chỉ của máy chủ không khớp tên máy đã khai",

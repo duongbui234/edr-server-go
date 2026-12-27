@@ -94,6 +94,14 @@ describe("kết quả bản thử", () => {
     expect(siemTestMessage({ written: false, code: "", error_code: "MA_LA" }).text).toBe("Không gửi được (mã MA_LA)");
   });
 
+  // Phiếu 05: từ chối kết nối phải nói rõ vì sao, ba lỗi chứng chỉ không được nói như nhau.
+  it("mỗi lý do từ chối kết nối có một câu riêng", () => {
+    const codes = ["ADDRESS_BLOCKED", "POLICY_UNREADY", "TLS_UNKNOWN_CA", "TLS_HOSTNAME_MISMATCH", "TLS_CERT_EXPIRED"];
+    const texts = codes.map((error_code) => siemTestMessage({ written: false, code: "", error_code }).text);
+    for (const text of texts) expect(text).not.toContain("mã ");
+    expect(new Set(texts).size).toBe(codes.length);
+  });
+
   // Phiếu 04: không chữ nào nói thành công hay SIEM đã nhận, vì EDR không biết được điều đó.
   it("không câu nào nói thành công hay SIEM đã nhận", () => {
     const texts = [...Object.values(connectionErrorMessages),
