@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.17 |
-| Ngày | 26/12/2026 |
-| Dựa trên | Mã trên `main`, [ADR 0001–0016](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
+| Phiên bản | 1.18 |
+| Ngày | 27/12/2026 |
+| Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
 
@@ -46,6 +46,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 26/12/2026 (v1.16).** Theo [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026); chưa có mã. (1) Agent chỉ dọn danh tính khi server có bằng chứng; nó xoá cả hàng đợi và giữ khu cách ly, policy, bí mật mã gỡ. Sửa theo: mục 9.7 bước 3. (2) Mã gỡ 16 ký tự; server đối chiếu đúng mã đã dùng, thêm mức Trung bình trong 7 ngày sau khôi phục database. Sửa theo: mục 9.7 bước 5–7. (3) Gateway đóng phiên của bản cài đã kết thúc bằng `UNENROLLED`, của chứng chỉ bị thu hồi khẩn cấp bằng `CERT_REVOKED`. Sửa theo: mục 9.7 bước 8. (4) Sau khi khôi phục có bảy hành động phải xem lại. Sửa theo: mục 16. (5) Thêm LLD 9.7 vào danh mục. Sửa theo: mục 11.3, 18. Chưa sửa theo: dòng Hiện trạng và sơ đồ của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3, sửa khi mã xong (ticket 40 của Phase 4); hợp đồng trong `proto/`, đổi cùng mã.
 
 **Thay đổi 26/12/2026 (v1.17).** Nghiệm thu Đợt 4 của [Phase 4](../.scratch/phase-4-policy-lenh/spec.md) (ticket 40). (1) Huỷ đăng ký, cài lại, mã gỡ, tin gỡ và cấp lại bí mật chạy từ Console tới Agent và về. Sửa theo: dòng Hiện trạng của mục 9.7, cột Hiện trạng ở mục 1, 8.1 và 11.3. Sơ đồ vòng đời của 9.7 không còn khung nét đứt. Dòng này giải quyết phần "Chưa sửa theo" của v1.16. Chưa sửa theo: không có.
+
+**Thay đổi 27/12/2026 (v1.18).** Theo ba vòng hỏi Phase 5 (người dùng, 27/12/2026; bảng Q1–Q40 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5)); chưa có mã. (1) Alert sink không còn là container Vector riêng mà là một phần của Integration Service, viết bằng Go ([ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md)). Sửa theo: mục 4, 7, 8.1, 9.10 bước 14, 11.4, 11.7, 12.1, sơ đồ của mục 1 và 9.10. (2) SIEM chỉ nhận cảnh báo, chỉ CEF; nhánh SIEM của Event sink không thuộc Phase 5. Sửa theo: mục 7, 8.1, 11.4. (3) Quy tắc email xét ở mọi bản tin, không chỉ lúc tạo cảnh báo. Sửa theo: mục 9.12 bước 8, 9. (4) Nguồn IoC có kéo thử, trần và bản kéo chờ xác nhận; nhập được tệp STIX. Sửa theo: mục 9.11 bước 1–5. (5) Integration Service gửi cảnh báo hệ thống khi kết nối hỏng. Sửa theo: mục 12.1. (6) Việc mở 11, và việc mở mới 18 về proxy. Sửa theo: mục 17, 18. Chưa sửa theo: các dòng Hiện trạng, khung nét đứt, mục 12.2 và 16, sửa khi mã xong.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -101,6 +103,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | Dữ liệu nghiệp vụ | Một PostgreSQL, mỗi service một database ([ADR 0002](adr/0002-database-va-role-rieng-cho-tung-service.md)) | Dùng chung database: service này sửa bảng của service kia mà không ai thấy. |
 | Kho sự kiện | ClickHouse | Kho tìm kiếm toàn văn như OpenSearch: mạnh ở tìm chữ, còn việc chính ở đây là lọc theo cột, đếm và quét phần mới ghi. |
 | Chuẩn hoá, ghi kho | Vector với VRL | Tự viết bằng Go: phải làm lại phần gom lô, thử lại, giữ offset. Đổi lại phải mang một bản vá ([ADR 0012](adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). |
+| Gửi cảnh báo sang SIEM | Go, trong Integration Service ([ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md)) | Vector: bỏ bản ghi đang chờ khi kết nối đứt mà không báo, và đọc đích từ tệp cấu hình nên Console không đổi được. |
 | Chỗ chạy luật | Quét kho mỗi giây ([ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)) | Luật là materialized view: một luật sai làm hỏng lần ghi của mọi sự kiện. Đọc thẳng bus: phải tự giữ trạng thái cửa sổ. |
 | Ai giữ mốc nhận | Agent Management ([ADR 0010](adr/0010-agent-management-so-huu-moc-nhan.md)) | Agent Gateway giữ: hai Gateway có thể cùng dời mốc khi Agent chuyển kết nối. |
 
@@ -124,7 +127,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | --- | --- | --- | --- |
 | ① Agent | Agent Gateway, cổng 8443 | TLS lúc đăng ký, mTLS cho phiên và tải tệp | Đã có |
 | ② Trình duyệt của SOC, quản trị viên | API Gateway, cổng 443 | HTTPS | Đã có |
-| ③ SIEM | Alert sink gửi ra | Syslog qua TLS, CEF hoặc LEEF | Phase 5 |
+| ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Phase 5 |
 | ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Phase 5 |
 | ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp ở Phase 3, kéo về ở Phase 5 |
 | ⑥ Nguồn gói cập nhật | Update Service, hoặc người vận hành nhập tệp | HTTPS hoặc tệp có ký | Phase 6 |
@@ -148,12 +151,11 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | API Gateway | Cửa vào của Console: REST, cookie, CSRF, chuyển tới service | Không | Đã có |
 | Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có, gồm bản gom kiểm toán |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
-| Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
+| Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM chưa làm, không thuộc Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất. Quy tắc email ở Phase 5 |
-| Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
-| Integration Service | Kéo IoC, gửi email | PostgreSQL | Phase 5 |
+| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -418,7 +420,7 @@ Bước 5 và 6 để trống.
 | 11 | Detection engine | Bỏ sự kiện luật này đã khớp. Gộp theo **thực thể** (bản cài, IP, tài khoản) trong cửa sổ 24 giờ. Báo ngay lần đầu, sau đó gom lại 5 phút một lần. |
 | 12 | Detection engine | Một giao dịch PostgreSQL ghi kết quả khớp, cảnh báo đang gộp, bản tin chờ gửi và mốc mới của luật. Sau đó gửi bản tin lên topic `alert`. |
 | 13 | Alert Management | Nhận bản tin, bỏ bản đã thấy, cộng vào hồ sơ theo `alert_id`. Vị trí đọc nằm cùng giao dịch, nên khôi phục từ bản sao cũ thì tự đọc lại phần thiếu. |
-| 14 | Alert sink | Đọc `alert` bằng consumer group riêng, gửi SIEM (Phase 5). |
+| 14 | Integration Service (Alert sink) | Đọc `alert` bằng consumer group riêng, gửi mỗi bản tin một dòng CEF tới SIEM. Kết nối đứt thì gửi lại 5 phút trước đó, SIEM bỏ trùng theo ID bản tin (Phase 5). |
 | 15 | Detection engine | **Khoảng trống phát hiện**: mọi đoạn chưa quét đủ có một dòng cho người xem, kèm lý do, và quét bù được. |
 
 **Luật đếm** hỏi "có quá nhiều sự kiện giống nhau không", ví dụ một IP đăng nhập sai quá 10 lần trong 10 phút. Nó dùng cùng đường đọc, chu kỳ mặc định 60 giây. Cửa sổ trượt theo giờ phát sinh, vì câu hỏi là kẻ tấn công thử bao nhiêu lần trong 10 phút thật.
@@ -431,11 +433,11 @@ Bước 5 và 6 để trống.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Quản trị viên → Integration Service | Khai nguồn TAXII 2.1, lịch kéo, bí mật truy cập (lưu mã hoá). |
-| 2 | Detection engine; Integration Service từ Phase 5 | Nhận tệp do người dùng nhập, hoặc phần mới kéo về. Kiểm khuôn dạng, chuẩn hoá. |
-| 3 | Integration Service → Detection engine | Gửi theo lô qua gRPC. |
+| 1 | Quản trị viên → Integration Service | Khai nguồn TAXII 2.1, lịch kéo, bí mật truy cập (lưu mã hoá). Kéo thử, xem số nhận và số bỏ qua, rồi mới bật nguồn. |
+| 2 | Detection engine; Integration Service từ Phase 5 | Nhận tệp do người dùng nhập (CSV, từ Phase 5 thêm STIX 2.1), hoặc phần mới kéo về. Kiểm khuôn dạng, chuẩn hoá. IoC loại chưa hỗ trợ trong STIX thì bỏ qua và đếm. |
+| 3 | Integration Service → Detection engine | Gửi theo lô qua gRPC. Mặc định tối đa 20.000 IoC mỗi nguồn; nguồn có nhiều hơn thì giữ phần mới nhất. |
 | 4 | Detection engine | Thay trọn danh sách trong một giao dịch. Đứt giữa chừng thì bản cũ vẫn dùng. |
-| 5 | Integration Service | Mỗi đêm kéo lại toàn bộ để bắt các IoC đã bị nguồn xoá. |
+| 5 | Integration Service | Mỗi giờ kéo phần mới. Mỗi đêm kéo lại toàn bộ để bắt các IoC đã bị nguồn xoá. Lần kéo làm mất quá nửa danh sách thì giữ bản cũ và chờ quản trị viên xác nhận. |
 | 7 | Detection engine | Sự kiện mới được đối chiếu bằng lượt quét mỗi giây. Sự kiện cũ được đối chiếu lùi tối đa 7 ngày (9.10 bước 10). |
 | 8 | Detection engine | IoC hết hạn thôi được đối chiếu; hết hạn quá 30 ngày thì dọn. |
 | 9 | SOC | Xem và tìm IoC; thu hồi, loại trừ, xoá danh sách. Thêm IoC bằng cách nhập tệp. |
@@ -458,9 +460,9 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 | 4 | Console → Event Search | Mở tối đa 50 sự kiện của cảnh báo theo `event_id` kèm giờ phát sinh, xem cây tiến trình. |
 | 5 | Console → Alert Management | Đổi trạng thái một hoặc nhiều cảnh báo, tối đa 100, được cả hoặc không cái nào. Chọn "Cảnh báo sai" thì phải ghi lý do, "Đã xử lý" thì tuỳ. Lịch sử và kiểm toán ghi cùng giao dịch. |
 | 6 | Console → Agent Management | Ra lệnh trên Máy ngay từ cảnh báo: quét, khôi phục tệp cách ly. Khôi phục kèm ngoại lệ cho đúng nội dung tệp đó trên Máy đó, để lần quét sau không cách ly lại. |
-| 7 | Alert Management | Xuất STIX 2.1 hoặc CEF, tối đa 100 cảnh báo và 8 MiB. Bộ mẫu CEF dùng chung với Alert sink đặt ở `internal/contract/alertcontract/testdata/cef/`. |
-| 8 | Quản trị viên | Đặt quy tắc email: mức độ tối thiểu, nhóm, nguồn, người nhận. |
-| 9 | Alert Management → Integration Service | Cảnh báo mới khớp quy tắc thì vào hàng chờ trong cùng giao dịch, gom 1–5 phút rồi gửi. |
+| 7 | Alert Management | Xuất STIX 2.1 hoặc CEF, tối đa 100 cảnh báo và 8 MiB. Từ Phase 5 dùng chung hàm dựng CEF với phần gửi SIEM; bộ mẫu đặt ở `internal/contract/alertcontract/testdata/cef/`. |
+| 8 | Quản trị viên | Đặt quy tắc email: mức độ tối thiểu, nhóm (gồm cả nhóm con), nguồn, địa chỉ người nhận. |
+| 9 | Alert Management → Integration Service | Lần đầu một cảnh báo khớp quy tắc thì vào hàng chờ, trong cùng giao dịch nhận bản tin. Mức Nghiêm trọng gửi ngay, còn lại gom 1–5 phút. Mỗi cảnh báo tối đa một email cho mỗi quy tắc. |
 
 **Trạng thái:** Mới, Đang xử lý, Đã xử lý, Cảnh báo sai. Không có đường về Mới. Cảnh báo đã đóng không tự mở lại khi có bản tin mới, nhưng Console hiện "còn N lần sau khi đóng".
 
@@ -573,7 +575,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Event sink | Ghi kho theo lô, chỉ dời mốc đọc sau khi ghi xong | Đã có |
 | Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật, chạy thử, khoảng trống và đối chiếu IoC đã có; gói luật có ký ở Phase 6 |
 | Danh sách IoC | Phiên bản, loại trừ, đối chiếu khi quét, đối chiếu lùi. Không đẩy xuống Agent | Loại trừ, đối chiếu khi quét và đối chiếu lùi đã có; nguồn ngoài ở Phase 5 |
-| Alert sink | Đổi cảnh báo sang CEF hoặc LEEF, gửi syslog qua TLS | Phase 5 |
+| Alert sink | Phần của Integration Service: đổi cảnh báo sang CEF, gửi syslog qua TLS (11.7) | Phase 5 |
 | Topic lỗi | Bản ghi lỗi vào `*.dlq`. Công cụ `edr-dlq` xem, phát lại và lùi mốc đọc bằng **quyền riêng**, có ghi kiểm toán. Công cụ này không có API, nên không có đường nào từ Console tới nó | Đã có |
 
 ### 11.5 Console và các service phía sau
@@ -595,7 +597,12 @@ Phase 6. Giữ ba loại gói: bản cài Agent, chữ ký, gói luật. Mỗi g
 
 ### 11.7 Integration Service
 
-Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và gửi email theo yêu cầu của Alert Management (9.12 bước 9). Service này là nơi duy nhất chủ động gọi ra ngoài qua HTTP và SMTP, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Gửi SIEM không đi qua đây mà do Alert sink làm.
+Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước 14), gửi email theo yêu cầu của Alert Management (9.12 bước 9) và kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5). Service này là nơi duy nhất chủ động gọi ra ngoài, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Lý do gửi SIEM cũng nằm ở đây: [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md).
+
+- **Ba việc không kéo nhau hỏng.** Máy chủ email treo thì SIEM vẫn nhận cảnh báo và IoC vẫn được kéo.
+- **Bắt buộc TLS** với cả ba, không có lựa chọn bỏ kiểm chứng chỉ. Nạp được CA nội bộ của tổ chức.
+- **Địa chỉ đích.** Được nối tới IP nội bộ của tổ chức. Loopback, link-local và mạng container của EDR bị chặn, để tài khoản quản trị bị chiếm không dùng service này dò PostgreSQL hay Redpanda.
+- **Syslog không có xác nhận.** Service chỉ biết đã ghi lên kết nối. Console không ghi "SIEM đã nhận".
 
 ## 12. Dữ liệu và giao tiếp
 
@@ -610,7 +617,7 @@ Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và g�
 | `events.norm.dlq` | Event sink | Công cụ DLQ, lệnh phục hồi | Sự kiện sai lược đồ kho | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Nối, ngắt, bản gộp 60 giây, thông tin máy | Mặc định của broker |
 | `agent.downlink` | Agent Management | Mọi Agent Gateway | Chỉ `agent_id` và loại thay đổi | Mặc định của broker |
-| `alert` | Agent Management, Identity & Access, Detection engine | Alert Management; Alert sink từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
+| `alert` | Agent Management, Identity & Access, Detection engine; Integration Service từ Phase 5 | Alert Management; Integration Service từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
 | `agent.cmdresult` | Agent Gateway | Agent Management | Kết quả lệnh, key là `agent_id`, 1 partition | 7 ngày |
 | `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access | Identity & Access | Bản sao bản ghi kiểm toán (key là ID bản ghi) và mốc đầy đủ (key là tên nơi gửi) ([06.23 mục 8.2](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) | 7 ngày ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
 
@@ -741,11 +748,12 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | 4 | Cách đưa gói có ký (luật, bản cài Agent) tới server: kéo trực tuyến hay chỉ nhập tệp, và ai giữ khoá ký. | Trước Phase 6 |
 | 8 | Nơi cài không cho chạy container thì có làm gói cài thẳng không. | Phase 7 |
 | 9 | Ngôn ngữ viết luật. **Đã chốt** ngôn ngữ pipe, dùng chung với tra cứu ([06.16 mục 3.3](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). | Phase 3 |
-| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng thời gian mỗi lượt quét và thời gian đối chiếu lùi. **Đã chốt một phần** (người dùng, 24/12/2026, Q35): trần 50.000 IoC đang hiệu lực. Còn mở: cỡ danh sách của nguồn thật ([06.17 việc mở 2](06-thiet-ke-chi-tiet/17-ioc.md#14-việc-còn-mở)). | Trước Phase 5 |
+| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng thời gian mỗi lượt quét và thời gian đối chiếu lùi. **Đã chốt một phần** (người dùng, 24/12/2026, Q35): trần 50.000 IoC đang hiệu lực. **Đã chốt** (người dùng, 27/12/2026, Q24 Phase 5): mỗi nguồn mặc định 20.000, tổng các nguồn 40.000. Còn mở: cỡ danh sách của nguồn thật ([06.17 việc mở 2](06-thiet-ke-chi-tiet/17-ioc.md#14-việc-còn-mở)). | Khi có nguồn thật |
 | 14 | Báo cáo và dashboard đặt ở service nào: service riêng, hay mỗi service tự trả phần của mình. | Trước Phase 6 |
 | 15 | API Gateway. **Đã chốt** viết bằng Go (người dùng, 19/12/2026, [ADR 0004](adr/0004-api-gateway-bang-go.md)). | Phase 1 |
 | 16 | Gắn nhãn IoC lúc ghi kho hay để luật đối chiếu lúc quét. **Đã chốt** đối chiếu lúc quét (người dùng, 23/12/2026, Q13 Phase 3, [ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). | Trước 06.17 |
 | 17 | Danh sách IoC đang hiệu lực đặt ở PostgreSQL của Detection engine rồi gửi kèm câu truy vấn, hay đặt ở ClickHouse. Đặt ở ClickHouse thì Detection engine cần quyền ghi vào kho, hiện nó chỉ đọc. Phụ thuộc việc mở 11. **Đã chốt** PostgreSQL, gửi kèm câu truy vấn (người dùng, 24/12/2026, [06.17 mục 1.2](06-thiet-ke-chi-tiet/17-ioc.md#12-các-điểm-duyệt-cùng-lld) Đ1). | Trước 06.17 |
+| 18 | Kéo TAXII qua proxy HTTP. Phase 5 chưa hỗ trợ (người dùng, 27/12/2026, Q38). Đi qua proxy thì proxy phân giải địa chỉ, nên cách chặn địa chỉ đích ở mục 11.7 phải thiết kế lại. | Khi có nơi cài bắt buộc dùng proxy |
 
 ## 18. Thiết kế chi tiết
 
@@ -764,7 +772,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
+Chưa viết: Integration Service và gửi SIEM, email, nguồn IoC (Phase 5, mỗi đợt một bản); 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

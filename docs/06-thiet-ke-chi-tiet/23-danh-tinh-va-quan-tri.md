@@ -112,6 +112,8 @@
 
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: (1) `Login` và `GetSession` trả thêm `username`; giải quyết phần "chờ người dùng xem ở PR Đợt 1" của dòng ticket 08 của Phase 4. (2) `scan_exclusions` hoặc `app_blocks` là `null` khi lưu thì trả 400. (3) `quarantine_item_id` là `null` khi mã do Agent gửi sai khuôn. Hai điểm sau là điểm (4) và (5) của dòng Đợt 3 (ticket 27–32); giải quyết phần "chờ người dùng xem ở PR Đợt 3" của dòng đó. Sửa theo: tài liệu này. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** Theo vòng hỏi [Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) (người dùng, 27/12/2026); chưa có mã. (1) Ba hành động mới cho tích hợp và quy tắc email. Sửa theo: mục 1.2. Chưa sửa theo: bảng RPC ở mục 1.1, tuyến REST ở mục 3 và OpenAPI nháp, viết ở LLD của từng đợt.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -189,6 +191,11 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Khôi phục tệp cách ly, gỡ ngoại lệ tệp | `quarantine.write` | Có | Có | Không |
 | Phase 4 · Huỷ đăng ký | `agents.unenroll` | Có | Không | Không |
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
+| Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
+| Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có | Không | Không |
+| Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có | Không | Không |
+
+Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Ba tên hành động là **đề xuất của người viết, chưa chốt**, duyệt cùng LLD của đợt. Nhập tệp STIX dùng `ioc.write` như tệp CSV.
 
 Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `quarantine.read` và `quarantine.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.4 mục 1.2](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) Đ10). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên `agents.unenroll` và `uninstall_codes.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.7 mục 1.2](09-07-vong-doi-agent.md#12-các-điểm-duyệt-cùng-lld) Đ11).
 
