@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Activity, ChevronDown, Fingerprint, FolderTree, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, Fingerprint, FolderTree, KeyRound, List, ListChecks, LogOut, Monitor, Moon, Plug, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -87,7 +87,7 @@ function AccountMenu({ role }: { role: Role }) {
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#27416c] text-[#d7e7ff]">
           <UserRound aria-hidden="true" size={15} />
         </span>
-        {/* Administrator có mười một mục điều hướng: dưới 1624px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
+        {/* Administrator có mười hai mục điều hướng: dưới 1616px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
             cập của nút và đầu menu vẫn nói vai trò. */}
         <span className={`hidden text-[13px] ${role === "administrator" ? "min-[1680px]:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
         <ChevronDown aria-hidden="true" size={14} />
@@ -111,10 +111,11 @@ function AccountMenu({ role }: { role: Role }) {
   </>;
 }
 
-const navClass = "flex min-h-11 items-center gap-1.5 rounded-t-sm px-2 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
+const navClass = "flex min-h-11 items-center gap-1 rounded-t-sm px-1.5 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
 
-// Administrator có mười một mục. Với phông rộng như DejaVu Sans, thanh cần màn rộng 1512px mới đủ một dòng khi kèm icon,
-// và 1260px khi bỏ icon. Icon chỉ để trang trí nên bỏ được; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
+// Administrator có mười hai mục. Với phông rộng như DejaVu Sans, thanh cần màn rộng 1506px mới đủ một dòng khi kèm icon,
+// và 1254px khi bỏ icon; vì thế khoảng đệm của mục và khoảng cách giữa các mục, giữa các khối phải giữ hẹp.
+// Icon chỉ để trang trí nên bỏ được; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
 const adminNavClass = `${navClass} sm:max-[1536px]:[&>svg]:hidden`;
 
 export function Header() {
@@ -124,9 +125,9 @@ export function Header() {
 
   return (
     <header className="bg-header text-white">
-      <div className="layout-width flex min-h-[62px] flex-wrap items-center gap-x-3 sm:gap-x-6">
+      <div className="layout-width flex min-h-[62px] flex-wrap items-center gap-x-3 sm:gap-x-4">
         <Brand />
-        {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
+        {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-0.5 sm:order-none sm:w-auto">
           <NavLink to="/alerts" className={itemClass}><ShieldAlert aria-hidden="true" size={16} />Cảnh báo</NavLink>
           <NavLink to="/rules" className={itemClass}><ListChecks aria-hidden="true" size={16} />Luật</NavLink>
           <NavLink to="/ioc" className={itemClass}><Fingerprint aria-hidden="true" size={16} />IoC</NavLink>
@@ -135,6 +136,8 @@ export function Header() {
           <NavLink to="/commands" className={itemClass}><SquareTerminal aria-hidden="true" size={16} />Lệnh</NavLink>
           <NavLink to="/events" className={itemClass}><List aria-hidden="true" size={16} />Sự kiện</NavLink>
           <NavLink to="/collection" className={itemClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>
+          {/* Tình trạng các kết nối ra ngoài; mọi vai trò xem được (06.22 mục 11). */}
+          <NavLink to="/integrations" className={itemClass}><Plug aria-hidden="true" size={16} />Tích hợp</NavLink>
           {role === "administrator" && adminRoutes.map(({ path, icon: Icon, label }) => Icon && (
             <NavLink key={path} to={path} className={itemClass}><Icon aria-hidden="true" size={16} />{label}</NavLink>
           ))}
