@@ -303,6 +303,79 @@ func TestAfterABreakTheLastFiveMinutesAndEverythingSinceTheLastCleanCloseAreSent
 	require.Len(t, receiver.Frames(), 6, "gửi lại đúng một lần rồi đi tiếp")
 }
 
+// TestRepeatedBreaksDoNotKeepResendingTheSameConfirmedLines: kết nối đứt dày hơn 5 phút một
+// lần. Dòng SIEM đã xác nhận mà bị gửi lại không được bắt đầu lại cửa sổ 5 phút. Nếu bắt đầu
+// lại thì điểm gửi lại đứng yên, đoạn gửi lại dài dần tới khi cảnh báo mới không còn tới.
+func TestRepeatedBreaksDoNotKeepResendingTheSameConfirmedLines(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	s := newSendLab(t, clock.use)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	s.enable(0, siemNetwork.Port, 2)
+	sent := s.publishFindings(t, 5)
+	delivered(t, sent, receiver)
+
+	var closed time.Time // Giờ của lần đóng sạch gần nhất đã thấy.
+	// closeCleanly đẩy đồng hồ qua nhịp đóng rồi chờ đóng sạch và nối lại.
+	closeCleanly := func(after time.Duration) {
+		peers := len(receiver.Peers())
+		clock.advance(after)
+		closed = s.waitForCleanClose(t, closed)
+		eventually(t, func() bool { return len(receiver.Peers()) > peers }, "nối lại sau lần đóng sạch")
+	}
+	// breakLink làm đứt kết nối rồi cho nối lại ngay.
+	breakLink := func() {
+		siemNetwork.setDown(true)
+		siemNetwork.setDown(false)
+	}
+
+	closeCleanly(46 * time.Second) // 5 dòng được xác nhận, còn trong cửa sổ.
+	breakLink()
+	frames(t, receiver, 10) // Gửi lại lần một (Q15).
+	closeCleanly(4 * time.Minute)
+	breakLink()
+	frames(t, receiver, 15)        // Phút 4:46: vẫn trong cửa sổ.
+	closeCleanly(46 * time.Second) // Đã quá 5 phút từ lần ghi được xác nhận đầu tiên.
+	breakLink()
+
+	sent = append(sent, s.publishFindings(t, 1)...)
+	delivered(t, sent, receiver)
+	require.Len(t, receiver.Frames(), 16, "dòng đã hết cửa sổ không được gửi lại nữa")
+}
+
+// TestLinesNeverConfirmedGetAFullWindowWhenSentAgain: SIEM chết lâu hơn 5 phút khi còn dòng
+// chưa xác nhận. Lúc gửi lại, cửa sổ 5 phút tính từ lần gửi này: SIEM vừa chạy lại đọc vào bộ
+// nhớ, đóng sạch rồi đứt thì vẫn phải nhận lại.
+func TestLinesNeverConfirmedGetAFullWindowWhenSentAgain(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	s := newSendLab(t, clock.use)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	siemNetwork := newProxy(t, receiver.Port)
+	s.enable(0, siemNetwork.Port, 2)
+	sent := s.publishFindings(t, 1)
+	delivered(t, sent, receiver)
+
+	siemNetwork.stall()
+	sent = append(sent, s.publishFindings(t, 3)...)
+	eventually(t, func() bool { return s.position(t) == 4 }, "ba dòng đã ghi mà chưa tới nơi")
+	siemNetwork.cut()
+	clock.advance(10 * time.Minute)
+	siemNetwork.setDown(false)
+	delivered(t, sent, receiver)
+
+	clock.advance(46 * time.Second)
+	s.waitForCleanClose(t, time.Time{})
+	before := len(receiver.Frames())
+	siemNetwork.setDown(true)
+	siemNetwork.setDown(false)
+	got := externalIDs(t, frames(t, receiver, before+4)[before:])
+	for _, id := range sent {
+		require.Contains(t, got, id)
+	}
+}
+
 // TestCleanClosesOnScheduleKeepTheConnectionHealthyAndResendNothing: đóng sạch theo nhịp
 // rồi nối lại ngay, không tính là đứt: up_since giữ nguyên, không dòng nào gửi hai lần.
 func TestCleanClosesOnScheduleKeepTheConnectionHealthyAndResendNothing(t *testing.T) {

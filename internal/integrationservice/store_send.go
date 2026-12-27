@@ -364,9 +364,23 @@ func (s *sendSession) Commit(ctx context.Context, batch siem.Batch) (bool, error
 	defer func() { _ = tx.Rollback() }()
 
 	if batch.Written > 0 {
-		// Câu của mục 6.2: mỗi luồng tối đa một dòng một giây.
+		// Câu của mục 6.2: mỗi luồng tối đa một dòng một giây. $1 luồng, $2 partition, $3 giờ
+		// ghi, $4 offset đầu của lô, $5 offset ngay sau lô, $6 giờ trên topic của bản ghi ở $4.
+		//
+		// Phần của lô mà một lần đóng sạch đã xác nhận (nằm trước to_offset lớn nhất của các
+		// dòng confirmed) không được ghi lại: nó đang được gửi lại theo cửa sổ 5 phút, ghi
+		// lại thì cửa sổ bắt đầu lại từ đầu. Khi kết nối đứt dày hơn 5 phút một lần, điểm
+		// gửi lại sẽ đứng yên và cảnh báo mới không còn tới được (mục 6.3). Phần chưa từng
+		// được xác nhận vẫn được ghi, với giờ của lần gửi này.
+		//
+		// Hàm gộp không có GROUP BY luôn cho một dòng, kể cả khi bảng trống (max là NULL,
+		// COALESCE thành 0); HAVING bỏ dòng đó khi cả lô đã được xác nhận. first_at giữ của
+		// bản ghi ở $4: cũ hơn thật một chút, tức nói tuổi phần chờ dài hơn, không ngắn hơn.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO siem_sent (stream, partition, written_at, from_offset, to_offset, first_at)
-			VALUES ($1, $2, date_trunc('second', $3::timestamptz), $4, $5, $6)
+			SELECT $1::uuid, $2::integer, date_trunc('second', $3::timestamptz),
+			  GREATEST($4::bigint, COALESCE(max(to_offset), 0)), $5::bigint, $6::timestamptz
+			FROM siem_sent WHERE stream = $1::uuid AND partition = $2::integer AND confirmed
+			HAVING GREATEST($4::bigint, COALESCE(max(to_offset), 0)) < $5::bigint
 			ON CONFLICT (stream, partition, written_at) DO UPDATE SET
 			  from_offset = LEAST(siem_sent.from_offset, EXCLUDED.from_offset),
 			  to_offset = GREATEST(siem_sent.to_offset, EXCLUDED.to_offset),

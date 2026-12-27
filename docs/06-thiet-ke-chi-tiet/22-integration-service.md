@@ -21,6 +21,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 07, SIEM hỏng rồi chạy lại không sót dòng (tự duyệt, 28/12/2026). (1) Đã làm mục 6.3 (đóng sạch theo nhịp, cửa sổ chưa xác nhận, gửi lại khi đứt, `TCP_USER_TIMEOUT` 30 giây) và phần nhận ra topic đổi của mục 6.2, giải quyết (3) và (4) của dòng ticket 06. (2) Đóng sạch còn đòi mọi byte đã gửi được ACK: hàng đợi gửi của TCP rỗng (`SIOCOUTQ`) và socket không có lỗi (`SO_ERROR`), chờ trong cùng hạn 30 giây. Máy chủ đóng chiều ghi của nó trước khi đọc hết vẫn cho EDR thấy EOF và FIN trong khi dữ liệu còn nằm trong hàng đợi. Ngoài Linux không có phần này. Bản thử cũng theo. Sửa theo: mục 6.3. (3) Phiên bắt đầu từ `min(from_offset)` của **mọi** dòng `siem_sent` còn lại của luồng chính, không lọc `written_at` theo giờ đứt: câu dọn lúc đóng sạch đã giữ đúng cửa sổ, còn giờ đứt thì tiến trình chết không ghi lại được. Gửi lại nhiều hơn hoặc bằng. Sửa theo: mục 6.2. (4) Nối hỏng cũng bỏ chỗ đọc và tính lại từ database, thay cho "lô đang cầm giữ nguyên": SIEM chết ngay sau một lần đóng sạch mang theo phần còn trong bộ nhớ của nó, và lần nối hỏng có thể là dấu hiệu duy nhất. Đóng sạch được cũng đếm giãn lại từ đầu. Sửa theo: mục 6.2, 6.3. (5) Topic: luồng gửi kiểm mỗi 5 giây kể cả khi chưa nối được SIEM. Topic tạo lại thì ngoài việc đặt vị trí 0 còn ghi khoảng `lost` và cảnh báo (phần của topic cũ chưa xử lý); topic ngắn lại cũng ghi khoảng `lost`; topic cắt mà phần bị cắt chỉ gồm dòng đã xác nhận thì không khoảng, không cảnh báo; partition mới bắt đầu ở 0; cần đặt lại khi đang nối thì đóng sạch trước. Cảnh báo nằm trong `alert_outbox` tới ticket 09. Sửa theo: mục 6.2. (6) Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Sửa theo: mục 6.3. (7) `lab-siem`: bản tin dựng từ bản mẫu của hợp đồng, ghi bằng `rpk` với danh tính `detection-engine`. Ca giết `pause` bộ nhận trước khi ghi, để chắc chắn có dòng đã ghi mà chưa được đọc, rồi giết cả bộ nhận lẫn service. Sửa theo: mục 13, 14, 18, `AGENTS.md`. Chưa sửa theo: `down_since` chỉ được xoá khi tắt cho tới ticket 09, nên hai ca của mục 14 đòi "`down_since` được xoá" mới kiểm được phần nhịp và ID; khoảng `lost` chưa hiện trên trang Tích hợp (ticket 08); tắt khi còn dòng chưa xác nhận vẫn làm mất các dòng đó cho tới ticket 08 (mục 6.1).
 
+**Thay đổi 28/12/2026** Theo review độc lập phần gửi của ticket 06 và 07, đứt lặp lại không còn chặn cảnh báo mới (tự duyệt, 28/12/2026). (1) Cửa sổ 5 phút của một dòng tính từ lần gửi mà nó được xác nhận: gửi lại một dòng đã xác nhận không ghi lại vào `siem_sent`. Trước đó mỗi lần gửi lại đều bắt đầu lại cửa sổ, nên đứt dày hơn 5 phút một lần làm điểm gửi lại đứng yên và cảnh báo mới không tới được SIEM (tái hiện bằng test). Chạm Q15, xem việc mở 5. Sửa theo: mục 6.2, 6.3, 14, 17, ticket 07. (2) Còn lại: mọi kết nối đều đứt trước khi đóng sạch được thì điểm gửi lại vẫn không tiến. Sửa theo: mục 6.3.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -378,8 +380,13 @@ Lượt đọc lại cấu hình sau khi lấy lô (cuối mục 6.1) đọc c�
 ```sql
 -- Bước 4, phần dòng đã gửi: $1 luồng, $2 partition, $3 giờ ghi, $4 offset đầu của lô,
 -- $5 offset ngay sau lô, $6 giờ trên topic của bản ghi đầu.
+-- Phần của lô nằm trước to_offset lớn nhất của các dòng đã xác nhận thì không ghi lại (mục 6.3).
+-- Hàm gộp không có GROUP BY luôn cho một dòng; HAVING bỏ dòng đó khi cả lô đã được xác nhận.
 INSERT INTO siem_sent (stream, partition, written_at, from_offset, to_offset, first_at)
-VALUES ($1, $2, date_trunc('second', $3::timestamptz), $4, $5, $6)
+SELECT $1::uuid, $2::integer, date_trunc('second', $3::timestamptz),
+  GREATEST($4::bigint, COALESCE(max(to_offset), 0)), $5::bigint, $6::timestamptz
+FROM siem_sent WHERE stream = $1::uuid AND partition = $2::integer AND confirmed
+HAVING GREATEST($4::bigint, COALESCE(max(to_offset), 0)) < $5::bigint
 ON CONFLICT (stream, partition, written_at) DO UPDATE SET
   from_offset = LEAST(siem_sent.from_offset, EXCLUDED.from_offset),
   to_offset = GREATEST(siem_sent.to_offset, EXCLUDED.to_offset),
@@ -446,11 +453,13 @@ UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND t
 DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3;
 ```
 
-Nhờ vậy: nối lại sau khi đứt thì gửi lại **mọi dòng từ lần đóng sạch gần nhất hoặc từ 5 phút trước, lấy mốc xa hơn**. Đây là nhiều hơn hoặc bằng điều Q15 yêu cầu. Dòng trùng mang đúng ID cũ. Không có lần đóng sạch nào thì không dòng nào bị bỏ, nên máy ngủ hay đồng hồ nhảy không làm mất dòng.
+Nhờ vậy: nối lại sau khi đứt thì gửi lại **mọi dòng từ lần đóng sạch gần nhất hoặc từ 5 phút trước, lấy mốc xa hơn**. Dòng trùng mang đúng ID cũ. Không có lần đóng sạch nào thì không dòng nào bị bỏ, nên máy ngủ hay đồng hồ nhảy không làm mất dòng.
+
+**Cửa sổ 5 phút của một dòng tính từ lần gửi mà nó được xác nhận.** Gửi lại một dòng đã xác nhận không bắt đầu lại cửa sổ (câu `INSERT` ở mục 6.2). Nếu bắt đầu lại thì kết nối đứt dày hơn 5 phút một lần làm điểm gửi lại đứng yên: đoạn gửi lại dài dần cho tới khi gửi nó lâu hơn khoảng giữa hai lần đứt, và **cảnh báo mới không còn tới SIEM**. Dòng chưa từng được xác nhận thì gửi lại vẫn tính cửa sổ từ lần gửi sau cùng, nên một SIEM chết lâu rồi chạy lại vẫn được bảo vệ đủ 5 phút.
 
 Kết nối chết được phát hiện bằng ba cách (Đ3): `TCP_USER_TIMEOUT` 30 giây (dữ liệu không được ACK, hoặc cửa sổ nhận bằng 0); một goroutine luôn đọc kết nối để thấy FIN hay cảnh báo TLS; và nhịp đóng sạch. Đầu nhận treo lúc ít cảnh báo vẫn ACK và đệm được hàng trăm KB, nên hai cách đầu không thấy; nhịp đóng sạch thấy sau nhiều nhất 45 + 30 giây.
 
-Giới hạn còn lại: máy chủ đọc hết vào bộ nhớ rồi chết trước khi xử lý, và đóng sạch đã xong, thì dòng cũ hơn cửa sổ 5 phút mất; máy chủ đóng chiều ghi sớm mà hệ điều hành của nó vẫn ACK phần chưa đọc cũng qua được đóng sạch. Administrator gửi lại khoảng đó. Nâng mức tối thiểu trong lúc còn dòng chờ xác nhận thì lượt gửi lại không gửi các dòng dưới mức mới. Dòng gửi lại cũng là dòng vừa ghi, nên kết nối đứt lặp lại dày hơn 5 phút một lần thì điểm bắt đầu không tiến: mỗi lần đứt gửi lại từ cùng một chỗ và lượng trùng lớn dần theo số bản tin mới, trần là hạn 7 ngày của topic. Không mất dòng.
+Giới hạn còn lại: máy chủ đọc hết vào bộ nhớ rồi chết trước khi xử lý, và đóng sạch đã xong, thì dòng cũ hơn cửa sổ 5 phút mất; máy chủ đóng chiều ghi sớm mà hệ điều hành của nó vẫn ACK phần chưa đọc cũng qua được đóng sạch. Administrator gửi lại khoảng đó. Nâng mức tối thiểu trong lúc còn dòng chờ xác nhận thì lượt gửi lại không gửi các dòng dưới mức mới. Kết nối nào cũng đứt trước khi kịp đóng sạch (bị cắt sau một số byte, hay sống dưới 5 giây là sàn của nhịp) thì không dòng nào được xác nhận, điểm gửi lại không tiến và cảnh báo mới có thể không tới: không mất dòng cho tới hạn 7 ngày của topic, tình trạng báo lỗi và có cảnh báo sau 15 phút (ticket 09).
 
 ### 6.4 Gửi lại bằng tay
 
@@ -864,6 +873,8 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | 2 | Máy chủ không đóng sau FIN, chạy lâu với bản tin mới tới đều | Mọi ID tới ít nhất một lần; nhịp giãn dần; `down_since` không bị xoá; có một cảnh báo |
 | 2 | Máy chủ tự ngắt kết nối rảnh sau 60 giây và sau 15 giây; ngắt mọi kết nối sau 10 phút, ngay sau một đợt treo hai giờ | 60 giây: không lần gửi lại nào. Hai ca kia: nhịp co, không mất ID, `down_since` được xoá |
 | 2 | Máy chủ gửi `close_notify` rồi RST | Coi là đứt, gửi lại |
+| 2 | Đứt lặp lại dày hơn 5 phút một lần (đồng hồ tiêm), giữa hai lần có đóng sạch | Dòng đã hết cửa sổ không được gửi lại nữa; cảnh báo mới vẫn tới |
+| 2 | Dòng chưa xác nhận được gửi lại sau hơn 5 phút, đóng sạch rồi đứt | Vẫn được gửi lại thêm lần nữa |
 | 2 | Tắt khi còn dòng chưa xác nhận, lúc đang gửi lại và lúc mất kết nối, rồi gửi lại khoảng | Đủ mọi ID |
 | 2 | Tắt rồi bật nhanh khi luồng đang kẹt, PostgreSQL ngừng 2 phút; đồng hồ lùi | Không kẹt, khoảng đúng theo offset |
 | 2 | Tạo lại topic khi đang chạy | Nhận ra trong một vòng theo dõi, gửi đủ bản mới |
@@ -925,6 +936,7 @@ Ca 10.000 bản tin chạy ở `make lab-siem`, project Compose tạm như `lab-
 | 2 | Địa chỉ của máy chủ EDR ngoài địa chỉ Web Console (nhiều card mạng) phải khai bằng `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS`; tài liệu cài đặt phải nói | Đ9 | Phase 7 |
 | 3 | Nhiều bản Integration Service cùng chạy: chỉ một bản gửi nhờ khoá; chưa thử | Mục 6.2 | Khi làm bản nhiều máy |
 | 4 | Topic `alert` mất phần đuôi rồi có bản mới vượt qua `next_offset` trước khi service kịp kiểm (service đang dừng lúc đó): so offset không nhận ra, các bản mới nằm dưới `next_offset` không được gửi. Lab một broker; cần nhiều bản sao thì phần đuôi không mất | Mục 6.2 | Khi làm kho bus nhiều máy (việc 7 của kế hoạch) |
+| 5 | **Đã đưa vào bản nháp, chưa chốt:** Q15 ghi "kết nối đứt thì gửi lại mọi dòng đã gửi trong 5 phút trước đó". Dòng đã xác nhận mà vừa được gửi lại cũng là dòng "đã gửi trong 5 phút", nhưng tính vậy thì đứt liên tục làm cảnh báo mới không còn tới. Bản nháp tính cửa sổ từ lần gửi được xác nhận (mục 6.3). Cái giá: SIEM đọc dòng gửi lại vào bộ nhớ rồi chết, mà dòng đó đã qua cửa sổ, thì không nhận lại (lần xác nhận trước đó nó đã đóng sạch). Cách khác: gửi cảnh báo mới trên đường riêng, song song với phần gửi lại, mất thứ tự | Mục 6.3 | Người dùng, khi duyệt đợt 1 |
 
 ## 18. Kiểm tra bản nháp
 
