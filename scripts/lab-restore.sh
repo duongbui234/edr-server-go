@@ -182,6 +182,15 @@ SH
 }
 
 "${compose[@]}" run --rm -T "$service-migrate"
+if [[ "$service" == integration-service ]]; then
+  # Email còn chờ trong bản sao lưu có thể đã được gửi sau lúc sao lưu, nên lần gửi sau phải ghi "có thể trùng"
+  # (06.22 mục 22.6). Chạy sau migrate để bản sao chụp trước khi có bảng email vẫn nạp được.
+  # shellcheck disable=SC2016
+  echo "UPDATE email_item SET possibly_duplicate = true WHERE state = 'pending';" | # mark_restored của 06.22.
+    "${compose[@]}" exec -T postgres sh -c \
+      'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1"' sh "$db"
+  echo "✔ đã đánh dấu email đang chờ là có thể trùng"
+fi
 if [[ "$service" == agent-management ]]; then
   # Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.
   "${compose[@]}" run --rm -T agent-management-restore restore
