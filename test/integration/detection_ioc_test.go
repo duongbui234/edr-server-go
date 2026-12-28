@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
@@ -484,23 +486,25 @@ func (l *engineLab) deliverSource(t *testing.T, source uuid.UUID, name string, a
 	defer func() { require.NoError(t, conn.Close()) }()
 	client := dev1.NewDetectionEngineServiceClient(conn)
 	version := timestamppb.New(time.Now().Add(-time.Hour))
-	chunk := &dev1.SourceIocChunk{}
+	expires := timestamppb.New(time.Now().Add(30 * day))
+	var values []*dev1.SourceIoc
 	for _, address := range addresses {
-		chunk.Values = append(chunk.Values, &dev1.SourceIoc{
-			Value: address, Kind: "ip", SeverityId: 3, ExpiresAt: timestamppb.New(time.Now().Add(30 * day)),
-			SourceVersion: version, LiveVersion: version,
-		})
+		values = append(values, &dev1.SourceIoc{Value: address, Kind: "ip", SeverityId: 3, ExpiresAt: expires, SourceVersion: version, LiveVersion: version})
+	}
+	parts := []*dev1.ApplySourceIocListRequest{nil} // Chỗ của phần đầu.
+	for chunk := range slices.Chunk(values, detectionenginecontract.SourceIocChunkSize) {
+		parts = append(parts, &dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Chunk{Chunk: &dev1.SourceIocChunk{Values: chunk}}})
 	}
 	header := &dev1.SourceIocHeader{SourceId: source.String(), SourceName: name, MaxIocs: 20_000, ValueCount: uint32(len(addresses))}
+	parts[0] = &dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Header{Header: header}}
 	var out *dev1.ApplySourceIocListResponse
 	// Lời gọi đầu có thể tới trước khi engine mở xong cổng. Giao lại cùng nội dung là vô hại (Đ38).
 	require.Eventually(t, func() bool {
 		stream, err := client.ApplySourceIocList(t.Context())
-		if err == nil {
-			err = stream.Send(&dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Header{Header: header}})
-		}
-		if err == nil {
-			err = stream.Send(&dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Chunk{Chunk: chunk}})
+		for _, part := range parts {
+			if err == nil {
+				err = stream.Send(part)
+			}
 		}
 		if err == nil {
 			out, err = stream.CloseAndRecv()
@@ -544,4 +548,36 @@ func TestSourceDeliveryIsSearchedSevenDaysBack(t *testing.T) {
 	applied = lab.deliverSource(t, source, "Nguồn thử", first, second)
 	require.Zero(t, applied.GetAdded())
 	require.Empty(t, applied.GetScanId(), "giao lại cùng nội dung không tạo việc đối chiếu lùi")
+}
+
+// Một nguồn giao 20.000 giá trị trong lúc sự kiện mới đang tới: luật của SOC và IoC đang có không trễ quá 10 giây,
+// không sự kiện nào bị sót, và giá trị vừa giao được đối chiếu trên sự kiện mới trong cùng ngưỡng (06.17 mục 29).
+func TestLargeSourceDeliveryDoesNotDelayNewEvents(t *testing.T) {
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	agent, manual := uuid.NewString(), randomIP(t)
+	soc := lab.rule(t, certutilQuery+" edr.agent_id="+agent)
+	lab.start(t)
+	lab.importIocs(t, "Nhập tay", "value", manual)
+	addresses := make([]string, 20000)
+	for i := range addresses {
+		addresses[i] = randomIP(t)
+	}
+
+	start := time.Now()
+	store.insertAsSink(t, processRow(agent, 1, time.Now(), "certutil -urlcache"), connectionRow(agent, 2, manual))
+	applied := lab.deliverSource(t, uuid.New(), "Nguồn lớn", addresses...)
+
+	require.EqualValues(t, len(addresses), applied.GetInList())
+	lab.waitCount(t, soc, 1)
+	require.Less(t, time.Since(start), 10*time.Second, "luật SOC bị trễ")
+	require.Len(t, byIndicator(t, lab.waitIoc(t, 1, agent), agent)[manual], 1)
+	require.Less(t, time.Since(start), 10*time.Second, "IoC đang có khớp tới muộn")
+
+	start = time.Now()
+	store.insertAsSink(t, connectionRow(agent, 3, addresses[len(addresses)-1]))
+	got := byIndicator(t, lab.waitIoc(t, 2, agent), agent)
+	require.Len(t, got[addresses[len(addresses)-1]], 1)
+	require.Less(t, time.Since(start), 10*time.Second, "giá trị của nguồn khớp tới muộn")
 }
