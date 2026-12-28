@@ -6,17 +6,25 @@
 
 **Status:** ready-for-agent
 
-- [ ] `make lab-smoke` có ca KT-05 gây cảnh báo Nghiêm trọng và thư tới hộp thư giả lập.
-- [ ] `make lab-console` có ca khai SMTP, gửi thử, tạo và sửa quy tắc, lịch sử gửi, liên kết trong thư, và quyền của ba vai trò.
-- [ ] Cảnh báo mức Trung bình ở Kho, sau đó lan sang Kế toán, sau đó tăng lên Cao: mỗi quy tắc đúng một email, vào lúc nó khớp.
-- [ ] `make lab-upgrade` nâng từ Đợt 1: SIEM đang bật vẫn gửi, chưa có quy tắc email nào, cảnh báo cũ không sinh email. Đã thử đường lùi.
-- [ ] Các ngưỡng Q40 về email có số đo. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
-- [ ] Mọi dòng của Đợt 2 ở bảng Ca bắt buộc trong spec có bằng chứng.
-- [ ] 04.3 mục 9.12 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) và [danh mục LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) sửa theo mã.
+- [x] `make lab-smoke` có ca KT-05 gây cảnh báo Nghiêm trọng và thư tới hộp thư giả lập.
+- [x] `make lab-console` có ca khai SMTP, gửi thử, tạo và sửa quy tắc, lịch sử gửi, liên kết trong thư, và quyền của ba vai trò.
+- [x] Cảnh báo mức Trung bình ở Kho, sau đó lan sang Kế toán, sau đó tăng lên Cao: mỗi quy tắc đúng một email, vào lúc nó khớp.
+- [x] `make lab-upgrade` nâng từ Đợt 1: SIEM đang bật vẫn gửi, chưa có quy tắc email nào, cảnh báo cũ không sinh email. Đã thử đường lùi.
+- [x] Các ngưỡng Q40 về email có số đo. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
+- [x] Mọi dòng của Đợt 2 ở bảng Ca bắt buộc trong spec có bằng chứng.
+- [x] 04.3 mục 9.12 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) và [danh mục LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) sửa theo mã.
 - [ ] Code review cả đợt theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
 - [ ] `make check` đạt.
 
 **Theo LLD đã duyệt (28/12/2026):**
 
-- [ ] Lab có máy chủ thư giả nhận STARTTLS và TLS ngay, đứng ở mạng theo 06.22 mục 28.
-- [ ] Đường lùi theo 06.19 mục 25 đã chạy thử: không chạy `goose down`.
+- [x] Lab có máy chủ thư giả nhận STARTTLS và TLS ngay, đứng ở mạng theo 06.22 mục 28.
+- [x] Đường lùi theo 06.19 mục 25 đã chạy thử: không chạy `goose down`.
+
+## Comments
+
+28/12/2026. Còn hai ô: code review cả đợt làm riêng ngoài lượt nghiệm thu này, và `make check` để CI chạy trên PR.
+
+- `lab-smoke`: đạt 472 kiểm. 50 thư Nghiêm trọng từ topic `alert` tới hộp thư giả: p50 31 ms, p95 62 ms, lớn nhất 76 ms (Q40: p95 ≤ 60 giây). Chỉ đúng trong trần 10 thư gửi ngay mỗi (quy tắc, người nhận) mỗi 10 phút; phần vượt trần chờ cửa sổ gom 1–5 phút.
+- `lab-console`: ca Email đạt ở cả ba lần chạy. Ca SIEM của Đợt 1 hỏng một trong ba lần: lời gửi bản thử bị bên gọi huỷ lúc đang nối (`CONNECT_FAILED: context canceled`), chưa rõ nguyên nhân.
+- `lab-upgrade`: chỉ chạy `scripts/lab-upgrade-phase5-dot2.sh`; các bài nâng cấp cũ để CI chạy.
