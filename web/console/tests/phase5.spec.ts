@@ -70,6 +70,9 @@ test("Phase 5 · SIEM: khai, gửi thử, bật, tắt, gửi lại bằng bàn 
   await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
   const reader = await newUser(context, browser, baseURL!, "p5-chi-xem", "read_only");
   try {
+    // Đăng nhập xong, Tab đi tiếp từ chỗ nút "Đăng nhập" vừa biến mất, tức giữa trang. Trên lab, trang Cảnh báo có
+    // hơn 80 phần tử bấm được sau chỗ đó nên Tab không vòng về thanh điều hướng. Tải lại để Tab đi từ đầu trang.
+    await page.reload();
     await tabTo(page, page.getByRole("link", { name: "Tích hợp", exact: true }));
     await page.keyboard.press("Enter");
     const card = page.getByRole("region", { name: "SIEM", exact: true });
