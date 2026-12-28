@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 1 | `lab-smoke`: "SIEM nhận đúng một dòng của cảnh báo đó, đọc đúng các trường" (từ ticket 06) | CI đạt, PR #30 tại `aa289db` |
 | 2 | `web/console/tests/phase5.spec.ts`, chạy trong `lab-console` | Chưa chạy trên lab. Đi hết đường bằng API giả ở máy viết mã |
-| 3 | `scripts/lab-upgrade-phase5-dot1.sh`, chạy trong `lab-upgrade`, gồm lùi và lên lại | Chưa chạy. Chỉ kiểm cú pháp và `docker compose config` |
+| 3 | `scripts/lab-upgrade-phase5-dot1.sh`, chạy trong `lab-upgrade`, gồm lùi và lên lại | Bài này đạt cả ở máy viết mã; chuỗi đủ mười bài của `lab-upgrade` chờ CI. Lần chạy CI đầu hỏng vì bài đăng nhập lần thứ tư khi tài khoản đã đủ 3 phiên; nay đăng xuất trước mỗi lần đăng nhập lại |
 | 4 | p95 ≤ 5 giây: `lab-siem` ca 0, in p50, p95 và lớn nhất. Giết bộ nhận và service, tồn 10.000: `lab-siem` ca 1, 2. Sai CA, tên, hạn: test ở dòng 5 dưới đây | **p95 chưa có số đo.** Tồn 10.000 hết sau 14 giây (hạn 300), giết cả hai đủ mọi ID: CI đạt tại `aa289db` |
 | 6 | `TestRestoringAnOlderCopyBringsBackItsConfigAndSendsAgainFromThere`, `TestAResendStillRunningInTheRestoredCopyRunsAgain`, `TestARestoreUnderARunningResendLosesNothing`, `TestPositionMovedBackWhileReadingSendsAgainInsteadOfSkipping` | Đạt ở máy viết mã với `-race`. Bước `lab-restore.sh` trong `lab-smoke` chưa chạy |
 | 7 | 04.3 v1.26, danh mục LLD, `AGENTS.md`, 06.22 | Đã sửa |

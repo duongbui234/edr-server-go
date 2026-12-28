@@ -185,6 +185,7 @@ server_up() {
 echo "Nâng cấp theo thứ tự triển khai của LLD 06.22 mục 13"
 server_up
 UPGRADE_PHASE="$new_phase" "${new[@]}" up -d --wait --wait-timeout 240 --remove-orphans
+logout
 login
 assert_equal 'Sau nâng cấp: SIEM chưa khai' "$(siem_state)" not_configured
 assert_equal 'Sau nâng cấp: cảnh báo cũ giữ nguyên trạng thái và số lần' "$(old_rows)" "$rows_before"
@@ -223,6 +224,7 @@ rows_before="$(old_rows)" # Giờ có một cảnh báo ở Đang xử lý.
 rewind edr-identity-access-audit-v1 audit
 old_up identity-access alert-management
 old_up api-gateway
+logout
 login
 assert_equal 'Lùi: không còn trang Tích hợp' "$(get_status /integrations)" 404
 grep -qF '"service":"integration-service"' <<<"$(api '/audit?action=integration.siem.save&from=2020-01-01T00:00:00Z')" ||
@@ -240,6 +242,7 @@ assert_equal 'Lùi: Integration Service dừng nên SIEM chưa có nó' "$(siem_
 
 echo "Lên lại bản mới"
 server_up
+logout
 login
 assert_equal 'Lên lại: cấu hình SIEM còn nguyên' "$(siem_config)" "1 true siem.lab"
 assert_eventually 'Lên lại: cảnh báo phát trong lúc lùi được gửi tới SIEM' có 120 siem_has "$rolled_id"
