@@ -214,6 +214,9 @@ func TestEngineRecoversWhenAStoreComesBack(t *testing.T) {
 			event := func(seq int64) { lab.store.insertAsSink(t, processRow(agent, seq, time.Now(), "certutil -urlcache")) }
 			event(1)
 			lab.waitCount(t, rule, 1)
+			// Bản tin đã ở trên topic chưa có nghĩa engine đã ghi "đã gửi". Ngắt đúng khe đó thì engine gửi lại đúng bản cũ,
+			// cùng ID, như thiết kế (06.16 mục 6 bước 6; Alert Management bỏ bản trùng), và waitCount dưới đây tính là trùng.
+			lab.waitPublished(t)
 
 			link := tt.link(lab)
 			link.cut()
@@ -525,6 +528,17 @@ func (l *engineLab) alerts(t *testing.T, rule uuid.UUID) []alertcontract.Message
 		}
 	}
 	return out
+}
+
+// waitPublished chờ tới khi engine đã ghi "đã gửi" cho mọi bản tin trong outbox. Chỉ từ lúc đó việc ngắt một đường nối
+// mới không làm bản nào bị gửi lại.
+func (l *engineLab) waitPublished(t *testing.T) {
+	t.Helper()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var pending int
+		assert.NoError(c, l.db.QueryRowContext(t.Context(), `SELECT count(*) FROM alert_outbox WHERE published_at IS NULL`).Scan(&pending))
+		assert.Zero(c, pending, "còn bản tin chưa ghi là đã gửi")
+	}, 30*time.Second, 100*time.Millisecond)
 }
 
 // waitCount chờ tới khi các bản tin của luật rule cộng đủ want sự kiện, rồi trả các
