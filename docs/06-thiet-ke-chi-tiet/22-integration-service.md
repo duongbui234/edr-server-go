@@ -86,6 +86,8 @@
 **Thay đổi 28/12/2026** Theo review độc lập ticket 21 (tự duyệt, 28/12/2026). (1) Server TAXII hay thiết bị đứng giữa làm mật khẩu, token rơi vào log của Integration Service được, bằng cách chép header `Authorization` vào một phản hồi hỏng (đã tái hiện bằng test). Lỗi của client giờ chỉ ghi kiểu lỗi, mỗi yêu cầu một kết nối. Sửa theo: mục 44.1. (2) Thêm trần 100.000 phần tử một trang. Sửa theo: mục 37.4. (3) Trường `secret` của `SaveIocSourceRequest` là `bytes` để hai bên xoá được khỏi bộ nhớ; hợp đồng này chưa phát hành. Sửa theo: mục 41.2. (4) Form sửa nguồn gặp `INTEGRATION_VERSION_CONFLICT` thì tải lại cấu hình, để mở lại form thấy bản mới.
 **Thay đổi 28/12/2026** Theo ticket 22, kéo theo lịch và giao sang bộ phát hiện (tự duyệt, 28/12/2026). Đã có mã: bản chép (mục 36), vòng kéo, mốc, giao và giao lại (mục 38, 39.1–39.4), `mark_ioc_restored` trong `scripts/lab-restore.sh` (mục 44.3), số đo và cấu hình (mục 44), hai RPC của bộ phát hiện ([06.17 mục 20–22](17-ioc.md#20-dữ-liệu)). Chạy sớm vì ticket 22 cần mới đúng: (1) câu nhận việc ở mục 39.1 đã đòi kéo toàn bộ theo đêm (ticket 23). (2) Chốt chặn mất quá nửa và trần nằm trong lần giao (ticket 23, 25): Integration Service ghi `held_*`, số đo và log, nhưng trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo. (3) Thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn (một phần ticket 24). Khác bản trước hoặc chốt thêm: (4) lỗi kho trong lượt kéo mang mã `STORE_REJECTED` để được giãn như mọi lỗi. Sửa theo: mục 37.5. (5) Đối tượng lồng quá sâu đọc được `id` vẫn tính là đã thấy. Sửa theo: mục 37.4. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 04.3 mục 7, 8, 9.11, 11.7, `GLOSSARY.md` ("Bản chép nguồn"); việc này giải quyết phần Chưa sửa theo của dòng ticket 21. Chưa sửa theo: [06.19](19-alert-management.md) (hai luật cảnh báo hệ thống, ticket 26).
 
+**Thay đổi 29/12/2026** Theo ticket 23, kéo đêm và bản kéo chờ xác nhận (tự duyệt, 29/12/2026). Đã có mã: RPC `DecideIocPull` và tuyến `POST …/{id}/pull` (mục 39.5, 41), `held` ở `GET /integrations` và hai nút trên trang (mục 42), cảnh báo `integration.ioc_pull_held` (mục 40). Kéo đêm, chốt quá nửa và trần đã có từ ticket 22; phần "trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo" của dòng đó đã xong. Khác bản trước hoặc chốt thêm: (1) Bỏ chỉ đòi khớp `full_id`, không đòi khớp số sẽ mất; nguồn đang bị một lượt giữ thì Bỏ cũng trả `SOURCE_BUSY`. Sửa theo: mục 39.5. (2) `alerted_held` hạ ở mọi chỗ xoá `held_*`, kể cả câu `mark_ioc_restored`, để đợt chờ sau được báo lại. Sửa theo: mục 39.5, 44.3, 48, `scripts/lab-restore.sh`. (3) Xác nhận không phải một lượt kéo: mốc, giờ hẹn, tình trạng kéo và số bỏ giữ nguyên. Sửa theo: mục 39.5. (4) Khi `held_stale` đúng mà bản chép hiện có không còn gỡ gì, danh sách nhận bản đó và hết chờ, nhưng vẫn trả `PULL_CHANGED` và không ghi `ioc_source.pull_accept`. Sửa theo: mục 39.5. (5) Detection engine không trả lời lúc xác nhận thì trả `UNAVAILABLE` và kiểm toán thất bại `detection_unavailable`. Sửa theo: mục 43. Sửa theo cho phần đã có mã ở mục 46: [06.19 mục 3.2 và 6.1](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md) (bảng tuyến), 04.3 mục 9.11. Chưa sửa theo: luật `integration.ioc_source_failing` ở 06.19 (ticket 26). Việc mở 1 vẫn chưa chốt; mã làm đúng Q23.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2958,6 +2960,12 @@ Detection engine trả `held = true` khi lần giao bị chốt giữ (06.17 m�
 
 Nguồn đang bị vòng kéo giữ thì xác nhận trả `SOURCE_BUSY`; thử lại sau.
 
+Xác nhận không phải một lượt kéo: nó chỉ ghi `accepted`, `in_list` và `held_*`, không đụng mốc, giờ hẹn hay tình trạng kéo. `held_stale` đúng mà bản chép hiện có không còn gỡ gì thì danh sách nhận bản đó và hết chờ, vẫn trả `PULL_CHANGED` và không ghi `ioc_source.pull_accept`, vì người bấm chưa thấy thứ vừa được áp.
+
+Bỏ chỉ đòi khớp `full_id`: bỏ không gỡ gì, nên số sẽ mất đã đổi vẫn an toàn. Nguồn đang bị một lượt giữ thì Bỏ cũng trả `SOURCE_BUSY`.
+
+Mọi chỗ xoá `held_*` (lần giao không giữ, Áp, Bỏ, tắt, đổi URL, `mark_ioc_restored`) hạ luôn `alerted_held`, nên đợt chờ sau được báo lại (mục 40).
+
 ```sql
 -- Nhận một nguồn cho lượt xác nhận. $1 claim, $2 số giây giữ (900), $3 nguồn, $4 full_id và $5 số
 -- sẽ mất người bấm đã thấy. Không trả dòng nào: số đã đổi (PULL_CHANGED) hoặc nguồn đang được giữ
@@ -3276,6 +3284,7 @@ Không có hành động mới ở 06.23: `integrations.read` cho cả ba vai tr
 | CA sai, sai tên, hết hạn | `TLS_*` như SIEM |
 | PostgreSQL của Integration Service dừng | Vòng kéo đứng, thử lại; danh sách ở Detection engine không đổi |
 | Detection engine dừng hay chậm | `DETECTION_UNAVAILABLE`; mốc nguyên; lượt sau kéo và giao lại; quá 24 giờ thì cảnh báo |
+| Detection engine không trả lời lúc xác nhận bản chờ | `UNAVAILABLE`, kiểm toán thất bại `detection_unavailable`, bản chờ còn nguyên. Nó đã commit mà mất phản hồi: bấm lại gỡ 0 và hết chờ |
 | Redpanda dừng | Vòng kéo không dùng bus. Cảnh báo hệ thống chờ trong outbox |
 | Identity & Access dừng | Không cấu hình được; vòng kéo vẫn chạy |
 | Mất tệp khoá | `SECRET_REQUIRED` ở mọi nguồn có bí mật |
@@ -3328,7 +3337,7 @@ Alert Management (hai Rule ID toàn cục) → Detection engine (migration `0000
 -- ở server chỉ còn bản tốt ở đó. Nhả việc đang giữ để khỏi chờ 15 phút. Chạy lại lần nữa vẫn đúng.
 UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
   next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
-  held_full_id = NULL, held_stale = false, claim_id = NULL, claimed_until = NULL;
+  held_full_id = NULL, held_stale = false, alerted_held = false, claim_id = NULL, claimed_until = NULL;
 ```
 
 Quên chạy câu trên thì thường chỉ thừa IoC (lượt giao lại thêm lại thứ nguồn đã gỡ, danh sách bị giữ). Nhưng nếu lượt kéo toàn bộ sau đó chưa được, kéo phần mới trên bản chép cũ hay nút Áp trên bản chờ cũ **có thể gỡ IoC** nguồn vẫn đang có, nên câu này là bước bắt buộc của thủ tục khôi phục; `scripts/lab-restore.sh` chạy sẵn cho lab. Đã cân nhắc để Detection engine tự nhận ra bản chép cũ, bằng giờ rồi bằng số đếm. Mỗi cách mở thêm một đường làm nguồn kẹt hay IoC sống lại khi mất phản hồi hay khôi phục hai lần, trong khi khôi phục vốn là thao tác tay theo thủ tục.
@@ -3419,6 +3428,7 @@ Chạy ngày 28/12/2026, chung cho mục 33–48 và [06.17 mục 16–32](17-io
 | Sau review vòng 6: `mirror_seq`, `acked_seq`, `full_pull`, `live_version`, câu `outdated` | PostgreSQL 16.16 như trên; mô phỏng cả giao thức hai service; buf trên bản chép `proto/` | Đạt: xử lý `outdated` chỉ của lượt đang giữ việc; 20.000 chuỗi 60 bước gồm lần giao hỏng, mất phản hồi, khôi phục từng database: IoC nguồn đã gỡ hay kết thúc không quay lại (bỏ rào thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
 | Sau review vòng 7: `held_stale`, câu `mark_ioc_restored`, khối Protobuf bỏ bốn trường | PostgreSQL 16.16 như trên; mô phỏng cả giao thức; buf trên bản chép `proto/` | Đạt: câu khôi phục chạy lại được; 20.000 chuỗi 60 bước gồm khôi phục Integration Service nhiều lần về bản bất kỳ: IoC đã gỡ không quay lại và không chuỗi nào kẹt (bỏ câu khôi phục thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
 | Sau review vòng 8: `mark_ioc_restored` giữ bản chép, câu nhận việc giao lại đòi `full_id` | PostgreSQL 16.16 như trên; mô phỏng cả giao thức. Review vòng 9 chạy lại SQL trên container riêng | Đạt: câu khôi phục chạy hai lần còn nguyên bản chép; chưa có lượt kéo toàn bộ thì không giao lại; 20.000 chuỗi 60 bước, 45.401 lần khôi phục: IoC đã gỡ không quay lại, không chuỗi nào kẹt (bỏ câu khôi phục thì bài này đỏ) |
+| Sau ticket 23: `mark_ioc_restored` hạ thêm `alerted_held` (29/12/2026) | `TestIocLoopPullsEverythingAfterARestore` chạy câu đọc từ `scripts/lab-restore.sh` trên PostgreSQL thật của test | Đạt |
 
 **Chưa chạy:**
 
