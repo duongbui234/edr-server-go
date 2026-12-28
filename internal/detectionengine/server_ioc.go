@@ -186,6 +186,8 @@ func (s *server) iocFailure(ctx context.Context, by ledger.Author, action string
 		return refused("not_found", codes.NotFound, contract.IocNotFoundReason, "không còn gì để làm với giá trị này")
 	case errors.Is(err, ledger.ErrIocListNotFound):
 		return refused("not_found", codes.NotFound, contract.IocListNotFoundReason, "không có danh sách này")
+	case errors.Is(err, ledger.ErrIocListFromSource):
+		return refused("list_from_source", codes.FailedPrecondition, contract.IocListFromSourceReason, "danh sách do một nguồn tin giao")
 	case errors.Is(err, ledger.ErrIocExcluded):
 		return refused("already_excluded", codes.AlreadyExists, contract.IocAlreadyExcludedReason, "giá trị đã được loại trừ")
 	case errors.Is(err, ledger.ErrIocExclusionLimit):
@@ -376,13 +378,17 @@ func (s *server) ListIocLists(ctx context.Context, req *dev1.ListIocListsRequest
 	}
 	out := &dev1.ListIocListsResponse{}
 	for _, l := range lists {
-		out.Lists = append(out.Lists, &dev1.IocList{
+		list := &dev1.IocList{
 			ListId: l.ID.String(), Name: l.Name, Revision: int32(l.Revision), FileName: l.File, ImportedBy: l.ImportedBy, //nolint:gosec // Số lần nhập.
 			ImportedAt: timestamppb.New(l.ImportedAt), Active: int32(l.Active), Expired: int32(l.Expired), //nolint:gosec // Không quá số dòng của danh sách.
 			Revoked: int32(l.Revoked), Excluded: int32(l.Excluded), //nolint:gosec // Như trên.
 			// Làm tròn lên: còn vài mili giây cũng là chưa xong.
 			RetroRemainingSeconds: int64(math.Ceil(l.RetroRemaining.Seconds())), RetroIncomplete: l.RetroIncomplete,
-		})
+		}
+		if l.Source.Valid {
+			list.SourceId = l.Source.UUID.String() // Trang IoC ghi "Nguồn TAXII" và không cho nhập đè hay xoá danh sách này.
+		}
+		out.Lists = append(out.Lists, list)
 	}
 	return out, nil
 }

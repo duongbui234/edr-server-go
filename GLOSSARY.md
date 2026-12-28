@@ -160,6 +160,9 @@ Tập **IoC** có tên, nhập từ một tệp hoặc do một **nguồn IoC** 
 **Nguồn IoC**
 Nơi bên ngoài công bố **IoC** mà EDR Server tự kéo về theo lịch. Mỗi nguồn giữ đúng một **danh sách IoC** riêng.
 
+**Bản chép nguồn**
+Các đối tượng STIX đã đọc của một **nguồn IoC**, do Integration Service giữ. Mỗi lần giao dựng **danh sách IoC** của nguồn từ bản chép, nên một lượt kéo đứt giữa chừng không làm mất **IoC** nào.
+
 **Kéo thử**
 Lần kéo đầu của một **nguồn IoC**, cho Administrator xem nhận được gì và bỏ qua gì trước khi bật nguồn. Chưa **IoC** nào có hiệu lực. Khác với **luật phát hiện** ở chế độ Chạy thử.
 

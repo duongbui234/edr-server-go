@@ -84,6 +84,7 @@
 **Thay đổi 28/12/2026** Theo ticket 21, khai nguồn TAXII 2.1 và kéo thử (tự duyệt, 28/12/2026). Đã có mã: migration `00003` (mục 36), client TAXII (mục 37), RPC và tuyến liệt kê, khai, sửa, kéo thử, bật, tắt, mục "Nguồn IoC" của trang (mục 42, trừ chờ xác nhận và xoá), `cmd/edr-taxii-sim` cho lab. Vòng kéo, bản chép, giao sang Detection engine, hai cảnh báo, số đo, xác nhận và xoá thuộc các ticket sau. Khác bản trước hoặc chốt thêm: (1) `secret_key_version` là `text`, tên phiên bản của tệp khoá, không phải số. Sửa theo: mục 36. (2) Lúc lưu chỉ từ chối `ADDRESS_BLOCKED` khi mọi địa chỉ phân giải được đều bị chặn; phân giải hỏng hay quá 2 giây thì vẫn lưu, kéo thử sẽ báo. Sửa theo: mục 37.1. (3) Mật khẩu hay token tối đa 4.096 byte, token chỉ gồm ký tự ASCII in được, tên đăng nhập không chứa `:`, tên nguồn theo luật tên danh sách IoC. Sửa theo: mục 37.2. (4) Client có thêm hai trần: `next` dài quá 8 KiB là `TAXII_PAGINATION`; bộ dấu "đối tượng đã gặp" được xoá khi quá hai lần trần đối tượng. Sửa theo: mục 37.4. (5) Kéo thử đọc được trang đầu rồi hỏng ở trang sau thì vẫn tính là được, `partial = true`, mã lỗi vào kiểm toán; một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc. Sửa theo: mục 39.7. (6) Bật nguồn đang bật hay tắt nguồn đang tắt không đổi gì và không ghi kiểm toán. Sửa theo: mục 38.1. (7) Thân REST của một nguồn phẳng, không lồng `settings`; tạo trả 201. Sửa theo: mục 41.3. (8) Thứ tự nâng cấp có thêm Identity & Access trước API Gateway, vì bảng tuyến của nó nhận sáu tuyến mới. Sửa theo: mục 44.2. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 9.2, 44.1, 04.3 mục 9.11, [06.23 mục 7](23-danh-tinh-va-quan-tri.md), `.golangci.yml`, `scripts/proto-sync.sh`. Chưa sửa theo: hình container của 04.3 (mục 9.11, 11.7) và mục "Bản chép nguồn" của `GLOSSARY.md`, sửa cùng vòng kéo.
 
 **Thay đổi 28/12/2026** Theo review độc lập ticket 21 (tự duyệt, 28/12/2026). (1) Server TAXII hay thiết bị đứng giữa làm mật khẩu, token rơi vào log của Integration Service được, bằng cách chép header `Authorization` vào một phản hồi hỏng (đã tái hiện bằng test). Lỗi của client giờ chỉ ghi kiểu lỗi, mỗi yêu cầu một kết nối. Sửa theo: mục 44.1. (2) Thêm trần 100.000 phần tử một trang. Sửa theo: mục 37.4. (3) Trường `secret` của `SaveIocSourceRequest` là `bytes` để hai bên xoá được khỏi bộ nhớ; hợp đồng này chưa phát hành. Sửa theo: mục 41.2. (4) Form sửa nguồn gặp `INTEGRATION_VERSION_CONFLICT` thì tải lại cấu hình, để mở lại form thấy bản mới.
+**Thay đổi 28/12/2026** Theo ticket 22, kéo theo lịch và giao sang bộ phát hiện (tự duyệt, 28/12/2026). Đã có mã: bản chép (mục 36), vòng kéo, mốc, giao và giao lại (mục 38, 39.1–39.4), `mark_ioc_restored` trong `scripts/lab-restore.sh` (mục 44.3), số đo và cấu hình (mục 44), hai RPC của bộ phát hiện ([06.17 mục 20–22](17-ioc.md#20-dữ-liệu)). Chạy sớm vì ticket 22 cần mới đúng: (1) câu nhận việc ở mục 39.1 đã đòi kéo toàn bộ theo đêm (ticket 23). (2) Chốt chặn mất quá nửa và trần nằm trong lần giao (ticket 23, 25): Integration Service ghi `held_*`, số đo và log, nhưng trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo. (3) Thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn (một phần ticket 24). Khác bản trước hoặc chốt thêm: (4) lỗi kho trong lượt kéo mang mã `STORE_REJECTED` để được giãn như mọi lỗi. Sửa theo: mục 37.5. (5) Đối tượng lồng quá sâu đọc được `id` vẫn tính là đã thấy. Sửa theo: mục 37.4. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 04.3 mục 7, 8, 9.11, 11.7, `GLOSSARY.md` ("Bản chép nguồn"); việc này giải quyết phần Chưa sửa theo của dòng ticket 21. Chưa sửa theo: [06.19](19-alert-management.md) (hai luật cảnh báo hệ thống, ticket 26).
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -169,7 +170,7 @@ Container mới `integration-service`, một binary `edr-integration-service`, d
 
 Trong tiến trình, gRPC, luồng gửi chính, luồng gửi lại, vòng theo dõi và vòng gửi outbox chạy ở goroutine riêng. Luồng gửi bị SIEM chặn thì gRPC vẫn trả lời; Đợt 2 và 3 thêm goroutine của mình, không đi qua luồng gửi SIEM.
 
-Chỉ API Gateway gọi được gRPC của service. Đợt 1 service không gọi service nội bộ nào.
+Chỉ API Gateway gọi được gRPC của service. Đợt 1 service không gọi service nội bộ nào. Từ Đợt 3 nó gọi Detection engine để giao danh sách IoC của nguồn (mục 39.4), bằng cặp chứng chỉ client riêng (mục 44).
 
 ## 4. Kết nối ra ngoài
 
@@ -678,7 +679,7 @@ DELETE FROM alert_outbox WHERE id = $1;
 
 ### 9.1 gRPC
 
-Tệp mới `proto/edr/internal/integrationservice/v1/integration_service.proto`, do LLD này giữ (`scripts/proto-sync.sh` thêm một cặp). Lỗi kèm `ErrorInfo` domain `integration-service.edr`; lỗi trường kèm `google.rpc.BadRequest`.
+Tệp mới `proto/edr/internal/integrationservice/v1/integration_service.proto`, do LLD này giữ (`scripts/proto-sync.sh` thêm một cặp). RPC của nguồn IoC nằm ở tệp riêng `ioc_source.proto` (mục 41.2). Lỗi kèm `ErrorInfo` domain `integration-service.edr`; lỗi trường kèm `google.rpc.BadRequest`.
 
 ```proto
 // Hợp đồng nội bộ API Gateway ↔ Integration Service (06.22 mục 9.1). API Gateway đã kiểm
@@ -2767,7 +2768,7 @@ Authorization: Basic … | Bearer …
 | Số trang một lượt | 2.000 | `TAXII_PAGINATION` |
 | Tổng byte một lượt | 512 MiB | `TAXII_TOO_LARGE` |
 | `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
-| Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng |
+| Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng. Đọc được `id` thì đối tượng vẫn tính là đã thấy, nên lượt kéo toàn bộ không gỡ bản tốt đang giữ |
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
 | Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
 
@@ -2792,6 +2793,7 @@ Mã kết nối của mục 4.3 (`DNS_FAILED`, `CONNECT_FAILED`, `TLS_*`, `ADDRE
 | `DETECTION_UNAVAILABLE` | Không giao được cho Detection engine | Không nạp được vào bộ phát hiện |
 | `DETECTION_REJECTED` | Detection engine trả `INVALID_ARGUMENT`: lỗi phần mềm | Bộ phát hiện từ chối bản giao; xem log |
 | `IOC_LIST_NAME_TAKEN`, `IOC_SOURCE_DELETED` | Detection engine từ chối | Trùng tên danh sách; nguồn đã bị xoá |
+| `STORE_REJECTED` | Kho của Integration Service không ghi được trong lượt kéo | Không ghi được kết quả kéo vào kho |
 
 Thân phản hồi lỗi của server không được ghi vào database, log hay API: nó do bên ngoài viết.
 

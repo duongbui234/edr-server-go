@@ -162,6 +162,13 @@ const (
 	// IocExclusionLimitReason: đã đủ MaxIocExclusions loại trừ (FAILED_PRECONDITION,
 	// HTTP 409).
 	IocExclusionLimitReason = "IOC_EXCLUSION_LIMIT"
+	// IocListFromSourceReason: danh sách do một nguồn tin giao, không nhập đè hay xoá từ trang IoC được
+	// (FAILED_PRECONDITION, HTTP 409). Muốn bỏ thì xoá nguồn ở trang Tích hợp.
+	IocListFromSourceReason = "IOC_LIST_FROM_SOURCE"
+	// IocSourceDeletedReason: nguồn của lần giao đã bị xoá (FAILED_PRECONDITION). Chỉ Integration Service nhận.
+	IocSourceDeletedReason = "IOC_SOURCE_DELETED"
+	// IocListNameTakenReason: một danh sách khác đã mang tên nguồn (ALREADY_EXISTS). Chỉ Integration Service nhận.
+	IocListNameTakenReason = "IOC_LIST_NAME_TAKEN"
 
 	// IocRevokePath: tuyến REST thu hồi một giá trị, chuyển sang RevokeIoc.
 	IocRevokePath = "/api/v1/ioc/revoke"
@@ -206,6 +213,17 @@ func IocStateName(state dev1.IocState) string {
 // MaxActiveIocs là số giá trị IoC đang hiệu lực nhiều nhất trên mọi danh sách (06.17 mục
 // 3.2, Q35). Detection engine áp; API Gateway nói đúng con số đó khi từ chối.
 const MaxActiveIocs = 50_000
+
+// Trần của một lần giao danh sách nguồn (06.17 mục 21, 25). Integration Service và Detection engine cùng áp, nên hằng
+// nằm ở đây: hai bên lệch nhau thì lần giao nào cũng bị từ chối.
+const (
+	MaxSourceIocs      = 40_000  // Dòng chưa hết hạn của mọi danh sách nguồn cộng lại (Đ54).
+	MaxSourceDelivery  = 100_000 // Giá trị nhiều nhất của một lần giao, cũng là trần giữ ở bản chép (06.22 mục 39.4).
+	SourceIocChunkSize = 2_000   // Giá trị nhiều nhất của một chunk; vừa giới hạn 4 MiB của một thông điệp gRPC.
+	MinSourceCap       = 1       // Trần khai nhỏ nhất của một nguồn, bằng CHECK của cột ioc_source.max_iocs (06.22 mục 36).
+	// MaxIocDescription là số ký tự nhiều nhất của mô tả một IoC, bằng CHECK của bảng ioc_entry.
+	MaxIocDescription = 500
+)
 
 // Trần số luật đang chạy (06.16 mục 4.7). Detection engine áp khi bật hay sửa luật; API
 // Gateway nói đúng con số đó cho người dùng khi từ chối, nên hai bên dùng chung hằng này.

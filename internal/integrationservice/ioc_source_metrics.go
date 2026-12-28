@@ -1,0 +1,66 @@
+package integrationservice
+
+// Số đo của nguồn IoC (LLD 06.22 mục 44.1). Nhãn source là source_id (tối đa 20 nguồn); không nhãn nào mang URL, tên
+// nguồn hay giá trị IoC.
+
+import "github.com/prometheus/client_golang/prometheus"
+
+// Giá trị nhãn kind và result của số đo lượt kéo.
+const (
+	pullKindTest        = "test"        // Kéo thử.
+	pullKindIncremental = "incremental" // Kéo phần mới.
+	pullKindFull        = "full"        // Kéo toàn bộ.
+
+	pullOK    = "ok"    // Đã giao (hay kéo thử đọc được).
+	pullHeld  = "held"  // Đã giao nhưng phần gỡ bị giữ chờ xác nhận.
+	pullError = "error" // Hỏng.
+)
+
+// IocMetrics là số đo edr_ioc_source_*. Cổng gRPC (kéo thử) và vòng kéo dùng chung một bộ.
+type IocMetrics struct {
+	pulls       *prometheus.CounterVec   // Lượt kéo theo loại và kết quả.
+	pullSeconds *prometheus.HistogramVec // Thời gian đọc nguồn.
+	effective   *prometheus.HistogramVec // Từ lúc bắt đầu kéo tới khi Detection engine commit (Q40).
+	lastSuccess *prometheus.GaugeVec     // Số giây từ lần giao được gần nhất.
+	values      *prometheus.GaugeVec     // Số giá trị theo trạng thái của lần giao gần nhất.
+	held        *prometheus.GaugeVec     // 1 khi nguồn đang chờ xác nhận.
+}
+
+// NewIocMetrics dựng và đăng ký số đo vào registry; nil thì không đăng ký. Gọi một lần cho một registry.
+func NewIocMetrics(registry prometheus.Registerer) *IocMetrics {
+	// Một lượt kéo dài nhất 10 phút; ngưỡng Q40 là 5 phút cho 20.000 IoC.
+	buckets := []float64{0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600}
+	m := &IocMetrics{
+		pulls: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_ioc_source_pulls_total", Help: "Số lượt kéo nguồn IoC theo loại và kết quả.",
+		}, []string{"kind", "result"}),
+		pullSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "edr_ioc_source_pull_seconds", Help: "Thời gian đọc nguồn IoC của một lượt.", Buckets: buckets,
+		}, []string{"kind"}),
+		effective: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "edr_ioc_source_effective_seconds", Help: "Từ lúc bắt đầu kéo tới khi Detection engine nhận danh sách.", Buckets: buckets,
+		}, []string{"kind"}),
+		lastSuccess: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "edr_ioc_source_last_success_age_seconds", Help: "Số giây từ lần giao được gần nhất của một nguồn IoC.",
+		}, []string{"source"}),
+		values: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "edr_ioc_source_values", Help: "Số giá trị của lần giao gần nhất: accepted, in_list, dropped.",
+		}, []string{"source", "state"}),
+		held: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "edr_ioc_source_held", Help: "1 khi một phần danh sách của nguồn đang bị giữ chờ xác nhận.",
+		}, []string{"source"}),
+	}
+	// Tạo sẵn mọi nhãn để bộ đếm hiện số 0 trước sự kiện đầu.
+	for _, kind := range []string{pullKindTest, pullKindIncremental, pullKindFull} {
+		for _, result := range []string{pullOK, pullError} {
+			m.pulls.WithLabelValues(kind, result)
+		}
+		if kind != pullKindTest {
+			m.pulls.WithLabelValues(kind, pullHeld)
+		}
+	}
+	if registry != nil {
+		registry.MustRegister(m.pulls, m.pullSeconds, m.effective, m.lastSuccess, m.values, m.held)
+	}
+	return m
+}

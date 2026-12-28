@@ -45,6 +45,9 @@ type iocLab struct {
 	ca      *tlstest.CA                            // CA nội bộ của server TAXII.
 	sim     *taxiisim.Server                       // Đổi nội dung và kiểu lỗi.
 	url     string                                 // URL collection người dùng khai.
+	// fault chặn yêu cầu trước server giả, cho lỗi mà kịch bản không tả được (đứt giữa trang, header lạ). Trả true
+	// khi đã tự trả lời. nil: mọi yêu cầu tới server giả.
+	fault atomic.Pointer[func(http.ResponseWriter, *http.Request) bool]
 }
 
 // newIOCLab dựng server TAXII giả với scenario rồi Integration Service. edits đi thẳng vào l.conn.
@@ -53,13 +56,20 @@ func newIOCLab(t *testing.T, scenario taxiisim.Scenario, edits ...func(*integrat
 	l := newLab(t)
 	ca := tlstest.NewCA(t, "TAXII Lab CA")
 	sim := taxiisim.New(scenario)
-	url := serveTAXII(t, sim, ca.Issue(t, "taxii", []string{"localhost"}))
 	conn := l.conn(t, mtls.APIGateway, edits...)
-	return &iocLab{
-		lab: l, t: t, ca: ca, sim: sim, url: url + taxiisim.CollectionPath,
+	s := &iocLab{
+		lab: l, t: t, ca: ca, sim: sim,
 		sources: integrationv1.NewIocSourceServiceClient(conn),
 		pages:   integrationv1.NewIntegrationServiceClient(conn),
 	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fault := s.fault.Load(); fault != nil && (*fault)(w, r) {
+			return
+		}
+		sim.ServeHTTP(w, r)
+	})
+	s.url = serveTAXII(t, handler, ca.Issue(t, "taxii", []string{"localhost"})) + taxiisim.CollectionPath
+	return s
 }
 
 // serveTAXII mở handler qua TLS trên loopback với chứng chỉ leaf và trả gốc URL "https://localhost:…".

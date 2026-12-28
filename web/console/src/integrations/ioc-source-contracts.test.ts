@@ -44,6 +44,8 @@ describe("tình trạng nguồn IoC", () => {
       "TAXII_RATE_LIMITED", "TAXII_SERVER_ERROR", "TAXII_TOO_LARGE", "TAXII_PAGINATION", "TAXII_TIMEOUT",
       "SECRET_REQUIRED", "TLS_UNKNOWN_CA", "TLS_HOSTNAME_MISMATCH", "TLS_CERT_EXPIRED", "TLS_CERT_INVALID",
       "TLS_HANDSHAKE_FAILED", "ADDRESS_BLOCKED", "DNS_FAILED", "CONNECT_FAILED", "CONNECTION_LOST", "POLICY_UNREADY",
+      // Mã của vòng kéo: giao cho Detection engine và ghi vào kho.
+      "DETECTION_UNAVAILABLE", "DETECTION_REJECTED", "IOC_LIST_NAME_TAKEN", "IOC_SOURCE_DELETED", "STORE_REJECTED",
     ];
     const texts = codes.map(iocSourceErrorText);
     expect(new Set(texts).size).toBe(codes.length);

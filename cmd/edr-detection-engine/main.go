@@ -1,9 +1,10 @@
 // Lệnh edr-detection-engine chạy container Detection engine (04.3 mục 8.1, LLD
-// 06.16), migration của nó, hoặc lệnh tạo luật mẫu.
+// 06.16), migration của nó, lệnh tạo luật mẫu, hoặc lệnh vận hành ioc-source.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -30,6 +31,19 @@ var jobs = map[string]func(context.Context) error{
 // detectionengine.Run. Lệnh chạy một lần lỗi thì thoát mã 1, gõ sai lệnh thì mã 2.
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "ioc-source" { // Lệnh vận hành dọn danh sách mồ côi (06.17 mục 21.7).
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := detectionengine.IocSourceCommand(ctx, args[1:], os.Stdout)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "edr-detection-engine:", err)
+			if errors.Is(err, detectionengine.ErrIocSourceUsage) {
+				os.Exit(2)
+			}
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) == 1 && jobs[args[0]] != nil {
 		// Các lệnh này cũng dừng được bằng Ctrl+C hay docker stop.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -42,7 +56,7 @@ func main() {
 		return
 	}
 	if len(args) > 0 && (len(args) != 1 || args[0] != "healthcheck") {
-		fmt.Fprintln(os.Stderr, "dùng: edr-detection-engine [migrate|seed|healthcheck]")
+		fmt.Fprintln(os.Stderr, "dùng: edr-detection-engine [migrate|seed|healthcheck|ioc-source]")
 		os.Exit(2)
 	}
 

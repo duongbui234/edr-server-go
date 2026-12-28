@@ -4,7 +4,12 @@ import { serveTree } from "./groups";
 const list = {
   list_id: "0190f3c2-7a11-7c55-9d0e-000000000001", name: "Nguồn A", revision: 2, file_name: "a.csv", imported_by: "lan",
   imported_at: "2026-12-24T01:00:00.000Z", active: 4, expired: 1, revoked: 0, excluded: 0,
-  retro_remaining_seconds: 0, retro_incomplete: false,
+  retro_remaining_seconds: 0, retro_incomplete: false, source_id: "",
+};
+// Danh sách do một nguồn TAXII giữ: các cột của tệp để giá trị giữ chỗ (06.17 mục 20).
+const sourceList = {
+  ...list, list_id: "0190f3c2-7a11-7c55-9d0e-000000000002", name: "CERT-A", file_name: "", imported_by: "integration-service",
+  source_id: "0190f3c2-7a11-7c55-9d0e-0000000000aa",
 };
 const entry = {
   list_id: list.list_id, list_name: list.name, value: "203.0.113.10", kind: "ip", severity_id: 3, description: "Máy chủ điều khiển",
@@ -356,6 +361,38 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
   await dialog.getByRole("button", { name: "Loại trừ" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã loại trừ 203.0.113.10." })).toBeVisible();
   expect(excluded.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "máy chủ công cộng" }]);
+});
+
+// Danh sách của nguồn: lần giao kế sẽ ghi lại, nên trang không mời nhập đè hay xoá (06.17 mục 26).
+test("danh sách của nguồn TAXII có nhãn và liên kết, không nhập đè và không xoá được", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  await page.route("**/api/v1/ioc/lists", (route) => route.fulfill({ json: { items: [list, sourceList] } }));
+  const sent = await serveImports(page, (route) => route.fulfill({
+    status: 409, json: { code: "IOC_LIST_FROM_SOURCE", message: "", request_id: "r1" },
+  }));
+
+  await page.goto("/ioc");
+
+  const lists = page.getByRole("region", { name: "Các danh sách IoC" });
+  const row = lists.getByRole("row", { name: /CERT-A/ });
+  await expect(row).toContainText("Nguồn TAXII");
+  await expect(row.getByRole("link", { name: "Trang Tích hợp" })).toHaveAttribute("href", "/integrations");
+  await expect(lists.getByRole("button", { name: "Xoá danh sách CERT-A" })).toHaveCount(0);
+  await expect(lists.getByRole("button", { name: "Xoá danh sách Nguồn A" })).toBeVisible();
+  await expect(page.getByLabel("Nhập vào danh sách").getByRole("option")).toHaveText(["Danh sách mới", "Nguồn A"]);
+
+  // Gõ tên trùng danh sách của nguồn: không khuyên chọn nó ở ô trên, vì nó không có ở đó.
+  await page.getByLabel("Tên danh sách mới").fill("cert-a");
+  await page.getByLabel("Tệp CSV").setInputFiles(file);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByText("Tên này là danh sách của một nguồn TAXII. Đặt tên khác.")).toBeVisible();
+  expect(sent).toHaveLength(0);
+
+  // Nguồn vừa được thêm sau lúc trang đọc danh sách: server từ chối và trang nói vì sao.
+  await page.getByLabel("Tên danh sách mới").fill("CERT-B");
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("do một nguồn TAXII giữ");
 });
 
 test("bỏ loại trừ và xoá danh sách kèm lý do; danh sách vừa đổi thì nói rõ", async ({ page }) => {

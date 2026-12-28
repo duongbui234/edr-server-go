@@ -159,7 +159,7 @@ func (g *gateway) removeIocExclusion(w http.ResponseWriter, r *http.Request, ses
 }
 
 // deleteIocList xoá danh sách trong đường dẫn ở đúng revision người xoá đang thấy. Trả 204.
-// Tham số như listRules.
+// Danh sách của một nguồn TAXII trả 409 IOC_LIST_FROM_SOURCE. Tham số như listRules.
 func (g *gateway) deleteIocList(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	var body struct {
 		Revision int32  `json:"revision"` // Số của danh sách đang hiện trên màn hình.
@@ -198,6 +198,10 @@ type iocListJSON struct {
 
 	RetroRemainingSeconds int64 `json:"retro_remaining_seconds"` // Đoạn còn phải tìm lùi; 0 khi không còn việc đang chạy.
 	RetroIncomplete       bool  `json:"retro_incomplete"`        // Có đoạn lùi đang chờ người quyết.
+
+	// SourceID là nguồn TAXII sở hữu danh sách, rỗng với danh sách nhập từ tệp. Console dựa vào
+	// nó để gắn nhãn, liên kết sang trang Tích hợp và ẩn nút nhập đè, nút xoá (06.17 mục 26).
+	SourceID string `json:"source_id"`
 }
 
 // iocEntryJSON là một giá trị trong một danh sách.
@@ -244,6 +248,7 @@ func (g *gateway) listIocLists(w http.ResponseWriter, r *http.Request, session *
 
 			RetroRemainingSeconds: l.GetRetroRemainingSeconds(), // Trang IoC đổi ra số ngày đã tìm xong.
 			RetroIncomplete:       l.GetRetroIncomplete(),       // Trang IoC chỉ sang luật để quyết.
+			SourceID:              l.GetSourceId(),              // Rỗng là danh sách tệp.
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -417,8 +422,8 @@ var iocUploads = map[string]iocUpload{
 // Query bắt buộc đủ list, file, revision, dry_run; format tuỳ chọn là csv (mặc định) hoặc
 // stix. Tham số như listRules.
 //
-// Trả 200 với kết quả, 422 IOC_FILE_INVALID khi tệp không dùng được, 409 IOC_LIST_CHANGED
-// hay IOC_LIMIT, 429 IOC_IMPORT_BUSY, 503 IOC_NOT_READY, 413 khi thân quá trần của định
+// Trả 200 với kết quả, 422 IOC_FILE_INVALID khi tệp không dùng được, 409 IOC_LIST_CHANGED,
+// IOC_LIMIT hay IOC_LIST_FROM_SOURCE (tên trùng danh sách của một nguồn), 429 IOC_IMPORT_BUSY, 503 IOC_NOT_READY, 413 khi thân quá trần của định
 // dạng, 400 khi yêu cầu sai dạng.
 func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	invalid := func() { writeAuthError(w, session.GetRequestId(), auth.InvalidRequest) }
@@ -523,6 +528,9 @@ func writeIocError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusNotFound, reason, "Danh sách này không còn.")
 	case code == codes.AlreadyExists && reason == rules.IocAlreadyExcludedReason:
 		writeError(w, id, http.StatusConflict, reason, "Giá trị này đã được loại trừ.")
+	case code == codes.FailedPrecondition && reason == rules.IocListFromSourceReason:
+		// Nhập đè hay xoá danh sách của một nguồn: lần giao kế sẽ ghi lại nên Detection engine từ chối.
+		writeError(w, id, http.StatusConflict, reason, "Danh sách này do một nguồn TAXII giữ. Đổi hay xoá nguồn ở trang Tích hợp; trang IoC chỉ loại trừ và thu hồi từng giá trị.")
 	case code == codes.FailedPrecondition && reason == rules.IocExclusionLimitReason:
 		writeError(w, id, http.StatusConflict, reason, "Danh sách loại trừ đã đủ "+strconv.Itoa(rules.MaxIocExclusions)+" giá trị. Bỏ bớt trước khi thêm.")
 	case code == codes.FailedPrecondition && reason == rules.IocLimitReason:

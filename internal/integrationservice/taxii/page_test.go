@@ -64,6 +64,25 @@ func TestParseEnvelopeSetsAsideDeepAndNonObjects(t *testing.T) {
 	require.Equal(t, 6, page.bad)
 }
 
+// Đối tượng bị bỏ vì lồng quá sâu vẫn phải cho biết id: lượt kéo toàn bộ coi nó là "còn thấy", nếu không bản tốt đang
+// giữ trong bản chép bị xoá (06.22 mục 39.3).
+func TestParseEnvelopeReportsTheIdOfDeepObjects(t *testing.T) {
+	deep := strings.Repeat("[", maxDepth) + strings.Repeat("]", maxDepth)
+	body := `{"objects":[` + strings.Join([]string{
+		nested(maxDepth + 1),
+		`{"x":` + deep + `,"type":"indicator","id":"indicator--sau"}`, // id đứng sau phần lồng sâu.
+		`{"x":` + deep + `}`,        // Không có id.
+		`{"id":7,"x":` + deep + `}`, // id sai kiểu.
+		`[` + deep + `]`,            // Không phải đối tượng.
+		`{"id":"indicator--nong"}`,  // Đủ nông: không vào danh sách này.
+		`{"id":"` + strings.Repeat("a", 101) + `","x":` + deep + `}`, // Dài quá giới hạn của id.
+	}, ",") + `]}`
+	page, err := parseEnvelope([]byte(body), maxDepth, 100_000)
+	require.NoError(t, err)
+	require.Equal(t, []string{"indicator--deep", "indicator--sau"}, page.deepIDs)
+	require.Equal(t, 6, page.bad)
+}
+
 func TestParseEnvelopeRejectsWhatIsNotAnEnvelope(t *testing.T) {
 	for name, body := range map[string]string{
 		"rỗng":                  ``,

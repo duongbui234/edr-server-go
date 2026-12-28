@@ -13,7 +13,8 @@ export const iocStateLabels: Record<IocSourceStatus["state"], string> = {
   disabled: "Đang tắt",
 };
 
-// Câu cho mã lỗi riêng của việc đọc nguồn (06.22 mục 37.5); mã kết nối dùng chung với SIEM.
+// Câu cho mã lỗi riêng của nguồn (06.22 mục 37.5), cả lúc đọc nguồn lẫn lúc giao cho Detection engine; mã kết
+// nối dùng chung với SIEM.
 const sourceErrorMessages: Readonly<Record<string, string>> = {
   TAXII_AUTH_FAILED: "Sai tài khoản hoặc token",
   TAXII_FORBIDDEN: "Tài khoản không được đọc collection này",
@@ -26,6 +27,12 @@ const sourceErrorMessages: Readonly<Record<string, string>> = {
   TAXII_PAGINATION: "Máy chủ phân trang lỗi",
   TAXII_TIMEOUT: "Máy chủ trả lời quá chậm",
   SECRET_REQUIRED: "Không mở được mật khẩu hoặc token đã lưu, hãy nhập lại",
+  // Đọc được nguồn nhưng chưa vào được danh sách của Detection engine: danh sách cũ vẫn đang dùng.
+  DETECTION_UNAVAILABLE: "Không nạp được vào bộ phát hiện; sẽ giao lại",
+  DETECTION_REJECTED: "Bộ phát hiện từ chối bản giao; xem log",
+  IOC_LIST_NAME_TAKEN: "Tên nguồn trùng một danh sách nhập từ tệp; hãy đổi tên nguồn hoặc xoá danh sách đó",
+  IOC_SOURCE_DELETED: "Nguồn này đã bị xoá ở bộ phát hiện; hãy khai lại thành nguồn mới",
+  STORE_REJECTED: "Không ghi được kết quả kéo vào kho dữ liệu; xem log",
 };
 
 // Câu cho một mã lỗi: mã riêng của nguồn trước, rồi mã kết nối.

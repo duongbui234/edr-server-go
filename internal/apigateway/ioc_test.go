@@ -88,6 +88,10 @@ func (c *iocClient) ListIocLists(context.Context, *dev1.ListIocListsRequest, ...
 		ListId: ruleID, Name: "Nguồn A", Revision: 2, FileName: "a.csv", ImportedBy: "lan",
 		ImportedAt: timestamppb.New(time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC)), Active: 4, Expired: 1, Revoked: 2, Excluded: 3,
 		RetroRemainingSeconds: 86400, RetroIncomplete: true,
+	}, {
+		// Danh sách của một nguồn TAXII: cột của tệp để giá trị giữ chỗ (06.17 mục 20).
+		ListId: sourceListID, Name: "CERT-A", Revision: 7, ImportedBy: "integration-service",
+		ImportedAt: timestamppb.New(time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)), Active: 9, SourceId: sourceID,
 	}}}, c.err
 }
 
@@ -147,6 +151,12 @@ func (b *gatedBody) Read(p []byte) (int, error) {
 	return b.rest.Read(p)
 }
 
+// sourceID và sourceListID là nguồn TAXII giả và danh sách của nó trong fake ListIocLists.
+const (
+	sourceID     = "0192f000-0000-7000-8000-0000000000aa"
+	sourceListID = "0192f000-0000-7000-8000-0000000000bb"
+)
+
 const importPath = "/api/v1/ioc/imports?list=Ngu%E1%BB%93n+A&file=a.csv&revision=2&dry_run=true"
 
 // Hai tuyến đọc trả JSON đúng khuôn Console đọc và chuyển đúng bộ lọc.
@@ -162,7 +172,11 @@ func TestIocReadRoutes(t *testing.T) {
 	w := iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/lists", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"items":[{"list_id":"`+ruleID+`","name":"Nguồn A","revision":2,"file_name":"a.csv","imported_by":"lan",
-		"imported_at":"2026-12-24T01:02:03.000Z","active":4,"expired":1,"revoked":2,"excluded":3,"retro_remaining_seconds":86400,"retro_incomplete":true}]}`, w.Body.String())
+		"imported_at":"2026-12-24T01:02:03.000Z","active":4,"expired":1,"revoked":2,"excluded":3,"retro_remaining_seconds":86400,"retro_incomplete":true,
+		"source_id":""},
+		{"list_id":"`+sourceListID+`","name":"CERT-A","revision":7,"file_name":"","imported_by":"integration-service",
+		"imported_at":"2026-12-28T01:00:00.000Z","active":9,"expired":0,"revoked":0,"excluded":0,"retro_remaining_seconds":0,"retro_incomplete":false,
+		"source_id":"`+sourceID+`"}]}`, w.Body.String())
 
 	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries?list_id="+ruleID+"&kind=ip&state=active&q=203&limit=10&cursor=abc", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -421,6 +435,7 @@ func TestIocChangeRouteErrors(t *testing.T) {
 		{codes.AlreadyExists, "IOC_ALREADY_EXCLUDED", http.StatusConflict},
 		{codes.FailedPrecondition, "IOC_EXCLUSION_LIMIT", http.StatusConflict},
 		{codes.Aborted, "IOC_LIST_CHANGED", http.StatusConflict},
+		{codes.FailedPrecondition, "IOC_LIST_FROM_SOURCE", http.StatusConflict}, // Nhập đè hay xoá danh sách của nguồn.
 	} {
 		client := &iocClient{err: rpcerr.New(tt.code, "detection-engine.edr", tt.reason, "nội bộ")}
 		w := iocDo(t, client, http.MethodPost, "ioc.write", "/api/v1/ioc/revoke", "application/json", `{"value":"a","reason":"b"}`)

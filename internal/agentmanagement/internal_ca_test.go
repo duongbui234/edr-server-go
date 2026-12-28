@@ -155,13 +155,13 @@ func TestProvisionInternalCAAddsServerPairToExistingVolume(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestProvisionInternalCAAddsClientPairs: Event Search và Alert Management vừa nhận lời gọi của
+// TestProvisionInternalCAAddsClientPairs: Event Search, Alert Management và Integration Service vừa nhận lời gọi của
 // API Gateway vừa tự gọi dịch vụ khác, mà một chứng chỉ nội bộ chỉ có một mục đích TLS. Cặp để
 // gọi nằm ở thư mục con client/; volume đã chạy bản trước được thêm cặp này mà cặp đang dùng
 // giữ nguyên.
 func TestProvisionInternalCAAddsClientPairs(t *testing.T) {
 	t.Parallel()
-	for _, service := range []string{mtls.EventSearch, mtls.AlertManagement} {
+	for _, service := range []string{mtls.EventSearch, mtls.AlertManagement, mtls.IntegrationService} {
 		t.Run(service, func(t *testing.T) {
 			t.Parallel()
 			caDir, outDir := t.TempDir(), t.TempDir()

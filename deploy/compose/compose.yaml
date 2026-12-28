@@ -960,8 +960,13 @@ services:
       # với địa chỉ người vận hành khai thêm.
       EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
       EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS: 172.30.243.0/24,${EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS:-}
-      # Múi giờ của giờ viết trong email cảnh báo (LLD 06.22 mục 28); trống là Asia/Ho_Chi_Minh.
+      # Múi giờ của giờ viết trong email cảnh báo (LLD 06.22 mục 28) và của lượt kéo toàn bộ
+      # nguồn IoC lúc 01:00 (mục 39.3); trống là Asia/Ho_Chi_Minh.
       EDR_INTEGRATION_SERVICE_TIMEZONE: ${EDR_INTEGRATION_SERVICE_TIMEZONE:-Asia/Ho_Chi_Minh}
+      # Nơi giao danh sách IoC kéo được từ nguồn (mục 39.4), gọi bằng cặp khoá ở client/ của
+      # volume danh tính. Không depends_on: Detection engine dừng thì lượt kéo báo
+      # DETECTION_UNAVAILABLE rồi thử lại, phần còn lại của dịch vụ vẫn chạy.
+      EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR: detection-engine:8080
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       integration-service-migrate:

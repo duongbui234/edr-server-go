@@ -25,10 +25,12 @@ function formSchema(lists: readonly IocList[]) {
   }).superRefine(({ list, name, files }, context) => {
     const trimmed = name.trim();
     if (!list) {
+      const same = lists.find((other) => other.name.toLowerCase() === trimmed.toLowerCase());
       const problem = !trimmed ? "Đặt tên cho danh sách mới."
         : [...trimmed].length > 100 ? "Tên dài quá 100 ký tự."
-          : lists.some((other) => other.name.toLowerCase() === trimmed.toLowerCase())
-            ? "Đã có danh sách tên này. Chọn nó ở ô “Nhập vào danh sách” để thay nội dung." : "";
+          // Danh sách của nguồn không có ở ô chọn, nên không khuyên chọn nó.
+          : same?.source_id ? "Tên này là danh sách của một nguồn TAXII. Đặt tên khác."
+            : same ? "Đã có danh sách tên này. Chọn nó ở ô “Nhập vào danh sách” để thay nội dung." : "";
       if (problem) context.addIssue({ code: "custom", path: ["name"], message: problem });
     }
     const file = files?.[0];
@@ -191,7 +193,8 @@ export function IocImportForm({ lists, onImported }: { lists: readonly IocList[]
       <FormField id="ioc-import-list" label="Nhập vào danh sách">
         <select id="ioc-import-list" className={selectClass} {...register("list")}>
           <option value="">Danh sách mới</option>
-          {lists.map((other) => <option key={other.list_id} value={other.list_id}>{other.name}</option>)}
+          {/* Danh sách của nguồn TAXII không nhập đè được (06.17 mục 26). */}
+          {lists.filter((other) => !other.source_id).map((other) => <option key={other.list_id} value={other.list_id}>{other.name}</option>)}
         </select>
       </FormField>
       {!list ? <FormField id="ioc-import-name" label="Tên danh sách mới" error={message("name")}>

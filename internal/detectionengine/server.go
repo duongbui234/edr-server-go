@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -45,10 +46,11 @@ type server struct {
 	// stixReading đúng khi đang có một lượt kiểm hay nhập tệp STIX. Mỗi lượt giữ cả tệp 16 MiB
 	// cùng mọi đối tượng của nó, nên chỉ cho một lượt một lúc để bộ nhớ có trần (Đ49).
 	stixReading atomic.Bool
+	applied     prometheus.Observer // edr_ioc_source_apply_seconds: thời gian một giao dịch giao danh sách nguồn.
 }
 
-// rpcPolicy là bảng quyền gọi của cổng gRPC: chỉ API Gateway, ở mọi RPC. RPC
-// thiếu trong bảng bị từ chối.
+// rpcPolicy là bảng quyền gọi của cổng gRPC: API Gateway gọi mọi RPC của trang Luật và trang IoC; Integration Service
+// chỉ gọi hai RPC danh sách của nguồn (06.17 mục 25.3). RPC thiếu trong bảng bị từ chối.
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
 		dev1.DetectionEngineService_ListRules_FullMethodName:          {mtls.APIGateway}, // Danh sách luật.
@@ -71,6 +73,9 @@ func rpcPolicy() mtls.RPCPolicy {
 		dev1.DetectionEngineService_AddIocExclusion_FullMethodName:    {mtls.APIGateway}, // Loại trừ một giá trị.
 		dev1.DetectionEngineService_RemoveIocExclusion_FullMethodName: {mtls.APIGateway}, // Bỏ loại trừ.
 		dev1.DetectionEngineService_DeleteIocList_FullMethodName:      {mtls.APIGateway}, // Xoá một danh sách.
+		// Integration Service không gọi được RPC nào khác: bị chiếm thì nó vẫn không nhập tệp hay thu hồi được.
+		dev1.DetectionEngineService_ApplySourceIocList_FullMethodName:  {mtls.IntegrationService}, // Giao danh sách của nguồn.
+		dev1.DetectionEngineService_DeleteSourceIocList_FullMethodName: {mtls.IntegrationService}, // Xoá danh sách của nguồn.
 	}
 }
 
@@ -86,19 +91,21 @@ func rpcPolicy() mtls.RPCPolicy {
 //   - identity: chứng chỉ server của dịch vụ (cặp nhận lời gọi, không phải cặp
 //     dùng để gọi Agent Management) và Internal CA, từ mtls.Load.
 //   - log:      logger của tiến trình.
+//   - applied:  nơi ghi thời gian giao dịch giao danh sách nguồn (newSourceApplyDuration).
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), now func() time.Time, identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger) *grpc.Server {
+func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), now func() time.Time, identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger, applied prometheus.Observer) *grpc.Server {
 	policy := rpcPolicy()
 	srv := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
-		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
-		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+		// Từ chối danh tính khác ngay ở bước bắt tay.
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway, mtls.IntegrationService))),
+		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm từng RPC đơn.
+		grpc.StreamInterceptor(policy.Stream()), // Kiểm RPC luồng (ApplySourceIocList).
 		// Mặc định 4 MiB không chứa được tệp STIX 16 MiB; 1 MiB thêm cho các trường còn lại của
-		// ImportIocList. Chỉ API Gateway gọi được cổng này.
+		// ImportIocList. Chunk của lần giao danh sách nguồn (2.000 giá trị) nhỏ hơn nhiều.
 		grpc.MaxRecvMsgSize(contract.MaxStixFile+1<<20),
 	)
-	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, now: now, log: log})
+	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, now: now, log: log, applied: applied})
 	return srv
 }
 

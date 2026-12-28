@@ -75,7 +75,9 @@ func (s iocSourceAdmin) TestIocSource(ctx context.Context, req *integrationv1.Te
 	passed := pullErr == nil || result.Pages > 0
 	details := iocDetails(source)
 	reason := ""
+	outcome := pullError
 	if passed {
+		outcome = pullOK
 		summarizeIocPull(response, result, source.ValidityDays, now)
 		response.Partial = response.Partial || result.Partial || pullErr != nil || result.Dropped > 0
 		details["pages"], details["indicators"] = result.Pages, response.Indicators
@@ -92,6 +94,7 @@ func (s iocSourceAdmin) TestIocSource(ctx context.Context, req *integrationv1.Te
 		s.log.WarnContext(ctx, "kéo thử nguồn IoC không trọn vẹn",
 			"source_id", id, "error_code", outbound.Code(pullErr), "pages", result.Pages, "err", pullErr)
 	}
+	s.iocMetrics.pulls.WithLabelValues(pullKindTest, outcome).Inc()
 	// WithoutCancel: người gọi huỷ yêu cầu vẫn phải nhả việc đã giữ và ghi được dấu vết.
 	after, cancelAfter := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancelAfter()
@@ -110,7 +113,7 @@ func (s iocSourceAdmin) TestIocSource(ctx context.Context, req *integrationv1.Te
 //
 // Trả phần đã đọc trọn, và *outbound.Error khi lượt đọc hỏng.
 func (s *Server) pullForTest(ctx context.Context, source iocSource, now time.Time) (taxii.Result, error) {
-	authorization, err := s.iocAuthorization(source)
+	authorization, err := iocAuthorization(s.keyDir, source)
 	if err != nil {
 		return taxii.Result{}, err
 	}
@@ -126,15 +129,15 @@ func (s *Server) pullForTest(ctx context.Context, source iocSource, now time.Tim
 		taxii.Query{AddedAfter: now.Add(-window), MaxPages: iocTestPages})
 }
 
-// iocAuthorization mở bí mật đã lưu và dựng giá trị header Authorization; rỗng khi nguồn không
-// đăng nhập.
+// iocAuthorization mở bí mật đã lưu bằng khoá ở keyDir và dựng giá trị header Authorization;
+// rỗng khi nguồn không đăng nhập.
 //
 // Lỗi: *outbound.Error mã SECRET_REQUIRED khi không mở được bí mật.
-func (s *Server) iocAuthorization(source iocSource) (string, error) {
+func iocAuthorization(keyDir string, source iocSource) (string, error) {
 	if source.AuthKind == contract.IocAuthNone {
 		return "", nil
 	}
-	secret, err := openIocSecret(s.keyDir, source)
+	secret, err := openIocSecret(keyDir, source)
 	defer clear(secret) // Chỉ còn lại bản trong header, sống tới hết lượt đọc.
 	if err != nil {
 		return "", &outbound.Error{Code: contract.CodeSecretRequired, Err: err}
