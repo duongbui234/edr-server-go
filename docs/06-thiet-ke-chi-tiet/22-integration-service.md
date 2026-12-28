@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** Phần nguồn IoC (mục 33–48, Đợt 3): **Bản nháp**, chưa review, chưa duyệt, chưa có mã. |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** Phần nguồn IoC (mục 33–48, Đợt 3): đã duyệt (tự duyệt, 28/12/2026) sau chín vòng review độc lập, chưa có mã. |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email), [19–27](../../.scratch/phase-5-siem-email-tip/issues/19-lld-nguon-ioc-va-tep-stix.md) (nguồn IoC) |
@@ -79,6 +79,8 @@
 **Thay đổi 28/12/2026** Theo review độc lập vòng 7, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) bỏ `mirror_seq`, `acked_seq`, `held_seq` và câu `outdated` của hai dòng trên, dùng lại `held_stale`; (2) câu `mark_ioc_restored` trong thủ tục khôi phục. Sửa theo: mục 36, 38.2, 39.3, 39.4, 39.5, 44.3, 45, 46. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
 
 **Thay đổi 28/12/2026** Theo review độc lập vòng 8, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) `mark_ioc_restored` không xoá bản chép mà bỏ `full_id`, và lượt giao lại đòi `full_id`; (2) nói đúng điều xảy ra khi quên câu khôi phục. Sửa theo: mục 39.4, 44.3, 45.
+
+**Thay đổi 28/12/2026** Review độc lập vòng 9 không còn lỗi chặn; **Đã chốt** (tự duyệt, 28/12/2026) Đ38, Đ41–Đ48, Đ55 và phần nguồn IoC (mục 33–48). (1) Giới hạn của bản tốt khi khôi phục, số ngày hiệu lực lùi theo bản sao, câu khôi phục là bước bắt buộc của thủ tục. Sửa theo: Trạng thái, mục 33.2, 44.3, 45, 47, 48, [06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi). Chưa sửa theo: các tài liệu ở mục 46, sửa cùng ticket viết mã của phần đó. Còn chờ người dùng: việc mở 1.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -2513,20 +2515,20 @@ Phần này (mục 33–48) là **bản nháp**, ticket 19. Nó thiết kế vi�
 
 ### 33.2 Các điểm duyệt cùng LLD
 
-**Đề xuất của người viết, chưa chốt** cả các điểm dưới đây. Đ39, Đ40, Đ49–Đ54 nằm ở [06.17 mục 16.2](17-ioc.md#162-các-điểm-duyệt-cùng-lld).
+Mọi điểm dưới đây đã chốt sau chín vòng review độc lập. Đ39, Đ40, Đ49–Đ54 nằm ở [06.17 mục 16.2](17-ioc.md#162-các-điểm-duyệt-cùng-lld).
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
-| Đ38 | Integration Service giữ **bản chép** các đối tượng nguồn đang có; mỗi lần giao gửi **trọn** danh sách cho Detection engine (mục 39.4) | Detection engine phải giữ đối tượng STIX và nhận phần thay đổi: luật của TAXII lan sang service phát hiện, lệch một lần là lệch mãi |
-| Đ41 | Không theo bất kỳ chuyển hướng HTTP nào (mục 37.1) | Phải tự kiểm địa chỉ mới và quyết có gửi mật khẩu theo không |
-| Đ42 | Đổi URL thì nguồn tắt và phải kéo thử lại. Đổi máy chủ, cổng, CA, kiểu đăng nhập hay tên đăng nhập thì nhập lại bí mật. Đổi riêng bí mật hay cấu hình khác thì không (mục 38.1) | Đổi URL là đổi nguồn mà chưa ai xem nó đưa gì |
-| Đ43 | Mốc kéo chỉ ghi sau khi Detection engine nhận; lần sau xin lùi 5 phút trước mốc (mục 39.2) | Ghi mốc sớm mà giao hỏng thì phải dựa vào bản chép; không lùi thì đối tượng server ghi trễ bị sót tới đêm |
-| Đ44 | Trần với server TAXII ở mục 37.4; vượt trần là hỏng cả lượt, không nạp một phần | Nạp một phần thì lần kéo đêm coi phần chưa đọc là đã bị xoá |
-| Đ45 | Xoá nguồn: Integration Service xoá và ghi việc phải gỡ danh sách **trước**, rồi gọi Detection engine tới khi được; Detection engine ghi dấu đã xoá; mỗi ngày gọi lại (mục 39.6) | Khôi phục một trong hai database để lại danh sách mồ côi còn được đối chiếu mà không ai xoá được |
-| Đ46 | Hai luật cảnh báo hệ thống; "không kéo được" gồm cả không giao được cho Detection engine, vòng kéo đứng, kéo đêm không xong quá 48 giờ, và nguồn không còn IoC nào còn hạn (mục 40) | Kéo đêm hỏng mãi mà kéo giờ vẫn chạy thì IoC bị nguồn xoá còn mãi, không ai biết |
-| Đ47 | Kéo thử đọc tối đa 10 trang, 30 giây; nói rõ khi số liệu chỉ là một phần (mục 39.7) | Kéo thử cả nguồn lớn vượt hạn trả lời của cổng HTTPS |
-| Đ48 | Tối đa 20 nguồn; mỗi bản kéo tối đa 2 nguồn cùng lúc | Không có trần cho bộ nhớ và số kết nối ra |
-| Đ55 | Lần kéo đầu sau khi bật hay bật lại là kéo toàn bộ. Kéo đêm lúc 01:00 theo `EDR_INTEGRATION_SERVICE_TIMEZONE`, mỗi nguồn lệch một đoạn cố định dưới 60 phút | Bật lại sau một tháng mà chỉ kéo phần mới thì phần nguồn đã xoá còn mãi tới đêm |
+| Đ38 | **Đã chốt (tự duyệt, 28/12/2026).** Integration Service giữ **bản chép** các đối tượng nguồn đang có; mỗi lần giao gửi **trọn** danh sách cho Detection engine (mục 39.4) | Detection engine phải giữ đối tượng STIX và nhận phần thay đổi: luật của TAXII lan sang service phát hiện, lệch một lần là lệch mãi |
+| Đ41 | **Đã chốt (tự duyệt, 28/12/2026).** Không theo bất kỳ chuyển hướng HTTP nào (mục 37.1) | Phải tự kiểm địa chỉ mới và quyết có gửi mật khẩu theo không |
+| Đ42 | **Đã chốt (tự duyệt, 28/12/2026).** Đổi URL thì nguồn tắt và phải kéo thử lại. Đổi máy chủ, cổng, CA, kiểu đăng nhập hay tên đăng nhập thì nhập lại bí mật. Đổi riêng bí mật hay cấu hình khác thì không (mục 38.1) | Đổi URL là đổi nguồn mà chưa ai xem nó đưa gì |
+| Đ43 | **Đã chốt (tự duyệt, 28/12/2026).** Mốc kéo chỉ ghi sau khi Detection engine nhận; lần sau xin lùi 5 phút trước mốc (mục 39.2) | Ghi mốc sớm mà giao hỏng thì phải dựa vào bản chép; không lùi thì đối tượng server ghi trễ bị sót tới đêm |
+| Đ44 | **Đã chốt (tự duyệt, 28/12/2026).** Trần với server TAXII ở mục 37.4; vượt trần là hỏng cả lượt, không nạp một phần | Nạp một phần thì lần kéo đêm coi phần chưa đọc là đã bị xoá |
+| Đ45 | **Đã chốt (tự duyệt, 28/12/2026).** Xoá nguồn: Integration Service xoá và ghi việc phải gỡ danh sách **trước**, rồi gọi Detection engine tới khi được; Detection engine ghi dấu đã xoá; mỗi ngày gọi lại (mục 39.6) | Khôi phục một trong hai database để lại danh sách mồ côi còn được đối chiếu mà không ai xoá được |
+| Đ46 | **Đã chốt (tự duyệt, 28/12/2026).** Hai luật cảnh báo hệ thống; "không kéo được" gồm cả không giao được cho Detection engine, vòng kéo đứng, kéo đêm không xong quá 48 giờ, và nguồn không còn IoC nào còn hạn (mục 40) | Kéo đêm hỏng mãi mà kéo giờ vẫn chạy thì IoC bị nguồn xoá còn mãi, không ai biết |
+| Đ47 | **Đã chốt (tự duyệt, 28/12/2026).** Kéo thử đọc tối đa 10 trang, 30 giây; nói rõ khi số liệu chỉ là một phần (mục 39.7) | Kéo thử cả nguồn lớn vượt hạn trả lời của cổng HTTPS |
+| Đ48 | **Đã chốt (tự duyệt, 28/12/2026).** Tối đa 20 nguồn; mỗi bản kéo tối đa 2 nguồn cùng lúc | Không có trần cho bộ nhớ và số kết nối ra |
+| Đ55 | **Đã chốt (tự duyệt, 28/12/2026).** Lần kéo đầu sau khi bật hay bật lại là kéo toàn bộ. Kéo đêm lúc 01:00 theo `EDR_INTEGRATION_SERVICE_TIMEZONE`, mỗi nguồn lệch một đoạn cố định dưới 60 phút | Bật lại sau một tháng mà chỉ kéo phần mới thì phần nguồn đã xoá còn mãi tới đêm |
 
 ## 34. Nguồn IoC: ví dụ xuyên suốt
 
@@ -3266,9 +3268,11 @@ UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = cloc
   held_full_id = NULL, held_stale = false, claim_id = NULL, claimed_until = NULL;
 ```
 
-Quên chạy câu trên thì thường chỉ thừa IoC (lượt giao lại thêm lại thứ nguồn đã gỡ, danh sách bị giữ). Nhưng nếu lượt kéo toàn bộ sau đó chưa được, kéo phần mới trên bản chép cũ hay nút Áp trên bản chờ cũ **có thể gỡ IoC** nguồn vẫn đang có, nên câu này nằm trong `scripts/lab-restore.sh`, không để người vận hành gõ. Đã cân nhắc để Detection engine tự nhận ra bản chép cũ, bằng giờ rồi bằng số đếm. Mỗi cách mở thêm một đường làm nguồn kẹt hay IoC sống lại khi mất phản hồi hay khôi phục hai lần, trong khi khôi phục vốn là thao tác tay theo thủ tục.
+Quên chạy câu trên thì thường chỉ thừa IoC (lượt giao lại thêm lại thứ nguồn đã gỡ, danh sách bị giữ). Nhưng nếu lượt kéo toàn bộ sau đó chưa được, kéo phần mới trên bản chép cũ hay nút Áp trên bản chờ cũ **có thể gỡ IoC** nguồn vẫn đang có, nên câu này là bước bắt buộc của thủ tục khôi phục; `scripts/lab-restore.sh` chạy sẵn cho lab. Đã cân nhắc để Detection engine tự nhận ra bản chép cũ, bằng giờ rồi bằng số đếm. Mỗi cách mở thêm một đường làm nguồn kẹt hay IoC sống lại khi mất phản hồi hay khôi phục hai lần, trong khi khôi phục vốn là thao tác tay theo thủ tục.
 
-Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại; trần và số ngày hiệu lực của từng nguồn cũng lùi theo bản sao, và trần thấp hơn thì lần giao kế cắt bớt không hỏi.
+Giới hạn: bản tốt chỉ giữ được khi đã có trong bản sao lưu. Đối tượng thêm hay đổi sau bản sao lưu mà bản mới nhất ở server đang hỏng thì lượt kéo toàn bộ sau khôi phục không lấy lại được bản tốt của nó: giá trị thêm sau bản sao bị gỡ (không hỏi nếu mất không quá nửa), giá trị mà bản đổi đã bỏ thì trở lại. Cần đủ ba điều một lúc; muốn lấy lại thì Detection engine phải giữ đối tượng STIX, điều Đ38 đã loại.
+
+Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại; trần và số ngày hiệu lực của từng nguồn cũng lùi theo bản sao, trần thấp hơn thì lần giao kế cắt bớt không hỏi, và số ngày hiệu lực thấp hơn làm lượt kéo toàn bộ bỏ IoC cũ. Sửa lại cấu hình rồi tắt và bật nguồn để kéo toàn bộ ngay.
 
 ## 45. Nguồn IoC: kiểm thử
 
@@ -3293,7 +3297,9 @@ Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: n
 | Cùng seam | 429 với `Retry-After: 0` và một ngày đã qua | Giãn dần như lỗi thường |
 | Cùng seam | Header mốc ghi năm 2100, header dài 100 ký tự, một đối tượng lồng 40 tầng, một đối tượng lồng 20.000 tầng | Mốc không nhảy tới tương lai, lượt vẫn xong |
 | Cùng seam | Khôi phục Integration Service về bản sao lưu cũ rồi chạy `mark_ioc_restored`, với server TAXII sống và đang chết; tắt nguồn sau một lượt kéo đêm giao hỏng | Không lần giao nào đưa lại IoC nguồn đã gỡ hay thu hồi, không bật cờ giữ oan; lượt giao lại của nguồn tắt không gỡ IoC nào; server sống thì danh sách về đúng nguồn |
-| Cùng seam | Phiên bản mới nhất của 200 trong 1.180 chỉ dấu đang hỏng ở server, rồi khôi phục theo thủ tục | 200 giá trị của bản tốt cũ còn trong danh sách |
+| Cùng seam | Phiên bản mới nhất của 200 trong 1.180 chỉ dấu đang hỏng ở server (bản tốt có trước bản sao lưu), rồi khôi phục theo thủ tục | 200 giá trị của bản tốt cũ còn trong danh sách |
+| Cùng seam | Chỉ dấu thêm sau bản sao lưu đã được giao, bản mới của nó hỏng, rồi khôi phục | Giá trị bị gỡ: giới hạn ở mục 44.3 |
+| Cùng seam | Khôi phục đưa số ngày hiệu lực từ 90 về 30, Administrator sửa lại 90 rồi tắt và bật nguồn | IoC cũ trở lại mà không chờ lượt đêm |
 | Cùng seam | Mất phản hồi của một lần giao | Lần kế giao bình thường; kéo phần mới và nút Áp vẫn chạy |
 | Cùng seam | Khôi phục Detection engine khi nguồn đang tắt và khi server TAXII đang chết | IoC trở lại sau lượt giao lại |
 | Cùng seam, các dòng còn lại của mục 43 | CA sai, sai tên, hết hạn; dừng PostgreSQL của Integration Service, Detection engine, Redpanda, Identity & Access; mất tệp khoá; giờ hẹn xa vì đồng hồ lùi; Integration Service dừng hẳn | Đúng mã và đúng hành vi ở mục 43; IoC đang có vẫn ra cảnh báo |
@@ -3328,8 +3334,8 @@ Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: n
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
 | 1 | **IoC có `valid_until` còn xa bị gỡ ở lần kéo đêm** khi server đã thêm nó quá `validity_days` ngày, và lần kéo đầu không lấy loại này. Đề xuất: giữ đối tượng đã thấy, có `valid_until` còn hạn và `first_seen_at` trước cửa sổ, vì kéo đêm không nhìn tới nó nên không biết nó bị xoá hay chưa. **Đề xuất của người viết, chưa chốt**; bản nháp làm đúng Q23. | Q22, Q23 | Người dùng | Trước ticket 23 |
-| 2 | **Các điểm duyệt** ở mục 33.2. **Đề xuất của người viết, chưa chốt.** | Mục 33.2 | Người viết LLD, sau review độc lập | Trước ticket 20 |
-| 3 | Khôi phục Integration Service làm mất cấu hình nguồn khai sau bản sao lưu, để lại danh sách mồ côi. **Đã đưa vào bản nháp, chưa chốt**: người vận hành gỡ bằng lệnh `ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) | Mục 44.3 | Người viết LLD | Trước ticket 22 |
+| 2 | **Đã chốt** (tự duyệt, 28/12/2026): các điểm duyệt ở mục 33.2 | Mục 33.2 | Người viết LLD, sau review độc lập | Trước ticket 20 |
+| 3 | Khôi phục Integration Service làm mất cấu hình nguồn khai sau bản sao lưu, để lại danh sách mồ côi. **Đã chốt** (tự duyệt, 28/12/2026): người vận hành gỡ bằng lệnh `ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) | Mục 44.3 | Người viết LLD | Trước ticket 22 |
 | 4 | Một lượt kéo đang chạy giữ khoá dòng nguồn suốt lời gọi Detection engine, tối đa 60 giây; tắt hay xoá đợi 30 giây, lưu cấu hình đợi 3 giây, rồi trả `SOURCE_BUSY` | Mục 39.4 | Người viết | Đo ở ticket 27 |
 | 5 | Chưa đo với server TAXII thật (MISP, OpenCTI…): cách họ phân trang và gắn `match[…]` có thể khác | Mục 37.3 | Người dùng | Khi có nguồn thật |
 
@@ -3349,6 +3355,7 @@ Chạy ngày 28/12/2026, chung cho mục 33–48 và [06.17 mục 16–32](17-io
 | Sau review vòng 5: câu mới ở mục 36, 39.4, 39.5 và 06.17 mục 20, 21.5; khối Protobuf 06.17 mục 25.1 | PostgreSQL 16.16 như trên; mô phỏng Python; buf trên bản chép `proto/` | Đạt: `mirror_at` thay `held_stale`; đang giữ thì phiên bản mới đã hết hạn không gỡ dấu thu hồi; bản chép cũ bị từ chối; 280.000 lần giao ngẫu nhiên có thu hồi không lần nào làm giá trị đã thu hồi sống lại (bỏ bản sửa thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
 | Sau review vòng 6: `mirror_seq`, `acked_seq`, `full_pull`, `live_version`, câu `outdated` | PostgreSQL 16.16 như trên; mô phỏng cả giao thức hai service; buf trên bản chép `proto/` | Đạt: xử lý `outdated` chỉ của lượt đang giữ việc; 20.000 chuỗi 60 bước gồm lần giao hỏng, mất phản hồi, khôi phục từng database: IoC nguồn đã gỡ hay kết thúc không quay lại (bỏ rào thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
 | Sau review vòng 7: `held_stale`, câu `mark_ioc_restored`, khối Protobuf bỏ bốn trường | PostgreSQL 16.16 như trên; mô phỏng cả giao thức; buf trên bản chép `proto/` | Đạt: câu khôi phục chạy lại được; 20.000 chuỗi 60 bước gồm khôi phục Integration Service nhiều lần về bản bất kỳ: IoC đã gỡ không quay lại và không chuỗi nào kẹt (bỏ câu khôi phục thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
+| Sau review vòng 8: `mark_ioc_restored` giữ bản chép, câu nhận việc giao lại đòi `full_id` | PostgreSQL 16.16 như trên; mô phỏng cả giao thức. Review vòng 9 chạy lại SQL trên container riêng | Đạt: câu khôi phục chạy hai lần còn nguyên bản chép; chưa có lượt kéo toàn bộ thì không giao lại; 20.000 chuỗi 60 bước, 45.401 lần khôi phục: IoC đã gỡ không quay lại, không chuỗi nào kẹt (bỏ câu khôi phục thì bài này đỏ) |
 
 **Chưa chạy:**
 

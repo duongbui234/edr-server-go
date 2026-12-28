@@ -13,3 +13,4 @@
 - [ ] Trang nguồn cho thấy bản kéo này sẽ bỏ bao nhiêu IoC. Administrator xác nhận hoặc bỏ nó, có kiểm toán. SOC Analyst và Read-only thấy là đang chờ, không bấm được.
 - [ ] Trong lúc chờ, các lần kéo mỗi giờ và lần kéo đêm sau xử lý theo LLD. Không áp dụng nhầm một bản đã cũ.
 - [ ] Kéo đêm bị ngắt giữa chừng không làm mất IoC nào.
+- [ ] Theo LLD (06.17 mục 21.3): chốt áp cho mọi lần giao, không riêng kéo đêm; danh sách đã bị giữ chỉ tự thả khi bản mới không gỡ gì.

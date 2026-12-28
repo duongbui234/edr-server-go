@@ -15,3 +15,4 @@
 - [ ] Máy chủ trả phản hồi rất lớn hoặc phân trang không hết thì lần kéo dừng ở giới hạn, không làm cạn bộ nhớ.
 - [ ] Đổi địa chỉ nguồn thì mật khẩu và token đã lưu được xử lý theo LLD của ticket 01.
 - [ ] Chỉ Administrator khai và kéo thử được, có kiểm toán. Mật khẩu và token không có trong log, kiểm toán, lỗi hay phản hồi API.
+- [ ] Theo LLD (Đ41): không theo chuyển hướng HTTP nào, kể cả tới địa chỉ được phép.

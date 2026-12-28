@@ -16,3 +16,4 @@
 - [ ] Trang Tích hợp có lần kéo gần nhất, số nhận, số bỏ qua và lỗi gần nhất, cho cả ba vai trò.
 - [ ] Nhiều nguồn cùng có IoC mới thì việc đối chiếu lùi không xếp chồng quá mức LLD đã chốt, và không làm chậm việc phát hiện trên sự kiện mới.
 - [ ] Nguồn treo hoặc chậm không làm chậm việc gửi SIEM và email.
+- [ ] Theo LLD (06.22 mục 44.3): `scripts/lab-restore.sh` chạy `mark_ioc_restored` khi khôi phục database của Integration Service.
