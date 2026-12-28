@@ -13,16 +13,34 @@ env_file="$root/deploy/compose/.env"
 compose=("$root/scripts/compose.sh")
 project="${COMPOSE_PROJECT_NAME:-edr-lab}"
 failed=0
+# smoke_report là tệp ghi lại các kiểm không đạt và các kiểm chậm, để CI in lại ở cuối log: log của smoke dài, và
+# khi job bị cắt vì quá hạn thì dòng ✘ nằm ở đoạn đầu, không còn trong phần cuối đọc được. CI đặt
+# EDR_SMOKE_REPORT; để trống (chạy ở máy) thì không ghi.
+smoke_report="${EDR_SMOKE_REPORT:-}"
+
+# smoke_note ghi một dòng vào smoke_report, kèm số giây kể từ lúc smoke bắt đầu (biến started). $1 = nội dung.
+smoke_note() {
+  if [[ -n $smoke_report ]]; then
+    echo "giây $((SECONDS - started)): $1" >>"$smoke_report"
+  fi
+}
 
 # check in kết quả của một kiểm tra. $1 = mô tả, phần còn lại = lệnh;
 # lệnh thoát 0 là đạt.
 check() {
   local desc="$1"; shift
+  # Hai biến mang tiền tố check_ vì lệnh được kiểm thấy biến local của hàm này (bash cấp phạm vi theo lời gọi).
+  local check_began=$SECONDS check_mark="✔"
   if "$@" >/dev/null 2>&1; then
     echo "  ✔ $desc"
   else
+    check_mark="✘"
     echo "  ✘ $desc"
     failed=$((failed + 1))
+  fi
+  # Kiểm không đạt làm smoke đỏ; kiểm phải chờ từ 20 giây kéo smoke tới gần hạn của job CI.
+  if [[ $check_mark == "✘" ]] || ((SECONDS - check_began >= 20)); then
+    smoke_note "$check_mark sau $((SECONDS - check_began)) giây: $desc"
   fi
 }
 
@@ -207,6 +225,7 @@ wait_ready() {
     "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T integration-service /app/edr-integration-service healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -229,6 +248,8 @@ echo "Dựng lab…"
 # --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
 # đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
 "${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
+# Phần dựng lab (kéo image, build) thường chiếm nhiều thời gian nhất và đổi theo máy chạy.
+smoke_note "dựng lab xong"
 
 echo "Service"
 check "mọi service sẵn sàng trong 60 giây sau khi dựng" wait_ready
@@ -247,6 +268,8 @@ check "Alert Management /readyz đạt (gồm ping database riêng và việc nh
   "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck
 check "Detection engine /readyz đạt (gồm đọc được mốc của kho và phạm vi chặn của Agent Management)" \
   "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck
+check "Integration Service /readyz đạt (gồm ping database riêng)" \
+  "${compose[@]}" exec -T integration-service /app/edr-integration-service healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
@@ -358,6 +381,13 @@ check "Detection engine không đọc được sự kiện thô" fails_with 'TOP
   redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic consume agent.events.raw -n 1
 check "Detection engine không được ghi sự kiện" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic produce events.norm <<<"edr-smoke"
+# Integration Service (LLD 06.22 mục 13): tài khoản có thật (đăng nhập được) nhưng ngoài topic alert không đọc
+# gì. Sai mật khẩu hay chưa tạo tài khoản thì lỗi là SASL chứ không phải quyền topic, nên bước này đỏ.
+check "Integration Service không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as integration-service "$EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD" topic consume agent.events.raw -n 1
+# 06.22 Đ8: giờ của bản ghi trên alert là giờ broker nhận, để tuổi bản chờ không theo đồng hồ của bên phát.
+check "topic alert ghi giờ của broker (LogAppendTime)" \
+  grep -Eq '^message\.timestamp\.type[[:space:]]+LogAppendTime' <(redpanda_rpk topic describe alert -c)
 check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
@@ -416,10 +446,11 @@ check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mo
 check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
-for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management detection-engine; do
+for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management detection-engine \
+  integration-service; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway event-search alert-management detection-engine; do
+for svc in identity-access api-gateway event-search alert-management detection-engine integration-service; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 # Detection engine vừa gọi vừa nhận nên có hai cặp khoá (06.16 việc mở 12). docker
@@ -623,7 +654,7 @@ check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
   test "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/agent/0.0.0-lab/edr-agent-lab.bin")" = 401
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
-for db in agent_management agent_gateway identity_access dlq; do
+for db in agent_management agent_gateway identity_access dlq integration_service; do
   pw_var="EDR_${db^^}_DB_RUNTIME_PASSWORD"
   psql_runtime=(psql_as "${db}_runtime" "${!pw_var}" "edr_$db")
   check "${db}_runtime kết nối được database của mình" "${psql_runtime[@]}" "SELECT 1"
@@ -631,7 +662,7 @@ for db in agent_management agent_gateway identity_access dlq; do
     fails_with 'permission denied for schema public' "${psql_runtime[@]}" 'CREATE TABLE forbidden_ddl(id int)'
   check "${db}_runtime bị chặn đổi sang role migration" \
     fails_with 'permission denied to set role' "${psql_runtime[@]}" "SET ROLE ${db}_migration"
-  for other in agent_management agent_gateway identity_access dlq; do
+  for other in agent_management agent_gateway identity_access dlq integration_service; do
     [[ "$db" != "$other" ]] || continue
     check "${db}_runtime bị chặn kết nối edr_$other" \
       fails_with "$pg_connect_denied" psql_as "${db}_runtime" "${!pw_var}" "edr_$other" 'SELECT 1'
@@ -658,6 +689,8 @@ check "Gateway trả trang Web Console tại $console_url" \
   grep -qi '<!doctype html>' <(console_curl "$console_base/")
 check "API cần phiên trả 401 SESSION_INVALID khi không có cookie" \
   grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/users")
+check "tình trạng tích hợp cũng đòi phiên" \
+  grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/integrations")
 check "đăng nhập sai trả 401 LOGIN_DENIED với thông báo chung" \
   grep -q '"code":"LOGIN_DENIED"' <(console_curl -H 'Content-Type: application/json' \
     -d '{"username":"edr-smoke-khong-ton-tai","password":"sai-mat-khau"}' "$console_base/api/v1/auth/login")
@@ -692,6 +725,214 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   admin_login
   check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
     test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
+  # Đường của trang Tích hợp trong lab thật: Gateway → mTLS → Integration Service → PostgreSQL.
+  check "tình trạng tích hợp qua HTTPS báo chưa khai SIEM" \
+    grep -q '"siem":{"state":"not_configured"' <(console_curl -b "$jar" "$console_base/api/v1/integrations")
+
+  # Bản thử SIEM đi hết đường (LLD 06.22 mục 7.4 và 13): khai bộ nhận Filebeat của lab qua đúng API mà trang
+  # Tích hợp dùng, gửi bản thử, rồi tìm nó trong thứ Filebeat đã nhận và tự đọc.
+  receiver_tls="${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../receiver-tls"
+  # siem_save lưu cấu hình SIEM. $1 = version đang có (0 khi khai lần đầu); $2 = biểu thức jq thêm trường vào
+  # thân, được dùng $cert và $key. Khoá đi qua --rawfile và stdin nên không nằm trên dòng lệnh.
+  siem_save() {
+    jq -n --argjson version "$1" --rawfile ca "$receiver_tls/ca.crt" --rawfile cert "$receiver_tls/edr-client.crt" \
+      --rawfile key "$receiver_tls/edr-client.key" \
+      "{version: \$version, host: \"siem.lab\", port: 6514, min_severity: 2, enabled: false, ca_pem: \$ca} $2" |
+      console_curl -b "$jar" -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary @- "$console_base/api/v1/integrations/siem"
+  }
+  # siem_test gửi một bản thử và in thân trả về. --max-time dài hơn mặc định của console_curl: gửi có thể mất
+  # hàng chục giây khi bên nhận chậm.
+  siem_test() {
+    console_curl --max-time 60 -b "$jar" -X POST -H "X-CSRF-Token: $csrf" "$console_base/api/v1/integrations/siem/test"
+  }
+  # siem_refused đạt khi bộ nhận từ chối vì thiếu chứng chỉ phía EDR.
+  siem_refused() { siem_test | grep -q '"written":false,"code":"","error_code":"TLS_CLIENT_CERT_REQUIRED"'; }
+  # siem_received đạt khi Filebeat đã đọc được bản thử mã $1 với đúng đầu syslog và các trường CEF.
+  siem_received() {
+    "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*' |
+      jq -e --arg code "$1" 'select(.cef.extensions.externalId == $code)
+        | .cef.name == "Bản thử kết nối" and .cef.device.vendor == "EDR Server"
+          and .cef.device.event_class_id == "edr-test" and .cef.extensions.message == "Gửi từ trang Tích hợp"
+          and .log.syslog.hostname == "edr-server" and .log.syslog.msgid == "test"'
+  }
+  check "lưu đích SIEM là bộ nhận của lab, tin CA của nó" grep -q '"version":1' <(siem_save 0 '')
+  check "bản thử thiếu chứng chỉ phía EDR bị bộ nhận từ chối kèm lý do" eventually 60 siem_refused
+  check "nạp chứng chỉ và khoá phía EDR" grep -q '"version":2' \
+    <(siem_save 1 '+ {client_certificate: {remove: false, cert_pem: $cert, key_pem: $key}}')
+  sent="$(siem_test || true)"
+  siem_code="$(sed -nE 's/.*"written":true,"code":"(EDR-TEST-[0-9A-Z]{8})","error_code":"".*/\1/p' <<<"$sent")"
+  check "gửi bản thử ghi được lên kết nối và đóng sạch: ${sent:-không có phản hồi}" test -n "$siem_code"
+  # Filebeat gom sự kiện vài giây rồi mới ghi ra tệp.
+  check "Filebeat nhận bản thử ${siem_code:-?} và đọc đúng các trường CEF" eventually 60 siem_received "${siem_code:-khong-co-ma}"
+  check "đọc lại cấu hình chỉ thấy tên chứng chỉ, không thấy khoá" \
+    grep -q '"client_certificate":{"subject":"CN=edr-server"' <(console_curl -b "$jar" "$console_base/api/v1/integrations/siem")
+  # Dòng thứ hai của tệp PEM là phần đầu của khoá.
+  key_line="$(sed -n 2p "$receiver_tls/edr-client.key")"
+  check "khoá phía EDR không vào log của Integration Service và API Gateway" \
+    fails grep -qF -- "$key_line" <("${compose[@]}" logs --no-color integration-service api-gateway)
+  # Kết nối ra ngoài không vào được EDR (LLD 06.22 mục 4.2), thử trên mạng Compose thật: tên service,
+  # loopback, địa chỉ siêu dữ liệu của máy đám mây, IPv4 lồng trong IPv6 và đầu .1 của mạng ingress.
+  # Đổi đích phải bỏ chứng chỉ phía EDR. Mỗi lần lưu tăng version một; kiểm cả lời lưu, vì lưu trượt thì
+  # bản thử vẫn đi tới đích trước đó.
+  siem_blocked() { siem_test | grep -q '"written":false,"code":"","error_code":"ADDRESS_BLOCKED"'; }
+  siem_version=2
+  for target in postgres redpanda api-gateway 127.0.0.1 169.254.169.254 ::ffff:127.0.0.1 172.30.243.1; do
+    check "lưu đích $target" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+      <(siem_save "$siem_version" "+ {host: \"$target\", client_certificate: {remove: true}}")
+    siem_version=$((siem_version + 1))
+    check "bản thử tới $target bị từ chối vì địa chỉ bị chặn" siem_blocked
+  done
+  # Bộ nhận của lab nằm trên địa chỉ nội bộ của "tổ chức" (mạng external) nên vẫn nối được.
+  siem_written() { siem_test | grep -q '"written":true'; }
+  check "lưu lại đích là bộ nhận của lab" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {client_certificate: {remove: false, cert_pem: $cert, key_pem: $key}}')
+  check "sau các lần bị chặn, bộ nhận của lab vẫn nối được" eventually 60 siem_written
+
+  # Cảnh báo của KT-05 hiện ở SIEM (LLD 06.22 mục 6 và 14): bật công tắc qua đúng API của trang Tích hợp,
+  # gây một cảnh báo certutil trên một bản cài mới, rồi đọc dòng đó trong thứ Filebeat đã nhận và tự đọc.
+  # certutil_alert_id in AlertID (hex) của cảnh báo certutil thuộc bản cài $1, rỗng khi chưa có. Đây là ID mà
+  # Console dùng, và dòng ở SIEM phải mang đúng nó ở cs1.
+  certutil_alert_id() {
+    psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT encode(alert_id, 'hex') FROM alert WHERE rule_id = '$certutil_rule' AND entity_value = '$1'"
+  }
+  # siem_events in các sự kiện Filebeat của những dòng cảnh báo có AlertID $1, mỗi sự kiện một dòng JSON.
+  siem_events() {
+    "${compose[@]}" exec -T siem-receiver bash -c 'cat /usr/share/filebeat/data/siem/events*' |
+      jq -c --arg id "$1" 'select(.cef.extensions.deviceCustomString1 == $id)'
+  }
+  # siem_certutil đạt khi SIEM có đúng một dòng của cảnh báo certutil thuộc bản cài $1, với đúng đầu syslog và
+  # các trường CEF. Filebeat đổi tên trường CEF: cnt thành baseEventCount, dhost thành destinationHostName,
+  # cs1, cs4 thành deviceCustomString1, deviceCustomString4.
+  siem_certutil() {
+    local id
+    id="$(certutil_alert_id "$1")"
+    test -n "$id" && siem_events "$id" | jq -es --arg rule "$certutil_rule" '
+      length == 1 and (.[0]
+        | .log.syslog.hostname == "edr-server" and .log.syslog.msgid == "alert"
+          and .cef.device.event_class_id == $rule and .cef.name == "Tải tệp bằng certutil -urlcache"
+          and .cef.severity == "8" and .cef.extensions.deviceCustomString1Label == "AlertID"
+          and .cef.extensions.baseEventCount == 3 and .cef.extensions.destinationHostName == "KT-05"
+          and .cef.extensions.deviceCustomString4 == "KT-05"
+          and (.cef.extensions.externalId | test("^[0-9a-f-]{36}$")))' >/dev/null
+  }
+  siem_version=$((siem_version + 1)) # Lần lưu lại bộ nhận ở trên.
+  check "bật gửi cảnh báo tới bộ nhận" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: true}')
+  siem_connected() {
+    console_curl -b "$jar" "$console_base/api/v1/integrations" | grep -q '"siem":{"state":"connected"'
+  }
+  check "tình trạng SIEM thành Đang gửi" eventually 60 siem_connected
+  certutil_siem="$(certutil_agent siem)"
+  check "KT-05 gửi ba sự kiện certutil sau khi bật SIEM" certutil_sent siem "$certutil_siem"
+  check "SIEM nhận đúng một dòng của cảnh báo đó, đọc đúng các trường" eventually 90 siem_certutil "$certutil_siem"
+  siem_alert_id="$(certutil_alert_id "$certutil_siem")"
+  check "AlertID trên SIEM mở đúng cảnh báo qua API của Console" grep -qF "\"alert_id\":\"$siem_alert_id\"" \
+    <(console_curl -b "$jar" "$console_base/api/v1/alerts/${siem_alert_id:-khong-co}")
+  # Cảnh báo của ca 1 đã lên topic trước khi bật, và dòng phát sau đã tới: nên nó không được gửi nữa.
+  old_alert_id="$(certutil_alert_id "$certutil_first")"
+  check "SIEM không nhận cảnh báo phát trước khi bật" \
+    test -n "$old_alert_id" -a -z "$(siem_events "${old_alert_id:-khong-co}")"
+  # siem_overview in thân GET /api/v1/integrations.
+  siem_overview() { console_curl -b "$jar" "$console_base/api/v1/integrations"; }
+  # SIEM ngừng: cảnh báo vẫn vào Alert Management và Console; dòng của nó chờ trên topic rồi tới khi SIEM chạy lại.
+  "${compose[@]}" stop siem-receiver
+  certutil_down="$(certutil_agent siem-down)"
+  check "SIEM ngừng: Agent vẫn gửi được ba sự kiện certutil" certutil_sent siem-down "$certutil_down"
+  check "SIEM ngừng: Alert Management vẫn ghi cảnh báo" eventually 60 certutil_once "$certutil_down"
+  down_alert_id="$(certutil_alert_id "$certutil_down")"
+  check "SIEM ngừng: Console vẫn mở được cảnh báo đó" grep -qF "\"alert_id\":\"$down_alert_id\"" \
+    <(console_curl -b "$jar" "$console_base/api/v1/alerts/${down_alert_id:-khong-co}")
+  # Trang Tích hợp không được báo đang gửi trong lúc đó (LLD 06.22 mục 8 và 11, phiếu 09 Phase 5): giờ bắt đầu
+  # hỏng, số bản chờ và tuổi bản chờ đi từ vòng theo dõi của Integration Service qua gRPC và API Gateway tới
+  # đúng API mà trang đọc. Hai mốc 15 phút và 5 ngày của cảnh báo hệ thống do test tích hợp thử bằng đồng hồ
+  # tiêm vào; lab không chờ thật.
+  siem_broken() {
+    siem_overview | jq -e '.siem | .state == "reconnecting" and .down_since != null and .pending_messages > 0
+      and .oldest_pending_at != null and (.stale | not)' >/dev/null
+  }
+  check "SIEM ngừng: trang Tích hợp nói hỏng từ lúc nào và còn bản chờ" eventually 90 siem_broken
+  # Cảnh báo hệ thống chỉ phát sau 15 phút hỏng. Lab không chờ mà đẩy giờ bắt đầu hỏng lùi lại, rồi kiểm đoạn
+  # đường test tích hợp không có: quyền ghi topic alert của tài khoản integration-service trên Redpanda thật,
+  # Alert Management nhận nó, và API cảnh báo trả nó.
+  psql_as integration_service_migration "$EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD" edr_integration_service \
+    "UPDATE siem_status SET down_since = clock_timestamp() - interval '16 minutes'" >/dev/null
+  # siem_system_alert đạt khi danh sách cảnh báo chưa đóng có cảnh báo của luật "không gửi được" (06.19 mục 3.2).
+  siem_system_alert() {
+    console_curl -b "$jar" \
+      "$console_base/api/v1/alerts?status=new,in_progress&rule_id=7ecaae7f-df4a-43cb-a468-6777ddcd695b" |
+      grep -qF '"title":"Không gửi được cảnh báo tới SIEM"'
+  }
+  check "SIEM hỏng quá 15 phút: cảnh báo hệ thống tới được API cảnh báo" eventually 90 siem_system_alert
+  "${compose[@]}" start siem-receiver
+  check "SIEM chạy lại thì nhận dòng của cảnh báo phát lúc nó ngừng" eventually 90 siem_certutil "$certutil_down"
+  siem_drained() { siem_overview | jq -e '.siem.pending_messages == 0 and .siem.oldest_pending_at == null' >/dev/null; }
+  check "SIEM chạy lại thì trang hết bản chờ" eventually 90 siem_drained
+
+  # Tắt, bật lại và gửi lại đúng khoảng chưa gửi (LLD 06.22 mục 6.3 và 6.4, phiếu 08 Phase 5). Cảnh báo phát
+  # lúc tắt không tự gửi; trang nêu khoảng đó, và nút "Gửi lại" (API mà Console gọi) đưa nó tới SIEM.
+  siem_version=$((siem_version + 1)) # Lần bật ở trên.
+  check "tắt gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: false}')
+  siem_version=$((siem_version + 1))
+  # siem_gap_open đạt khi luồng gửi đã áp lần tắt: khoảng mới nhất chưa có điểm cuối.
+  siem_gap_open() { siem_overview | jq -e '.siem.gaps[0] | . != null and .to == null' >/dev/null; }
+  check "tắt rồi thì trang thấy một khoảng chưa gửi đang mở" eventually 60 siem_gap_open
+  certutil_off="$(certutil_agent siem-off)"
+  check "SIEM tắt: Agent vẫn gửi được ba sự kiện certutil" certutil_sent siem-off "$certutil_off"
+  check "SIEM tắt: Alert Management vẫn ghi cảnh báo" eventually 60 certutil_once "$certutil_off"
+  check "bật lại gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: true}')
+  siem_version=$((siem_version + 1))
+  # siem_gap_id in ID của khoảng mới nhất khi nó đã đóng, rỗng khi chưa.
+  siem_gap_id() { siem_overview | jq -r '.siem.gaps[0] | select(.to != null) | .id'; }
+  siem_gap_closed() { test -n "$(siem_gap_id)"; }
+  check "bật lại thì khoảng chưa gửi có điểm cuối" eventually 60 siem_gap_closed
+  gap_id="$(siem_gap_id || true)"
+  check "gửi lại đúng khoảng chưa gửi được nhận" grep -qE '"id":"[0-9a-f-]{36}"' \
+    <(console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d "{\"gap_id\":\"$gap_id\"}" "$console_base/api/v1/integrations/siem/resends")
+  # siem_resent đạt khi lần gửi lại đã xong và khoảng được đánh dấu đã gửi lại.
+  siem_resent() {
+    siem_overview | jq -e --arg gap "$gap_id" \
+      '.siem.resend.state == "done" and any(.siem.gaps[]; .id == $gap and .resent)' >/dev/null
+  }
+  check "lần gửi lại xong và khoảng được đánh dấu đã gửi lại" eventually 90 siem_resent
+  # siem_certutil đòi đúng một dòng mang AlertID của cảnh báo, nên cũng bắt được lần gửi hai lần.
+  check "SIEM nhận dòng của cảnh báo phát lúc tắt, cùng AlertID" eventually 60 siem_certutil "$certutil_off"
+
+  # Khôi phục database của Integration Service về bản cũ (LLD 06.22 mục 6.6, phiếu 10 Phase 5), bằng đúng script
+  # người vận hành dùng: cấu hình và vị trí đọc topic cùng lùi về bản sao, nên SIEM nhận lại từ lúc sao lưu với
+  # cùng ID bản tin.
+  # siem_restore chạy lab-restore.sh cho Integration Service. $1 = backup hoặc restore, $2 = tệp bản sao.
+  siem_restore() { EDR_RESTORE_SERVICE=integration-service "$root/scripts/lab-restore.sh" "$@" "${compose[@]}"; }
+  siem_dump="$(mktemp)"
+  check "sao lưu database của Integration Service" siem_restore backup "$siem_dump"
+  certutil_restore="$(certutil_agent siem-restore)"
+  check "sau bản sao: Agent gửi được ba sự kiện certutil" certutil_sent siem-restore "$certutil_restore"
+  check "sau bản sao: SIEM nhận dòng của cảnh báo đó" eventually 90 siem_certutil "$certutil_restore"
+  # Một lần đổi cấu hình sau bản sao, để thấy nó mất khi khôi phục.
+  check "sau bản sao: tắt gửi cảnh báo" grep -q "\"version\":$((siem_version + 1))[^0-9]" \
+    <(siem_save "$siem_version" '+ {enabled: false}')
+  check "khôi phục database của Integration Service" siem_restore restore "$siem_dump"
+  rm -f "$siem_dump"
+  # siem_config_is đạt khi cấu hình đang lưu đúng version $1 và đang bật.
+  siem_config_is() {
+    console_curl -b "$jar" "$console_base/api/v1/integrations/siem" |
+      jq -e --argjson version "$1" '.version == $version and .enabled' >/dev/null
+  }
+  check "cấu hình quay về bản sao: version lúc sao lưu, đang bật" eventually 60 siem_config_is "$siem_version"
+  check "khôi phục xong thì việc gửi chạy lại" eventually 90 siem_connected
+  # siem_again đạt khi SIEM có từ hai dòng của cảnh báo certutil thuộc bản cài $1, tất cả cùng một ID bản tin.
+  siem_again() {
+    local id
+    id="$(certutil_alert_id "$1")"
+    test -n "$id" && siem_events "$id" |
+      jq -es 'length >= 2 and ([.[].cef.extensions.externalId] | unique | length) == 1' >/dev/null
+  }
+  check "SIEM nhận lại dòng phát sau bản sao, cùng ID bản tin" eventually 90 siem_again "$certutil_restore"
+
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
   event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
@@ -831,6 +1072,14 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   locked_alert_id="$(grep -oE '"alert_id":"[a-f0-9]{64}"' <<<"$locked_alert" | cut -d'"' -f4 || true)"
   check "mở chi tiết cảnh báo khoá tạm theo ID" \
     grep -qF "\"alert_id\":\"$locked_alert_id\"" <(console_curl -b "$jar" "$console_base/api/v1/alerts/${locked_alert_id:-khong-co}")
+  # Cảnh báo hệ thống không gắn Máy nào, phát khi SIEM đã bật: cũng phải thành một dòng Filebeat đọc được.
+  siem_locked() {
+    test -n "$locked_alert_id" && siem_events "$locked_alert_id" | jq -es '
+      length == 1 and (.[0]
+        | .cef.name == "Tài khoản quản trị bị khoá tạm" and .log.syslog.msgid == "alert"
+          and (.cef.extensions | has("destinationHostName") | not))' >/dev/null
+  }
+  check "SIEM nhận cảnh báo hệ thống không gắn Máy thành một dòng đọc được" eventually 60 siem_locked
   # Trang Luật: API Gateway → IAM → Detection engine qua mTLS, tới cặp khoá nhận
   # lời gọi. Luật certutil là luật mẫu của lab, ID cố định.
   check "API luật trả luật mẫu certutil trong danh sách" \
@@ -1203,6 +1452,16 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
   for place in log bus edr_agent_management edr_identity_access; do
     check "không có bí mật hay mã gỡ trong $place" test "$(grep -ciFf "$life_dir/patterns" "$life_dir/$place")" = 0
   done
+  # Khoá phía EDR của SIEM (06.22 mục 4.4) cũng không được ra khỏi Integration Service: không ở log, không trên
+  # topic nào (topic audit mang bản sao kiểm toán) và không ở bản gom kiểm toán. Database của chính dịch vụ giữ
+  # nó ở dạng mã hoá; test tích hợp soát database đó. Thấy được hành động lưu trên bus là bằng chứng phần gom
+  # có bản tin của Integration Service.
+  siem_key_hex="$(printf %s "$key_line" | od -An -tx1 | tr -d ' \n')"
+  check "phần gom có bản ghi kiểm toán của Integration Service trên bus" \
+    test "$(grep -cF "$(printf %s integration.siem.save | od -An -tx1 | tr -d ' \n')" "$life_dir/bus")" -gt 0
+  check "không có khoá phía EDR của SIEM trong log, topic hay hai database" test -n "$siem_key_hex" \
+    -a "$(cat "$life_dir/log" "$life_dir/edr_agent_management" "$life_dir/edr_identity_access" | grep -cF -e "$key_line")" = 0 \
+    -a "$(grep -cF -e "$siem_key_hex" "$life_dir/bus")" = 0
   rm -rf "$life_dir"
   sim_log="" # Trở lại bỏ đi.
   trap - EXIT
@@ -1218,7 +1477,8 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
     console_curl -b "$jar" "$console_base/api/v1/audit?service=$1&limit=1&from=2020-01-01T00:00:00Z" |
       grep -qF "\"service\":\"$1\""
   }
-  for service in identity-access agent-management detection-engine alert-management event-search edr-dlq; do
+  for service in identity-access agent-management detection-engine alert-management event-search integration-service \
+    edr-dlq; do
     check "trang Kiểm toán có bản ghi của $service" eventually 60 audit_has "$service"
   done
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
@@ -1265,6 +1525,7 @@ dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
 eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_event_search
 alertmanagement alert_management_migration EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_alert_management
 detectionengine detection_engine_migration EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD edr_detection_engine
+integrationservice integration_service_migration EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD edr_integration_service
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
@@ -1318,15 +1579,24 @@ holds_of() {
 # prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một
 # chuỗi. Job agent-management giữ hai số đo phạm vi chặn (06.1 Q50 bước 5);
 # Prometheus scrape 15 giây một lần nên ca dùng hàm này chờ bằng eventually.
-# Truy vấn được mã hoá "=", ">" và "<" để đi được trong query string.
+# Truy vấn được mã hoá "=", ">", "<", "{", "}" và dấu nháy kép để đi được
+# trong query string.
 prom_has() {
   local query="${1//=/%3D}"
   query="${query//>/%3E}"
   query="${query//</%3C}"
+  query="${query//\{/%7B}"
+  query="${query//\}/%7D}"
+  query="${query//\"/%22}"
   grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
 check "Prometheus scrape số đo xuất tệp của Event Search" eventually 60 prom_has edr_event_export_stored_bytes
+# "up" do chính Prometheus sinh ra cho mỗi đích: bằng 1 khi lần thu gần nhất
+# thành công. Đây là bằng chứng Prometheus gọi được cổng quản trị của
+# Integration Service (LLD 06.22 mục 13) trước khi service có số đo riêng.
+check "Prometheus thu được số đo của Integration Service" \
+  eventually 60 prom_has 'up{job="integration-service"}==1'
 backup_dir="$(mktemp -d)"
 # Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
 # set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
@@ -1520,6 +1790,7 @@ check "lần chạy sau agent giả lập dừng ngay, không nối lại" \
 
 echo
 echo "Smoke chạy $((SECONDS - started)) giây."
+smoke_note "smoke chạy hết, $failed kiểm không đạt"
 if ((failed > 0)); then
   echo "$failed kiểm tra KHÔNG đạt"
   exit 1

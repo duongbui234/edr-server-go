@@ -123,7 +123,7 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 			switch {
 			case !found:
 				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.NotFoundReason})
-			case !now.owned: // Xem được nhưng ngoài phạm vi: cảnh báo tình trạng.
+			case !now.owned: // Xem được nhưng ngoài phạm vi: cảnh báo toàn cục (tình trạng, SIEM).
 				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.ViewOnlyReason})
 			case now.seq != target.Seq:
 				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.ChangedReason})

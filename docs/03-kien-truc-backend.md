@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.18 |
-| Ngày | 27/12/2026 |
+| Phiên bản | 1.26 |
+| Ngày | 28/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
@@ -49,6 +49,22 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 27/12/2026 (v1.18).** Theo ba vòng hỏi Phase 5 (người dùng, 27/12/2026; bảng Q1–Q40 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5)); chưa có mã. (1) Alert sink không còn là container Vector riêng mà là một phần của Integration Service, viết bằng Go ([ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md)). Sửa theo: mục 4, 7, 8.1, 9.10 bước 14, 11.4, 11.7, 12.1, sơ đồ của mục 1 và 9.10. (2) SIEM chỉ nhận cảnh báo, chỉ CEF; nhánh SIEM của Event sink không thuộc Phase 5. Sửa theo: mục 7, 8.1, 11.4. (3) Quy tắc email xét ở mọi bản tin, không chỉ lúc tạo cảnh báo. Sửa theo: mục 9.12 bước 8, 9. (4) Nguồn IoC có kéo thử, trần và bản kéo chờ xác nhận; nhập được tệp STIX. Sửa theo: mục 9.11 bước 1–5. (5) Integration Service gửi cảnh báo hệ thống khi kết nối hỏng. Sửa theo: mục 12.1. (6) Việc mở 11, và việc mở mới 18 về proxy. Sửa theo: mục 17, 18. Chưa sửa theo: các dòng Hiện trạng, khung nét đứt, mục 12.2 và 16, sửa khi mã xong.
 
+**Thay đổi 28/12/2026 (v1.19).** Theo [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) đã duyệt (tự duyệt, 28/12/2026); chưa có mã. (1) Topic `alert` ghi giờ broker nhận thay cho giờ của bên gửi (Đ8). (2) Gửi SIEM chỉ coi một dòng là xong khi SIEM đóng sạch kết nối; EDR đóng và mở lại kết nối định kỳ (Đ2). Sửa theo: mục 11.7, 12.1, 18; [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md), 06.23 mục 1.2, danh mục LLD. Chưa sửa theo: mã, sửa cùng ticket của Đợt 1.
+
+**Thay đổi 28/12/2026 (v1.20).** Theo ticket 03 của Phase 5: đã có khung Integration Service (container, database, gRPC tình trạng), tuyến `GET /api/v1/integrations` và trang Tích hợp; chưa gửi gì ra ngoài. Sửa theo: mục 1, 8.1, 12.2, 18. Chưa sửa theo: không; sơ đồ giữ nguyên vì chưa luồng nào chạy hết.
+
+**Thay đổi 28/12/2026 (v1.21).** Theo ticket 04 của Phase 5: Administrator khai đích SIEM ở trang Tích hợp và gửi được một bản thử; lab có bộ nhận Filebeat ở mạng `external`. Cảnh báo chưa được gửi. Sửa theo: mục 1, 8.1, 18. Chưa sửa theo: không; sơ đồ giữ nguyên vì luồng gửi cảnh báo chưa có.
+
+**Thay đổi 28/12/2026 (v1.22).** Theo ticket 06 của Phase 5: Administrator bật được SIEM và mỗi bản tin trên `alert` từ lúc đó thành một dòng CEF ở SIEM; `alert` ghi giờ broker nhận. Chưa có gửi lại khi kết nối đứt, khoảng chưa gửi và cảnh báo hệ thống (ticket 07–09). Sửa theo: mục 1, 8.1, 9.10, 18. Chưa sửa theo: không; sơ đồ của mục 9.10 giữ khung nét đứt ở Alert sink vì phần này còn đang làm.
+
+**Thay đổi 28/12/2026 (v1.23).** Theo ticket 07 của Phase 5: SIEM hỏng rồi chạy lại thì phần chưa được xác nhận tự được gửi lại, có thể trùng ID; phần topic đã xoá trước khi gửi được ghi thành khoảng mất. Chưa có khoảng chưa gửi lúc tắt và cảnh báo hệ thống (ticket 08, 09). Sửa theo: mục 8.1, 9.10, 18. Chưa sửa theo: không; sơ đồ của mục 9.10 giữ khung nét đứt ở Alert sink vì phần này còn đang làm.
+
+**Thay đổi 28/12/2026 (v1.24).** Theo ticket 08 của Phase 5: tắt SIEM rồi bật lại thì phần của lúc tắt thành một khoảng chưa gửi trên trang Tích hợp; Administrator gửi lại được đúng khoảng đó hay một khoảng giờ trong 7 ngày gần nhất, cảnh báo giữ nguyên ID. Chưa có cảnh báo hệ thống (ticket 09). Sửa theo: mục 1, 8.1, 9.10, 18. Chưa sửa theo: không; sơ đồ của mục 9.10 giữ khung nét đứt ở Alert sink vì phần này còn đang làm.
+
+**Thay đổi 28/12/2026 (v1.25).** Theo ticket 09 của Phase 5: SIEM hỏng quá 15 phút hay bản tin chờ quá 5 ngày thì có cảnh báo hệ thống cho mọi tài khoản, và trang Tích hợp nói hỏng từ lúc nào, còn bao nhiêu bản chờ. Dòng này giải quyết phần "Chưa có cảnh báo hệ thống" của v1.24. Sửa theo: mục 1, 8.1, 9.10, 11.7, 18. Chưa sửa theo: không; sơ đồ của mục 9.10 vẫn giữ khung nét đứt ở Alert sink tới khi nghiệm thu đợt 1 (ticket 10).
+
+**Thay đổi 28/12/2026 (v1.26).** Theo ticket 10 của Phase 5 (nghiệm thu Đợt 1): (1) Sơ đồ của mục 1 và 9.10 vẽ liền phần đã có của Integration Service; việc này giải quyết phần sơ đồ còn nét đứt của v1.25. (2) Mục 11.7 có dòng Hiện trạng; dòng của mục 9.10, hàng SIEM ở mục 7 và hàng Alert sink ở mục 11.4 ghi theo mã. (3) Chú thích sơ đồ mục 8 nói hình chưa vẽ Integration Service. Không đổi container, topic hay luồng. Sửa theo: mục 1, 7, 8, 9.10, 11.4, 11.7. Chưa sửa theo: không; email (Đợt 2) và nguồn IoC (Đợt 3) vẫn là thiết kế.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -62,9 +78,9 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
-| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Phase 5 và 6 |
+| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp: tình trạng SIEM, khai đích, gửi bản thử, gửi cảnh báo tới SIEM, gửi lại khi đứt, gửi lại một khoảng theo yêu cầu và cảnh báo hệ thống khi SIEM hỏng. Email và kéo IoC ở Phase 5, báo cáo ở Phase 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
-| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, quản trị |
+| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, Tích hợp (SIEM: tình trạng, khai đích, bản thử, khoảng chưa gửi và gửi lại), quản trị |
 
 ### 1.3 Ngoài phạm vi
 
@@ -127,7 +143,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | --- | --- | --- | --- |
 | ① Agent | Agent Gateway, cổng 8443 | TLS lúc đăng ký, mTLS cho phiên và tải tệp | Đã có |
 | ② Trình duyệt của SOC, quản trị viên | API Gateway, cổng 443 | HTTPS | Đã có |
-| ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Phase 5 |
+| ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Đã có (Phase 5, Đợt 1) |
 | ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Phase 5 |
 | ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp ở Phase 3, kéo về ở Phase 5 |
 | ⑥ Nguồn gói cập nhật | Update Service, hoặc người vận hành nhập tệp | HTTPS hoặc tệp có ký | Phase 6 |
@@ -138,7 +154,7 @@ Agent luôn là bên mở kết nối. Server không cần mở cổng nào trê
 
 ![Container theo ba tầng: hai cổng vào ở trên, các service ở giữa, bus và kho ở dưới](images/kien-truc/02-container.svg)
 
-Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Từ Phase 3, Event Search còn gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp (các lượt tra thì API Gateway lấy rồi gửi kèm); đường này không vẽ. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10.
+Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Từ Phase 3, Event Search còn gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp (các lượt tra thì API Gateway lấy rồi gửi kèm); đường này không vẽ. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10. Integration Service cũng chưa có: nó đọc topic `alert`, có database riêng trong PostgreSQL, gửi ra SIEM qua mạng của tổ chức và trả lời API Gateway ở trang Tích hợp; đường gửi vẽ ở mục 9.10.
 
 Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần suất, chuyển yêu cầu. Chúng không giữ khoá CA và không giữ dữ liệu nghiệp vụ. Nhờ vậy, chiếm được một cổng vào chưa đủ để cấp danh tính hay đọc kho.
 
@@ -155,7 +171,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất. Quy tắc email ở Phase 5 |
-| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Phase 5 |
+| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email và kéo IoC ở Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -384,7 +400,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.10 Phát hiện và lưu cảnh báo
 
-**Hiện trạng:** đã có, trừ gói luật có ký của bước 1 (Phase 6) và Alert sink ở bước 14 (Phase 5). Đã có luật lọc (chạy mỗi giây) và luật đếm, chạy từ kho tới hồ sơ cảnh báo (bước 4, 7, 8, 11–13), với ba luật mẫu (`certutil -urlcache`, `schtasks /create`, khoá `mscfile`) do lệnh `seed` tạo. Phát hiện và can thiệp Agent báo lên được hai luật đi kèm server chuyển thành cảnh báo (bước 1 phần luật đi kèm server). Ở bước 9 đã có chia đôi lát, đọc gọn và ghi khoảng trống. Trang Luật trên Console cho mọi vai trò xem luật, chế độ, tình trạng chạy và các phiên bản, qua API Gateway; Administrator và SOC Analyst tạo, sửa và nhân bản luật SOC, mỗi lần sửa một phiên bản, luật mới ở chế độ Nháp (bước 1 phần luật SOC tự viết, bước 2); đổi chế độ giữa Chạy thử, Bật cảnh báo và Tạm dừng cho luật mọi nguồn (bước 3), tạm dừng rồi chạy lại thì có một khoảng trống chờ người quyết. Trước khi bật, họ thử được một phiên bản trên sự kiện đã lưu của 1–7 ngày: thấy tiến độ, số cảnh báo dự kiến và vài kết quả mẫu, huỷ được giữa chừng; lượt thử chạy riêng và không tạo cảnh báo. Khoảng trống phát hiện (bước 15) hiện ở trang chi tiết luật kèm lý do và đoạn giờ, trang Luật nói luật còn bao lâu chưa quét: khoảng do lỗi luật hoặc gỡ chặn tự được quét bù, khoảng do tạm dừng hoặc quá nhiều kết quả chờ người quyết quét bù hay bỏ qua, phần quá hạn lưu hiện là đã mất, và họ yêu cầu quét lại được một đoạn tự chọn. Khi việc phát hiện gặp sự cố (luật bỏ lát hoặc chưa phủ hết, quét chậm, đồng hồ kho lùi, không lấy được phạm vi bị chặn, dữ liệu hết hạn trước khi quét), Detection engine tự gửi cảnh báo "Tình trạng phát hiện" lên topic `alert`, và từ cảnh báo về một luật mở được luật đó. Việc dọn mỗi giờ xoá dữ liệu cũ của Detection engine. Sự kiện mới được đối chiếu với danh sách IoC bằng luật hệ thống "Đối chiếu IoC" trên làn riêng, mỗi IoC mỗi Máy mỗi ngày một cảnh báo; IoC mới còn được đối chiếu lùi với sự kiện của 7 ngày trước (bước 10). Chi tiết: [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md), [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** đã có, trừ gói luật có ký của bước 1 (Phase 6). Alert sink ở bước 14 đã đủ phần của Phase 5 Đợt 1: gửi mỗi bản tin một dòng CEF từ lúc bật, đóng sạch kết nối theo nhịp và gửi lại phần chưa được xác nhận sau khi kết nối đứt. Tắt rồi bật lại thì phần của lúc tắt là một khoảng chưa gửi; Administrator gửi lại được khoảng đó hay một khoảng giờ trong 7 ngày. SIEM hỏng quá 15 phút, hay bản tin chờ quá 5 ngày, thì Integration Service gửi cảnh báo hệ thống lên `alert` và mọi tài khoản thấy nó. Đã có luật lọc (chạy mỗi giây) và luật đếm, chạy từ kho tới hồ sơ cảnh báo (bước 4, 7, 8, 11–13), với ba luật mẫu (`certutil -urlcache`, `schtasks /create`, khoá `mscfile`) do lệnh `seed` tạo. Phát hiện và can thiệp Agent báo lên được hai luật đi kèm server chuyển thành cảnh báo (bước 1 phần luật đi kèm server). Ở bước 9 đã có chia đôi lát, đọc gọn và ghi khoảng trống. Trang Luật trên Console cho mọi vai trò xem luật, chế độ, tình trạng chạy và các phiên bản, qua API Gateway; Administrator và SOC Analyst tạo, sửa và nhân bản luật SOC, mỗi lần sửa một phiên bản, luật mới ở chế độ Nháp (bước 1 phần luật SOC tự viết, bước 2); đổi chế độ giữa Chạy thử, Bật cảnh báo và Tạm dừng cho luật mọi nguồn (bước 3), tạm dừng rồi chạy lại thì có một khoảng trống chờ người quyết. Trước khi bật, họ thử được một phiên bản trên sự kiện đã lưu của 1–7 ngày: thấy tiến độ, số cảnh báo dự kiến và vài kết quả mẫu, huỷ được giữa chừng; lượt thử chạy riêng và không tạo cảnh báo. Khoảng trống phát hiện (bước 15) hiện ở trang chi tiết luật kèm lý do và đoạn giờ, trang Luật nói luật còn bao lâu chưa quét: khoảng do lỗi luật hoặc gỡ chặn tự được quét bù, khoảng do tạm dừng hoặc quá nhiều kết quả chờ người quyết quét bù hay bỏ qua, phần quá hạn lưu hiện là đã mất, và họ yêu cầu quét lại được một đoạn tự chọn. Khi việc phát hiện gặp sự cố (luật bỏ lát hoặc chưa phủ hết, quét chậm, đồng hồ kho lùi, không lấy được phạm vi bị chặn, dữ liệu hết hạn trước khi quét), Detection engine tự gửi cảnh báo "Tình trạng phát hiện" lên topic `alert`, và từ cảnh báo về một luật mở được luật đó. Việc dọn mỗi giờ xoá dữ liệu cũ của Detection engine. Sự kiện mới được đối chiếu với danh sách IoC bằng luật hệ thống "Đối chiếu IoC" trên làn riêng, mỗi IoC mỗi Máy mỗi ngày một cảnh báo; IoC mới còn được đối chiếu lùi với sự kiện của 7 ngày trước (bước 10). Chi tiết: [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md), [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 ![Từ sự kiện đã lưu tới cảnh báo: Detection engine quét ClickHouse, ghi kết quả vào PostgreSQL, gửi bản tin lên topic alert, Alert Management nhận và lưu](images/kien-truc/07-phat-hien.svg)
 
@@ -450,7 +466,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1, dòng CEF có số Máy, tên Máy và giá trị IoC, dựng bằng hàm dùng chung với phần gửi SIEM sau này (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -575,7 +591,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Event sink | Ghi kho theo lô, chỉ dời mốc đọc sau khi ghi xong | Đã có |
 | Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật, chạy thử, khoảng trống và đối chiếu IoC đã có; gói luật có ký ở Phase 6 |
 | Danh sách IoC | Phiên bản, loại trừ, đối chiếu khi quét, đối chiếu lùi. Không đẩy xuống Agent | Loại trừ, đối chiếu khi quét và đối chiếu lùi đã có; nguồn ngoài ở Phase 5 |
-| Alert sink | Phần của Integration Service: đổi cảnh báo sang CEF, gửi syslog qua TLS (11.7) | Phase 5 |
+| Alert sink | Phần của Integration Service: đổi cảnh báo sang CEF, gửi syslog qua TLS (11.7) | Đã có (Phase 5, Đợt 1) |
 | Topic lỗi | Bản ghi lỗi vào `*.dlq`. Công cụ `edr-dlq` xem, phát lại và lùi mốc đọc bằng **quyền riêng**, có ghi kiểm toán. Công cụ này không có API, nên không có đường nào từ Console tới nó | Đã có |
 
 ### 11.5 Console và các service phía sau
@@ -597,12 +613,15 @@ Phase 6. Giữ ba loại gói: bản cài Agent, chữ ký, gói luật. Mỗi g
 
 ### 11.7 Integration Service
 
+**Hiện trạng:** đã có service, trang Tích hợp và phần Alert sink (Phase 5, Đợt 1): Administrator khai đích SIEM kèm CA của tổ chức và chứng chỉ phía EDR, gửi bản thử, bật và tắt; service chỉ nối bằng TLS tới đích hợp lệ, gửi cảnh báo, gửi lại phần chưa được xác nhận sau khi kết nối đứt, ghi khoảng chưa gửi để gửi lại bằng tay và báo khi SIEM hỏng. Gửi email (Đợt 2) và kéo IoC từ nguồn ngoài (Đợt 3) chưa có, nên gạch đầu dòng đầu tiên dưới đây còn là thiết kế.
+
 Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước 14), gửi email theo yêu cầu của Alert Management (9.12 bước 9) và kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5). Service này là nơi duy nhất chủ động gọi ra ngoài, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Lý do gửi SIEM cũng nằm ở đây: [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md).
 
 - **Ba việc không kéo nhau hỏng.** Máy chủ email treo thì SIEM vẫn nhận cảnh báo và IoC vẫn được kéo.
 - **Bắt buộc TLS** với cả ba, không có lựa chọn bỏ kiểm chứng chỉ. Nạp được CA nội bộ của tổ chức.
 - **Địa chỉ đích.** Được nối tới IP nội bộ của tổ chức. Loopback, link-local và mạng container của EDR bị chặn, để tài khoản quản trị bị chiếm không dùng service này dò PostgreSQL hay Redpanda.
-- **Syslog không có xác nhận.** Service chỉ biết đã ghi lên kết nối. Console không ghi "SIEM đã nhận".
+- **SIEM hỏng thì phải báo.** Hỏng quá 15 phút, kể cả khi kết nối còn mở mà cảnh báo không đi, hay bản tin chờ quá 5 ngày thì service gửi cảnh báo hệ thống lên `alert` ([06.22 mục 8](06-thiet-ke-chi-tiet/22-integration-service.md#8-cảnh-báo-hệ-thống)). Chính service hay PostgreSQL của nó ngừng thì không có cảnh báo này (06.22 việc mở 6).
+- **Syslog không có xác nhận.** Service chỉ biết đã ghi lên kết nối. Console không ghi "SIEM đã nhận". Tín hiệu mạnh nhất là SIEM đóng sạch kết nối khi được yêu cầu, nên service đóng và nối lại định kỳ rồi mới coi các dòng là xong ([06.22 mục 6.3](06-thiet-ke-chi-tiet/22-integration-service.md#63-khi-nào-một-dòng-được-coi-là-xong)).
 
 ## 12. Dữ liệu và giao tiếp
 
@@ -625,6 +644,8 @@ Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một A
 
 Agent Management có hai consumer group: `edr-agent-management-cmdresult-v1` đọc `agent.cmdresult` và `edr-agent-management-scan-v1` đọc `agent.scan`. Cả hai thử lại không giới hạn khi PostgreSQL tạm thời không ghi được, còn bản tin hỏng thì đếm và bỏ qua ([LLD 9.3 mục 6.4](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)).
 
+Từ Phase 5, topic `alert` ghi giờ broker nhận (`message.timestamp.type=LogAppendTime`), để khoảng giờ gửi lại sang SIEM không phụ thuộc đồng hồ của bên gửi. Consumer group `edr-integration-service-siem-v1` chỉ dùng để xem độ trễ; vị trí đọc nằm ở PostgreSQL của Integration Service ([06.22 mục 6.2](06-thiet-ke-chi-tiet/22-integration-service.md#62-luồng-gửi)).
+
 Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agent có tên Máy và nhóm như cảnh báo của luật. Alert Management vẫn đọc khuôn cũ của Phase 1, dành cho bản ghi còn trên topic và dòng outbox do bản cũ ghi mà chưa gửi lúc nâng cấp ([06.19 mục 3.2](06-thiet-ke-chi-tiet/19-alert-management.md)).
 
 ### 12.2 Kho và thời hạn lưu
@@ -645,7 +666,7 @@ Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agen
 
 Hạn của sự kiện tính từ **giờ nhận lần đầu**. Phát lại không gia hạn. Sự kiện hết hạn bị ẩn ngay lúc đọc, dù ClickHouse chưa kịp xoá khỏi đĩa.
 
-PostgreSQL có database riêng cho mỗi service: `edr_agent_management`, `edr_identity_access`, `edr_event_search`, `edr_alert_management`, `edr_dlq`. `edr_agent_gateway` còn lại từ Phase 0–1 và Gateway không mở nó nữa.
+PostgreSQL có database riêng cho mỗi service: `edr_agent_management`, `edr_identity_access`, `edr_event_search`, `edr_alert_management`, `edr_dlq`, `edr_integration_service`. `edr_agent_gateway` còn lại từ Phase 0–1 và Gateway không mở nó nữa.
 
 ### 12.3 Giao tiếp giữa Agent và server
 
@@ -765,6 +786,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) | Detection engine và luật | 9.10 |
 | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
+| [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Đã có khung, khai đích, bản thử, luồng gửi cảnh báo, gửi lại khi đứt, khoảng chưa gửi, gửi lại bằng tay và cảnh báo hệ thống | 9.10 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
@@ -772,7 +794,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: Integration Service và gửi SIEM, email, nguồn IoC (Phase 5, mỗi đợt một bản); 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
+Chưa viết: phần email và nguồn IoC của Integration Service (Phase 5, Đợt 2 và 3, nối vào 06.22); 06.20 (chữ ký), 06.21 (nâng cấp Agent), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

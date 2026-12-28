@@ -1,0 +1,45 @@
+# Bộ nhận SIEM giả của lab (LLD 06.22 mục 13): Filebeat đóng vai SIEM của tổ chức. Nó nhận
+# syslog trên TLS đúng như SIEM thật, tự tách đầu RFC 5424 và đọc CEF bằng bộ đọc có sẵn, nên
+# một dòng EDR đóng sai khung hay viết sai CEF sẽ hiện ra ở đây.
+
+filebeat.inputs:
+  - type: tcp
+    id: siem-syslog-tls                  # Tên input trong log của Filebeat.
+    host: "0.0.0.0:6514"                 # Cổng syslog TLS (RFC 5425), chỉ trong mạng external của lab.
+    framing: rfc6587                     # Đọc khung đếm byte "<độ dài> <dòng>"; mặc định tách theo dấu xuống dòng.
+    max_message_size: 64KiB              # Lớn hơn nhiều một dòng cảnh báo (mục 7.3).
+    ssl:
+      enabled: true
+      certificate: /etc/siem-tls/server.crt   # Chứng chỉ mang tên siem.lab mà EDR kiểm.
+      key: /etc/siem-tls/server.key           # Khoá của chứng chỉ trên.
+      certificate_authorities:                # CA kiểm chứng chỉ phía EDR.
+        - /etc/siem-tls/ca.crt
+      client_authentication: required         # Đòi chứng chỉ phía EDR: lab thử được cả đường mTLS.
+
+processors:
+  # Tách đầu syslog; phần thân (dòng CEF) thay vào trường message.
+  - syslog:
+      field: message
+      format: rfc5424
+  # decode_cef ghi trường msg của CEF vào message, nên cất dòng CEF sang event.original trước.
+  - rename:
+      fields:
+        - from: message
+          to: event.original
+  - decode_cef:
+      field: event.original
+  # Giờ Filebeat xử lý dòng, tính bằng mili giây từ 1970. @timestamp bị processor syslog đặt lại bằng giờ
+  # ghi trong đầu syslog, nên không có trường nào khác cho biết SIEM đọc được dòng lúc nào.
+  # scripts/lab-siem.sh trừ giờ bản tin lên topic để đo độ trễ (Q40: p95 không quá 5 giây).
+  - script:
+      lang: javascript
+      source: >
+        function process(event) { event.Put("lab.read_at_ms", Date.now()); }
+
+# Ghi mỗi sự kiện thành một dòng JSON để scripts/lab-smoke.sh đọc lại.
+output.file:
+  path: /usr/share/filebeat/data/siem   # Nằm trong volume siem-receiver-data.
+  filename: events                      # Tệp events-<ngày>.ndjson.
+  rotate_every_kb: 10240                # 10 MiB một tệp.
+  number_of_files: 2                    # Mức tối thiểu: lab không cần giữ lâu.
+  permissions: 0600                     # Chỉ user của Filebeat đọc.

@@ -84,6 +84,16 @@ describe("cảnh báo tình trạng phát hiện", () => {
   });
 });
 
+describe("cảnh báo về kết nối ra ngoài", () => {
+  const integration = { ...alert, source: "system" as const, agent_count: 0, latest_hostname: "", entity_fields: ["edr.integration"] };
+
+  it("gọi tên kết nối bằng lời, không để tên trường thô", () => {
+    expect(alertEntity({ ...integration, entity_value: "siem" }, new Map())).toEqual({ label: "Kết nối", value: "SIEM" });
+    // Kết nối của bản server mới hơn (SMTP, TIP) hiện nguyên mã, không để trống.
+    expect(alertEntity({ ...integration, entity_value: "smtp" }, new Map())).toEqual({ label: "Kết nối", value: "smtp" });
+  });
+});
+
 describe("thực thể là tài khoản", () => {
   const account = { ...alert, source: "system" as const, entity_fields: ["user.uid"], entity_value: agentID };
 

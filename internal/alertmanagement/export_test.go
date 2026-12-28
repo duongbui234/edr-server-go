@@ -18,7 +18,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 )
 
-// cefSamples là thư mục mẫu dùng chung với Alert sink của Phase 5.
+// cefSamples là thư mục mẫu dùng chung với phần gửi SIEM. Tệp .cef là dòng của tệp
+// xuất; tệp .siem.cef cạnh nó do test của alertcontract kiểm.
 const cefSamples = "../contract/alertcontract/testdata/cef"
 
 // sampleRecord đọc một bản tin mẫu thành hồ sơ của cảnh báo vừa tạo từ đúng bản tin
@@ -51,11 +52,16 @@ func sampleRecord(t *testing.T, value []byte) exportRecord {
 		EDR struct {
 			Source string `json:"source"`
 			Agents []struct {
-				Hostname string `json:"hostname"`
+				AgentID  uuid.UUID `json:"agent_id"`
+				Hostname string    `json:"hostname"`
+				LastSeen int64     `json:"last_seen"`
 			} `json:"agents"`
 			Evidence []struct {
 				DispositionID int `json:"disposition_id"`
 			} `json:"evidence"`
+			IoC *struct {
+				Value string `json:"value"`
+			} `json:"ioc"`
 		} `json:"edr"`
 	}
 	require.NoError(t, json.Unmarshal(value, &p))
@@ -73,8 +79,17 @@ func sampleRecord(t *testing.T, value []byte) exportRecord {
 	for _, o := range p.Observables {
 		record.Observables = append(record.Observables, alertcontract.Observable{Name: o.Name, Type: o.TypeID, Value: o.Value})
 	}
-	if len(p.EDR.Agents) > 0 {
-		record.LatestHostname = p.EDR.Agents[0].Hostname
+	// Kho trả bản cài thấy muộn nhất trước, đếm chúng và lấy tên của dòng đầu.
+	for _, a := range p.EDR.Agents {
+		record.Agents = append(record.Agents, alertcontract.Agent{ID: a.AgentID, Hostname: a.Hostname, LastSeen: time.UnixMilli(a.LastSeen).UTC()})
+	}
+	slices.SortFunc(record.Agents, func(a, b alertcontract.Agent) int { return b.LastSeen.Compare(a.LastSeen) })
+	record.AgentCount = uint32(len(record.Agents))
+	if len(record.Agents) > 0 {
+		record.LatestHostname = record.Agents[0].Hostname
+	}
+	if p.EDR.IoC != nil {
+		record.IoC = p.EDR.IoC.Value
 	}
 	// Sự kiện mẫu của các tệp xếp theo giờ, nên giá trị cuối cùng khác 0 là của sự
 	// kiện muộn nhất có kết quả xử lý, đúng cách kho chọn.
@@ -91,7 +106,7 @@ func sampleRecord(t *testing.T, value []byte) exportRecord {
 func TestBuildCEFMatchesSharedSamples(t *testing.T) {
 	samples, err := filepath.Glob(filepath.Join(cefSamples, "*.json"))
 	require.NoError(t, err)
-	require.Len(t, samples, 3, "thiếu mẫu thì test không kiểm được gì")
+	require.Len(t, samples, 5, "thiếu mẫu thì test không kiểm được gì")
 	for _, path := range samples {
 		name := strings.TrimSuffix(filepath.Base(path), ".json")
 		t.Run(name, func(t *testing.T) {
@@ -104,16 +119,14 @@ func TestBuildCEFMatchesSharedSamples(t *testing.T) {
 	}
 }
 
-// TestCEFSamplesAreValidMessages kiểm mẫu có tên luật một dòng đúng là bản tin mà
-// topic alert chấp nhận, để Alert sink không kiểm theo một khuôn không có thật.
-func TestCEFSamplesAreValidMessages(t *testing.T) {
-	for _, name := range []string{"dang-nhap-sai", "tai-may-ipv6"} {
-		value, err := os.ReadFile(filepath.Join(cefSamples, name+".json"))
-		require.NoError(t, err)
-		record := sampleRecord(t, value)
-		_, err = alertcontract.Decode(alertcontract.NewRecord(record.ID, value))
-		require.NoError(t, err, name)
+// TestBuildCEFCountsMachinesBeyondTheOnesRead kiểm số Máy lấy từ cột đếm của kho,
+// không đếm lại danh sách Máy: kho chỉ đọc 100 Máy thấy gần nhất của một cảnh báo.
+func TestBuildCEFCountsMachinesBeyondTheOnesRead(t *testing.T) {
+	record := exportRecord{
+		Alert:  Alert{Source: "rule", Title: "a", Severity: 2, Status: "new", AgentCount: 250, LatestHostname: "KT-01"},
+		Agents: []alertcontract.Agent{{ID: uuid.UUID{15: 1}, Hostname: "KT-01"}},
 	}
+	require.Contains(t, string(buildCEF([]exportRecord{record})), " dhost=KT-01 cn1Label=HostCount cn1=250 cs4Label=Hosts cs4=KT-01 ")
 }
 
 // FuzzBuildCEFOneLinePerAlert kiểm không chuỗi nào chèn được thêm dòng hay thêm cột

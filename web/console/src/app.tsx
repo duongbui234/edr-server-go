@@ -14,6 +14,7 @@ import { CommandsPage } from "./pages/commands";
 import { EventsPage } from "./pages/events";
 import { ExportsPage } from "./pages/exports";
 import { GroupsPage } from "./pages/groups";
+import { IntegrationsPage } from "./pages/integrations";
 import { IocPage } from "./pages/ioc";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
@@ -83,6 +84,8 @@ export function App() {
               <Route path="/rules/:ruleID/edit" element={<RulesPage editing />} />
               <Route path="/ioc" element={<IocPage />} />
               <Route path="/collection" element={<CollectionPage />} />
+              {/* Trang Tích hợp mở cho cả ba vai trò (06.22 mục 11); quyền ghi do API Gateway kiểm. */}
+              <Route path="/integrations" element={<IntegrationsPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}
               </Route>

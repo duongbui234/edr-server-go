@@ -97,6 +97,44 @@ func TestSystemAlertGroupsMassEnrollment(t *testing.T) {
 	require.Len(t, ids, 1)
 }
 
+// TestSystemAlertForSIEMConnection: cảnh báo về kết nối SIEM gộp theo kết nối mỗi ngày,
+// không mang Máy nào.
+func TestSystemAlertForSIEMConnection(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		kind     string
+		rule     string
+		title    string
+		severity int
+		risk     int
+	}{
+		{"không gửi được", KindSIEMUnreachable, "7ecaae7f-df4a-43cb-a468-6777ddcd695b",
+			"Không gửi được cảnh báo tới SIEM", 3, 50},
+		{"bản tin chờ sắp mất hoặc đã mất", KindSIEMBacklog, "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a",
+			"Bản tin chờ gửi SIEM sắp mất hoặc đã mất", 4, 70},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: testTime, Connection: "siem"}.Message()
+			require.NoError(t, err)
+			require.NoError(t, check(m, false), "tên và mô tả có sẵn phải nằm trong giới hạn")
+
+			rule := uuid.MustParse(tt.rule)
+			require.Equal(t, rule, m.RuleID)
+			require.Equal(t, tt.title, m.Title)
+			require.Equal(t, tt.severity, m.Severity)
+			require.Equal(t, tt.risk, m.RiskScore)
+			require.Equal(t, []string{"edr.integration"}, m.EntityFields)
+			require.Equal(t, "siem", m.EntityValue)
+			require.Equal(t, NewAlertID(rule, time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC), "siem"), m.AlertID)
+			require.Empty(t, m.Agents)
+			require.Empty(t, m.Observables)
+			require.Contains(t, GlobalRuleIDs(), tt.rule, "mọi tài khoản phải xem được")
+		})
+	}
+	require.Contains(t, GlobalRuleIDs(), HealthRuleID)
+	require.Len(t, GlobalRuleIDs(), 3, "thêm luật vào đây là cho mọi tài khoản xem nó")
+}
+
 // TestSystemAlertRejectsMissingFacts kiểm các trường hợp bên gọi điền thiếu.
 func TestSystemAlertRejectsMissingFacts(t *testing.T) {
 	agent := Agent{ID: testAgent, GroupID: testGroup}
@@ -106,6 +144,7 @@ func TestSystemAlertRejectsMissingFacts(t *testing.T) {
 		"thiếu Máy":                {Kind: KindCloneSuspected, Agent: agent},
 		"thiếu bản cài":            {Kind: KindAgentReplaced, MachineID: testMachine},
 		"khoá tạm thiếu tài khoản": {Kind: KindAccountLocked, MachineID: testMachine, Agent: agent},
+		"SIEM thiếu kết nối":       {Kind: KindSIEMUnreachable, MachineID: testMachine, Agent: agent},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := alert.Message()

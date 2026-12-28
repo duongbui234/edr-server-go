@@ -75,15 +75,16 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 #   /etc/edr/internal/*    volume chứng chỉ riêng cho từng dịch vụ
 #   /var/lib/edr-agent-sim  trạng thái SQLite của agent giả lập
 #   /etc/edr/console-tls    chứng chỉ và khoá HTTPS của Web Console
+#   /etc/edr/integration-key  khoá AES-256 cho bí mật kết nối ra ngoài (khoá riêng phía EDR)
 RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/edr/uninstall-key && \
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
       /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
       /out/fs/etc/edr/internal/event-search /out/fs/etc/edr/internal/alert-management \
-      /out/fs/etc/edr/internal/detection-engine && \
+      /out/fs/etc/edr/internal/detection-engine /out/fs/etc/edr/internal/integration-service && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
-    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls /out/fs/etc/edr/integration-key
 
 # ---- Tầng chạy chung: distroless static, không shell, không trình quản lý gói. ----
 # Ít thành phần thì ít lỗ hổng phải vá; không có shell thì kẻ tấn công chiếm
@@ -153,6 +154,19 @@ EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-alert-management", "healthcheck"]
 ENTRYPOINT ["/app/edr-alert-management"]
+
+# Integration Service phục vụ gRPC nội bộ cho API Gateway.
+FROM runtime AS edr-integration-service
+# Thư mục tệp khoá mã hoá bí mật mà "secret-key init" ghi (xem tầng build).
+# Image không có thư mục này thì volume integration-key thuộc root và job sinh
+# khoá, chạy bằng nonroot, bị từ chối ghi.
+COPY --from=build --chown=nonroot:nonroot /out/fs/etc/edr/integration-key /etc/edr/integration-key
+# Cổng gRPC mTLS nội bộ (EDR_INTEGRATION_SERVICE_GRPC_ADDR).
+EXPOSE 8080
+# Image không có curl, nên binary tự gọi /readyz của chính nó.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-integration-service", "healthcheck"]
+ENTRYPOINT ["/app/edr-integration-service"]
 
 # Detection engine chỉ gọi ra ngoài, chưa mở cổng nào ngoài cổng quản trị.
 FROM runtime AS edr-detection-engine

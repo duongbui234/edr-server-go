@@ -77,11 +77,12 @@ export async function newUser(admin: BrowserContext, browser: Browser, baseURL: 
 }
 
 // tabTo bấm Tab tới khi target nhận tiêu điểm, để bài thử chỉ dùng bàn phím mà không đếm cứng số lần Tab. Bấm 80
-// lần vẫn không tới thì phần tử đó không dùng được bằng bàn phím.
-export async function tabTo(page: Page, target: Locator) {
+// lần vẫn không tới thì phần tử đó không dùng được bằng bàn phím. key là "Shift+Tab" khi target đứng trước chỗ đang có
+// tiêu điểm, như thanh điều hướng so với tiêu đề trang.
+export async function tabTo(page: Page, target: Locator, key: "Tab" | "Shift+Tab" = "Tab") {
   await expect(target).toBeEnabled(); // Nút đang khoá thì Tab nhảy qua.
   for (let presses = 0; presses < 80; presses++) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
     if (await target.evaluate((node) => node === document.activeElement)) return;
   }
   throw new Error(`Không Tab tới được ${target}`);

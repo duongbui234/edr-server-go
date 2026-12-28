@@ -161,6 +161,19 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        integration-service:
+          # Integration Service nhận cảnh báo qua topic alert và nói chuyện với
+          # API Gateway qua gRPC, không import code của container khác (LLD 06.22).
+          files: ["**/internal/integrationservice/**", "**/cmd/edr-integration-service/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Integration Service không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/integrationservice
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
         detection-engine:
           # Detection engine đọc kho qua thư viện chung và phát cảnh báo qua hợp
           # đồng topic alert, không import code của bên nhận (LLD 06.16 mục 9).

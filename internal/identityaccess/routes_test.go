@@ -178,3 +178,37 @@ func TestAgentLifecycleRoutePermissions(t *testing.T) {
 		})
 	}
 }
+
+// TestIntegrationPermissions: cả ba vai trò xem được tình trạng tích hợp; chỉ
+// Administrator xem và sửa cấu hình SIEM hay quy tắc email (06.22 mục 10).
+func TestIntegrationPermissions(t *testing.T) {
+	action, ok := routeAction("GET", "/api/v1/integrations")
+	require.True(t, ok)
+	require.Equal(t, "integrations.read", action)
+	// Xem, lưu, gửi thử, gửi lại và huỷ gửi lại đều đòi quyền ghi: bảng này quyết định ai làm được.
+	for _, route := range []struct{ method, template string }{
+		{"GET", "/api/v1/integrations/siem"},
+		{"PUT", "/api/v1/integrations/siem"},
+		{"POST", "/api/v1/integrations/siem/test"},
+		{"POST", "/api/v1/integrations/siem/resends"},
+		{"POST", "/api/v1/integrations/siem/resends/{resend_id}/cancel"},
+	} {
+		action, ok := routeAction(route.method, route.template)
+		require.True(t, ok, "%s %s", route.method, route.template)
+		require.Equal(t, "integrations.write", action, "%s %s", route.method, route.template)
+	}
+	for _, tt := range []struct {
+		action          string // Tên hành động, đúng chuỗi của LLD.
+		analyst, reader bool   // SOC Analyst, Read-only có được làm không; Administrator luôn được.
+	}{
+		{action: "integrations.read", analyst: true, reader: true},
+		{action: "integrations.write"},
+		{action: "email_rules.write"},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			require.True(t, roleAllowed(contract.RoleAdministrator, tt.action))
+			require.Equal(t, tt.analyst, roleAllowed(contract.RoleSOCAnalyst, tt.action))
+			require.Equal(t, tt.reader, roleAllowed(contract.RoleReadOnly, tt.action))
+		})
+	}
+}

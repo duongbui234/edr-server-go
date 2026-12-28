@@ -10,7 +10,8 @@ import (
 )
 
 // Loại cảnh báo hệ thống, trùng giá trị cột kind trong outbox của Agent
-// Management (các loại agent.*) và Identity & Access (khoá tài khoản).
+// Management (các loại agent.*), Identity & Access (khoá tài khoản) và Integration
+// Service (các loại integration.*).
 const (
 	KindCloneSuspected = "agent.clone_suspected" // Hai máy cùng dùng danh tính của một Agent.
 	KindAgentReplaced  = "agent.replaced"        // Bản cài mới thay bản cài cũ của cùng Máy.
@@ -21,6 +22,9 @@ const (
 	KindAgentUninstalledWithoutCode = "agent.uninstalled_without_code" // Gỡ bằng mã hết hạn, đã bị huỷ, hoặc server không biết.
 	KindAgentUninstalledUnverified  = "agent.uninstalled_unverified"   // Không đối chiếu được mã vì database vừa khôi phục.
 	KindAccountLocked               = "account_temporarily_locked"     // Tài khoản quản trị nhập sai mật khẩu quá số lần.
+	// Hai loại về kết nối SIEM của Integration Service (06.22 mục 8).
+	KindSIEMUnreachable = "integration.siem_unreachable" // Không gửi được đều đặn quá 15 phút.
+	KindSIEMBacklog     = "integration.siem_backlog"     // Bản tin chờ sắp bị topic xoá, hoặc đã bị xoá.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -28,6 +32,20 @@ const (
 // cảnh báo tình trạng (06.19 mục 6.1). Không được đổi: đổi thì cảnh báo đang gộp tách làm
 // hai.
 const HealthRuleID = "d6582ac4-34d3-48de-a001-b429bc0fdf1b"
+
+// Hai rule_id cố định của cảnh báo kết nối SIEM (06.19 mục 3.2). Không được đổi, cùng lý do
+// với HealthRuleID.
+const (
+	siemUnreachableRuleID = "7ecaae7f-df4a-43cb-a468-6777ddcd695b"
+	siemBacklogRuleID     = "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a"
+)
+
+// GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
+// trạng phát hiện và hai loại về kết nối SIEM. Alert Management cho mọi tài khoản xem chúng,
+// kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
+func GlobalRuleIDs() []string {
+	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID}
+}
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
 // có dòng trong bảng luật của Detection engine, nhưng SOC vẫn lọc và mở nó như
@@ -101,10 +119,27 @@ var systemRules = map[string]systemRule{
 			"Tìm lần cấp mã của Máy này trong trang Kiểm toán.",
 		severity: SeverityMedium, riskScore: 40,
 	},
+	// Tên, mức độ và điểm theo 06.22 mục 8 (spec Phase 5, bảng "Cảnh báo hệ thống"). Mô tả
+	// không nêu địa chỉ SIEM: cảnh báo này ai cũng xem được, người cần xem mở trang Tích hợp.
+	KindSIEMUnreachable: {
+		id:    uuid.MustParse(siemUnreachableRuleID),
+		title: "Không gửi được cảnh báo tới SIEM",
+		description: "Quá 15 phút EDR không gửi được cảnh báo tới SIEM một cách đều đặn: không nối được, kết nối đứt liên tục, " +
+			"máy chủ không đóng kết nối để xác nhận, hoặc luồng gửi bị kẹt. SIEM có thể đang thiếu cảnh báo; " +
+			"bản tin chờ chỉ được giữ 7 ngày. Mở trang Tích hợp để xem lỗi.",
+		severity: SeverityMedium, riskScore: 50,
+	},
+	KindSIEMBacklog: {
+		id:    uuid.MustParse(siemBacklogRuleID),
+		title: "Bản tin chờ gửi SIEM sắp mất hoặc đã mất",
+		description: "Bản tin chờ gửi SIEM đã cũ quá 5 ngày nên sắp bị xoá khỏi hàng đợi (hạn 7 ngày), hoặc đã bị xoá " +
+			"trước khi gửi được. Sửa kết nối SIEM ngay; mở trang Tích hợp để xem phần còn chờ và phần đã mất.",
+		severity: SeverityHigh, riskScore: 70,
+	},
 }
 
-// SystemAlert là các dữ kiện mà Agent Management hoặc Identity & Access biết
-// lúc ra quyết định. Bên gọi chỉ điền dữ kiện; tên, mức độ và cách gộp do
+// SystemAlert là các dữ kiện mà Agent Management, Identity & Access hoặc Integration Service
+// biết lúc ra quyết định. Bên gọi chỉ điền dữ kiện; tên, mức độ và cách gộp do
 // Message lấy từ systemRules.
 type SystemAlert struct {
 	Kind         string    // Một trong các hằng Kind….
@@ -116,6 +151,10 @@ type SystemAlert struct {
 
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
 	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
+
+	// Connection là tên kết nối hỏng ("siem"). Bắt buộc với các loại integration.*: mỗi kết
+	// nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
+	Connection string
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
@@ -143,16 +182,22 @@ func (a SystemAlert) Message() (Message, error) {
 		CreatedAt:    a.OccurredAt, // Không lấy giờ hiện tại, để lần gửi lại giống hệt lần đầu.
 	}
 
-	var entity uuid.UUID
-	if a.Kind == KindAccountLocked {
+	var entity string // Giá trị của trường gộp; một phần của AlertID.
+	switch a.Kind {
+	case KindSIEMUnreachable, KindSIEMBacklog:
+		if a.Connection == "" {
+			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
+		}
+		m.EntityFields, entity = []string{"edr.integration"}, a.Connection // Không có Máy nào liên quan.
+	case KindAccountLocked:
 		if a.UserID == uuid.Nil {
 			return Message{}, errors.New("cảnh báo khoá tài khoản thiếu user_id")
 		}
-		m.EntityFields, entity = []string{"user.uid"}, a.UserID
+		m.EntityFields, entity = []string{"user.uid"}, a.UserID.String()
 		if a.Username != "" {
 			m.Observables = []Observable{{Name: "user.name", Type: ObservableUser, Value: a.Username}}
 		}
-	} else {
+	default:
 		if a.MachineID == uuid.Nil || a.Agent.ID == uuid.Nil {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu machine_id hoặc agent_id", a.Kind)
 		}
@@ -161,18 +206,18 @@ func (a SystemAlert) Message() (Message, error) {
 		m.Agents = []Agent{agent}
 		switch {
 		case a.Kind == KindCloneSuspected:
-			m.EntityFields, entity = []string{"edr.agent_id"}, a.Agent.ID
+			m.EntityFields, entity = []string{"edr.agent_id"}, a.Agent.ID.String()
 		case groupedByAgentGroup(a.Kind) && a.Agent.GroupID != uuid.Nil:
 			// Cài mới hoặc thanh lý hàng trăm Máy trong một ngày chỉ nên thành
 			// một dòng, nếu không các dòng này che mất cảnh báo thật.
-			m.EntityFields, entity = []string{"edr.group_id"}, a.Agent.GroupID
+			m.EntityFields, entity = []string{"edr.group_id"}, a.Agent.GroupID.String()
 		default:
 			// Mỗi Máy một dòng: KindAgentReplaced và hai loại gỡ cần xem lại. Cũng
 			// là KindAgentEnrolled khuôn cũ, vốn không ghi nhóm.
-			m.EntityFields, entity = []string{"edr.machine_id"}, a.MachineID
+			m.EntityFields, entity = []string{"edr.machine_id"}, a.MachineID.String()
 		}
 	}
-	m.EntityValue = entity.String()
+	m.EntityValue = entity
 	m.AlertID = NewAlertID(rule.id, WindowStart(a.OccurredAt, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
 	return m, nil
 }
@@ -182,8 +227,8 @@ func groupedByAgentGroup(kind string) bool {
 	return kind == KindAgentEnrolled || kind == KindAgentUnenrolled || kind == KindAgentUninstalled
 }
 
-// Record dựng bản ghi Kafka khuôn hiện tại cho cảnh báo hệ thống, để Agent
-// Management và Identity & Access gửi từ outbox của mình. Cùng một SystemAlert
+// Record dựng bản ghi Kafka khuôn hiện tại cho cảnh báo hệ thống, để Agent Management,
+// Identity & Access và Integration Service gửi từ outbox của mình. Cùng một SystemAlert
 // luôn cho cùng key và value, nên gửi lại không sinh cảnh báo mới.
 //
 // Lỗi luôn là *UnsendableError: Kind lạ, thiếu ID bắt buộc của loại đó (xem

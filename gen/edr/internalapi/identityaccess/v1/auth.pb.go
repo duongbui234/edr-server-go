@@ -2540,9 +2540,9 @@ type ListAuditRecordsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*AuditRecord         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                       // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
 	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`           // Rỗng khi hết.
-	Sources       []*AuditSource         `protobuf:"bytes,3,rep,name=sources,proto3" json:"sources,omitempty"`                                   // Bốn nơi gửi mốc, theo thứ tự tên.
+	Sources       []*AuditSource         `protobuf:"bytes,3,rep,name=sources,proto3" json:"sources,omitempty"`                                   // Năm nơi gửi mốc, theo thứ tự tên.
 	RejectedCount int64                  `protobuf:"varint,4,opt,name=rejected_count,json=rejectedCount,proto3" json:"rejected_count,omitempty"` // Số bản tin kho gom đã từ chối, không theo bộ lọc.
-	CompleteUntil *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=complete_until,json=completeUntil,proto3" json:"complete_until,omitempty"`  // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
+	CompleteUntil *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=complete_until,json=completeUntil,proto3" json:"complete_until,omitempty"`  // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

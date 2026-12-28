@@ -128,6 +128,9 @@ func runWithPostgres(m *testing.M) int {
 			"EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD":   password,
 			"EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD": password,
 			"EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD":   password,
+			// provision.sh chạy với "set -u" nên đòi mật khẩu của mọi service, kể cả service bài test không dùng.
+			"EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD": password,
+			"EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD":   password,
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},

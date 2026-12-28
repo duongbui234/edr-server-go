@@ -103,6 +103,19 @@ login() {
   fi
 }
 
+# logout đóng phiên đang giữ. Một tài khoản chỉ được 3 phiên cùng lúc (mặc định của Identity & Access) và
+# đăng nhập lại không đóng phiên cũ, nên bài đăng nhập quá ba lần phải đóng phiên trước khi đăng nhập tiếp,
+# không thì lần thứ tư bị từ chối bằng LOGIN_DENIED chung chung.
+logout() {
+  local status
+  status="$(curl -sk --max-time 15 -b "$tmp/jar" -o /dev/null -w '%{http_code}' -X POST \
+    -H "Origin: $upgrade_origin" -H "X-CSRF-Token: $csrf" "$upgrade_origin/api/v1/auth/logout")"
+  if [[ "$status" != 204 ]]; then
+    echo "✘ đăng xuất Administrator của bài thử: HTTP $status" >&2
+    exit 1
+  fi
+}
+
 # get_status in mã HTTP của GET $1 bằng phiên đang giữ.
 get_status() {
   curl -sk --max-time 15 -b "$tmp/jar" -o /dev/null -w '%{http_code}' "$upgrade_origin/api/v1$1"

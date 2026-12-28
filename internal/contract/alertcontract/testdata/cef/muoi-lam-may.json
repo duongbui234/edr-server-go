@@ -1,0 +1,147 @@
+{
+  "class_uid": 2004,
+  "category_uid": 2,
+  "type_uid": 200401,
+  "activity_id": 1,
+  "is_alert": true,
+  "severity_id": 4,
+  "risk_score": 50,
+  "time": 1797757216000,
+  "start_time": 1797757201000,
+  "end_time": 1797757215000,
+  "count": 15,
+  "finding_info": {
+    "uid": "3754b13b8ecf365b0a77c486dcb7cf9335d04ab4debc6df63098446de718ecb7",
+    "title": "IP đăng nhập sai quá 10 lần",
+    "analytic": {
+      "uid": "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f",
+      "name": "IP đăng nhập sai quá 10 lần",
+      "type_id": 1,
+      "version": "3"
+    },
+    "attacks": [
+      {
+        "technique": {
+          "uid": "T1110"
+        }
+      }
+    ]
+  },
+  "observables": [
+    {
+      "name": "src_endpoint.ip",
+      "type_id": 2,
+      "value": "198.51.100.7"
+    }
+  ],
+  "metadata": {
+    "uid": "44444444-4444-4444-8444-444444444444",
+    "version": "1.4.0",
+    "product": {
+      "name": "EDR Server",
+      "vendor_name": "EDR Server"
+    }
+  },
+  "edr": {
+    "source": "rule",
+    "entity": {
+      "fields": [
+        "edr.group_id"
+      ],
+      "value": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21"
+    },
+    "partial": false,
+    "agents": [
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000001",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-01",
+        "last_seen": 1797757201000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000002",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-02",
+        "last_seen": 1797757202000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000003",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-03",
+        "last_seen": 1797757203000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000004",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-04",
+        "last_seen": 1797757204000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000005",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-05",
+        "last_seen": 1797757205000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000006",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-06",
+        "last_seen": 1797757206000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000007",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-07",
+        "last_seen": 1797757207000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000008",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-08",
+        "last_seen": 1797757208000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000009",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-09",
+        "last_seen": 1797757209000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000010",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-10",
+        "last_seen": 1797757210000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000011",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-11",
+        "last_seen": 1797757211000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000012",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-12",
+        "last_seen": 1797757212000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000013",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-13",
+        "last_seen": 1797757213000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000014",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-14",
+        "last_seen": 1797757214000
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000015",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT-15",
+        "last_seen": 1797757215000
+      }
+    ]
+  }
+}

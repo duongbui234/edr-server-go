@@ -205,7 +205,8 @@ rewind() {
 # wait_ready chờ /readyz của các service đọc và nhận dữ liệu, tối đa 90 giây.
 wait_ready() {
   local deadline=$((SECONDS + 90)) svc
-  for svc in agent-management agent-gateway identity-access event-search alert-management detection-engine api-gateway; do
+  for svc in agent-management agent-gateway identity-access event-search alert-management detection-engine \
+    integration-service api-gateway; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || return 1
       sleep 1

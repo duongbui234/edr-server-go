@@ -84,9 +84,9 @@ func TestDecodeRejectsBadMessages(t *testing.T) {
 	}
 }
 
-// TestDecodeAcceptsEverySender: đúng năm nơi được gửi qua topic.
+// TestDecodeAcceptsEverySender: đúng sáu nơi được gửi qua topic.
 func TestDecodeAcceptsEverySender(t *testing.T) {
-	for _, service := range []string{"agent-management", "detection-engine", "alert-management", "event-search", "edr-dlq"} {
+	for _, service := range []string{"agent-management", "detection-engine", "alert-management", "event-search", "integration-service", "edr-dlq"} {
 		var body map[string]any
 		require.NoError(t, json.Unmarshal([]byte(validBody), &body))
 		body["service"] = service
