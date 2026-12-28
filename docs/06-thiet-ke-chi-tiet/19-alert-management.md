@@ -1804,7 +1804,7 @@ Có dòng vừa thành `rejected` thì cùng giao dịch với `mark_rejected` t
 
 ### 21.2 Đối soát và khôi phục (điểm g)
 
-Mỗi 5 phút, và ngay sau lần gọi thành công đầu tiên sau một đợt hỏng, Alert Management gửi khoá, kèm `matched_at`, của mọi dòng khớp trong 24 giờ qua mà nó coi là đã giao, 1.000 khoá một lần. Integration Service trả các khoá chưa tới nó: không mục nào đã có email, cũng không mục nào của lần khớp đó hay mới hơn ([06.22 mục 25.2](22-integration-service.md#252-grpc-emailproto)); những dòng đó thành `pending` và `redelivery`. Đây là lượt hỏi định kỳ, không phải thử lại một bản ghi.
+Mỗi 5 phút, và ngay sau lần gọi thành công đầu tiên sau một đợt hỏng, Alert Management gửi khoá, kèm `matched_at`, của mọi dòng khớp trong 24 giờ qua mà nó coi là đã giao, 1.000 khoá một lần. Integration Service trả các khoá chưa tới nó: không mục nào đã có email, cũng không mục nào của đúng lần khớp đó ([06.22 mục 25.2](22-integration-service.md#252-grpc-emailproto)); những dòng đó thành `pending` và `redelivery`. Đây là lượt hỏi định kỳ, không phải thử lại một bản ghi.
 
 ```sql
 -- name: reconcile_page

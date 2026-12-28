@@ -1330,7 +1330,7 @@ ORDER BY i.rule_id, i.subject_id, a.address, i.item_id -- Một bản cho mỗi 
 ON CONFLICT DO NOTHING; -- Người này đã có email của cảnh báo đó.
 ```
 
-Cảnh báo mới thành một mục cho mỗi người nhận hiện tại của quy tắc. Cả cặp quy tắc và cảnh báo bị bỏ qua khi còn mục `holds` (đã có email), hay đã có mục của đúng lần khớp đó hoặc lần mới hơn (giao lại không sinh dòng lịch sử thứ hai; mục có `matched_at` ở tương lai quá 5 phút do đồng hồ lùi không tính):
+Cảnh báo mới thành một mục cho mỗi người nhận hiện tại của quy tắc. Cả cặp quy tắc và cảnh báo bị bỏ qua khi còn mục `holds` (đã có email), hay đã có mục của đúng lần khớp đó, tức trùng `matched_at` (giao lại không sinh dòng lịch sử thứ hai). Cả hai giá trị do Alert Management ghi nên so bằng không lệ thuộc đồng hồ của máy nào:
 
 - `too_old` (Q35) thì mục đóng ngay là `too_old`; tuổi từ 24 giờ trở lên thì `failed` `EXPIRED`. Cả hai không chặn cặp.
 - Còn lại thì `pending`, đến hạn ở cuối cửa sổ gom đang mở của (quy tắc, người nhận), chưa có cửa sổ thì sau `digest_minutes`. Cảnh báo Nghiêm trọng mang cờ `immediate`: việc giành (mục 22.2) được lấy nó trước hạn khi cặp còn dưới trần.
@@ -1338,8 +1338,8 @@ Cảnh báo mới thành một mục cho mỗi người nhận hiện tại củ
 ```sql
 -- name: insert_matches
 -- $1: mảng JSON theo thứ tự yêu cầu; ord là số thứ tự, alert_id viết hex, age_seconds là tuổi của lần khớp,
--- các khoá còn lại là trường cùng tên của EmailMatch. $2: bây giờ; $3: bây giờ cộng 5 phút (cửa sổ dài nhất, cũng là
--- dung sai cho matched_at ở tương lai); $4, $5: send_id của đợt bỏ vì quá cũ và đợt bỏ vì hết hạn ở lần nhận này.
+-- các khoá còn lại là trường cùng tên của EmailMatch. $2: bây giờ; $3: bây giờ cộng 5 phút (cửa sổ dài nhất);
+-- $4, $5: send_id của đợt bỏ vì quá cũ và đợt bỏ vì hết hạn ở lần nhận này.
 WITH m AS (
   SELECT x.*, decode(x.alert_id, 'hex') AS subject_id, r.name AS rule_name, r.group_id AS rule_group_id, r.recipients,
     r.digest_minutes
@@ -1350,7 +1350,7 @@ WITH m AS (
   JOIN email_rule r ON r.rule_id = x.rule_id
   WHERE NOT EXISTS (SELECT FROM email_item i -- Đã có email (Q6), hay lần khớp này đã tới đây: bỏ qua cả cặp.
     WHERE i.rule_id = x.rule_id AND i.subject_id = decode(x.alert_id, 'hex')
-      AND (i.holds OR i.matched_at BETWEEN x.matched_at AND $3))
+      AND (i.holds OR i.matched_at = x.matched_at))
 )
 INSERT INTO email_item (rule_id, rule_name, rule_group_id, subject_id, address, severity_id, detection_name, machine_count,
   hostnames, group_names, event_count, first_seen_at, last_seen_at, matched_at, topic_at, closed, immediate,
@@ -1954,7 +1954,7 @@ message EmailRuleNotice {
 message EmailMatchKey {
   string rule_id = 1; // Quy tắc.
   bytes alert_id = 2; // Cảnh báo.
-  google.protobuf.Timestamp matched_at = 3; // Lần khớp đang hỏi; mục đóng của lần khớp cũ hơn không tính là có.
+  google.protobuf.Timestamp matched_at = 3; // Lần khớp đang hỏi; mục đã đóng của lần khớp khác không tính là có.
 }
 
 message DeliverEmailMatchesRequest {
@@ -2137,12 +2137,12 @@ Câu cho đối soát và trang:
 
 ```sql
 -- name: missing_keys
--- $1, $2, $3: mảng song song (rule_id, alert_id, matched_at); $4: bây giờ cộng 5 phút. Khoá được coi là có khi còn mục
--- holds, hay có mục của đúng lần khớp đó hoặc lần mới hơn. Cùng điều kiện với insert_matches, nên giao lại không lặp vòng.
+-- $1, $2, $3: mảng song song (rule_id, alert_id, matched_at). Khoá được coi là có khi còn mục holds, hay có mục của
+-- đúng lần khớp đó. Cùng điều kiện với insert_matches, nên khoá đã giao lại một lần thì không bị báo thiếu nữa.
 SELECT k.rule_id, k.alert_id, k.matched_at
 FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
 WHERE NOT EXISTS (SELECT FROM email_item i WHERE i.rule_id = k.rule_id AND i.subject_id = k.alert_id
-  AND (i.holds OR i.matched_at BETWEEN k.matched_at AND $4));
+  AND (i.holds OR i.matched_at = k.matched_at));
 ```
 
 ```sql
@@ -2396,7 +2396,7 @@ Ngày 28/12/2026, sau lượt sửa theo review thứ ba. Các khối được t
   - Một người nhận lỗi tạm khi có 40 cảnh báo: người kia nhận 10 thư và một thư gom 30; người lỗi sau đó nhận một thư 40.
   - Tăng lên Nghiêm trọng khi chờ gom rồi cập nhật lại: một thư gửi ngay. Cảnh báo đóng bị bỏ khỏi thư gom; cảnh báo Nghiêm trọng đã đóng đi sớm vẫn được gửi.
   - Cặp đã hỏng và mục đóng hết: cảnh báo mới theo cửa sổ gom. Còn mục cũ chờ thì giữ số lượt hỏng.
-  - `missing_keys` và giao lại: lần khớp mới đã mất được báo thiếu dù còn mục đóng cũ; giao lại cùng lần khớp không sinh dòng thứ hai; mục có `matched_at` ở tương lai không chặn lần khớp mới.
+  - `missing_keys` và giao lại: lần khớp mới đã mất được báo thiếu dù còn mục đóng cũ; giao lại cùng lần khớp không sinh dòng thứ hai; đồng hồ lùi không chặn lần khớp mới.
   - Đổi nhóm và người nhận, một lần hay hai lần lưu: người mới không nhận mục của nhóm cũ.
   - Nhả lượt bỏ dở: lượt mới giành được để yên; lượt đã nhả không ghi được dấu chấm; `release_pair` không đụng lượt khác.
   - Trigger làm một mục lỗi `23514`: quét chung lỗi, quét từng cặp vẫn đóng được cặp khác.
