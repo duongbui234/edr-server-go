@@ -38,6 +38,8 @@
 
 **Thay đổi 28/12/2026** **Đã chốt** (tự duyệt, 28/12/2026): duyệt riêng phần tệp STIX để viết ticket 20, gồm Đ39, Đ49, Đ50, Đ51 và mục 18, 19, phần tệp của mục 25.1. Các vòng review 2 đến 6 không nêu lỗi nào ở phần này; phần này không đụng Đ40, Đ53 hay câu nào đang hỏi người dùng. Phần danh sách của nguồn (mục 20 đến 23) còn là bản nháp.
 
+**Thay đổi 28/12/2026** Theo review độc lập vòng 7, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) bỏ `mirror_seq`, `base_seq`, `full_pull`, `outdated` của hai dòng trên: khôi phục Integration Service thì xoá bản chép; (2) lượt giao lại rỗng không làm gì. Sửa theo: mục 20, 21.1, 21.2, 21.5, 25.1, 29. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -752,10 +754,6 @@ ALTER TABLE ioc_entry ADD COLUMN source_version timestamptz;
 -- PostgreSQL không ghi lại bảng.
 ALTER TABLE ioc_list ADD COLUMN held boolean NOT NULL DEFAULT false;
 
--- mirror_seq: số của bản chép ở lần giao đã nhận gần nhất, do Integration Service đếm (mục 21.2).
--- NULL với danh sách tệp.
-ALTER TABLE ioc_list ADD COLUMN mirror_seq bigint;
-
 -- Trí nhớ thu hồi của danh sách nguồn (Q10). Tách khỏi ioc_entry vì lần kéo đêm có thể bỏ
 -- giá trị rồi đêm sau đưa lại: dấu thu hồi phải còn đó.
 CREATE TABLE ioc_source_revocation (
@@ -785,7 +783,7 @@ SET LOCAL lock_timeout = '5s';
 DELETE FROM ioc_list WHERE source_id IS NOT NULL;
 DROP TABLE ioc_source_tombstone, ioc_source_revocation;
 ALTER TABLE ioc_entry DROP COLUMN source_version;
-ALTER TABLE ioc_list DROP COLUMN mirror_seq, DROP COLUMN held, DROP COLUMN source_id;
+ALTER TABLE ioc_list DROP COLUMN held, DROP COLUMN source_id;
 ```
 
 Dữ liệu sẵn có: hai cột thêm vào đều cho phép NULL, không backfill. `ioc_list` chỉ vài chục dòng nên tạo chỉ mục trong giao dịch là đủ nhanh.
@@ -806,7 +804,7 @@ Trong một giao dịch:
 
 1. Khoá dòng luật "Đối chiếu IoC" (`lockIocRule`, mục 3.4). Thu hồi, loại trừ và nhập tệp xếp hàng cùng khoá này.
 2. Nguồn có trong `ioc_source_tombstone` thì trả `IOC_SOURCE_DELETED`.
-3. Tìm danh sách theo `source_id`; chưa có thì tạo. Tên danh sách là tên nguồn, đổi tên nguồn thì đổi theo; trùng tên danh sách khác thì trả `IOC_LIST_NAME_TAKEN`. Bản giao xây trên một bản chép cũ hơn bản danh sách đã nhận thì dừng ở đây, không ghi gì (mục 21.2).
+3. Tìm danh sách theo `source_id`; chưa có thì tạo. Tên danh sách là tên nguồn, đổi tên nguồn thì đổi theo; trùng tên danh sách khác thì trả `IOC_LIST_NAME_TAKEN`.
 4. Đọc các dòng của danh sách, giá trị được giao đang được đối chiếu ở đâu, các loại trừ, trí nhớ thu hồi.
 5. Xoá trí nhớ của giá trị có `live_version` mới hơn lúc thu hồi (mục 23), trừ lượt `restore_only`. `live_version` là `modified` lớn nhất của riêng các đối tượng **còn hạn** mang giá trị; giá trị đã hết hạn thì không có. Dùng `source_version` (mọi đối tượng) thì một chỉ dấu được nguồn kết thúc bằng phiên bản mới, cùng một chỉ dấu cũ còn hạn mang đúng giá trị đó, ghép lại thành "phiên bản mới, còn hạn" và làm giá trị đã thu hồi sống lại.
 6. Tính kế hoạch trong Go (mục 21.2): giữ gì, thêm gì, sửa gì, gỡ gì.
@@ -829,6 +827,7 @@ Hàm thuần `planSourceApply`, có test theo bảng. Ký hiệu:
 lost = {v ∈ M : v ∉ I, hoặc hạn mới sớm hơn hạn đang giữ và còn dưới 7 ngày}     # mục 21.3
 giữ  = |lost| > accept_removal_up_to  và  (held  hoặc  2·|lost| > |M|)
 
+nếu restore_only và I rỗng: dừng, không đổi gì   # bản rỗng không thêm được gì mà còn bật cờ giữ
 nếu restore_only:                             # lượt giao lại, không đi sau một lượt kéo
     held  = held hoặc giữ                     # tính trên M trước khi thêm; chỉ bật, không thả
     cũ    = {v ∈ I⁺ : danh sách có dòng v, kể cả đã hết hạn, mang phiên bản mới hơn bản được giao}
@@ -860,9 +859,7 @@ dropped = |I⁺| − |I⁺ ∩ đích|                  # số bị bỏ vì tr�
 | Xác nhận | sai | Số người bấm đã thấy | Khi số mất không lớn hơn số đó | Có |
 | Giao lại lúc khởi động và hằng ngày | đúng | 0 | Không bao giờ | Không |
 
-**Bản chép cũ bị từ chối.** Mỗi lần áp một lượt kéo vào bản chép, Integration Service tăng `mirror_seq` của nguồn. Đầu stream mang `mirror_seq` đang giao, `base_seq` là số lớn nhất service biết Detection engine **đã nhận**, và `full_pull` khi bản giao đi sau một lượt kéo toàn bộ. Detection engine ghi số đã nhận vào `ioc_list.mirror_seq`; bản giao không phải `full_pull` mà có `base_seq` nhỏ hơn số đang ghi thì không đổi gì và trả `outdated`. Lượt kéo toàn bộ được miễn vì nội dung của nó đọc lại trọn từ server nên đứng một mình. Đừng gộp hai điều này bằng một số 0: bản sao lưu chụp trước lần giao đầu cũng mang `base_seq = 0`. Đó là lúc Integration Service vừa khôi phục về bản cũ: bản chép thiếu những gì danh sách đã nhận, gồm cả lần nguồn gỡ hay thu hồi, dù đã được cộng thêm vài lượt kéo phần mới. Số đã nhận chỉ do lần giao có `restore_only = false` ghi, vì lượt giao lại không đưa danh sách về đúng bản chép. So hai số đếm nên không phụ thuộc đồng hồ máy nào. Detection engine khôi phục về bản cũ thì số của nó nhỏ hơn, nên mọi lần giao vẫn vào. Mất phản hồi của một lần giao sau lượt kéo cũng làm lần kế bị `outdated`; Integration Service đáp bằng một lượt kéo toàn bộ ([06.22 mục 39.4](22-integration-service.md#394-áp-vào-bản-chép-và-giao)).
-
-`restore_only` tồn tại vì bản chép được giao lại có thể chứa phần gỡ chưa từng được giao (một lượt kéo giao hỏng rồi nguồn bị tắt). Nó vẫn đặt `held` khi bản chép làm mất quá nửa: nếu chỉ thêm mà không đặt, phần thêm làm mẫu số lớn lên và lần giao kế gỡ sạch giá trị cũ mà không ai xác nhận. Đặt cờ không gây kẹt, vì khi không còn gì để mất thì lần giao thường tự thả.
+`restore_only` tồn tại vì bản chép được giao lại có thể chứa phần gỡ chưa từng được giao (một lượt kéo giao hỏng rồi nguồn bị tắt). Bản chép **cũ hơn** danh sách chỉ có khi Integration Service vừa khôi phục; thủ tục khôi phục xoá bản chép và buộc đọc lại trọn từ server trước khi giao gì ([06.22 mục 44.3](22-integration-service.md#443-khôi-phục-postgresql-điểm-g)), nên Detection engine không phải tự nhận ra điều đó. Nó vẫn đặt `held` khi bản chép làm mất quá nửa: nếu chỉ thêm mà không đặt, phần thêm làm mẫu số lớn lên và lần giao kế gỡ sạch giá trị cũ mà không ai xác nhận. Đặt cờ không gây kẹt, vì khi không còn gì để mất thì lần giao thường tự thả.
 
 ### 21.3 Chốt "mất quá nửa" (Đ40)
 
@@ -906,9 +903,8 @@ SELECT e.value, e.kind, e.severity_id, e.description, e.expires_at, e.source_ver
        e.expires_at > now() AS unexpired
 FROM ioc_entry AS e WHERE e.list_id = $1;
 
--- Đang giữ không, và bản chép nào đã áp. Khoá luật đã xếp hàng mọi lần ghi danh sách, nên không
--- cần khoá dòng.
-SELECT held, mirror_seq FROM ioc_list WHERE list_id = $1;
+-- Đang giữ không. Khoá luật đã xếp hàng mọi lần ghi danh sách, nên không cần khoá dòng.
+SELECT held FROM ioc_list WHERE list_id = $1;
 
 -- Chỗ đã bị chiếm. $1: danh sách của nguồn này, NULL khi chưa có. Số đầu là dòng của nguồn
 -- khác (cho cap); số sau là |O|, giá trị khác nhau đang được đối chiếu ở danh sách khác.
@@ -962,10 +958,9 @@ RETURNING e.value,
   e.revoked_at IS NULL AND e.expires_at > now()
     AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value) AS active;
 
--- Ghi trạng thái giữ và số bản chép sau mỗi lần giao được áp. Lượt restore_only chỉ bật cờ, không
--- tắt, và truyền $3 bằng số đang ghi (mục 21.2). Không đổi thứ được đối chiếu.
-UPDATE ioc_list SET held = $2, mirror_seq = $3 WHERE list_id = $1
-  AND (held IS DISTINCT FROM $2 OR mirror_seq IS DISTINCT FROM $3);
+-- Ghi trạng thái giữ sau mỗi lần giao; lượt restore_only chỉ bật, không tắt (mục 21.2). Không đổi
+-- thứ được đối chiếu.
+UPDATE ioc_list SET held = $2 WHERE list_id = $1 AND held IS DISTINCT FROM $2;
 
 -- DeleteSourceIocList, cùng khoá luật, change_seq và kiểm toán như mọi thao tác danh sách.
 -- Không có gì để xoá thì không tăng change_seq và không ghi kiểm toán.
@@ -1109,7 +1104,7 @@ Thêm vào khối Protobuf của [06.16 mục 10](16-detection-engine-va-luat.md
 // Thêm vào service DetectionEngineService. Hai RPC đầu chỉ nhận danh tính integration-service.
 
   // ApplySourceIocList thay nội dung danh sách của một nguồn IoC bằng trọn nội dung được giao
-  // (06.17 mục 21). Lỗi: INVALID_ARGUMENT (thiếu đầu stream hay mirror_seq, số giá trị không khớp, giá trị sai
+  // (06.17 mục 21). Lỗi: INVALID_ARGUMENT (thiếu đầu stream, số giá trị không khớp, giá trị sai
   // dạng, quá 100.000); FAILED_PRECONDITION (IOC_SOURCE_DELETED, IOC_LIST_NAME_TAKEN);
   // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được. Lỗi nào thì
   // danh sách giữ nguyên. Bản bị chốt giữ (mục 21.3) không phải lỗi: OK với held = true.
@@ -1141,13 +1136,6 @@ message SourceIocHeader {
   // restore_only: lượt giao lại lúc khởi động và hằng ngày. Chỉ thêm và gia hạn, không gỡ, không
   // thả cờ giữ (mục 21.2). Sai ở lượt giao sau một lượt kéo và ở lượt xác nhận.
   bool restore_only = 8;
-  // mirror_seq: số của bản chép đang giao, Integration Service tăng mỗi lần áp một lượt kéo. Từ 1.
-  uint64 mirror_seq = 9;
-  // base_seq: số lớn nhất Integration Service biết Detection engine đã nhận; 0 khi chưa lần nào.
-  // Nhỏ hơn số danh sách đang ghi thì cả lần giao bị bỏ, trừ khi full_pull (mục 21.2).
-  uint64 base_seq = 10;
-  // full_pull: bản giao đi sau một lượt kéo toàn bộ. Sai ở kéo phần mới, giao lại và xác nhận.
-  bool full_pull = 11;
 }
 
 // Một khối giá trị của stream giao.
@@ -1177,7 +1165,6 @@ message ApplySourceIocListResponse {
   uint32 removed = 6; // Số dòng đã gỡ; 0 khi giữ lại.
   uint32 dropped = 7; // Bị bỏ vì trần.
   string scan_id = 8; // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
-  bool outdated = 9; // true: bản giao xây trên bản chép cũ hơn danh sách; không ghi gì.
 }
 
 // Xoá danh sách của một nguồn.
@@ -1267,7 +1254,7 @@ Không biến môi trường mới ở Detection engine. Số đo thêm: `edr_io
 | Seam | Kịch bản | Dấu hiệu đúng |
 | --- | --- | --- |
 | Unit + fuzz `internal/iocread` | Mỗi lý do ở mục 18.2; NUL trong `id`, năm 0000 và 10000; hai phiên bản cùng `id` mà bản mới đã thu hồi; bản thu hồi không có `pattern`; mẫu "và", "hoặc" hai tầng, `IN`, `/32`, khoá `sha256`; mẫu 65 KB, ngoặc 1.000 tầng (Đ39, Đ50, Đ51) | Đúng mã; không panic, không quá trần bộ nhớ |
-| Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất; giao hai lần cùng một nội dung khác hẳn, rồi "Bỏ" và thêm dần: vẫn giữ; cả danh sách rút hạn còn 25 giờ: giữ; đang giữ: thêm dần rồi nguồn trả rỗng hay trả lại bản cũ, hạn hết dần, SOC loại trừ hay thu hồi: không gỡ giá trị đang đối chiếu nào khi chưa xác nhận; `restore_only` với bản chép cũ hơn: không gỡ, không rút hạn; thu hồi trong lúc giữ không sống lại ở lần giao cùng phiên bản; `restore_only` với bản chép bỏ quá nửa: đặt cờ giữ, lần giao thường kế tiếp không gỡ gì; thu hồi rồi phiên bản mới chỉ tới bằng `restore_only`: lần giao thường bỏ dấu thu hồi; nguồn đã cho hết hạn rồi giao lại bản chép cũ: không sống lại; đang giữ: thu hồi rồi nguồn phát hành bản mới đã hết hạn: vẫn thu hồi; `base_seq` nhỏ hơn số đang ghi (giao lại, xác nhận, kéo phần mới): `outdated`, không đổi gì; `full_pull`: vẫn áp; bản sao lưu chụp trước lần giao đầu (`base_seq = 0`): `outdated`; hai chỉ dấu cùng giá trị, chỉ dấu mới hơn được kết thúc, chỉ dấu cũ còn hạn: vẫn thu hồi; A 20.000, B trùng A 15.000, tay 15.000: A giữ đủ (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
+| Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất; giao hai lần cùng một nội dung khác hẳn, rồi "Bỏ" và thêm dần: vẫn giữ; cả danh sách rút hạn còn 25 giờ: giữ; đang giữ: thêm dần rồi nguồn trả rỗng hay trả lại bản cũ, hạn hết dần, SOC loại trừ hay thu hồi: không gỡ giá trị đang đối chiếu nào khi chưa xác nhận; `restore_only` với bản chép cũ hơn: không gỡ, không rút hạn; thu hồi trong lúc giữ không sống lại ở lần giao cùng phiên bản; `restore_only` với bản chép bỏ quá nửa: đặt cờ giữ, lần giao thường kế tiếp không gỡ gì; thu hồi rồi phiên bản mới chỉ tới bằng `restore_only`: lần giao thường bỏ dấu thu hồi; nguồn đã cho hết hạn rồi giao lại bản chép cũ: không sống lại; đang giữ: thu hồi rồi nguồn phát hành bản mới đã hết hạn: vẫn thu hồi; `restore_only` không mang giá trị nào: không đổi gì, không bật cờ giữ; hai chỉ dấu cùng giá trị, chỉ dấu mới hơn được kết thúc, chỉ dấu cũ còn hạn: vẫn thu hồi; A 20.000, B trùng A 15.000, tay 15.000: A giữ đủ (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
 | Tích hợp Detection engine | Nhập tệp STIX: tệp 2.0, JSON hỏng, quá trần, không còn giá trị (Đ49) | Từ chối cả tệp đúng mã; CSV cũ không đổi |
 | Tích hợp Detection engine | 37.000 giá trị giao, 9.000 nhập tay; thêm nguồn thứ hai và thứ ba | Giữ 20.000 mới nhất, `dropped` = 17.000; nhập tay vẫn được; tổng nguồn ≤ 40.000 |
 | Tích hợp Detection engine | Thu hồi, giao lại cùng phiên bản, phiên bản cũ, bỏ rồi đưa lại, phiên bản mới; hai đối tượng cùng giá trị; thu hồi song song lần giao (Đ53) | Theo mục 23 |
