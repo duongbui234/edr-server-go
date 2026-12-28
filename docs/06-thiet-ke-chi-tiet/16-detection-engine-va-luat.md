@@ -1460,6 +1460,18 @@ service DetectionEngineService {
   // nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
   // IoC, hoặc không ghi được.
   rpc DeleteIocList(DeleteIocListRequest) returns (DeleteIocListResponse);
+  // ApplySourceIocList nhận cả danh sách IoC của một nguồn tin, do Integration Service giao (06.17 mục 21, Đ38). Luồng
+  // gồm một tin header đứng đầu rồi các tin chunk; tổng số giá trị phải đúng header.value_count. Detection engine so với
+  // danh sách của nguồn trong một giao dịch, giữ lại khi một nửa giá trị đang đối chiếu sẽ mất, rồi giao việc đối chiếu
+  // lùi cho giá trị mới có hiệu lực. Chỉ danh tính mTLS integration-service được gọi. Lỗi: INVALID_ARGUMENT khi header
+  // thiếu hay sai, thiếu hay thừa giá trị, hoặc một giá trị sai khuôn (cả lần giao bị từ chối, không ghi gì);
+  // FAILED_PRECONDITION (IOC_SOURCE_DELETED) khi nguồn đã bị xoá; ALREADY_EXISTS (IOC_LIST_NAME_TAKEN) khi một danh sách
+  // khác đã mang tên nguồn; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được.
+  rpc ApplySourceIocList(stream ApplySourceIocListRequest) returns (ApplySourceIocListResponse);
+  // DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
+  // Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
+  // Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+  rpc DeleteSourceIocList(DeleteSourceIocListRequest) returns (DeleteSourceIocListResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -1810,6 +1822,9 @@ message IocList {
   // Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
   int64 retro_remaining_seconds = 11; // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc đang chạy.
   bool retro_incomplete = 12; // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
+  // UUID nguồn tin khi danh sách do một nguồn giao (06.17 mục 20); rỗng với danh sách nhập từ tệp. Console dựa vào đó để
+  // không cho nhập đè và không hiện nút xoá.
+  string source_id = 13;
 }
 
 // Tình trạng của một giá trị trong một danh sách; một giá trị chỉ có một tình trạng,
@@ -1931,6 +1946,70 @@ message DeleteIocListRequest {
 
 // Kết quả xoá danh sách.
 message DeleteIocListResponse {}
+
+// Một mảnh của lần giao danh sách nguồn: tin đầu là header, các tin sau là chunk.
+message ApplySourceIocListRequest {
+  oneof part {
+    SourceIocHeader header = 1; // Đúng một, đứng đầu luồng.
+    SourceIocChunk chunk = 2; // Mỗi tin nhiều nhất 2.000 giá trị.
+  }
+}
+
+// Phần đầu của một lần giao danh sách nguồn.
+message SourceIocHeader {
+  string source_id = 1; // UUID nguồn ở Integration Service.
+  string source_name = 2; // Tên danh sách, 1 đến 100 ký tự; đổi tên nguồn thì danh sách đổi theo.
+  uint32 max_iocs = 3; // Trần của nguồn, 1 đến 40.000.
+  uint32 value_count = 4; // Tổng số giá trị ở các chunk, 0 đến 100.000.
+  uint32 accept_removal_up_to = 5; // Số giá trị Administrator đã đồng ý cho mất khi xác nhận bản chờ; 0 khi không xác nhận.
+  // Người làm, ghi vào kiểm toán: người xác nhận, hoặc actor rỗng khi là vòng kéo (ghi là system/integration-service).
+  edr.internal.agentmanagement.v1.AdminActor actor = 6;
+  string request_id = 7; // Nối bản ghi kiểm toán với lượt chạy.
+  // true: giao lại bản chép để khôi phục; không xoá, không rút hạn, không xoá trí nhớ thu hồi (06.17 mục 21.2).
+  bool restore_only = 8;
+}
+
+// Một chunk giá trị.
+message SourceIocChunk {
+  repeated SourceIoc values = 1;
+}
+
+// Một giá trị của danh sách nguồn.
+message SourceIoc {
+  string value = 1; // Hex thường hoặc IP dạng chuẩn; Detection engine chuẩn hoá lại và từ chối khi khác.
+  string kind = 2; // sha256, sha1, md5 hoặc ip; phải đúng loại của value.
+  int32 severity_id = 3; // 2 đến 5 theo OCSF.
+  string description = 4; // Tối đa 500 ký tự, một dòng.
+  google.protobuf.Timestamp expires_at = 5; // Lúc giá trị hết hạn; bắt buộc.
+  google.protobuf.Timestamp source_version = 6; // modified mới nhất của đối tượng mang giá trị; bắt buộc.
+  // modified mới nhất trong các đối tượng còn hạn mang giá trị; vắng khi không còn đối tượng nào còn hạn. Trí nhớ thu
+  // hồi bị xoá khi giá trị này mới hơn phiên bản đã thu hồi.
+  google.protobuf.Timestamp live_version = 7;
+}
+
+// Kết quả của một lần giao.
+message ApplySourceIocListResponse {
+  bool held = 1; // Danh sách đang bị giữ: hơn một nửa giá trị sẽ mất nên không xoá gì (06.17 mục 21.3).
+  uint32 current = 2; // Số giá trị đang đối chiếu trước lần giao.
+  uint32 would_remove = 3; // Số giá trị đang đối chiếu mà lần giao này làm mất.
+  uint32 in_list = 4; // Số giá trị còn hạn của danh sách sau lần giao.
+  uint32 added = 5; // Số dòng mới.
+  uint32 removed = 6; // Số dòng bị xoá.
+  uint32 dropped = 7; // Số giá trị còn hạn được giao mà không vào danh sách vì hết chỗ.
+  string scan_id = 8; // Việc đối chiếu lùi của các giá trị mới có hiệu lực; rỗng khi không có.
+}
+
+// Xoá danh sách của một nguồn.
+message DeleteSourceIocListRequest {
+  string source_id = 1; // UUID nguồn.
+  edr.internal.agentmanagement.v1.AdminActor actor = 2; // Người xoá nguồn.
+  string request_id = 3;
+}
+
+// Kết quả xoá danh sách nguồn.
+message DeleteSourceIocListResponse {
+  uint32 removed = 1; // Số dòng đã xoá; 0 khi nguồn chưa từng giao hay đã xoá trước đó.
+}
 ```
 
 Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.

@@ -405,9 +405,10 @@ func statusError(response *http.Response, collection bool) error {
 	default: // 2xx khác 200: TAXII 2.1 không dùng.
 		code = contract.CodeTAXIINotSupported
 	}
-	var cause error = fmt.Errorf("máy chủ trả mã HTTP %d", status)
+	cause := fmt.Errorf("máy chủ trả mã HTTP %d", status)
 	if status == http.StatusTooManyRequests {
-		cause = &rateLimit{wait: parseRetryAfter(response.Header), err: cause}
+		// Bọc thêm thời gian server bảo chờ, để vòng kéo đọc bằng RetryAfter.
+		return &outbound.Error{Code: code, Err: &rateLimit{wait: parseRetryAfter(response.Header), err: cause}}
 	}
 	return &outbound.Error{Code: code, Err: cause}
 }
