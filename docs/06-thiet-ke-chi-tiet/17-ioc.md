@@ -46,6 +46,8 @@
 
 **Thay đổi 28/12/2026** Theo review mã của ticket 20 (tự duyệt, 28/12/2026): (1) hai chỉ dấu chung `id` và `modified` mà khác mẫu đều được xét; (2) chú thích trong mẫu được bỏ qua; (3) `STIX_NO_VALUES` kèm các chỗ bị bỏ; (4) API Gateway giữ thân một tệp STIX một lúc; (5) thêm việc mở 5 về mẫu IP của MISP. Sửa theo: mục 18.2, 18.3, 19, 29, 31. Chưa sửa theo: không có.
 
+**Thay đổi 28/12/2026** Theo ticket 22 của Phase 5 (tự duyệt, 28/12/2026): mã của mục 20–22 (migration `00007`, `ApplySourceIocList`, `DeleteSourceIocList`, lệnh `ioc-source`, `source_id`) và của mục 26 trừ hộp thoại thu hồi ở dòng của nguồn (ticket 24). Làm sớm một phần mục 23: thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn; Đ53 chưa làm, thu hồi vẫn ở mọi danh sách. Chốt thêm: (1) `ioc-source delete` từ chối ID không có danh sách, để gõ nhầm không để lại dấu đã xoá. Sửa theo: mục 21.7 (hành vi của lệnh). (2) Lời của nút Thu hồi nói danh sách nguồn chỉ có hiệu lực lại khi nguồn phát hành bản mới hơn. Sửa theo: không, mục 26 chưa tả lời này. Sửa theo cho phần đã có mã ở mục 30: mục 3.4, 7, 8, [06.16 mục 6.1, 7, 10](16-detection-engine-va-luat.md). Chưa sửa theo: `GLOSSARY.md` "Thu hồi IoC" theo Đ53 (ticket 24).
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -229,6 +231,8 @@ Mọi thao tác là **một giao dịch**, mở đầu bằng khoá `FOR NO KEY 
 
 Cả hai chỉ dừng kết quả mới. Cảnh báo đã tạo giữ nguyên; người trực đóng chúng ở trang Cảnh báo.
 
+Danh sách của nguồn IoC không nhập đè hay xoá được bằng các thao tác ở bảng trên; nó đổi theo lần giao của Integration Service (mục [21](#21-danh-sách-của-nguồn-nạp-chốt-chặn-và-trần)).
+
 Tạo việc đối chiếu lùi nằm trong cùng giao dịch, sau khi tính các giá trị mới có hiệu lực (gọi là `fresh`) và trước khi ghi đè danh sách:
 
 ```sql
@@ -378,6 +382,8 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 
 ## 7. Hợp đồng, quyền và kiểm toán
 
+RPC và lỗi của danh sách nguồn ở mục [21](#21-danh-sách-của-nguồn-nạp-chốt-chặn-và-trần) và [25](#25-hợp-đồng-quyền-và-kiểm-toán); `GET /ioc/lists` trả thêm `source_id`.
+
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
 | `GET /ioc/lists` | `ioc.read` | Tên, số IoC theo tình trạng, người và giờ nhập, tiến độ đối chiếu lùi |
@@ -446,7 +452,7 @@ message IocImportSummary {
 
 ## 8. Trang IoC
 
-Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only thấy cả ba, không có nút sửa.
+Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only thấy cả ba, không có nút sửa. Danh sách của nguồn IoC hiện khác ở mục [26](#26-trang-ioc).
 
 - **Nhập tệp**: chọn danh sách có sẵn hoặc đặt tên mới, chọn tệp, bấm **Kiểm tệp**. Tệp sai thì hiện bảng lỗi theo số dòng của tệp. Tệp đúng thì hiện số thêm, giữ, bỏ và bấm **Nhập**. Bỏ quá nửa danh sách đang có thì phải gõ lại tên danh sách. Từ Phase 5 chọn được cả tệp STIX, thêm số bỏ qua ([mục 26](#26-trang-ioc)).
 - **Đối chiếu lùi** hiện ngay ở danh sách: "Đang tìm trong 7 ngày qua: đã xong 3 ngày", xong thì "Đã tìm hết 7 ngày qua" kèm liên kết tới cảnh báo nguồn IoC. Còn đoạn đang chờ người quyết (thường là `overflow`) thì danh sách ghi "Có đoạn chờ quyết", dẫn sang trang luật, thay vì báo đã xong. `GET /ioc/lists` trả `retro_remaining_seconds` (phần còn lại của việc dài nhất còn phải tìm giá trị của danh sách) và `retro_incomplete`; trang đọc lại mỗi 5 giây khi còn việc đang làm. Đoạn đã bỏ qua là quyết định của người, không nhắc lại.
@@ -1001,7 +1007,7 @@ edr-detection-engine ioc-source list                  # source_id, tên, số d�
 edr-detection-engine ioc-source delete <source_id>    # xoá danh sách và để lại dấu
 ```
 
-Đây là lệnh của người vận hành, không phải nút trên trang: chỉ cần sau khi khôi phục, và phải đối chiếu tên với trang Tích hợp trước khi xoá. Bước này nằm trong thủ tục khôi phục (ticket 27).
+Lệnh `delete` từ chối một ID không có danh sách. Đây là lệnh của người vận hành, không phải nút trên trang: chỉ cần sau khi khôi phục, và phải đối chiếu tên với trang Tích hợp trước khi xoá. Bước này nằm trong thủ tục khôi phục (ticket 27).
 
 ## 22. Đối chiếu lùi khi danh sách đổi liên tục (Đ52, Further Notes (f))
 

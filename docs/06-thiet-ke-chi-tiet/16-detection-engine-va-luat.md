@@ -76,6 +76,8 @@
 
 **Thay đổi 28/12/2026** Ticket 20 của Phase 5 (tự duyệt, 28/12/2026): khối Protobuf ở mục 10 thêm phần tệp STIX của [06.17 mục 25.1](17-ioc.md#251-phần-thêm-vào-detection_engineproto): `IocFileFormat`, `ImportIocListRequest.format`, `skipped_examples`, ba trường mới của `IocImportSummary` và `IocSkipCount`. Sửa theo: mục 10. Chưa sửa theo: không.
 
+**Thay đổi 28/12/2026** Theo ticket 22 của Phase 5 (tự duyệt, 28/12/2026; [LLD IoC mục 20–22](17-ioc.md#20-dữ-liệu)): hai RPC của danh sách nguồn, `IocList.source_id`, gộp việc đối chiếu lùi và chạy lần lượt. Sửa theo: mục 6.1, 7, 10. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -906,6 +908,8 @@ Bước 1 đến 5 do một goroutine làm trọn. Dừng ở bất kỳ đâu t
 
 Nhiều bản Detection engine chạy cùng lúc được. Mỗi lần nhận sinh một **thẻ** (`claim_id`) và giữ việc 2 phút. Bản bị chết thì hết 2 phút bản khác nhận lại. Mọi giờ dùng để so hạn đều lấy từ PostgreSQL.
 
+Làn quét bù có thêm một điều kiện cho việc `ioc`: chỉ việc cũ nhất còn chạy được của luật "Đối chiếu IoC" được nhận ([LLD 9.10–9.11 mục 22](17-ioc.md#22-đối-chiếu-lùi-khi-danh-sách-đổi-liên-tục-đ52-further-notes-f)).
+
 ```sql
 -- lead: việc đến hạn sớm nhất của làn mà chưa bản nào giữ. SKIP LOCKED bỏ qua dòng bản khác đang nhận.
 -- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
@@ -1029,7 +1033,7 @@ Người dùng bật hay cho luật chạy lại đúng lúc mốc an toàn còn
 | `released` | Vừa gỡ chặn sau khôi phục | `active` | Các dòng vừa gỡ, cùng ngữ cảnh của chúng (mục 4.6) |
 | `paused` | Luật chạy lại sau tạm dừng | `waiting` | Cả đoạn, nếu người dùng chọn quét bù |
 | `manual` | Người dùng yêu cầu quét lại (`StartRescan`) | `active` | Đoạn được chọn |
-| `ioc` | IoC mới cần đối chiếu lùi | `active` | 7 ngày trước lúc IoC có hiệu lực, chỉ với các giá trị mới. Kết quả tạo cảnh báo thật (Q18). Không ghi `expired` cho phần quá hạn lưu và không tính vào "chưa quét" ([LLD 17 mục 5.1](17-ioc.md#51-một-luật-hệ-thống)) |
+| `ioc` | IoC mới cần đối chiếu lùi | `active` | 7 ngày trước lúc IoC có hiệu lực, chỉ với các giá trị mới. Kết quả tạo cảnh báo thật (Q18). Không ghi `expired` cho phần quá hạn lưu và không tính vào "chưa quét" ([LLD 17 mục 5.1](17-ioc.md#51-một-luật-hệ-thống)) Giá trị mới tới khi còn việc đang chờ thì gộp vào việc đó ([mục 22 của LLD IoC](17-ioc.md#22-đối-chiếu-lùi-khi-danh-sách-đổi-liên-tục-đ52-further-notes-f)). |
 | `expired` | Lát vừa đọc cũ hơn thời hạn lưu ngắn nhất | `lost` | Không quét được phần đã hết hạn. Chỉ để người dùng biết |
 
 - Quét bù dùng cùng câu truy vấn, cùng bước ghi và cùng sổ khớp với quét thường, nên không báo lặp thứ đã báo.

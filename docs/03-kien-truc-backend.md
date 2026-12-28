@@ -83,6 +83,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 28/12/2026 (v1.35).** Theo ticket 21 của Phase 5: khai được nguồn TAXII 2.1, kéo thử, bật và tắt; chưa kéo theo lịch. Không thêm container, topic hay kho. Sơ đồ giữ nguyên: đường Integration Service sang bộ phát hiện chưa chạy. Sửa theo: dòng Hiện trạng của mục 9.11. Chưa sửa theo: không.
 
+**Thay đổi 28/12/2026 (v1.36).** Theo ticket 22 của Phase 5: Integration Service kéo nguồn IoC đang bật theo lịch và giao sang bộ phát hiện; thêm đường gọi gRPC mTLS Integration Service → Detection engine. Không thêm container, topic hay kho. Sơ đồ giữ nguyên: hình container không có hai container này, câu dưới hình ghi đường mới. Sửa theo: bảng khối ở mục 7 và 8.1, câu dưới sơ đồ mục 8, mục 9.11 (dòng Hiện trạng và bước 4), 11.7. Chưa sửa theo: không.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -163,7 +165,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | ② Trình duyệt của SOC, quản trị viên | API Gateway, cổng 443 | HTTPS | Đã có |
 | ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Đã có (Phase 5, Đợt 1) |
 | ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Đã có (Phase 5, Đợt 2) |
-| ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp CSV (Phase 3) và STIX 2.1 (Phase 5) đã có; kéo về ở Phase 5 |
+| ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp CSV (Phase 3), STIX 2.1 và kéo theo lịch từ nguồn TAXII 2.1 (Phase 5) đã có |
 | ⑥ Nguồn gói cập nhật | Update Service, hoặc người vận hành nhập tệp | HTTPS hoặc tệp có ký | Phase 6 |
 
 Agent luôn là bên mở kết nối. Server không cần mở cổng nào trên máy trạm, nên Agent sau tường lửa hay HTTP proxy vẫn dùng được. Mọi việc của Agent đi vào một cổng duy nhất (kênh ①).
@@ -172,7 +174,7 @@ Agent luôn là bên mở kết nối. Server không cần mở cổng nào trê
 
 ![Container theo ba tầng: hai cổng vào ở trên, các service ở giữa, bus và kho ở dưới](images/kien-truc/02-container.svg)
 
-Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Từ Phase 3, Event Search còn gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp (các lượt tra thì API Gateway lấy rồi gửi kèm); đường này không vẽ. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10. Integration Service cũng chưa có: nó đọc topic `alert`, có database riêng trong PostgreSQL, gửi ra SIEM qua mạng của tổ chức và trả lời API Gateway ở trang Tích hợp; đường gửi vẽ ở mục 9.10. Thiết kế email của Phase 5 thêm hai đường gọi nội bộ cũng không vẽ: Alert Management gọi Agent Management lấy cây nhóm, và gọi Integration Service giao cảnh báo cần email (mục 9.12 bước 9).
+Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Từ Phase 3, Event Search còn gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp (các lượt tra thì API Gateway lấy rồi gửi kèm); đường này không vẽ. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10. Integration Service cũng chưa có: nó đọc topic `alert`, có database riêng trong PostgreSQL, gửi ra SIEM qua mạng của tổ chức và trả lời API Gateway ở trang Tích hợp; đường gửi vẽ ở mục 9.10. Thiết kế email của Phase 5 thêm hai đường gọi nội bộ cũng không vẽ: Alert Management gọi Agent Management lấy cây nhóm, và gọi Integration Service giao cảnh báo cần email (mục 9.12 bước 9). Đường Integration Service gọi Detection engine để giao danh sách IoC của nguồn (gRPC, mTLS; mục 9.11 bước 3) cũng không vẽ, vì hình không có cả hai.
 
 Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần suất, chuyển yêu cầu. Chúng không giữ khoá CA và không giữ dữ liệu nghiệp vụ. Nhờ vậy, chiếm được một cổng vào chưa đủ để cấp danh tính hay đọc kho.
 
@@ -187,9 +189,9 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM chưa làm, không thuộc Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
-| Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
+| Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày, nhận trọn danh sách của một nguồn IoC |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất; quy tắc email cho mọi nhóm hay một nhóm (xét trên bản chép cây nhóm) và hàng chờ giao |
-| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email: khai máy chủ, gửi thư thử, cảnh báo khi máy chủ hỏng, hàng chờ, gửi thư cảnh báo và lịch sử gửi đã có; kéo IoC còn ở Phase 5 |
+| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email: khai máy chủ, gửi thư thử, cảnh báo khi máy chủ hỏng, hàng chờ, gửi thư cảnh báo và lịch sử gửi đã có. IoC: khai nguồn TAXII, kéo thử, kéo theo lịch và giao sang bộ phát hiện |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -463,14 +465,14 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5): đã khai được nguồn TAXII 2.1 và kéo thử, bật, tắt trên trang Tích hợp ([06.22 mục 33–48](06-thiet-ke-chi-tiet/22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới)); Integration Service chưa kéo theo lịch và chưa giao IoC nào sang bộ phát hiện. Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5): đã khai được nguồn TAXII 2.1 và kéo thử, bật, tắt trên trang Tích hợp ([06.22 mục 33–48](06-thiet-ke-chi-tiet/22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới)); Integration Service kéo nguồn đang bật theo chu kỳ đã khai, mỗi đêm kéo lại toàn bộ, và giao trọn danh sách sang bộ phát hiện. Lần giao làm mất quá nửa danh sách đang đối chiếu thì phần gỡ bị giữ còn phần mới vẫn vào; trang chưa hiện việc này, chưa có nút xác nhận hay bỏ. Còn thiếu của bước 5 và 9: xác nhận bản chờ, cảnh báo nguồn hỏng, số bỏ vì trần chung trên trang, xoá nguồn. Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
 | 1 | Quản trị viên → Integration Service | Khai nguồn TAXII 2.1, lịch kéo, bí mật truy cập (lưu mã hoá). Kéo thử, xem số nhận và số bỏ qua, rồi mới bật nguồn. |
 | 2 | Detection engine; Integration Service từ Phase 5 | Nhận tệp do người dùng nhập (CSV, từ Phase 5 thêm STIX 2.1), hoặc phần mới kéo về. Kiểm khuôn dạng, chuẩn hoá. IoC loại chưa hỗ trợ trong STIX thì bỏ qua và đếm. |
 | 3 | Integration Service → Detection engine | Gửi theo lô qua gRPC. Mặc định tối đa 20.000 IoC mỗi nguồn; nguồn có nhiều hơn thì giữ phần mới nhất. |
-| 4 | Detection engine | Thay trọn danh sách trong một giao dịch. Đứt giữa chừng thì bản cũ vẫn dùng. |
+| 4 | Detection engine | Thay trọn danh sách trong một giao dịch. Đứt giữa chừng thì bản cũ vẫn dùng. Bản kéo bị giữ (bước 5) thì phần mới vẫn vào, chỉ phần gỡ chờ. |
 | 5 | Integration Service | Mỗi giờ kéo phần mới. Mỗi đêm kéo lại toàn bộ để bắt các IoC đã bị nguồn xoá. Lần kéo làm mất quá nửa danh sách thì giữ bản cũ và chờ quản trị viên xác nhận. |
 | 7 | Detection engine | Sự kiện mới được đối chiếu bằng lượt quét mỗi giây. Sự kiện cũ được đối chiếu lùi tối đa 7 ngày (9.10 bước 10). |
 | 8 | Detection engine | IoC hết hạn thôi được đối chiếu; hết hạn quá 30 ngày thì dọn. |
@@ -631,7 +633,7 @@ Phase 6. Giữ ba loại gói: bản cài Agent, chữ ký, gói luật. Mỗi g
 
 ### 11.7 Integration Service
 
-**Hiện trạng:** đã có service, trang Tích hợp và phần Alert sink (Phase 5, Đợt 1): Administrator khai đích SIEM kèm CA của tổ chức và chứng chỉ phía EDR, gửi bản thử, bật và tắt; service chỉ nối bằng TLS tới đích hợp lệ, gửi cảnh báo, gửi lại phần chưa được xác nhận sau khi kết nối đứt, ghi khoảng chưa gửi để gửi lại bằng tay và báo khi SIEM hỏng. Của email (Đợt 2) đã có: Administrator khai SMTP và gửi thư thử, trang Tích hợp hiện tình trạng, máy chủ hỏng quá 15 phút thì có cảnh báo hệ thống; service nhận cảnh báo đã khớp quy tắc từ Alert Management, xếp hàng và gửi thư ngay hoặc gộp, thử lại khi máy chủ hỏng. Console xem được lịch sử gửi 30 ngày và tình trạng gửi theo quy tắc. Chưa kéo IoC từ nguồn ngoài (Đợt 3), nên phần đó của các gạch đầu dòng dưới đây còn là thiết kế.
+**Hiện trạng:** đã có service, trang Tích hợp và phần Alert sink (Phase 5, Đợt 1): Administrator khai đích SIEM kèm CA của tổ chức và chứng chỉ phía EDR, gửi bản thử, bật và tắt; service chỉ nối bằng TLS tới đích hợp lệ, gửi cảnh báo, gửi lại phần chưa được xác nhận sau khi kết nối đứt, ghi khoảng chưa gửi để gửi lại bằng tay và báo khi SIEM hỏng. Của email (Đợt 2) đã có: Administrator khai SMTP và gửi thư thử, trang Tích hợp hiện tình trạng, máy chủ hỏng quá 15 phút thì có cảnh báo hệ thống; service nhận cảnh báo đã khớp quy tắc từ Alert Management, xếp hàng và gửi thư ngay hoặc gộp, thử lại khi máy chủ hỏng. Console xem được lịch sử gửi 30 ngày và tình trạng gửi theo quy tắc. Của IoC (Đợt 3) đã có: khai nguồn TAXII 2.1, kéo thử, bật, tắt, kéo theo lịch bằng vòng riêng (nhiều nhất hai nguồn cùng lúc) và giao danh sách sang Detection engine.
 
 Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước 14), gửi email theo yêu cầu của Alert Management (9.12 bước 9) và kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5). Service này là nơi duy nhất chủ động gọi ra ngoài, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Lý do gửi SIEM cũng nằm ở đây: [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md).
 
