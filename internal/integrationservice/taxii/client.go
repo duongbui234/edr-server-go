@@ -106,6 +106,7 @@ type Result struct {
 	Objects []json.RawMessage // Đối tượng indicator, hoặc đối tượng không đọc được loại.
 	Bad     int               // Phần tử không phải đối tượng hay lồng quá sâu.
 	Dropped int               // Đối tượng cũ hơn bị bỏ vì trần Limits.Objects.
+	DeepIDs []string          // id của đối tượng bị bỏ vì lồng quá sâu (đã tính trong Bad); tối đa Limits.Objects.
 	Pages   int               // Số trang đã đọc trọn vẹn.
 	Mark    string            // X-TAXII-Date-Added-Last lớn nhất đọc được, nguyên văn; rỗng khi không có.
 	Partial bool              // Dừng vì Query.MaxPages trong khi server còn trang.
@@ -246,6 +247,7 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 		}
 		result.Pages++
 		result.Bad += page.bad
+		result.DeepIDs = append(result.DeepIDs, page.deepIDs[:min(len(page.deepIDs), s.limits.Objects-len(result.DeepIDs))]...)
 		// Bộ dấu không được lớn mãi theo một server trả vô số đối tượng nhỏ.
 		if len(seen) > 2*s.limits.Objects {
 			clear(seen)

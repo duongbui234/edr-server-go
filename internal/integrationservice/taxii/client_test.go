@@ -509,11 +509,12 @@ func TestReadKeepsTheNewestObjectsAndCountsTheRest(t *testing.T) {
 func TestReadCountsDeepObjectsAsBad(t *testing.T) {
 	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, _ int) {
 		deep := strings.Repeat("[", 20000) + strings.Repeat("]", 20000)
-		answer(w, envelope(false, "", `{"type":"indicator","x":`+deep+`}`, indicator(1, day), `42`))
+		answer(w, envelope(false, "", `{"type":"indicator","id":"indicator--sau","x":`+deep+`}`, indicator(1, day), `42`))
 	}})
 	result, err := h.read(t, taxii.Limits{}, taxii.Query{})
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Bad)
+	require.Equal(t, []string{"indicator--sau"}, result.DeepIDs)
 	require.Equal(t, []string{"indicator--1"}, ids(t, result.Objects))
 }
 

@@ -11,12 +11,16 @@ import (
 // maxDepth là số tầng JSON lồng nhau tối đa của một đối tượng (06.22 mục 37.4).
 const maxDepth = 32
 
+// maxID là độ dài dài nhất của id STIX được giữ, bằng CHECK của cột ioc_source_object.object_id.
+const maxID = 100
+
 // envelope là một trang "objects" đã đọc của server TAXII.
 type envelope struct {
 	more    bool     // Server còn trang sau.
 	next    string   // Giá trị server muốn nhận lại để trả trang sau; rỗng khi nó không dùng.
 	objects [][]byte // JSON nguyên văn của từng đối tượng đủ nông, theo thứ tự trong trang.
 	bad     int      // Số phần tử không phải đối tượng, hoặc lồng quá sâu.
+	deepIDs []string // id đọc được của các đối tượng bị bỏ vì lồng quá sâu.
 }
 
 // parseEnvelope đọc thân một trang theo từng token, nên một đối tượng lồng quá sâu chỉ làm
@@ -90,11 +94,41 @@ func readObjects(decoder *json.Decoder, body []byte, depth int, page *envelope) 
 		// Chỉ đếm, không giữ: một trang đầy số hay chuỗi không được tốn thêm bộ nhớ.
 		if levels > depth || len(raw) == 0 || raw[0] != '{' {
 			page.bad++
+			if id := topLevelID(raw); levels > depth && id != "" {
+				page.deepIDs = append(page.deepIDs, id)
+			}
 			continue
 		}
 		page.objects = append(page.objects, raw)
 	}
 	return expect(decoder, ']')
+}
+
+// topLevelID đọc trường "id" ở tầng ngoài cùng của một đối tượng bằng Token, nên không dựng giá trị lồng sâu nào.
+// Trả rỗng khi raw không phải đối tượng, không có id kiểu chuỗi, hay id dài quá maxID.
+func topLevelID(raw []byte) string {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if expect(decoder, '{') != nil {
+		return ""
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return ""
+		}
+		if key != "id" {
+			if _, err := skipValue(decoder); err != nil {
+				return ""
+			}
+			continue
+		}
+		value, err := decoder.Token()
+		if id, ok := value.(string); err == nil && ok && len(id) <= maxID {
+			return id
+		}
+		return ""
+	}
+	return ""
 }
 
 // expect đọc một token và đòi nó là dấu mở hay đóng want. Trả lỗi khi khác.
