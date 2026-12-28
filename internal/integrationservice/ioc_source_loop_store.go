@@ -96,6 +96,19 @@ type mirrorPull struct {
 	over int         // Số giá trị lượt đọc không ghi vì trần của bản chép.
 }
 
+// noNestedLoop tắt phép ghép lồng của PostgreSQL cho phần còn lại của giao dịch tx (mục 39.4). Gọi trước các câu ghép bản
+// chép. Nguồn vừa ghi mà autovacuum chưa phân tích thì bộ lập kế hoạch tưởng nguồn chỉ có một dòng và ghép lồng: 100.000
+// giá trị với 40.000 giá trị đang giữ là hàng tỉ phép so, câu chạy nhiều phút trong lúc dòng nguồn bị khoá. Role runtime
+// không được ANALYZE, nên chặn ở đây. Phép ghép lồng duy nhất không có cách khác (unnest của từng dòng) vẫn chạy.
+//
+// Trả lỗi khi không đặt được.
+func noNestedLoop(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `SET LOCAL enable_nestloop = off`); err != nil {
+		return fmt.Errorf("đặt cách ghép của truy vấn bản chép: %w", err)
+	}
+	return nil
+}
+
 // applyIocMirror ghi một lượt kéo vào bản chép trong một giao dịch (mục 39.4).
 //
 // Tham số:
@@ -119,6 +132,9 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 	}
 	// Bản chép đang giữ thuộc URL cũ thì lượt toàn bộ đầu tiên của URL mới ghi đè mà không so phiên bản: hai
 	// collection dùng chung id STIX được, và bản có modified cũ hơn của collection mới vẫn là bản đúng.
+	if err := noNestedLoop(ctx, tx); err != nil {
+		return 0, err
+	}
 	var replace bool
 	if job.full {
 		if err := tx.QueryRowContext(ctx, `SELECT mirror_version IS DISTINCT FROM $2 FROM ioc_source_state WHERE source_id = $1`,
@@ -295,6 +311,10 @@ type iocValue struct {
 //
 // Trả các dòng và số giá trị trước khi cắt. Đọc từ bản chép chứ không từ lượt kéo, nên một lần giao luôn trọn.
 func iocContent(ctx context.Context, tx *sql.Tx, source iocSource, limit int) ([]iocValue, int, error) {
+	// Đặt ở đây vì mọi lần giao đều đọc bản chép qua hàm này; các câu sau đó của giao dịch cũng hưởng.
+	if err := noNestedLoop(ctx, tx); err != nil {
+		return nil, 0, err
+	}
 	// least(...) chặn modified ở tương lai làm hạn dài thêm.
 	rows, err := tx.QueryContext(ctx, `SELECT v.value,
 			max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $2))) AS expires_at,

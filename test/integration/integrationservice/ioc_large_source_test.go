@@ -223,3 +223,35 @@ func TestIocLoopTakesTwentyThousandIndicatorsInTime(t *testing.T) {
 	t.Logf("20.000 chỉ dấu: từ lúc bắt đầu kéo tới lúc Detection engine đã nhận là %.2f giây", seconds)
 	require.Less(t, seconds, (5 * time.Minute).Seconds())
 }
+
+// Nguồn mới ghi mà autovacuum chưa kịp phân tích: thống kê chỉ biết nguồn cũ, nên PostgreSQL tưởng nguồn mới có một dòng và
+// ghép lồng 20.000 với 20.000 (06.22 mục 39.4). Lượt kéo thứ hai, khi danh sách đã có giá trị, là lúc việc đó xảy ra.
+func TestIocLoopStaysFastBeforeStatisticsCatchUp(t *testing.T) {
+	t.Parallel()
+	const indicators = 20_000
+	modified := time.Now().Add(-time.Hour)
+	scenario := taxiisim.Scenario{PageSize: 1000}
+	for n := range indicators {
+		scenario.Objects = append(scenario.Objects, hashIndicator(n, modified))
+	}
+	p := newPullLab(t, scenario)
+	p.setCap(p.source, indicators)
+	// Nguồn kia chỉ để có thống kê: tắt, để mỗi run() dưới đây là của nguồn đang xét.
+	other := p.addSource("Nguồn cũ", taxiisim.Scenario{}, 1)
+	p.exec(`UPDATE ioc_source SET enabled = false WHERE source_id = $1`, other)
+	p.exec(`ALTER TABLE ioc_source_object SET (autovacuum_enabled = false)`)
+	p.exec(`INSERT INTO ioc_source_object (source_id, object_id, modified, vals)
+		SELECT $1, 'indicator--cu-' || n, clock_timestamp(), ARRAY['cu-' || n] FROM generate_series(1, 100000) AS n`, other)
+	p.exec(`ANALYZE ioc_source_object`)
+	p.run()
+	require.Empty(t, p.state().code)
+
+	p.dueFull()
+	start := time.Now()
+	p.run()
+
+	require.Empty(t, p.state().code)
+	require.Equal(t, indicators, p.state().inList)
+	t.Logf("lượt kéo thứ hai khi thống kê còn cũ: %s", time.Since(start))
+	require.Less(t, time.Since(start), 30*time.Second)
+}

@@ -52,6 +52,6 @@ Sự kiện tới trước khi giá trị của nguồn có hiệu lực do đ�
 
 **Review lại lần hai (29/12/2026), đã sửa.** (1) Trần 100.000 đối tượng của lượt đọc gỡ IoC đang ở danh sách mà không hỏi; giá trị phát lại bằng `id` mới cũng bị trần giá trị cắt. (2) Phiên bản cũ ở lại bản chép khi phiên bản mới nằm ngoài trần. (3) Lần giao bị giữ và lượt giao lại không ghi giá trị chúng thêm. (4) Quá hạn giữa thân phản hồi TAXII đôi khi báo "không hỗ trợ TAXII". Test mới: `ioc_loop_caps_test.go`, `TestObjectsKeepTheAskedValuesBeyondTheCap`, `TestListedValuesKeepsLiveValuesUpToTheCap`.
 
-**Chưa kiểm:** reviewer thấy câu cắt bản chép chạy trên 10 phút khi autovacuum tắt (thống kê của bộ lập kế hoạch cũ) trên nguồn 100.000 đối tượng.
+**Truy vấn bản chép khi thống kê cũ (đã sửa).** Reviewer thấy câu cắt chạy trên 10 phút khi autovacuum tắt. Đo lại: xảy ra cả khi autovacuum bật, trong khoảng nó chưa phân tích nguồn vừa ghi; câu cắt và câu đọc nội dung giao đều quá 150 giây ở 100.000 đối tượng. Sửa bằng `SET LOCAL enable_nestloop = off` trong hai giao dịch đó (1,2 và 0,7 giây). Test `TestIocLoopStaysFastBeforeStatisticsCatchUp`: 39 giây trước khi sửa, 5,6 giây sau. Câu cập nhật phiên bản của Detection engine đo cùng cách: 0,2 giây, không sửa.
 
 **Thứ tự nâng cấp:** như của đợt 3; hợp đồng giữa hai service không đổi.

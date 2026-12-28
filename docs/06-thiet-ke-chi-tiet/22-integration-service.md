@@ -100,6 +100,8 @@
 
 **Thay đổi 29/12/2026** Theo lượt review độc lập thứ hai của ticket 25 (tự duyệt, 29/12/2026): dòng trên còn để lọt bốn đường. (1) Trần của lượt đọc gỡ IoC đang ở danh sách mà không bị giữ; nguồn phát lại giá trị bằng `id` mới cũng bị trần giá trị cắt. (2) Bản chép giữ mãi phiên bản cũ của đối tượng mà phiên bản mới nằm ngoài trần. (3) Lần giao bị giữ và lượt giao lại không ghi giá trị chúng thêm vào danh sách, trái với câu "danh sách còn nội dung cũ" của bản trước. (4) Hạn hết giữa thân phản hồi TAXII đôi khi bị báo `TAXII_NOT_SUPPORTED`; nay luôn là `TAXII_TIMEOUT`, không đổi bảng ở mục 37.4. Sửa theo: mục 37.4, 39.4. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Đo lại điều lượt review trên ghi nhận (tự duyệt, 29/12/2026): truy vấn bản chép chạy nhiều phút khi thống kê của PostgreSQL chưa biết nguồn vừa ghi, kể cả khi autovacuum bật. Sửa theo: mục 39.4. Chưa sửa theo: không có.
+
 **Thay đổi 29/12/2026** Theo ticket 26 của Phase 5: tắt, xoá, xoá lại và cảnh báo nguồn đang hỏng (tự duyệt, 29/12/2026). Tắt và bật đã có từ ticket 21, 22. Đã có mã: RPC `DeleteIocSource` và tuyến `DELETE …/{id}`, hai nhịp xoá lại (mục 39.6), nút Xoá và hộp hỏi lại (mục 42), cảnh báo `integration.ioc_source_failing` (mục 40); phần "xoá thuộc các ticket sau" và "chưa có cảnh báo" của các dòng trước đã xong. Khác bản trước hoặc chốt thêm: (1) Nhánh "danh sách không còn IoC" đòi đã giao được từ lần bật này (`last_ok_at` không cũ hơn `enabled_at`), để nguồn vừa bật lại không bị báo vì danh sách của đợt trước; lượt báo khoá `FOR SHARE` dòng cấu hình, nên nguồn đang được tắt hay xoá không bị báo. Sửa theo: mục 40. (2) `mark_ioc_restored` đặt `enabled_at` về lúc khôi phục và xoá `failing_since`, nếu không mọi nguồn đang bật bị báo hỏng ngay sau khôi phục. Sửa theo: mục 44.3, `scripts/lab-restore.sh`, chú thích cột trong `00003`. (3) Lượt xoá lại không mang `actor` như 06.17 đã ghi, nhưng Detection engine từ chối lời gọi đó; nay nó nhận và kiểm toán là `system`. Sửa theo: mục 39.6, `detection_engine.proto`. (4) Lúc khởi động và mỗi ngày, gỡ lại chạy trước giao lại, còn việc chưa xong thì làm lại sau 5 phút. Sửa theo: mục 39.6. (5) Kiểm toán `ioc_source.delete` ghi thêm số IoC trong danh sách lúc xoá. Sửa theo: mục 42. Sửa theo cho phần đã có mã ở mục 46: [06.19 mục 3.2 và 6.1](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md) (bảng tuyến), 04.3 mục 9.11; giải quyết phần Chưa sửa theo của dòng ticket 23. Chưa sửa theo: không có.
 
 **Thay đổi 29/12/2026** Theo review độc lập ticket 26 (tự duyệt, 29/12/2026): (1) Vòng xoá lại chừa nguồn xoá chưa quá 15 giây, và `deleted_at` lấy giờ ghi dòng. (2) Thêm số đo `edr_ioc_source_pending_removals`. Sửa theo: mục 36, 39.6, 44.1. Chưa sửa theo: không có.
@@ -2968,6 +2970,8 @@ UPDATE ioc_source_state SET mirror_version = $2 WHERE source_id = $1;
 -- chép. Lần giao ghi lại held_* đặt cờ này về sai.
 UPDATE ioc_source_state SET held_stale = true WHERE source_id = $1 AND held_since IS NOT NULL;
 ```
+
+Giao dịch áp bản chép và giao dịch giao đặt `SET LOCAL enable_nestloop = off`. Nguồn vừa ghi mà autovacuum chưa phân tích thì PostgreSQL tưởng nguồn chỉ có một dòng và ghép lồng: với một nguồn khác đã có thống kê, 100.000 đối tượng và 40.000 giá trị đang giữ, câu cắt và câu đọc nội dung giao đều chạy quá 150 giây trong lúc dòng nguồn bị khoá; tắt ghép lồng thì 1,2 và 0,7 giây. Role runtime không được `ANALYZE`. **Đã chốt** (tự duyệt, 29/12/2026).
 
 Nội dung giao đọc từ bản chép, không từ lượt kéo, nên một lần giao luôn trọn:
 
