@@ -39,6 +39,8 @@ const (
 	maxMark = 64
 	// maxNext là độ dài dài nhất của con trỏ trang "next" được gửi lại.
 	maxNext = 8 << 10
+	// maxRetryAfter chặn một Retry-After vô lý làm tràn time.Duration; bên gọi còn giới hạn chặt hơn.
+	maxRetryAfter = 24 * time.Hour
 )
 
 // Limits là các trần với một server xấu (06.22 mục 37.4). Trường để 0 nhận giá trị mặc
@@ -105,7 +107,7 @@ type Result struct {
 	Bad     int               // Phần tử không phải đối tượng hay lồng quá sâu.
 	Dropped int               // Đối tượng cũ hơn bị bỏ vì trần Limits.Objects.
 	Pages   int               // Số trang đã đọc trọn vẹn.
-	Mark    string            // X-TAXII-Date-Added-Last mới nhất đọc được, nguyên văn; rỗng khi không có.
+	Mark    string            // X-TAXII-Date-Added-Last lớn nhất đọc được, nguyên văn; rỗng khi không có.
 	Partial bool              // Dừng vì Query.MaxPages trong khi server còn trang.
 }
 
@@ -229,6 +231,7 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 	seen := map[uint64]bool{}  // Dấu của các đối tượng đã gặp, để biết một trang có gì mới.
 	nexts := map[uint64]bool{} // Dấu của các con trỏ "next" đã gửi; không quá Limits.Pages phần tử.
 	idle := 0                  // Số trang liền không có gì mới.
+	var latest time.Time       // Giờ của result.Mark.
 	stuck := func(format string, args ...any) error {
 		return &outbound.Error{Code: contract.CodeTAXIIPagination, Err: fmt.Errorf(format, args...)}
 	}
@@ -255,8 +258,9 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 			kept.add(raw)
 		}
 		mark, markAt, marked := readMark(header)
-		if marked {
-			result.Mark = mark
+		// Giữ mốc lớn nhất: server không buộc trả trang theo thứ tự nhận, mốc nhỏ hơn làm lượt sau đọc lại thừa.
+		if marked && (result.Mark == "" || markAt.After(latest)) {
+			result.Mark, latest = mark, markAt
 		}
 		if !page.more {
 			return nil
@@ -333,7 +337,7 @@ func (s *session) get(ctx context.Context, target string, collection bool) ([]by
 	}
 	defer func() { _ = response.Body.Close() }()
 	// Thân của phản hồi lỗi do bên ngoài viết: không đọc, không ghi lại.
-	if err := statusError(response.StatusCode, collection); err != nil {
+	if err := statusError(response, collection); err != nil {
 		return nil, nil, err
 	}
 	media, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -374,8 +378,10 @@ func transportError(ctx context.Context, err error) error {
 	}
 }
 
-// statusError đổi mã HTTP sang mã lỗi của mục 37.5; 200 trả nil.
-func statusError(status int, collection bool) error {
+// statusError đổi mã HTTP của response sang mã lỗi của mục 37.5; 200 trả nil. Với 429 lỗi còn mang thời gian server
+// bảo chờ, đọc bằng RetryAfter.
+func statusError(response *http.Response, collection bool) error {
+	status := response.StatusCode
 	var code string
 	switch {
 	case status == http.StatusOK:
@@ -397,7 +403,50 @@ func statusError(status int, collection bool) error {
 	default: // 2xx khác 200: TAXII 2.1 không dùng.
 		code = contract.CodeTAXIINotSupported
 	}
-	return &outbound.Error{Code: code, Err: fmt.Errorf("máy chủ trả mã HTTP %d", status)}
+	var cause error = fmt.Errorf("máy chủ trả mã HTTP %d", status)
+	if status == http.StatusTooManyRequests {
+		cause = &rateLimit{wait: parseRetryAfter(response.Header), err: cause}
+	}
+	return &outbound.Error{Code: code, Err: cause}
+}
+
+// rateLimit là nguyên nhân của một phản hồi 429 cùng thời gian server bảo chờ.
+type rateLimit struct {
+	wait time.Duration // 0 khi server không nói, nói một giờ đã qua hay nói sai.
+	err  error         // Chi tiết cho log.
+}
+
+// Error trả chi tiết của phản hồi.
+func (r *rateLimit) Error() string { return r.err.Error() }
+
+// Unwrap trả lỗi gốc.
+func (r *rateLimit) Unwrap() error { return r.err }
+
+// RetryAfter trả thời gian server TAXII bảo chờ khi err là lỗi của một phản hồi 429; lỗi khác trả 0.
+func RetryAfter(err error) time.Duration {
+	if limited, ok := errors.AsType[*rateLimit](err); ok {
+		return limited.wait
+	}
+	return 0
+}
+
+// parseRetryAfter đọc header Retry-After: số giây, hoặc một giờ HTTP. Giờ được so với header Date của chính server, để
+// đồng hồ hai máy lệch nhau không làm sai; server không gửi Date thì so với giờ máy này. Trả 0 khi không đọc được, và
+// không quá maxRetryAfter.
+func parseRetryAfter(header http.Header) time.Duration {
+	value := header.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return time.Duration(min(max(seconds, 0), int64(maxRetryAfter/time.Second))) * time.Second
+	}
+	at, err := http.ParseTime(value)
+	if err != nil {
+		return 0
+	}
+	now, err := http.ParseTime(header.Get("Date"))
+	if err != nil {
+		now = time.Now()
+	}
+	return min(max(at.Sub(now), 0), maxRetryAfter)
 }
 
 // keeper giữ tối đa limit đối tượng, mới nhất theo modified (06.22 mục 37.4).

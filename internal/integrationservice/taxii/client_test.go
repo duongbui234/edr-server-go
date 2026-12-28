@@ -528,3 +528,44 @@ func TestReadIgnoresAMarkItCannotStore(t *testing.T) {
 		require.Empty(t, result.Mark)
 	}
 }
+
+// Mốc là X-TAXII-Date-Added-Last lớn nhất đã thấy, không phải của trang cuối (06.22 mục 39.2).
+func TestReadReportsTheLargestMark(t *testing.T) {
+	marks := []string{"2026-12-02T10:00:00Z", "2026-12-05T10:00:00.25Z", "2026-12-03T10:00:00Z"}
+	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, n int) {
+		w.Header().Set("X-TAXII-Date-Added-Last", marks[n-1])
+		answer(w, envelope(n < len(marks), strconv.Itoa(n), indicator(n, day)))
+	}})
+	result, err := h.read(t, taxii.Limits{}, taxii.Query{})
+	require.NoError(t, err)
+	require.Equal(t, marks[1], result.Mark)
+}
+
+// 429 mang Retry-After tính bằng giây hay bằng một giờ cụ thể, so với header Date của chính server để đồng hồ hai máy
+// lệch không làm sai. 0, giờ đã qua hay giá trị sai là không nói gì.
+func TestReadReportsRetryAfter(t *testing.T) {
+	const date = "Mon, 28 Dec 2026 10:00:00 GMT"
+	for header, want := range map[string]time.Duration{
+		"3600":                          time.Hour,
+		"Mon, 28 Dec 2026 10:02:00 GMT": 2 * time.Minute,
+		"Mon, 28 Dec 2026 09:00:00 GMT": 0,
+		"0":                             0,
+		"-5":                            0,
+		"một lúc":                       0,
+		"99999999999999999999":          0,
+		"999999999999":                  24 * time.Hour,
+		"":                              0,
+	} {
+		h := newHarness(t, &fake{collection: func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Date", date)
+			if header != "" {
+				w.Header().Set("Retry-After", header)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		}})
+		_, err := h.read(t, taxii.Limits{}, taxii.Query{})
+		require.Equal(t, contract.CodeTAXIIRateLimited, code(err), header)
+		require.Equal(t, want, taxii.RetryAfter(err), header)
+	}
+	require.Zero(t, taxii.RetryAfter(nil))
+}
