@@ -368,3 +368,47 @@ func TestRestoringAlertManagementThreeDaysBackMailsNothingOld(t *testing.T) {
 		"cảnh báo 3 chỉ ghi lịch sử bỏ vì quá cũ")
 	require.Zero(t, is.number(t, "SELECT count(*) FROM email_item WHERE state = 'pending'"))
 }
+
+// Thư của cảnh báo IoC không mang địa chỉ IP, tài khoản, đường dẫn hay mã băm, dù chúng nằm trong tiêu đề, mô tả, giá
+// trị thực thể và cả tên luật của cảnh báo (Q9; spec Phase 5, bảng "Ca bắt buộc"). Kiểm cả thư thô lẫn thư đã giải mã.
+func TestIoCAlertMailCarriesNoSensitiveValue(t *testing.T) {
+	t.Parallel()
+	l := newMailLab(t)
+	l.rule(t, func(s *alertsv1.EmailRuleSpec) {
+		s.Sources, s.Recipients = []string{"ioc"}, []string{"soc@example.test"}
+	})
+	is := newIntegration(t)
+	l.runDelivery(t, alertmanagement.DeliveryOptions{Client: is.delivery})
+
+	sha := strings.Repeat("ab12", 16)
+	secrets := []string{"203.0.113.9", "2001:db8::7", sha, `CORP\an`, "an@corp.test", `C:\Users\an`, "/home/an", "bad.ps1"}
+	// ioc dựng cảnh báo IoC mức Nghiêm trọng mang mọi giá trị nhạy cảm; analytic là tên luật, rỗng thì không có.
+	ioc := func(analytic string) func(*alertcontract.Message) {
+		return func(m *alertcontract.Message) {
+			m.Source, m.Severity = alertcontract.SourceIoC, alertcontract.SeverityCritical
+			m.Title = "Khớp IoC " + sha + " từ 203.0.113.9"
+			m.AnalyticName = analytic
+			m.Description = `CORP\an (an@corp.test) chạy C:\Users\an\bad.ps1 và /home/an/x/bad.ps1, nối 2001:db8::7`
+			m.EntityFields, m.EntityValue = []string{"file.hashes.value"}, `["`+sha+`"]`
+		}
+	}
+	l.apply(t, l.message(t, 1, ioc("")))
+	is.waitSent(t, 1)
+	l.apply(t, l.message(t, 2, ioc("Tệp độc "+sha+" tại 203.0.113.9")))
+	is.waitSent(t, 2)
+
+	var subjects []string
+	for _, received := range is.mailbox.Messages() {
+		subject, body := decodedMail(t, received.Data)
+		subjects = append(subjects, subject)
+		for _, secret := range secrets {
+			require.NotContains(t, subject, secret)
+			require.NotContains(t, body, secret)
+			require.NotContains(t, string(received.Data), secret)
+		}
+	}
+	require.Equal(t, []string{
+		"[EDR] Nghiêm trọng: Đối chiếu IoC", // Không có tên luật thì không lấy tiêu đề, vì tiêu đề nêu giá trị IoC.
+		"[EDR] Nghiêm trọng: Tệp độc [đã ẩn] tại [đã ẩn]",
+	}, subjects)
+}
