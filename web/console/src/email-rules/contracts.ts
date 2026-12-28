@@ -41,8 +41,9 @@ export const emailRuleListSchema = z.object({
 export type EmailRuleList = z.infer<typeof emailRuleListSchema>;
 
 // Phần tình trạng máy chủ email trong GET /api/v1/integrations (06.22 mục 25). Chỉ đọc đúng trường cần cho banner,
-// và không bắt buộc: Gateway chưa trả khoá smtp thì trang không nói gì thay vì đoán.
-export const smtpStateSchema = z.object({ smtp: z.object({ state: z.string() }).optional() });
+// và không bắt buộc: khoá smtp là null khi Integration Service là bản cũ, và không có khi API Gateway là bản cũ;
+// cả hai trường hợp trang không nói gì thay vì đoán.
+export const smtpStateSchema = z.object({ smtp: z.object({ state: z.string() }).nullish() });
 
 const sourceKeys = Object.keys(sourceLabels);
 

@@ -171,5 +171,6 @@ message SmtpStatus {
   uint64 waiting_emails = 6; // Số thư đang chờ: số cặp còn mục pending.
   optional google.protobuf.Timestamp oldest_waiting_at = 7; // Mục pending cũ nhất.
   uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
-  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ.
+  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
+  optional google.protobuf.Timestamp updated_at = 10; // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
 }

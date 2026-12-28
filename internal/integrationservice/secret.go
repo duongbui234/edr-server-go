@@ -15,6 +15,31 @@ func clientKeyAAD(config siemConfig) []byte {
 	return fmt.Appendf(nil, "edr:integration:siem:client-key:%s:%d:%x", config.Host, config.Port, sha256.Sum256([]byte(config.CAPEM)))
 }
 
+// smtpPasswordAAD là dữ liệu đi kèm của mật khẩu máy chủ email: nó buộc bản mã vào địa
+// chỉ, cổng, CA và tên đăng nhập lúc nhập (06.22 mục 21.3), nên sửa một trong bốn thứ đó
+// thẳng trong database thì mật khẩu không mở được và không bao giờ đi tới đích khác.
+func smtpPasswordAAD(config smtpConfig) []byte {
+	// CA rỗng (CA hệ thống) vẫn băm: đổi giữa CA hệ thống và CA nội bộ cũng là đổi đích.
+	return fmt.Appendf(nil, "edr:integration:smtp:password:%s:%d:%x:%s",
+		config.Host, config.Port, sha256.Sum256([]byte(config.CAPEM)), config.Username)
+}
+
+// openSMTPPassword mở mật khẩu máy chủ email đã lưu trong config.
+//
+// Tham số:
+//   - dir:    thư mục tệp khoá (EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR).
+//   - config: cấu hình có PasswordSealed.
+//
+// Trả mật khẩu dạng rõ, bên gọi phải clear; lỗi khi tệp khoá mất, bị thay hoặc bản mã
+// không thuộc về đích đang lưu.
+func openSMTPPassword(dir string, config smtpConfig) ([]byte, error) {
+	box, err := secretbox.Load(dir, config.KeyVersion)
+	if err != nil {
+		return nil, fmt.Errorf("khoá bí mật tích hợp: %w", err)
+	}
+	return box.Open(config.KeyVersion, config.PasswordSealed, smtpPasswordAAD(config))
+}
+
 // openClientKey mở khoá riêng của chứng chỉ phía EDR đã lưu trong config.
 //
 // Tham số:

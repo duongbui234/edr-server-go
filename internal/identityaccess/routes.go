@@ -118,6 +118,10 @@ var routeActions = map[string]string{
 	"POST " + alerts.EmailRulesPath:  integrations.EmailRulesWrite, // Tạo; tuyến ghi nên Check đòi Origin và CSRF.
 	"PUT " + alerts.EmailRulePath:    integrations.EmailRulesWrite, // Sửa, bật, tắt.
 	"DELETE " + alerts.EmailRulePath: integrations.EmailRulesWrite, // Xoá.
+	// Máy chủ email (06.22 mục 25): cấu hình và thư thử chỉ cho Administrator, kể cả lượt đọc.
+	"GET " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Cấu hình máy chủ thư.
+	"PUT " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Lưu, bật, tắt.
+	"POST " + integrations.SMTPTestPath: integrations.IntegrationsWrite, // Gửi thư thử.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

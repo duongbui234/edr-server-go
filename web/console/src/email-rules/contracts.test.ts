@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  emailRuleFormSchema, recipientsProblem, ruleBanners, ruleFieldError, toRuleBody, toRuleForm, type EmailRuleList,
+  emailRuleFormSchema, recipientsProblem, ruleBanners, ruleFieldError, smtpStateSchema, toRuleBody, toRuleForm, type EmailRuleList,
 } from "./contracts";
 
 const addresses = (n: number) => Array.from({ length: n }, (_, i) => `nguoi${i + 1}@example.test`).join("\n");
@@ -54,6 +54,10 @@ describe("banner", () => {
   test("nói máy chủ email chưa khai hoặc đang tắt", () => {
     expect(keys({}, "not_configured")).toEqual(["smtp"]);
     expect(keys({}, "disabled")).toEqual(["smtp"]);
+  });
+  test("đọc được phản hồi khi API Gateway trả smtp là null", () => {
+    expect(smtpStateSchema.parse({ siem: null, smtp: null }).smtp).toBeNull(); // Integration Service bản cũ.
+    expect(smtpStateSchema.parse({ siem: null }).smtp).toBeUndefined(); // API Gateway bản cũ.
   });
   test("chỉ nói phần chờ cũ hơn một phút", () => {
     expect(keys({ pending_matches: 3, oldest_pending_at: "2026-12-28T09:59:30Z" })).toEqual([]);

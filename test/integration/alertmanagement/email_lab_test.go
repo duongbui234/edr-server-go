@@ -174,11 +174,11 @@ type fakeSender struct {
 
 	mu         sync.Mutex
 	respond    func(*integrationv1.DeliverEmailMatchesRequest) error // nil: nhận mọi lời.
-	calls      []*integrationv1.DeliverEmailMatchesRequest          // Mọi lời gọi tới, kể cả lời bị từ chối.
-	matches    map[string]*integrationv1.EmailMatch                 // Lần khớp đã nhận gần nhất theo khoá.
-	deliveries map[string]int                                       // Số lần nhận mỗi khoá.
-	updates    []*integrationv1.EmailMatchUpdate                    // Mọi cập nhật đã nhận.
-	rules      map[string]*integrationv1.EmailRuleSnapshot          // Ảnh quy tắc mới nhất theo ID.
+	calls      []*integrationv1.DeliverEmailMatchesRequest           // Mọi lời gọi tới, kể cả lời bị từ chối.
+	matches    map[string]*integrationv1.EmailMatch                  // Lần khớp đã nhận gần nhất theo khoá.
+	deliveries map[string]int                                        // Số lần nhận mỗi khoá.
+	updates    []*integrationv1.EmailMatchUpdate                     // Mọi cập nhật đã nhận.
+	rules      map[string]*integrationv1.EmailRuleSnapshot           // Ảnh quy tắc mới nhất theo ID.
 }
 
 func newFakeSender() *fakeSender {
@@ -248,7 +248,9 @@ func (f *fakeSender) answer(respond func(*integrationv1.DeliverEmailMatchesReque
 
 // down trả cùng một mã cho mọi lời gọi.
 func (f *fakeSender) down(code codes.Code) {
-	f.answer(func(*integrationv1.DeliverEmailMatchesRequest) error { return status.Error(code, "bên nhận giả đang hỏng") })
+	f.answer(func(*integrationv1.DeliverEmailMatchesRequest) error {
+		return status.Error(code, "bên nhận giả đang hỏng")
+	})
 }
 
 // forget xoá một lần khớp đã nhận, như khi bên nhận mất dữ liệu.

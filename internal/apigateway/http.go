@@ -45,6 +45,8 @@ type gateway struct {
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
 	// integrations là Integration Service (kết nối ra ngoài), vắng khi chưa cấu hình.
 	integrations integrationv1.IntegrationServiceClient
+	// emailAdmin là phần máy chủ email của cùng dịch vụ đó, vắng khi chưa cấu hình.
+	emailAdmin integrationv1.EmailAdminServiceClient
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
@@ -142,6 +144,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerAudit()
 	g.registerIntegrations()
 	g.registerEmailRules()
+	g.registerEmailIntegration()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

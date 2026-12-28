@@ -1,17 +1,29 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
-// Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng hợp đồng của API Gateway.
-const notConfigured = { siem: {
-  state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, down_since: null,
-  pending_messages: 0, oldest_pending_at: null, updated_at: null, stale: false, gaps: [], resend: null,
-} };
+// Thân GET /api/v1/integrations khi chưa ai khai gì, đúng hợp đồng của API Gateway.
+const notConfigured = {
+  siem: {
+    state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, down_since: null,
+    pending_messages: 0, oldest_pending_at: null, updated_at: null, stale: false, gaps: [], resend: null,
+  },
+  smtp: {
+    state: "not_configured", last_success_at: null, last_error_code: "", last_error_at: null, failing_since: null,
+    waiting_emails: 0, oldest_waiting_at: null, failed_24h: 0, stale: false, updated_at: null,
+  },
+};
+
+// Thân GET /api/v1/integrations/smtp khi chưa ai khai máy chủ email.
+const noMailServer = {
+  version: 0, host: "", port: 0, tls_mode: "", ca: [], username: "", has_password: false, secret_readable: true,
+  from_address: "", enabled: false,
+};
 
 // Dựng API giả cho một phiên của role. available quyết định GET /integrations trả thân hay 503, và có thể trả
 // Promise để test giữ phản hồi lại; mọi đường dẫn khác ngoài phiên trả 404, đủ cho test vì test không đọc
 // chúng. Trả số lần trang báo người dùng đang thao tác.
 async function mockAPI(page: Page, role: string, available: () => boolean | Promise<boolean>) {
-  const calls = { activity: 0, config: 0 };
+  const calls = { activity: 0, config: 0, mail: 0 };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/auth/session") {
@@ -27,6 +39,9 @@ async function mockAPI(page: Page, role: string, available: () => boolean | Prom
       await route.fulfill({ json: {
         version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,
       } });
+    } else if (path === "/api/v1/integrations/smtp") {
+      calls.mail++; // Như trên.
+      await route.fulfill({ json: noMailServer });
     } else if (path === "/api/v1/integrations") {
       if (await available()) await route.fulfill({ json: notConfigured });
       else await route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
@@ -57,7 +72,9 @@ for (const role of ["administrator", "soc_analyst", "read_only"]) {
       await expect(page.getByRole("button")).not.toContainText(["Lưu cấu hình", "Gửi bản thử"]);
       await expect(page.getByRole("form")).toHaveCount(0);
       expect(calls.config).toBe(0);
+      expect(calls.mail).toBe(0);
     }
+    await expect(page.getByRole("region", { name: "Email" }).getByRole("status")).toHaveText("Chưa khai máy chủ email");
     expect(calls.activity).toBe(0); // Chỉ xem thì phiên không được gia hạn.
   });
 }
@@ -127,7 +144,7 @@ const running = {
 };
 
 // Thẻ tình trạng của một SIEM đang gửi; change ghi đè trường cần thử.
-const connected = (change: object) => ({ siem: {
+const connected = (change: object) => ({ ...notConfigured, siem: {
   ...notConfigured.siem, state: "connected", updated_at: "2026-12-28T03:04:06Z", ...change,
 } });
 
@@ -145,6 +162,11 @@ async function mockSIEM(page: Page, config: object) {
     cancel: (): Answer => ({ status: 200, json: {} }),
     write: (): Answer => ({ status: 200, json: { version: 1 } }),
     send: (): Answer => ({ status: 200, json: { written: true, code: "EDR-TEST-7K3Q9F2M", error_code: "" } }),
+    mail: noMailServer as object, // Thân GET /integrations/smtp.
+    mailBodies: [] as unknown[], // Thân mọi lượt PUT …/smtp.
+    mailTests: [] as unknown[], // Thân mọi lượt POST …/smtp/test.
+    mailWrite: (): Answer => ({ status: 200, json: { version: 1 } }),
+    mailSend: (): Answer => ({ status: 200, json: { accepted: true, code: "EDR-TEST-7K3Q9F2M", error_code: "" } }),
   };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -158,6 +180,14 @@ async function mockSIEM(page: Page, config: object) {
       await route.fulfill({ status: 204 });
     } else if (path === "/api/v1/integrations") {
       await route.fulfill({ json: server.overview });
+    } else if (path === "/api/v1/integrations/smtp" && method === "GET") {
+      await route.fulfill({ json: server.mail });
+    } else if (path === "/api/v1/integrations/smtp" && method === "PUT") {
+      server.mailBodies.push(route.request().postDataJSON());
+      await route.fulfill(server.mailWrite());
+    } else if (path === "/api/v1/integrations/smtp/test" && method === "POST") {
+      server.mailTests.push(route.request().postDataJSON());
+      await route.fulfill(server.mailSend());
     } else if (path === "/api/v1/integrations/siem" && method === "GET") {
       server.reads++;
       await route.fulfill({ json: server.config });
@@ -294,7 +324,7 @@ test("kết quả bản thử hỏng được nói bằng câu, và khoá không
 // trạng đổi theo.
 test("bật gửi cảnh báo, thẻ báo đang gửi và lần gửi cuối", async ({ page }) => {
   const server = await mockSIEM(page, configured);
-  server.overview = { siem: { ...notConfigured.siem, state: "disabled" } };
+  server.overview = { ...notConfigured, siem: { ...notConfigured.siem, state: "disabled" } };
   await page.goto("/integrations");
   const card = page.getByRole("region", { name: "SIEM" });
   await expect(card.getByText("Đang tắt")).toBeVisible();
@@ -306,7 +336,7 @@ test("bật gửi cảnh báo, thẻ báo đang gửi và lần gửi cuối", a
   await page.keyboard.press("Space"); // Bật được bằng bàn phím.
   server.write = () => {
     server.config = { ...configured, version: 4, enabled: true };
-    server.overview = { siem: {
+    server.overview = { ...notConfigured, siem: {
       ...notConfigured.siem, state: "connected", last_sent_at: "2026-12-28T03:04:05Z", updated_at: "2026-12-28T03:04:06Z",
     } };
     return { status: 200, json: { version: 4 } };
@@ -321,7 +351,7 @@ test("bật gửi cảnh báo, thẻ báo đang gửi và lần gửi cuối", a
 
 test("không nối được thì thẻ nói lý do thành câu và lúc nào", async ({ page }) => {
   const server = await mockSIEM(page, { ...configured, enabled: true });
-  server.overview = { siem: {
+  server.overview = { ...notConfigured, siem: {
     ...notConfigured.siem, state: "reconnecting", last_error_code: "TLS_UNKNOWN_CA", last_error_at: "2026-12-28T03:04:05Z",
     updated_at: "2026-12-28T03:04:06Z",
   } };
@@ -402,6 +432,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await clientGroup(page).getByRole("radio", { name: "Nạp chứng chỉ và khoá mới" }).check();
     await save(page).click(); // Lỗi của ba ô PEM còn trống.
     await expect(caGroup(page).getByLabel("CA dạng PEM")).toHaveAttribute("aria-invalid", "true");
+    await mailCA(page).getByRole("radio", { name: "Dùng CA nội bộ" }).check();
+    await mailForm(page).getByRole("button", { name: "Lưu cấu hình" }).click();
+    await expect(mailForm(page).getByLabel("Địa chỉ máy chủ")).toHaveAttribute("aria-invalid", "true");
     await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
     const violations = await page.evaluate(async () => {
       const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
@@ -524,3 +557,151 @@ for (const role of ["soc_analyst", "read_only"]) {
     await expect(page.getByRole("form")).toHaveCount(0);
   });
 }
+
+const mailForm = (page: Page) => page.getByRole("form", { name: "Cấu hình email" });
+const mailCA = (page: Page) => mailForm(page).getByRole("group", { name: "Chứng chỉ CA của máy chủ email" });
+const testForm = (page: Page) => page.getByRole("form", { name: "Gửi thư thử" });
+const mailCard = (page: Page) => page.getByRole("region", { name: "Email" });
+
+// Cấu hình máy chủ email đã khai, đúng hợp đồng của GET /integrations/smtp.
+const mailServer = {
+  version: 2, host: "mail.example", port: 587, tls_mode: "starttls",
+  ca: [{ subject: "CN=Lab Mail CA", not_after: "2036-01-01T00:00:00.000Z" }], username: "edr", has_password: true,
+  secret_readable: true, from_address: "edr@corp.example", enabled: true,
+};
+
+test("khai máy chủ email lần đầu rồi gửi thư thử", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  await page.goto("/integrations");
+  const port = mailForm(page).getByLabel("Cổng", { exact: true });
+  await expect(port).toHaveValue("587");
+  await expect(mailForm(page).getByRole("radio", { name: /^STARTTLS bắt buộc/ })).toBeChecked();
+  const send = testForm(page).getByRole("button", { name: "Gửi thử" });
+  await expect(send).toBeDisabled();
+  await expect(testForm(page).getByText("Lưu cấu hình trước rồi mới gửi thử.")).toBeVisible();
+
+  // Chọn chế độ thì cổng theo.
+  await mailForm(page).getByRole("radio", { name: /^TLS ngay/ }).check();
+  await expect(port).toHaveValue("465");
+  await mailForm(page).getByRole("radio", { name: /^STARTTLS bắt buộc/ }).check();
+  await expect(port).toHaveValue("587");
+
+  await mailForm(page).getByLabel("Địa chỉ máy chủ").fill("mail.example");
+  await mailCA(page).getByRole("radio", { name: "Dùng CA nội bộ" }).check();
+  await mailCA(page).getByLabel("Chọn tệp CA")
+    .setInputFiles({ name: "ca.pem", mimeType: "application/x-pem-file", buffer: Buffer.from(pem("CERTIFICATE")) });
+  await expect(mailCA(page).getByLabel("CA dạng PEM")).toHaveValue(pem("CERTIFICATE"));
+  await mailForm(page).getByLabel("Tên đăng nhập").fill("edr");
+  await mailForm(page).getByLabel("Mật khẩu", { exact: true }).fill("mật-khẩu <&>");
+  await mailForm(page).getByLabel("Địa chỉ gửi").fill("edr@corp.example");
+  await mailForm(page).getByRole("switch", { name: "Bật gửi email" }).check();
+
+  server.mailWrite = () => {
+    server.mail = { ...mailServer, version: 1 };
+    server.overview = { ...notConfigured, smtp: { ...notConfigured.smtp, state: "connected", updated_at: "2026-12-28T03:04:06Z" } };
+    return { status: 200, json: { version: 1 } };
+  };
+  await mailForm(page).getByRole("button", { name: "Lưu cấu hình" }).click();
+  await expect(page.getByText("Đã lưu cấu hình email.")).toBeVisible();
+  expect(server.mailBodies).toEqual([{
+    version: 0, host: "mail.example", port: 587, tls_mode: "starttls", ca_pem: pem("CERTIFICATE"), username: "edr",
+    password: "mật-khẩu <&>", from_address: "edr@corp.example", enabled: true,
+  }]);
+  // Mật khẩu đã lưu không hiện lại, và không còn nằm trong ô.
+  await expect(mailForm(page).getByLabel("Mật khẩu", { exact: true })).toHaveValue("");
+  await expect(mailForm(page).getByLabel("Mật khẩu", { exact: true })).toHaveAccessibleDescription(/^Đã lưu\./);
+  await expect(mailCard(page).getByRole("status")).toHaveText("Đang gửi được");
+
+  // Gửi thử bằng bàn phím: Enter trong ô địa chỉ.
+  await testForm(page).getByLabel("Gửi thử tới").fill("truc@corp.example");
+  await page.keyboard.press("Enter");
+  await expect(testForm(page).getByRole("status"))
+    .toHaveText("Máy chủ đã nhận thư mã EDR-TEST-7K3Q9F2M, kiểm hộp thư.");
+  expect(server.mailTests).toEqual([{ recipient: "truc@corp.example" }]);
+  expect(server.mailBodies).toHaveLength(1); // Enter ở ô địa chỉ không lưu lại cấu hình.
+  await expect(page.locator("body")).not.toContainText("thành công");
+});
+
+test("lỗi khi lưu và gửi thử email hiện đúng ô và thành câu", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.mail = mailServer;
+  await page.goto("/integrations");
+  // Đổi máy chủ mà giữ mật khẩu: server đòi nhập lại, lỗi đứng ở ô mật khẩu.
+  await mailForm(page).getByLabel("Địa chỉ máy chủ").fill("khac.example");
+  await expect(testForm(page).getByRole("button", { name: "Gửi thử" })).toBeDisabled();
+  server.mailWrite = () => ({ status: 422, json: { code: "VALIDATION_FAILED", fields: { password: "SECRET_REQUIRED" } } });
+  await mailForm(page).getByRole("button", { name: "Lưu cấu hình" }).click();
+  const password = mailForm(page).getByLabel("Mật khẩu", { exact: true });
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute("aria-invalid", "true");
+  await expect(password).toHaveAccessibleDescription(/phải nhập lại mật khẩu/);
+  expect(server.mailBodies).toEqual([{
+    version: 2, host: "khac.example", port: 587, tls_mode: "starttls", username: "edr",
+    from_address: "edr@corp.example", enabled: true,
+  }]);
+
+  server.mailWrite = () => ({ status: 409, json: { code: "CONSOLE_ORIGIN_REQUIRED" } });
+  await mailForm(page).getByRole("button", { name: "Lưu cấu hình" }).click();
+  await expect(mailForm(page).getByRole("alert")).toContainText("EDR_API_GATEWAY_ORIGIN");
+  server.mailWrite = () => ({ status: 409, json: { code: "INTEGRATION_VERSION_CONFLICT" } });
+  await mailForm(page).getByRole("button", { name: "Lưu cấu hình" }).click();
+  await expect(mailForm(page).getByRole("alert")).toContainText("người khác");
+  server.mail = { ...mailServer, version: 3, host: "moi.example" };
+  await mailForm(page).getByRole("button", { name: "Tải lại cấu hình email" }).click();
+  await expect(mailForm(page).getByLabel("Địa chỉ máy chủ")).toHaveValue("moi.example");
+
+  // Địa chỉ nhận sai thì lỗi ở ô đó; máy chủ từ chối thì nói thành câu, không hiện mã.
+  const recipient = testForm(page).getByLabel("Gửi thử tới");
+  await recipient.fill("khong-phai-dia-chi");
+  server.mailSend = () => ({ status: 422, json: { code: "VALIDATION_FAILED", fields: { recipient: "INVALID" } } });
+  await testForm(page).getByRole("button", { name: "Gửi thử" }).click();
+  await expect(recipient).toHaveAccessibleDescription(/Nhập một địa chỉ email/);
+  await recipient.fill("truc@corp.example");
+  for (const [code, sentence] of [
+    ["AUTH_FAILED", "Đăng nhập bị từ chối"], ["SENDER_REJECTED", "từ chối địa chỉ gửi"],
+    ["RECIPIENT_REJECTED", "từ chối người nhận"], ["STARTTLS_UNAVAILABLE", "không hỗ trợ STARTTLS"],
+    ["TLS_HOSTNAME_MISMATCH", "không khớp tên máy"], ["ADDRESS_BLOCKED", "Địa chỉ bị chặn"],
+  ]) {
+    server.mailSend = () => ({ status: 200, json: { accepted: false, code: "", error_code: code } });
+    await testForm(page).getByRole("button", { name: "Gửi thử" }).click();
+    await expect(testForm(page).getByRole("alert")).toContainText(sentence);
+    await expect(testForm(page)).not.toContainText(code);
+  }
+});
+
+test("thẻ Email nói đang hỏng từ lúc nào, còn bao nhiêu thư chờ và lỗi gần nhất", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.mail = mailServer;
+  server.overview = { ...notConfigured, smtp: {
+    ...notConfigured.smtp, state: "reconnecting", failing_since: "2026-12-28T02:00:00Z", last_error_code: "AUTH_FAILED",
+    last_error_at: "2026-12-28T03:00:00Z", waiting_emails: 1234, oldest_waiting_at: "2026-12-28T01:30:00Z",
+    failed_24h: 7, updated_at: "2026-12-28T03:04:06Z",
+  } };
+  await page.goto("/integrations");
+  await expect(mailCard(page).getByRole("status")).toHaveText("Không gửi được");
+  await expect(mailCard(page).getByText("Đăng nhập bị từ chối: kiểm lại tên đăng nhập và mật khẩu")).toBeVisible();
+  for (const at of ["2026-12-28T02:00:00Z", "2026-12-28T03:00:00Z", "2026-12-28T01:30:00Z", "2026-12-28T03:04:06Z"]) {
+    await expect(mailCard(page).locator(`time[datetime="${at}"]`)).toBeVisible();
+  }
+  await expect(mailCard(page).getByText("1.234", { exact: true })).toBeVisible();
+  await expect(mailCard(page).getByText("Không gửi được trong 24 giờ", { exact: true })).toBeVisible();
+  await expect(mailCard(page)).not.toContainText("AUTH_FAILED");
+});
+
+test("thẻ Email chưa khai mà có thư chờ thì nói sẽ bỏ sau 24 giờ", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.overview = { ...notConfigured, smtp: { ...notConfigured.smtp, waiting_emails: 3 } };
+  await page.goto("/integrations");
+  await expect(mailCard(page).getByRole("status")).toHaveText("Chưa khai máy chủ email");
+  await expect(mailCard(page).getByText("3 thư đang chờ, sẽ bỏ sau 24 giờ.")).toBeVisible();
+});
+
+// Integration Service bản cũ hơn (đang lùi riêng nó) không có khoá smtp: trang vẫn dùng được phần SIEM.
+test("không có gửi email thì không có thẻ và form email", async ({ page }) => {
+  const server = await mockSIEM(page, configured);
+  server.overview = { ...notConfigured, smtp: null };
+  await page.goto("/integrations");
+  await expect(form(page)).toBeVisible();
+  await expect(mailCard(page)).toHaveCount(0);
+  await expect(mailForm(page)).toHaveCount(0);
+});

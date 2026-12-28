@@ -5,6 +5,7 @@
 // Bản này khai, bật và gửi thử được đích SIEM, gửi mọi cảnh báo tới đó, và gửi lại phần
 // SIEM chưa xác nhận sau khi kết nối đứt, ghi khoảng SIEM tắt và gửi lại bằng tay một
 // khoảng. Khi việc gửi hỏng quá lâu hay bản tin chờ sắp mất, nó phát cảnh báo hệ thống.
+// Với email, bản này khai, bật, gửi thử và thăm dò máy chủ; hàng chờ và việc gửi chưa làm.
 package integrationservice
 
 import (
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // Image không có /usr/share/zoneinfo: nhúng bảng múi giờ vào tệp chạy.
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
@@ -79,9 +81,13 @@ type Config struct {
 	// BlockedCIDRs: dải không được nối tới, thêm vào những gì dịch vụ tự nhận ra (06.22
 	// mục 4.2), cách nhau bằng dấu phẩy. Dùng cho địa chỉ khác của máy chủ EDR.
 	BlockedCIDRs []string `env:"EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS" envSeparator:","`
-	// ConsoleOrigin: địa chỉ Web Console, cùng biến với API Gateway. Dịch vụ chỉ lấy tên
-	// máy để không nối tới chính máy chủ EDR; rỗng thì bỏ phần đó.
+	// ConsoleOrigin: địa chỉ Web Console, cùng biến với API Gateway. Tên máy của nó bị chặn
+	// nối tới (chính là máy chủ EDR), và là tên EHLO, Message-ID, gốc liên kết trong thư.
+	// Rỗng thì bỏ phần chặn đó và không bật được việc gửi email.
 	ConsoleOrigin string `env:"EDR_API_GATEWAY_ORIGIN"`
+	// Timezone: tên múi giờ IANA của giờ ghi trong thư email (06.22 mục 28). Sai thì không
+	// khởi động; rỗng là UTC.
+	Timezone string `env:"EDR_INTEGRATION_SERVICE_TIMEZONE" envDefault:"Asia/Ho_Chi_Minh"`
 }
 
 // validate kiểm các biến mà thư viện đọc cấu hình không tự kiểm, trước khi mở gì.
@@ -93,6 +99,10 @@ func (cfg Config) validate() error {
 	// PRINTUSASCII của RFC 5424 là byte 33–126: dấu cách sẽ làm lệch mọi trường sau nó.
 	if len(host) < 1 || len(host) > 255 || strings.ContainsFunc(host, func(r rune) bool { return r < 33 || r > 126 }) {
 		return errors.New("EDR_INTEGRATION_SERVICE_SYSLOG_HOSTNAME phải dài 1 tới 255 ký tự ASCII in được, không dấu cách")
+	}
+	// "Local" là múi giờ của máy chạy, không phải tên IANA: giờ trong thư sẽ đổi theo container.
+	if _, err := time.LoadLocation(cfg.Timezone); err != nil || cfg.Timezone == "Local" {
+		return fmt.Errorf("EDR_INTEGRATION_SERVICE_TIMEZONE phải là tên múi giờ IANA, ví dụ Asia/Ho_Chi_Minh: %q sai", cfg.Timezone)
 	}
 	_, err := cfg.addressRules()
 	return err
@@ -186,7 +196,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
-	server := NewGRPCServer(NewStore(db, audit.New(Name, rt.Log, rt.Metrics)), identity, ServerOptions{
+	store := NewStore(db, audit.New(Name, rt.Log, rt.Metrics))
+	// Thăm dò máy chủ email và theo dõi việc gửi email (06.22 mục 24).
+	emailHealth := NewEmailHealth(store, EmailHealthOptions{
+		Log:           rt.Log,            // Logger đã gắn tên dịch vụ.
+		Now:           time.Now,          // Đồng hồ thật.
+		Policy:        policy,            // Chung với SIEM.
+		SecretKeyDir:  cfg.SecretKeyDir,  // Volume khoá bí mật.
+		ConsoleOrigin: cfg.ConsoleOrigin, // Tên EHLO.
+	})
+	server := NewGRPCServer(store, identity, ServerOptions{
 		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
 		SecretKeyDir:     cfg.SecretKeyDir,     // Volume khoá bí mật.
 		SecretKeyVersion: cfg.SecretKeyVersion, // Phiên bản khoá cho bí mật mới.
@@ -199,7 +218,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		TopicRange: func(ctx context.Context, from time.Time) (siem.Range, error) { // Gửi lại theo giờ.
 			return siem.ReadRange(ctx, bus, alertcontract.Topic, from)
 		},
-		SiemChanged: sendLoop.Notify, // Lưu xong thì luồng đọc lại ngay.
+		SiemChanged:   sendLoop.Notify,    // Lưu xong thì luồng đọc lại ngay.
+		ConsoleOrigin: cfg.ConsoleOrigin,  // Điều kiện để bật email.
+		SmtpChanged:   emailHealth.Notify, // Lưu xong thì thăm dò ngay.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
@@ -216,6 +237,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { auditCopies.Run(ctx) })
 	// SIEM hay Redpanda hỏng không làm dịch vụ thoát: luồng tự thử lại.
 	workers.Go(func() { sendLoop.Run(ctx) })
+	// Máy chủ thư hỏng cũng vậy: kết quả chỉ ghi vào tình trạng.
+	workers.Go(func() { emailHealth.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -258,6 +281,14 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.IntegrationService_TestSiem_FullMethodName:         {mtls.APIGateway}, // Gửi bản thử.
 		integrationv1.IntegrationService_StartSiemResend_FullMethodName:  {mtls.APIGateway}, // Gửi lại một khoảng.
 		integrationv1.IntegrationService_CancelSiemResend_FullMethodName: {mtls.APIGateway}, // Huỷ lần gửi lại.
+
+		integrationv1.EmailAdminService_GetSmtpConfig_FullMethodName:  {mtls.APIGateway}, // Đọc cấu hình máy chủ email.
+		integrationv1.EmailAdminService_SaveSmtpConfig_FullMethodName: {mtls.APIGateway}, // Lưu, bật, tắt.
+		integrationv1.EmailAdminService_TestSmtp_FullMethodName:       {mtls.APIGateway}, // Gửi thư thử.
+		// Ba RPC lịch sử gửi chưa làm: chúng trả UNIMPLEMENTED.
+		integrationv1.EmailAdminService_SearchEmailHistory_FullMethodName:  {mtls.APIGateway}, // Trang lịch sử.
+		integrationv1.EmailAdminService_GetEmailHistoryItem_FullMethodName: {mtls.APIGateway}, // Một dòng lịch sử.
+		integrationv1.EmailAdminService_GetEmailRuleHealth_FullMethodName:  {mtls.APIGateway}, // Tình trạng theo quy tắc.
 	}
 }
 
@@ -277,7 +308,9 @@ func NewGRPCServer(store *Store, identity *mtls.Identity, options ServerOptions)
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
 	)
-	integrationv1.RegisterIntegrationServiceServer(server, NewServer(store, options))
+	handlers := NewServer(store, options)
+	integrationv1.RegisterIntegrationServiceServer(server, handlers)
+	integrationv1.RegisterEmailAdminServiceServer(server, emailAdmin{Server: handlers}) // Cấu hình máy chủ email.
 	return server
 }
 

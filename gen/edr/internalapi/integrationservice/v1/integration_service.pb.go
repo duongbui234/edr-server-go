@@ -1242,7 +1242,8 @@ type SmtpStatus struct {
 	WaitingEmails   uint64                 `protobuf:"varint,6,opt,name=waiting_emails,json=waitingEmails,proto3" json:"waiting_emails,omitempty"`                    // Số thư đang chờ: số cặp còn mục pending.
 	OldestWaitingAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=oldest_waiting_at,json=oldestWaitingAt,proto3,oneof" json:"oldest_waiting_at,omitempty"`       // Mục pending cũ nhất.
 	Failed_24H      uint64                 `protobuf:"varint,8,opt,name=failed_24h,json=failed24h,proto3" json:"failed_24h,omitempty"`                                // Thư "không gửi được" trong 24 giờ.
-	Stale           bool                   `protobuf:"varint,9,opt,name=stale,proto3" json:"stale,omitempty"`                                                         // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ.
+	Stale           bool                   `protobuf:"varint,9,opt,name=stale,proto3" json:"stale,omitempty"`                                                         // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
+	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`                          // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1338,6 +1339,13 @@ func (x *SmtpStatus) GetStale() bool {
 		return x.Stale
 	}
 	return false
+}
+
+func (x *SmtpStatus) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
 }
 
 var File_edr_internal_integrationservice_v1_integration_service_proto protoreflect.FileDescriptor
@@ -1453,7 +1461,7 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\"\x1a\n" +
-	"\x18CancelSiemResendResponse\"\xca\x04\n" +
+	"\x18CancelSiemResendResponse\"\x99\x05\n" +
 	"\n" +
 	"SmtpStatus\x12I\n" +
 	"\x05state\x18\x01 \x01(\x0e23.edr.internal.integrationservice.v1.ConnectionStateR\x05state\x12G\n" +
@@ -1465,11 +1473,15 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\x11oldest_waiting_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x03R\x0foldestWaitingAt\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"failed_24h\x18\b \x01(\x04R\tfailed24h\x12\x14\n" +
-	"\x05stale\x18\t \x01(\bR\x05staleB\x12\n" +
+	"\x05stale\x18\t \x01(\bR\x05stale\x12>\n" +
+	"\n" +
+	"updated_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampH\x04R\tupdatedAt\x88\x01\x01B\x12\n" +
 	"\x10_last_success_atB\x10\n" +
 	"\x0e_last_error_atB\x10\n" +
 	"\x0e_failing_sinceB\x14\n" +
-	"\x12_oldest_waiting_at*\xe0\x01\n" +
+	"\x12_oldest_waiting_atB\r\n" +
+	"\v_updated_at*\xe0\x01\n" +
 	"\x0fConnectionState\x12 \n" +
 	"\x1cCONNECTION_STATE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fCONNECTION_STATE_NOT_CONFIGURED\x10\x01\x12\x1d\n" +
@@ -1556,23 +1568,24 @@ var file_edr_internal_integrationservice_v1_integration_service_proto_depIdxs = 
 	20, // 29: edr.internal.integrationservice.v1.SmtpStatus.last_error_at:type_name -> google.protobuf.Timestamp
 	20, // 30: edr.internal.integrationservice.v1.SmtpStatus.failing_since:type_name -> google.protobuf.Timestamp
 	20, // 31: edr.internal.integrationservice.v1.SmtpStatus.oldest_waiting_at:type_name -> google.protobuf.Timestamp
-	1,  // 32: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
-	6,  // 33: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
-	9,  // 34: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
-	12, // 35: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
-	14, // 36: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
-	16, // 37: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
-	2,  // 38: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
-	8,  // 39: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
-	11, // 40: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
-	13, // 41: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
-	15, // 42: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
-	17, // 43: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
-	38, // [38:44] is the sub-list for method output_type
-	32, // [32:38] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	20, // 32: edr.internal.integrationservice.v1.SmtpStatus.updated_at:type_name -> google.protobuf.Timestamp
+	1,  // 33: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
+	6,  // 34: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
+	9,  // 35: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
+	12, // 36: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
+	14, // 37: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
+	16, // 38: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
+	2,  // 39: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
+	8,  // 40: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
+	11, // 41: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
+	13, // 42: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
+	15, // 43: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
+	17, // 44: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
+	39, // [39:45] is the sub-list for method output_type
+	33, // [33:39] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_integrationservice_v1_integration_service_proto_init() }

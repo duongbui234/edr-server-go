@@ -21,5 +21,7 @@ deploy/compose/.env
 /deploy/compose/.store-tls.*/
 /deploy/compose/receiver-tls/
 /deploy/compose/.receiver-tls.*/
+/deploy/compose/mail-tls/
+/deploy/compose/.mail-tls.*/
 # Kết quả make lab-load (số đo thô và báo cáo của từng bài).
 /.lab-load/

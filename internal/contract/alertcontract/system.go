@@ -28,6 +28,8 @@ const (
 	// Hai loại về đường từ Alert Management sang Integration Service cho email (06.19 mục 21.3).
 	KindIntegrationUnreachable = "integration.service_unreachable" // Đường gọi hỏng liền 15 phút.
 	KindEmailRejected          = "integration.email_rejected"      // Có cảnh báo bị Integration Service từ chối hẳn.
+	// Kết nối tới máy chủ email của Integration Service (06.22 mục 24).
+	KindSMTPUnreachable = "integration.smtp_unreachable" // Gửi email hỏng quá 15 phút.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -36,20 +38,22 @@ const (
 // hai.
 const HealthRuleID = "d6582ac4-34d3-48de-a001-b429bc0fdf1b"
 
-// Rule_id cố định của các cảnh báo kết nối (06.19 mục 3.2 và 21.3). Không được đổi, cùng lý do
-// với HealthRuleID.
+// Rule_id cố định của các cảnh báo kết nối (06.19 mục 3.2 và 21.3, 06.22 mục 24). Không được đổi,
+// cùng lý do với HealthRuleID.
 const (
 	siemUnreachableRuleID        = "7ecaae7f-df4a-43cb-a468-6777ddcd695b"
 	siemBacklogRuleID            = "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a"
 	integrationUnreachableRuleID = "29d83cfd-45b4-44b7-8714-05eff8381c5f"
 	emailRejectedRuleID          = "63e32ed8-9702-4f03-b5d9-6b4b02fb84e4"
+	smtpUnreachableRuleID        = "96b9bfe6-3519-4daf-b932-67735ae9d157"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
 // trạng phát hiện và các loại về kết nối. Alert Management cho mọi tài khoản xem chúng,
 // kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
 func GlobalRuleIDs() []string {
-	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID, emailRejectedRuleID}
+	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID,
+		emailRejectedRuleID, smtpUnreachableRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -158,6 +162,15 @@ var systemRules = map[string]systemRule{
 			"Trang Quy tắc email hiện số lượng; log của Alert Management ghi mã của từng cảnh báo bị từ chối.",
 		severity: SeverityMedium, riskScore: 50,
 	},
+	// Theo bảng ở 06.22 mục 24. Mô tả không nêu địa chỉ máy chủ thư, cùng lý do với SIEM.
+	KindSMTPUnreachable: {
+		id:    uuid.MustParse(smtpUnreachableRuleID),
+		title: "Không gửi được email",
+		description: "Quá 15 phút EDR không gửi được email: không nối hay đăng nhập được vào máy chủ thư, máy chủ từ chối, " +
+			"hoặc luồng gửi bị kẹt. Người trực có thể không nhận được email cảnh báo; thư chờ quá 24 giờ bị bỏ. " +
+			"Mở trang Tích hợp để xem lỗi.",
+		severity: SeverityMedium, riskScore: 50,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
@@ -174,7 +187,7 @@ type SystemAlert struct {
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
 	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
 
-	// Connection là tên kết nối hỏng ("siem", "integration-service"). Bắt buộc với các loại
+	// Connection là tên kết nối hỏng ("siem", "integration-service", "smtp"). Bắt buộc với các loại
 	// integration.*: mỗi kết nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
 	Connection string
 }
@@ -206,7 +219,7 @@ func (a SystemAlert) Message() (Message, error) {
 
 	var entity string // Giá trị của trường gộp; một phần của AlertID.
 	switch a.Kind {
-	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected:
+	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected, KindSMTPUnreachable:
 		if a.Connection == "" {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
 		}

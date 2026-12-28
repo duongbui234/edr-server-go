@@ -957,6 +957,8 @@ services:
       # với địa chỉ người vận hành khai thêm.
       EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
       EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS: 172.30.243.0/24,${EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS:-}
+      # Múi giờ của giờ viết trong email cảnh báo (LLD 06.22 mục 28); trống là Asia/Ho_Chi_Minh.
+      EDR_INTEGRATION_SERVICE_TIMEZONE: ${EDR_INTEGRATION_SERVICE_TIMEZONE:-Asia/Ho_Chi_Minh}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       integration-service-migrate:
@@ -1014,6 +1016,54 @@ services:
     networks:
       external:
         aliases: [siem.lab]
+
+  # Máy chủ thư giả (LLD 06.22 mục 28): Mailpit đóng vai máy chủ email của tổ chức, tên mail.lab cổng 587, bắt
+  # STARTTLS và đăng nhập bằng tài khoản trong mail-tls/auth; thư nhận được chỉ giữ trong container và đọc qua
+  # API cổng 8025. Chứng chỉ và tài khoản do make lab-env sinh. Image và các cờ được thử ở
+  # test/integration/integrationservice/smtp_mailpit_test.go; đổi ở đây thì đổi ở đó.
+  mail-receiver: &mail-receiver
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    # --disable-version-check: mạng này không ra Internet, hỏi bản mới chỉ sinh lỗi trong log.
+    command:
+      - --smtp=[::]:587
+      - --smtp-tls-cert=/etc/mail-tls/server.crt
+      - --smtp-tls-key=/etc/mail-tls/server.key
+      - --smtp-auth-file=/etc/mail-tls/auth
+      - --disable-version-check
+      - --smtp-require-starttls
+    volumes:
+      # mail-tls nằm cạnh store-tls như receiver-tls; gắn từng tệp vì thư mục chỉ chủ máy mở được.
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../mail-tls/server.crt:/etc/mail-tls/server.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../mail-tls/server.key:/etc/mail-tls/server.key:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../mail-tls/auth:/etc/mail-tls/auth:ro
+    restart: "no"
+    read_only: true
+    # Mailpit ghi cơ sở dữ liệu thư tạm ở /tmp; container dừng thì thư mất, đúng ý của lab.
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      external:
+        aliases: [mail.lab]
+
+  # Cùng máy chủ thư giả ở chế độ TLS ngay, tên smtps.lab cổng 465: một Mailpit chỉ nghe một trong hai chế độ.
+  mail-receiver-tls:
+    <<: *mail-receiver
+    command:
+      - --smtp=[::]:465
+      - --smtp-tls-cert=/etc/mail-tls/server.crt
+      - --smtp-tls-key=/etc/mail-tls/server.key
+      - --smtp-auth-file=/etc/mail-tls/auth
+      - --disable-version-check
+      - --smtp-require-tls
+    networks:
+      external:
+        aliases: [smtps.lab]
 
   # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
   # sở hữu bảng; dịch vụ dùng role runtime không sửa được dòng sổ khớp đã ghi.
