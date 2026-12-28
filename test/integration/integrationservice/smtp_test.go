@@ -412,6 +412,39 @@ func TestSmtpTestMailReportsWhy(t *testing.T) {
 	}
 }
 
+// Chứng chỉ do đúng CA đã khai cấp, nhưng hết hạn hay không mang tên máy đã khai, cũng có lý do riêng qua cả đường
+// lưu, gửi thử và kiểm toán (ca bắt buộc "CA sai, tên máy sai, chứng chỉ hết hạn" của spec, lặp lại cho SMTP). Ca CA lạ
+// ở bảng phía trên.
+func TestSmtpTestMailNamesExpiredAndMisnamedCertificates(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		hosts   []string         // Tên máy ghi trong chứng chỉ máy chủ thư đưa ra.
+		options []tlstest.Option // Cách làm hỏng chứng chỉ ngoài tên máy.
+		code    string           // Mã lỗi Console nhận để nói đúng lý do.
+	}{
+		"hết hạn":     {[]string{"localhost"}, []tlstest.Option{tlstest.Expired()}, contract.CodeTLSCertExpired},
+		"sai tên máy": {[]string{"mail.other.test"}, nil, contract.CodeTLSHostnameMismatch},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSMTPLab(t, nil)
+			s.save(s.config(0))
+			// Đổi chứng chỉ sau khi dựng lab vì CA mà cấu hình tin chỉ có sau lúc đó; cấu hình mới áp cho phiên kế tiếp.
+			leaf := s.ca.Issue(t, "mail", c.hosts, c.options...)
+			s.server.Change(func(config *smtptest.Config) { config.TLS = serverTLS(leaf) })
+
+			out := s.sendTest("truc@corp.test")
+			require.False(t, out.GetAccepted())
+			require.Equal(t, c.code, out.GetErrorCode())
+			require.Empty(t, s.server.Messages(), "bắt tay hỏng thì không có thư nào đi")
+			result := s.audits(t)[2]
+			require.Equal(t, "failure", result.Outcome)
+			require.Equal(t, strings.ToLower(c.code), result.Reason)
+			requireNoPassword(t, s.logs.String(), "log")
+		})
+	}
+}
+
 // Địa chỉ bị chặn thì không có kết nối nào, và địa chỉ sai khuôn bị từ chối trước khi nối.
 func TestSmtpTestMailRefusesBeforeConnecting(t *testing.T) {
 	t.Parallel()
