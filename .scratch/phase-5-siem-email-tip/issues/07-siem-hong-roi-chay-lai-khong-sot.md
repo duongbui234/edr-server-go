@@ -4,7 +4,7 @@
 
 **Blocked by:** [06 · Cảnh báo của KT-05 hiện ở SIEM](06-canh-bao-hien-o-siem.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Giết bộ nhận, rồi giết Integration Service, giữa 10.000 bản tin: tập ID ở bộ nhận bằng tập ID trên topic. Dòng trùng giữ nguyên ID.
 - [x] Bộ nhận giữ kết nối nhưng ngừng đọc, rồi đứt: các dòng nằm trong bộ đệm được gửi lại.

@@ -4,7 +4,7 @@
 
 **Blocked by:** [03 · Trang Tích hợp](03-trang-tich-hop.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Lab có Filebeat nhận syslog TLS và tự đọc CEF. Bản thử hiện ở đó với các trường đọc đúng.
 - [x] Console không dùng chữ "thành công" cho bản thử.

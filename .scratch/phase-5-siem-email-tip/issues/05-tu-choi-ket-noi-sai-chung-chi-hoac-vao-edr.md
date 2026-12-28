@@ -4,7 +4,7 @@
 
 **Blocked by:** [04 · Khai SIEM và gửi bản thử](04-khai-siem-va-gui-ban-thu.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] CA sai, tên máy sai, chứng chỉ hết hạn: mỗi ca bị từ chối với một lý do riêng trên Console.
 - [x] Không có lựa chọn nào bỏ kiểm chứng chỉ, trên Console, API hay biến môi trường.

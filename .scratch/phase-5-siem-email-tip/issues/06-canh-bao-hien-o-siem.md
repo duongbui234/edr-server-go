@@ -4,7 +4,7 @@
 
 **Blocked by:** [02 · Dòng CEF có tên Máy và giá trị IoC](02-dong-cef-co-ten-may-va-gia-tri-ioc.md), [04 · Khai SIEM và gửi bản thử](04-khai-siem-va-gui-ban-thu.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Mỗi bản tin của topic `alert` thành một dòng, đúng thứ tự trên topic, đóng khung theo RFC 5425.
 - [x] Các dòng của một cảnh báo có cùng `AlertID`, mỗi dòng một ID bản tin riêng. `cnt` là phần tăng thêm của bản tin đó.
