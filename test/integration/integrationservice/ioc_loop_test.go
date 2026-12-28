@@ -64,6 +64,8 @@ type engine struct {
 	admin  *sql.DB                           // Superuser: xem danh sách và giả cảnh khôi phục.
 	ledger *ledger.Ledger                    // Sổ khớp phía sau.
 	client dev1.DetectionEngineServiceClient // Gọi bằng cặp chứng chỉ của Integration Service.
+	certs  string                            // Thư mục CA nội bộ đã cấp chứng chỉ cho server này.
+	addr   string                            // Địa chỉ cổng gRPC đang nghe.
 
 	mu      sync.Mutex
 	fail    error                   // Khác nil: lời gọi hỏng trước khi tới server.
@@ -107,6 +109,7 @@ func newEngine(t *testing.T) *engine {
 		prometheus.NewHistogram(prometheus.HistogramOpts{Name: "edr_ioc_source_apply_seconds"}))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
+	e.certs, e.addr = dir, listener.Addr().String()
 	// Cặp gọi đi của Integration Service nằm ở thư mục con riêng.
 	pair := filepath.Join(dir, mtls.IntegrationService, mtls.ClientPairDir)
 	caller, err := mtls.Load(filepath.Join(pair, "ca.crt"), filepath.Join(pair, "tls.crt"), filepath.Join(pair, "tls.key"), mtls.IntegrationService)
@@ -846,4 +849,28 @@ func rawObjects(objects ...string) []json.RawMessage {
 		out[i] = json.RawMessage(object)
 	}
 	return out
+}
+
+// TestRunningServiceDeliversToTheDetectionEngine: dịch vụ thật đọc đúng địa chỉ Detection engine và cặp chứng chỉ gọi
+// đi, rồi giao lại bản chép ngay khi khởi động. Detection engine vừa khôi phục về bản chưa có danh sách của nguồn
+// nhận lại nó mà không cần kéo server TAXII (06.22 mục 39.4).
+func TestRunningServiceDeliversToTheDetectionEngine(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1, 2))
+	p.run()
+	require.Equal(t, shas(1, 2), p.engine.values(sourceName))
+	_, err := p.engine.admin.ExecContext(t.Context(), `DELETE FROM ioc_list`)
+	require.NoError(t, err)
+
+	identity := filepath.Join(p.engine.certs, mtls.IntegrationService)
+	runService(t, p.lab, func(cfg *integrationservice.Config) {
+		cfg.InternalCAFile = filepath.Join(identity, "ca.crt")    // Cùng CA với Detection engine của bài này.
+		cfg.InternalCertFile = filepath.Join(identity, "tls.crt") // Cặp server của dịch vụ.
+		cfg.InternalKeyFile = filepath.Join(identity, "tls.key")
+		cfg.DetectionEngineAddr = p.engine.addr                                             // Vắng thì vòng kéo không giao được.
+		cfg.InternalClientCertFile = filepath.Join(identity, mtls.ClientPairDir, "tls.crt") // Cặp gọi đi.
+		cfg.InternalClientKeyFile = filepath.Join(identity, mtls.ClientPairDir, "tls.key")
+	})
+
+	require.Eventually(t, func() bool { return len(p.engine.values(sourceName)) == 2 }, waitLimit, 100*time.Millisecond)
 }
