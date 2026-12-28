@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { severityLabels, sourceLabels } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormNotice } from "../components/auth-form";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
+import { ruleHealthSchema } from "../email-history/contracts";
 import { ConfirmRuleDialog, setEnabledBody, type ConfirmAction } from "../email-rules/confirm-dialog";
 import {
   emailRuleListSchema, emailRuleSchema, ruleBanners, smtpStateSchema, type EmailRule,
@@ -27,6 +29,22 @@ export function EmailRulesPage() {
   return <QueryClientProvider client={client}>
     <div onClick={signalActivity} onChange={signalActivity}><EmailRules /></div>
   </QueryClientProvider>;
+}
+
+const columns = ["Tên", "Mức tối thiểu", "Nhóm", "Nguồn", "Người nhận", "Trạng thái", "Gửi 24 giờ qua", "Thao tác"];
+
+type RuleHealth = { failed_24h: number; rejected_recipients_24h: number };
+
+// Ô "Gửi 24 giờ qua" của một quy tắc: số thư không gửi được và số địa chỉ bị máy chủ thư từ chối. null là quy
+// tắc không có thư nào trong lịch sử.
+function DeliveryState({ state }: { state: RuleHealth | null | "loading" | "unknown" }) {
+  if (state === "loading") return "…";
+  if (state === "unknown") return "không rõ";
+  if (!state || (state.failed_24h === 0 && state.rejected_recipients_24h === 0)) return "Không có lỗi";
+  return <span className="text-destructive">
+    {state.failed_24h > 0 && <span className="block">{state.failed_24h} email không gửi được</span>}
+    {state.rejected_recipients_24h > 0 && <span className="block">{state.rejected_recipients_24h} địa chỉ bị từ chối</span>}
+  </span>;
 }
 
 // Hộp đang mở trên trang: tạo, sửa, hay xác nhận tắt hoặc xoá.
@@ -58,6 +76,17 @@ function EmailRules() {
     refetchIntervalInBackground: false,
   });
   const list = query.data;
+  // Tình trạng gửi 24 giờ qua của từng quy tắc, từ Integration Service (06.19 mục 23). Chỉ đọc sau khi đọc được
+  // quy tắc, để người không có quyền không sinh thêm một lời bị từ chối trong kiểm toán. Đọc không được thì chỉ
+  // cột này ghi "không rõ".
+  const health = useQuery({
+    queryKey: ["email-rule-health"],
+    enabled: query.isSuccess,
+    queryFn: async ({ signal }) =>
+      ruleHealthSchema.parse(await request<unknown>("/email-history/rule-health", { signal })).rules,
+    refetchInterval: (state) => state.state.status === "error" ? false : 30_000,
+    refetchIntervalInBackground: false,
+  });
 
   // Ghi giờ lần đầu thấy thay đổi còn chờ, để banner chỉ hiện khi nó chờ đủ lâu.
   const changesPending = list?.changes_pending ?? false;
@@ -113,9 +142,12 @@ function EmailRules() {
   return <section aria-labelledby="page-heading" className="grid gap-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Quy tắc email</h1>
-      {list && !forbidden && <Button disabled={full} onClick={() => { setNotice(""); setProblem(""); setOpen({ kind: "create" }); }}>
-        <Plus aria-hidden="true" /> Thêm quy tắc
-      </Button>}
+      {list && !forbidden && <div className="flex flex-wrap gap-2">
+        <Link to="/email-history" className={buttonVariants({ variant: "outline" })}>Lịch sử email</Link>
+        <Button disabled={full} onClick={() => { setNotice(""); setProblem(""); setOpen({ kind: "create" }); }}>
+          <Plus aria-hidden="true" /> Thêm quy tắc
+        </Button>
+      </div>}
     </div>
     {full && <p className="text-sm text-muted-foreground">Đã đủ {list.max_rules} quy tắc. Hãy xoá bớt để thêm.</p>}
     {notice && <FormNotice>{notice}</FormNotice>}
@@ -136,15 +168,15 @@ function EmailRules() {
     </div>}
     {list && !forbidden && <div role="region" aria-label="Danh sách quy tắc email" tabIndex={0}
       className="overflow-x-auto rounded-lg border border-border bg-card">
-      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
+      <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-sm">
         <caption className="sr-only">Danh sách quy tắc email</caption>
         <thead className="bg-muted text-muted-foreground">
-          <tr>{["Tên", "Mức tối thiểu", "Nhóm", "Nguồn", "Người nhận", "Trạng thái", "Thao tác"].map((column) =>
+          <tr>{columns.map((column) =>
             <th key={column} scope="col" className="border-b border-border px-4 py-3 text-xs font-semibold">{column}</th>,
           )}</tr>
         </thead>
         <tbody>
-          {list.rules.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center">
+          {list.rules.length === 0 && <tr><td colSpan={columns.length} className="px-4 py-8 text-center">
             Chưa có quy tắc nào. Cảnh báo chỉ hiện trên Console.
           </td></tr>}
           {list.rules.map((rule) => <tr key={rule.rule_id}
@@ -159,6 +191,8 @@ function EmailRules() {
             {/* Số địa chỉ; danh sách đầy đủ nằm trong hộp sửa. */}
             <td>{rule.recipients.length}</td>
             <td>{rule.enabled ? "Đang bật" : "Đã tắt"}</td>
+            <td><DeliveryState state={health.isError ? "unknown" : health.data
+              ? health.data.find((item) => item.rule_id === rule.rule_id) ?? null : "loading"} /></td>
             <td className="py-2!">
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" aria-label={`Sửa ${rule.name}`}

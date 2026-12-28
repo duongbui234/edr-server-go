@@ -31,12 +31,16 @@ const (
 	emailPing          = 5 * time.Second  // Hỏi kết nối giữ khoá, và cũng là hạn của câu hỏi.
 	emailRecover       = 10 * time.Second // Nhả lượt bỏ dở.
 	emailSweep         = 10 * time.Second // Quét hạn.
+	emailPurge         = time.Hour        // Dọn lịch sử quá hạn lưu.
 	emailStoreRest     = 5 * time.Minute  // Cặp kho từ chối ghi nghỉ từng này.
 	emailStopTimeout   = 10 * time.Second // Ngân sách dừng khi bên gọi không đặt.
 	emailWriteTimeout  = 5 * time.Second  // Hạn của lần ghi kết quả đầu tiên.
 	emailWriteRetryMin = time.Second      // Giãn ghi lại kết quả.
 	emailWriteRetryMax = 30 * time.Second // Trần của giãn đó.
 )
+
+// emailRetention là hạn lưu của lịch sử gửi, tính từ lúc dòng kết thúc (Q14, mục 22.5).
+const emailRetention = 30 * 24 * time.Hour
 
 // emailZone là múi giờ của giờ ghi trong thư khi bên gọi không đặt (Đ29).
 const emailZone = "Asia/Ho_Chi_Minh"
@@ -62,6 +66,7 @@ type EmailSenderOptions struct {
 	Ping    time.Duration // Nhịp hỏi kết nối giữ khoá.
 	Recover time.Duration // Nhịp nhả lượt bỏ dở, và nhịp thử giành khoá khi bản khác đang giữ.
 	Sweep   time.Duration // Nhịp quét hạn và cập nhật số chờ.
+	Purge   time.Duration // Nhịp dọn lịch sử quá 30 ngày; lượt đầu chạy ngay lúc khởi động.
 	// StopTimeout là ngân sách của việc dừng: lượt đang gửi được ba phần tư, phần còn lại
 	// để ghi kết quả. Suy ra từ EDR_SHUTDOWN_TIMEOUT.
 	StopTimeout    time.Duration
@@ -97,6 +102,7 @@ func NewEmailSender(db *sql.DB, options EmailSenderOptions) *EmailSender {
 		{&options.Ping, emailPing},
 		{&options.Recover, emailRecover},
 		{&options.Sweep, emailSweep},
+		{&options.Purge, emailPurge},
 		{&options.StopTimeout, emailStopTimeout},
 	} {
 		if *d.value <= 0 {
@@ -144,12 +150,14 @@ func (s *EmailSender) Queued(closed map[string]int) {
 	s.Wake()
 }
 
-// Run quét hạn và gửi thư tới khi ctx bị huỷ, rồi chờ lượt đang gửi trong ngân sách dừng.
-// Quét hạn chạy ở mọi bản, kể cả khi SMTP đang tắt; gửi chỉ chạy ở bản giữ khoá. Lỗi kho
-// hay máy chủ thư chỉ làm chậm, không làm Run trả về.
+// Run quét hạn, dọn lịch sử và gửi thư tới khi ctx bị huỷ, rồi chờ lượt đang gửi trong ngân
+// sách dừng. Quét hạn và dọn chạy ở mọi bản, kể cả khi SMTP đang tắt; gửi chỉ chạy ở bản giữ
+// khoá. Lỗi kho hay máy chủ thư chỉ làm chậm, không làm Run trả về.
 func (s *EmailSender) Run(ctx context.Context) {
 	var loops sync.WaitGroup
 	loops.Go(func() { s.sweepLoop(ctx) })
+	// Goroutine riêng: lần dọn chậm hay đang chờ khoá không giữ việc gửi và việc quét hạn.
+	loops.Go(func() { s.purgeLoop(ctx) })
 	defer loops.Wait()
 	for ctx.Err() == nil {
 		conn, held, err := s.queue.acquire(ctx)
@@ -596,6 +604,36 @@ func (s *EmailSender) sweepByPair(ctx context.Context, now time.Time) {
 			return
 		}
 		s.metrics.finished(closed)
+	}
+}
+
+// purgeLoop dọn lịch sử quá hạn lưu lúc khởi động rồi mỗi nhịp Purge, tới khi ctx bị huỷ
+// (mục 22.5). Huỷ ctx cũng ngắt câu đang chạy, nên vòng này không giữ việc dừng.
+func (s *EmailSender) purgeLoop(ctx context.Context) {
+	ticker := time.NewTicker(s.options.Purge)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		s.purge(ctx)
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+}
+
+// purge xoá mọi dòng kết thúc quá 30 ngày, từng lô, mỗi lô một giao dịch, để không giữ khoá
+// hàng lâu. Lỗi kho thì ghi log và để nhịp sau làm tiếp: dọn muộn một giờ không mất gì.
+func (s *EmailSender) purge(ctx context.Context) {
+	cutoff := s.options.Now().Add(-emailRetention) // Một mốc cho cả lượt.
+	for ctx.Err() == nil {
+		deleted, err := s.queue.purge(ctx, cutoff)
+		if err != nil {
+			s.storeFailed(ctx, "dọn lịch sử email", err)
+			return
+		}
+		if deleted < purgeBatch { // Lô chưa đầy: hết việc.
+			return
+		}
 	}
 }
 

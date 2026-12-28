@@ -83,7 +83,10 @@ func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceCli
 
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()
-	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now))
+	// Bật fixture giới hạn nhóm để bài dựng được Administrator chỉ có vài nhóm; bảng rỗng thì mọi
+	// tài khoản vẫn có toàn bộ nhóm.
+	iam.RegisterIdentityAccessServiceServer(server,
+		identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now, identityaccess.WithGroupScopeFixture()))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///identity-access",

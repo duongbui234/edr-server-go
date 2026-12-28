@@ -85,6 +85,10 @@ func TestEmailRuleRoutePermissions(t *testing.T) {
 		{"POST", alerts.EmailRulesPath},
 		{"PUT", alerts.EmailRulePath},
 		{"DELETE", alerts.EmailRulePath},
+		// Lịch sử gửi và tình trạng theo quy tắc cũng mang dữ liệu người nhận (06.22 mục 25.3).
+		{"POST", "/api/v1/email-history/search"},
+		{"GET", "/api/v1/email-history/{entry_id}"},
+		{"GET", "/api/v1/email-history/rule-health"},
 	} {
 		action, ok := routeAction(route[0], route[1])
 		require.True(t, ok, route)

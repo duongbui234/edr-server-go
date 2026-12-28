@@ -27,6 +27,8 @@ async function mockAPI(page: Page, role = "administrator", smtp?: string) {
     reads: 0,
     writes: [] as { method: string; path: string; body: unknown }[],
     write: (_: Request): Answer => ({ status: 201, json: rule }),
+    // Thân GET /api/v1/email-history/rule-health.
+    health: { status: 200, json: { rules: [] as object[] } } as Answer,
   };
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
@@ -53,6 +55,8 @@ async function mockAPI(page: Page, role = "administrator", smtp?: string) {
       await route.fulfill({ json: {
         version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,
       } });
+    } else if (path === "/api/v1/email-history/rule-health") {
+      await route.fulfill(server.health);
     } else if (path.startsWith("/api/v1/email-rules") && request.method() === "GET") {
       server.reads++;
       await route.fulfill({ json: server.list });
@@ -214,6 +218,25 @@ test("banner nói khi email chưa đi được và khi nhóm của quy tắc đ�
   await expect(banners).toContainText("2 cảnh báo đã khớp không chuyển đi gửi được.");
   await expect(banners).toContainText("1 cảnh báo chưa xét được quy tắc.");
   await expect(table(page)).toContainText("Nhóm đã xoá, quy tắc không còn khớp cảnh báo mới");
+});
+
+test("mỗi quy tắc hiện tình trạng gửi 24 giờ qua, đọc không được thì ghi không rõ", async ({ page }) => {
+  const server = await mockAPI(page);
+  const quiet = { ...rule, rule_id: finance.group_id, name: "Yên ổn" };
+  server.list = listBody({ rules: [rule, quiet] });
+  server.health = { status: 200, json: { rules: [
+    { rule_id: rule.rule_id, waiting: 1, failed_24h: 2, rejected_recipients_24h: 1, last_sent_at: null },
+  ] } };
+  await page.goto("/email-rules");
+  await expect(table(page).getByRole("row", { name: /Trực đêm/ })).toContainText("2 email không gửi được1 địa chỉ bị từ chối");
+  await expect(table(page).getByRole("row", { name: /Yên ổn/ })).toContainText("Không có lỗi");
+
+  server.health = { status: 503, json: { code: "UNAVAILABLE" } };
+  await page.reload();
+  await expect(table(page).getByRole("row", { name: /Trực đêm/ })).toContainText("không rõ");
+
+  await page.getByRole("link", { name: "Lịch sử email" }).click();
+  await expect(page).toHaveURL("/email-history");
 });
 
 for (const role of ["soc_analyst", "read_only"]) {

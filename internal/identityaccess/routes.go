@@ -122,6 +122,10 @@ var routeActions = map[string]string{
 	"GET " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Cấu hình máy chủ thư.
 	"PUT " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Lưu, bật, tắt.
 	"POST " + integrations.SMTPTestPath: integrations.IntegrationsWrite, // Gửi thư thử.
+	// Lịch sử gửi email (06.22 mục 25.3): dữ liệu là địa chỉ người nhận, nên cùng quyền với quy tắc.
+	"POST " + integrations.EmailHistorySearchPath: integrations.EmailRulesWrite, // Tìm lịch sử; POST để địa chỉ không nằm trong URL.
+	"GET " + integrations.EmailHistoryItemPath:    integrations.EmailRulesWrite, // Một dòng kèm cảnh báo.
+	"GET " + integrations.EmailRuleHealthPath:     integrations.EmailRulesWrite, // Tình trạng gửi theo quy tắc.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

@@ -1,7 +1,7 @@
 package integrationservice
 
 // Ba RPC cấu hình máy chủ email của EmailAdminService (LLD 06.22 mục 21, 25.2 và 26): đọc,
-// lưu và gửi thử. Lịch sử gửi chưa làm nên rơi về Unimplemented.
+// lưu và gửi thử. Ba RPC lịch sử gửi ở server_email_history.go.
 
 import (
 	"context"

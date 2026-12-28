@@ -194,11 +194,13 @@ type EmailAdminServiceClient interface {
 	// TestSmtp gửi một thư thử bằng cấu hình đã lưu. Máy chủ từ chối vẫn trả OK kèm error_code.
 	// Lỗi: INVALID_ARGUMENT (địa chỉ), FAILED_PRECONDITION (SMTP_NOT_CONFIGURED), PERMISSION_DENIED, UNAVAILABLE.
 	TestSmtp(ctx context.Context, in *TestSmtpRequest, opts ...grpc.CallOption) (*TestSmtpResponse, error)
-	// SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (page_token), PERMISSION_DENIED.
+	// SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (recipient, rule_id, result,
+	// page_size, page_token), PERMISSION_DENIED, UNAVAILABLE.
 	SearchEmailHistory(ctx context.Context, in *SearchEmailHistoryRequest, opts ...grpc.CallOption) (*SearchEmailHistoryResponse, error)
-	// GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: NOT_FOUND, PERMISSION_DENIED.
+	// GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: INVALID_ARGUMENT (page_token),
+	// NOT_FOUND (EMAIL_HISTORY_NOT_FOUND), PERMISSION_DENIED, UNAVAILABLE.
 	GetEmailHistoryItem(ctx context.Context, in *GetEmailHistoryItemRequest, opts ...grpc.CallOption) (*GetEmailHistoryItemResponse, error)
-	// GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED.
+	// GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
 	GetEmailRuleHealth(ctx context.Context, in *GetEmailRuleHealthRequest, opts ...grpc.CallOption) (*GetEmailRuleHealthResponse, error)
 }
 
@@ -285,11 +287,13 @@ type EmailAdminServiceServer interface {
 	// TestSmtp gửi một thư thử bằng cấu hình đã lưu. Máy chủ từ chối vẫn trả OK kèm error_code.
 	// Lỗi: INVALID_ARGUMENT (địa chỉ), FAILED_PRECONDITION (SMTP_NOT_CONFIGURED), PERMISSION_DENIED, UNAVAILABLE.
 	TestSmtp(context.Context, *TestSmtpRequest) (*TestSmtpResponse, error)
-	// SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (page_token), PERMISSION_DENIED.
+	// SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (recipient, rule_id, result,
+	// page_size, page_token), PERMISSION_DENIED, UNAVAILABLE.
 	SearchEmailHistory(context.Context, *SearchEmailHistoryRequest) (*SearchEmailHistoryResponse, error)
-	// GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: NOT_FOUND, PERMISSION_DENIED.
+	// GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: INVALID_ARGUMENT (page_token),
+	// NOT_FOUND (EMAIL_HISTORY_NOT_FOUND), PERMISSION_DENIED, UNAVAILABLE.
 	GetEmailHistoryItem(context.Context, *GetEmailHistoryItemRequest) (*GetEmailHistoryItemResponse, error)
-	// GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED.
+	// GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
 	GetEmailRuleHealth(context.Context, *GetEmailRuleHealthRequest) (*GetEmailRuleHealthResponse, error)
 	mustEmbedUnimplementedEmailAdminServiceServer()
 }

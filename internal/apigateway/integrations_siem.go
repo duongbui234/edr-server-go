@@ -180,12 +180,16 @@ var resendRefusals = map[string]string{
 //   - err: lỗi của lời gọi RPC.
 func writeIntegrationError(w http.ResponseWriter, id string, err error) {
 	switch code, reason := status.Code(err), rpcerr.Reason(err); {
+	case code == codes.PermissionDenied && reason == auth.Forbidden:
+		writeAuthError(w, id, auth.Forbidden) // Administrator bị giới hạn nhóm (06.22 Đ30).
 	case code == codes.Aborted && reason == integrations.ReasonVersionConflict:
 		writeError(w, id, http.StatusConflict, codeIntegrationConflict, "Cấu hình đã được người khác lưu. Hãy tải lại rồi sửa tiếp.")
 	case code == codes.FailedPrecondition && resendRefusals[reason] != "":
 		writeError(w, id, http.StatusConflict, reason, resendRefusals[reason])
 	case code == codes.NotFound && reason == integrations.ReasonResendNotFound:
 		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không tìm thấy lần gửi lại.")
+	case code == codes.NotFound && reason == integrations.ReasonEmailNotFound:
+		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không còn email này trong lịch sử.")
 	case code == codes.FailedPrecondition && reason == integrations.ReasonSIEMNotConfigured:
 		writeError(w, id, http.StatusConflict, codeSIEMNotConfigured, "Chưa khai SIEM. Hãy lưu cấu hình trước khi gửi thử.")
 	case code == codes.FailedPrecondition && reason == integrations.ReasonSMTPNotConfigured:

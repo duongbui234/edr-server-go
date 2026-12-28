@@ -6,7 +6,8 @@
 // SIEM chưa xác nhận sau khi kết nối đứt, ghi khoảng SIEM tắt và gửi lại bằng tay một
 // khoảng. Khi việc gửi hỏng quá lâu hay bản tin chờ sắp mất, nó phát cảnh báo hệ thống.
 // Với email, bản này khai, bật, gửi thử và thăm dò máy chủ, nhận cảnh báo đã khớp quy tắc từ
-// Alert Management và gửi thư cho người nhận. Lịch sử gửi trên Console chưa làm.
+// Alert Management và gửi thư cho người nhận, cho xem lịch sử gửi cùng tình trạng theo quy
+// tắc, và dọn lịch sử quá 30 ngày.
 package integrationservice
 
 import (
@@ -308,7 +309,7 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.EmailAdminService_GetSmtpConfig_FullMethodName:  {mtls.APIGateway}, // Đọc cấu hình máy chủ email.
 		integrationv1.EmailAdminService_SaveSmtpConfig_FullMethodName: {mtls.APIGateway}, // Lưu, bật, tắt.
 		integrationv1.EmailAdminService_TestSmtp_FullMethodName:       {mtls.APIGateway}, // Gửi thư thử.
-		// Ba RPC lịch sử gửi chưa làm: chúng trả UNIMPLEMENTED.
+
 		integrationv1.EmailAdminService_SearchEmailHistory_FullMethodName:  {mtls.APIGateway}, // Trang lịch sử.
 		integrationv1.EmailAdminService_GetEmailHistoryItem_FullMethodName: {mtls.APIGateway}, // Một dòng lịch sử.
 		integrationv1.EmailAdminService_GetEmailRuleHealth_FullMethodName:  {mtls.APIGateway}, // Tình trạng theo quy tắc.
