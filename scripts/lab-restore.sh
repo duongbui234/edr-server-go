@@ -190,6 +190,18 @@ if [[ "$service" == integration-service ]]; then
     "${compose[@]}" exec -T postgres sh -c \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1"' sh "$db"
   echo "✔ đã đánh dấu email đang chờ là có thể trùng"
+  # Bản chép nguồn IoC lùi theo bản sao lưu nên có thể còn thứ nguồn đã gỡ hay thu hồi sau đó: chỉ giao lại sau một
+  # lượt kéo toàn bộ (06.22 mục 44.3). Bắt buộc: thiếu nó thì kéo phần mới trên bản chép cũ có thể gỡ IoC còn hiệu lực.
+  # Test tích hợp đọc câu bắt đầu từ dòng "-- name:" tới dấu chấm phẩy đầu tiên.
+  # shellcheck disable=SC2016
+  "${compose[@]}" exec -T postgres sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1"' sh "$db" <<'SQL'
+-- name: mark_ioc_restored
+UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
+  next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
+  held_full_id = NULL, held_stale = false, claim_id = NULL, claimed_until = NULL;
+SQL
+  echo "✔ đã đánh dấu bản chép nguồn IoC phải kéo lại toàn bộ"
 fi
 if [[ "$service" == agent-management ]]; then
   # Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.

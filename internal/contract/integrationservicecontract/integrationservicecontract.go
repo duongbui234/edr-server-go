@@ -210,6 +210,11 @@ const (
 	CodeTAXIITooLarge           = "TAXII_TOO_LARGE"            // Một trang hay cả lượt vượt trần byte.
 	CodeTAXIIPagination         = "TAXII_PAGINATION"           // Phân trang không kết thúc hay không tiến.
 	CodeTAXIITimeout            = "TAXII_TIMEOUT"              // Một yêu cầu hay cả lượt quá hạn.
+	// Mã của bước giao cho Detection engine, chỉ vòng kéo ghi.
+	CodeDetectionUnavailable = "DETECTION_UNAVAILABLE" // Không giao được: dừng, chậm, hay bản cũ chưa có RPC.
+	CodeDetectionRejected    = "DETECTION_REJECTED"    // INVALID_ARGUMENT: lỗi phần mềm ở một trong hai phía.
+	CodeIocListNameTaken     = "IOC_LIST_NAME_TAKEN"   // Đã có danh sách IoC khác mang tên nguồn.
+	CodeIocSourceDeleted     = "IOC_SOURCE_DELETED"    // Detection engine nhớ nguồn này đã bị xoá.
 )
 
 // Cách lên TLS của máy chủ email ở REST và trong kho (cột smtp_config.tls_mode). Không có

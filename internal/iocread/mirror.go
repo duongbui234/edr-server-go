@@ -131,7 +131,7 @@ func readableID(data json.RawMessage) string {
 		return ""
 	}
 	id, ok := stringField(fields.ID)
-	if !ok || !validID(id) {
+	if !ok || !ValidID(id) {
 		return ""
 	}
 	return id

@@ -340,14 +340,15 @@ func (s *Store) FinishIocTest(ctx context.Context, source iocSource, claim uuid.
 }
 
 // lockingTx mở giao dịch chờ khoá tối đa wait ("3s", "30s"): quá hạn thì câu đang chờ lỗi
-// SQLSTATE 55P03.
+// SQLSTATE 55P03. Giao dịch đứng yên quá iocTxIdle bị đóng, để máy mất điện không giữ khoá mãi.
 func (s *Store) lockingTx(ctx context.Context, wait string) (*sql.Tx, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("mở giao dịch nguồn IoC: %w", err)
 	}
 	// set_config(…, true) như SET LOCAL nhưng nhận tham số.
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout', $1, true)`, wait); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout', $1, true),
+		set_config('idle_in_transaction_session_timeout', $2, true)`, wait, iocTxIdle); err != nil {
 		_ = tx.Rollback() // Đã có lỗi đặt hạn để trả.
 		return nil, fmt.Errorf("đặt hạn chờ khoá: %w", err)
 	}

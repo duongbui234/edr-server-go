@@ -55,6 +55,8 @@ type ServerOptions struct {
 	EmailQueued func(closedByState map[string]int)
 	// TestPullTimeout là hạn đọc nguồn của một lần kéo thử nguồn IoC; 0 là 30 giây. Test đặt ngắn.
 	TestPullTimeout time.Duration
+	// IocMetrics đếm lượt kéo thử, chung với vòng kéo; nil thì không đăng ký số đo nào.
+	IocMetrics *IocMetrics
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -83,9 +85,10 @@ type Server struct {
 	smtpChanged   func()               // Báo vòng thăm dò.
 	emailQueued   func(map[string]int) // Báo luồng gửi email.
 
-	taxii     *taxii.Client // Đường đọc nguồn IoC, cho kéo thử.
-	testSlots chan struct{} // Chỗ của các lần kéo thử đang chạy.
-	testPull  time.Duration // Hạn đọc nguồn của một lần kéo thử.
+	taxii      *taxii.Client // Đường đọc nguồn IoC, cho kéo thử.
+	testSlots  chan struct{} // Chỗ của các lần kéo thử đang chạy.
+	testPull   time.Duration // Hạn đọc nguồn của một lần kéo thử.
+	iocMetrics *IocMetrics   // Số đo edr_ioc_source_*.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -103,6 +106,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 	testPull := options.TestPullTimeout
 	if testPull == 0 {
 		testPull = iocTestPull
+	}
+	iocMetrics := options.IocMetrics
+	if iocMetrics == nil {
+		iocMetrics = NewIocMetrics(nil)
 	}
 	return &Server{
 		store:      store,                    // Kho PostgreSQL của service.
@@ -124,9 +131,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		smtpChanged:   smtpChanged,           // Thăm dò ngay sau khi lưu.
 		emailQueued:   options.EmailQueued,   // nil: luồng gửi tự thấy ở nhịp kế.
 
-		taxii:     taxii.NewClient(dialer, taxii.Limits{}), // Trần mặc định của mục 37.4.
-		testSlots: make(chan struct{}, iocTestSlots),       // Kéo thử chạy cùng lúc có giới hạn.
-		testPull:  testPull,
+		taxii:      taxii.NewClient(dialer, taxii.Limits{}), // Trần mặc định của mục 37.4.
+		testSlots:  make(chan struct{}, iocTestSlots),       // Kéo thử chạy cùng lúc có giới hạn.
+		testPull:   testPull,
+		iocMetrics: iocMetrics,
 	}
 }
 

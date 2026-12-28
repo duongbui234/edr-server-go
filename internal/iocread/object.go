@@ -183,7 +183,7 @@ func readHead(data json.RawMessage) head {
 		return head{class: classOther}
 	}
 	id, ok := stringField(h.fields.ID)
-	if !ok || !validID(id) {
+	if !ok || !ValidID(id) {
 		return head{class: classBad}
 	}
 	text, ok := stringField(h.fields.Modified)
@@ -269,8 +269,9 @@ func stringField(raw json.RawMessage) (string, bool) {
 	return s, err == nil
 }
 
-// validID cho biết id dùng làm khoá gom được: 1 đến 100 ký tự ASCII in được.
-func validID(id string) bool {
+// ValidID cho biết id dùng làm khoá gom được và lưu được: 1 đến 100 ký tự ASCII in được. Bản chép của nguồn TAXII dùng
+// cùng luật cho id đọc ở ngoài gói này, vì PostgreSQL từ chối cả lượt ghi khi một id mang NUL.
+func ValidID(id string) bool {
 	if id == "" || len(id) > maxID {
 		return false
 	}
