@@ -39,14 +39,17 @@ func (s iocSourceAdmin) DecideIocPull(ctx context.Context, req *integrationv1.De
 	if req.GetAccept() {
 		action = contract.ActionIocSourcePullAccept
 	}
-	// refuse ghi lời bị từ chối ngoài giao dịch đã rollback.
-	refuse := func(reason string, details map[string]any) {
-		s.recordIocRefusal(ctx, iocEvent(who, request, action, id, reason, details))
-	}
 	// pull_id không đúng dạng thì không khớp bản nào: uuid.Nil không bao giờ là một full_id.
 	pull, err := uuid.Parse(req.GetPullId())
 	if err != nil {
 		pull = uuid.Nil
+	}
+	// refuse ghi lời bị từ chối ngoài giao dịch đã rollback. Tham số thứ hai chỉ để khớp chữ ký iocError cần, nơi gọi luôn
+	// truyền nil.
+	refuse := func(reason string, _ map[string]any) {
+		// Bản và số người bấm gửi lên: không có thì không biết họ đã đồng ý cho gỡ bao nhiêu.
+		details := map[string]any{"pull_id": pull, "would_remove": req.GetWouldRemove()}
+		s.recordIocRefusal(ctx, iocEvent(who, request, action, id, reason, details))
 	}
 	var removed uint32
 	if req.GetAccept() {
@@ -101,15 +104,21 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	}
 	// Nhả việc kể cả khi hỏng, không thì nguồn bị chiếm 15 phút (mục 39.4). Ghi xong thì claim đã trống.
 	defer func() {
-		after, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocCleanupDeadline)
+		after, cancel := outlive(s.lifetime, iocCleanupDeadline, s.stop/4)
 		defer cancel()
 		if err := s.store.releaseIocSource(after, id, claim); err != nil {
 			s.log.WarnContext(ctx, "không nhả được việc, chờ hết hạn giữ", "source_id", id, "err", err)
 		}
 	}()
-	// Không theo ctx: người bấm đóng trang lúc Detection engine vừa commit thì vẫn ghi được kết quả.
+	// Không theo ctx: người bấm đóng trang lúc Detection engine vừa commit thì vẫn ghi được kết quả. Service dừng thì chỉ
+	// còn một nửa ngân sách dừng, để nguồn kịp được nhả trong lúc cổng gRPC còn đợi.
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocDeliveryLimit)
 	defer cancel()
+	unwatch := context.AfterFunc(s.lifetime, func() {
+		sleep(txCtx, s.stop/2) // Trả về sớm khi việc áp đã xong.
+		cancel()
+	})
+	defer unwatch()
 	tx, err := s.store.iocLoopTx(txCtx, iocDeliveryIdle)
 	if err != nil {
 		return 0, err

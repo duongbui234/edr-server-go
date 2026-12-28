@@ -22,6 +22,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/taxiisim"
 )
 
@@ -239,6 +241,65 @@ func TestIocHeldPullIsDiscarded(t *testing.T) {
 	require.NotNil(t, again)
 	require.NotEqual(t, held.GetPullId(), again.GetPullId())
 	require.Equal(t, 2, p.heldAlerts())
+}
+
+// Bỏ chỉ nói về đợt giữ đang chờ: Detection engine thả ra rồi giữ lại là một đợt mới, phải hiện trên trang và được báo,
+// kể cả trước lượt kéo toàn bộ kế.
+func TestIocHeldPullAfterADiscardAndARecoveryIsShownAgain(t *testing.T) {
+	t.Parallel()
+	p, held := heldLab(t)
+	require.Equal(t, 1, p.heldAlerts())
+	require.NoError(t, p.discard(held))
+	p.hourly(hashes(time.Now(), 1, 2, 3, 4)) // Nguồn đủ lại: Detection engine thả.
+	require.Equal(t, []string{"false"}, p.engine.column(`SELECT held::text FROM ioc_list WHERE name = $1`, sourceName))
+
+	// Sự cố mới trong cùng ngày: nguồn thu hồi ba trong bốn chỉ dấu.
+	var withdrawn []json.RawMessage
+	for _, n := range []int{1, 2, 3} {
+		object := strings.Replace(string(hashIndicator(n, time.Now())), `"pattern_type"`, `"revoked":true,"pattern_type"`, 1)
+		withdrawn = append(withdrawn, json.RawMessage(object))
+	}
+	p.hourly(taxiisim.Scenario{Objects: withdrawn})
+
+	require.Equal(t, shas(1, 2, 3, 4), p.engine.values(sourceName), "bị giữ thì không gỡ")
+	require.NotNil(t, p.held(), "đợt giữ mới phải hiện trên trang")
+	require.Equal(t, 2, p.heldAlerts(), "và được báo")
+}
+
+// Service dừng lúc đang áp: lời giao bị cắt trong ngân sách dừng và nguồn được nhả, không bị giữ tới hết hạn claim.
+func TestIocHeldPullConfirmationIsCutWhenTheServiceStops(t *testing.T) {
+	t.Parallel()
+	p, held := heldLab(t)
+	lifetime, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopping := integrationv1.NewIocSourceServiceClient(p.conn(t, mtls.APIGateway, func(o *integrationservice.ServerOptions) {
+		o.Detection, o.Lifetime, o.StopTimeout = p.engine, lifetime, 2*time.Second
+	}))
+	stalled := p.engine.stall()
+	answer := make(chan error, 1)
+	go func() {
+		_, err := stopping.DecideIocPull(t.Context(), &integrationv1.DecideIocPullRequest{
+			Actor: actor(auth.RoleAdministrator), SourceId: p.source, PullId: held.GetPullId(),
+			WouldRemove: held.GetWouldRemove(), Accept: true,
+		})
+		answer <- err
+	}()
+	select {
+	case <-stalled:
+	case <-time.After(waitLimit):
+		t.Fatal("việc áp chưa gọi Detection engine")
+	}
+
+	stop()
+
+	select {
+	case err := <-answer:
+		require.Equal(t, codes.Unavailable, status.Code(err), "%v", err)
+	case <-time.After(10 * time.Second): // Ngân sách dừng là 2 giây; hạn của lời giao là 40 giây.
+		t.Fatal("việc áp không dừng theo service")
+	}
+	require.False(t, p.state().claimed, "nguồn phải được nhả")
+	require.NotNil(t, p.held(), "bản chờ còn nguyên")
 }
 
 // Kéo đêm làm đổi bản chép rồi giao hỏng: số người bấm thấy vẫn khớp nhưng tập sẽ mất đã khác. Lần bấm đầu chỉ tính

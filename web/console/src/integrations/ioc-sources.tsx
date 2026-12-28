@@ -6,6 +6,7 @@ import { severityLabels } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField, FormNotice, PasswordInput } from "../components/auth-form";
+import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { skipReasonText, skipSentences } from "../ioc/contracts";
@@ -117,7 +118,8 @@ function SourceItem({ status, children }: { status: IocSourceStatus; children?: 
     </dl>
     {skipSentences(status.skipped).map((sentence) => <p key={sentence} className="text-sm text-muted-foreground">{sentence}</p>)}
     {status.held && <p id={heldID(status)} className="mt-2 text-sm font-medium">
-      Bản kéo {status.held.since && <>lúc <Time value={status.held.since} /> </>}sẽ làm mất{" "}
+      {/* since là lúc bắt đầu chờ; các lượt kéo sau cập nhật số mà không đổi giờ này, nên không ghi là giờ của bản kéo. */}
+      Chờ xác nhận{status.held.since && <> từ lúc <Time value={status.held.since} /></>}: bản kéo sẽ làm mất{" "}
       {countFormat.format(status.held.would_remove)} trong {countFormat.format(status.held.current)} IoC. Danh sách cũ vẫn
       được dùng.
     </p>}
@@ -148,6 +150,10 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
   const [deciding, setDeciding] = useState<boolean | null>(null);
   // Lời từ chối của lần áp hay bỏ. Để riêng vì phải còn thấy khi bản chờ đã biến mất hay cấu hình chưa tải xong.
   const [refused, setRefused] = useState<string | null>(null);
+  // Bản chờ đang được hỏi lại trước khi áp; null khi hộp đóng. Chụp lúc bấm, nên số gửi đi đúng là số đọc trong hộp dù
+  // trang vừa tự tải lại.
+  const [confirming, setConfirming] = useState<IocSourceStatus["held"]>(null);
+  const confirmId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
   const formId = useId();
   const hintId = useId();
@@ -190,22 +196,24 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
     }
   }
 
-  // Áp hay bỏ bản kéo đang chờ. Gửi đúng ID và số đang hiện: server từ chối nếu một trong hai đã đổi.
-  async function decide(accept: boolean) {
-    if (deciding !== null || !status.held) return;
+  // Áp hay bỏ bản kéo đang chờ. Gửi đúng ID và số người bấm đã thấy (held): server từ chối nếu một trong hai đã đổi.
+  async function decide(held: IocSourceStatus["held"], accept: boolean) {
+    if (deciding !== null || !held) return;
     setDeciding(accept);
     setRefused(null);
     let removed: number;
     try {
       removed = iocDecidedSchema.parse(await request<unknown>(`${sourcesPath}/${status.source_id}/pull`, {
-        method: "POST", body: { pull_id: status.held.pull_id, would_remove: status.held.would_remove, accept },
+        method: "POST", body: { pull_id: held.pull_id, would_remove: held.would_remove, accept },
       })).removed_values;
     } catch (error) {
       await onChanged(); // Số mới phải hiện ra trước khi người dùng bấm lại.
       setRefused(failure(error).error);
       setDeciding(null);
+      setConfirming(null);
       return;
     }
+    setConfirming(null);
     // Khối chờ sắp biến mất, nên câu báo của cả mục nhận focus.
     await onSaved(accept
       ? `Đã áp bản kéo của nguồn ${status.name}: gỡ ${countFormat.format(removed)} IoC.`
@@ -217,14 +225,30 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
   const untested = status.state === "declared"; // Chưa kéo thử được thì server không cho bật.
   return <SourceItem status={status}>
     {status.held && <div className="mt-2 flex flex-wrap gap-2">
-      <Button aria-busy={deciding === true} aria-describedby={heldID(status)} onClick={() => void decide(true)}>
-        {deciding === true ? "Đang áp…" : "Áp bản kéo"}
+      <Button aria-describedby={heldID(status)} onClick={() => { setRefused(null); setConfirming(status.held); }}>
+        Áp bản kéo
       </Button>
       <Button variant="outline" aria-busy={deciding === false} aria-describedby={heldID(status)}
-        onClick={() => void decide(false)}>
+        onClick={() => void decide(status.held, false)}>
         {deciding === false ? "Đang bỏ…" : "Bỏ"}
       </Button>
     </div>}
+    {confirming && <ModalDialog labelledBy={confirmId} describedBy={`${confirmId}-warning`} busy={deciding === true}
+      onClose={() => setConfirming(null)} className="w-[min(460px,calc(100vw-2rem))]">
+      <h3 id={confirmId} className="text-base font-semibold break-all">Áp bản kéo của nguồn {status.name}?</h3>
+      <p id={`${confirmId}-warning`} className="mt-3 text-sm">
+        Gỡ {countFormat.format(confirming.would_remove)} trong {countFormat.format(confirming.current)} IoC đang được đối
+        chiếu của nguồn này. Chỉ áp khi chắc nguồn đã bỏ chúng.
+      </p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {/* Huỷ đứng trước để hộp mở ra với tiêu điểm ở lựa chọn an toàn. */}
+        <Button variant="outline" disabled={deciding === true} onClick={() => setConfirming(null)}>Huỷ</Button>
+        <Button disabled={deciding === true} className="bg-destructive text-white hover:bg-destructive/90"
+          onClick={() => void decide(confirming, true)}>
+          {deciding === true ? "Đang áp…" : `Gỡ ${countFormat.format(confirming.would_remove)} IoC`}
+        </Button>
+      </div>
+    </ModalDialog>}
     {refused && <div className="mt-2"><FormAlert>{refused}</FormAlert></div>}
     {source && <div className="mt-2 grid justify-items-start gap-2">
       {!source.secret_readable && <FormAlert>Không mở được mật khẩu hoặc token đã lưu, hãy nhập lại.</FormAlert>}

@@ -228,7 +228,7 @@ test("người khác lưu trước: mở lại form thì thấy bản mới", as
   await expect(form.getByLabel("Tên đăng nhập")).toHaveValue("nguoi-khac");
 });
 
-const heldSentence = /Bản kéo lúc .+ sẽ làm mất 1\.188 trong 1\.191 IoC\. Danh sách cũ vẫn được dùng\./;
+const heldSentence = /Chờ xác nhận từ lúc .+: bản kéo sẽ làm mất 1\.188 trong 1\.191 IoC\. Danh sách cũ vẫn được dùng\./;
 
 test("bản kéo chờ xác nhận: Administrator áp, bấm hai lần chỉ gửi một lượt", async ({ page }) => {
   const server = await mockAPI(page, "administrator", {
@@ -241,7 +241,17 @@ test("bản kéo chờ xác nhận: Administrator áp, bấm hai lần chỉ g�
   // Trình đọc màn hình nghe được nút này áp cái gì.
   await expect(apply).toHaveAccessibleDescription(heldSentence);
 
-  await apply.dblclick();
+  // Áp là gỡ IoC nên phải hỏi lại; Huỷ không gửi gì và trả tiêu điểm về nút.
+  await apply.click();
+  const dialog = page.getByRole("dialog", { name: "Áp bản kéo của nguồn Nguồn thử?" });
+  await expect(dialog).toHaveAccessibleDescription(/Gỡ 1\.188 trong 1\.191 IoC/);
+  await expect(dialog.getByRole("button", { name: "Huỷ" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(apply).toBeFocused();
+  expect(server.bodies).toEqual([]);
+
+  await apply.click();
+  await dialog.getByRole("button", { name: "Gỡ 1.188 IoC" }).dblclick();
   const notice = section(page).getByText("Đã áp bản kéo của nguồn Nguồn thử: gỡ 1.188 IoC.");
   await expect(notice).toBeVisible();
   await expect(notice.locator("..")).toBeFocused(); // Khối chờ biến mất nên focus về câu báo.
@@ -273,10 +283,13 @@ test("bản kéo chờ đã đổi: hiện số mới, bấm lại mới áp đ�
   server.statuses = [status({ state: "enabled", held: held({ would_remove: 1190 }) })];
   server.refusal = { status: 409, body: { code: "IOC_PULL_CHANGED" } };
   await item(page).getByRole("button", { name: "Áp bản kéo" }).click();
-  await expect(item(page).getByRole("alert")).toHaveText("Bản kéo đang chờ đã đổi. Hãy xem lại số mới rồi bấm lại.");
+  await page.getByRole("dialog").getByRole("button", { name: "Gỡ 1.188 IoC" }).click();
+  await expect(item(page).getByRole("alert")).toHaveText(
+    "Bản kéo đang chờ đã đổi. Hãy xem lại tình trạng nguồn trước khi bấm lại.");
   await expect(item(page).getByText("sẽ làm mất 1.190 trong 1.191 IoC", { exact: false })).toBeVisible();
 
   await item(page).getByRole("button", { name: "Áp bản kéo" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Gỡ 1.190 IoC" }).click();
   await expect(section(page).getByText("Đã áp bản kéo của nguồn Nguồn thử: gỡ 1.190 IoC.")).toBeVisible();
   await expect(item(page).getByRole("alert")).toHaveCount(0);
   expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1190, accept: true }]);

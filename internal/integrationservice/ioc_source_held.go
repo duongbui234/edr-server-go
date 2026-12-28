@@ -120,7 +120,7 @@ func (s *Store) finishIocDecision(ctx context.Context, tx *sql.Tx, id, claim uui
 			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.current, done.wouldRemove, done.accepted, done.inList)
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE ioc_source_state SET held_since = NULL, held_current = NULL, held_removing = NULL,
-				held_full_id = NULL, held_stale = false, alerted_held = false, accepted = $3, in_list = $4,
+				held_full_id = NULL, held_stale = false, alerted_held = false, discarded_full_id = NULL, accepted = $3, in_list = $4,
 				claim_id = NULL, claimed_until = NULL
 			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.accepted, done.inList)
 	}

@@ -320,9 +320,11 @@ func finishIocPull(ctx context.Context, tx *sql.Tx, job iocJob, source iocSource
 			WHERE source_id = $1 AND (discarded_full_id IS NULL OR discarded_full_id IS DISTINCT FROM full_id)`,
 			job.id, done.current, done.removing)
 	} else {
-		// alerted_held hạ cùng bản chờ, để đợt chờ sau được báo lại (mục 40).
+		// alerted_held hạ cùng bản chờ, để đợt chờ sau được báo lại (mục 40). discarded_full_id cũng xoá: "Bỏ" nói về đợt
+		// giữ đã hết, còn đợt giữ mới trong cùng lần kéo toàn bộ phải hiện ra.
 		_, err = tx.ExecContext(ctx, `UPDATE ioc_source_state SET held_since = NULL, held_current = NULL,
-			held_removing = NULL, held_full_id = NULL, held_stale = false, alerted_held = false WHERE source_id = $1`, job.id)
+			held_removing = NULL, held_full_id = NULL, held_stale = false, alerted_held = false, discarded_full_id = NULL
+			WHERE source_id = $1`, job.id)
 	}
 	if err != nil {
 		return fmt.Errorf("ghi bản chờ: %w", err)

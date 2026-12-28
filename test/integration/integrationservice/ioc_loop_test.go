@@ -70,6 +70,7 @@ type engine struct {
 	mu      sync.Mutex
 	fail    error                   // Khác nil: lời gọi hỏng trước khi tới server.
 	lose    bool                    // true: server nhận xong nhưng phản hồi bị mất.
+	stalled chan struct{}           // Khác nil: lời gọi báo vào đây rồi treo tới khi bị huỷ.
 	headers []*dev1.SourceIocHeader // Phần đầu của mọi lần giao.
 }
 
@@ -124,10 +125,18 @@ func newEngine(t *testing.T) *engine {
 // ApplySourceIocList gọi server thật, ghi lại phần đầu và giả lỗi theo cài đặt của test.
 func (e *engine) ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[dev1.ApplySourceIocListRequest, dev1.ApplySourceIocListResponse], error) {
 	e.mu.Lock()
-	fail, lose := e.fail, e.lose
+	fail, lose, stalled := e.fail, e.lose, e.stalled
 	e.mu.Unlock()
 	if fail != nil {
 		return nil, fail
+	}
+	if stalled != nil {
+		select {
+		case stalled <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	call, err := e.client.ApplySourceIocList(ctx, opts...)
 	if err != nil {
@@ -164,6 +173,14 @@ func (c *recordedCall) CloseAndRecv() (*dev1.ApplySourceIocListResponse, error) 
 
 // breakWith làm mọi lời gọi sau hỏng với err; nil: hết hỏng.
 func (e *engine) breakWith(err error) { e.mu.Lock(); defer e.mu.Unlock(); e.fail = err }
+
+// stall làm mọi lời gọi sau treo tới khi ngữ cảnh của nó bị huỷ, và trả kênh báo đã có lời gọi đang treo.
+func (e *engine) stall() <-chan struct{} {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stalled = make(chan struct{}, 1)
+	return e.stalled
+}
 
 // loseReplies bật hay tắt việc làm mất phản hồi.
 func (e *engine) loseReplies(lose bool) { e.mu.Lock(); defer e.mu.Unlock(); e.lose = lose }

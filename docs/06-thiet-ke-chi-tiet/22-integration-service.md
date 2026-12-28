@@ -90,6 +90,8 @@
 
 **Thay đổi 29/12/2026** Theo ticket 23, kéo đêm và bản kéo chờ xác nhận (tự duyệt, 29/12/2026). Đã có mã: RPC `DecideIocPull` và tuyến `POST …/{id}/pull` (mục 39.5, 41), `held` ở `GET /integrations` và hai nút trên trang (mục 42), cảnh báo `integration.ioc_pull_held` (mục 40). Kéo đêm, chốt quá nửa và trần đã có từ ticket 22; phần "trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo" của dòng đó đã xong. Khác bản trước hoặc chốt thêm: (1) Bỏ chỉ đòi khớp `full_id`, không đòi khớp số sẽ mất; nguồn đang bị một lượt giữ thì Bỏ cũng trả `SOURCE_BUSY`. Sửa theo: mục 39.5. (2) `alerted_held` hạ ở mọi chỗ xoá `held_*`, kể cả câu `mark_ioc_restored`, để đợt chờ sau được báo lại. Sửa theo: mục 39.5, 44.3, 48, `scripts/lab-restore.sh`. (3) Xác nhận không phải một lượt kéo: mốc, giờ hẹn, tình trạng kéo và số bỏ giữ nguyên. Sửa theo: mục 39.5. (4) Khi `held_stale` đúng mà bản chép hiện có không còn gỡ gì, danh sách nhận bản đó và hết chờ, nhưng vẫn trả `PULL_CHANGED` và không ghi `ioc_source.pull_accept`. Sửa theo: mục 39.5. (5) Detection engine không trả lời lúc xác nhận thì trả `UNAVAILABLE` và kiểm toán thất bại `detection_unavailable`. Sửa theo: mục 43. Sửa theo cho phần đã có mã ở mục 46: [06.19 mục 3.2 và 6.1](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md) (bảng tuyến), 04.3 mục 9.11. Chưa sửa theo: luật `integration.ioc_source_failing` ở 06.19 (ticket 26). Việc mở 1 vẫn chưa chốt; mã làm đúng Q23.
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 23 (tự duyệt, 29/12/2026). (1) Sau "Bỏ", đợt giữ mới trong cùng lần kéo toàn bộ không hiện cho tới lần kéo toàn bộ kế; `discarded_full_id` nay được xoá khi đợt giữ hết (đã tái hiện bằng test). Sửa theo: mục 39.5. (2) Lượt xác nhận chưa nằm trong ngân sách dừng. Sửa theo: mục 39.5. (3) Kiểm toán lời từ chối ghi `pull_id` và `would_remove`. Sửa theo: mục 39.5. (4) Áp bản kéo hỏi lại bằng hộp thoại, và câu trên trang ghi giờ bắt đầu chờ. Sửa theo: mục 42. (5) Ghi rõ người bấm đồng ý một số chứ không phải một tập, và hạ trần trong lúc chờ. Sửa theo: mục 39.5. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2969,18 +2971,22 @@ Lượt giao lại và lượt xác nhận nhả việc (`claim_id`, `claimed_un
 
 ### 39.5 Bản kéo chờ xác nhận
 
-Detection engine trả `held = true` khi lần giao bị chốt giữ (06.17 mục 21.3): lần đầu là mất quá nửa, sau đó là còn mất bất cứ giá trị nào. Integration Service ghi `held_*` (giữ `held_since` cũ nếu đang chờ, `held_stale` về sai), trừ khi `full_id` bằng `discarded_full_id`. Phần mới đã vào danh sách nên mốc vẫn dời và lượt này tính là thành công. Lần giao có `restore_only = false` (sau một lượt kéo, hay xác nhận) trả `held = false` thì xoá `held_*`, kể cả khi phản hồi của lần áp trước bị mất.
+Detection engine trả `held = true` khi lần giao bị chốt giữ (06.17 mục 21.3): lần đầu là mất quá nửa, sau đó là còn mất bất cứ giá trị nào. Integration Service ghi `held_*` (giữ `held_since` cũ nếu đang chờ, `held_stale` về sai), trừ khi `full_id` bằng `discarded_full_id`. Phần mới đã vào danh sách nên mốc vẫn dời và lượt này tính là thành công. Lần giao có `restore_only = false` (sau một lượt kéo, hay xác nhận) trả `held = false` thì xoá `held_*` và `discarded_full_id`, kể cả khi phản hồi của lần áp trước bị mất: "Bỏ" chỉ nói về đợt giữ đang có, nên đợt giữ mới trong cùng lần kéo toàn bộ vẫn hiện ra.
 
 | Trong lúc chờ | Xảy ra |
 | --- | --- |
 | Kéo giờ | Vẫn chạy và giao; phần thêm có hiệu lực, không gỡ gì |
 | Kéo đêm kế | Thay bản chép bằng kết quả mới. Không còn gỡ giá trị nào đang được đối chiếu thì áp và hết chờ; còn thì số được cập nhật. Không bao giờ áp bản của đêm cũ |
 | Xác nhận | Administrator gửi `full_id` và số sẽ mất đã thấy. Nhận việc bằng câu dưới. `held_stale` đúng thì giao với `accept_removal_up_to = 0` để tính lại trên bản chép hiện có, ghi `held_*` rồi trả `PULL_CHANGED`. Còn lại thì giao với số đó (hạn 40 giây); Detection engine tính ra số lớn hơn thì vẫn giữ và trả `PULL_CHANGED` |
-| Bỏ | `discarded_full_id = held_full_id`, xoá `held_*`. Detection engine vẫn giữ các lần giao sau (06.17 mục 21.3) nên danh sách không mất gì; không hỏi lại cho tới lần kéo toàn bộ kế. Kéo toàn bộ cứ hỏng sau đó thì danh sách giữ mà chưa có nút xác nhận; cảnh báo "đang hỏng" sau 48 giờ là lối báo, sửa nguồn là lối ra |
+| Bỏ | `discarded_full_id = held_full_id`, xoá `held_*`. Detection engine vẫn giữ các lần giao sau (06.17 mục 21.3) nên danh sách không mất gì; đợt giữ này không hỏi lại cho tới lần kéo toàn bộ kế. Kéo toàn bộ cứ hỏng sau đó thì danh sách giữ mà chưa có nút xác nhận; cảnh báo "đang hỏng" sau 48 giờ là lối báo, sửa nguồn là lối ra |
 
 Nguồn đang bị vòng kéo giữ thì xác nhận trả `SOURCE_BUSY`; thử lại sau.
 
-Xác nhận không phải một lượt kéo: nó chỉ ghi `accepted`, `in_list` và `held_*`, không đụng mốc, giờ hẹn hay tình trạng kéo. `held_stale` đúng mà bản chép hiện có không còn gỡ gì thì danh sách nhận bản đó và hết chờ, vẫn trả `PULL_CHANGED` và không ghi `ioc_source.pull_accept`, vì người bấm chưa thấy thứ vừa được áp.
+Xác nhận không phải một lượt kéo: nó chỉ ghi `accepted`, `in_list` và `held_*`, không đụng mốc, giờ hẹn hay tình trạng kéo. `held_stale` đúng mà bản chép hiện có không còn gỡ gì thì danh sách nhận bản đó và hết chờ, vẫn trả `PULL_CHANGED` và không ghi bản ghi thành công `ioc_source.pull_accept`, vì người bấm chưa thấy thứ vừa được áp. Lời từ chối nào của lượt xác nhận hay Bỏ cũng được ghi kiểm toán thất bại kèm `pull_id` và `would_remove` người bấm gửi lên.
+
+**Người bấm đồng ý một số, không phải một tập.** `would_remove` và `held_full_id` chặn số đã đổi và bản toàn bộ đã đổi; một lượt kéo giờ đổi tập sẽ mất mà giữ đúng số thì không bị chặn. Chấp nhận: trang chỉ hiện số, và hợp đồng không mang dấu vân tay của tập. Hạ trần của nguồn trong lúc chờ thì Áp còn cắt thêm phần vượt trần mới, không tính vào số đã thấy ([06.17 mục 21.4](17-ioc.md#214-trần-q24-đ54)).
+
+**Service dừng giữa lượt xác nhận.** Việc áp được thêm một nửa ngân sách dừng rồi bị huỷ, lần nhả việc một phần tư. Người bấm nhận `UNAVAILABLE`, bản chờ còn nguyên.
 
 Bỏ chỉ đòi khớp `full_id`: bỏ không gỡ gì, nên số sẽ mất đã đổi vẫn an toàn. Nguồn đang bị một lượt giữ thì Bỏ cũng trả `SOURCE_BUSY`.
 
@@ -3286,7 +3292,7 @@ Không có hành động mới ở 06.23: `integrations.read` cho cả ba vai tr
 | Chưa khai | "Chưa có nguồn IoC." Administrator thấy nút Thêm nguồn |
 | Mỗi nguồn (ba vai trò) | Tên, trạng thái, lần kéo được gần nhất, số nhận, số trong danh sách, số bỏ vì trần, số bỏ qua theo lý do, lỗi gần nhất |
 | Kéo thử | "Đang kéo thử…", rồi số nhận và bỏ; `partial` thì "Mới đọc phần đầu của nguồn" |
-| Chờ xác nhận | "Bản kéo lúc 02:00 sẽ làm mất 1.188 trong 1.191 IoC. Danh sách cũ vẫn được dùng." Administrator: Áp bản kéo, Bỏ. Vai trò khác: chỉ thấy dòng này |
+| Chờ xác nhận | "Chờ xác nhận từ lúc 02:00: bản kéo sẽ làm mất 1.188 trong 1.191 IoC. Danh sách cũ vẫn được dùng." (giờ là lúc bắt đầu chờ). Administrator: Áp bản kéo, Bỏ; Áp mở hộp thoại nêu lại hai số, nút đồng ý ghi số sẽ gỡ, tiêu điểm ở Huỷ; Bỏ không hỏi lại. Vai trò khác: chỉ thấy dòng này |
 | Đổi URL | Trước khi lưu: "Nguồn sẽ tắt; IoC đang có vẫn dùng tới hạn. Kéo thử rồi bật lại." |
 | Xoá | Hộp thoại nêu số IoC sẽ mất và "cảnh báo đã tạo vẫn còn" |
 | Lỗi tải, không có quyền | Như các mục khác của trang |

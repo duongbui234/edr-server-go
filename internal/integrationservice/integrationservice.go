@@ -265,6 +265,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		StopTimeout:  cfg.DrainTimeout(), // Dừng cùng lúc với cổng gRPC.
 	})
 	server := NewGRPCServer(store, identity, ServerOptions{
+		Lifetime:         ctx,                  // Bị huỷ khi nhận tín hiệu dừng.
+		StopTimeout:      cfg.DrainTimeout(),   // Cùng ngân sách với cổng gRPC.
 		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
 		SecretKeyDir:     cfg.SecretKeyDir,     // Volume khoá bí mật.
 		SecretKeyVersion: cfg.SecretKeyVersion, // Phiên bản khoá cho bí mật mới.

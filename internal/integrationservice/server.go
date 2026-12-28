@@ -60,6 +60,11 @@ type ServerOptions struct {
 	// Detection là Detection engine nhận danh sách khi Administrator áp bản kéo chờ, cùng client với vòng kéo; nil thì
 	// việc áp trả UNAVAILABLE.
 	Detection SourceListReceiver
+	// Lifetime bị huỷ khi service bắt đầu dừng; nil là không bao giờ. Việc áp bản kéo không theo lời gọi HTTP, nên thiếu
+	// nó thì tiến trình thoát giữa chừng và nguồn bị giữ tới hết hạn claim.
+	Lifetime context.Context
+	// StopTimeout là ngân sách của việc dừng, như IocLoopOptions.StopTimeout; 0 là 10 giây.
+	StopTimeout time.Duration
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -94,6 +99,8 @@ type Server struct {
 	iocMetrics *IocMetrics   // Số đo edr_ioc_source_*.
 
 	detection SourceListReceiver // Detection engine, cho việc áp bản kéo chờ; nil là chưa khai.
+	lifetime  context.Context    // Bị huỷ khi service bắt đầu dừng.
+	stop      time.Duration      // Ngân sách dừng.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -115,6 +122,14 @@ func NewServer(store *Store, options ServerOptions) *Server {
 	iocMetrics := options.IocMetrics
 	if iocMetrics == nil {
 		iocMetrics = NewIocMetrics(nil)
+	}
+	lifetime := options.Lifetime
+	if lifetime == nil {
+		lifetime = context.Background()
+	}
+	stop := options.StopTimeout
+	if stop == 0 {
+		stop = iocStopTimeout
 	}
 	return &Server{
 		store:      store,                    // Kho PostgreSQL của service.
@@ -141,6 +156,8 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		testPull:   testPull,
 		iocMetrics: iocMetrics,
 		detection:  options.Detection, // Chỉ dùng khi áp bản kéo chờ.
+		lifetime:   lifetime,          // Cắt việc áp bản kéo khi service dừng.
+		stop:       stop,              // Việc áp được thêm một nửa, việc nhả nguồn một phần tư.
 	}
 }
 
