@@ -515,6 +515,7 @@ func matchRequest(items []pendingMatch, rules map[string]*integrationv1.EmailRul
 func (d *Delivery) deliverMatches(ctx context.Context, conn *sql.Conn) error {
 	failed := map[matchKey]pendingMatch{} // Lỗi khi đi một mình trong vòng này.
 	delivered := false
+	var witness pendingMatch // Một cảnh báo đã đi được trong vòng, để xác nhận phần lỗi trước khi từ chối hẳn.
 	for range maxBatchesPerCycle {
 		rows, err := readPending(ctx, conn, d.store.now())
 		if err != nil {
@@ -535,7 +536,7 @@ func (d *Delivery) deliverMatches(ctx context.Context, conn *sql.Conn) error {
 			return err
 		}
 		batch = batch[:fitRequest(batch, rules)]
-		sent, stop, err := d.sendMatches(ctx, conn, batch, rules, failed)
+		sent, stop, err := d.sendMatches(ctx, conn, batch, rules, failed, &witness)
 		delivered = delivered || sent > 0
 		if err != nil {
 			return err
@@ -551,30 +552,49 @@ func (d *Delivery) deliverMatches(ctx context.Context, conn *sql.Conn) error {
 	default:
 		d.matchRetry.fail(d.store.now())
 	}
-	if delivered && len(failed) > 0 {
-		return d.reject(ctx, conn, failed)
+	if !delivered || len(failed) == 0 {
+		return nil // Không cảnh báo nào đi được thì lỗi nằm ở bên nhận, không ở cảnh báo.
+	}
+	refused, err := d.confirmRefused(ctx, conn, witness, failed)
+	if err != nil || len(refused) == 0 {
+		return err
+	}
+	return d.reject(ctx, conn, refused)
+}
+
+// markDelivered đánh dấu các dòng bên nhận vừa lưu (-- name: mark_delivered). Dòng được khớp lại trong lúc gọi có
+// matched_at mới nên còn chờ, lần sau mang tiếp.
+func markDelivered(ctx context.Context, conn *sql.Conn, items []pendingMatch) error {
+	ids, alerts, matched := matchKeys(items)
+	if _, err := conn.ExecContext(ctx, `
+		UPDATE email_match m SET delivery = 'delivered', redelivery = false, failed_at = NULL
+		FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
+		WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id AND m.matched_at = k.matched_at`,
+		ids, alerts, matched); err != nil {
+		return fmt.Errorf("đánh dấu đã giao: %w", err)
 	}
 	return nil
 }
 
 // sendMatches gửi một lô, tách đôi khi bên nhận từ chối, và đánh dấu phần đã tới. Trả số dòng đã giao; stop là lỗi tạm.
 // err chỉ là lỗi của PostgreSQL.
+//
+// Tham số:
+//   - items, rules: lô và quy tắc của nó.
+//   - failed:       nhận các dòng lỗi khi đi một mình.
+//   - witness:      nhận một dòng đã đi được, dùng cho confirmRefused.
 func (d *Delivery) sendMatches(ctx context.Context, conn *sql.Conn, items []pendingMatch,
-	rules map[string]*integrationv1.EmailRuleSnapshot, failed map[matchKey]pendingMatch) (sent int, stop bool, err error) {
+	rules map[string]*integrationv1.EmailRuleSnapshot, failed map[matchKey]pendingMatch,
+	witness *pendingMatch) (sent int, stop bool, err error) {
 	switch d.call(ctx, func(ctx context.Context) error {
 		_, err := d.client.DeliverEmailMatches(ctx, matchRequest(items, rules))
 		return err
 	}) {
 	case callDone:
-		ids, alerts, matched := matchKeys(items)
-		// -- name: mark_delivered. Dòng được khớp lại trong lúc gọi có matched_at mới nên còn chờ, lần sau mang tiếp.
-		if _, err := conn.ExecContext(ctx, `
-			UPDATE email_match m SET delivery = 'delivered', redelivery = false, failed_at = NULL
-			FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
-			WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id AND m.matched_at = k.matched_at`,
-			ids, alerts, matched); err != nil {
-			return 0, true, fmt.Errorf("đánh dấu đã giao: %w", err)
+		if err := markDelivered(ctx, conn, items); err != nil {
+			return 0, true, err
 		}
+		*witness = items[0]
 		d.batch = min(2*d.batch, maxMatchBatch)
 		return len(items), false, nil
 	case callTooSlow:
@@ -595,15 +615,61 @@ func (d *Delivery) sendMatches(ctx context.Context, conn *sql.Conn, items []pend
 			failed[items[0].key] = items[0]
 			return 0, false, nil
 		}
-		left, stop, err := d.sendMatches(ctx, conn, items[:len(items)/2], rules, failed)
+		left, stop, err := d.sendMatches(ctx, conn, items[:len(items)/2], rules, failed, witness)
 		if stop || err != nil {
 			return left, true, err
 		}
-		right, stop, err := d.sendMatches(ctx, conn, items[len(items)/2:], rules, failed)
+		right, stop, err := d.sendMatches(ctx, conn, items[len(items)/2:], rules, failed, witness)
 		return left + right, stop, err
 	default:
 		return 0, true, nil
 	}
+}
+
+// confirmRefused gửi lại một mình từng cảnh báo đã lỗi trong vòng, mỗi lần lỗi kẹp giữa hai lời mang witness, một
+// cảnh báo đã đi được. "Cùng vòng có cảnh báo khác đi được" chưa đủ: bên nhận hỏng hay hồi lại giữa vòng thì cảnh báo
+// tốt cũng lỗi cạnh cảnh báo đi được, mà từ chối hẳn là cảnh báo đó mất email. Gửi lại witness vô hại vì bên nhận bỏ
+// qua lần khớp đã có.
+//
+// Trả các cảnh báo lỗi trong lúc bên nhận chứng minh được là đang nhận, cả ngay trước lẫn ngay sau; chỉ chúng được từ
+// chối hẳn. Cảnh báo lần này đi được thì đánh dấu đã giao. Gặp một lời không xác nhận được (witness lỗi, lỗi tạm, quá
+// chậm) thì dừng, phần còn lại nằm chờ vòng sau. err chỉ là lỗi của PostgreSQL.
+func (d *Delivery) confirmRefused(ctx context.Context, conn *sql.Conn, witness pendingMatch,
+	failed map[matchKey]pendingMatch) (map[matchKey]pendingMatch, error) {
+	ids := []uuid.UUID{witness.key.rule}
+	for key := range failed {
+		ids = append(ids, key.rule)
+	}
+	rules, err := rulesByID(ctx, conn, ids)
+	if err != nil {
+		return nil, err
+	}
+	send := func(item pendingMatch) callResult {
+		return d.call(ctx, func(ctx context.Context) error {
+			_, err := d.client.DeliverEmailMatches(ctx, matchRequest([]pendingMatch{item}, rules))
+			return err
+		})
+	}
+	refused := map[matchKey]pendingMatch{}
+	if send(witness) != callDone {
+		return refused, nil
+	}
+	for key, item := range failed {
+		switch send(item) {
+		case callDone:
+			if err := markDelivered(ctx, conn, []pendingMatch{item}); err != nil {
+				return nil, err
+			}
+		case callRefused:
+			if send(witness) != callDone { // Cũng là lời "ngay trước" của cảnh báo kế tiếp.
+				return refused, nil
+			}
+			refused[key] = item
+		default:
+			return refused, nil
+		}
+	}
+	return refused, nil
 }
 
 // reject đánh dấu từ chối hẳn và, cùng giao dịch, tạo cảnh báo hệ thống integration.email_rejected: cảnh báo đó không
