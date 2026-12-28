@@ -104,6 +104,10 @@ func (l *uninstallLab) authorized() *Uninstaller {
 }
 
 // run cho đồng hồ của lab tự chạy nhanh tới khi bài thử xong, cho các ca phải chờ hết 30 giây.
+//
+// Cứ 10ms thật không ai hẹn giờ mới thì đồng hồ nhảy 250ms, nên 30 giây của lab mất khoảng 1,2 giây thật. Không nhảy
+// nhanh hơn: đồng hồ vẫn chạy trong lúc Agent huỷ phiên và ghi kết quả sau hạn, nên bài đòi "quá hạn không quá 5 giây"
+// chỉ chừa cho phần việc đó 20 bước. Bước 1ms là 20ms thật và đã làm CI đỏ; bước 10ms là 200ms thật.
 func (l *uninstallLab) run() {
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -113,7 +117,7 @@ func (l *uninstallLab) run() {
 			case <-stop:
 				return
 			case <-l.clock.added:
-			case <-time.After(time.Millisecond):
+			case <-time.After(10 * time.Millisecond):
 				l.clock.advance(250 * time.Millisecond)
 			}
 		}
