@@ -419,11 +419,6 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 	l.identities = identities
 	mine := filepath.Join(identities, mtls.DetectionEngine)
 	inbound := filepath.Join(mine, mtls.ServerPairDir) // Cặp nhận lời gọi của API Gateway.
-	// Cổng gRPC của engine phải biết trước để test gọi tới: xin một cổng trống rồi
-	// trả lại cho Run mở.
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	require.NoError(t, free.Close())
 	l.cfg = detectionengine.Config{
 		StoreConfig: detectionengine.StoreConfig{
 			DatabaseURL: runtime.String(), ClickHouseURL: "https://" + l.storeLink.addr,
@@ -437,16 +432,23 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 		MaxSlice:            5 * time.Minute, MaxMatches: 5000, AlertMatches: 1000, DailyMatches: 50000, GroupStart: "20:00", // Mặc định của mục 12.
 		InternalServerCertFile: filepath.Join(inbound, "tls.crt"),
 		InternalServerKeyFile:  filepath.Join(inbound, "tls.key"),
-		GRPCAddr:               free.Addr().String(),
-	}
+	} // GRPCAddr do start đặt, mỗi lần khởi động một cổng.
 	l.cfg.ShutdownTimeout = 15 * time.Second
 	return l
 }
 
 // start chạy engine như một lần khởi động dịch vụ. Trả hàm dừng: huỷ ctx rồi chờ
-// Run trả về, và đòi nó dừng êm. Test không gọi thì lab tự dừng lúc dọn.
+// Run trả về, và đòi nó dừng êm. Test không gọi thì lab tự dừng lúc dọn. Mỗi lần
+// khởi động đổi l.cfg.GRPCAddr, nên client gRPC phải được dựng sau lần start đó.
 func (l *engineLab) start(t *testing.T) (stop func()) {
 	t.Helper()
+	// Cổng gRPC của engine phải biết trước để test gọi tới: xin một cổng trống rồi trả
+	// lại cho Run mở. Xin ở đây, không ở lúc dựng lab: trong lúc engine dừng, một kết
+	// nối khác trên máy có thể lấy mất cổng cũ và lần khởi động sau không mở được.
+	free, err := net.Listen("tcp", "127.0.0.1:0") // Cổng 0: hệ điều hành tự chọn cổng trống.
+	require.NoError(t, err)
+	require.NoError(t, free.Close())
+	l.cfg.GRPCAddr = free.Addr().String()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	l.metrics = prometheus.NewRegistry()
 	rt := &app.Runtime{Log: slog.New(slog.NewTextHandler(t.Output(), nil)), Health: health.New(), Metrics: l.metrics}
