@@ -100,6 +100,8 @@
 
 **Thay đổi 29/12/2026** Theo ticket 26 của Phase 5: tắt, xoá, xoá lại và cảnh báo nguồn đang hỏng (tự duyệt, 29/12/2026). Tắt và bật đã có từ ticket 21, 22. Đã có mã: RPC `DeleteIocSource` và tuyến `DELETE …/{id}`, hai nhịp xoá lại (mục 39.6), nút Xoá và hộp hỏi lại (mục 42), cảnh báo `integration.ioc_source_failing` (mục 40); phần "xoá thuộc các ticket sau" và "chưa có cảnh báo" của các dòng trước đã xong. Khác bản trước hoặc chốt thêm: (1) Nhánh "danh sách không còn IoC" đòi đã giao được từ lần bật này (`last_ok_at` không cũ hơn `enabled_at`), để nguồn vừa bật lại không bị báo vì danh sách của đợt trước; lượt báo khoá `FOR SHARE` dòng cấu hình, nên nguồn đang được tắt hay xoá không bị báo. Sửa theo: mục 40. (2) `mark_ioc_restored` đặt `enabled_at` về lúc khôi phục và xoá `failing_since`, nếu không mọi nguồn đang bật bị báo hỏng ngay sau khôi phục. Sửa theo: mục 44.3, `scripts/lab-restore.sh`, chú thích cột trong `00003`. (3) Lượt xoá lại không mang `actor` như 06.17 đã ghi, nhưng Detection engine từ chối lời gọi đó; nay nó nhận và kiểm toán là `system`. Sửa theo: mục 39.6, `detection_engine.proto`. (4) Lúc khởi động và mỗi ngày, gỡ lại chạy trước giao lại, còn việc chưa xong thì làm lại sau 5 phút. Sửa theo: mục 39.6. (5) Kiểm toán `ioc_source.delete` ghi thêm số IoC trong danh sách lúc xoá. Sửa theo: mục 42. Sửa theo cho phần đã có mã ở mục 46: [06.19 mục 3.2 và 6.1](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md) (bảng tuyến), 04.3 mục 9.11; giải quyết phần Chưa sửa theo của dòng ticket 23. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 26 (tự duyệt, 29/12/2026): (1) Vòng xoá lại chừa nguồn xoá chưa quá 15 giây, và `deleted_at` lấy giờ ghi dòng. (2) Thêm số đo `edr_ioc_source_pending_removals`. Sửa theo: mục 36, 39.6, 44.1. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2720,7 +2722,8 @@ CREATE TABLE ioc_source_object (
 -- Nguồn đã xoá, để gọi Detection engine gỡ danh sách (Đ45). Không xoá dòng nào.
 CREATE TABLE ioc_source_deleted (
   source_id    uuid PRIMARY KEY,
-  deleted_at   timestamptz NOT NULL DEFAULT now(),
+  -- Giờ ghi dòng chứ không phải giờ mở giao dịch: lời xoá có thể đã đợi khoá nguồn tới 30 giây.
+  deleted_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
   confirmed_at timestamptz                  -- Lần Detection engine trả lời đã gỡ; NULL: còn phải gọi.
 );
 
@@ -3051,7 +3054,7 @@ RETURNING s.full_id, s.held_stale;
 
 Ghi việc xoá trước để trạng thái trên trang không nói dối: nếu gọi trước rồi mới commit thì mất phản hồi làm danh sách đã bị gỡ trong khi trang báo không đổi gì. Khai lại cùng tên trong lúc chờ thì lần giao đầu nhận `IOC_LIST_NAME_TAKEN`, và tự hết khi danh sách cũ được gỡ.
 
-**Xoá lại:** 60 giây một lần với ID chưa xác nhận; lúc khởi động và mỗi ngày với mọi ID trong `ioc_source_deleted`. Gọi lặp không đổi gì và không ghi kiểm toán; nó dọn danh sách mà bản Detection engine vừa khôi phục đưa trở lại. Lượt gọi lại không mang `actor`, nên lần gỡ được ở lượt đó được Detection engine kiểm toán là `system`. Lúc khởi động và mỗi ngày, gỡ lại chạy trước giao lại, vì nguồn khai lại cùng tên bị từ chối chừng nào danh sách cũ còn; còn việc chưa xong thì làm lại sau 5 phút.
+**Xoá lại:** 60 giây một lần với ID chưa xác nhận; lúc khởi động và mỗi ngày với mọi ID trong `ioc_source_deleted`. Cả hai chừa nguồn xoá chưa quá 15 giây (hạn 10 giây của lời gọi ở bước 2, cộng lề), để không chen vào lời gọi của người bấm: chen vào thì trang báo gỡ 0 IoC và lần gỡ được kiểm toán là `system`. Số nguồn còn chờ gỡ ra ở `edr_ioc_source_pending_removals`, vì nguồn đã xoá không còn trên trang mà danh sách của nó vẫn đang đối chiếu. Gọi lặp không đổi gì và không ghi kiểm toán; nó dọn danh sách mà bản Detection engine vừa khôi phục đưa trở lại. Lượt gọi lại không mang `actor`, nên lần gỡ được ở lượt đó được Detection engine kiểm toán là `system`. Lúc khởi động và mỗi ngày, gỡ lại chạy trước giao lại, vì nguồn khai lại cùng tên bị từ chối chừng nào danh sách cũ còn; còn việc chưa xong thì làm lại sau 5 phút.
 
 ### 39.7 Kéo thử
 
@@ -3390,6 +3393,7 @@ Lab: service `taxii-server` (`cmd/edr-taxii-sim`) nằm trên mạng `external`,
 | `edr_ioc_source_pulls_total` | `kind` = `test`, `incremental`, `full`; `result` = `ok`, `held`, `error` |
 | `edr_ioc_source_pull_seconds`, `edr_ioc_source_effective_seconds` | `kind`. Số sau tính từ lúc bắt đầu kéo tới khi Detection engine commit; ngưỡng Q40 là 5 phút cho 20.000 IoC |
 | `edr_ioc_source_last_success_age_seconds`, `edr_ioc_source_values`, `edr_ioc_source_held` | `source` = `source_id` (tối đa 20); `values` thêm `state` = `accepted`, `in_list`, `dropped` |
+| `edr_ioc_source_pending_removals` | Không nhãn. Số nguồn đã xoá mà Detection engine chưa xác nhận đã gỡ danh sách |
 
 Log của một lượt ghi ID nguồn, loại, số trang, số đối tượng, thời gian và mã lỗi; không ghi URL đầy đủ, header hay giá trị IoC.
 

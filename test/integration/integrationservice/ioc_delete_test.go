@@ -19,6 +19,7 @@ import (
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice"
 )
 
 // delete bấm "Xoá" với quyền role ở version của cấu hình.
@@ -32,6 +33,40 @@ func (p *pullLab) delete(role string, version uint64) (*integrationv1.DeleteIocS
 func (p *pullLab) lists() []string {
 	p.t.Helper()
 	return p.engine.column(`SELECT name FROM ioc_list ORDER BY name`)
+}
+
+// ageDeletions lùi giờ của mọi lời xoá một phút, để vòng xoá lại không còn chừa chúng cho người bấm.
+func (p *pullLab) ageDeletions() {
+	p.t.Helper()
+	p.exec(`UPDATE ioc_source_deleted SET deleted_at = deleted_at - interval '1 minute'`)
+}
+
+// gauge đọc một gauge không nhãn của vòng kéo.
+func (p *pullLab) gauge(name string) float64 {
+	p.t.Helper()
+	families, err := p.registry.Gather()
+	require.NoError(p.t, err)
+	for _, family := range families {
+		if family.GetName() == name {
+			return family.GetMetric()[0].GetGauge().GetValue()
+		}
+	}
+	require.FailNow(p.t, "không có số đo", name)
+	return 0
+}
+
+// start chạy vòng kéo thật trong nền và trả hàm dừng nó, đợi nó nhả hết việc.
+func (p *pullLab) start() (stop func()) {
+	ctx, cancel := context.WithCancel(p.t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.loop.Run(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // number đếm một thứ trong database Integration Service.
@@ -114,6 +149,14 @@ func TestIocDeleteKeepsTryingWhenTheEngineDoesNotAnswer(t *testing.T) {
 	require.Zero(t, resp.GetRemovedValues())
 	require.Zero(t, p.number(`SELECT count(*) FROM ioc_source`))
 	require.Equal(t, shas(1, 2, 3), p.engine.values(sourceName), "chưa gỡ được thì danh sách vẫn đối chiếu")
+	// Nguồn vừa xoá thì vòng xoá lại chưa chen vào lời gọi của người bấm.
+	asked := len(p.engine.removed())
+	require.NoError(t, p.loop.RemoveDeleted(t.Context(), false))
+	require.Len(t, p.engine.removed(), asked)
+	// Số đo cho thấy còn một danh sách chờ gỡ.
+	require.NoError(t, p.loop.Report(t.Context()))
+	require.Equal(t, 1.0, p.gauge("edr_ioc_source_pending_removals"))
+	p.ageDeletions()
 	require.Error(t, p.loop.RemoveDeleted(t.Context(), false))
 	require.Equal(t, 1, p.number(`SELECT count(*) FROM ioc_source_deleted WHERE confirmed_at IS NULL`))
 
@@ -153,17 +196,9 @@ func TestIocDeletePendingRemovalIsDoneWhenTheServiceStarts(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, resp.GetListRemovalPending())
 	p.engine.loseReplies(false)
+	p.ageDeletions()
 
-	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		p.loop.Run(ctx)
-	}()
-	defer func() {
-		stop()
-		<-done
-	}()
+	defer p.start()()
 
 	require.Eventually(t, func() bool {
 		var n int
@@ -171,6 +206,50 @@ func TestIocDeletePendingRemovalIsDoneWhenTheServiceStarts(t *testing.T) {
 		return err == nil && n == 0
 	}, waitLimit, 20*time.Millisecond)
 	require.Empty(t, p.lists())
+}
+
+// Lượt lúc khởi động gỡ cả nguồn đã gỡ xong: một bản Detection engine vừa khôi phục đưa danh sách trở lại thì không
+// còn đường nào khác gỡ nó.
+func TestIocDeleteStartupPassRemovesAListARestoreBroughtBack(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1))
+	p.run()
+	p.engine.exec(`CREATE TABLE saved_list AS SELECT * FROM ioc_list`)
+	p.engine.exec(`CREATE TABLE saved_entry AS SELECT * FROM ioc_entry`)
+	resp, err := p.delete(auth.RoleAdministrator, p.config().GetVersion())
+	require.NoError(t, err)
+	require.False(t, resp.GetListRemovalPending())
+	p.ageDeletions()
+	p.engine.exec(`DELETE FROM ioc_source_tombstone`)
+	p.engine.exec(`INSERT INTO ioc_list SELECT * FROM saved_list`)
+	p.engine.exec(`INSERT INTO ioc_entry SELECT * FROM saved_entry`)
+	require.Equal(t, []string{sourceName}, p.lists())
+
+	defer p.start()()
+
+	require.Eventually(t, func() bool { return len(p.lists()) == 0 }, waitLimit, 20*time.Millisecond)
+}
+
+// Vòng 60 giây (rút ngắn) gỡ được danh sách khi Detection engine trả lời lại, không đợi lượt hằng ngày.
+func TestIocDeleteRetriesPendingRemovalsWhileRunning(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1), func(o *integrationservice.IocLoopOptions) {
+		o.RemoveEvery = 50 * time.Millisecond
+	})
+	p.run()
+	p.engine.breakWith(status.Error(codes.Unavailable, "dừng"))
+	resp, err := p.delete(auth.RoleAdministrator, p.config().GetVersion())
+	require.NoError(t, err)
+	require.True(t, resp.GetListRemovalPending())
+	p.ageDeletions()
+	asked := len(p.engine.removed())
+
+	defer p.start()()
+	// Cả lượt khởi động đã gọi và hỏng rồi mới cho Detection engine trả lời, nên chỉ nhịp ngắn còn gỡ được.
+	require.Eventually(t, func() bool { return len(p.engine.removed()) >= asked+3 }, waitLimit, 20*time.Millisecond)
+	p.engine.breakWith(nil)
+
+	require.Eventually(t, func() bool { return len(p.lists()) == 0 }, waitLimit, 20*time.Millisecond)
 }
 
 // Tắt hay xoá lúc lượt kéo đang đọc server TAXII: lệnh trả lời ngay và lượt đó không ghi gì vào bản chép, không giao

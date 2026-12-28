@@ -24,6 +24,7 @@ type IocMetrics struct {
 	lastSuccess *prometheus.GaugeVec     // Số giây từ lần giao được gần nhất.
 	values      *prometheus.GaugeVec     // Số giá trị theo trạng thái của lần giao gần nhất.
 	held        *prometheus.GaugeVec     // 1 khi nguồn đang chờ xác nhận.
+	pending     prometheus.Gauge         // Số nguồn đã xoá còn chờ gỡ danh sách.
 }
 
 // NewIocMetrics dựng và đăng ký số đo vào registry; nil thì không đăng ký. Gọi một lần cho một registry.
@@ -49,6 +50,9 @@ func NewIocMetrics(registry prometheus.Registerer) *IocMetrics {
 		held: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "edr_ioc_source_held", Help: "1 khi một phần danh sách của nguồn đang bị giữ chờ xác nhận.",
 		}, []string{"source"}),
+		pending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_ioc_source_pending_removals", Help: "Số nguồn IoC đã xoá mà danh sách chưa gỡ khỏi Detection engine.",
+		}),
 	}
 	// Tạo sẵn mọi nhãn để bộ đếm hiện số 0 trước sự kiện đầu.
 	for _, kind := range []string{pullKindTest, pullKindIncremental, pullKindFull} {
@@ -60,7 +64,7 @@ func NewIocMetrics(registry prometheus.Registerer) *IocMetrics {
 		}
 	}
 	if registry != nil {
-		registry.MustRegister(m.pulls, m.pullSeconds, m.effective, m.lastSuccess, m.values, m.held)
+		registry.MustRegister(m.pulls, m.pullSeconds, m.effective, m.lastSuccess, m.values, m.held, m.pending)
 	}
 	return m
 }

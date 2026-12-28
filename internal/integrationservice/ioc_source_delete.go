@@ -29,6 +29,10 @@ const (
 	iocRemoveDeadline = 10 * time.Second
 	// iocRemoveEvery là nhịp gọi lại cho những nguồn Detection engine chưa xác nhận đã gỡ.
 	iocRemoveEvery = 60 * time.Second
+	// iocRemoveGrace là khoảng vòng xoá lại chừa một nguồn vừa xoá cho lời gọi của chính người bấm. Vòng chen vào thì
+	// người bấm nhận "đã gỡ 0 IoC" và Detection engine kiểm toán lần gỡ là system. Bằng hạn của lời gọi đó cộng 5
+	// giây lề cho việc commit và ghi xác nhận.
+	iocRemoveGrace = iocRemoveDeadline + 5*time.Second
 )
 
 // DeleteIocSource xoá một nguồn cùng bản ghi kiểm toán, rồi yêu cầu Detection engine gỡ danh sách của nó. Từ lúc giao
@@ -105,7 +109,7 @@ func removeSourceList(ctx context.Context, receiver SourceListReceiver, id uuid.
 }
 
 // RemoveDeleted gọi Detection engine gỡ danh sách của các nguồn đã xoá và ghi xác nhận. Một nguồn hỏng không chặn
-// nguồn sau. Gọi lặp an toàn, hai bản cùng chạy cũng vậy.
+// nguồn sau. Gọi lặp an toàn, hai bản cùng chạy cũng vậy. Nguồn xoá chưa quá iocRemoveGrace được để lại cho lượt sau.
 //
 // Tham số:
 //   - ctx: huỷ khi service dừng.
@@ -178,6 +182,16 @@ func (s *Store) DeleteIocSource(ctx context.Context, id uuid.UUID, expected uint
 	return nil
 }
 
+// iocPendingRemovals đếm các nguồn đã xoá mà Detection engine chưa xác nhận đã gỡ danh sách, cho số đo. ctx là của
+// lượt đọc số đo. Trả lỗi khi không đọc được kho.
+func (s *Store) iocPendingRemovals(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM ioc_source_deleted WHERE confirmed_at IS NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("đếm danh sách chờ gỡ: %w", err)
+	}
+	return n, nil
+}
+
 // confirmIocRemoval ghi rằng Detection engine đã trả lời đã gỡ danh sách của nguồn. Giữ giờ của lần đầu.
 func (s *Store) confirmIocRemoval(ctx context.Context, id uuid.UUID) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE ioc_source_deleted SET confirmed_at = clock_timestamp()
@@ -187,10 +201,12 @@ func (s *Store) confirmIocRemoval(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// iocDeletedSources trả ID các nguồn đã xoá, cũ nhất trước: mọi nguồn khi all, còn không thì chỉ nguồn chưa xác nhận.
+// iocDeletedSources trả ID các nguồn đã xoá quá iocRemoveGrace, cũ nhất trước: mọi nguồn khi all, còn không thì chỉ
+// nguồn chưa xác nhận.
 func (s *Store) iocDeletedSources(ctx context.Context, all bool) ([]uuid.UUID, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT source_id FROM ioc_source_deleted
-		WHERE $1 OR confirmed_at IS NULL ORDER BY deleted_at, source_id`, all)
+		WHERE ($1 OR confirmed_at IS NULL) AND deleted_at <= clock_timestamp() - make_interval(secs => $2)
+		ORDER BY deleted_at, source_id`, all, iocRemoveGrace.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("đọc các nguồn đã xoá: %w", err)
 	}

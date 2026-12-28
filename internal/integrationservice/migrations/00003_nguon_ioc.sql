@@ -91,7 +91,9 @@ CREATE TABLE ioc_source_object (
 -- Nguồn đã xoá, để gọi Detection engine gỡ danh sách (Đ45). Không xoá dòng nào.
 CREATE TABLE ioc_source_deleted (
   source_id    uuid PRIMARY KEY,
-  deleted_at   timestamptz NOT NULL DEFAULT now(),
+  -- Giờ ghi dòng chứ không phải giờ mở giao dịch: lời xoá có thể đã đợi khoá nguồn tới 30 giây, mà vòng xoá lại
+  -- tính khoảng chừa cho người bấm từ mốc này.
+  deleted_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
   confirmed_at timestamptz                  -- Lần Detection engine trả lời đã gỡ; NULL: còn phải gọi.
 );
 

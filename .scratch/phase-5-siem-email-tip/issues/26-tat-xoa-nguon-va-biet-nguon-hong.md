@@ -44,4 +44,8 @@
 - Việc mở 12 của 06.22 mục 17 còn nguyên: cảnh báo gộp theo (luật, thực thể, ngày), nên đợt hỏng thứ hai trong cùng ngày chỉ tăng số lần của cảnh báo cũ.
 - Chữ trắng trên nền `--destructive` ở giao diện tối không đủ tương phản còn ở bốn chỗ khác: nút áp bản kéo, xoá tài khoản, thu hồi khẩn cấp, xoá quy tắc email. Ticket này không sửa.
 
-**Chưa chạy:** `make check`, lab Compose, `make lab-upgrade`; chưa nghiệm thu bằng tay trên trang thật. Code review độc lập chưa làm.
+**Chưa chạy:** `make check`, lab Compose, `make lab-upgrade`; chưa nghiệm thu bằng tay trên trang thật. Code review độc lập: xem mục dưới.
+
+**Review độc lập (29/12/2026).** Không có lỗi mức cao hay trung bình. Đã sửa: (1) không test nào đỏ khi bỏ lượt gỡ lại lúc khởi động, vòng 60 giây hay `FOR SHARE` của vòng theo dõi; thêm ba test, mỗi test đã thử là đỏ khi bỏ phần nó giữ. (2) Vòng xoá lại có thể chen vào lời gọi của người bấm; nay chừa nguồn xoá chưa quá 15 giây. (3) Danh sách chờ gỡ chỉ thấy trong log; thêm số đo `edr_ioc_source_pending_removals`.
+
+Không sửa: số IoC ở hộp hỏi lại là của lần giao gần nhất, có thể lệch khi nguồn tắt đã lâu hay lần giao cuối mất phản hồi. Theo đúng thiết kế, sau khi chính Integration Service dừng quá 24 giờ, mọi nguồn đang bật có thể bị báo hỏng trước lượt kéo mới đầu tiên.

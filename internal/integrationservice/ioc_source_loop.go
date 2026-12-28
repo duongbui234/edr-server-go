@@ -73,6 +73,8 @@ type IocLoopOptions struct {
 	Now          func() time.Time   // Đồng hồ của tiến trình.
 	Metrics      *IocMetrics        // Số đo edr_ioc_source_*; nil: không đăng ký.
 	Tick         time.Duration      // Nhịp tìm nguồn đến hạn; 0 là 5 giây.
+	// RemoveEvery là nhịp gọi lại cho nguồn đã xoá chưa gỡ được danh sách; 0 là 60 giây (mục 39.6). Test đặt nhỏ.
+	RemoveEvery time.Duration
 	// MaxMirrorValues là số giá trị nhiều nhất bản chép giữ cho một nguồn; 0 là 100.000 (mục 37.4). Test đặt nhỏ.
 	MaxMirrorValues int
 	// StopTimeout là ngân sách của việc dừng, lấy từ EDR_SHUTDOWN_TIMEOUT: lượt đang ghi kết quả được thêm một nửa,
@@ -93,6 +95,7 @@ type IocLoop struct {
 	tick      time.Duration
 	maxValues int           // Trần giá trị của bản chép.
 	stop      time.Duration // Ngân sách dừng.
+	remove    time.Duration // Nhịp gọi lại của vòng xoá.
 }
 
 // NewIocLoop dựng vòng kéo trên store.
@@ -115,11 +118,15 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	if stop == 0 {
 		stop = iocStopTimeout
 	}
+	remove := options.RemoveEvery
+	if remove == 0 {
+		remove = iocRemoveEvery
+	}
 	return &IocLoop{
 		store: store, log: options.Log, keyDir: options.SecretKeyDir,
 		taxii:     taxii.NewClient(dialer, taxii.Limits{}), // Trần mặc định của mục 37.4.
 		detection: options.Detection, location: options.Location, now: options.Now, metrics: metrics, tick: tick,
-		maxValues: maxValues, stop: stop,
+		maxValues: maxValues, stop: stop, remove: remove,
 	}
 }
 
@@ -133,7 +140,7 @@ func (l *IocLoop) Run(ctx context.Context) {
 	workers.Go(func() { l.every(ctx, iocWatchEvery, "theo dõi nguồn IoC", l.Watch) })
 	// Nguồn đã xoá mà Detection engine chưa trả lời (mục 39.6). Lượt gọi lại cho mọi nguồn đã xoá nằm ở redeliverLoop.
 	workers.Go(func() {
-		l.every(ctx, iocRemoveEvery, "gỡ danh sách của nguồn đã xoá", func(ctx context.Context) error {
+		l.every(ctx, l.remove, "gỡ danh sách của nguồn đã xoá", func(ctx context.Context) error {
 			return l.RemoveDeleted(ctx, false) // Chỉ nguồn chưa xác nhận.
 		})
 	})
@@ -634,6 +641,12 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 
 // Report đặt các gauge theo tình trạng đang lưu.
 func (l *IocLoop) Report(ctx context.Context) error {
+	// Nguồn đã xoá không còn trên trang, mà danh sách chưa gỡ vẫn đang đối chiếu: số này là chỗ để thấy điều đó.
+	pending, err := l.store.iocPendingRemovals(ctx)
+	if err != nil {
+		return err
+	}
+	l.metrics.pending.Set(float64(pending))
 	gauges, err := l.store.iocGauges(ctx)
 	if err != nil {
 		return err

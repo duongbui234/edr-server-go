@@ -192,3 +192,20 @@ func TestIocFailingClocksRestartAfterARestore(t *testing.T) {
 	p.ago("enabled_at", 26*time.Hour)
 	require.Equal(t, 1, p.failingAlerts(sourceName))
 }
+
+// Lời tắt đang chạy, chưa commit, thì vòng theo dõi bỏ qua nguồn đó thay vì đọc bản cũ còn đang bật.
+func TestIocFailingSourceBeingTurnedOffIsNotReported(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1))
+	p.run()
+	p.ago("failing_since", 25*time.Hour)
+	tx, err := p.admin.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }() // Không làm gì sau khi Commit thành công.
+	_, err = tx.ExecContext(t.Context(), `UPDATE ioc_source SET enabled = false WHERE source_id = $1`, p.source)
+	require.NoError(t, err)
+
+	require.Zero(t, p.failingAlerts(sourceName))
+	require.NoError(t, tx.Commit())
+	require.Zero(t, p.failingAlerts(sourceName))
+}
