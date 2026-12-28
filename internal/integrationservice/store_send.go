@@ -71,8 +71,8 @@ func discard(conn *sql.Conn) {
 // sendSession là quyền làm việc khi đang giữ khoá. Mọi câu đi trên đúng conn đó: mất
 // kết nối thì mọi câu hỏng, nên bản đã mất khoá không ghi được gì nữa.
 type sendSession struct {
-	conn   *sql.Conn
-	keyDir string
+	conn   *sql.Conn // Kết nối đang giữ advisory lock.
+	keyDir string    // Thư mục khoá mã hoá bí mật, để mở khoá riêng phía EDR lúc nối.
 }
 
 // Close nhả khoá bằng cách đóng kết nối.
@@ -443,7 +443,10 @@ func (s *sendSession) Confirm(ctx context.Context, at time.Time, next map[int32]
 	if err := confirmSent(ctx, tx, mainStream, at, next, keep); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE siem_status SET last_clean_close_at = $1, updated_at = $1 WHERE id = 1", at); err != nil {
+	// Đồng hồ bị chỉnh lùi sau một lần lỗi thì last_error_at nằm ở tương lai, và lần đóng sạch nào cũng
+	// bị coi là xảy ra trước lỗi đó (mục 8). Kéo về giờ này. Cột NULL thì giữ NULL: điều kiện sai.
+	if _, err := tx.ExecContext(ctx, `UPDATE siem_status SET last_clean_close_at = $1,
+		last_error_at = CASE WHEN last_error_at > $1 THEN $1 ELSE last_error_at END, updated_at = $1 WHERE id = 1`, at); err != nil {
 		return fmt.Errorf("ghi giờ đóng sạch: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -452,8 +455,9 @@ func (s *sendSession) Confirm(ctx context.Context, at time.Time, next map[int32]
 	return nil
 }
 
-// confirmSent đánh dấu xác nhận mọi dòng của stream nằm hẳn trước next rồi bỏ dòng đã xác
-// nhận cũ hơn keep, cho một lần đóng sạch lúc at.
+// confirmSent đánh dấu xác nhận mọi dòng của stream nằm hẳn trước next rồi bỏ những dòng trong
+// số đó đã cũ hơn keep, cho một lần đóng sạch lúc at. next là chỗ đã ghi tới trên các kết nối vừa
+// đóng sạch, nhỏ hơn vị trí trong kho khi đang gửi lại dở.
 func confirmSent(ctx context.Context, tx *sql.Tx, stream uuid.UUID, at time.Time, next map[int32]int64, keep time.Duration) error {
 	for partition, offset := range next {
 		// Chỉ dòng nằm hẳn trước chỗ đã ghi tới: dòng của kết nối trước mà chưa gửi lại hết
@@ -462,9 +466,11 @@ func confirmSent(ctx context.Context, tx *sql.Tx, stream uuid.UUID, at time.Time
 			stream, partition, offset); err != nil {
 			return fmt.Errorf("xác nhận dòng đã gửi: %w", err)
 		}
-		// Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ gửi lại.
-		if _, err := tx.ExecContext(ctx, "DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3",
-			stream, partition, at.Add(-keep)); err != nil {
+		// Chỉ bỏ dòng vừa đã xác nhận, vừa cũ hơn cửa sổ gửi lại, vừa nằm hẳn trước chỗ đã ghi tới.
+		// Dòng đã xác nhận mà lượt gửi lại dở chưa tới (to_offset lớn hơn) còn phải gửi lại: bỏ nó thì
+		// tắt lúc này không đưa nó vào khoảng chưa gửi, và đứt lần nữa cũng không gửi lại nó.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed
+			AND written_at < $3 AND to_offset <= $4`, stream, partition, at.Add(-keep), offset); err != nil {
 			return fmt.Errorf("dọn dòng đã xác nhận: %w", err)
 		}
 	}

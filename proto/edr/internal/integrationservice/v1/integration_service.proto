@@ -49,14 +49,14 @@ enum ConnectionState {
 }
 
 message SiemStatus {
-  ConnectionState state = 1;
+  ConnectionState state = 1; // Trạng thái để trang chọn nhãn hiện.
   optional google.protobuf.Timestamp last_sent_at = 2; // Lần gần nhất ghi được lên kết nối.
   string last_error_code = 3; // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
-  optional google.protobuf.Timestamp last_error_at = 4;
+  optional google.protobuf.Timestamp last_error_at = 4; // Giờ của lỗi đó; vắng khi chưa lỗi lần nào.
   uint64 pending_messages = 5; // Bản tin trên topic chưa xử lý.
-  optional google.protobuf.Timestamp oldest_pending_at = 6;
+  optional google.protobuf.Timestamp oldest_pending_at = 6; // Giờ trên topic của bản chờ cũ nhất; vắng khi không còn bản chờ.
   google.protobuf.Timestamp updated_at = 7; // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
-  repeated SiemGap gaps = 8; // Khoảng chưa gửi còn gửi lại được, mới trước.
+  repeated SiemGap gaps = 8; // Khoảng chưa gửi, mới trước, gồm cả khoảng đã gửi lại và đã mất.
   optional SiemResend resend = 9; // Lần gửi lại gần nhất.
   // Cảnh báo không tới SIEM đều đặn từ lúc nào (06.22 mục 8); vắng khi đang khoẻ. Vẫn có
   // thể đi cùng state = CONNECTED: đã nối lại nhưng chưa đủ lâu để coi là khoẻ.
@@ -67,26 +67,26 @@ message SiemStatus {
 }
 
 message SiemGap {
-  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp from = 1; // Giờ đầu khoảng, chỉ để hiện: khoảng được ghi theo offset.
   optional google.protobuf.Timestamp to = 2; // Vắng: SIEM còn đang tắt.
-  bool resent = 3;
+  bool resent = 3; // true: đã gửi lại xong.
   string id = 4; // Để gửi lại đúng khoảng này.
   bool lost = 5; // true: topic đã xoá bản ghi, không gửi lại được.
 }
 
 message SiemResend {
-  string id = 1;
+  string id = 1; // ID của lần gửi lại, để huỷ.
   string state = 2; // running, done, cancelled hoặc failed.
-  google.protobuf.Timestamp from = 3;
-  google.protobuf.Timestamp to = 4;
-  uint64 sent_count = 5;
+  google.protobuf.Timestamp from = 3; // Đầu khoảng được yêu cầu, hay của khoảng chưa gửi.
+  google.protobuf.Timestamp to = 4; // Cuối khoảng đó.
+  uint64 sent_count = 5; // Số dòng đã ghi lên kết nối; không nghĩa là SIEM đã đọc.
   optional google.protobuf.Timestamp sent_until = 6; // Giờ trên topic của bản tin cuối đã gửi.
   string error_code = 7; // SIEM_DISABLED, DESTINATION_CHANGED, RANGE_EXPIRED, hoặc mã kết nối gần nhất khi đang thử lại.
 }
 
 message GetSiemConfigRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1;
-  string request_id = 2;
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
 }
 
 message CertificateInfo {
@@ -96,23 +96,23 @@ message CertificateInfo {
 
 message GetSiemConfigResponse {
   uint64 version = 1; // 0: chưa khai.
-  string host = 2;
-  uint32 port = 3;
+  string host = 2; // Tên hoặc IP của máy nhận syslog TLS.
+  uint32 port = 3; // Cổng TCP của máy đó.
   uint32 min_severity = 4; // 2–5.
-  bool enabled = 5;
+  bool enabled = 5; // Công tắc gửi cảnh báo.
   repeated CertificateInfo ca = 6; // Rỗng: dùng CA hệ thống.
   optional CertificateInfo client_certificate = 7; // Vắng: không dùng.
   bool secret_readable = 8; // false: phải nạp lại khoá.
 }
 
 message SaveSiemConfigRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1;
-  string request_id = 2;
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
   uint64 version = 3; // Bản người dùng đang sửa; 0 khi khai lần đầu.
-  string host = 4;
-  uint32 port = 5;
-  uint32 min_severity = 6;
-  bool enabled = 7;
+  string host = 4; // Tên hoặc IP; service kiểm chính sách địa chỉ (mục 4.2).
+  uint32 port = 5; // Cổng TCP, 1–65535.
+  uint32 min_severity = 6; // 2–5; cảnh báo dưới mức này không gửi.
+  bool enabled = 7; // true: bật. Chuyển từ tắt sang bật thì chỉ gửi cảnh báo phát từ lúc này.
   optional string ca_pem = 8; // Vắng: giữ; rỗng: dùng CA hệ thống; khác rỗng: thay.
   optional ClientCertificate client_certificate = 9; // Vắng: giữ.
 }
@@ -124,12 +124,12 @@ message ClientCertificate {
 }
 
 message SaveSiemConfigResponse {
-  uint64 version = 1;
+  uint64 version = 1; // Version mới, để lần lưu kế tiếp gửi lại.
 }
 
 message TestSiemRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1;
-  string request_id = 2;
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
 }
 
 message TestSiemResponse {
@@ -139,21 +139,21 @@ message TestSiemResponse {
 }
 
 message StartSiemResendRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1;
-  string request_id = 2;
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
   google.protobuf.Timestamp from = 3; // Bỏ qua khi có gap_id.
   google.protobuf.Timestamp to = 4; // Bỏ qua khi có gap_id.
   string gap_id = 5; // Khác rỗng: gửi lại đúng khoảng chưa gửi này, theo offset.
 }
 
 message StartSiemResendResponse {
-  string id = 1;
+  string id = 1; // ID của lần gửi lại vừa tạo.
 }
 
 message CancelSiemResendRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1;
-  string request_id = 2;
-  string id = 3;
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string id = 3; // Lần gửi lại cần huỷ.
 }
 
 message CancelSiemResendResponse {}

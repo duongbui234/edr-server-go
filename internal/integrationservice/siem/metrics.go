@@ -14,15 +14,16 @@ const (
 	skippedExpired  = "expired"  // Topic đã xoá theo hạn trước khi gửi được.
 )
 
+// metrics giữ các số đo của luồng gửi và vòng theo dõi (mục 13); ý nghĩa từng số ở newMetrics.
 type metrics struct {
-	lines     *prometheus.CounterVec
-	connected prometheus.Gauge
-	failures  *prometheus.CounterVec
-	skipped   *prometheus.CounterVec
-	delay     prometheus.Histogram
-	pending   prometheus.Gauge
-	dropped   *prometheus.CounterVec
-	watched   prometheus.Counter
+	lines     *prometheus.CounterVec // Dòng đã ghi lên kết nối, theo luồng (chính hay gửi lại).
+	connected prometheus.Gauge       // 1 khi đang có kết nối tới SIEM.
+	failures  *prometheus.CounterVec // Số lần nối hỏng hoặc đứt, theo mã lỗi.
+	skipped   *prometheus.CounterVec // Bản tin không được gửi, theo lý do.
+	delay     prometheus.Histogram   // Giây từ lúc bản tin lên topic tới lúc dòng được ghi.
+	pending   prometheus.Gauge       // Số bản tin còn chờ gửi, do vòng theo dõi đếm.
+	dropped   *prometheus.CounterVec // Cảnh báo hệ thống bị bỏ, theo lý do.
+	watched   prometheus.Counter     // Số lượt vòng theo dõi đã chạy; đứng yên là vòng đó treo.
 }
 
 // newMetrics đăng ký số đo vào registry của tiến trình.

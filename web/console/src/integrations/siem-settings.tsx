@@ -185,7 +185,9 @@ function SiemEditor({ config, onSaved, reload }: {
 
       <FormField id="siem-min-severity" label="Mức độ tối thiểu" error={errors.min_severity?.message}>
         <select id="siem-min-severity" disabled={isSubmitting}
-          className="min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground sm:w-60"
+          aria-invalid={Boolean(errors.min_severity)}
+          aria-describedby={errors.min_severity ? "siem-min-severity-error" : undefined}
+          className="min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground aria-invalid:border-destructive sm:w-60"
           {...register("min_severity", { valueAsNumber: true })}>
           {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>

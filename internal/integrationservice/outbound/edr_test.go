@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -304,6 +305,43 @@ func TestEDRPolicyKeepsWorkingWithoutTheConsoleName(t *testing.T) {
 	require.NoError(t, policy.Prepare(t.Context()))
 	require.NoError(t, policy.Check(netip.MustParseAddr("10.20.30.40")))
 	require.Error(t, policy.Check(netip.MustParseAddr("127.0.1.2")))
+}
+
+// TestEDRPolicyDoesNotKeepAHalfDoneDetection: huỷ giữa lúc đang phân giải (dịch vụ đang dừng,
+// lời gọi hết hạn) thì không lưu gì. Lưu phần làm dở thì địa chỉ của Web Console không bao giờ
+// bị chặn nữa.
+func TestEDRPolicyDoesNotKeepAHalfDoneDetection(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	console := netip.MustParseAddr("127.0.5.7")
+	var interrupt atomic.Bool // true: lời hỏi tên Console huỷ luôn việc nhận ra mạng.
+	interrupt.Store(true)
+	network := testNetwork(t, nil)
+	network.Resolver = tlstest.NewResolver(func(name string) []netip.Addr {
+		switch name {
+		case "postgres":
+			return []netip.Addr{netip.MustParseAddr("127.0.1.2")}
+		case "redpanda":
+			return []netip.Addr{netip.MustParseAddr("127.0.2.2")}
+		case "edr.corp.test":
+			if interrupt.Load() {
+				cancel()
+				return nil
+			}
+			return []netip.Addr{console}
+		}
+		return nil
+	})
+	policy := NewEDRPolicy(network)
+	policy.fixed = everything{} // Mạng giả nằm trên loopback, dải cố định sẽ chặn hết.
+
+	require.ErrorIs(t, policy.Prepare(ctx), context.Canceled)
+	require.Equal(t, contract.CodePolicyUnready, Code(policy.Check(console)))
+
+	interrupt.Store(false)
+	require.NoError(t, policy.Prepare(t.Context()))
+	require.ErrorContains(t, policy.Check(console), "thuộc EDR Server")
 }
 
 // TestEDRPolicyKeepsTheOrganisationReachable: với mạng như trong Compose, IP nội bộ của

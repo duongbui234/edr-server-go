@@ -77,9 +77,9 @@ type LoopOptions struct {
 
 // Loop là luồng gửi chính. Run chạy ở một goroutine; Notify gọi được từ goroutine khác.
 type Loop struct {
-	store   Store
-	options LoopOptions
-	metrics *metrics
+	store   Store         // Cấu hình, vị trí và dòng đã gửi trong PostgreSQL.
+	options LoopOptions   // Broker, hạn chờ, đồng hồ, logger (xem LoopOptions).
+	metrics *metrics      // Số đo của mục 13.
 	wake    chan struct{} // Đệm một: báo nhiều lần khi luồng đang bận vẫn chỉ cần đọc lại một lần.
 	// resendWake như wake, cho goroutine gửi lại: mỗi goroutine một kênh, để bên này không
 	// nhận mất lời báo của bên kia.
@@ -191,7 +191,6 @@ func (l *Loop) hold(ctx context.Context, session Session) (err error) {
 			l.options.Log.WarnContext(ctx, "chưa ghi được phiên gửi SIEM đã mất kết nối", "err", unlinkErr)
 		}
 	}()
-	defer s.stop(ctx)
 	if err := session.Unlinked(ctx, l.options.Now()); err != nil { // Bản vừa giành khoá chưa nối gì.
 		return err
 	}
@@ -200,8 +199,12 @@ func (l *Loop) hold(ctx context.Context, session Session) (err error) {
 	resendCtx, stopResends := context.WithCancel(ctx)
 	var resends sync.WaitGroup
 	resends.Go(func() { l.runResends(resendCtx) })
+	// Kết nối chính đóng cùng lúc với lần gửi lại đang dừng, không đợi nó xong: mỗi bên được tối đa
+	// bốn phần của ngân sách dừng, chạy nối đuôi thì tổng vượt ngân sách. Vẫn chờ lần gửi lại xong
+	// trước khi trả về, tức trước khi nhả khoá cho bản khác.
 	defer func() {
 		stopResends()
+		s.stop(ctx)
 		resends.Wait()
 	}()
 	for ctx.Err() == nil {

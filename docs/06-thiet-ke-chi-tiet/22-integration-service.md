@@ -33,6 +33,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 10, nghiệm thu Đợt 1 (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Ngưỡng Q40 p95 ≤ 5 giây được đo ở `lab-siem`, ca 0: 600 bản tin rải đều, từ giờ trên topic tới lúc Filebeat đọc (`lab.read_at_ms`); bản cuối mang tiếng Việt, gạch đứng, dấu bằng, gạch chéo ngược và xuống dòng. Tên luật không chứa được xuống dòng (Detection engine và hợp đồng cảnh báo đều từ chối), nên xuống dòng chỉ thử ở giá trị tìm được. Sửa theo: mục 14. (2) Khôi phục PostgreSQL (mục 6.6) làm bằng `scripts/lab-restore.sh` với `EDR_RESTORE_SERVICE=integration-service`, `lab-smoke` chạy nó; khoá mã hoá bí mật không nằm trong database nên bản sao cũ vẫn mở được bí mật. Sửa theo: mục 6.6, 14. (3) Nâng cấp từ cuối Phase 4 và đường lùi của mục 13 có bài riêng `scripts/lab-upgrade-phase5-dot1.sh`. Cách nó bắt Identity & Access cũ gặp bản ghi kiểm toán của service: đưa consumer group về đầu topic `audit`. Sửa theo: mục 14. Chưa sửa theo: không.
 
+**Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 1 của ticket 10, bốn đường sai (tự duyệt, 28/12/2026). (1) Đóng sạch giữa lúc đang gửi lại không còn bỏ dòng đã xác nhận mà lượt gửi lại chưa tới; trước đó tắt đúng lúc ấy làm đoạn này không được gửi lại và không nằm trong khoảng nào. Sửa theo: mục 6.3, 14. (2) Bật lần đầu rồi tắt, bật lại trước khi luồng áp thì gửi từ lần bật đầu. Sửa theo: mục 6.1, 14. (3) Đồng hồ lùi sau một lần lỗi không còn làm SIEM đã chạy lại bị coi là chưa xác nhận. Sửa theo: mục 8, 14. (4) Dừng service: hai kết nối SIEM dừng cùng lúc; việc nhận ra mạng EDR dừng được và không giữ kết quả làm dở. Sửa theo: mục 4.2, 6.3, 14.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -146,7 +148,7 @@ Kiểm trên **địa chỉ IP thật ngay lúc nối**, trong `net.Dialer.Contr
 | Máy chủ EDR | Địa chỉ `.1` của mỗi dải card mạng, gateway mặc định, địa chỉ của chính tiến trình, mọi IP mà host của `EDR_API_GATEWAY_ORIGIN` phân giải ra |
 | Khai thêm | `EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS`; Compose đặt sẵn dải của mạng `ingress` |
 
-Cách nhận ra mạng EDR: service phân giải host PostgreSQL và **từng** broker, đối chiếu với dải của từng card (`net.InterfaceAddrs`), lúc khởi động và, khi chưa được, lại trước mỗi lần nối ra ngoài (không có vòng chạy nền). Chỉ cần **một** kho chưa phân giải được, hoặc IP không nằm trong dải của card nào (trừ loopback, đã bị chặn sẵn), thì **từ chối mọi kết nối ra ngoài** với `POLICY_UNREADY`. Nhận ra được rồi thì giữ tới khi khởi động lại. Gateway mặc định đọc từ `/proc/net/route` và `/proc/net/ipv6_route`; không đọc được bảng IPv4 cũng là `POLICY_UNREADY`. Các dải của mạng EDR và máy chủ EDR áp cả cho IPv4 lồng trong IPv6. Host của `EDR_API_GATEWAY_ORIGIN` không phân giải được trong container thì bỏ qua phần đó và ghi log cảnh báo: tên miền nội bộ của Console thường không có trong DNS của Docker, chặn hết sẽ làm tích hợp không dùng được. Địa chỉ của máy chủ trên mạng Docker khác (ví dụ `172.17.0.1`) và IP LAN không tự nhận ra được (việc mở 2).
+Cách nhận ra mạng EDR: service phân giải host PostgreSQL và **từng** broker, đối chiếu với dải của từng card (`net.InterfaceAddrs`), lúc khởi động và, khi chưa được, lại trước mỗi lần nối ra ngoài (không có vòng chạy nền). Chỉ cần **một** kho chưa phân giải được, hoặc IP không nằm trong dải của card nào (trừ loopback, đã bị chặn sẵn), thì **từ chối mọi kết nối ra ngoài** với `POLICY_UNREADY`. Nhận ra được rồi thì giữ tới khi khởi động lại. Huỷ giữa lúc phân giải (dịch vụ đang dừng, lời gọi hết hạn) thì không giữ gì, lần sau làm lại, để phần chưa kịp phân giải không bị bỏ. Gateway mặc định đọc từ `/proc/net/route` và `/proc/net/ipv6_route`; không đọc được bảng IPv4 cũng là `POLICY_UNREADY`. Các dải của mạng EDR và máy chủ EDR áp cả cho IPv4 lồng trong IPv6. Host của `EDR_API_GATEWAY_ORIGIN` không phân giải được trong container thì bỏ qua phần đó và ghi log cảnh báo: tên miền nội bộ của Console thường không có trong DNS của Docker, chặn hết sẽ làm tích hợp không dùng được. Địa chỉ của máy chủ trên mạng Docker khác (ví dụ `172.17.0.1`) và IP LAN không tự nhận ra được (việc mở 2).
 
 `outbound.Policy` là một interface nhận lúc dựng; test tiêm chính sách cho phép loopback để chạy máy chủ TLS trong tiến trình test. Không có biến môi trường nào nới được các dải cố định.
 
@@ -365,7 +367,7 @@ API chỉ ghi `siem_config` và `siem_resend` (tạo, huỷ). Mọi thứ còn l
 | Từ | Sự kiện | Ai, trong giao dịch nào | Sang |
 | --- | --- | --- | --- |
 | Chưa khai | Lưu lần đầu | API: cấu hình và kiểm toán | Đang tắt |
-| Đang tắt | Bật | API: hỏi broker ID topic và offset cuối, rồi một giao dịch: `enabled`, `enable_seq + 1`, `start_offsets`, `enabled_at`, kiểm toán. Không hỏi được thì 503, không bật | Bật, chưa áp |
+| Đang tắt | Bật | API: hỏi broker ID topic và offset cuối, rồi một giao dịch: `enabled`, `enable_seq + 1`, `start_offsets`, `enabled_at`, kiểm toán. Không hỏi được thì 503, không bật. Đã bật trước đó mà luồng chưa áp lần nào (`applied_enable_seq` còn 0) thì giữ `start_topic_id` và `start_offsets` của lần bật đầu: chưa có khoảng chưa gửi nào ghi đoạn ở giữa | Bật, chưa áp |
 | Bật, chưa áp (`enable_seq` > `applied_enable_seq`) | Luồng gửi thấy | Luồng: còn `active` của lần bật trước thì làm việc tắt trước (dòng dưới). Đặt `siem_position` = `start_offsets`, xoá `siem_sent` của luồng chính, đóng khoảng đang mở với `to_offsets = start_offsets`, `to_time = enabled_at` (khoảng rỗng thì xoá), `applied_enable_seq`, `active` | Đang nối |
 | Đang nối | Nối xong (mục 4.1) | Luồng: `connected`, `up_since` nếu đang NULL | Đang gửi |
 | Đang nối | Nối thất bại: phân giải, địa chỉ bị chặn, TCP, TLS, không mở được khoá | Luồng: `down_since` nếu đang NULL, mã lỗi và giờ | Đang nối, chờ giãn |
@@ -433,7 +435,7 @@ Luồng gửi hỏi ID, đầu và cuối topic mỗi 5 giây, kể cả khi ch�
 - **ID như cũ nhưng `next_offset` lớn hơn cuối topic** (broker mất phần đuôi hay khôi phục từ bản cũ), dù chỗ sắp đọc (từ `siem_sent`) còn thấp hơn. Đọc `next_offset` **trước** khi hỏi cuối topic, để lần gửi chen giữa không gây báo nhầm. Một giao dịch đặt `next_offset` về đầu topic, xoá `siem_sent` của luồng chính, thêm `siem_gap` với `lost` và `alert_outbox` loại `integration.siem_backlog`. SIEM nhận trùng phần còn trên topic; không làm thì bản ghi mới nằm dưới vị trí cũ không bao giờ được gửi. Phải đặt thẳng giá trị, không qua câu `GREATEST` ở trên.
 - **Chỗ phải đọc nhỏ hơn đầu topic** (bản ghi đã bị xoá theo hạn): một giao dịch nhảy tới đầu topic, xoá dòng `siem_sent` nằm hẳn trước đó, kẹp dòng vắt ngang. Phần bị cắt có bản chưa gửi hay chưa được xác nhận thì thêm `siem_gap` với `lost` và `alert_outbox` loại `integration.siem_backlog`, đếm số bản chưa từng gửi; chỉ gồm dòng đã xác nhận thì không mất gì, không khoảng, không cảnh báo.
 
-Vòng nối lại SIEM là giữ kết nối, không phải thử lại một bản ghi: mỗi bản ghi chỉ chờ tối đa bằng hạn 7 ngày của topic, quá thì thành khoảng `lost` kèm cảnh báo. Vì vậy `CODING_STANDARDS.md` không cần thêm ngoại lệ.
+Vòng nối lại SIEM là giữ kết nối, không phải thử lại một bản ghi: mỗi bản ghi chỉ chờ tối đa bằng hạn 7 ngày của topic, quá thì thành khoảng `lost` kèm cảnh báo. Vì vậy `CODING_STANDARDS.md` không cần thêm ngoại lệ. Lỗi ghi database cũng không để một bản hỏng giữ hàng: không nội dung nào của bản tin được ghi vào database, và bản tin sai hợp đồng bị bỏ ngay ở `alertcontract.Decode`.
 
 ### 6.3 Khi nào một dòng được coi là xong
 
@@ -448,7 +450,7 @@ Syslog không có xác nhận. Ghi được vào kết nối chỉ nghĩa là by
 
 `crypto/tls` trả EOF ngay khi đọc được `close_notify`, trước FIN; máy chủ còn dữ liệu chưa đọc có thể gửi `close_notify` rồi RST, nên phải đọc tiếp `NetConn()`. FIN của máy chủ cũng chưa đủ: máy chủ đóng chiều ghi trước khi đọc hết vẫn gửi FIN trong khi dữ liệu của EDR còn nằm trong hàng đợi gửi. Vì vậy sau FIN, EDR chờ hàng đợi đó rỗng (`ioctl SIOCOUTQ`) và socket không có lỗi (`SO_ERROR`), vẫn trong hạn 30 giây. Hai phép hỏi này chỉ có trên Linux.
 
-Luồng đóng sạch khi kết nối đã mở đủ một **nhịp**, kể cả lúc không có gì để gửi (Đ2); trước khi tắt, trước khi đổi đích, khi lần gửi lại xong và khi dịch vụ dừng (hạn lấy từ ngân sách tắt máy). Đóng sạch xong thì nối lại ngay và đọc tiếp; `up_since` không đổi. Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn phần bằng nhau: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Nhịp ban đầu 45 giây, rồi tự chỉnh:
+Luồng đóng sạch khi kết nối đã mở đủ một **nhịp**, kể cả lúc không có gì để gửi (Đ2); trước khi tắt, trước khi đổi đích, khi lần gửi lại xong và khi dịch vụ dừng (hạn lấy từ ngân sách tắt máy). Đóng sạch xong thì nối lại ngay và đọc tiếp; `up_since` không đổi. Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn phần bằng nhau: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Kết nối chính và kết nối gửi lại dừng cùng lúc, nên cả hai nằm trong một ngân sách. Nhịp ban đầu 45 giây, rồi tự chỉnh:
 
 | Sự kiện | Nhịp kế tiếp |
 | --- | --- |
@@ -467,8 +469,9 @@ Trong lúc gửi lại sau khi đứt vẫn đóng theo nhịp, để dòng đư
 -- $1 luồng, $2 partition, $3 = C. Chỉ xác nhận dòng nằm hẳn trước C: dòng của kết nối trước
 -- mà phiên này chưa gửi lại hết (to_offset > C) phải ở lại.
 UPDATE siem_sent SET confirmed = true WHERE stream = $1 AND partition = $2 AND to_offset <= $3;
--- $3 = giờ hiện tại trừ 5 phút. Chỉ bỏ dòng vừa đã xác nhận vừa cũ hơn cửa sổ của Q15.
-DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3;
+-- $3 = giờ hiện tại trừ 5 phút, $4 = C. Chỉ bỏ dòng vừa đã xác nhận, vừa cũ hơn cửa sổ của Q15,
+-- vừa nằm hẳn trước C: dòng mà lượt gửi lại dở chưa tới còn phải gửi lại.
+DELETE FROM siem_sent WHERE stream = $1 AND partition = $2 AND confirmed AND written_at < $3 AND to_offset <= $4;
 ```
 
 Nhờ vậy: nối lại sau khi đứt thì gửi lại **mọi dòng từ lần đóng sạch gần nhất hoặc từ 5 phút trước, lấy mốc xa hơn**. Dòng trùng mang đúng ID cũ. Không có lần đóng sạch nào thì không dòng nào bị bỏ, nên máy ngủ hay đồng hồ nhảy không làm mất dòng.
@@ -574,7 +577,7 @@ Bỏ cả trường, không cắt giữa giá trị, nên không bao giờ đứ
 
 Vòng theo dõi chạy mỗi 10 giây bằng đồng hồ tiêm vào, ở goroutine riêng và **không cần khoá gửi**, nên luồng gửi kẹt lúc nối, lúc ghi hay lúc chờ khoá thì số liệu vẫn mới. SIEM đang tắt thì không xét: số chờ về 0, không có `fault`. Mỗi vòng nó tính số chờ (offset cuối trừ `next_offset` đã lưu, không thấp hơn đầu topic; topic tạo lại hay partition mới thì tính từ đầu) và `oldest_pending_at`: mốc cũ nhất giữa `first_at` của dòng chưa xác nhận **của luồng chính** và giờ trên topic của bản ghi ở `next_offset` (đọc một bản ghi). Dòng của lần gửi lại không tính: chúng cũ theo ý người bấm, không phải cảnh báo đang chờ. Dòng chưa xác nhận cũng là phần chờ: SIEM không xác nhận thì chúng cũng mất khi topic xoá. Số chờ đếm bản ghi trên topic, gồm cả bản dưới mức tối thiểu chưa được luồng đọc tới.
 
-**SIEM đã xác nhận** nghĩa là: đang nối, không có `fault`, và đã đóng sạch sau cả `down_since` lẫn lần lỗi gần nhất.
+**SIEM đã xác nhận** nghĩa là: đang nối, không có `fault`, và đã đóng sạch sau cả `down_since` lẫn lần lỗi gần nhất. Mỗi lần đóng sạch của luồng chính kéo `last_error_at` đang ở tương lai (đồng hồ bị chỉnh lùi) về giờ đóng, nếu không SIEM đã chạy lại vẫn bị coi là chưa đóng sạch sau lỗi.
 
 | Điều kiện | Việc |
 | --- | --- |
@@ -683,7 +686,7 @@ message SiemStatus {
   uint64 pending_messages = 5; // Bản tin trên topic chưa xử lý.
   optional google.protobuf.Timestamp oldest_pending_at = 6;
   google.protobuf.Timestamp updated_at = 7; // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
-  repeated SiemGap gaps = 8; // Khoảng chưa gửi còn gửi lại được, mới trước.
+  repeated SiemGap gaps = 8; // Khoảng chưa gửi, mới trước, gồm cả khoảng đã gửi lại và đã mất.
   optional SiemResend resend = 9; // Lần gửi lại gần nhất.
   // Cảnh báo không tới SIEM đều đặn từ lúc nào (mục 8); vắng khi đang khoẻ. Vẫn có thể đi
   // cùng state = CONNECTED: đã nối lại nhưng chưa đủ lâu để coi là khoẻ.
@@ -945,6 +948,10 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | 2 | SIEM không nối được ngay từ lúc bật; service bị giết khi đang nối | `down_since` đặt từ lần thất bại đầu; số chờ và tuổi vẫn tăng; có cảnh báo |
 | 2 | Đứt giữa lúc đang gửi lại, broker ngừng 6 phút, khởi động lại | Không thiếu ID nào (dòng chỉ xác nhận tới `to_offset`) |
 | 2 | Đổi đích khi đang gửi lại | Lần gửi lại `cancelled` với `DESTINATION_CHANGED`; đích cũ không nhận thêm |
+| 2 | Bật lần đầu, tắt rồi bật lại trước khi luồng gửi áp lần nào | Gửi từ lần bật đầu |
+| 2 | Đóng sạch giữa lúc đang gửi lại, dòng đã xác nhận cũ hơn 5 phút | Phần chưa gửi lại tới còn trong `siem_sent` |
+| 2 | Đồng hồ bị chỉnh lùi sau một lần lỗi, rồi đóng sạch | `last_error_at` không còn ở tương lai |
+| unit | Huỷ giữa lúc đang nhận ra mạng EDR | Không lưu; lần sau nhận ra đủ |
 | 2 | Dán tệp gộp chứng chỉ và khoá vào ô chứng chỉ hoặc ô CA | 422; database không có khoá dạng rõ |
 | unit | `host` là `::1%lo`, `::ffff:127.0.0.1%lo` | Từ chối lúc lưu và trong `Control` |
 | 2 | Gửi bản thử rồi huỷ yêu cầu giữa chừng; kiểm toán lỗi | Có bản ghi ý định; không ghi được thì không nối |

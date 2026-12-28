@@ -73,19 +73,19 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		changed = func() {}
 	}
 	return &Server{
-		store:      store,
-		log:        options.Log,
-		keyDir:     options.SecretKeyDir,
-		keyVersion: options.SecretKeyVersion,
+		store:      store,                    // Kho PostgreSQL của service.
+		log:        options.Log,              // Chi tiết lỗi chỉ ghi ở đây, không trả cho người gọi.
+		keyDir:     options.SecretKeyDir,     // Thư mục khoá, để mã hoá khoá riêng khi lưu và mở khi gửi thử.
+		keyVersion: options.SecretKeyVersion, // Khoá dùng cho lần mã hoá mới.
 		sender: siem.Sender{
 			Dialer:       dialer,                 // Đã gắn chính sách địa chỉ.
 			Hostname:     options.SyslogHostname, // Tên máy trong đầu syslog.
 			CloseTimeout: options.CloseTimeout,   // 0: mặc định.
 		},
-		now:        options.Now,
-		topicHead:  options.TopicHead,
-		topicRange: options.TopicRange,
-		changed:    changed,
+		now:        options.Now,        // Đồng hồ tiêm vào, cho test.
+		topicHead:  options.TopicHead,  // Hỏi cuối topic lúc bật; thiếu nó thì không bật được.
+		topicRange: options.TopicRange, // Đổi khoảng giờ thành offset lúc tạo lần gửi lại.
+		changed:    changed,            // Báo luồng gửi ngay sau khi lưu.
 	}
 }
 
@@ -97,8 +97,8 @@ const staleAfter = time.Minute
 func unavailable(message string) error { return status.Error(codes.Unavailable, message) }
 
 // GetOverview trả tình trạng các kết nối ra ngoài cho trang Tích hợp, không kèm địa
-// chỉ hay cấu hình nào nên cả ba vai trò được xem. Số chờ và bản chờ cũ nhất do ticket
-// 09 điền.
+// chỉ hay cấu hình nào nên cả ba vai trò được xem. Số chờ và bản chờ cũ nhất lấy từ
+// siem_status, do vòng theo dõi của luồng gửi ghi (mục 8).
 //
 // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
 func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverviewRequest) (*integrationv1.GetOverviewResponse, error) {
@@ -138,22 +138,22 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 	}
 	for _, gap := range gaps {
 		out.Gaps = append(out.Gaps, &integrationv1.SiemGap{
-			Id:     gap.ID.String(),
-			From:   timestamppb.New(gap.From),
-			To:     timestamp(gap.To), // Vắng khi SIEM còn đang tắt.
-			Lost:   gap.Lost,
-			Resent: gap.Resent,
+			Id:     gap.ID.String(),           // Để bấm "Gửi lại" đúng khoảng này.
+			From:   timestamppb.New(gap.From), // Giờ đầu khoảng, chỉ để hiện.
+			To:     timestamp(gap.To),         // Vắng khi SIEM còn đang tắt.
+			Lost:   gap.Lost,                  // Topic đã xoá: không gửi lại được.
+			Resent: gap.Resent,                // Đã gửi lại xong.
 		})
 	}
 	if resent {
 		out.Resend = &integrationv1.SiemResend{
-			Id:        resend.ID.String(),
-			State:     resend.State,
-			From:      timestamppb.New(resend.From),
-			To:        timestamppb.New(resend.To),
-			SentCount: uint64(resend.SentCount), // #nosec G115 -- chỉ cộng thêm từ 0.
-			SentUntil: timestamp(resend.SentUntil),
-			ErrorCode: resend.ErrorCode,
+			Id:        resend.ID.String(),           // Để huỷ.
+			State:     resend.State,                 // running, done, cancelled hoặc failed.
+			From:      timestamppb.New(resend.From), // Đầu khoảng được yêu cầu.
+			To:        timestamppb.New(resend.To),   // Cuối khoảng đó.
+			SentCount: uint64(resend.SentCount),     // #nosec G115 -- chỉ cộng thêm từ 0.
+			SentUntil: timestamp(resend.SentUntil),  // Vắng khi chưa ghi dòng nào.
+			ErrorCode: resend.ErrorCode,             // Vì sao dừng, hay đang vướng gì.
 		}
 	}
 	// SIEM tắt thì không có gì đang hỏng, đang chờ hay cũ.

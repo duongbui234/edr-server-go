@@ -77,8 +77,9 @@ func NewEDRPolicy(network EDRNetwork) *EDRPolicy {
 // Prepare nhận ra mạng EDR nếu chưa nhận ra. Dialer gọi trước mỗi lần nối; dịch vụ gọi
 // một lần lúc khởi động để báo sớm.
 //
-// Huỷ ctx không dừng việc này: kết quả dùng chung cho cả dịch vụ, huỷ giữa chừng mà
-// vẫn lưu thì phần chưa kịp phân giải bị bỏ qua mãi. Thời gian bị chặn bởi
+// Huỷ ctx (dịch vụ đang dừng, lời gọi hết hạn) thì việc phân giải dừng ngay và không lưu
+// gì, lần sau nhận ra lại từ đầu: kết quả dùng chung cho cả dịch vụ, lưu một kết quả làm
+// dở thì phần chưa kịp phân giải bị bỏ qua mãi. Mỗi lần phân giải còn bị chặn bởi
 // detectTimeout.
 //
 // Trả lỗi khi không đọc được card mạng hay bảng định tuyến, một kho chưa phân giải
@@ -88,7 +89,10 @@ func (p *EDRPolicy) Prepare(ctx context.Context) error {
 	if p.blocked.Load() != nil {
 		return nil
 	}
-	blocked, err := p.detect(context.WithoutCancel(ctx))
+	blocked, err := p.detect(ctx)
+	if err == nil {
+		err = ctx.Err() // Tên Web Console không phân giải được chỉ ghi log: huỷ lúc đó phải thành lỗi ở đây.
+	}
 	if err != nil {
 		return fmt.Errorf("chưa nhận ra mạng nội bộ của EDR: %w", err)
 	}

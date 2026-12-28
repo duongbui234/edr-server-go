@@ -97,8 +97,8 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_alert_.*
         action: keep
-  # Integration Service (LLD 06.22 mục 13). Số đo edr_integration_* có từ các
-  # ticket của luồng gửi; nay job đã cho biết service còn sống (up).
+  # Integration Service (LLD 06.22 mục 13): số đo edr_integration_* của luồng gửi và vòng
+  # theo dõi, cùng "up" cho biết service còn sống.
   - job_name: integration-service
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:

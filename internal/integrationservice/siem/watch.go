@@ -81,13 +81,13 @@ type Health struct {
 // Verdict là phần của dòng tình trạng mà vòng theo dõi ghi lại, và các cảnh báo phải xếp
 // hàng trong cùng giao dịch.
 type Verdict struct {
-	DownSince          time.Time
-	AlertedUnreachable bool
-	AlertedBacklog     bool
-	Pending            int64
-	Oldest             time.Time
-	Fault              string   // Khác rỗng thì cũng ghi vào lỗi gần nhất.
-	Alerts             []string // Loại cảnh báo hệ thống cần xếp vào alert_outbox.
+	DownSince          time.Time // Cảnh báo không tới SIEM đều đặn từ lúc nào; zero khi đang khoẻ.
+	AlertedUnreachable bool      // Đã xếp cảnh báo "không gửi được" cho đợt hỏng này.
+	AlertedBacklog     bool      // Đã xếp cảnh báo "sắp mất" cho đợt tồn này.
+	Pending            int64     // Số bản tin còn chờ.
+	Oldest             time.Time // Giờ trên topic của bản chờ cũ nhất; zero khi không chờ gì.
+	Fault              string    // Khác rỗng thì cũng ghi vào lỗi gần nhất.
+	Alerts             []string  // Loại cảnh báo hệ thống cần xếp vào alert_outbox.
 }
 
 // HealthStore là phần kho của vòng theo dõi. Nó dùng pool, không cần khoá gửi: nhiều bản
@@ -206,9 +206,9 @@ type watcher struct {
 
 // peek là giờ trên topic của một bản ghi đã đọc.
 type peek struct {
-	topicID [16]byte
-	offset  int64
-	at      time.Time
+	topicID [16]byte  // Topic lúc đọc: tạo lại thì giờ đã nhớ không còn đúng.
+	offset  int64     // Offset của bản ghi đã đọc.
+	at      time.Time // Giờ trên topic của nó.
 }
 
 // runMonitor chạy vòng theo dõi tới khi ctx bị huỷ. Một lượt hỏng chỉ ghi log: lượt sau làm

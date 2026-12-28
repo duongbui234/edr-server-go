@@ -81,8 +81,8 @@ type Resend struct {
 
 // ResendBatch là một đoạn liên tiếp của một partition mà lần gửi lại vừa xử lý.
 type ResendBatch struct {
-	ID        uuid.UUID
-	Partition int32
+	ID        uuid.UUID       // Lần gửi lại mà đoạn này thuộc về.
+	Partition int32           // Partition của đoạn.
 	Held      map[int32]int64 // Next của kho lúc đọc lô; chỉ ghi khi kho còn đúng vậy.
 	Moved     map[int32]int64 // Next sau lô.
 	From      int64           // Offset bản đầu của lô.
@@ -97,31 +97,31 @@ type ResendBatch struct {
 // resending là trạng thái trong bộ nhớ của goroutine gửi lại. Mất nó chỉ làm gửi lại một
 // đoạn: mọi thứ quyết định không thiếu dòng nằm trong kho.
 type resending struct {
-	*Loop
-	store ResendStore
+	*Loop             // Tuỳ chọn, số đo và kênh báo của luồng gửi.
+	store ResendStore // Phần của kho dành cho gửi lại.
 
 	job     uuid.UUID // Lần đang làm; uuid.Nil khi không có.
 	discard bool      // Còn dòng của lần đã kết thúc cần bỏ.
 
-	link   *link
-	reader *reader
+	link   *link           // Kết nối riêng của lần gửi lại; nil khi chưa nối.
+	reader *reader         // nil khi phải dựng lại client đọc ở cursor.
 	cursor map[int32]int64 // Offset sẽ đọc kế tiếp; nil khi phải tính lại từ kho.
 	target map[int32]int64 // Next của kho lúc tính cursor: trước đó là phần gửi lại.
 	// held là Next mà kho đang giữ theo hiểu biết của goroutine này. Kho khác đi nghĩa là nó
 	// vừa bị đổi từ ngoài (khôi phục PostgreSQL), nên cursor đang đi trước và phải tính lại.
 	held map[int32]int64
 
-	destination string
-	failures    int
-	retryAt     time.Time
+	destination string        // Đích của lần nối gần nhất; đổi thì nối ngay.
+	failures    int           // Số lần nối hỏng hoặc đứt liên tiếp, quyết định độ giãn.
+	retryAt     time.Time     // Chưa tới giờ này thì chưa nối lại.
 	interval    time.Duration // Nhịp đóng sạch (mục 6.3).
 	stubborn    bool          // SIEM vừa không đóng theo.
 
-	admin     *kgo.Client
-	head      Head
-	checked   bool      // Đã hỏi được topic cho lần đang làm.
-	checkedAt time.Time // Zero thì hỏi ngay.
-	paceAt    time.Time // Chưa tới giờ này thì chưa ghi tiếp (trần dòng mỗi giây).
+	admin     *kgo.Client // Client chỉ để hỏi ID, đầu và cuối topic; nil khi chưa cần.
+	head      Head        // Kết quả lần hỏi gần nhất: topic đã xoá tới đâu, dài tới đâu.
+	checked   bool        // Đã hỏi được topic cho lần đang làm.
+	checkedAt time.Time   // Zero thì hỏi ngay.
+	paceAt    time.Time   // Chưa tới giờ này thì chưa ghi tiếp (trần dòng mỗi giây).
 }
 
 // runResends làm lần lượt các lần gửi lại cho tới khi ctx bị huỷ. Chỉ chạy trong khi tiến

@@ -187,8 +187,13 @@ func (s *Store) SaveSiemConfig(ctx context.Context, expected uint64, actor uuid.
 		ca_pem = NULLIF($5, ''), client_cert_pem = NULLIF($6, ''), client_key_sealed = $7, key_version = NULLIF($8, ''),
 		updated_at = clock_timestamp(), updated_by = $9, enabled = $10,
 		enable_seq = CASE WHEN $11 THEN enable_seq + 1 ELSE enable_seq END,
-		start_topic_id = CASE WHEN $11 THEN $12::uuid ELSE start_topic_id END,
-		start_offsets = CASE WHEN $11 THEN $13::jsonb ELSE start_offsets END,
+		-- Chỗ bắt đầu chỉ đổi ở lần bật đầu tiên, hay khi luồng gửi đã áp ít nhất một lần bật. Đã bật mà
+		-- luồng chưa áp lần nào (đang kẹt hay chưa chạy) thì không có khoảng chưa gửi nào ghi đoạn từ lần
+		-- bật đầu: giữ chỗ bắt đầu cũ để không bản nào bị bỏ (mục 6.1).
+		start_topic_id = CASE WHEN $11 AND (enable_seq = 0 OR EXISTS (SELECT 1 FROM siem_status WHERE applied_enable_seq > 0))
+			THEN $12::uuid ELSE start_topic_id END,
+		start_offsets = CASE WHEN $11 AND (enable_seq = 0 OR EXISTS (SELECT 1 FROM siem_status WHERE applied_enable_seq > 0))
+			THEN $13::jsonb ELSE start_offsets END,
 		enabled_at = CASE WHEN $11 THEN clock_timestamp() ELSE enabled_at END,
 		disabled_at = CASE WHEN enabled AND NOT $10 THEN clock_timestamp() ELSE disabled_at END
 		WHERE id = 1`

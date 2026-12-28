@@ -160,9 +160,9 @@ func listOffsets(ctx context.Context, client *kgo.Client, topic string,
 
 // reader đọc thẳng các partition từ một chỗ cho trước, không qua consumer group.
 type reader struct {
-	client  *kgo.Client
-	topic   string
-	topicID [16]byte
+	client  *kgo.Client // Client franz-go gán thẳng partition và offset.
+	topic   string      // Tên topic đang đọc.
+	topicID [16]byte    // ID topic lúc mở: topic bị tạo lại thì lệnh đọc báo lỗi, không đọc nhầm.
 }
 
 // openReader dựng client đọc bắt đầu ở next. Lời gọi không hỏi broker: bên gọi đã kiểm

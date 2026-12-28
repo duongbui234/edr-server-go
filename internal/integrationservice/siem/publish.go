@@ -108,8 +108,12 @@ func (l *Loop) publishAlert(ctx context.Context, producer **kgo.Client, alert Qu
 	if l.options.Now().Sub(alert.At) > alertExpiry {
 		return drop(reasonExpired, nil)
 	}
-	record, err := alertcontract.SystemAlert{Kind: alert.Kind, OccurrenceID: alert.ID, OccurredAt: alert.At,
-		Connection: alert.Connection}.Record()
+	record, err := alertcontract.SystemAlert{
+		Kind:         alert.Kind,       // Loại cảnh báo, quyết định tên và mức độ.
+		OccurrenceID: alert.ID,         // Giữ nguyên qua các lần gửi lại để Alert Management loại trùng.
+		OccurredAt:   alert.At,         // Giờ tình trạng đổi, không phải giờ gửi.
+		Connection:   alert.Connection, // Kết nối hỏng: đối tượng mà cảnh báo gộp theo.
+	}.Record()
 	if _, unsendable := errors.AsType[*alertcontract.UnsendableError](err); unsendable {
 		return drop(reasonUnsendable, err)
 	}
@@ -142,7 +146,8 @@ func (l *Loop) publishAlert(ctx context.Context, producer **kgo.Client, alert Qu
 // removeAlert xoá một dòng của alert_outbox. Bản tin đã lên topic thì dừng dịch vụ cũng không
 // được bỏ việc xoá, nếu không lần chạy sau gửi trùng.
 func (l *Loop) removeAlert(ctx context.Context, id uuid.UUID) error {
-	record, cancel := detach(ctx, alertTimeout)
+	// Hạn thêm sau khi dịch vụ dừng suy từ ngân sách tắt máy, như mọi bước dừng khác của luồng gửi.
+	record, cancel := detach(ctx, l.options.StopTimeout/4)
 	defer cancel()
 	return l.store.Alerts().Remove(record, id)
 }

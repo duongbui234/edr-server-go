@@ -5,6 +5,7 @@ package integrationservice_test
 // định về việc giao đều xem ở bộ nhận, theo ID bản tin.
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -14,7 +15,9 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound/tlstest"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
 )
 
 // disable lưu cấu hình trỏ tới port với công tắc Bật tắt, như Administrator bấm tắt. Trả
@@ -246,6 +249,90 @@ func TestDisablingWhileTheConnectionIsBrokenCountsTheLastFiveMinutesToo(t *testi
 	for _, id := range confirmed {
 		require.Equal(t, 2, count[id], "dòng của 5 phút trước lúc đứt được gửi lại")
 	}
+}
+
+// TestTheFirstEnableIsKeptUntilTheSenderAppliesIt: bật lần đầu, tắt rồi bật lại trước khi luồng
+// gửi áp lần nào (nó đang dừng) thì gửi từ lần bật đầu. Chưa lần bật nào được áp nên không có
+// khoảng chưa gửi nào ghi lại đoạn ở giữa: lấy chỗ bắt đầu của lần bật sau cùng là mất nó.
+func TestTheFirstEnableIsKeptUntilTheSenderAppliesIt(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	s.stop()
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	version := s.enable(0, receiver.Port, 2)
+	early := s.publishFindings(t, 2)
+	version = s.disable(version, receiver.Port)
+	s.enable(version, receiver.Port, 2)
+	late := s.publishFindings(t, 1)
+	s.startLoop(t, prometheus.NewRegistry(), nil)
+
+	delivered(t, append(append([]uuid.UUID{}, early...), late...), receiver)
+}
+
+// TestACleanCloseKeepsConfirmedLinesTheReplayHasNotReached: sau một lần đứt, luồng đang gửi lại
+// dở thì đóng sạch (theo nhịp, hay vì người dùng tắt). Dòng đã xác nhận mà lượt gửi lại chưa tới
+// phải còn trong kho dù đã cũ hơn cửa sổ 5 phút: bỏ chúng thì tắt lúc đó không ghi chúng vào
+// khoảng chưa gửi, và đứt lần nữa cũng không gửi lại chúng.
+func TestACleanCloseKeepsConfirmedLinesTheReplayHasNotReached(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	session, held, err := integrationservice.NewSendStore(l.runtime, l.keyDir).Acquire(t.Context())
+	require.NoError(t, err)
+	require.True(t, held)
+	t.Cleanup(session.Close)
+	const keep = 5 * time.Minute
+
+	// Hai lô, cách nhau hơn một giây nên là hai dòng siem_sent: [0, 100) và [100, 200).
+	start := time.Now().Add(-time.Hour)
+	require.NoError(t, session.Reset(t.Context(), start, siem.Reset{Positions: map[int32]int64{0: 0}}))
+	for i := range int64(2) {
+		at := start.Add(time.Duration(i) * 2 * time.Second)
+		moved, err := session.Commit(t.Context(), siem.Batch{Held: i * 100, From: i * 100, Next: (i + 1) * 100, Written: 100, At: at, FirstAt: at})
+		require.NoError(t, err)
+		require.True(t, moved)
+	}
+	require.NoError(t, session.Confirm(t.Context(), start.Add(3*time.Second), map[int32]int64{0: 200}, keep))
+
+	// Kết nối đứt, mười phút sau mới gửi lại được tới offset 100 thì đóng sạch.
+	require.NoError(t, session.Confirm(t.Context(), start.Add(10*time.Minute), map[int32]int64{0: 100}, keep))
+	window, err := session.Window(t.Context())
+	require.NoError(t, err)
+	require.Contains(t, window.Partitions, int32(0), "phần lượt gửi lại chưa tới phải còn giữ")
+	require.EqualValues(t, 100, window.Partitions[0].Oldest)
+
+	// Lượt gửi lại đi hết thì dòng cũ được dọn như thường.
+	require.NoError(t, session.Confirm(t.Context(), start.Add(11*time.Minute), map[int32]int64{0: 200}, keep))
+	window, err = session.Window(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, window.Partitions)
+}
+
+// TestACleanCloseForgetsAnErrorTimeAheadOfTheClock: đồng hồ bị chỉnh lùi sau một lần lỗi thì giờ
+// lỗi nằm ở tương lai. Để nguyên thì SIEM đã chạy lại vẫn bị coi là chưa từng đóng sạch sau lỗi,
+// và quá 15 phút là một cảnh báo sai (mục 8).
+func TestACleanCloseForgetsAnErrorTimeAheadOfTheClock(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	session, held, err := integrationservice.NewSendStore(l.runtime, l.keyDir).Acquire(t.Context())
+	require.NoError(t, err)
+	require.True(t, held)
+	t.Cleanup(session.Close)
+	now := time.Now().Truncate(time.Microsecond) // PostgreSQL giữ tới micro giây.
+	_, err = l.admin.ExecContext(t.Context(), `INSERT INTO siem_status (id, applied_enable_seq, active, updated_at) VALUES (1, 1, true, $1)`, now)
+	require.NoError(t, err)
+	errorAt := func() sql.NullTime {
+		var at sql.NullTime
+		require.NoError(t, l.admin.QueryRowContext(t.Context(), "SELECT last_error_at FROM siem_status").Scan(&at))
+		return at
+	}
+
+	// Chưa lỗi lần nào thì đóng sạch không được tự đặt ra một giờ lỗi.
+	require.NoError(t, session.Confirm(t.Context(), now, nil, time.Minute))
+	require.False(t, errorAt().Valid)
+
+	require.NoError(t, session.Disconnected(t.Context(), now.Add(time.Hour), "CONNECTION_LOST"))
+	require.NoError(t, session.Confirm(t.Context(), now, nil, time.Minute))
+	require.False(t, errorAt().Time.After(now), "giờ lỗi ở tương lai phải được kéo về giờ đóng sạch")
 }
 
 // TestAGapSurvivesATopicThatLostItsTailWhileDisabled: broker mất phần đuôi topic trong lúc SIEM

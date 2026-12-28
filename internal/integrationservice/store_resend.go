@@ -30,14 +30,14 @@ var (
 
 // newResend là một lần gửi lại sắp tạo.
 type newResend struct {
-	ID        uuid.UUID // Cũng là stream của siem_sent.
-	Actor     uuid.UUID // Administrator tạo nó.
-	TopicID   [16]byte  // ID topic hiện tại.
-	Gap       uuid.UUID // Khác Nil: gửi lại đúng khoảng này; các trường dưới lấy từ khoảng.
-	From, To  time.Time // Theo giờ: khoảng [From, To) trên topic.
-	Start     map[int32]int64
-	End       map[int32]int64
-	Truncated bool // Xem siem.Range.Truncated.
+	ID        uuid.UUID       // Cũng là stream của siem_sent.
+	Actor     uuid.UUID       // Administrator tạo nó.
+	TopicID   [16]byte        // ID topic hiện tại.
+	Gap       uuid.UUID       // Khác Nil: gửi lại đúng khoảng này; các trường dưới lấy từ khoảng.
+	From, To  time.Time       // Theo giờ: khoảng [From, To) trên topic.
+	Start     map[int32]int64 // Offset bắt đầu đọc, mỗi partition một.
+	End       map[int32]int64 // Offset dừng (không gồm nó), mỗi partition một.
+	Truncated bool            // Xem siem.Range.Truncated.
 }
 
 // StartResend tạo lần gửi lại và bản ghi kiểm toán của nó trong một giao dịch.
@@ -161,12 +161,12 @@ func stopResend(ctx context.Context, tx *sql.Tx, code string) error {
 
 // siemResend là lần gửi lại gần nhất như trang Tích hợp thấy.
 type siemResend struct {
-	ID        uuid.UUID
-	State     string    // Một hằng contract.Resend….
-	From, To  time.Time // Khoảng giờ được gửi lại.
-	SentCount int64     // Số dòng đã ghi, không đếm bản gửi lại sau khi đứt.
-	SentUntil sql.NullTime
-	ErrorCode string
+	ID        uuid.UUID    // ID của lần gửi lại.
+	State     string       // Một hằng contract.Resend….
+	From, To  time.Time    // Khoảng giờ được gửi lại.
+	SentCount int64        // Số dòng đã ghi, không đếm bản gửi lại sau khi đứt.
+	SentUntil sql.NullTime // Giờ trên topic của dòng cuối đã ghi; NULL khi chưa ghi dòng nào.
+	ErrorCode string       // Vì sao huỷ hay hỏng, hoặc mã kết nối gần nhất khi đang thử lại; rỗng khi không có.
 }
 
 // LatestResend đọc lần gửi lại tạo gần nhất. found=false khi chưa có lần nào.

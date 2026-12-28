@@ -46,11 +46,11 @@ async function linesOf(alertID: string) {
 
 // alertOf chờ tới khi danh sách cảnh báo mới có đúng cảnh báo thoả match, rồi trả AlertID của nó. query là query của
 // GET /alerts, ngoài status.
-async function alertOf(context: BrowserContext, query: string, match: (alert: { entity_value: string }) => boolean, timeout: number) {
+async function alertOf(context: BrowserContext, query: string, match: (alert: { account_name: string }) => boolean, timeout: number) {
   let id = "";
   await expect(async () => {
     const list = await (await context.request.get(`/api/v1/alerts?status=new${query}`)).json();
-    const found = (list.items as { alert_id: string; entity_value: string }[]).filter(match);
+    const found = (list.items as { alert_id: string; account_name: string }[]).filter(match);
     expect(found).toHaveLength(1);
     id = found[0].alert_id;
   }).toPass({ timeout });
@@ -179,7 +179,8 @@ test("Phase 5 · SIEM: khai, gửi thử, bật, tắt, gửi lại bằng bàn 
     } finally {
       await stranger.close();
     }
-    const off = await alertOf(context, "", (alert) => alert.entity_value === "p5-khoa", 90_000);
+    // Cảnh báo khoá tài khoản gộp theo user_id, nên tên đăng nhập ở account_name chứ không ở entity_value.
+    const off = await alertOf(context, "", (alert) => alert.account_name === "p5-khoa", 90_000);
 
     // Bật lại: cảnh báo phát lúc tắt không tự gửi; trang nêu đúng khoảng và có nút gửi lại.
     await tabTo(page, enabled);

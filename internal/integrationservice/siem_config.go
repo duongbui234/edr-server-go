@@ -282,10 +282,13 @@ func parsePrivateKey(data []byte) ([]byte, string) {
 		return nil, contract.FieldNotPrivateKey
 	}
 	block, rest := pem.Decode(trimmed)
-	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+	if block == nil {
 		return nil, contract.FieldNotPrivateKey
 	}
-	defer clear(block.Bytes) // DER của khoá; bản PEM trả về là bản sao khác.
+	defer clear(block.Bytes)             // DER của khoá, xoá ở mọi nhánh; bản PEM trả về là bản sao khác.
+	if len(bytes.TrimSpace(rest)) != 0 { // Còn chữ sau khối khoá: ô không đúng một khoá.
+		return nil, contract.FieldNotPrivateKey
+	}
 	if block.Type == "ENCRYPTED PRIVATE KEY" || strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
 		return nil, contract.FieldKeyEncrypted
 	}

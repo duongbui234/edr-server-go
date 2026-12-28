@@ -183,15 +183,15 @@ func (x *GetOverviewResponse) GetSiem() *SiemStatus {
 
 type SiemStatus struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
-	State           ConnectionState        `protobuf:"varint,1,opt,name=state,proto3,enum=edr.internal.integrationservice.v1.ConnectionState" json:"state,omitempty"`
-	LastSentAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=last_sent_at,json=lastSentAt,proto3,oneof" json:"last_sent_at,omitempty"`    // Lần gần nhất ghi được lên kết nối.
-	LastErrorCode   string                 `protobuf:"bytes,3,opt,name=last_error_code,json=lastErrorCode,proto3" json:"last_error_code,omitempty"` // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
-	LastErrorAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_error_at,json=lastErrorAt,proto3,oneof" json:"last_error_at,omitempty"`
-	PendingMessages uint64                 `protobuf:"varint,5,opt,name=pending_messages,json=pendingMessages,proto3" json:"pending_messages,omitempty"` // Bản tin trên topic chưa xử lý.
-	OldestPendingAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=oldest_pending_at,json=oldestPendingAt,proto3,oneof" json:"oldest_pending_at,omitempty"`
-	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"` // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
-	Gaps            []*SiemGap             `protobuf:"bytes,8,rep,name=gaps,proto3" json:"gaps,omitempty"`                            // Khoảng chưa gửi còn gửi lại được, mới trước.
-	Resend          *SiemResend            `protobuf:"bytes,9,opt,name=resend,proto3,oneof" json:"resend,omitempty"`                  // Lần gửi lại gần nhất.
+	State           ConnectionState        `protobuf:"varint,1,opt,name=state,proto3,enum=edr.internal.integrationservice.v1.ConnectionState" json:"state,omitempty"` // Trạng thái để trang chọn nhãn hiện.
+	LastSentAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=last_sent_at,json=lastSentAt,proto3,oneof" json:"last_sent_at,omitempty"`                      // Lần gần nhất ghi được lên kết nối.
+	LastErrorCode   string                 `protobuf:"bytes,3,opt,name=last_error_code,json=lastErrorCode,proto3" json:"last_error_code,omitempty"`                   // Mã ở mục 4.3; rỗng khi chưa lỗi lần nào.
+	LastErrorAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_error_at,json=lastErrorAt,proto3,oneof" json:"last_error_at,omitempty"`                   // Giờ của lỗi đó; vắng khi chưa lỗi lần nào.
+	PendingMessages uint64                 `protobuf:"varint,5,opt,name=pending_messages,json=pendingMessages,proto3" json:"pending_messages,omitempty"`              // Bản tin trên topic chưa xử lý.
+	OldestPendingAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=oldest_pending_at,json=oldestPendingAt,proto3,oneof" json:"oldest_pending_at,omitempty"`       // Giờ trên topic của bản chờ cũ nhất; vắng khi không còn bản chờ.
+	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`                                 // Luồng gửi cập nhật lần cuối; cũ quá 1 phút thì Console nói số liệu cũ.
+	Gaps            []*SiemGap             `protobuf:"bytes,8,rep,name=gaps,proto3" json:"gaps,omitempty"`                                                            // Khoảng chưa gửi, mới trước, gồm cả khoảng đã gửi lại và đã mất.
+	Resend          *SiemResend            `protobuf:"bytes,9,opt,name=resend,proto3,oneof" json:"resend,omitempty"`                                                  // Lần gửi lại gần nhất.
 	// Cảnh báo không tới SIEM đều đặn từ lúc nào (06.22 mục 8); vắng khi đang khoẻ. Vẫn có
 	// thể đi cùng state = CONNECTED: đã nối lại nhưng chưa đủ lâu để coi là khoẻ.
 	DownSince *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=down_since,json=downSince,proto3,oneof" json:"down_since,omitempty"`
@@ -311,11 +311,11 @@ func (x *SiemStatus) GetStale() bool {
 
 type SiemGap struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	From          *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	To            *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=to,proto3,oneof" json:"to,omitempty"` // Vắng: SIEM còn đang tắt.
-	Resent        bool                   `protobuf:"varint,3,opt,name=resent,proto3" json:"resent,omitempty"`
-	Id            string                 `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`      // Để gửi lại đúng khoảng này.
-	Lost          bool                   `protobuf:"varint,5,opt,name=lost,proto3" json:"lost,omitempty"` // true: topic đã xoá bản ghi, không gửi lại được.
+	From          *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`      // Giờ đầu khoảng, chỉ để hiện: khoảng được ghi theo offset.
+	To            *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=to,proto3,oneof" json:"to,omitempty"`    // Vắng: SIEM còn đang tắt.
+	Resent        bool                   `protobuf:"varint,3,opt,name=resent,proto3" json:"resent,omitempty"` // true: đã gửi lại xong.
+	Id            string                 `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`          // Để gửi lại đúng khoảng này.
+	Lost          bool                   `protobuf:"varint,5,opt,name=lost,proto3" json:"lost,omitempty"`     // true: topic đã xoá bản ghi, không gửi lại được.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -387,11 +387,11 @@ func (x *SiemGap) GetLost() bool {
 
 type SiemResend struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // running, done, cancelled hoặc failed.
-	From          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`
-	To            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`
-	SentCount     uint64                 `protobuf:"varint,5,opt,name=sent_count,json=sentCount,proto3" json:"sent_count,omitempty"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                      // ID của lần gửi lại, để huỷ.
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`                                // running, done, cancelled hoặc failed.
+	From          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`                                  // Đầu khoảng được yêu cầu, hay của khoảng chưa gửi.
+	To            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`                                      // Cuối khoảng đó.
+	SentCount     uint64                 `protobuf:"varint,5,opt,name=sent_count,json=sentCount,proto3" json:"sent_count,omitempty"`      // Số dòng đã ghi lên kết nối; không nghĩa là SIEM đã đọc.
 	SentUntil     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=sent_until,json=sentUntil,proto3,oneof" json:"sent_until,omitempty"` // Giờ trên topic của bản tin cuối đã gửi.
 	ErrorCode     string                 `protobuf:"bytes,7,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`       // SIEM_DISABLED, DESTINATION_CHANGED, RANGE_EXPIRED, hoặc mã kết nối gần nhất khi đang thử lại.
 	unknownFields protoimpl.UnknownFields
@@ -479,8 +479,8 @@ func (x *SiemResend) GetErrorCode() string {
 
 type GetSiemConfigRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người gọi đã qua Check.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối log với lượt HTTP.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -583,11 +583,11 @@ func (x *CertificateInfo) GetNotAfter() *timestamppb.Timestamp {
 
 type GetSiemConfigResponse struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
-	Version           uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"` // 0: chưa khai.
-	Host              string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	Port              uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
-	MinSeverity       uint32                 `protobuf:"varint,4,opt,name=min_severity,json=minSeverity,proto3" json:"min_severity,omitempty"` // 2–5.
-	Enabled           bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Version           uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                                                   // 0: chưa khai.
+	Host              string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`                                                          // Tên hoặc IP của máy nhận syslog TLS.
+	Port              uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`                                                         // Cổng TCP của máy đó.
+	MinSeverity       uint32                 `protobuf:"varint,4,opt,name=min_severity,json=minSeverity,proto3" json:"min_severity,omitempty"`                        // 2–5.
+	Enabled           bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`                                                   // Công tắc gửi cảnh báo.
 	Ca                []*CertificateInfo     `protobuf:"bytes,6,rep,name=ca,proto3" json:"ca,omitempty"`                                                              // Rỗng: dùng CA hệ thống.
 	ClientCertificate *CertificateInfo       `protobuf:"bytes,7,opt,name=client_certificate,json=clientCertificate,proto3,oneof" json:"client_certificate,omitempty"` // Vắng: không dùng.
 	SecretReadable    bool                   `protobuf:"varint,8,opt,name=secret_readable,json=secretReadable,proto3" json:"secret_readable,omitempty"`               // false: phải nạp lại khoá.
@@ -683,13 +683,13 @@ func (x *GetSiemConfigResponse) GetSecretReadable() bool {
 
 type SaveSiemConfigRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
-	Actor             *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`
-	RequestId         string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Version           uint64                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"` // Bản người dùng đang sửa; 0 khi khai lần đầu.
-	Host              string                 `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
-	Port              uint32                 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	MinSeverity       uint32                 `protobuf:"varint,6,opt,name=min_severity,json=minSeverity,proto3" json:"min_severity,omitempty"`
-	Enabled           bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Actor             *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                                        // Người gọi đã qua Check.
+	RequestId         string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`                               // Nối log với lượt HTTP.
+	Version           uint64                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`                                                   // Bản người dùng đang sửa; 0 khi khai lần đầu.
+	Host              string                 `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`                                                          // Tên hoặc IP; service kiểm chính sách địa chỉ (mục 4.2).
+	Port              uint32                 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`                                                         // Cổng TCP, 1–65535.
+	MinSeverity       uint32                 `protobuf:"varint,6,opt,name=min_severity,json=minSeverity,proto3" json:"min_severity,omitempty"`                        // 2–5; cảnh báo dưới mức này không gửi.
+	Enabled           bool                   `protobuf:"varint,7,opt,name=enabled,proto3" json:"enabled,omitempty"`                                                   // true: bật. Chuyển từ tắt sang bật thì chỉ gửi cảnh báo phát từ lúc này.
 	CaPem             *string                `protobuf:"bytes,8,opt,name=ca_pem,json=caPem,proto3,oneof" json:"ca_pem,omitempty"`                                     // Vắng: giữ; rỗng: dùng CA hệ thống; khác rỗng: thay.
 	ClientCertificate *ClientCertificate     `protobuf:"bytes,9,opt,name=client_certificate,json=clientCertificate,proto3,oneof" json:"client_certificate,omitempty"` // Vắng: giữ.
 	unknownFields     protoimpl.UnknownFields
@@ -851,7 +851,7 @@ func (x *ClientCertificate) GetKeyPem() []byte {
 
 type SaveSiemConfigResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Version       uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"` // Version mới, để lần lưu kế tiếp gửi lại.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -895,8 +895,8 @@ func (x *SaveSiemConfigResponse) GetVersion() uint64 {
 
 type TestSiemRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người gọi đã qua Check.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối log với lượt HTTP.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1007,11 +1007,11 @@ func (x *TestSiemResponse) GetErrorCode() string {
 
 type StartSiemResendRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	From          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`                // Bỏ qua khi có gap_id.
-	To            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`                    // Bỏ qua khi có gap_id.
-	GapId         string                 `protobuf:"bytes,5,opt,name=gap_id,json=gapId,proto3" json:"gap_id,omitempty"` // Khác rỗng: gửi lại đúng khoảng chưa gửi này, theo offset.
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người gọi đã qua Check.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối log với lượt HTTP.
+	From          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`                            // Bỏ qua khi có gap_id.
+	To            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`                                // Bỏ qua khi có gap_id.
+	GapId         string                 `protobuf:"bytes,5,opt,name=gap_id,json=gapId,proto3" json:"gap_id,omitempty"`             // Khác rỗng: gửi lại đúng khoảng chưa gửi này, theo offset.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1083,7 +1083,7 @@ func (x *StartSiemResendRequest) GetGapId() string {
 
 type StartSiemResendResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // ID của lần gửi lại vừa tạo.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1127,9 +1127,9 @@ func (x *StartSiemResendResponse) GetId() string {
 
 type CancelSiemResendRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người gọi đã qua Check.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối log với lượt HTTP.
+	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`                                // Lần gửi lại cần huỷ.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
