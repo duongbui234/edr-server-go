@@ -26,15 +26,18 @@ type Object struct {
 	ValidUntil  time.Time // Hạn nguồn đặt; zero khi không có.
 	Description string    // Như Indicator.Description.
 	Values      []Value   // Giá trị được nhận, không trùng; rỗng khi chỉ dấu hay mọi giá trị bị bỏ.
-	Skipped     []string  // Một mã cho mỗi chỉ dấu hay giá trị bị bỏ, theo thứ tự bảng 18.2.
+	// Skipped: mã lý do → số chỉ dấu hay giá trị bị bỏ vì lý do đó; nil khi không bỏ gì. Đếm chứ không giữ mỗi lần một
+	// phần tử: một mẫu "IN (1,1,1,…)" bỏ hàng chục nghìn giá trị, và nhiều đối tượng như vậy làm hết bộ nhớ của tiến trình.
+	Skipped map[string]int
 }
 
 // Objects đọc objects và trả mỗi id một mục, modified mới trước; unreadable là số phần tử hỏng không đọc được id.
 // Đối tượng loại khác indicator không có mục. Đối tượng hỏng được đánh dấu hay đếm, không thành lỗi.
 //
 // maxValues là số giá trị nhiều nhất của cả kết quả (cộng theo mục). Không có trần thì một server trả nhiều đối tượng,
-// mỗi cái 1.000 giá trị, làm hết bộ nhớ của tiến trình. Vượt trần thì ok là false và không trả mục nào: cắt bớt rồi chạy
-// tiếp sẽ làm giá trị bị cắt trông như nguồn đã gỡ, và Detection engine gỡ nó khỏi danh sách (06.22 mục 37.4).
+// mỗi cái 1.000 giá trị, làm hết bộ nhớ của tiến trình. ok là false, và không trả mục nào, khi vượt trần đó hay khi một
+// đối tượng gộp từ nhiều bản quá maxObjectValues giá trị: cắt bớt rồi chạy tiếp sẽ làm giá trị bị cắt trông như nguồn đã
+// gỡ, và Detection engine gỡ nó khỏi danh sách (06.22 mục 37.4).
 func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable int, ok bool) {
 	heads := make([]head, len(objects))
 	latest := map[string]int{} // id → vị trí của phiên bản được xét, cùng luật với Read.
@@ -74,7 +77,7 @@ func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable
 			if _, good := latest[id]; good {
 				continue // Cùng lượt có bản đọc được: nó quyết.
 			}
-			one = Object{ID: id, Bad: true, Skipped: []string{BadObject}}
+			one = Object{ID: id, Bad: true, Skipped: map[string]int{BadObject: 1}}
 		case classIndicator:
 			if w := &heads[latest[h.id]]; w != h &&
 				(!h.modified.Equal(w.modified) || h.revoked != w.revoked || bytes.Equal(h.fields.Pattern, w.fields.Pattern)) {
@@ -86,7 +89,9 @@ func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable
 		before := 0 // Số giá trị mục này đang giữ trước khi nhận bản vừa đọc.
 		if seen {
 			before = len(out[at].Values)
-			merge(&out[at], one)
+			if !merge(&out[at], one) {
+				return nil, 0, false
+			}
 		} else {
 			at = len(out)
 			index[one.ID] = at
@@ -112,10 +117,8 @@ func readObject(position int, h *head) Object {
 		}
 		return true
 	})
-	for _, c := range tally.ordered() {
-		for range c.N {
-			one.Skipped = append(one.Skipped, c.Code)
-		}
+	if len(tally.counts) > 0 {
+		one.Skipped = tally.counts // Bộ đếm riêng của đối tượng này, không ai dùng chung.
 	}
 	if tally.counts[BadObject] > 0 {
 		one.Bad = true
@@ -124,20 +127,28 @@ func readObject(position int, h *head) Object {
 }
 
 // merge gộp hai bản cùng id mà cùng được xét: hai bản cùng modified khác mẫu. Bản tốt thắng bản hỏng.
-func merge(into *Object, other Object) {
+//
+// Trả false khi gộp lại thì đối tượng quá maxObjectValues giá trị, số nhiều nhất bản chép nhận cho một đối tượng.
+func merge(into *Object, other Object) bool {
 	switch {
 	case other.Bad:
-		return
+		return true
 	case into.Bad:
 		*into = other
-		return
+		return true
 	}
 	for _, v := range other.Values {
-		if len(into.Values) < maxObjectValues && !slices.Contains(into.Values, v) {
+		if !slices.Contains(into.Values, v) {
 			into.Values = append(into.Values, v)
 		}
 	}
-	into.Skipped = append(into.Skipped, other.Skipped...)
+	if into.Skipped == nil && other.Skipped != nil {
+		into.Skipped = map[string]int{} // Không dùng chung map của other.
+	}
+	for code, n := range other.Skipped {
+		into.Skipped[code] += n
+	}
+	return len(into.Values) <= maxObjectValues
 }
 
 // readableID trả id của một phần tử hỏng khi nó đạt cùng phép kiểm với chỉ dấu tốt, không thì rỗng.

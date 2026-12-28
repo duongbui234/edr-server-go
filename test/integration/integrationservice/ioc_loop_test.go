@@ -35,6 +35,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice"
+	"github.com/duongbui234/edr-server-go/internal/iocread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -490,6 +491,21 @@ func TestIocLoopDeliversTheSourceListAfterEnabling(t *testing.T) {
 	p.idle()
 	require.NotContains(t, p.logs.String(), sha(1))
 	require.Equal(t, 1.0, p.pulls("full", "ok"))
+}
+
+// Số bỏ qua trên trang cộng theo từng giá trị, qua mọi đối tượng: bản chép giữ cho mỗi đối tượng mã lý do → số.
+func TestIocLoopCountsSkippedValuesByReason(t *testing.T) {
+	t.Parallel()
+	modified := time.Now().Add(-time.Hour)
+	p := newPullLab(t, feed([]json.RawMessage{
+		taxiisim.Indicator(1, "[ipv4-addr:value IN ('10.0.0.1','10.0.0.2','10.0.0.3')]", modified),
+		taxiisim.Indicator(2, "[ipv4-addr:value IN ('10.0.0.4','10.0.0.5') OR file:hashes.MD5 IN (1,2,3,4)]", modified),
+		hashIndicator(3, modified),
+	}))
+
+	p.run()
+
+	require.Equal(t, map[string]uint32{iocread.IPInternal: 5, iocread.ValueInvalid: 4}, skippedByCode(p.status().GetSkipped()))
 }
 
 // Mức độ theo loại và hạn: valid_until của nguồn, thiếu thì modified cộng số ngày hiệu lực.

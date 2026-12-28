@@ -56,6 +56,8 @@
 
 **Thay đổi 29/12/2026** Theo lượt review độc lập thứ tư của ticket 25 (tự duyệt, 29/12/2026): việc Integration Service nhớ và giao lại giá trị danh sách đang giữ, ghi ở dòng trên, bỏ. Lượt kéo vượt trần giờ hỏng cả lượt nên lần giao không bao giờ thiếu vì trần; Detection engine không đổi. Sửa theo: mục 21.3; [06.22 mục 37.4, 39.4](22-integration-service.md#374-trần-với-server-xấu-đ44-đ48). Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review độc lập bản bỏ cắt bớt của Integration Service (tự duyệt, 29/12/2026): đối tượng gộp từ nhiều bản cùng `id` quá 1.000 giá trị từng bị cắt không báo, nay hỏng cả lượt. Sửa theo: mục 18.2. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -668,7 +670,7 @@ Một quy tắc dùng chung cho tệp nhập tay và cho nguồn (Q26). Nguồn 
 
 **STIX** là khuôn JSON để trao đổi tin tình báo về mối đe doạ. Một **chỉ dấu** (`indicator`) mang một `pattern`, tức câu điều kiện mô tả thứ cần tìm. Đối tượng loại khác (`identity`, `marking-definition`, `relationship`…) không phải IoC: đếm vào "đối tượng khác", không đếm là bỏ qua.
 
-**Nhiều phiên bản.** Trong một tệp, cũng như trong một lượt kéo, các đối tượng cùng `id` gom lại và chỉ bản có `modified` lớn nhất được xét; cùng `modified` thì bản `revoked` thắng. Bản cũ hơn bỏ, không đếm. Cùng `modified`, cùng trạng thái thu hồi mà khác mẫu (tệp chép khối quên đổi `id`) thì xét cả hai, không lặng lẽ bỏ một; bản giống hệt tính một. Nếu không, tệp mang cả bản mới đã thu hồi lẫn bản cũ sẽ nạp lại chính IoC đã thu hồi.
+**Nhiều phiên bản.** Trong một tệp, cũng như trong một lượt kéo, các đối tượng cùng `id` gom lại và chỉ bản có `modified` lớn nhất được xét; cùng `modified` thì bản `revoked` thắng. Bản cũ hơn bỏ, không đếm. Cùng `modified`, cùng trạng thái thu hồi mà khác mẫu (tệp chép khối quên đổi `id`) thì xét cả hai, không lặng lẽ bỏ một; bản giống hệt tính một. Nếu không, tệp mang cả bản mới đã thu hồi lẫn bản cũ sẽ nạp lại chính IoC đã thu hồi. Ở lượt kéo, các bản đó gộp thành một đối tượng; gộp lại quá 1.000 giá trị thì hỏng cả lượt ([06.22 mục 37.4](22-integration-service.md#374-trần-với-server-xấu-đ44-đ48)).
 
 Xét theo đúng thứ tự dưới đây; gặp lý do đầu tiên thì dừng với đối tượng đó.
 

@@ -137,3 +137,48 @@ func TestIocLoopKeepsTheListWhenTheSourceOutgrowsTheValueCap(t *testing.T) {
 	require.Empty(t, p.state().code)
 	require.Equal(t, slices.Concat(span(1, 20), span(100, 101)), p.engine.values(sourceName))
 }
+
+// Nguồn thay một phần chỉ dấu: cửa sổ vẫn trong trần, nhưng bản chép cộng phần mới thì quá. Lượt thử lại phải là lượt
+// kéo toàn bộ, để phần nguồn đã gỡ rời bản chép ngay chứ không đợi tới đêm trong khi mọi lượt phần mới đều hỏng.
+func TestIocLoopPullsEverythingAfterAnIncrementalPullOutgrowsTheCap(t *testing.T) {
+	t.Parallel()
+	start := time.Now().Add(-10 * time.Hour)
+	p := newPullLab(t, feed(block(start, 0, 20)), func(o *integrationservice.IocLoopOptions) { o.MaxObjects = 20 })
+	p.run()
+	p.exec(`UPDATE ioc_source_state SET next_full_at = clock_timestamp() + interval '20 hours'`) // Kéo đêm còn xa.
+
+	p.sim.Set(feed(block(start, 10, 20), block(start.Add(time.Hour), 100, 110)))
+	p.due()
+	p.run()
+	failed := p.state()
+	require.Equal(t, "TAXII_TOO_LARGE", failed.code)
+	require.LessOrEqual(t, failed.fullIn, failed.pullIn+1, "lượt thử lại phải kéo toàn bộ")
+
+	// Như thể đã đợi hết thời gian lùi.
+	p.exec(`UPDATE ioc_source_state SET next_pull_at = next_pull_at - make_interval(secs => $1),
+		next_full_at = next_full_at - make_interval(secs => $1)`, failed.pullIn+1)
+	p.run()
+	require.Empty(t, p.state().code)
+	require.Equal(t, slices.Concat(span(10, 20), span(100, 110)), p.engine.values(sourceName))
+}
+
+// Đổi số ngày hiệu lực là đổi cửa sổ của lượt kéo toàn bộ: lượt kế phải là lượt đó, không đợi tới đêm. Đây là cách
+// Administrator đưa một nguồn quá trần về trong trần.
+func TestIocLoopPullsEverythingAtOnceAfterTheValidityDaysChange(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1))
+	p.run()
+	p.exec(`UPDATE ioc_source_state SET next_full_at = clock_timestamp() + interval '20 hours'`)
+
+	// Lưu mà không đổi cửa sổ thì lịch kéo toàn bộ giữ nguyên.
+	p.save(p.edit(p.config()))
+	require.Greater(t, p.state().fullIn, 3600.0)
+
+	edited := p.edit(p.config())
+	edited.Settings.ValidityDays = 30 // Còn xa mốc 7 ngày, nên không bị tính là mất (06.17 mục 21.3).
+	p.save(edited)
+	require.LessOrEqual(t, p.state().fullIn, 0.0)
+	before := p.pulls("full", "ok")
+	p.run()
+	require.Equal(t, before+1, p.pulls("full", "ok"))
+}

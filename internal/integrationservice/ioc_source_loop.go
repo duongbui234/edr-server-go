@@ -386,11 +386,13 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 }
 
 // readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4). Trả errIocSourceTooLarge khi các
-// chỉ dấu mang quá maxValues giá trị: cả lượt hỏng, vì phần bị cắt sẽ trông như nguồn đã gỡ.
+// chỉ dấu mang quá maxValues giá trị, hay một đối tượng gộp lại quá 1.000: cả lượt hỏng, vì phần bị cắt sẽ trông như
+// nguồn đã gỡ.
 func readMirror(result taxii.Result, maxValues int) (mirrorPull, error) {
 	objects, unreadable, ok := iocread.Objects(result.Objects, maxValues)
 	if !ok {
-		return mirrorPull{}, fmt.Errorf("lượt đọc quá %d giá trị: %w", maxValues, errIocSourceTooLarge)
+		return mirrorPull{}, fmt.Errorf("lượt đọc quá %d giá trị, hay một đối tượng quá trần giá trị: %w",
+			maxValues, errIocSourceTooLarge)
 	}
 	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}}
 	for _, object := range objects {
@@ -399,11 +401,15 @@ func readMirror(result taxii.Result, maxValues int) (mirrorPull, error) {
 			out.bad++ // Không ghi: bản tốt đang giữ, nếu có, ở lại.
 			continue
 		}
+		skipped := object.Skipped
+		if skipped == nil {
+			skipped = map[string]int{} // nil thành null trong JSON, cột không nhận.
+		}
 		row := mirrorRow{
 			ObjectID: object.ID,
 			// Cắt tới micro giây của PostgreSQL: làm tròn lên có thể đẩy năm 9999 sang 10000.
 			Modified: object.Modified.Truncate(time.Microsecond), Revoked: object.Revoked,
-			Vals: []string{}, Skipped: append([]string{}, object.Skipped...), Description: object.Description,
+			Vals: []string{}, Skipped: skipped, Description: object.Description,
 		}
 		if !object.ValidUntil.IsZero() {
 			until := object.ValidUntil.Truncate(time.Microsecond)

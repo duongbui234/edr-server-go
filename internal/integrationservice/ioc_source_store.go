@@ -174,6 +174,8 @@ func (s *Store) SaveIocSource(ctx context.Context, save iocSave, apply func(curr
 		return iocSource{}, false, err
 	}
 	urlChanged := current != nil && next.URL != current.URL
+	// Số ngày hiệu lực là cửa sổ của lượt kéo toàn bộ: đổi nó thì kéo toàn bộ ngay, không đợi tới đêm.
+	windowChanged := current != nil && next.ValidityDays != current.ValidityDays
 	next.Version = save.expected + 1
 	args := []any{
 		next.ID, next.Name, next.URL, next.AuthKind, next.Username, next.Sealed, next.KeyVersion, next.CAPEM,
@@ -203,6 +205,7 @@ func (s *Store) SaveIocSource(ctx context.Context, save iocSave, apply func(curr
 	stateArgs := []any{next.ID}
 	if !save.create {
 		state = `UPDATE ioc_source_state SET next_pull_at = clock_timestamp(), failures = 0,
+			next_full_at = CASE WHEN $3 THEN clock_timestamp() ELSE next_full_at END,
 			added_mark = CASE WHEN $2 THEN '' ELSE added_mark END,
 			held_since = CASE WHEN $2 THEN NULL ELSE held_since END,
 			held_current = CASE WHEN $2 THEN NULL ELSE held_current END,
@@ -212,7 +215,7 @@ func (s *Store) SaveIocSource(ctx context.Context, save iocSave, apply func(curr
 			alerted_failing = alerted_failing AND NOT $2,
 			alerted_held = alerted_held AND NOT $2
 			WHERE source_id = $1`
-		stateArgs = append(stateArgs, urlChanged)
+		stateArgs = append(stateArgs, urlChanged, windowChanged)
 	}
 	if _, err := tx.ExecContext(ctx, state, stateArgs...); err != nil {
 		return iocSource{}, false, lockError("ghi tình trạng nguồn IoC", err)

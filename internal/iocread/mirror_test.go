@@ -5,6 +5,7 @@ package iocread_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,10 +40,10 @@ func TestObjectsKeepsOneEntryPerID(t *testing.T) {
 	require.Equal(t, []iocread.Object{
 		{
 			ID: "indicator--1", Modified: day.Add(24 * time.Hour), ValidUntil: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
-			Description: "Mới hơn", Values: []iocread.Value{{Value: md5Value, Kind: "md5"}}, Skipped: []string{iocread.IPInternal},
+			Description: "Mới hơn", Values: []iocread.Value{{Value: md5Value, Kind: "md5"}}, Skipped: map[string]int{iocread.IPInternal: 1},
 		},
-		{ID: "indicator--2", Modified: day.Add(24 * time.Hour), Revoked: true, Skipped: []string{iocread.Revoked}},
-		{ID: "indicator--3", Modified: day, Skipped: []string{iocread.PatternType}},
+		{ID: "indicator--2", Modified: day.Add(24 * time.Hour), Revoked: true, Skipped: map[string]int{iocread.Revoked: 1}},
+		{ID: "indicator--3", Modified: day, Skipped: map[string]int{iocread.PatternType: 1}},
 	}, got)
 }
 
@@ -107,6 +108,42 @@ func TestObjectsRefusesMoreValuesThanTheLimit(t *testing.T) {
 	require.Len(t, got, 2)
 
 	got, _, ok = iocread.Objects(objects, 2)
+	require.False(t, ok)
+	require.Nil(t, got)
+}
+
+// Một mẫu "IN" hàng chục nghìn giá trị không phải chuỗi không bị trần số chuỗi chặn. Lý do bỏ phải được đếm, không giữ
+// mỗi giá trị một phần tử: nhiều đối tượng như vậy làm hết bộ nhớ.
+func TestObjectsCountsSkippedValuesByReason(t *testing.T) {
+	const numbers = 20_000
+	pattern := "[file:hashes.MD5 IN (1" + strings.Repeat(",1", numbers-1) + ")]"
+
+	got, unreadable, ok := iocread.Objects([]json.RawMessage{indicator(pattern)}, 100)
+
+	require.True(t, ok)
+	require.Zero(t, unreadable)
+	require.Len(t, got, 1)
+	require.Empty(t, got[0].Values)
+	require.Equal(t, map[string]int{iocread.ValueInvalid: numbers}, got[0].Skipped)
+}
+
+// Hai bản cùng id và modified gộp lại quá 1.000 giá trị, số nhiều nhất bản chép nhận cho một đối tượng: cả lượt đọc bị
+// từ chối, không cắt bớt.
+func TestObjectsRefusesAMergedObjectWithTooManyValues(t *testing.T) {
+	version := func(from, to int) json.RawMessage {
+		values := make([]string, 0, to-from)
+		for n := from; n < to; n++ {
+			values = append(values, fmt.Sprintf("'%032x'", n))
+		}
+		return indicator("[file:hashes.MD5 IN (" + strings.Join(values, ",") + ")]")
+	}
+
+	got, _, ok := iocread.Objects([]json.RawMessage{version(0, 600), version(600, 1000)}, 100_000)
+	require.True(t, ok, "đúng 1.000 thì nhận")
+	require.Len(t, got, 1)
+	require.Len(t, got[0].Values, 1000)
+
+	got, _, ok = iocread.Objects([]json.RawMessage{version(0, 600), version(600, 1001)}, 100_000)
 	require.False(t, ok)
 	require.Nil(t, got)
 }

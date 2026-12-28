@@ -110,6 +110,8 @@
 
 **Thay đổi 29/12/2026** Theo lượt review độc lập thứ tư của ticket 25 (tự duyệt, 29/12/2026): sáu điều tìm thấy đều do việc cắt bớt rồi chạy tiếp, bốn trong số đó do bản sửa của lượt ba sinh ra. (1) Trần bộ nhớ và trần bản chép không cắt nữa: vượt là hỏng cả lượt `TAXII_TOO_LARGE`, như trần byte (Đ44). Bỏ cột `listed_values` (`00003` chưa phát hành nên sửa tại chỗ) cùng mọi luật "chừa giá trị đang giữ" của các dòng ticket 25 ở trên. Trần của từng danh sách ở Detection engine (Q24) không đổi. (2) Bỏ `SET LOCAL enable_nestloop = off` của dòng "Đo lại" ở trên: hai câu cần nó đã bỏ theo (1), đo ở 100.000 đối tượng thì bật hay tắt như nhau. Sửa theo: mục 36, 37.4, 37.5, 39.4, 45, [06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40), câu của `TAXII_TOO_LARGE` trên trang. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review độc lập bản bỏ cắt bớt của dòng trên (tự duyệt, 29/12/2026): (1) Lý do bỏ của một đối tượng giữ là mã → số; cột `skipped` của bản chép thành `jsonb` (`00003` chưa phát hành). Trước đó một mẫu `IN` toàn số sinh hàng chục nghìn phần tử mỗi đối tượng, server xấu làm Integration Service hết bộ nhớ được; lỗi có từ ticket 22. (2) Lượt phần mới hỏng `TAXII_TOO_LARGE` thì lượt thử lại kéo toàn bộ, và đổi số ngày hiệu lực kéo toàn bộ ngay; trước đó nguồn hỏng mỗi ngày mà không cảnh báo, việc thu hồi trễ tới đêm, và cách sửa ghi trên trang không có tác dụng ngay. (3) Đối tượng gộp quá 1.000 giá trị làm hỏng lượt thay vì bị cắt. (4) Nói đúng điều xảy ra khi chỉ lượt kéo toàn bộ vượt trần, thay câu "không nạp được gì". Sửa theo: mục 36, 37.4, 38.2, 39.4, 45, [06.17 mục 18.2](17-ioc.md#182-đối-tượng-indicator). Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2721,7 +2723,7 @@ CREATE TABLE ioc_source_object (
   revoked       boolean NOT NULL DEFAULT false,        -- Nguồn đã thu hồi: không góp giá trị nào.
   valid_until   timestamptz,
   vals          text[] NOT NULL DEFAULT '{}' CHECK (cardinality(vals) <= 1000), -- Giá trị đã chuẩn hoá.
-  skipped       text[] NOT NULL DEFAULT '{}',          -- Một mã cho mỗi chỉ dấu hay giá trị bị bỏ.
+  skipped       jsonb NOT NULL DEFAULT '{}',           -- Mã lý do → số chỉ dấu hay giá trị bị bỏ.
   description   text NOT NULL DEFAULT '' CHECK (length(description) <= 500),
   PRIMARY KEY (source_id, object_id)
 );
@@ -2795,14 +2797,17 @@ Authorization: Basic … | Bearer …
 | Tổng byte một lượt | 512 MiB | `TAXII_TOO_LARGE` |
 | `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
 | Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng. Đọc được `id` thì đối tượng vẫn tính là đã thấy, nên lượt kéo toàn bộ không gỡ bản tốt đang giữ |
-| Chỉ dấu giữ trong bộ nhớ một lượt (`indicator`, hay không đọc được `type`; loại khác bỏ ngay) | 100.000 đối tượng (kể cả bản lặp giữa các trang) và 100.000 giá trị | `TAXII_TOO_LARGE` |
+| Chỉ dấu giữ trong bộ nhớ một lượt (`indicator`, hay không đọc được `type`; loại khác bỏ ngay) | 100.000 đối tượng (kể cả bản lặp giữa các trang) và 100.000 giá trị; 1.000 giá trị một đối tượng sau khi gộp các bản cùng `id` | `TAXII_TOO_LARGE` |
 | Bản chép của một nguồn, đếm sau khi ghi và xoá | 100.000 đối tượng và 100.000 giá trị (cộng theo đối tượng) | `TAXII_TOO_LARGE` |
 
 Hai trần cuối **không cắt bớt** (**Đã chốt**, tự duyệt, 29/12/2026): vượt là hỏng cả lượt, như trần byte (Đ44). Cắt bớt thì phần bị cắt trông như nguồn đã gỡ, ở bản chép (lượt kéo toàn bộ) lẫn ở danh sách (lần giao). Bản trước chừa lại giá trị danh sách đang giữ, và bốn lượt review liên tiếp đều tìm được đường làm IoC còn phát hành rơi khỏi danh sách hay phiên bản cũ bị ghim. Vì bản chép có cùng trần giá trị, một lần giao (tối đa 100.000 giá trị) luôn mang đủ. Hệ quả:
 
-- Nguồn có trên 100.000 chỉ dấu, hay trên 100.000 giá trị, trong số ngày hiệu lực thì không nạp được gì: trang báo lỗi, cảnh báo nguồn đang hỏng lên theo mục 40, danh sách đang có giữ nguyên tới khi hết hạn. Administrator giảm số ngày hiệu lực (lượt kéo toàn bộ hỏi theo số ngày đó, mục 39.3) hay khai collection hẹp hơn.
-- Lượt kéo phần mới đẩy bản chép quá trần thì hỏng cho tới lượt kéo toàn bộ đêm, lúc phần nguồn đã gỡ rời bản chép. Chỉ dấu mới trong lúc đó đến muộn tối đa một ngày, và trang báo hỏng.
+- Nguồn quá trần ngay từ lượt kéo đầu thì không nạp được gì: trang báo lỗi, cảnh báo nguồn đang hỏng lên sau 24 giờ (mục 40). Administrator giảm số ngày hiệu lực (đổi số này là kéo toàn bộ ngay, mục 38.2) hay khai collection hẹp hơn.
+- Nguồn đã nạp rồi mới lớn quá trần, hay được tăng số ngày hiệu lực: lượt kéo toàn bộ hỏng, còn lượt kéo phần mới vẫn chạy chừng nào bản chép chưa quá trần, nên chỉ dấu mới vẫn vào nhưng phần nguồn đã gỡ ở lại. Trang chỉ hiện lỗi cho tới lượt phần mới kế; cảnh báo lên khi 48 giờ không lượt toàn bộ nào giao được (mục 40).
+- Cửa sổ còn trong trần mà bản chép cộng phần mới thì quá: lượt phần mới hỏng và lượt thử lại kéo toàn bộ, thay bản chép bằng đúng cửa sổ (mục 38.2).
 - Trần của từng danh sách ở Detection engine (Q24, tối đa 40.000) không đổi: giữ giá trị mới nhất, đếm phần bỏ vào `dropped`.
+
+Lý do bỏ của một đối tượng được giữ là mã → số, cả trong bộ nhớ lẫn ở cột `skipped`: một mẫu `IN` toàn số bỏ hàng chục nghìn giá trị, mà trần số giá trị chỉ đếm giá trị nhận được.
 
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
 
@@ -2868,9 +2873,9 @@ Bật nguồn đang bật hay tắt nguồn đang tắt trả bản hiện có, 
 | 4. Giao cho Detection engine | Phía kia: trọn một giao dịch | Trước commit: danh sách cũ. Sau commit mà chưa ghi bước 5: lần sau giao lại, không đổi gì | Cũ hoặc mới trọn vẹn; mốc nguyên |
 | 5. Ghi kết quả (một giao dịch) | `added_mark`, `last_ok_at`, số liệu, `next_*`, nhả việc | — | Mới; mốc dời |
 
-Mọi lượt hỏng ở bước 2–4 ghi mã lỗi, `failing_since` (nếu đang trống), `failures + 1`, `next_pull_at = now() + min(5 phút × 2^(failures−1), chu kỳ)`, và nhả việc. Lượt kéo **toàn bộ** hỏng còn đặt `next_full_at = now() + 1 giờ`, để trong một giờ đó kéo phần mới vẫn chạy: một lần kéo đêm luôn hỏng không được chặn IoC mới. Server trả 429 có `Retry-After` thì `next_pull_at = now() + max(giãn dần, min(Retry-After, 1 giờ))` và `next_full_at` không sớm hơn mốc đó; `Retry-After: 0` hay một ngày đã qua vì vậy không làm gọi dồn.
+Mọi lượt hỏng ở bước 2–4 ghi mã lỗi, `failing_since` (nếu đang trống), `failures + 1`, `next_pull_at = now() + min(5 phút × 2^(failures−1), chu kỳ)`, và nhả việc. Lượt kéo **toàn bộ** hỏng còn đặt `next_full_at = now() + 1 giờ`, để trong một giờ đó kéo phần mới vẫn chạy: một lần kéo đêm luôn hỏng không được chặn IoC mới. Lượt kéo phần mới hỏng `TAXII_TOO_LARGE` còn kéo `next_full_at` về không muộn hơn `next_pull_at`, để lượt thử lại kéo toàn bộ (mục 37.4). Server trả 429 có `Retry-After` thì `next_pull_at = now() + max(giãn dần, min(Retry-After, 1 giờ))` và `next_full_at` không sớm hơn mốc đó; `Retry-After: 0` hay một ngày đã qua vì vậy không làm gọi dồn.
 
-Lưu cấu hình trong lúc một lượt đang chạy thì kết quả giờ hẹn của lượt đó bị bỏ: lượt hỏng chỉ nhả việc, không ghi mã lỗi hay giãn lần thử; lượt được thì ghi số liệu và mốc nhưng không dời `next_pull_at`, `next_full_at`. Lời lưu đặt `failures = 0`. Nhờ vậy cấu hình vừa sửa được thử ngay, không phải đợi hết một chu kỳ tính từ lượt của cấu hình cũ.
+Lưu cấu hình trong lúc một lượt đang chạy thì kết quả giờ hẹn của lượt đó bị bỏ: lượt hỏng chỉ nhả việc, không ghi mã lỗi hay giãn lần thử; lượt được thì ghi số liệu và mốc nhưng không dời `next_pull_at`, `next_full_at`. Lời lưu đặt `failures = 0`, và đổi số ngày hiệu lực thì đặt thêm `next_full_at = now()` vì cửa sổ của lượt kéo toàn bộ đã đổi. Nhờ vậy cấu hình vừa sửa được thử ngay, không phải đợi hết một chu kỳ tính từ lượt của cấu hình cũ.
 
 ## 39. Lượt kéo
 
@@ -2919,7 +2924,7 @@ INSERT INTO ioc_source_object AS o (source_id, object_id, modified, revoked, val
 SELECT $1, i.object_id, i.modified, i.revoked, i.valid_until, i.vals, i.skipped, i.description
 FROM jsonb_to_recordset($2::jsonb)
        AS i(object_id text, modified timestamptz, revoked boolean, valid_until timestamptz,
-            vals text[], skipped text[], description text)
+            vals text[], skipped jsonb, description text)
 ON CONFLICT (source_id, object_id) DO UPDATE SET
   modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
   vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
@@ -3433,6 +3438,8 @@ Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: n
 | Cùng seam | Xoá nguồn khi Detection engine dừng; rồi bật lại Detection engine | OK với `list_removal_pending`; danh sách được gỡ trong một phút |
 | Cùng seam | Một đối tượng có NUL hay năm 0000; bản mới của một đối tượng bị hỏng, rồi kéo toàn bộ | Lượt xong; giá trị của bản tốt cũ còn |
 | Cùng seam | Nguồn trên 100.000 đối tượng hay giá trị, ở lượt kéo phần mới và lượt kéo toàn bộ | `TAXII_TOO_LARGE`; bản chép, danh sách và mốc giữ nguyên |
+| Cùng seam | Bản chép cộng phần mới quá trần mà cửa sổ còn trong trần; đổi số ngày hiệu lực | Lượt kế kéo toàn bộ và được |
+| Unit `internal/iocread` | Mẫu `IN` hàng chục nghìn số; hai bản cùng `id` gộp quá 1.000 giá trị | Lý do bỏ là mã → số; lượt bị từ chối, không cắt |
 | Cùng seam | Mọi chỉ dấu hết hạn hoặc chỉ toàn tên miền | Cảnh báo "Nguồn IoC đang hỏng" một lần |
 | Cùng seam | 429 với `Retry-After: 0` và một ngày đã qua | Giãn dần như lỗi thường |
 | Cùng seam | Header mốc ghi năm 2100, header dài 100 ký tự, một đối tượng lồng 40 tầng, một đối tượng lồng 20.000 tầng | Mốc không nhảy tới tương lai, lượt vẫn xong |

@@ -82,7 +82,7 @@ CREATE TABLE ioc_source_object (
   revoked       boolean NOT NULL DEFAULT false,        -- Nguồn đã thu hồi: không góp giá trị nào.
   valid_until   timestamptz,
   vals          text[] NOT NULL DEFAULT '{}' CHECK (cardinality(vals) <= 1000), -- Giá trị đã chuẩn hoá.
-  skipped       text[] NOT NULL DEFAULT '{}',          -- Một mã cho mỗi chỉ dấu hay giá trị bị bỏ.
+  skipped       jsonb NOT NULL DEFAULT '{}',           -- Mã lý do → số chỉ dấu hay giá trị bị bỏ.
   description   text NOT NULL DEFAULT '' CHECK (length(description) <= 500),
   PRIMARY KEY (source_id, object_id)
 );

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 )
 
 const (
@@ -79,13 +81,14 @@ func (s *Store) releaseIocSource(ctx context.Context, id, claim uuid.UUID) error
 
 // mirrorRow là một đối tượng ghi vào bản chép; tên trường là tên cột của jsonb_to_recordset.
 type mirrorRow struct {
-	ObjectID    string     `json:"object_id"`   // id STIX.
-	Modified    time.Time  `json:"modified"`    // Phiên bản, đã cắt tới micro giây.
-	Revoked     bool       `json:"revoked"`     // Nguồn đã thu hồi.
-	ValidUntil  *time.Time `json:"valid_until"` // nil: nguồn không đặt hạn.
-	Vals        []string   `json:"vals"`        // Giá trị đã chuẩn hoá; không được là null.
-	Skipped     []string   `json:"skipped"`     // Mã lý do bỏ; không được là null.
-	Description string     `json:"description"` // Tối đa 500 ký tự.
+	ObjectID   string     `json:"object_id"`   // id STIX.
+	Modified   time.Time  `json:"modified"`    // Phiên bản, đã cắt tới micro giây.
+	Revoked    bool       `json:"revoked"`     // Nguồn đã thu hồi.
+	ValidUntil *time.Time `json:"valid_until"` // nil: nguồn không đặt hạn.
+	Vals       []string   `json:"vals"`        // Giá trị đã chuẩn hoá; không được là null.
+	// Skipped: mã lý do bỏ → số; không được là null vì cột không nhận null.
+	Skipped     map[string]int `json:"skipped"`
+	Description string         `json:"description"` // Tối đa 500 ký tự.
 }
 
 // mirrorPull là kết quả của một lượt kéo đã đọc, sẵn để ghi vào bản chép.
@@ -136,7 +139,7 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			SELECT $1, i.object_id, i.modified, i.revoked, i.valid_until, i.vals, i.skipped, i.description
 			FROM jsonb_to_recordset($2::jsonb)
 				AS i(object_id text, modified timestamptz, revoked boolean, valid_until timestamptz,
-					vals text[], skipped text[], description text)
+					vals text[], skipped jsonb, description text)
 			ON CONFLICT (source_id, object_id) DO UPDATE SET
 				modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
 				vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
@@ -266,8 +269,9 @@ func iocContent(ctx context.Context, tx *sql.Tx, source iocSource, limit int) ([
 
 // iocSkippedCounts đếm lý do bỏ của bản chép theo mã, cộng số đối tượng hỏng.
 func iocSkippedCounts(ctx context.Context, tx *sql.Tx, id uuid.UUID, badCode string) (map[string]int, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT code, count(*) FROM ioc_source_object, unnest(skipped) AS code
-			WHERE source_id = $1 GROUP BY code
+	// skipped của mỗi đối tượng là mã → số, nên cộng các số chứ không đếm dòng.
+	rows, err := tx.QueryContext(ctx, `SELECT s.code, sum(s.n::int) FROM ioc_source_object, jsonb_each_text(skipped) AS s(code, n)
+			WHERE source_id = $1 GROUP BY s.code
 		UNION ALL SELECT $2, bad_objects FROM ioc_source_state WHERE source_id = $1 AND bad_objects > 0`, id, badCode)
 	if err != nil {
 		return nil, fmt.Errorf("đếm lý do bỏ: %w", err)
@@ -384,9 +388,13 @@ func (s *Store) failIocPull(ctx context.Context, job iocJob, version uint64, cod
 			next_full_at = CASE
 				WHEN $5::boolean THEN clock_timestamp() + make_interval(secs => greatest($4::float8, 3600))
 				WHEN $6::boolean THEN greatest(next_full_at, clock_timestamp() + make_interval(secs => $4::float8))
+				WHEN $7::boolean THEN least(next_full_at, clock_timestamp() + make_interval(secs => $4::float8))
 				ELSE next_full_at END,
 			claim_id = NULL, claimed_until = NULL
-		WHERE source_id = $1 AND claim_id = $2`, job.id, job.claim, code, delay.Seconds(), job.full, asked); err != nil {
+		WHERE source_id = $1 AND claim_id = $2`, job.id, job.claim, code, delay.Seconds(), job.full, asked,
+		// Phần mới làm bản chép quá trần: lượt thử lại kéo toàn bộ. Phần nguồn đã gỡ rời bản chép ngay, thay vì đợi tới
+		// đêm trong khi mọi lượt phần mới đều hỏng, kể cả việc thu hồi và hạn mới.
+		!job.full && code == contract.CodeTAXIITooLarge); err != nil {
 		return fmt.Errorf("ghi lượt kéo hỏng: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
