@@ -37,6 +37,8 @@
 
 **Thay đổi 28/12/2026** Theo log của `lab-upgrade`, dừng service không còn làm mất việc ghi lần đóng sạch (tự duyệt, 28/12/2026). (1) Trước đó mỗi lần dừng lúc đang nối đều đóng luôn kết nối giữ khoá, nên dòng đã gửi nằm lại ở trạng thái chưa xác nhận tới lần đóng sạch sau. Không mất dòng. Sửa theo: mục 6.3, 14.
 
+**Thay đổi 28/12/2026** Theo review độc lập bản nháp phần email, cấu hình tích hợp đòi phạm vi toàn bộ nhóm (tự duyệt, 28/12/2026). (1) **Đã chốt** (tự duyệt, 28/12/2026): `integrations.write` chỉ dùng được khi tài khoản có phạm vi toàn bộ, cùng luật `groups.write` ([LLD 9.3 Đ13](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld), người dùng, 25/12/2026): SIEM nhận cảnh báo của mọi nhóm. Hiện mọi tài khoản đều có phạm vi toàn bộ trừ fixture của lab. Sửa theo: mục 10, 14, [06.23 mục 1.2](23-danh-tinh-va-quan-tri.md). (2) Vòng theo dõi không còn kéo lùi mốc hỏng mà luồng gửi vừa ghi trong lúc nó hỏi topic; lỗi có từ ticket 09, chỉ lệch vài mili giây. Sửa theo: mục 8.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -590,7 +592,7 @@ Vòng theo dõi chạy mỗi 10 giây bằng đồng hồ tiêm vào, ở gorout
 | Bản chờ đã bị topic xoá (mục 6.2) | Ghi cùng giao dịch nhảy vị trí, dù đã báo hay chưa |
 | Không còn bản tin chờ quá 1 ngày tuổi | Xoá `alerted_backlog` |
 
-Đợt hỏng 14 phút đã nối lại thì không báo, kể cả khi `down_since` chưa được xoá. Đứt lại trước khi đủ 5 phút thì `down_since` vẫn là mốc cũ, nên đủ 15 phút là báo: SIEM chập chờn là một đợt hỏng. Mốc 5 phút tính cả từ lần lỗi hay kẹt gần nhất chứ không chỉ từ `up_since`: luồng kẹt trên một kết nối cũ không làm `up_since` đổi, nên nếu chỉ xét nó thì một lô lọt qua sau 13 phút kẹt xoá cả đợt, và kẹt tiếp không bao giờ thành cảnh báo. `down_since` muộn hơn giờ của vòng theo dõi (đồng hồ máy khác, hay vừa bị chỉnh lùi) được kéo về giờ đó.
+Đợt hỏng 14 phút đã nối lại thì không báo, kể cả khi `down_since` chưa được xoá. Đứt lại trước khi đủ 5 phút thì `down_since` vẫn là mốc cũ, nên đủ 15 phút là báo: SIEM chập chờn là một đợt hỏng. Mốc 5 phút tính cả từ lần lỗi hay kẹt gần nhất chứ không chỉ từ `up_since`: luồng kẹt trên một kết nối cũ không làm `up_since` đổi, nên nếu chỉ xét nó thì một lô lọt qua sau 13 phút kẹt xoá cả đợt, và kẹt tiếp không bao giờ thành cảnh báo. `down_since` muộn hơn giờ lúc vòng theo dõi đã khoá dòng tình trạng (đồng hồ máy khác, hay vừa bị chỉnh lùi) được kéo về giờ đó. So với giờ lúc khoá chứ không phải giờ lúc vòng bắt đầu: luồng gửi có thể ghi mốc trong lúc vòng còn hỏi topic.
 
 **Kẹt mà không có lỗi kết nối.** Vòng theo dõi không chỉ tin lời tự khai của luồng gửi:
 
@@ -825,10 +827,10 @@ Mọi tuyến: 400 `INVALID_REQUEST`, 401, 403, 503 `TEMPORARILY_UNAVAILABLE` (I
 | Quyền | Vai trò | Gồm |
 | --- | --- | --- |
 | `integrations.read` | Cả ba | Tình trạng, lỗi gần nhất, số chờ, khoảng chưa gửi, tiến độ gửi lại. Không có địa chỉ hay cấu hình |
-| `integrations.write` | Administrator | Xem và sửa cấu hình, bản thử, gửi lại, huỷ gửi lại |
+| `integrations.write` | Administrator, cần phạm vi toàn bộ nhóm | Xem và sửa cấu hình, bản thử, gửi lại, huỷ gửi lại |
 | `email_rules.write` | Administrator | Đợt 2 |
 
-Identity & Access thêm các tuyến và quyền trên; lần bị từ chối được nó ghi kiểm toán như mọi tuyến khác. Không quyền nào theo nhóm: SIEM nhận mọi cảnh báo (Q17).
+Identity & Access thêm các tuyến và quyền trên; lần bị từ chối được nó ghi kiểm toán như mọi tuyến khác. SIEM nhận mọi cảnh báo (Q17), nên không quyền nào lọc theo nhóm và người chỉ được cấp vài nhóm thì không cấu hình được: Integration Service trả `PERMISSION_DENIED`, Gateway trả 403.
 
 | Hành động kiểm toán | `details` (không bao giờ có bí mật) | Ghi cùng giao dịch với |
 | --- | --- | --- |
@@ -967,6 +969,7 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | 2 | Kho từ chối ghi `siem_position` ngay lúc bật, và ghi `siem_sent` sau khi đã nối | Trang không còn nói "Đang gửi" khi phiên bị bỏ; có `down_since`; sau 15 phút có cảnh báo Trung bình |
 | 2 | Topic `alert` bị tạo lại sau khi service đã đưa một cảnh báo lên | Cảnh báo sau đó vẫn lên topic mới |
 | 2 | Dừng service lúc đang nối, và lúc một câu trên kết nối giữ khoá còn đang chạy | Lần đóng sạch được ghi, không còn dòng chưa xác nhận |
+| 2 | Administrator bị giới hạn nhóm xem, sửa cấu hình, gửi thử, gửi lại | Bị từ chối, cấu hình giữ nguyên; vẫn xem được tình trạng |
 | unit | Một lô lọt qua sau chỗ kẹt; `down_since` ở tương lai; còn đang nghi | Đợt hỏng không bị xoá; mốc kéo về giờ hiện tại |
 | 2 | SIEM không đóng theo, không có gì chờ trên topic, quá 5 ngày | Dòng chưa xác nhận đủ để báo Cao |
 | 2 | Tạo lại topic trong lúc SIEM tắt, rồi để quá 5 ngày | Không cảnh báo nào; phần của topic cũ là khoảng đã mất |

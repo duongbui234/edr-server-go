@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -491,6 +492,35 @@ func TestOnlyAdministratorReadsAndWritesConfig(t *testing.T) {
 		require.Equal(t, codes.PermissionDenied, status.Code(err), role)
 	}
 	require.EqualValues(t, 1, s.stored().GetVersion())
+}
+
+// TestAGroupLimitedAdministratorCannotSteerWhereAlertsGo: SIEM nhận cảnh báo của mọi nhóm,
+// nên người chỉ được cấp vài nhóm mà đổi được đích thì đọc được cảnh báo của nhóm khác. Cấu
+// hình đòi phạm vi toàn bộ, cùng luật với groups.write (LLD 9.3 Đ13).
+func TestAGroupLimitedAdministratorCannotSteerWhereAlertsGo(t *testing.T) {
+	t.Parallel()
+	s := newSIEMLab(t)
+	s.save(s.config(0, 6514))
+	limited := actor(auth.RoleAdministrator)
+	limited.AllGroups, limited.GroupIds = false, []string{uuid.NewString()}
+
+	req := s.config(1, 7000)
+	req.Actor = limited
+	_, err := s.client.SaveSiemConfig(t.Context(), req)
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = s.client.GetSiemConfig(t.Context(), &integrationv1.GetSiemConfigRequest{Actor: limited})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = s.client.TestSiem(t.Context(), &integrationv1.TestSiemRequest{Actor: limited})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = s.client.StartSiemResend(t.Context(), &integrationv1.StartSiemResendRequest{Actor: limited})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = s.client.CancelSiemResend(t.Context(), &integrationv1.CancelSiemResendRequest{Actor: limited})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+
+	require.EqualValues(t, 6514, s.stored().GetPort())
+	// Xem tình trạng thì vẫn được: trang Tích hợp không mang dữ liệu của Máy nào.
+	_, err = s.client.GetOverview(t.Context(), &integrationv1.GetOverviewRequest{Actor: limited})
+	require.NoError(t, err)
 }
 
 // TestTestNeedsSavedConfig: chưa khai thì không có gì để gửi tới.

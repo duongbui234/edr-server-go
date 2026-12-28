@@ -209,8 +209,8 @@ type caller struct {
 }
 
 // requireViewer kiểm lại người gọi mà API Gateway đã xác thực, phòng khi Gateway gắn
-// thiếu: phải là một trong ba vai trò, có ID tài khoản và IP hợp lệ. Trang Tích hợp
-// không theo phạm vi nhóm nên không xét nhóm. Trả PERMISSION_DENIED khi sai.
+// thiếu: phải là một trong ba vai trò, có ID tài khoản và IP hợp lệ. Tình trạng kết nối
+// không mang dữ liệu của Máy nào nên không xét nhóm. Trả PERMISSION_DENIED khi sai.
 func requireViewer(actor *am.AdminActor) (caller, error) {
 	denied := status.Error(codes.PermissionDenied, "thiếu danh tính đã xác thực")
 	switch actor.GetRole() {
@@ -227,13 +227,21 @@ func requireViewer(actor *am.AdminActor) (caller, error) {
 	return caller{id: id, ip: ip}, nil
 }
 
-// requireAdmin như requireViewer nhưng chỉ cho Administrator: xem và sửa cấu hình,
-// gửi bản thử. Lần bị Identity & Access từ chối đã được nó ghi kiểm toán; phép kiểm ở
-// đây chỉ là lớp thứ hai.
+// requireAdmin như requireViewer nhưng chỉ cho Administrator có phạm vi toàn bộ nhóm: xem và
+// sửa cấu hình, gửi bản thử, gửi lại. Đích SIEM nhận cảnh báo của mọi nhóm, nên người chỉ được
+// cấp vài nhóm mà đổi được đích thì đọc được cảnh báo của nhóm khác; cùng luật với
+// groups.write (LLD 9.3 Đ13).
+//
+// Lần bị Identity & Access từ chối theo vai trò đã được nó ghi kiểm toán, phép kiểm vai trò ở
+// đây chỉ là lớp thứ hai. Phạm vi nhóm thì chỉ kiểm ở đây, như các cấu hình chung khác.
 func requireAdmin(actor *am.AdminActor) (caller, error) {
 	who, err := requireViewer(actor)
-	if err == nil && actor.GetRole() != auth.RoleAdministrator {
+	switch {
+	case err != nil:
+	case actor.GetRole() != auth.RoleAdministrator:
 		err = status.Error(codes.PermissionDenied, "chỉ Administrator được cấu hình tích hợp")
+	case !actor.GetAllGroups():
+		err = status.Error(codes.PermissionDenied, "cấu hình tích hợp cần phạm vi toàn bộ nhóm")
 	}
 	return who, err
 }
