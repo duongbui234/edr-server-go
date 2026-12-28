@@ -25,6 +25,7 @@ import (
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
+	"github.com/duongbui234/edr-server-go/internal/iocread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -32,9 +33,9 @@ import (
 // iocKinds là các loại IoC lọc được, bằng CHECK cột kind.
 var iocKinds = map[string]bool{"": true, "sha256": true, "sha1": true, "md5": true, "ip": true}
 
-// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV. Tệp sai trả phản hồi mang danh sách
-// lỗi, không phải lỗi gRPC. Lỗi còn lại như khai ở tệp .proto. Lần kiểm không ghi kiểm
-// toán; lần nhập bị từ chối thì ghi.
+// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX. Tệp sai trả phản hồi mang
+// danh sách lỗi, không phải lỗi gRPC. Lỗi còn lại như khai ở tệp .proto. Lần kiểm không ghi
+// kiểm toán; lần nhập bị từ chối thì ghi.
 func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListRequest) (*dev1.ImportIocListResponse, error) {
 	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocImport, !req.GetDryRun())
 	if err != nil {
@@ -50,7 +51,30 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 	if req.GetExpectedRevision() < 0 {
 		return nil, status.Error(codes.InvalidArgument, "số của danh sách không hợp lệ")
 	}
-	file, problems, total := parseIocFile(req.GetContent(), s.now())
+	var (
+		file     stixFile       // Tệp CSV chỉ điền phần iocFile.
+		problems []iocFileError // Chỗ sai làm cả tệp không nhập được.
+		total    int            // Tổng số chỗ sai; CSV trả nhiều nhất 100 nhưng đếm đủ.
+		format   string         // Ghi vào kiểm toán.
+	)
+	switch req.GetFormat() {
+	case dev1.IocFileFormat_IOC_FILE_FORMAT_UNSPECIFIED: // Bản cũ không gửi format.
+		format = "csv"
+		file.iocFile, problems, total = parseIocFile(req.GetContent(), s.now())
+	case dev1.IocFileFormat_IOC_FILE_FORMAT_STIX:
+		if !s.stixReading.CompareAndSwap(false, true) {
+			if !req.GetDryRun() {
+				s.refusedIoc(ctx, by, ledger.ActionIocImport, "busy")
+			}
+			return nil, rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.IocImportBusyReason, "đang đọc một tệp STIX khác")
+		}
+		defer s.stixReading.Store(false) // Giữ tới hết RPC: các dòng còn nằm trong bộ nhớ khi ghi.
+		format = "stix"
+		file, problems = parseStixFile(req.GetContent(), s.now())
+		total = len(problems)
+	default:
+		return nil, status.Error(codes.InvalidArgument, "định dạng tệp không hỗ trợ")
+	}
 	if total > 0 {
 		if !req.GetDryRun() {
 			s.refusedIoc(ctx, by, ledger.ActionIocImport, "file_invalid")
@@ -65,6 +89,11 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 	for i, r := range file.Rows {
 		rows[i] = ledger.IocRow(r) // Cùng trường, cùng thứ tự.
 	}
+	skipped, counts := map[string]int{}, []*dev1.IocSkipCount(nil) // Cho kiểm toán và cho phản hồi.
+	for _, c := range file.Skipped {
+		skipped[c.Code] = c.N
+		counts = append(counts, &dev1.IocSkipCount{Code: c.Code, Count: uint32(c.N)}) //nolint:gosec // Nhiều nhất 20.000 đối tượng, mỗi cái 1.000 giá trị.
+	}
 	done, err := s.book.ImportIocList(ctx, s.audit, by, ledger.IocImport{
 		List:     name,                            // Tên người dùng đặt.
 		File:     req.GetFileName(),               // Để biết đang dùng tệp nào.
@@ -73,6 +102,8 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 		Revision: int(req.GetExpectedRevision()),  // Chống hai người đè nhau.
 		DryRun:   req.GetDryRun(),                 // Chỉ kiểm.
 		ByName:   req.GetActor().GetUsername(),    // Hiện ở trang IoC.
+		Format:   format,                          // csv hoặc stix.
+		Skipped:  skipped,                         // Rỗng thì không vào kiểm toán.
 	})
 	if err != nil {
 		return nil, s.iocFailure(ctx, by, ledger.ActionIocImport, !req.GetDryRun(), err)
@@ -83,7 +114,11 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 			Added: int32(done.Added), Kept: int32(done.Kept), Removed: int32(done.Removed), Revived: int32(done.Revived), //nolint:gosec // Không quá số dòng của danh sách.
 			Duplicated: int32(file.Duplicated), Expired: int32(file.Expired), Excluded: int32(done.Excluded), //nolint:gosec // Không quá 10.000.
 			ActiveTotal: int32(done.Active), IgnoredColumns: file.Ignored, //nolint:gosec // Không quá MaxActiveIocs.
+			Indicators: int32(file.Indicators), OtherObjects: int32(file.Others), Skipped: counts, //nolint:gosec // Không quá 20.000 đối tượng.
 		},
+	}
+	for _, x := range file.Examples { // Chỗ bỏ qua đầu tiên, để người nhập tìm lại trong tệp.
+		out.SkippedExamples = append(out.SkippedExamples, &dev1.IocFileError{Line: int32(x.Position), Code: x.Code, Value: x.Pattern}) //nolint:gosec // Không quá 20.000.
 	}
 	if done.ListID != uuid.Nil {
 		out.ListId = done.ListID.String()
@@ -182,7 +217,7 @@ func (s *server) iocFailure(ctx context.Context, by ledger.Author, action string
 // iocValue chuẩn hoá value đúng như khi nhập tệp, để gõ hoa hay dạng IPv4 trong IPv6 vẫn
 // trỏ tới cùng một IoC. Trả INVALID_ARGUMENT khi không phải mã băm hay IP dùng được.
 func iocValue(raw string) (value, kind string, err error) {
-	value, kind, code := normalizeIoc(strings.TrimSpace(raw))
+	value, kind, code := iocread.Normalize(strings.TrimSpace(raw))
 	if code != "" {
 		return "", "", status.Errorf(codes.InvalidArgument, "giá trị IoC không hợp lệ (%s)", code)
 	}

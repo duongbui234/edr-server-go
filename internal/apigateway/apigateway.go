@@ -79,6 +79,13 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 	return dialInternal(addr, id, mtls.AgentManagement, timeout)
 }
 
+// DialDetectionEngine tạo kết nối tới Detection engine ở addr với danh tính API Gateway, hạn
+// ruleRPCTimeout cho mỗi lời gọi và hạn dài hơn cho lượt nhập IoC (longRPCs). Run và test
+// tích hợp cùng dùng, để test đi qua đúng các hạn của bản chạy thật.
+func DialDetectionEngine(addr string, id *mtls.Identity) (*grpc.ClientConn, error) {
+	return dialInternal(addr, id, mtls.DetectionEngine, ruleRPCTimeout)
+}
+
 // dialInternal tạo client gRPC nội bộ của API Gateway qua mtls.Identity.Dial
 // (passthrough, nối lại sau tối đa khoảng 2 s) và đặt hạn cho mỗi RPC.
 //
@@ -86,7 +93,7 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 //   - addr:    "host:port" của dịch vụ đích từ cấu hình.
 //   - id:      danh tính mTLS của API Gateway.
 //   - peer:    tên SAN của dịch vụ đích.
-//   - timeout: hạn của mỗi RPC qua kết nối này.
+//   - timeout: hạn của mỗi RPC qua kết nối này, trừ các RPC nêu trong longRPCs.
 //
 // Chỉ trả lỗi cấu hình (addr sai dạng) khi tạo client; bắt tay ở lời gọi
 // đầu tiên.
@@ -95,7 +102,7 @@ func dialInternal(addr string, id *mtls.Identity, peer string, timeout time.Dura
 		// Mọi RPC có hạn chờ: dịch vụ nội bộ treo thì Gateway trả 503 thay vì giữ kết nối trình duyệt.
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
 			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-			ctx, cancel := context.WithTimeout(ctx, timeout)
+			ctx, cancel := context.WithTimeout(ctx, rpcTimeout(method, timeout))
 			defer cancel()
 			return invoker(ctx, method, req, reply, cc, opts...)
 		}),
@@ -155,7 +162,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}
 	var detection dev1.DetectionEngineServiceClient
 	if cfg.DetectionEngineAddr != "" {
-		detectionConn, err := dialInternal(cfg.DetectionEngineAddr, identity, mtls.DetectionEngine, ruleRPCTimeout)
+		detectionConn, err := DialDetectionEngine(cfg.DetectionEngineAddr, identity)
 		if err != nil {
 			return fmt.Errorf("tạo kết nối tới Detection engine: %w", err)
 		}
@@ -211,7 +218,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 			MinVersion:   tls.VersionTLS12,        // Chặn TLS 1.0/1.1 đã lỗi thời.
 		},
 		ReadHeaderTimeout: 10 * time.Second, // Chặn client giữ kết nối bằng header gửi chậm.
-		ReadTimeout:       30 * time.Second, // Thân lớn nhất là tệp IoC 3 MiB; các tuyến khác nhỏ hơn nhiều.
+		ReadTimeout:       30 * time.Second, // Thân lớn nhất là tệp STIX 16 MiB, cần đường từ 4,3 Mbit/s; tuyến khác nhỏ hơn nhiều.
 		WriteTimeout:      60 * time.Second, // Đủ cho tài nguyên tĩnh lớn nhất của console.
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10, // Cookie và header của console nhỏ hơn nhiều.

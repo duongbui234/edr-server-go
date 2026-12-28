@@ -94,6 +94,11 @@ type IocImport struct {
 	Revision int      // Số của danh sách mà người nhập đang thấy; 0 là danh sách mới.
 	DryRun   bool     // true: chỉ so, không ghi gì.
 	ByName   string   // Tên đăng nhập người nhập.
+	// Format là định dạng của tệp, csv hoặc stix, ghi vào kiểm toán.
+	Format string
+	// Skipped là số chỉ dấu hay giá trị của tệp STIX bị bỏ theo từng mã lý do, ghi vào kiểm
+	// toán để sau này biết tệp nói gì mà hệ thống không nhận. nil khi không bỏ gì.
+	Skipped map[string]int
 }
 
 // IocImported là kết quả một lần nhập, hoặc điều sẽ xảy ra nếu nhập (DryRun).
@@ -117,6 +122,9 @@ type iocImportDetails struct {
 	Added   int    `json:"added"`
 	Kept    int    `json:"kept"`
 	Removed int    `json:"removed"`
+	Format  string `json:"format"` // csv hoặc stix.
+	// Skipped vắng khi không bỏ gì, gồm mọi lần nhập CSV.
+	Skipped map[string]int `json:"skipped,omitempty"`
 }
 
 // EnsureIocRule tạo luật "Đối chiếu IoC" ở chế độ Bật cảnh báo nếu chưa có. Lệnh seed
@@ -327,6 +335,7 @@ func (l *Ledger) ImportIocList(ctx context.Context, rec *audit.Recorder, by Auth
 		return recordSuccess(ctx, tx, rec, iocEvent(by, ActionIocImport, out.ListID), iocImportDetails{
 			List: req.List, File: req.File, SHA256: hex.EncodeToString(req.SHA256[:]),
 			Added: out.Added, Kept: out.Kept, Removed: out.Removed,
+			Format: req.Format, Skipped: req.Skipped,
 		})
 	})
 	if err != nil {

@@ -77,7 +77,7 @@ export class ApiError extends Error {
 export type ApiOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown; // Gửi dạng JSON.
-  csv?: Blob; // Gửi nguyên tệp dạng text/csv; không dùng cùng body.
+  file?: { content: Blob; type: "text/csv" | "application/json" }; // Gửi nguyên tệp đúng kiểu nội dung; không dùng cùng body.
   signal?: AbortSignal;
 };
 
@@ -88,13 +88,13 @@ export type ApiDownload = (path: `/${string}`, options?: ApiOptions) => Promise<
 // Gửi một yêu cầu tới API cùng origin. Trả phản hồi thành công; phản hồi lỗi thành ApiError theo hợp đồng.
 async function send(
   path: `/${string}`,
-  { method = "GET", body, csv, signal }: ApiOptions,
+  { method = "GET", body, file, signal }: ApiOptions,
   accept: string,
   csrfToken?: string,
 ): Promise<Response> {
   const headers = new Headers({ Accept: accept });
   if (body !== undefined) headers.set("Content-Type", "application/json");
-  if (csv !== undefined) headers.set("Content-Type", "text/csv");
+  if (file !== undefined) headers.set("Content-Type", file.type);
   if (method !== "GET" && csrfToken) headers.set("X-CSRF-Token", csrfToken);
 
   const response = await fetch(`/api/v1${path}`, {
@@ -104,7 +104,7 @@ async function send(
     cache: "no-store",
     redirect: "error",
     signal,
-    body: csv ?? (body === undefined ? undefined : JSON.stringify(body)),
+    body: file?.content ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
 
   if (!response.ok) {

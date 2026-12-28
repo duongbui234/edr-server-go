@@ -114,7 +114,8 @@ const (
 	IocListsPath = "/api/v1/ioc/lists"
 	// IocEntriesPath: tuyến REST đọc một trang IoC, chuyển sang ListIocEntries.
 	IocEntriesPath = "/api/v1/ioc/entries"
-	// IocImportsPath: tuyến REST kiểm hoặc nhập một tệp CSV, chuyển sang ImportIocList.
+	// IocImportsPath: tuyến REST kiểm hoặc nhập một tệp CSV hay STIX, chuyển sang
+	// ImportIocList.
 	IocImportsPath = "/api/v1/ioc/imports"
 	// IocRead: hành động phân quyền của các tuyến đọc. Cả ba vai trò được làm.
 	IocRead = "ioc.read"
@@ -124,6 +125,9 @@ const (
 	// MaxIocFile: cỡ tệp CSV lớn nhất. Vừa giới hạn 4 MiB mặc định của một thông điệp
 	// gRPC, cộng các trường còn lại.
 	MaxIocFile = 3 << 20
+	// MaxStixFile: cỡ tệp STIX lớn nhất (06.17 mục 19, Đ49): 10.000 chỉ dấu chừng 5 đến
+	// 15 MB. Server gRPC của Detection engine phải nhận thông điệp lớn hơn con số này.
+	MaxStixFile = 16 << 20
 	// MaxIocPage là số dòng nhiều nhất của một trang IoC, DefaultIocPage là số khi
 	// bên gọi không nói.
 	MaxIocPage     = 200
@@ -135,6 +139,9 @@ const (
 
 	// IocListChangedReason: người khác vừa nhập danh sách này (ABORTED, HTTP 409).
 	IocListChangedReason = "IOC_LIST_CHANGED"
+	// IocImportBusyReason: bản Detection engine đang đọc một tệp STIX khác, thử lại sau
+	// (RESOURCE_EXHAUSTED, HTTP 429).
+	IocImportBusyReason = "IOC_IMPORT_BUSY"
 	// IocFileInvalidReason: tệp có dòng sai; API Gateway trả kèm danh sách lỗi (HTTP 422).
 	IocFileInvalidReason = "IOC_FILE_INVALID"
 	// IocLimitReason: nhập xong thì quá MaxActiveIocs giá trị đang hiệu lực

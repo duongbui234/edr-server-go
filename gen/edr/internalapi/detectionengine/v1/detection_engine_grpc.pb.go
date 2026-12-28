@@ -135,14 +135,15 @@ type DetectionEngineServiceClient interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(ctx context.Context, in *StartRescanRequest, opts ...grpc.CallOption) (*StartRescanResponse, error)
-	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
-	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
-	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX 2.1 thành nội dung mới
+	// của một danh sách IoC (06.17 mục 3, 7, 19). Chỉ Administrator và SOC Analyst. Tệp sai
+	// không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
 	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
-	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
-	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
-	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
-	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	// danh sách, tên hay revision sai khuôn, format lạ; RESOURCE_EXHAUSTED (IOC_IMPORT_BUSY)
+	// khi bản này đang đọc một tệp STIX khác; ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+	// nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực; UNAVAILABLE
+	// (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi được. Lỗi nào thì danh
+	// sách cũ còn nguyên.
 	ImportIocList(ctx context.Context, in *ImportIocListRequest, opts ...grpc.CallOption) (*ImportIocListResponse, error)
 	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
 	// ListRules.
@@ -472,14 +473,15 @@ type DetectionEngineServiceServer interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(context.Context, *StartRescanRequest) (*StartRescanResponse, error)
-	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
-	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
-	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX 2.1 thành nội dung mới
+	// của một danh sách IoC (06.17 mục 3, 7, 19). Chỉ Administrator và SOC Analyst. Tệp sai
+	// không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
 	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
-	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
-	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
-	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
-	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	// danh sách, tên hay revision sai khuôn, format lạ; RESOURCE_EXHAUSTED (IOC_IMPORT_BUSY)
+	// khi bản này đang đọc một tệp STIX khác; ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+	// nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực; UNAVAILABLE
+	// (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi được. Lỗi nào thì danh
+	// sách cũ còn nguyên.
 	ImportIocList(context.Context, *ImportIocListRequest) (*ImportIocListResponse, error)
 	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
 	// ListRules.

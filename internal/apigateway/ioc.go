@@ -1,7 +1,7 @@
 package apigateway
 
-// Các tuyến của trang IoC (LLD 06.17 mục 7): xem danh sách, xem IoC, kiểm và nhập tệp CSV,
-// thu hồi, loại trừ và xoá danh sách.
+// Các tuyến của trang IoC (LLD 06.17 mục 7): xem danh sách, xem IoC, kiểm và nhập tệp CSV
+// hay STIX, thu hồi, loại trừ và xoá danh sách.
 // Identity & Access đã kiểm vai trò (ioc.read, ioc.write), Origin và CSRF trước khi tới đây;
 // Detection engine kiểm lại vai trò và đọc tệp. API Gateway không đọc nội dung tệp.
 
@@ -338,12 +338,15 @@ func singleValues(r *http.Request, allowed ...string) (url.Values, bool) {
 	return query, known == len(query)
 }
 
-// iocImportJSON là kết quả một lần kiểm hay nhập tệp đúng.
+// iocImportJSON là kết quả một lần kiểm hay nhập tệp dùng được.
 type iocImportJSON struct {
 	Committed bool               `json:"committed"` // false: chỉ kiểm, chưa ghi gì.
 	ListID    string             `json:"list_id"`   // Rỗng khi kiểm một danh sách chưa có.
 	ScanID    string             `json:"scan_id"`   // Việc đối chiếu lùi; rỗng khi không có.
 	Summary   iocImportSumupJSON `json:"summary"`   // So với bản đang có của danh sách.
+	// SkippedExamples là tối đa 100 chỗ tệp STIX bị bỏ: line là thứ tự đối tượng trong
+	// objects, value là pattern cắt 64 ký tự. [] với CSV.
+	SkippedExamples []iocFileProblemJSON `json:"skipped_examples"`
 }
 
 // iocImportSumupJSON là các số của một lần kiểm hay nhập.
@@ -357,6 +360,16 @@ type iocImportSumupJSON struct {
 	Excluded       int32    `json:"excluded"`        // Dòng nằm trong danh sách loại trừ.
 	ActiveTotal    int32    `json:"active_total"`    // Số đang hiệu lực trên mọi danh sách sau khi nhập.
 	IgnoredColumns []string `json:"ignored_columns"` // Cột lạ của tệp.
+
+	Indicators   int32              `json:"indicators"`    // Tệp STIX: số chỉ dấu đã xét. 0 với CSV.
+	OtherObjects int32              `json:"other_objects"` // Tệp STIX: số đối tượng không phải chỉ dấu.
+	Skipped      []iocSkipCountJSON `json:"skipped"`       // Tệp STIX: số bỏ qua theo từng lý do.
+}
+
+// iocSkipCountJSON là số chỉ dấu hay giá trị bị bỏ vì một lý do.
+type iocSkipCountJSON struct {
+	Code  string `json:"code"`  // Mã lý do, Console đổi thành câu.
+	Count uint32 `json:"count"` // Số bị bỏ.
 }
 
 // iocFileProblemJSON là một chỗ sai của tệp.
@@ -376,16 +389,44 @@ type iocFileErrorJSON struct {
 	Errors     []iocFileProblemJSON `json:"errors"`      // Tối đa 100 lỗi đầu.
 }
 
-// importIocList kiểm (dry_run=true) hoặc nhập một tệp CSV gửi làm thân yêu cầu. Query bắt
-// buộc đủ list, file, revision, dry_run. Tham số như listRules.
+// iocUpload là điều API Gateway đòi ở thân của một định dạng tệp.
+type iocUpload struct {
+	format      dev1.IocFileFormat // Giá trị chuyển cho Detection engine.
+	contentType string             // Content-Type bắt buộc; kiểu khác thì trình duyệt không gửi nhầm được.
+	limit       int64              // Trần byte của thân.
+	tooLarge    string             // Câu của lỗi 413.
+	unusable    string             // Câu của lỗi 422.
+}
+
+// iocUploads là các giá trị của tham số format (06.17 mục 25.2). Không có format là CSV.
+var iocUploads = map[string]iocUpload{
+	"csv": {
+		format: dev1.IocFileFormat_IOC_FILE_FORMAT_UNSPECIFIED, contentType: "text/csv", limit: rules.MaxIocFile,
+		tooLarge: "Tệp lớn hơn 3 MiB.", unusable: "Tệp có dòng sai nên không nhập dòng nào.",
+	},
+	"stix": {
+		format: dev1.IocFileFormat_IOC_FILE_FORMAT_STIX, contentType: "application/json", limit: rules.MaxStixFile,
+		tooLarge: "Tệp lớn hơn 16 MiB.", unusable: "Tệp STIX không dùng được nên không nhập gì.",
+	},
+}
+
+// importIocList kiểm (dry_run=true) hoặc nhập một tệp CSV hay STIX gửi làm thân yêu cầu.
+// Query bắt buộc đủ list, file, revision, dry_run; format tuỳ chọn là csv (mặc định) hoặc
+// stix. Tham số như listRules.
 //
-// Trả 200 với kết quả, 422 IOC_FILE_INVALID khi tệp sai, 409 IOC_LIST_CHANGED hay IOC_LIMIT,
-// 503 IOC_NOT_READY, 400 khi yêu cầu sai dạng hay thân quá 3 MiB.
+// Trả 200 với kết quả, 422 IOC_FILE_INVALID khi tệp không dùng được, 409 IOC_LIST_CHANGED
+// hay IOC_LIMIT, 429 IOC_IMPORT_BUSY, 503 IOC_NOT_READY, 413 khi thân quá trần của định
+// dạng, 400 khi yêu cầu sai dạng.
 func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	invalid := func() { writeAuthError(w, session.GetRequestId(), auth.InvalidRequest) }
 	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
-	query, ok := singleValues(r, "list", "file", "revision", "dry_run")
-	if err != nil || contentType != "text/csv" || !ok || len(query) != 4 {
+	query, ok := singleValues(r, "list", "file", "revision", "dry_run", "format")
+	name, want := "csv", 4 // Số tham số bắt buộc; format thêm một.
+	if query.Has("format") {
+		name, want = query.Get("format"), 5
+	}
+	upload, known := iocUploads[name]
+	if err != nil || !ok || len(query) != want || !known || contentType != upload.contentType {
 		invalid()
 		return
 	}
@@ -395,9 +436,9 @@ func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session 
 		invalid()
 		return
 	}
-	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, rules.MaxIocFile))
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, upload.limit))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		writeError(w, session.GetRequestId(), http.StatusRequestEntityTooLarge, "IOC_FILE_TOO_LARGE", "Tệp lớn hơn 3 MiB.")
+		writeError(w, session.GetRequestId(), http.StatusRequestEntityTooLarge, "IOC_FILE_TOO_LARGE", upload.tooLarge)
 		return
 	}
 	if err != nil {
@@ -412,6 +453,7 @@ func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session 
 		Content:          content,                // Nguyên tệp; Detection engine đọc.
 		ExpectedRevision: int32(revision),        // Bản người nhập đang thấy.
 		DryRun:           dryRun == "true",       // Chỉ kiểm.
+		Format:           upload.format,          // Cách đọc nội dung.
 	})
 	if err != nil {
 		writeIocError(w, session.GetRequestId(), err)
@@ -419,25 +461,37 @@ func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session 
 	}
 	if out.GetErrorCount() > 0 {
 		bad := iocFileErrorJSON{
-			Code: rules.IocFileInvalidReason, Message: "Tệp có dòng sai nên không nhập dòng nào.", RequestID: session.GetRequestId(),
-			ErrorCount: out.GetErrorCount(), Errors: make([]iocFileProblemJSON, 0, len(out.GetErrors())),
-		}
-		for _, p := range out.GetErrors() {
-			bad.Errors = append(bad.Errors, iocFileProblemJSON{Line: p.GetLine(), Column: p.GetColumn(), Code: p.GetCode(), Value: p.GetValue()})
+			Code: rules.IocFileInvalidReason, Message: upload.unusable, RequestID: session.GetRequestId(),
+			ErrorCount: out.GetErrorCount(), Errors: publicProblems(out.GetErrors()),
 		}
 		w.Header().Set("Cache-Control", "no-store") // Như mọi phản hồi lỗi.
 		writeJSON(w, http.StatusUnprocessableEntity, bad)
 		return
 	}
 	s := out.GetSummary()
+	skipped := make([]iocSkipCountJSON, 0, len(s.GetSkipped())) // [] chứ không phải null.
+	for _, c := range s.GetSkipped() {
+		skipped = append(skipped, iocSkipCountJSON{Code: c.GetCode(), Count: c.GetCount()})
+	}
 	writeJSON(w, http.StatusOK, iocImportJSON{
 		Committed: out.GetCommitted(), ListID: out.GetListId(), ScanID: out.GetScanId(),
 		Summary: iocImportSumupJSON{
 			Added: s.GetAdded(), Kept: s.GetKept(), Removed: s.GetRemoved(), Revived: s.GetRevived(),
 			Duplicated: s.GetDuplicated(), Expired: s.GetExpired(), Excluded: s.GetExcluded(), ActiveTotal: s.GetActiveTotal(),
 			IgnoredColumns: append([]string{}, s.GetIgnoredColumns()...), // [] chứ không phải null.
+			Indicators:     s.GetIndicators(), OtherObjects: s.GetOtherObjects(), Skipped: skipped,
 		},
+		SkippedExamples: publicProblems(out.GetSkippedExamples()),
 	})
+}
+
+// publicProblems đổi các chỗ sai hay bị bỏ của tệp sang JSON. Luôn trả mảng, không null.
+func publicProblems(problems []*dev1.IocFileError) []iocFileProblemJSON {
+	out := make([]iocFileProblemJSON, 0, len(problems))
+	for _, p := range problems {
+		out = append(out, iocFileProblemJSON{Line: p.GetLine(), Column: p.GetColumn(), Code: p.GetCode(), Value: p.GetValue()})
+	}
+	return out
 }
 
 // writeIocError đổi lỗi của Detection engine ở các tuyến IoC sang lỗi HTTPS với mã cố định.
@@ -445,6 +499,8 @@ func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session 
 func writeIocError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
+	case code == codes.ResourceExhausted && reason == rules.IocImportBusyReason:
+		writeError(w, id, http.StatusTooManyRequests, reason, "Đang đọc một tệp STIX khác. Thử lại sau ít phút.")
 	case code == codes.Aborted && reason == rules.IocListChangedReason:
 		writeError(w, id, http.StatusConflict, reason, "Người khác vừa đổi danh sách này, hoặc tên này đã có. Tải lại để xem bản mới.")
 	case code == codes.NotFound && reason == rules.IocNotFoundReason:

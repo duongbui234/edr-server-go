@@ -13,8 +13,10 @@ const entry = {
 };
 const summary = {
   added: 1, kept: 1, removed: 4, revived: 0, duplicated: 1, expired: 0, excluded: 0, active_total: 2, ignored_columns: ["ghi chú"],
+  indicators: 0, other_objects: 0, skipped: [] as { code: string; count: number }[],
 };
 const file = { name: "moi.csv", mimeType: "text/csv", buffer: Buffer.from("value\n203.0.113.10\n198.51.100.20\n") };
+const stixFile = { name: "tin.JSON", mimeType: "application/json", buffer: Buffer.from('{"type":"bundle","objects":[]}') };
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
@@ -86,7 +88,7 @@ async function serveImports(page: Page, answer: (route: Route, dryRun: boolean) 
   return sent;
 }
 
-const result = (committed: boolean) => ({ committed, list_id: list.list_id, scan_id: "", summary });
+const result = (committed: boolean) => ({ committed, list_id: list.list_id, scan_id: "", summary, skipped_examples: [] });
 
 test("Read-only xem danh sách và IoC, lọc được, không có phần nhập", async ({ page }) => {
   await authenticate(page, "read_only");
@@ -194,7 +196,7 @@ test("tệp sai hiện lỗi theo dòng và không có nút Nhập; tên trùng 
 
   await page.getByRole("button", { name: "Kiểm tệp" }).click();
   await expect(page.getByLabel("Tên danh sách mới")).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("Chọn một tệp CSV.")).toBeVisible();
+  await expect(page.getByText("Chọn một tệp CSV hoặc STIX.")).toBeVisible();
   await page.getByLabel("Tên danh sách mới").fill("nguồn a");
   await page.getByLabel("Tệp CSV").setInputFiles(file);
   await page.getByRole("button", { name: "Kiểm tệp" }).click();
@@ -233,6 +235,74 @@ test("danh sách đổi ở nơi khác hoặc quá trần thì nói rõ và khô
   await page.getByRole("button", { name: "Nhập", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Đang có 49.999, tệp này thêm 2.");
   await expect(page.getByText(/Đã nhập danh sách/)).toHaveCount(0);
+});
+
+test("nhập tệp STIX: kiểm trước thấy số nhận, số bỏ qua theo lý do và ví dụ, gửi đúng định dạng", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const checked = {
+    ...summary, added: 1179, kept: 1, removed: 0, duplicated: 2, expired: 3, active_total: 1180, ignored_columns: [],
+    indicators: 1201, other_objects: 4,
+    skipped: [{ code: "REVOKED", count: 5 }, { code: "PATTERN_CONDITION", count: 9 }, { code: "IP_INTERNAL", count: 7 }],
+  };
+  const sent = await serveImports(page, (route, dryRun) => route.fulfill({ json: {
+    ...result(!dryRun), summary: checked,
+    skipped_examples: [{ line: 12, column: "", code: "PATTERN_CONDITION", value: "[ipv4-addr:value = '203.0.113.9' AND network-traffic:dst_port = " }],
+  } }));
+  await page.goto("/ioc");
+
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+
+  await expect(page.getByText("Nhận 1.180 giá trị từ 1.201 chỉ dấu.")).toBeVisible();
+  await expect(page.getByText("Bỏ 14 chỉ dấu: 5 đã bị thu hồi, 9 có thêm điều kiện.")).toBeVisible();
+  await expect(page.getByText("Bỏ 7 giá trị: 7 là IP nội bộ.")).toBeVisible();
+  await expect(page.getByText("4 đối tượng không phải chỉ dấu.")).toBeVisible();
+  await expect(page.getByText("2 giá trị trùng đã gộp.")).toBeVisible();
+  await expect(page.getByText("3 giá trị đã hết hạn, sẽ không được đối chiếu.")).toBeVisible();
+  const examples = page.getByRole("region", { name: "Chỉ dấu và giá trị bị bỏ qua" });
+  const example = examples.getByRole("row", { name: /network-traffic/ });
+  await expect(example).toContainText("12");
+  await expect(example).toContainText("có thêm điều kiện");
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã nhập danh sách “Chiến dịch X”" })).toBeVisible();
+  expect(sent).toHaveLength(2);
+  for (const request of sent) {
+    expect(request.type).toBe("application/json");
+    expect(request.query.get("format")).toBe("stix");
+    expect(request.query.get("file")).toBe("tin.JSON");
+    expect(request.body).toBe(stixFile.buffer.toString("utf8"));
+  }
+});
+
+test("tệp STIX bị từ chối cả tệp thì nói lý do; server đang bận thì bảo thử lại", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  let busy = false;
+  await serveImports(page, (route) => busy
+    ? route.fulfill({ status: 429, json: { code: "IOC_IMPORT_BUSY", message: "", request_id: "r1" } })
+    : route.fulfill({ status: 422, json: {
+      code: "IOC_FILE_INVALID", message: "", request_id: "r1", error_count: 1,
+      errors: [{ line: 0, column: "", code: "STIX_VERSION", value: "" }],
+    } }));
+  await page.goto("/ioc");
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+
+  // Trần của STIX lớn hơn trần CSV, và được kiểm trước khi gửi.
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles({ ...stixFile, buffer: Buffer.alloc(16 * 1024 * 1024 + 1, " ") });
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByText("Tệp STIX lớn hơn 16 MiB.")).toBeVisible();
+
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("Tệp STIX không dùng được nên không nhập gì.");
+  await expect(page.getByRole("region", { name: "Lỗi của tệp" }).getByRole("row", { name: /Cả tệp/ })).toContainText("không phải STIX 2.1");
+
+  busy = true;
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("Đang đọc một tệp STIX khác");
 });
 
 // Ghi lại các yêu cầu đổi danh sách và trả lời bằng answer.

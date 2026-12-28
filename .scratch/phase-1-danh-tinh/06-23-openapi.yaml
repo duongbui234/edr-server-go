@@ -3448,7 +3448,7 @@ paths:
           $ref: '#/components/responses/RuleUnavailable'
   /ioc/imports:
     post:
-      summary: Kiểm hoặc nhập một tệp CSV vào một danh sách IoC
+      summary: Kiểm hoặc nhập một tệp CSV hay STIX 2.1 vào một danh sách IoC
       operationId: importIocList
       x-internal-rpc: ImportIocList
       x-edr-action: ioc.write
@@ -3461,12 +3461,15 @@ paths:
       - {name: file, in: query, required: true, description: Tên tệp., schema: {type: string, minLength: 1, maxLength: 255}}
       - {name: revision, in: query, required: true, description: Số của danh sách đang thấy; 0 là danh sách mới., schema: {type: integer, minimum: 0}}
       - {name: dry_run, in: query, required: true, description: true là chỉ kiểm., schema: {type: boolean}}
+      - {name: format, in: query, required: false, description: Định dạng của thân; vắng là csv., schema: {type: string, enum: [csv, stix], default: csv}}
       requestBody:
         required: true
-        description: Nguyên tệp CSV, tối đa 3 MiB.
+        description: Nguyên tệp. CSV (format=csv) tối đa 3 MiB; bundle STIX 2.1 (format=stix) tối đa 16 MiB.
         content:
           text/csv:
             schema: {type: string}
+          application/json:
+            schema: {type: object, description: Bundle STIX 2.1.}
       responses:
         '200':
           description: Kết quả kiểm (committed false) hoặc nhập.
@@ -3493,11 +3496,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: IOC_FILE_INVALID, kèm error_count và 100 lỗi đầu; không dòng nào được nhập.
+          description: IOC_FILE_INVALID, kèm error_count và 100 lỗi đầu; không dòng nào được nhập. Tệp STIX không dùng được có một lỗi với line = 0.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/IocFileError'
+        '429':
+          description: IOC_IMPORT_BUSY, đang đọc một tệp STIX khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           description: IOC_NOT_READY, hoặc Detection engine không trả lời.
           content:
@@ -4171,7 +4180,7 @@ components:
         created_at: {type: string, format: date-time}
     IocImport:
       type: object
-      required: [committed, list_id, scan_id, summary]
+      required: [committed, list_id, scan_id, summary, skipped_examples]
       properties:
         committed: {type: boolean}
         list_id: {type: string, description: Rỗng khi kiểm một danh sách chưa có.}
@@ -4188,6 +4197,27 @@ components:
             excluded: {type: integer}
             active_total: {type: integer}
             ignored_columns: {type: array, items: {type: string}}
+            indicators: {type: integer, description: Tệp STIX, số chỉ dấu đã xét; 0 với CSV.}
+            other_objects: {type: integer, description: Tệp STIX, số đối tượng không phải chỉ dấu.}
+            skipped:
+              type: array
+              description: Tệp STIX, số bỏ qua theo từng mã ở 06.17 mục 18.2.
+              items:
+                type: object
+                properties:
+                  code: {type: string}
+                  count: {type: integer}
+        skipped_examples:
+          type: array
+          maxItems: 100
+          description: Tệp STIX, vài chỗ bỏ đầu tiên; line là thứ tự đối tượng trong objects, value là pattern cắt 64 ký tự.
+          items:
+            type: object
+            properties:
+              line: {type: integer}
+              column: {type: string}
+              code: {type: string}
+              value: {type: string}
     IocFileError:
       type: object
       required: [code, message, request_id, error_count, errors]
