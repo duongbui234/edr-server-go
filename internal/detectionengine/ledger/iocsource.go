@@ -22,7 +22,7 @@ import (
 
 // Hành động kiểm toán trên danh sách nguồn (06.17 mục 25.3).
 const (
-	ActionIocSourceApply  = "ioc.source_apply"  // Một lần giao làm đổi thứ được đối chiếu.
+	ActionIocSourceApply  = "ioc.source_apply"  // Một lần giao làm đổi thứ được đối chiếu, hay đổi việc có giữ phần gỡ.
 	ActionIocSourceDelete = "ioc.source_delete" // Xoá danh sách của một nguồn.
 )
 
@@ -210,17 +210,21 @@ func (l *Ledger) ApplySourceIocList(ctx context.Context, rec *audit.Recorder, ac
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ioc_entry WHERE list_id = $1 AND expires_at > now()`, list).Scan(&out.InList); err != nil {
 			return fmt.Errorf("đếm giá trị còn hạn của danh sách: %w", err)
 		}
-		// Không đổi thứ được đối chiếu thì không ghi gì thêm: lượt quét đang chạy không bị bỏ.
-		if !plan.Changed && !created && !renamed {
+		// Không đổi thứ được đối chiếu thì không tăng phiên bản: lượt quét đang chạy không bị bỏ. Phần gỡ bắt đầu hay thôi
+		// bị giữ vẫn ghi kiểm toán, dù không dòng nào đổi: đó là lúc một người phải xem nguồn.
+		changed := plan.Changed || created || renamed
+		if !changed && plan.Held == held {
 			return nil
 		}
-		if !created {
-			if _, err := tx.ExecContext(ctx, `UPDATE ioc_list SET revision = revision + 1, imported_at = now() WHERE list_id = $1`, list); err != nil {
-				return fmt.Errorf("tăng phiên bản danh sách nguồn: %w", err)
+		if changed {
+			if !created {
+				if _, err := tx.ExecContext(ctx, `UPDATE ioc_list SET revision = revision + 1, imported_at = now() WHERE list_id = $1`, list); err != nil {
+					return fmt.Errorf("tăng phiên bản danh sách nguồn: %w", err)
+				}
 			}
-		}
-		if err := bumpIocRule(ctx, tx); err != nil {
-			return err
+			if err := bumpIocRule(ctx, tx); err != nil {
+				return err
+			}
 		}
 		return recordSuccess(ctx, tx, rec, sourceListEvent(actor, ActionIocSourceApply, list), iocSourceDetails{
 			Source: d.Source.String(), List: d.Name, Delivered: len(d.Values), Accept: d.Accept, RestoreOnly: d.RestoreOnly,

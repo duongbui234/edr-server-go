@@ -27,11 +27,18 @@ type Object struct {
 	Description string    // Như Indicator.Description.
 	Values      []Value   // Giá trị được nhận, không trùng; rỗng khi chỉ dấu hay mọi giá trị bị bỏ.
 	Skipped     []string  // Một mã cho mỗi chỉ dấu hay giá trị bị bỏ, theo thứ tự bảng 18.2.
+	// Over là số giá trị bị bỏ vì trần maxValues; khác 0 thì Values rỗng. Bên gọi không ghi mục này vào bản chép, và
+	// cũng không coi là nguồn đã gỡ nó.
+	Over int
 }
 
-// Objects đọc objects và trả mỗi id một mục, theo thứ tự id được quyết; unreadable là số phần tử hỏng không đọc được
-// id. Đối tượng loại khác indicator không có mục. Hàm không trả lỗi: đối tượng hỏng được đánh dấu hay đếm.
-func Objects(objects []json.RawMessage) (out []Object, unreadable int) {
+// Objects đọc objects và trả mỗi id một mục, modified mới trước; unreadable là số phần tử hỏng không đọc được id.
+// Đối tượng loại khác indicator không có mục. Hàm không trả lỗi: đối tượng hỏng được đánh dấu hay đếm.
+//
+// maxValues là số giá trị nhiều nhất được giữ trong kết quả, tính từ mục mới nhất; mục làm vượt trần và mọi mục cũ
+// hơn có giá trị chỉ còn số đếm ở Over. Không có trần thì một server trả nhiều đối tượng, mỗi cái 1.000 giá trị, làm
+// hết bộ nhớ của tiến trình (06.22 mục 37.4).
+func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable int) {
 	heads := make([]head, len(objects))
 	latest := map[string]int{} // id → vị trí của phiên bản được xét, cùng luật với Read.
 	for i, data := range objects {
@@ -46,8 +53,16 @@ func Objects(objects []json.RawMessage) (out []Object, unreadable int) {
 		}
 	}
 
+	// Xét mới trước để trần giữ phần mới nhất; sắp ổn định nên các bản cùng modified giữ thứ tự gốc.
+	order := make([]int, len(heads))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return heads[b].modified.Compare(heads[a].modified) })
+
 	index := map[string]int{} // id → vị trí trong out.
-	for i := range heads {
+	total := 0                // Số giá trị đã xét, gồm cả phần vượt trần.
+	for _, i := range order {
 		h := &heads[i]
 		var one Object
 		switch h.class {
@@ -71,12 +86,21 @@ func Objects(objects []json.RawMessage) (out []Object, unreadable int) {
 			one = readObject(i+1, h)
 		}
 		at, seen := index[one.ID]
-		if !seen {
-			index[one.ID] = len(out)
+		before := 0 // Số giá trị mục này đang giữ trước khi nhận bản vừa đọc.
+		if seen {
+			before = len(out[at].Values)
+			merge(&out[at], one)
+		} else {
+			at = len(out)
+			index[one.ID] = at
 			out = append(out, one)
-			continue
 		}
-		merge(&out[at], one)
+		entry := &out[at]
+		total += len(entry.Values) - before
+		if n := len(entry.Values); n > 0 && total > maxValues {
+			entry.Over += n
+			entry.Values = nil // Bỏ tham chiếu ngay: đây là chỗ chặn bộ nhớ.
+		}
 	}
 	return out, unreadable
 }

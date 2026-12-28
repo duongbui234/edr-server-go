@@ -196,7 +196,7 @@ func (s *Store) SaveIocSource(ctx context.Context, save iocSave, apply func(curr
 	state := `INSERT INTO ioc_source_state (source_id) VALUES ($1)`
 	stateArgs := []any{next.ID}
 	if !save.create {
-		state = `UPDATE ioc_source_state SET next_pull_at = clock_timestamp(),
+		state = `UPDATE ioc_source_state SET next_pull_at = clock_timestamp(), failures = 0,
 			added_mark = CASE WHEN $2 THEN '' ELSE added_mark END,
 			held_since = CASE WHEN $2 THEN NULL ELSE held_since END,
 			held_current = CASE WHEN $2 THEN NULL ELSE held_current END,

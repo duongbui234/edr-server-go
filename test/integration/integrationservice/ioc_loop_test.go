@@ -748,9 +748,9 @@ func TestIocLoopRedeliversOnlyToRestore(t *testing.T) {
 	last := p.engine.deliveries()[len(p.engine.deliveries())-1]
 	require.True(t, last.GetRestoreOnly())
 
-	// Hỏng cũng nhả việc.
+	// Hỏng cũng nhả việc; lỗi tạm thời được báo ra để vòng giao lại thử lại sớm.
 	p.engine.breakWith(status.Error(codes.Unavailable, "dừng"))
-	require.NoError(t, p.loop.Redeliver(t.Context()))
+	require.Error(t, p.loop.Redeliver(t.Context()))
 	require.False(t, p.state().claimed)
 	require.Empty(t, p.state().code)
 	p.engine.breakWith(nil)
@@ -929,8 +929,9 @@ func TestRunningServiceDeliversToTheDetectionEngine(t *testing.T) {
 	require.Eventually(t, func() bool { return len(p.engine.values(sourceName)) == 2 }, waitLimit, 100*time.Millisecond)
 }
 
-// Nguồn treo chỉ giữ chỗ của vòng kéo: nhiều nhất hai lượt cùng lúc, nên nó không chiếm hết kết nối kho mà việc gửi SIEM
-// và email cũng dùng. Dừng dịch vụ thì lượt đang treo bị cắt và nhả việc, không tính là nguồn hỏng.
+// Nguồn treo chỉ giữ chỗ của vòng kéo: nhiều nhất hai lượt kéo cùng lúc. Bài đếm yêu cầu TAXII đồng thời, không đo số
+// kết nối kho (vòng giao lại chạy riêng, giữ thêm một). Dừng dịch vụ thì lượt đang treo bị cắt và nhả việc, không tính
+// là nguồn hỏng.
 func TestIocLoopRunsAtMostTwoPullsAndReleasesThemOnShutdown(t *testing.T) {
 	t.Parallel()
 	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1), func(o *integrationservice.IocLoopOptions) {

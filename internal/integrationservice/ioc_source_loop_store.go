@@ -90,6 +90,7 @@ type mirrorPull struct {
 	rows []mirrorRow // Đối tượng đọc được, id không trùng.
 	seen []string    // Mọi id đọc được của lượt, gồm cả đối tượng hỏng.
 	bad  int         // Số đối tượng hỏng.
+	over int         // Số giá trị không ghi vì trần của bản chép.
 }
 
 // applyIocMirror ghi một lượt kéo vào bản chép trong một giao dịch (mục 39.4).
@@ -98,9 +99,11 @@ type mirrorPull struct {
 //   - job:            nguồn và claim; full thì đối tượng không còn thấy bị xoá và full_id đổi.
 //   - contentVersion: content_version lúc đọc cấu hình; khác nghĩa là URL đã đổi.
 //   - pull:           những gì đọc được.
+//   - maxValues:      số giá trị nhiều nhất bản chép giữ cho nguồn, từ đối tượng mới nhất.
 //
-// Trả số đối tượng bị bỏ vì trần bản chép. errIocRunDropped khi nguồn đã đổi: không ghi gì.
-func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion int, pull mirrorPull) (int, error) {
+// Trả số bị bỏ vì trần bản chép: mỗi giá trị, và mỗi đối tượng không có giá trị nào, tính một. errIocRunDropped khi
+// nguồn đã đổi: không ghi gì.
+func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion int, pull mirrorPull, maxValues int) (int, error) {
 	tx, err := s.lockingTx(ctx, toggleLockWait)
 	if err != nil {
 		return 0, err
@@ -109,6 +112,15 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 	// FOR SHARE: tắt, đổi cấu hình và xoá phải đợi giao dịch này; kéo nguồn khác thì không.
 	if _, err := lockForIocRun(ctx, tx, job.id, job.claim, contentVersion, true); err != nil {
 		return 0, err
+	}
+	// Bản chép đang giữ thuộc URL cũ thì lượt toàn bộ đầu tiên của URL mới ghi đè mà không so phiên bản: hai
+	// collection dùng chung id STIX được, và bản có modified cũ hơn của collection mới vẫn là bản đúng.
+	var replace bool
+	if job.full {
+		if err := tx.QueryRowContext(ctx, `SELECT mirror_version IS DISTINCT FROM $2 FROM ioc_source_state WHERE source_id = $1`,
+			job.id, contentVersion).Scan(&replace); err != nil {
+			return 0, fmt.Errorf("xem bản chép thuộc URL nào: %w", err)
+		}
 	}
 	for batch := range slices.Chunk(pull.rows, mirrorBatch) {
 		data, err := json.Marshal(batch)
@@ -126,7 +138,7 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 				modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
 				vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
 				first_seen_at = CASE WHEN o.modified = EXCLUDED.modified THEN o.first_seen_at ELSE now() END
-			WHERE EXCLUDED.modified >= o.modified`, job.id, string(data)); err != nil {
+			WHERE $3::boolean OR EXCLUDED.modified >= o.modified`, job.id, string(data), replace); err != nil {
 			return 0, fmt.Errorf("ghi bản chép nguồn IoC: %w", err)
 		}
 	}
@@ -137,14 +149,17 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			return 0, fmt.Errorf("bỏ đối tượng nguồn đã gỡ: %w", err)
 		}
 	}
-	result, err := tx.ExecContext(ctx, `DELETE FROM ioc_source_object WHERE source_id = $1 AND object_id IN (
-		SELECT object_id FROM ioc_source_object WHERE source_id = $1 ORDER BY modified DESC, object_id OFFSET $2)`,
-		job.id, maxMirrorObjects)
-	if err != nil {
-		return 0, fmt.Errorf("cắt bản chép theo trần: %w", err)
-	}
-	cut, err := result.RowsAffected()
-	if err != nil {
+	// Giữ từ đối tượng mới nhất, tới trần số đối tượng và trần số giá trị. Đối tượng không có giá trị (đã thu hồi,
+	// mẫu không nhận) không bị trần giá trị cắt: nó ghi nhớ rằng giá trị cũ đã hết hiệu lực.
+	var cut int
+	if err := tx.QueryRowContext(ctx, `WITH ranked AS (
+			SELECT object_id, cardinality(vals) AS n, row_number() OVER w AS place, sum(cardinality(vals)) OVER w AS total
+			FROM ioc_source_object WHERE source_id = $1 WINDOW w AS (ORDER BY modified DESC, object_id)
+		), gone AS (
+			DELETE FROM ioc_source_object AS o USING ranked AS r
+			WHERE o.source_id = $1 AND o.object_id = r.object_id AND (r.place > $2 OR (r.total > $3 AND r.n > 0))
+			RETURNING r.n
+		) SELECT coalesce(sum(greatest(n, 1)), 0) FROM gone`, job.id, maxMirrorObjects, maxValues).Scan(&cut); err != nil {
 		return 0, fmt.Errorf("cắt bản chép theo trần: %w", err)
 	}
 	// held_stale: đang chờ xác nhận thì số đã hiện cho Administrator có thể không còn đúng với bản chép.
@@ -152,14 +167,15 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			indicators = (SELECT count(*) FROM ioc_source_object WHERE source_id = $1),
 			bad_objects = CASE WHEN $2 THEN $3 ELSE greatest(bad_objects, $3) END,
 			full_id = CASE WHEN $2 THEN $4::uuid ELSE full_id END,
+			mirror_version = CASE WHEN $2 THEN $5 ELSE mirror_version END,
 			held_stale = held_stale OR held_since IS NOT NULL
-		WHERE source_id = $1`, job.id, job.full, pull.bad, uuid.New()); err != nil {
+		WHERE source_id = $1`, job.id, job.full, pull.bad, uuid.New(), contentVersion); err != nil {
 		return 0, fmt.Errorf("ghi số liệu bản chép: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("ghi bản chép nguồn IoC: %w", err)
 	}
-	return int(cut), nil
+	return cut + pull.over, nil
 }
 
 // iocLoopTx mở giao dịch của vòng kéo: chờ khoá tối đa 30 giây, và bị đóng khi đứng yên quá idle.
@@ -285,6 +301,9 @@ type iocSuccess struct {
 	held     bool           // Detection engine đang giữ phần gỡ.
 	current  int            // Số đang được đối chiếu lúc bị giữ.
 	removing int            // Số sẽ mất nếu xác nhận.
+	// stale: cấu hình được lưu lại sau lúc lượt này đọc. Giữ giờ hẹn mà lời lưu (hay lần bật) đã đặt, để cấu hình
+	// mới có tác dụng ngay thay vì sau một chu kỳ.
+	stale bool
 }
 
 // finishIocPull ghi bước 5 của một lượt thành công trong giao dịch giao rồi commit: dời mốc, hẹn lượt kế, ghi bản chờ
@@ -311,12 +330,12 @@ func finishIocPull(ctx context.Context, tx *sql.Tx, job iocJob, source iocSource
 			last_full_ok_at = CASE WHEN $4 THEN clock_timestamp() ELSE last_full_ok_at END,
 			failing_since = NULL, failures = 0, last_error_code = '', last_error_at = NULL,
 			accepted = $5, in_list = $6, dropped = $7, skipped = $8::jsonb,
-			next_pull_at = clock_timestamp() + make_interval(secs => $9),
-			next_full_at = CASE WHEN $4 THEN clock_timestamp() + make_interval(secs => $10) ELSE next_full_at END,
+			next_pull_at = CASE WHEN $11 THEN next_pull_at ELSE clock_timestamp() + make_interval(secs => $9) END,
+			next_full_at = CASE WHEN $4 AND NOT $11 THEN clock_timestamp() + make_interval(secs => $10) ELSE next_full_at END,
 			claim_id = NULL, claimed_until = NULL
 		WHERE source_id = $1 AND claim_id = $2`,
 		job.id, job.claim, done.mark, done.full, done.accepted, done.inList, done.dropped, string(skipped),
-		source.IntervalSeconds, done.nextFull.Seconds()); err != nil {
+		source.IntervalSeconds, done.nextFull.Seconds(), done.stale); err != nil {
 		return fmt.Errorf("ghi kết quả lượt kéo: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -325,16 +344,37 @@ func finishIocPull(ctx context.Context, tx *sql.Tx, job iocJob, source iocSource
 	return nil
 }
 
-// failIocPull ghi một lượt hỏng và nhả việc (mục 38.2). Việc đã thuộc bản khác thì không ghi gì.
+// failIocPull ghi một lượt hỏng và nhả việc (mục 38.2). Việc đã thuộc bản khác thì không ghi gì. Cấu hình được lưu
+// lại sau lúc lượt này đọc thì lỗi thuộc cấu hình cũ: chỉ nhả việc, giữ giờ hẹn của lời lưu.
 //
 // Tham số:
 //   - job:    nguồn, claim và loại lượt.
+//   - version: version của cấu hình lượt này đã đọc; 0 khi hỏng trước khi đọc được.
 //   - code:   mã ở mục 37.5.
 //   - delay:  chờ bao lâu rồi thử lại.
 //   - asked:  server bảo chờ (429 có Retry-After): lượt toàn bộ cũng không được sớm hơn.
-func (s *Store) failIocPull(ctx context.Context, job iocJob, code string, delay time.Duration, asked bool) error {
-	// Lượt toàn bộ hỏng thì một giờ sau mới thử lại, để trong giờ đó kéo phần mới vẫn chạy.
-	if _, err := s.db.ExecContext(ctx, `UPDATE ioc_source_state SET last_error_code = $3, last_error_at = clock_timestamp(),
+func (s *Store) failIocPull(ctx context.Context, job iocJob, version uint64, code string, delay time.Duration, asked bool) error {
+	tx, err := s.lockingTx(ctx, saveLockWait)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // Không làm gì sau khi Commit thành công.
+	// FOR SHARE: lời lưu đang chạy thì đợi nó xong rồi đọc version mới.
+	var current int64
+	err = tx.QueryRowContext(ctx, `SELECT version FROM ioc_source WHERE source_id = $1 FOR SHARE`, job.id).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // Nguồn đã xoá, dòng tình trạng đi theo.
+	}
+	if err != nil {
+		return fmt.Errorf("ghi lượt kéo hỏng: %w", err)
+	}
+	if version != 0 && uint64(current) != version { // #nosec G115 -- đếm lần lưu, không âm.
+		if _, err := tx.ExecContext(ctx, `UPDATE ioc_source_state SET claim_id = NULL, claimed_until = NULL
+			WHERE source_id = $1 AND claim_id = $2`, job.id, job.claim); err != nil {
+			return fmt.Errorf("nhả việc của nguồn IoC: %w", err)
+		}
+	} else if _, err := tx.ExecContext(ctx, // Lượt toàn bộ hỏng thì một giờ sau mới thử lại, để trong giờ đó kéo phần mới vẫn chạy.
+		`UPDATE ioc_source_state SET last_error_code = $3, last_error_at = clock_timestamp(),
 			failing_since = coalesce(failing_since, clock_timestamp()), failures = failures + 1,
 			next_pull_at = clock_timestamp() + make_interval(secs => $4::float8),
 			next_full_at = CASE
@@ -343,6 +383,9 @@ func (s *Store) failIocPull(ctx context.Context, job iocJob, code string, delay 
 				ELSE next_full_at END,
 			claim_id = NULL, claimed_until = NULL
 		WHERE source_id = $1 AND claim_id = $2`, job.id, job.claim, code, delay.Seconds(), job.full, asked); err != nil {
+		return fmt.Errorf("ghi lượt kéo hỏng: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("ghi lượt kéo hỏng: %w", err)
 	}
 	return nil

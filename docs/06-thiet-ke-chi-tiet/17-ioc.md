@@ -48,6 +48,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 22 của Phase 5 (tự duyệt, 28/12/2026): mã của mục 20–22 (migration `00007`, `ApplySourceIocList`, `DeleteSourceIocList`, lệnh `ioc-source`, `source_id`) và của mục 26 trừ hộp thoại thu hồi ở dòng của nguồn (ticket 24). Làm sớm một phần mục 23: thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn; Đ53 chưa làm, thu hồi vẫn ở mọi danh sách. Chốt thêm: (1) `ioc-source delete` từ chối ID không có danh sách, để gõ nhầm không để lại dấu đã xoá. Sửa theo: mục 21.7 (hành vi của lệnh). (2) Lời của nút Thu hồi nói danh sách nguồn chỉ có hiệu lực lại khi nguồn phát hành bản mới hơn. Sửa theo: không, mục 26 chưa tả lời này. Sửa theo cho phần đã có mã ở mục 30: mục 3.4, 7, 8, [06.16 mục 6.1, 7, 10](16-detection-engine-va-luat.md). Chưa sửa theo: `GLOSSARY.md` "Thu hồi IoC" theo Đ53 (ticket 24).
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 22 (tự duyệt, 29/12/2026): lần giao bắt đầu hay thôi giữ phần gỡ mà không đổi dòng nào trước đó không để lại kiểm toán, dù mục 25.3 kể số giữ lại trong `ioc.source_apply`. Sửa theo: mục 21.1. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -825,7 +827,7 @@ Trong một giao dịch:
 5. Xoá trí nhớ của giá trị có `live_version` mới hơn lúc thu hồi (mục 23), trừ lượt `restore_only`. `live_version` là `modified` lớn nhất của riêng các đối tượng **còn hạn** mang giá trị; giá trị đã hết hạn thì không có. Dùng `source_version` (mọi đối tượng) thì một chỉ dấu được nguồn kết thúc bằng phiên bản mới, cùng một chỉ dấu cũ còn hạn mang đúng giá trị đó, ghép lại thành "phiên bản mới, còn hạn" và làm giá trị đã thu hồi sống lại.
 6. Tính kế hoạch trong Go (mục 21.2): giữ gì, thêm gì, sửa gì, gỡ gì.
 7. Ghi đúng phần thay đổi; tạo hay nối việc đối chiếu lùi (mục 22).
-8. Có thay đổi về thứ được đối chiếu thì tăng `rule.change_seq`, tăng `revision` và ghi kiểm toán `ioc.source_apply`. Không đổi gì thì không ghi gì: lượt quét đang chạy không bị bỏ.
+8. Có thay đổi về thứ được đối chiếu thì tăng `rule.change_seq`, tăng `revision` và ghi kiểm toán `ioc.source_apply`. Phần gỡ bắt đầu hay thôi bị giữ mà không dòng nào đổi thì chỉ ghi kiểm toán. Ngoài ra không ghi gì: lượt quét đang chạy không bị bỏ.
 
 Khoá ở bước 1 làm lượt ghi kết quả của đối chiếu phải chờ. Đo ở [06.22 mục 48](22-integration-service.md#48-nguồn-ioc-kiểm-tra-bản-nháp): đọc 20.000 dòng mất vài chục mili-giây, lần đầu ghi 20.000 giá trị cùng việc đối chiếu lùi mất khoảng 1 giây. Chờ không làm mất phát hiện: lát đang đọc được đọc lại bằng danh sách mới.
 

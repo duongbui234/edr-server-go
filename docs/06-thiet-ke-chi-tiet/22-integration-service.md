@@ -86,6 +86,8 @@
 **Thay đổi 28/12/2026** Theo review độc lập ticket 21 (tự duyệt, 28/12/2026). (1) Server TAXII hay thiết bị đứng giữa làm mật khẩu, token rơi vào log của Integration Service được, bằng cách chép header `Authorization` vào một phản hồi hỏng (đã tái hiện bằng test). Lỗi của client giờ chỉ ghi kiểu lỗi, mỗi yêu cầu một kết nối. Sửa theo: mục 44.1. (2) Thêm trần 100.000 phần tử một trang. Sửa theo: mục 37.4. (3) Trường `secret` của `SaveIocSourceRequest` là `bytes` để hai bên xoá được khỏi bộ nhớ; hợp đồng này chưa phát hành. Sửa theo: mục 41.2. (4) Form sửa nguồn gặp `INTEGRATION_VERSION_CONFLICT` thì tải lại cấu hình, để mở lại form thấy bản mới.
 **Thay đổi 28/12/2026** Theo ticket 22, kéo theo lịch và giao sang bộ phát hiện (tự duyệt, 28/12/2026). Đã có mã: bản chép (mục 36), vòng kéo, mốc, giao và giao lại (mục 38, 39.1–39.4), `mark_ioc_restored` trong `scripts/lab-restore.sh` (mục 44.3), số đo và cấu hình (mục 44), hai RPC của bộ phát hiện ([06.17 mục 20–22](17-ioc.md#20-dữ-liệu)). Chạy sớm vì ticket 22 cần mới đúng: (1) câu nhận việc ở mục 39.1 đã đòi kéo toàn bộ theo đêm (ticket 23). (2) Chốt chặn mất quá nửa và trần nằm trong lần giao (ticket 23, 25): Integration Service ghi `held_*`, số đo và log, nhưng trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo. (3) Thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn (một phần ticket 24). Khác bản trước hoặc chốt thêm: (4) lỗi kho trong lượt kéo mang mã `STORE_REJECTED` để được giãn như mọi lỗi. Sửa theo: mục 37.5. (5) Đối tượng lồng quá sâu đọc được `id` vẫn tính là đã thấy. Sửa theo: mục 37.4. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 04.3 mục 7, 8, 9.11, 11.7, `GLOSSARY.md` ("Bản chép nguồn"); việc này giải quyết phần Chưa sửa theo của dòng ticket 21. Chưa sửa theo: [06.19](19-alert-management.md) (hai luật cảnh báo hệ thống, ticket 26).
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 22 (tự duyệt, 29/12/2026); mỗi lỗi đã tái hiện bằng test. (1) Lưu cấu hình trong lúc một lượt đang chạy bị lượt đó ghi đè giờ hẹn, nên cấu hình vừa sửa có thể đợi cả chu kỳ. Sửa theo: mục 38.2. (2) Trần 100.000 giá trị áp ngay lúc đọc và trong bản chép, không chỉ ở lần giao. Sửa theo: mục 36, 37.4, 39.4. (3) Đổi URL thì lượt toàn bộ đầu tiên ghi đè bản chép cũ, cột `mirror_version` trong `00003` (chưa phát hành nên sửa tại chỗ). Sửa theo: mục 36, 39.4. (4) Giao lại hỏng vì lỗi tạm thời thì thử lại sau 5 phút, không đợi một ngày. (5) Việc ghi của vòng kéo lúc dừng nằm trong ngân sách dừng. Sửa theo: mục 39.4. (6) Bộ phát hiện ghi kiểm toán khi phần gỡ bắt đầu hay thôi bị giữ. Sửa theo: [06.17 mục 21.1](17-ioc.md#211-một-lần-giao). Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2661,6 +2663,7 @@ CREATE TABLE ioc_source_state (
   claimed_until     timestamptz,                        -- Quá giờ này bản khác được nhận.
   added_mark        text NOT NULL DEFAULT '' CHECK (length(added_mark) <= 64), -- X-TAXII-Date-Added-Last, nguyên văn.
   full_id           uuid,                               -- ID của lần kéo toàn bộ gần nhất đã vào bản chép.
+  mirror_version    integer,                            -- content_version của lần đó: khác thì bản chép thuộc URL cũ.
   last_attempt_at   timestamptz,
   last_ok_at        timestamptz,                        -- Lần gần nhất Detection engine đã nhận.
   last_full_ok_at   timestamptz,                        -- Như trên, với lần kéo toàn bộ.
@@ -2718,7 +2721,7 @@ SET LOCAL lock_timeout = '5s';
 DROP TABLE ioc_source_deleted, ioc_source_object, ioc_source_state, ioc_source;
 ```
 
-Dữ liệu sẵn có: bốn bảng mới, không backfill. Ai xoá: bản chép đi theo nguồn; đối tượng không còn ở lần kéo toàn bộ bị xoá (mục 39.4); `ioc_source_deleted` giữ mãi. Bản chép giữ tối đa 100.000 đối tượng mỗi nguồn, mới nhất theo `modified`.
+Dữ liệu sẵn có: bốn bảng mới, không backfill. Ai xoá: bản chép đi theo nguồn; đối tượng không còn ở lần kéo toàn bộ bị xoá (mục 39.4); `ioc_source_deleted` giữ mãi. Bản chép giữ tối đa 100.000 đối tượng và 100.000 giá trị mỗi nguồn, từ đối tượng mới nhất theo `modified`.
 
 `alert_outbox` không đổi lược đồ: cột `connection` nhận `ioc:<tên nguồn>`.
 
@@ -2770,6 +2773,7 @@ Authorization: Basic … | Bearer …
 | `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
 | Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng. Đọc được `id` thì đối tượng vẫn tính là đã thấy, nên lượt kéo toàn bộ không gỡ bản tốt đang giữ |
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
+| Giá trị giữ trong bản chép một nguồn | 100.000, từ đối tượng mới nhất theo `modified`; đối tượng không có giá trị không bị trần này cắt | Phần cũ hơn không được giữ, đếm vào `dropped` |
 | Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
 
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
@@ -2837,6 +2841,8 @@ Bật nguồn đang bật hay tắt nguồn đang tắt trả bản hiện có, 
 
 Mọi lượt hỏng ở bước 2–4 ghi mã lỗi, `failing_since` (nếu đang trống), `failures + 1`, `next_pull_at = now() + min(5 phút × 2^(failures−1), chu kỳ)`, và nhả việc. Lượt kéo **toàn bộ** hỏng còn đặt `next_full_at = now() + 1 giờ`, để trong một giờ đó kéo phần mới vẫn chạy: một lần kéo đêm luôn hỏng không được chặn IoC mới. Server trả 429 có `Retry-After` thì `next_pull_at = now() + max(giãn dần, min(Retry-After, 1 giờ))` và `next_full_at` không sớm hơn mốc đó; `Retry-After: 0` hay một ngày đã qua vì vậy không làm gọi dồn.
 
+Lưu cấu hình trong lúc một lượt đang chạy thì kết quả giờ hẹn của lượt đó bị bỏ: lượt hỏng chỉ nhả việc, không ghi mã lỗi hay giãn lần thử; lượt được thì ghi số liệu và mốc nhưng không dời `next_pull_at`, `next_full_at`. Lời lưu đặt `failures = 0`. Nhờ vậy cấu hình vừa sửa được thử ngay, không phải đợi hết một chu kỳ tính từ lượt của cấu hình cũ.
+
 ## 39. Lượt kéo
 
 ### 39.1 Nhận việc
@@ -2889,16 +2895,28 @@ ON CONFLICT (source_id, object_id) DO UPDATE SET
   modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
   vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
   first_seen_at = CASE WHEN o.modified = EXCLUDED.modified THEN o.first_seen_at ELSE now() END
-WHERE EXCLUDED.modified >= o.modified;
+-- $3 = đúng khi lượt kéo toàn bộ gặp mirror_version khác content_version: URL đã đổi, hai
+-- collection dùng chung id được và bản của collection mới đè bất kể modified.
+WHERE $3::boolean OR EXCLUDED.modified >= o.modified;
 
 -- Chỉ ở lần kéo toàn bộ: bỏ đối tượng không còn thấy. $2 = mọi object_id đọc được của lượt
 -- này, gồm cả đối tượng hỏng.
 DELETE FROM ioc_source_object AS o WHERE o.source_id = $1
   AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS seen(id) WHERE seen.id = o.object_id);
 
--- Trần bản chép: giữ 100.000 đối tượng mới nhất.
-DELETE FROM ioc_source_object WHERE source_id = $1 AND object_id IN (
-  SELECT object_id FROM ioc_source_object WHERE source_id = $1 ORDER BY modified DESC, object_id OFFSET 100000);
+-- Trần bản chép, từ đối tượng mới nhất: $2 = 100.000 đối tượng, $3 = 100.000 giá trị. Đối tượng
+-- không có giá trị (đã thu hồi, mẫu không nhận) không bị trần giá trị cắt. Kết quả đếm vào dropped.
+WITH ranked AS (
+  SELECT object_id, cardinality(vals) AS n, row_number() OVER w AS place, sum(cardinality(vals)) OVER w AS total
+  FROM ioc_source_object WHERE source_id = $1 WINDOW w AS (ORDER BY modified DESC, object_id)
+), gone AS (
+  DELETE FROM ioc_source_object AS o USING ranked AS r
+  WHERE o.source_id = $1 AND o.object_id = r.object_id AND (r.place > $2 OR (r.total > $3 AND r.n > 0))
+  RETURNING r.n
+) SELECT coalesce(sum(greatest(n, 1)), 0) FROM gone;
+
+-- Chỉ ở lần kéo toàn bộ: nhớ bản chép thuộc content_version nào ($2).
+UPDATE ioc_source_state SET mirror_version = $2 WHERE source_id = $1;
 
 -- Cùng giao dịch: đang chờ xác nhận thì số đã hiện cho Administrator có thể không còn đúng với bản
 -- chép. Lần giao ghi lại held_* đặt cờ này về sai.
@@ -2931,7 +2949,7 @@ Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình
 
 Sau **mỗi** lượt kéo thành công đều giao, kể cả khi bản chép không đổi: Detection engine vừa khôi phục được nạp lại, và lần giao không đổi gì thì không tốn gì.
 
-**Giao lại hằng ngày.** Lúc khởi động và mỗi 24 giờ, vòng bảo trì giao bản chép của mọi nguồn đã từng giao được, **kể cả nguồn đang tắt hay đang hỏng**: nếu chỉ giao sau lượt kéo thành công thì Detection engine khôi phục về bản cũ không lấy lại được IoC của những nguồn đó. Lượt này mang `restore_only`: Detection engine chỉ thêm giá trị thiếu và gia hạn, không gỡ, không rút hạn, và đặt cờ giữ nếu bản chép làm mất quá nửa; lượt kéo kế mới ghi `held_*` ([06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi)), vì bản chép có thể chứa phần gỡ chưa được giao. Trước khi gọi chỉ kiểm `content_version` và `claim_id`; không đổi mốc, `last_ok_at`, `failing_since` hay `held_*`. Nhận việc bằng câu riêng:
+**Giao lại hằng ngày.** Lúc khởi động và mỗi 24 giờ (còn nguồn giao hỏng vì lỗi tạm thời, như Detection engine chưa lên, thì sau 5 phút), vòng bảo trì giao bản chép của mọi nguồn đã từng giao được, **kể cả nguồn đang tắt hay đang hỏng**: nếu chỉ giao sau lượt kéo thành công thì Detection engine khôi phục về bản cũ không lấy lại được IoC của những nguồn đó. Lượt này mang `restore_only`: Detection engine chỉ thêm giá trị thiếu và gia hạn, không gỡ, không rút hạn, và đặt cờ giữ nếu bản chép làm mất quá nửa; lượt kéo kế mới ghi `held_*` ([06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi)), vì bản chép có thể chứa phần gỡ chưa được giao. Trước khi gọi chỉ kiểm `content_version` và `claim_id`; không đổi mốc, `last_ok_at`, `failing_since` hay `held_*`. Nhận việc bằng câu riêng:
 
 ```sql
 -- Nhận một nguồn cho lượt giao lại. $1 claim, $2 số giây giữ (900 như lượt kéo, không phải hạn lời
@@ -2944,6 +2962,8 @@ RETURNING source_id;
 ```
 
 Lượt giao lại và lượt xác nhận nhả việc (`claim_id`, `claimed_until` về NULL) khi xong, kể cả khi hỏng; không nhả thì nguồn bị chiếm tới 15 phút.
+
+**Lúc service dừng.** Lời gọi TAXII và Detection engine đang chạy bị cắt. Giao dịch ghi kết quả được thêm một nửa, lần nhả việc một phần tư ngân sách dừng của vòng kéo (bằng phần drain của `EDR_SHUTDOWN_TIMEOUT`), rồi bị huỷ.
 
 ### 39.5 Bản kéo chờ xác nhận
 

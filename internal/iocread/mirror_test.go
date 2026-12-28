@@ -31,7 +31,7 @@ func TestObjectsKeepsOneEntryPerID(t *testing.T) {
 		json.RawMessage(`{"type":"identity","id":"identity--1"}`),
 	}
 
-	got, unreadable := iocread.Objects(objects)
+	got, unreadable := iocread.Objects(objects, 100)
 
 	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	require.Zero(t, unreadable)
@@ -62,7 +62,7 @@ func TestObjectsMarksBrokenObjects(t *testing.T) {
 		json.RawMessage(`42`),
 	}
 
-	got, unreadable := iocread.Objects(objects)
+	got, unreadable := iocread.Objects(objects, 100)
 
 	require.Equal(t, 2, unreadable)
 	bad := map[string]bool{}
@@ -80,9 +80,37 @@ func TestObjectsMergesSameVersionWithDifferentPatterns(t *testing.T) {
 		indicator("[ipv4-addr:value = '203.0.113.9' OR ipv4-addr:value = '198.51.100.7']"),
 	}
 
-	got, unreadable := iocread.Objects(objects)
+	got, unreadable := iocread.Objects(objects, 100)
 
 	require.Zero(t, unreadable)
 	require.Len(t, got, 1)
 	require.Equal(t, []iocread.Value{{Value: "203.0.113.9", Kind: "ip"}, {Value: "198.51.100.7", Kind: "ip"}}, got[0].Values)
+}
+
+// Trần số giá trị giữ các đối tượng mới nhất; phần cũ hơn chỉ còn số đếm, kể cả đối tượng nhỏ đứng sau đối tượng
+// không vừa.
+func TestObjectsKeepsTheNewestValuesUpToTheLimit(t *testing.T) {
+	object := func(n int, modified, pattern string) json.RawMessage {
+		return indicator(pattern, map[string]any{"id": fmt.Sprintf("indicator--%d", n), "modified": modified})
+	}
+	two := func(a, b int) string {
+		return fmt.Sprintf("[ipv4-addr:value = '203.0.113.%d' OR ipv4-addr:value = '203.0.113.%d']", a, b)
+	}
+	objects := []json.RawMessage{
+		object(1, "2026-12-21T00:00:00Z", "[ipv4-addr:value = '203.0.113.1']"),
+		object(2, "2026-12-23T00:00:00Z", two(2, 3)),
+		object(3, "2026-12-22T00:00:00Z", two(4, 5)),
+	}
+
+	got, unreadable := iocread.Objects(objects, 3)
+
+	require.Zero(t, unreadable)
+	require.Len(t, got, 3)
+	require.Equal(t, "indicator--2", got[0].ID)
+	require.Len(t, got[0].Values, 2)
+	require.Zero(t, got[0].Over)
+	for _, over := range got[1:] {
+		require.Empty(t, over.Values, over.ID)
+	}
+	require.Equal(t, []int{2, 1}, []int{got[1].Over, got[2].Over})
 }

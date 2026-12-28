@@ -226,6 +226,7 @@ func TestSourceDeliveryHoldsAListThatWouldLoseHalf(t *testing.T) {
 	source := uuid.New()
 	l.deliver(t, source, "Nguồn thử", sourceIocs(versionOne, ipOne, ipTwo, ipThree, shaOne))
 	short := sourceIocs(versionTwo, ipOne)
+	seq := l.ruleSeq(t)
 
 	for range 2 { // Lần sau cũng vậy: giữ không tự hết.
 		resp := l.deliver(t, source, "Nguồn thử", short)
@@ -237,7 +238,12 @@ func TestSourceDeliveryHoldsAListThatWouldLoseHalf(t *testing.T) {
 	}
 	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_list WHERE held`))
 	require.Len(t, l.active(t), 4)
-	require.Equal(t, 1, l.applied(t), "lần bị giữ không đổi thứ được đối chiếu")
+	// Chỉ lần bắt đầu giữ được ghi kiểm toán; nó không đổi thứ được đối chiếu nên lượt quét đang chạy không bị bỏ.
+	require.Equal(t, 2, l.applied(t))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.source_apply'
+		AND details->>'held' = 'true' AND details->>'would_remove' = '3' AND details->>'removed' = '0'`))
+	require.Equal(t, seq, l.ruleSeq(t))
+	require.Equal(t, 1, l.number(t, `SELECT revision FROM ioc_list`))
 
 	// Read-only không xác nhận được.
 	header := sourceHeader(source, "Nguồn thử", len(short))

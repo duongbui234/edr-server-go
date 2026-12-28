@@ -10,6 +10,7 @@ package integrationservice
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -36,6 +37,7 @@ const (
 	iocTick           = 5 * time.Second // Nhịp tìm nguồn đến hạn.
 	iocPullWorkers    = 2               // Số lượt kéo chạy cùng lúc; mỗi lượt giữ tới trăm nghìn đối tượng trong bộ nhớ.
 	iocRedeliverEvery = 24 * time.Hour  // Nhịp giao lại mọi bản chép.
+	iocRedeliverRetry = 5 * time.Minute // Lần giao lại có nguồn hỏng vì lỗi tạm thời thì làm lại sau từng này.
 	iocReportEvery    = 60 * time.Second
 	// iocApplyDeadline là hạn của lời gọi ApplySourceIocList.
 	iocApplyDeadline = 60 * time.Second
@@ -43,6 +45,9 @@ const (
 	iocDeliveryLimit = 100 * time.Second
 	// iocCleanupDeadline là hạn của lần ghi sau khi lượt đã xong hay bị huỷ: nhả việc, ghi lỗi.
 	iocCleanupDeadline = 3 * time.Second
+	iocStopTimeout     = 10 * time.Second // Ngân sách dừng khi bên gọi không đặt.
+	// maxMirrorValues là số giá trị nhiều nhất bản chép giữ cho một nguồn (mục 37.4): bằng số giá trị một lần giao.
+	maxMirrorValues = detection.MaxSourceDelivery
 	// iocMarkOverlap: kéo phần mới lùi lại từng này để bắt đối tượng server ghi trễ (Đ43).
 	iocMarkOverlap = 5 * time.Minute
 )
@@ -63,6 +68,11 @@ type IocLoopOptions struct {
 	Now          func() time.Time   // Đồng hồ của tiến trình.
 	Metrics      *IocMetrics        // Số đo edr_ioc_source_*; nil: không đăng ký.
 	Tick         time.Duration      // Nhịp tìm nguồn đến hạn; 0 là 5 giây.
+	// MaxMirrorValues là số giá trị nhiều nhất bản chép giữ cho một nguồn; 0 là 100.000 (mục 37.4). Test đặt nhỏ.
+	MaxMirrorValues int
+	// StopTimeout là ngân sách của việc dừng, lấy từ EDR_SHUTDOWN_TIMEOUT: lượt đang ghi kết quả được thêm một nửa,
+	// việc nhả nguồn một phần tư. 0 là 10 giây. Thiếu nó thì một PostgreSQL treo giữ tiến trình quá hạn dừng.
+	StopTimeout time.Duration
 }
 
 // IocLoop kéo các nguồn IoC đang bật. Chạy được nhiều bản cùng lúc: claim_id cho một nguồn đúng một bản.
@@ -76,6 +86,8 @@ type IocLoop struct {
 	now       func() time.Time
 	metrics   *IocMetrics
 	tick      time.Duration
+	maxValues int           // Trần giá trị của bản chép.
+	stop      time.Duration // Ngân sách dừng.
 }
 
 // NewIocLoop dựng vòng kéo trên store.
@@ -90,10 +102,19 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	if metrics == nil {
 		metrics = NewIocMetrics(nil)
 	}
+	maxValues := options.MaxMirrorValues
+	if maxValues == 0 {
+		maxValues = maxMirrorValues
+	}
+	stop := options.StopTimeout
+	if stop == 0 {
+		stop = iocStopTimeout
+	}
 	return &IocLoop{
 		store: store, log: options.Log, keyDir: options.SecretKeyDir,
 		taxii:     taxii.NewClient(dialer, taxii.Limits{}), // Trần mặc định của mục 37.4.
 		detection: options.Detection, location: options.Location, now: options.Now, metrics: metrics, tick: tick,
+		maxValues: maxValues, stop: stop,
 	}
 }
 
@@ -102,7 +123,7 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 func (l *IocLoop) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	workers.Go(func() { l.every(ctx, iocRedeliverEvery, "giao lại các nguồn IoC", l.Redeliver) })
+	workers.Go(func() { l.redeliverLoop(ctx) })
 	workers.Go(func() { l.every(ctx, iocReportEvery, "đọc số liệu nguồn IoC", l.Report) })
 
 	slots := make(chan struct{}, iocPullWorkers)
@@ -157,6 +178,42 @@ func (l *IocLoop) every(ctx context.Context, period time.Duration, what string, 
 	}
 }
 
+// redeliverLoop gọi Redeliver ngay rồi mỗi ngày, tới khi ctx bị huỷ. Lần nào còn nguồn chưa giao được vì lỗi tạm thời
+// thì làm lại sau năm phút: lúc khởi động, Detection engine chưa lên mà phải đợi một ngày thì một bản Detection engine
+// vừa khôi phục thiếu IoC suốt ngày đó.
+func (l *IocLoop) redeliverLoop(ctx context.Context) {
+	timer := time.NewTimer(0) // Lần đầu chạy ngay.
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		next := iocRedeliverEvery
+		if err := l.Redeliver(ctx); err != nil && ctx.Err() == nil {
+			l.log.WarnContext(ctx, "giao lại các nguồn IoC", "err", err, "retry_in", iocRedeliverRetry)
+			next = iocRedeliverRetry
+		}
+		timer.Reset(next)
+	}
+}
+
+// outlive trả một context cho việc ghi phải xong dù service đang dừng: nó hết hạn sau limit kể từ bây giờ, hoặc grace
+// sau khi ctx bị huỷ, tuỳ cái nào tới trước. ctx là của vòng kéo; cancel của kết quả phải được gọi.
+func outlive(ctx context.Context, limit, grace time.Duration) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	// ctx đã bị huỷ sẵn thì hàm này chạy ngay, nên việc bắt đầu lúc đang dừng cũng chỉ có grace.
+	stop := context.AfterFunc(ctx, func() {
+		sleep(out, grace) // Trả về sớm khi việc ghi đã xong.
+		cancel()
+	})
+	return out, func() {
+		stop()
+		cancel()
+	}
+}
+
 // PullOne nhận một nguồn đến hạn và chạy trọn lượt kéo của nó. Trả false khi không có nguồn nào đến hạn. Kết quả của
 // lượt, kể cả lỗi, nằm ở tình trạng nguồn và log; err chỉ khác nil khi không nhận được việc.
 func (l *IocLoop) PullOne(ctx context.Context) (bool, error) {
@@ -174,6 +231,7 @@ type pullReport struct {
 	pages    int           // Số trang đã đọc.
 	objects  int           // Số đối tượng đã đọc.
 	held     bool          // Phần gỡ bị giữ.
+	version  uint64        // version của cấu hình lượt này đọc; 0 khi chưa đọc được.
 }
 
 // deliveryError đánh dấu lỗi của lời gọi Detection engine, để không lẫn với lỗi đọc nguồn hay lỗi kho.
@@ -214,7 +272,7 @@ func (l *IocLoop) pull(ctx context.Context, job iocJob) {
 	}
 	report, err := l.run(ctx, job, start)
 	// Việc dọn dẹp sau lượt vẫn phải chạy khi service đang dừng.
-	after, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocCleanupDeadline)
+	after, cancel := outlive(ctx, iocCleanupDeadline, l.stop/4)
 	defer cancel()
 	attrs := []any{"source_id", job.id, "kind", kind, "pages", report.pages, "objects", report.objects, "duration", l.now().Sub(start)}
 	switch {
@@ -236,7 +294,7 @@ func (l *IocLoop) pull(ctx context.Context, job iocJob) {
 		l.metrics.pulls.WithLabelValues(kind, pullError).Inc()
 		// Lỗi của client TAXII không mang URL đầy đủ, header hay nội dung server trả.
 		l.log.WarnContext(ctx, "kéo nguồn IoC hỏng", append(attrs, "error_code", code, "err", err)...)
-		if failed := l.store.failIocPull(after, job, code, iocRetryDelay(job.failures, report.interval, asked), asked > 0); failed != nil {
+		if failed := l.store.failIocPull(after, job, report.version, code, iocRetryDelay(job.failures, report.interval, asked), asked > 0); failed != nil {
 			l.log.ErrorContext(ctx, "không ghi được lượt kéo hỏng", "source_id", job.id, "err", failed)
 		}
 		return // failIocPull đã nhả việc.
@@ -257,6 +315,7 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 		return report, err
 	}
 	report.interval = time.Duration(source.IntervalSeconds) * time.Second
+	report.version = source.Version
 	result, err := l.read(ctx, source, job, start)
 	report.pages, report.objects = result.Pages, len(result.Objects)
 	kind := pullKindIncremental
@@ -267,7 +326,7 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	if err != nil {
 		return report, err // Lượt đọc hỏng thì không áp gì, kể cả các trang đã đọc.
 	}
-	cut, err := l.store.applyIocMirror(ctx, job, source.ContentVersion, readMirror(result))
+	cut, err := l.store.applyIocMirror(ctx, job, source.ContentVersion, readMirror(result, l.maxValues), l.maxValues)
 	if err != nil {
 		return report, err
 	}
@@ -295,14 +354,19 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 		taxii.Query{AddedAfter: added})
 }
 
-// readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4).
-func readMirror(result taxii.Result) mirrorPull {
-	objects, unreadable := iocread.Objects(result.Objects)
+// readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4). Giá trị vượt maxValues, tính từ
+// đối tượng mới nhất, không được giữ.
+func readMirror(result taxii.Result, maxValues int) mirrorPull {
+	objects, unreadable := iocread.Objects(result.Objects, maxValues)
 	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}}
 	for _, object := range objects {
 		out.seen = append(out.seen, object.ID)
 		if object.Bad {
 			out.bad++ // Không ghi: bản tốt đang giữ, nếu có, ở lại.
+			continue
+		}
+		if object.Over > 0 {
+			out.over += object.Over // Không ghi: ghi vào thì trần bản chép cũng cắt ngay.
 			continue
 		}
 		row := mirrorRow{
@@ -335,7 +399,7 @@ func readMirror(result taxii.Result) mirrorPull {
 // Trả held khi Detection engine giữ phần gỡ.
 func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, result taxii.Result, cut int) (bool, error) {
 	// Giao dịch không theo ctx: service dừng lúc Detection engine vừa commit thì vẫn ghi được bước 5.
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocDeliveryLimit)
+	txCtx, cancel := outlive(ctx, iocDeliveryLimit, l.stop/2)
 	defer cancel()
 	tx, err := l.store.iocLoopTx(txCtx, iocDeliveryIdle)
 	if err != nil {
@@ -379,6 +443,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 		dropped: total - len(values) + int(resp.GetDropped()) + result.Dropped + cut,
 		skipped: skipped,
 		held:    resp.GetHeld(), current: int(resp.GetCurrent()), removing: int(resp.GetWouldRemove()),
+		stale: source.Version != read.Version,
 	})
 }
 
@@ -433,12 +498,14 @@ func (l *IocLoop) send(ctx context.Context, source iocSource, values []iocValue,
 
 // Redeliver giao lại bản chép của mọi nguồn đã từng giao được, kể cả nguồn đang tắt hay đang hỏng, với restore_only:
 // Detection engine chỉ thêm giá trị thiếu và gia hạn. Không đổi mốc hay tình trạng. Nguồn đang có lượt khác giữ thì bỏ
-// qua, lần sau giao lại.
+// qua, lần sau giao lại. Trả lỗi khi còn nguồn hỏng vì lỗi thử lại được; lỗi mà thử lại không khỏi (tên danh sách đã bị
+// dùng, nguồn đã xoá, Detection engine từ chối dữ liệu) chỉ ghi log.
 func (l *IocLoop) Redeliver(ctx context.Context) error {
 	ids, err := l.store.iocRedeliverable(ctx)
 	if err != nil {
 		return err
 	}
+	failed := 0 // Số nguồn đáng thử lại sớm.
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -451,15 +518,23 @@ func (l *IocLoop) Redeliver(ctx context.Context) error {
 			continue
 		}
 		err = l.restore(ctx, id, claim)
-		after, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocCleanupDeadline)
+		after, cancel := outlive(ctx, iocCleanupDeadline, l.stop/4)
 		released := l.store.releaseIocSource(after, id, claim)
 		cancel()
 		if err != nil && !errors.Is(err, errIocRunDropped) && ctx.Err() == nil {
 			l.log.WarnContext(ctx, "không giao lại được bản chép nguồn IoC", "source_id", id, "err", err)
+			switch iocFailureCode(err) {
+			case contract.CodeIocListNameTaken, contract.CodeIocSourceDeleted, contract.CodeDetectionRejected:
+			default:
+				failed++
+			}
 		}
 		if released != nil {
 			l.log.WarnContext(ctx, "không nhả được việc, chờ hết hạn giữ", "source_id", id, "err", released)
 		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d nguồn IoC chưa giao lại được", failed)
 	}
 	return nil
 }
@@ -470,7 +545,7 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), iocDeliveryLimit)
+	txCtx, cancel := outlive(ctx, iocDeliveryLimit, l.stop/2)
 	defer cancel()
 	tx, err := l.store.iocLoopTx(txCtx, iocDeliveryIdle)
 	if err != nil {

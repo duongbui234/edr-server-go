@@ -255,13 +255,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	iocMetrics := NewIocMetrics(rt.Metrics)
 	// Vòng kéo nguồn IoC (06.22 mục 39), tách hẳn SIEM và email: nguồn treo không làm chậm hai phần đó.
 	iocLoop := NewIocLoop(store, IocLoopOptions{
-		Log:          rt.Log,           // Logger đã gắn tên dịch vụ.
-		SecretKeyDir: cfg.SecretKeyDir, // Volume khoá bí mật.
-		Policy:       policy,           // Chung với SIEM: chặn mạng và máy chủ EDR.
-		Detection:    iocDetection,     // nil: mọi lượt báo DETECTION_UNAVAILABLE.
-		Location:     zone,             // Giờ kéo toàn bộ 01:00.
-		Now:          time.Now,         // Đồng hồ thật.
-		Metrics:      iocMetrics,       // Số đo edr_ioc_source_*.
+		Log:          rt.Log,             // Logger đã gắn tên dịch vụ.
+		SecretKeyDir: cfg.SecretKeyDir,   // Volume khoá bí mật.
+		Policy:       policy,             // Chung với SIEM: chặn mạng và máy chủ EDR.
+		Detection:    iocDetection,       // nil: mọi lượt báo DETECTION_UNAVAILABLE.
+		Location:     zone,               // Giờ kéo toàn bộ 01:00.
+		Now:          time.Now,           // Đồng hồ thật.
+		Metrics:      iocMetrics,         // Số đo edr_ioc_source_*.
+		StopTimeout:  cfg.DrainTimeout(), // Dừng cùng lúc với cổng gRPC.
 	})
 	server := NewGRPCServer(store, identity, ServerOptions{
 		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
