@@ -30,8 +30,9 @@ const (
 	// iocTestHold là thời gian giữ việc của một lần kéo thử. Tiến trình chết giữa chừng thì
 	// nguồn tự được nhả sau đó.
 	iocTestHold = 60 * time.Second
-	// iocTestSlots là số lần kéo thử chạy cùng lúc trong một bản service: mỗi lần giữ tới
-	// hàng chục MiB, nên bấm liền nhiều nguồn không được cộng dồn không giới hạn (Đ48).
+	// iocTestSlots là số lần kéo thử chạy cùng lúc trong một bản service: với server trả dữ liệu
+	// lớn, mỗi lần giữ tới hàng trăm MiB (trần tổng byte, mục 37.4), nên bấm liền nhiều nguồn
+	// không được cộng dồn không giới hạn (Đ48).
 	iocTestSlots = 2
 )
 
@@ -70,6 +71,7 @@ func (s iocSourceAdmin) ListIocSources(ctx context.Context, req *integrationv1.L
 // SOURCE_BUSY); ALREADY_EXISTS khi trùng tên; FAILED_PRECONDITION khi đã đủ 20 nguồn;
 // UNAVAILABLE khi không ghi được kho, kiểm toán hay chưa có tệp khoá.
 func (s iocSourceAdmin) SaveIocSource(ctx context.Context, req *integrationv1.SaveIocSourceRequest) (*integrationv1.SaveIocSourceResponse, error) {
+	defer clear(req.GetSecret()) // Bí mật trong yêu cầu được xoá ở mọi nhánh, kể cả khi bị từ chối.
 	who, err := requireAdmin(req.GetActor())
 	if err != nil {
 		return nil, err
@@ -91,7 +93,6 @@ func (s iocSourceAdmin) SaveIocSource(ctx context.Context, req *integrationv1.Sa
 		s.recordIocRefusal(ctx, iocEvent(who, request, action, object, reason, details))
 	}
 	draft, violations := parseIocDraft(req)
-	defer draft.clear()
 	if len(violations) > 0 {
 		refuse("validation_failed", map[string]any{"fields": violations})
 		return nil, validationError(violations)

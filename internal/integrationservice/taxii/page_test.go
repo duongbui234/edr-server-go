@@ -27,7 +27,7 @@ func TestParseEnvelopeReadsObjectsVerbatim(t *testing.T) {
 	body := `{ "more" : true, "next":"trang-2",
 	  "objects": [ {"type":"indicator","id":"a","pattern":"[x]"} ,
 	               {"type":"identity","id":"b","list":[1,{"c":"]}"}]} ] }`
-	page, err := parseEnvelope([]byte(body), maxDepth)
+	page, err := parseEnvelope([]byte(body), maxDepth, 100_000)
 	require.NoError(t, err)
 	require.True(t, page.more)
 	require.Equal(t, "trang-2", page.next)
@@ -46,7 +46,7 @@ func TestParseEnvelopeAcceptsEmptyEnvelope(t *testing.T) {
 		"trường lạ rất sâu": `{"extra":` + strings.Repeat("[", 20000) + strings.Repeat("]", 20000) + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			page, err := parseEnvelope([]byte(body), maxDepth)
+			page, err := parseEnvelope([]byte(body), maxDepth, 100_000)
 			require.NoError(t, err)
 			require.False(t, page.more)
 			require.Empty(t, page.next)
@@ -58,7 +58,7 @@ func TestParseEnvelopeAcceptsEmptyEnvelope(t *testing.T) {
 func TestParseEnvelopeSetsAsideDeepAndNonObjects(t *testing.T) {
 	good := `{"type":"indicator","id":"tot"}`
 	body := `{"objects":[` + strings.Join([]string{nested(maxDepth), nested(maxDepth + 1), nested(20000), `7`, `"chữ"`, `[1]`, `null`, good}, ",") + `]}`
-	page, err := parseEnvelope([]byte(body), maxDepth)
+	page, err := parseEnvelope([]byte(body), maxDepth, 100_000)
 	require.NoError(t, err) // Một đối tượng xấu không làm hỏng cả trang (06.22 mục 37.4).
 	require.Equal(t, []string{nested(maxDepth), good}, asStrings(page.objects))
 	require.Equal(t, 6, page.bad)
@@ -80,7 +80,7 @@ func TestParseEnvelopeRejectsWhatIsNotAnEnvelope(t *testing.T) {
 		"thiếu dấu phẩy":        `{"objects":[{} {}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := parseEnvelope([]byte(body), maxDepth)
+			_, err := parseEnvelope([]byte(body), maxDepth, 100_000)
 			require.Error(t, err)
 		})
 	}
@@ -93,7 +93,7 @@ func FuzzParseEnvelope(f *testing.F) {
 	f.Add([]byte(`{"objects":[` + nested(40) + `,1,null]}`))
 	f.Add([]byte(`{}`))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		page, err := parseEnvelope(body, maxDepth)
+		page, err := parseEnvelope(body, maxDepth, 100_000)
 		if err != nil {
 			return
 		}

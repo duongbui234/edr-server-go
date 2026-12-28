@@ -5,6 +5,7 @@ package integrationservice_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -87,12 +88,12 @@ func (s *iocLab) request() *integrationv1.SaveIocSourceRequest {
 
 // basic và bearer đổi lời khai sang một cách đăng nhập kèm bí mật.
 func basic(req *integrationv1.SaveIocSourceRequest, user, password string) *integrationv1.SaveIocSourceRequest {
-	req.Settings.AuthKind, req.Settings.Username, req.Secret = integrationv1.IocAuthKind_IOC_AUTH_KIND_BASIC, user, &password
+	req.Settings.AuthKind, req.Settings.Username, req.Secret = integrationv1.IocAuthKind_IOC_AUTH_KIND_BASIC, user, []byte(password)
 	return req
 }
 
 func bearer(req *integrationv1.SaveIocSourceRequest, token string) *integrationv1.SaveIocSourceRequest {
-	req.Settings.AuthKind, req.Secret = integrationv1.IocAuthKind_IOC_AUTH_KIND_BEARER, &token
+	req.Settings.AuthKind, req.Secret = integrationv1.IocAuthKind_IOC_AUTH_KIND_BEARER, []byte(token)
 	return req
 }
 
@@ -458,6 +459,8 @@ func TestIOCSourceSecretNeverLeaves(t *testing.T) {
 		"phản hồi": saved.String() + rejected.String() + listed.String() + unreadable.String() + s.status().String(),
 	} {
 		require.NotContains(t, where, secret, name)
+		// Dạng nằm trong header Authorization cũng là bí mật: base64 đọc ngược được ngay.
+		require.NotContains(t, where, base64.StdEncoding.EncodeToString([]byte("edr:"+secret)), name)
 	}
 	// Nhật ký kiểm toán không mang URL đầy đủ.
 	for _, row := range s.audits(t) {

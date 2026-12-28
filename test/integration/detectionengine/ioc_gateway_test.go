@@ -27,7 +27,9 @@ import (
 )
 
 // allowIocWrite giả Identity & Access: phiên nào cũng là một SOC Analyst được ghi IoC.
-type allowIocWrite struct{ iam.IdentityAccessServiceClient }
+type allowIocWrite struct {
+	iam.IdentityAccessServiceClient
+}
 
 // Check trả danh tính đã kiểm cho hành động ioc.write.
 func (allowIocWrite) Check(_ context.Context, in *iam.CheckRequest, _ ...grpc.CallOption) (*iam.CheckResponse, error) {

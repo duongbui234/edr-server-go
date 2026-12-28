@@ -298,11 +298,11 @@ func readIocSourceBody(w http.ResponseWriter, r *http.Request, create bool) (*in
 		return nil, false
 	}
 	var version *uint64
-	var name, url, authKind, username, secret, caPEM *string
+	var name, url, authKind, username, caPEM *string
 	var interval, validity, sha256, sha1, md5, ip, maxIocs *uint32
 	for field, out := range map[string]any{
 		"version": &version, "name": &name, "url": &url, "auth_kind": &authKind, "username": &username,
-		"secret": &secret, "ca_pem": &caPEM, "interval_seconds": &interval, "validity_days": &validity,
+		"ca_pem": &caPEM, "interval_seconds": &interval, "validity_days": &validity,
 		"severity_sha256": &sha256, "severity_sha1": &sha1, "severity_md5": &md5, "severity_ip": &ip, "max_iocs": &maxIocs,
 	} {
 		if !body.take(field, out) {
@@ -320,11 +320,17 @@ func readIocSourceBody(w http.ResponseWriter, r *http.Request, create bool) (*in
 			IntervalSeconds: *interval, ValidityDays: *validity,
 			SeveritySha256: *sha256, SeveritySha1: *sha1, SeverityMd5: *md5, SeverityIp: *ip, MaxIocs: *maxIocs,
 		},
-		Secret: secret, // Vắng hay null: giữ bí mật đang lưu.
-		CaPem:  caPEM,  // Vắng: giữ CA đang có; chuỗi rỗng: dùng CA hệ thống.
+		CaPem: caPEM, // Vắng: giữ CA đang có; chuỗi rỗng: dùng CA hệ thống.
 	}
 	if version != nil {
 		out.Version = *version
+	}
+	// Đọc thẳng ra byte, không qua string, để xoá được. Vắng hay null: giữ bí mật đang lưu.
+	// Chuỗi rỗng đi tiếp để dịch vụ báo ô bắt buộc.
+	if raw, present := body["secret"]; present && string(raw) != "null" {
+		if out.Secret, ok = unquoteSecret(raw); !ok {
+			return nil, false
+		}
 	}
 	return out, true
 }

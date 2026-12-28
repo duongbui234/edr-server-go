@@ -50,14 +50,13 @@ func TestNormalizeCollectionURL(t *testing.T) {
 
 // saveRequest là một lời khai hợp lệ với đăng nhập Bearer; test sửa vài trường rồi parse.
 func saveRequest() *integrationv1.SaveIocSourceRequest {
-	secret := "token-1"
 	return &integrationv1.SaveIocSourceRequest{
 		Settings: &integrationv1.IocSourceSettings{
 			Name: "  CERT-A ", Url: "https://taxii.example/c", AuthKind: integrationv1.IocAuthKind_IOC_AUTH_KIND_BEARER,
 			IntervalSeconds: 3600, ValidityDays: 90, SeveritySha256: 4, SeveritySha1: 4, SeverityMd5: 4, SeverityIp: 3,
 			MaxIocs: 20000,
 		},
-		Secret: &secret,
+		Secret: []byte("token-1"),
 	}
 }
 
@@ -91,11 +90,10 @@ func TestParseIocDraft(t *testing.T) {
 		"không đăng nhập mà gửi bí mật": {func(r *integrationv1.SaveIocSourceRequest) {
 			r.Settings.AuthKind = integrationv1.IocAuthKind_IOC_AUTH_KIND_NONE
 		}, "secret", contract.FieldInvalid},
-		"bí mật rỗng":       {func(r *integrationv1.SaveIocSourceRequest) { r.Secret = new(string) }, "secret", contract.FieldRequired},
-		"token có dấu cách": {func(r *integrationv1.SaveIocSourceRequest) { s := "a b"; r.Secret = &s }, "secret", contract.FieldInvalid},
+		"bí mật rỗng":       {func(r *integrationv1.SaveIocSourceRequest) { r.Secret = []byte{} }, "secret", contract.FieldRequired},
+		"token có dấu cách": {func(r *integrationv1.SaveIocSourceRequest) { r.Secret = []byte("a b") }, "secret", contract.FieldInvalid},
 		"bí mật quá dài": {func(r *integrationv1.SaveIocSourceRequest) {
-			s := strings.Repeat("a", contract.MaxIocSourceSecret+1)
-			r.Secret = &s
+			r.Secret = []byte(strings.Repeat("a", contract.MaxIocSourceSecret+1))
 		}, "secret", contract.FieldTooLarge},
 		"CA không phải chứng chỉ": {func(r *integrationv1.SaveIocSourceRequest) { s := "abc"; r.CaPem = &s }, "ca_pem", contract.FieldNotCertificate},
 		"chu kỳ ngắn":             {func(r *integrationv1.SaveIocSourceRequest) { r.Settings.IntervalSeconds = 899 }, "interval_seconds", contract.FieldOutOfRange},
@@ -157,7 +155,7 @@ func TestIocDraftApply(t *testing.T) {
 	require.Equal(t, 1, next.ContentVersion)
 	require.Equal(t, enabled.Sealed, next.Sealed)
 
-	next, _, err = apply(t, &enabled, func(r *integrationv1.SaveIocSourceRequest) { s := "token-2"; r.Secret = &s })
+	next, _, err = apply(t, &enabled, func(r *integrationv1.SaveIocSourceRequest) { r.Secret = []byte("token-2") })
 	require.NoError(t, err)
 	require.True(t, next.Enabled) // Đổi token không đòi kéo thử lại.
 	require.Contains(t, string(next.Sealed), "token-2")

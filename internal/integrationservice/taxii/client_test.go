@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -355,6 +356,14 @@ func TestReadStopsAtEveryLimit(t *testing.T) {
 			want: contract.CodeTAXIITooLarge,
 		},
 		{
+			name:   "một trang quá nhiều phần tử",
+			limits: taxii.Limits{PageItems: 3},
+			page: func(w http.ResponseWriter, _ *http.Request, _ int) {
+				answer(w, `{"objects":[{},{},1,{}]}`)
+			},
+			want: contract.CodeTAXIITooLarge,
+		},
+		{
 			name:   "bom gzip",
 			limits: taxii.Limits{PageBytes: 64 << 10},
 			page: func(w http.ResponseWriter, _ *http.Request, _ int) {
@@ -478,6 +487,81 @@ func TestReadStopsAtEveryLimit(t *testing.T) {
 		})
 	}
 }
+
+// Server (hay thiết bị đứng giữa) chép header Authorization vào phản hồi hỏng: lỗi trả về được
+// ghi vào log, nên không được mang chữ nào server viết (06.22 mục 37.5, 44.1).
+func TestReadNeverPutsTheServerReplyIntoItsError(t *testing.T) {
+	credential := base64.StdEncoding.EncodeToString([]byte("quantri:mat-khau-bi-mat"))
+	for name, reply := range map[string]string{
+		"dòng header thiếu dấu hai chấm": "HTTP/1.1 200 OK\r\nX %s\r\n\r\n",
+		"dòng trạng thái hỏng":           "HTTP/1.1 %s\r\n\r\n",
+		"Content-Length hỏng":            "HTTP/1.1 200 OK\r\nContent-Length: %s\r\n\r\n",
+		"Transfer-Encoding lạ":           "HTTP/1.1 200 OK\r\nTransfer-Encoding: %s\r\n\r\n",
+		"Location hỏng":                  "HTTP/1.1 302 Found\r\nLocation: http://[%s\r\nContent-Length: 0\r\n\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, &fake{page: func(w http.ResponseWriter, r *http.Request, _ int) {
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				sent := strings.TrimPrefix(r.Header.Get("Authorization"), "Basic ")
+				_, _ = fmt.Fprintf(conn, reply, sent)
+			}})
+			h.endpoint.Authorization = taxii.BasicAuthorization("quantri", []byte("mat-khau-bi-mat"))
+
+			_, err := h.read(t, taxii.Limits{}, taxii.Query{})
+
+			require.Error(t, err)
+			require.Equal(t, "Basic "+credential, h.fake.seen()[0].authorization) // Server đã nhận đúng bí mật.
+			require.NotContains(t, err.Error(), credential)
+		})
+	}
+}
+
+// Byte thừa server gửi sau phản hồi không được vào log chuẩn của net/http. Transport không giữ kết
+// nối rỗi nên không có ai đọc chúng. Không chạy song song: thay đầu ra của log chuẩn.
+func TestReadLeavesNoIdleConnectionForTheServerToWriteOn(t *testing.T) {
+	var mu sync.Mutex
+	var logged strings.Builder
+	previous := log.Writer()
+	log.SetOutput(writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return logged.Write(p)
+	}))
+	defer log.SetOutput(previous)
+	reply := func(w http.ResponseWriter, r *http.Request, body string) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/taxii+json;version=2.1\r\nContent-Length: %d\r\n\r\n%sEXTRA %s",
+			len(body), body, r.Header.Get("Authorization"))
+		time.Sleep(100 * time.Millisecond) // Giữ kết nối mở cho phía kia đọc tiếp.
+	}
+	h := newHarness(t, &fake{page: func(w http.ResponseWriter, r *http.Request, _ int) {
+		reply(w, r, envelope(false, "", indicator(1, day)))
+	}})
+	h.endpoint.Authorization = taxii.BasicAuthorization("quantri", []byte("mat-khau-bi-mat"))
+
+	result, err := h.read(t, taxii.Limits{}, taxii.Query{})
+	time.Sleep(200 * time.Millisecond) // Lượt đọc kết nối rỗi (nếu có) chạy ở goroutine khác.
+
+	require.NoError(t, err)
+	require.Len(t, result.Objects, 1)
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotContains(t, logged.String(), "EXTRA")
+}
+
+// writerFunc biến một hàm thành io.Writer.
+type writerFunc func([]byte) (int, error)
+
+// Write hiện thực io.Writer.
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestReadKeepsWholePagesWhenALaterOneFails(t *testing.T) {
 	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, n int) {

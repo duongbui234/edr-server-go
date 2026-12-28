@@ -1,6 +1,7 @@
 package integrationservice
 
 import (
+	"bytes"
 	"database/sql"
 	"net"
 	"net/url"
@@ -170,7 +171,7 @@ func parseIocDraft(req *integrationv1.SaveIocSourceRequest) (iocDraft, map[strin
 		fields["username"] = contract.FieldInvalid
 	}
 	if req.Secret != nil {
-		draft.secret = []byte(req.GetSecret())
+		draft.secret = req.GetSecret() // Cùng mảng với yêu cầu: xoá draft là xoá luôn bản trong yêu cầu.
 		switch {
 		case s.AuthKind == contract.IocAuthNone:
 			fields["secret"] = contract.FieldInvalid
@@ -180,7 +181,8 @@ func parseIocDraft(req *integrationv1.SaveIocSourceRequest) (iocDraft, map[strin
 			fields["secret"] = contract.FieldTooLarge
 		case s.AuthKind == contract.IocAuthBearer && !printable(draft.secret):
 			fields["secret"] = contract.FieldInvalid // Token nằm trần trong một dòng header.
-		case strings.ContainsFunc(req.GetSecret(), unicode.IsControl):
+		// Byte không phải UTF-8 không gõ được từ Console; nhận vào là gửi đi một header khác ý người khai.
+		case !utf8.Valid(draft.secret) || bytes.ContainsFunc(draft.secret, unicode.IsControl):
 			fields["secret"] = contract.FieldInvalid
 		}
 	}

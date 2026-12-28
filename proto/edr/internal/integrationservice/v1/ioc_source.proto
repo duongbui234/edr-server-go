@@ -78,7 +78,7 @@ message SaveIocSourceRequest {
   string source_id = 3; // Rỗng: tạo mới.
   uint64 version = 4; // Bản đang sửa; 0 khi tạo.
   IocSourceSettings settings = 5; // Toàn bộ cấu hình mới, không sửa từng phần.
-  optional string secret = 6; // Mật khẩu hoặc token. Vắng: giữ.
+  optional bytes secret = 6; // Mật khẩu hoặc token, dạng byte để hai bên xoá được. Vắng: giữ.
   optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
 }
 

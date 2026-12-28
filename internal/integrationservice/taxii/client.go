@@ -52,6 +52,7 @@ type Limits struct {
 	Pages          int           // Số trang một lượt; mặc định 2.000.
 	IdlePages      int           // Số trang liền không có gì mới mà vẫn còn trang; mặc định 3.
 	Objects        int           // Số đối tượng giữ trong bộ nhớ; mặc định 100.000.
+	PageItems      int           // Số phần tử của một trang; mặc định 100.000.
 }
 
 // withDefaults trả bản sao đã điền giá trị mặc định vào mọi trường để 0.
@@ -65,6 +66,7 @@ func (l Limits) withDefaults() Limits {
 		Pages:          cmp.Or(l.Pages, 2000),
 		IdlePages:      cmp.Or(l.IdlePages, 3),
 		Objects:        cmp.Or(l.Objects, 100_000),
+		PageItems:      cmp.Or(l.PageItems, 100_000),
 	}
 }
 
@@ -137,6 +139,9 @@ func (c *Client) Read(ctx context.Context, endpoint Endpoint, query Query) (Resu
 		Proxy:                  nil,                         // Không qua proxy, kể cả khi có HTTP_PROXY (Q38).
 		DialTLSContext:         c.dialTLS(endpoint.RootCAs), // Kiểm địa chỉ thật, chuỗi và tên chứng chỉ.
 		MaxResponseHeaderBytes: c.limits.HeaderBytes,        // Header quá lớn bị cắt, không đọc hết vào bộ nhớ.
+		// Mỗi yêu cầu một kết nối. Kết nối rỗi mà server còn gửi byte thì net/http tự ghi chúng vào log
+		// chuẩn, và server chép được header Authorization vào đó (mục 44.1).
+		DisableKeepAlives: true,
 	}
 	defer transport.CloseIdleConnections()
 	session := &session{
@@ -237,9 +242,13 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 		if err != nil {
 			return err
 		}
-		page, err := parseEnvelope(body, maxDepth)
+		page, err := parseEnvelope(body, maxDepth, s.limits.PageItems)
 		if err != nil {
-			return &outbound.Error{Code: contract.CodeTAXIINotSupported, Err: err}
+			code := contract.CodeTAXIINotSupported
+			if errors.Is(err, errTooManyItems) {
+				code = contract.CodeTAXIITooLarge
+			}
+			return &outbound.Error{Code: code, Err: err}
 		}
 		result.Pages++
 		result.Bad += page.bad
@@ -352,7 +361,9 @@ func (s *session) get(ctx context.Context, target string, collection bool) ([]by
 	return body, response.Header, nil
 }
 
-// transportError đổi lỗi của lúc gửi yêu cầu hay đọc thân sang mã.
+// transportError đổi lỗi của lúc gửi yêu cầu hay đọc thân sang mã. Lỗi trả về được ghi vào log, nên
+// không mang chữ nào server viết: net/http chép dòng header hay dòng trạng thái hỏng vào câu lỗi, và
+// server (hay thiết bị đứng giữa) đặt được header Authorization vào đó (mục 37.5, 44.1).
 func transportError(ctx context.Context, err error) error {
 	var wrapped *url.Error
 	if errors.As(err, &wrapped) {
@@ -367,10 +378,13 @@ func transportError(ctx context.Context, err error) error {
 		return &outbound.Error{Code: contract.CodeTAXIITimeout, Err: ctx.Err()}
 	case outbound.IsTLSAlert(err): // TLS 1.3 có thể từ chối phía này sau khi bắt tay đã xong.
 		return &outbound.Error{Code: contract.CodeTLSHandshakeFailed, Err: err}
-	case errors.As(err, &network), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return &outbound.Error{Code: contract.CodeConnectionLost, Err: err}
+	case errors.As(err, &network):
+		return &outbound.Error{Code: contract.CodeConnectionLost, Err: network} // Chỉ lỗi mạng, bỏ lớp bọc.
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return &outbound.Error{Code: contract.CodeConnectionLost, Err: io.ErrUnexpectedEOF}
 	default: // Còn lại là lỗi giao thức: trả lời không phải HTTP, header quá lớn, gzip hỏng.
-		return &outbound.Error{Code: contract.CodeTAXIINotSupported, Err: err}
+		// Chỉ ghi kiểu lỗi, không ghi câu lỗi.
+		return &outbound.Error{Code: contract.CodeTAXIINotSupported, Err: fmt.Errorf("phản hồi không đúng giao thức HTTP (%T)", err)}
 	}
 }
 

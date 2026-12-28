@@ -195,7 +195,7 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
       {outcome && "error" in outcome && <FormAlert>{outcome.error}</FormAlert>}
       {outcome && "test" in outcome && <TestResult out={outcome.test} />}
       <div id={formId} className="w-full">
-        {editing && <SourceForm source={source} enabled={enabled}
+        {editing && <SourceForm source={source} enabled={enabled} onConflict={onChanged}
           onCancel={() => { setEditing(false); editRef.current?.focus(); }}
           onSaved={async (disabledByChange) => {
             setEditing(false);
@@ -222,9 +222,11 @@ function TestResult({ out }: { out: IocTest }) {
 }
 
 // Form thêm (source vắng) hay sửa một nguồn.
-function SourceForm({ source, enabled, onCancel, onSaved }: {
+function SourceForm({ source, enabled, onConflict, onCancel, onSaved }: {
   source?: IocSource;
   enabled?: boolean; // Nguồn đang bật: đổi URL sẽ tắt nó.
+  // Server từ chối vì người khác đã lưu trước: tải lại để form mở lần sau dựng từ bản mới. Vắng ở form thêm.
+  onConflict?: () => Promise<unknown>;
   onCancel: () => void;
   onSaved: (disabledByChange: boolean) => Promise<unknown>;
 }) {
@@ -259,8 +261,11 @@ function SourceForm({ source, enabled, onCancel, onSaved }: {
         if (!first) return;
       }
       const refusal = error instanceof ApiError ? iocRefusal(error.code) : undefined;
+      const conflict = error instanceof ApiError && error.code === "INTEGRATION_VERSION_CONFLICT";
+      // Tải xong rồi mới báo: câu báo bảo mở lại form, lúc đó bản mới phải có sẵn.
+      if (conflict) await onConflict?.();
       setError("root.server", {
-        message: error instanceof ApiError && error.code === "INTEGRATION_VERSION_CONFLICT"
+        message: conflict
           ? "Nguồn đã được người khác lưu. Đóng form rồi mở lại để sửa trên bản mới."
           : refusal ?? apiErrorMessage(error),
       });

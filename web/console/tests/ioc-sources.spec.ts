@@ -193,6 +193,26 @@ test("sửa nguồn: giữ bí mật, lỗi hiện đúng ô, đổi URL thì b�
   expect(server.bodies.at(-1)).not.toHaveProperty("ca_pem", expect.stringContaining("BEGIN"));
 });
 
+test("người khác lưu trước: mở lại form thì thấy bản mới", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", { statuses: [status({ state: "enabled" })], configs: [config()] });
+  await page.goto("/integrations");
+  const edit = item(page).getByRole("button", { name: "Sửa" });
+  await edit.click();
+  const form = page.getByRole("form", { name: "Sửa nguồn Nguồn thử" });
+  await expect(form.getByLabel("Tên đăng nhập")).not.toHaveValue("nguoi-khac");
+
+  // Administrator thứ hai lưu trong lúc form này đang mở.
+  server.configs = [config({ username: "nguoi-khac", version: 2 })];
+  server.refusal = { status: 409, body: { code: "INTEGRATION_VERSION_CONFLICT" } };
+  await form.getByRole("button", { name: "Lưu nguồn" }).click();
+  await expect(form.getByText("Nguồn đã được người khác lưu.", { exact: false })).toBeVisible();
+
+  // Làm đúng như câu báo: đóng rồi mở lại. Form phải dựng từ bản 2, lượt lưu sau gửi đúng phiên bản đó.
+  await form.getByRole("button", { name: "Huỷ" }).click();
+  await edit.click();
+  await expect(form.getByLabel("Tên đăng nhập")).toHaveValue("nguoi-khac");
+});
+
 // Hai vai trò không quản trị thấy tình trạng và số đếm, không có nút và không gọi tuyến cấu hình.
 for (const role of ["soc_analyst", "read_only"]) {
   test(`${role} xem tình trạng nguồn mà không sửa được`, async ({ page }) => {

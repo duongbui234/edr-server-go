@@ -11,6 +11,10 @@ import (
 // maxDepth là số tầng JSON lồng nhau tối đa của một đối tượng (06.22 mục 37.4).
 const maxDepth = 32
 
+// errTooManyItems là lỗi của trang có nhiều phần tử hơn trần. Một trang 10 MiB toàn "{}" là hàng
+// triệu phần tử, mỗi cái tốn bộ nhớ gấp nhiều lần số byte của nó.
+var errTooManyItems = errors.New("một trang có quá nhiều phần tử")
+
 // envelope là một trang "objects" đã đọc của server TAXII.
 type envelope struct {
 	more    bool     // Server còn trang sau.
@@ -26,12 +30,14 @@ type envelope struct {
 // Tham số:
 //   - body:  thân phản hồi đã giải nén, đã qua trần kích thước.
 //   - depth: số tầng tối đa của một đối tượng.
+//   - items: số phần tử tối đa của "objects".
 //
 // objects trỏ thẳng vào body: người giữ một đối tượng lâu hơn trang phải chép nó ra.
 //
 // Trả lỗi khi body không phải đúng một envelope TAXII 2.1: không phải đối tượng JSON,
-// "more", "next" hay "objects" sai kiểu, JSON cụt hay còn chữ phía sau.
-func parseEnvelope(body []byte, depth int) (envelope, error) {
+// "more", "next" hay "objects" sai kiểu, JSON cụt hay còn chữ phía sau; errTooManyItems khi quá
+// items phần tử.
+func parseEnvelope(body []byte, depth, items int) (envelope, error) {
 	var page envelope
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	if err := expect(decoder, '{'); err != nil {
@@ -52,7 +58,7 @@ func parseEnvelope(body []byte, depth int) (envelope, error) {
 		case "next":
 			err = decoder.Decode(&page.next)
 		case "objects":
-			err = readObjects(decoder, body, depth, &page)
+			err = readObjects(decoder, body, depth, items, &page)
 		default:
 			_, err = skipValue(decoder) // Trường lạ: bỏ qua, kể cả khi lồng rất sâu.
 		}
@@ -73,14 +79,17 @@ func parseEnvelope(body []byte, depth int) (envelope, error) {
 // readObjects đọc mảng "objects" và chia phần tử vào page.objects hay page.bad.
 //
 // Tham số: decoder đang đứng ngay trước mảng; body là toàn trang, để cắt JSON nguyên văn;
-// depth là số tầng tối đa; page nhận kết quả.
+// depth là số tầng tối đa; items là số phần tử tối đa; page nhận kết quả.
 //
-// Trả lỗi khi "objects" không phải mảng hoặc JSON hỏng.
-func readObjects(decoder *json.Decoder, body []byte, depth int, page *envelope) error {
+// Trả lỗi khi "objects" không phải mảng hoặc JSON hỏng; errTooManyItems khi quá items phần tử.
+func readObjects(decoder *json.Decoder, body []byte, depth, items int, page *envelope) error {
 	if err := expect(decoder, '['); err != nil {
 		return err
 	}
 	for decoder.More() {
+		if len(page.objects)+page.bad == items {
+			return errTooManyItems
+		}
 		start := decoder.InputOffset() // Có thể còn đứng trước dấu phẩy và khoảng trắng.
 		levels, err := skipValue(decoder)
 		if err != nil {

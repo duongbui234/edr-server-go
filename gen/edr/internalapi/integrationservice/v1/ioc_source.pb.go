@@ -391,7 +391,7 @@ type SaveIocSourceRequest struct {
 	SourceId      string                 `protobuf:"bytes,3,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`    // Rỗng: tạo mới.
 	Version       uint64                 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`                     // Bản đang sửa; 0 khi tạo.
 	Settings      *IocSourceSettings     `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`                    // Toàn bộ cấu hình mới, không sửa từng phần.
-	Secret        *string                `protobuf:"bytes,6,opt,name=secret,proto3,oneof" json:"secret,omitempty"`                  // Mật khẩu hoặc token. Vắng: giữ.
+	Secret        []byte                 `protobuf:"bytes,6,opt,name=secret,proto3,oneof" json:"secret,omitempty"`                  // Mật khẩu hoặc token, dạng byte để hai bên xoá được. Vắng: giữ.
 	CaPem         *string                `protobuf:"bytes,7,opt,name=ca_pem,json=caPem,proto3,oneof" json:"ca_pem,omitempty"`       // Vắng: giữ; rỗng: CA hệ thống.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -462,11 +462,11 @@ func (x *SaveIocSourceRequest) GetSettings() *IocSourceSettings {
 	return nil
 }
 
-func (x *SaveIocSourceRequest) GetSecret() string {
-	if x != nil && x.Secret != nil {
-		return *x.Secret
+func (x *SaveIocSourceRequest) GetSecret() []byte {
+	if x != nil {
+		return x.Secret
 	}
-	return ""
+	return nil
 }
 
 func (x *SaveIocSourceRequest) GetCaPem() string {
@@ -1133,7 +1133,7 @@ const file_edr_internal_integrationservice_v1_ioc_source_proto_rawDesc = "" +
 	"\tsource_id\x18\x03 \x01(\tR\bsourceId\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\x04R\aversion\x12Q\n" +
 	"\bsettings\x18\x05 \x01(\v25.edr.internal.integrationservice.v1.IocSourceSettingsR\bsettings\x12\x1b\n" +
-	"\x06secret\x18\x06 \x01(\tH\x00R\x06secret\x88\x01\x01\x12\x1a\n" +
+	"\x06secret\x18\x06 \x01(\fH\x00R\x06secret\x88\x01\x01\x12\x1a\n" +
 	"\x06ca_pem\x18\a \x01(\tH\x01R\x05caPem\x88\x01\x01B\t\n" +
 	"\a_secretB\t\n" +
 	"\a_ca_pem\"\x92\x01\n" +

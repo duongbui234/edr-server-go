@@ -83,6 +83,8 @@
 **Thay đổi 28/12/2026** Review độc lập vòng 9 không còn lỗi chặn; **Đã chốt** (tự duyệt, 28/12/2026) Đ38, Đ41–Đ48, Đ55 và phần nguồn IoC (mục 33–48). (1) Giới hạn của bản tốt khi khôi phục, số ngày hiệu lực lùi theo bản sao, câu khôi phục là bước bắt buộc của thủ tục. Sửa theo: Trạng thái, mục 33.2, 44.3, 45, 47, 48, [06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi). Chưa sửa theo: các tài liệu ở mục 46, sửa cùng ticket viết mã của phần đó. Còn chờ người dùng: việc mở 1.
 **Thay đổi 28/12/2026** Theo ticket 21, khai nguồn TAXII 2.1 và kéo thử (tự duyệt, 28/12/2026). Đã có mã: migration `00003` (mục 36), client TAXII (mục 37), RPC và tuyến liệt kê, khai, sửa, kéo thử, bật, tắt, mục "Nguồn IoC" của trang (mục 42, trừ chờ xác nhận và xoá), `cmd/edr-taxii-sim` cho lab. Vòng kéo, bản chép, giao sang Detection engine, hai cảnh báo, số đo, xác nhận và xoá thuộc các ticket sau. Khác bản trước hoặc chốt thêm: (1) `secret_key_version` là `text`, tên phiên bản của tệp khoá, không phải số. Sửa theo: mục 36. (2) Lúc lưu chỉ từ chối `ADDRESS_BLOCKED` khi mọi địa chỉ phân giải được đều bị chặn; phân giải hỏng hay quá 2 giây thì vẫn lưu, kéo thử sẽ báo. Sửa theo: mục 37.1. (3) Mật khẩu hay token tối đa 4.096 byte, token chỉ gồm ký tự ASCII in được, tên đăng nhập không chứa `:`, tên nguồn theo luật tên danh sách IoC. Sửa theo: mục 37.2. (4) Client có thêm hai trần: `next` dài quá 8 KiB là `TAXII_PAGINATION`; bộ dấu "đối tượng đã gặp" được xoá khi quá hai lần trần đối tượng. Sửa theo: mục 37.4. (5) Kéo thử đọc được trang đầu rồi hỏng ở trang sau thì vẫn tính là được, `partial = true`, mã lỗi vào kiểm toán; một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc. Sửa theo: mục 39.7. (6) Bật nguồn đang bật hay tắt nguồn đang tắt không đổi gì và không ghi kiểm toán. Sửa theo: mục 38.1. (7) Thân REST của một nguồn phẳng, không lồng `settings`; tạo trả 201. Sửa theo: mục 41.3. (8) Thứ tự nâng cấp có thêm Identity & Access trước API Gateway, vì bảng tuyến của nó nhận sáu tuyến mới. Sửa theo: mục 44.2. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 9.2, 44.1, 04.3 mục 9.11, [06.23 mục 7](23-danh-tinh-va-quan-tri.md), `.golangci.yml`, `scripts/proto-sync.sh`. Chưa sửa theo: hình container của 04.3 (mục 9.11, 11.7) và mục "Bản chép nguồn" của `GLOSSARY.md`, sửa cùng vòng kéo.
 
+**Thay đổi 28/12/2026** Theo review độc lập ticket 21 (tự duyệt, 28/12/2026). (1) Server TAXII hay thiết bị đứng giữa làm mật khẩu, token rơi vào log của Integration Service được, bằng cách chép header `Authorization` vào một phản hồi hỏng (đã tái hiện bằng test). Lỗi của client giờ chỉ ghi kiểu lỗi, mỗi yêu cầu một kết nối. Sửa theo: mục 44.1. (2) Thêm trần 100.000 phần tử một trang. Sửa theo: mục 37.4. (3) Trường `secret` của `SaveIocSourceRequest` là `bytes` để hai bên xoá được khỏi bộ nhớ; hợp đồng này chưa phát hành. Sửa theo: mục 41.2. (4) Form sửa nguồn gặp `INTEGRATION_VERSION_CONFLICT` thì tải lại cấu hình, để mở lại form thấy bản mới.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2759,6 +2761,7 @@ Authorization: Basic … | Bearer …
 | --- | --- | --- |
 | Header của phản hồi | 64 KiB | `TAXII_NOT_SUPPORTED` |
 | Một trang, sau khi giải nén gzip | 10 MiB | `TAXII_TOO_LARGE` |
+| Số phần tử của một trang (10 MiB toàn `{}` là hàng triệu phần tử trong bộ nhớ) | 100.000 | `TAXII_TOO_LARGE` |
 | Một yêu cầu | 60 giây | `TAXII_TIMEOUT` |
 | Cả lượt kéo | 10 phút | `TAXII_TIMEOUT` |
 | Số trang một lượt | 2.000 | `TAXII_PAGINATION` |
@@ -3161,7 +3164,7 @@ message SaveIocSourceRequest {
   string source_id = 3; // Rỗng: tạo mới.
   uint64 version = 4; // Bản đang sửa; 0 khi tạo.
   IocSourceSettings settings = 5; // Toàn bộ cấu hình mới, không sửa từng phần.
-  optional string secret = 6; // Mật khẩu hoặc token. Vắng: giữ.
+  optional bytes secret = 6; // Mật khẩu hoặc token, dạng byte để hai bên xoá được. Vắng: giữ.
   optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
 }
 
@@ -3298,6 +3301,8 @@ Lab: service `taxii-server` (`cmd/edr-taxii-sim`) nằm trên mạng `external`,
 | `edr_ioc_source_last_success_age_seconds`, `edr_ioc_source_values`, `edr_ioc_source_held` | `source` = `source_id` (tối đa 20); `values` thêm `state` = `accepted`, `in_list`, `dropped` |
 
 Log của một lượt ghi ID nguồn, loại, số trang, số đối tượng, thời gian và mã lỗi; không ghi URL đầy đủ, header hay giá trị IoC.
+
+Lỗi của client TAXII không mang chữ nào server viết: `net/http` chép dòng header hay dòng trạng thái hỏng vào câu lỗi, và server (hay thiết bị đứng giữa) chép được header `Authorization` của yêu cầu vào đó. Client chỉ ghi kiểu lỗi, và mỗi yêu cầu dùng một kết nối, vì byte đến trên kết nối rỗi bị `net/http` ghi vào log chuẩn.
 
 ### 44.2 Thứ tự nâng cấp và đường lùi
 
