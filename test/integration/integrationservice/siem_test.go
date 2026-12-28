@@ -146,6 +146,8 @@ func (l *lab) dump(t *testing.T) string {
 	var all strings.Builder
 	for _, query := range []string{
 		`SELECT to_jsonb(c)::text FROM siem_config c`,
+		`SELECT to_jsonb(s)::text FROM ioc_source s`,
+		`SELECT to_jsonb(s)::text FROM ioc_source_state s`,
 		`SELECT to_jsonb(a)::text FROM audit_events a`,
 		`SELECT record::text FROM audit_outbox`,
 	} {

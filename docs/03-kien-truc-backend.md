@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.34 |
+| Phiên bản | 1.35 |
 | Ngày | 28/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -80,6 +80,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 28/12/2026 (v1.33).** Theo ticket 18 của Phase 5 (nghiệm thu Đợt 2 trên lab): đường email đã kiểm từ đầu tới cuối. Không thêm container, topic hay kho. Sơ đồ giữ nguyên: không hình nào còn nét đứt cho đường email. Sửa theo: mục 1 (bảng khối), 7, 9.12. Chưa sửa theo: không.
 
 **Thay đổi 28/12/2026 (v1.34).** Theo ticket 20 của Phase 5: nhập được tệp STIX 2.1 bằng tay. Không thêm container, topic hay kho. Sơ đồ giữ nguyên. Sửa theo: hàng TIP ở mục 7, dòng Hiện trạng của mục 9.11. Chưa sửa theo: không; kéo từ nguồn TAXII vẫn là thiết kế.
+
+**Thay đổi 28/12/2026 (v1.35).** Theo ticket 21 của Phase 5: khai được nguồn TAXII 2.1, kéo thử, bật và tắt; chưa kéo theo lịch. Không thêm container, topic hay kho. Sơ đồ giữ nguyên: đường Integration Service sang bộ phát hiện chưa chạy. Sửa theo: dòng Hiện trạng của mục 9.11. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -461,7 +463,7 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5): đã khai được nguồn TAXII 2.1 và kéo thử, bật, tắt trên trang Tích hợp ([06.22 mục 33–48](06-thiet-ke-chi-tiet/22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới)); Integration Service chưa kéo theo lịch và chưa giao IoC nào sang bộ phát hiện. Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

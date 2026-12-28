@@ -20,6 +20,7 @@
 #   - proto/edr/internal/integrationservice/v1/integration_service.proto
 #                                                  ↔ 06.22, mục "9.1 gRPC"
 #   - email.proto trong cùng package                 ↔ 06.22, mục "25.2 gRPC: email.proto"
+#   - ioc_source.proto trong cùng package            ↔ 06.22, mục "41.2 gRPC: ioc_source.proto"
 #   - proto/edr/internal/alertmanagement/v1/email_rule.proto
 #                                                  ↔ 06.19, mục "22.1 gRPC của Alert Management"
 #   - proto/edr/internal/agentmanagement/v1/group_directory.proto
@@ -110,6 +111,8 @@ extract_block "$lld/22-integration-service.md" "### 9.1 gRPC" \
   > "$work/doc/edr/internal/integrationservice/v1/integration_service.proto"
 extract_block "$lld/22-integration-service.md" "### 25.2 gRPC: \`email.proto\`" \
   > "$work/doc/edr/internal/integrationservice/v1/email.proto"
+extract_block "$lld/22-integration-service.md" "### 41.2 gRPC: \`ioc_source.proto\`" \
+  > "$work/doc/edr/internal/integrationservice/v1/ioc_source.proto"
 # Hợp đồng quy tắc email giữa API Gateway và Alert Management, và cây nhóm Alert Management lấy từ Agent Management.
 extract_block "$lld/19-alert-management.md" "### 22.1 gRPC của Alert Management" \
   > "$work/doc/edr/internal/alertmanagement/v1/email_rule.proto"

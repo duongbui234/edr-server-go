@@ -314,6 +314,13 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.EmailAdminService_GetEmailHistoryItem_FullMethodName: {mtls.APIGateway}, // Một dòng lịch sử.
 		integrationv1.EmailAdminService_GetEmailRuleHealth_FullMethodName:  {mtls.APIGateway}, // Tình trạng theo quy tắc.
 
+		integrationv1.IocSourceService_ListIocSources_FullMethodName:      {mtls.APIGateway}, // Cấu hình các nguồn IoC.
+		integrationv1.IocSourceService_SaveIocSource_FullMethodName:       {mtls.APIGateway}, // Khai và sửa.
+		integrationv1.IocSourceService_TestIocSource_FullMethodName:       {mtls.APIGateway}, // Kéo thử.
+		integrationv1.IocSourceService_SetIocSourceEnabled_FullMethodName: {mtls.APIGateway}, // Bật, tắt.
+		integrationv1.IocSourceService_DeleteIocSource_FullMethodName:     {mtls.APIGateway}, // Xoá; chưa làm.
+		integrationv1.IocSourceService_DecideIocPull_FullMethodName:       {mtls.APIGateway}, // Quyết bản kéo chờ; chưa làm.
+
 		integrationv1.EmailDeliveryService_DeliverEmailMatches_FullMethodName:   {mtls.AlertManagement}, // Giao cảnh báo.
 		integrationv1.EmailDeliveryService_ReconcileEmailMatches_FullMethodName: {mtls.AlertManagement}, // Đối soát.
 	}
@@ -340,6 +347,7 @@ func NewGRPCServer(store *Store, identity *mtls.Identity, options ServerOptions)
 	integrationv1.RegisterIntegrationServiceServer(server, handlers)
 	integrationv1.RegisterEmailAdminServiceServer(server, emailAdmin{Server: handlers})       // Cấu hình máy chủ email.
 	integrationv1.RegisterEmailDeliveryServiceServer(server, emailDelivery{Server: handlers}) // Cảnh báo cần gửi.
+	integrationv1.RegisterIocSourceServiceServer(server, iocSourceAdmin{Server: handlers})    // Nguồn IoC.
 	return server
 }
 

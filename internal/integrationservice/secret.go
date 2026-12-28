@@ -55,3 +55,28 @@ func openClientKey(dir string, config siemConfig) ([]byte, error) {
 	}
 	return box.Open(config.KeyVersion, config.KeySealed, clientKeyAAD(config))
 }
+
+// iocSecretAAD là dữ liệu đi kèm của mật khẩu hay token một nguồn IoC (06.22 mục 37.2): nó
+// buộc bản mã vào đúng nguồn, cách đăng nhập, đích, CA tin cậy và tên đăng nhập, nên chép
+// dòng sang nguồn khác hay sửa đích thẳng trong database thì bản mã không mở được.
+func iocSecretAAD(source iocSource) []byte {
+	host, port := source.endpoint()
+	return fmt.Appendf(nil, "edr:integration:ioc-source:%s:%s:%s:%d:%x:%s",
+		source.ID, source.AuthKind, host, port, sha256.Sum256([]byte(source.CAPEM)), source.Username)
+}
+
+// openIocSecret mở mật khẩu hay token đã lưu của một nguồn.
+//
+// Tham số:
+//   - dir:    thư mục tệp khoá (EDR_INTEGRATION_SERVICE_SECRET_KEY_DIR).
+//   - source: cấu hình có Sealed.
+//
+// Trả bí mật dạng rõ, bên gọi phải clear; lỗi khi tệp khoá mất, bị thay hoặc bản mã không
+// thuộc về nguồn và đích đang lưu.
+func openIocSecret(dir string, source iocSource) ([]byte, error) {
+	box, err := secretbox.Load(dir, source.KeyVersion)
+	if err != nil {
+		return nil, fmt.Errorf("khoá bí mật tích hợp: %w", err)
+	}
+	return box.Open(source.KeyVersion, source.Sealed, iocSecretAAD(source))
+}

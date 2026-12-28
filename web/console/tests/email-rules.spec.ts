@@ -50,7 +50,10 @@ async function mockAPI(page: Page, role = "administrator", smtp?: string) {
           pending_messages: 0, oldest_pending_at: null, updated_at: null, stale: false, gaps: [], resend: null,
         },
         smtp: smtp ? { state: smtp } : null, // API Gateway luôn gửi khoá này; thiếu nó thì trang Tích hợp từ chối cả phản hồi.
+        ioc_sources: [], // Như trên.
       } });
+    } else if (path === "/api/v1/integrations/ioc-sources") {
+      await route.fulfill({ json: { sources: [] } });
     } else if (path === "/api/v1/integrations/siem") {
       await route.fulfill({ json: {
         version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,

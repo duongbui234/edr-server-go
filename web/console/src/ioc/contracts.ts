@@ -176,10 +176,13 @@ const skipReasons: Readonly<Record<string, string>> = {
   IP_INTERNAL: "là IP nội bộ",
   IP_UNMATCHABLE: "là IP không đối chiếu được",
   HASH_EMPTY_FILE: "là mã băm của tệp rỗng",
+  EXPIRED: "đã hết hạn", // Chỉ nguồn TAXII: tệp STIX vẫn nhập giá trị hết hạn (06.17 mục 18.4).
 };
 export const skipReasonText = (code: string) => skipReasons[code] ?? code;
 // Các lý do bỏ riêng một giá trị; mã còn lại bỏ cả chỉ dấu.
-const valueSkips = new Set(["VALUE_TYPE_UNSUPPORTED", "VALUE_INVALID", "IP_INTERNAL", "IP_UNMATCHABLE", "HASH_EMPTY_FILE"]);
+const valueSkips = new Set([
+  "VALUE_TYPE_UNSUPPORTED", "VALUE_INVALID", "IP_INTERNAL", "IP_UNMATCHABLE", "HASH_EMPTY_FILE", "EXPIRED",
+]);
 
 // Câu đếm thứ bị bỏ của tệp STIX, ví dụ "Bỏ 14 chỉ dấu: 9 có thêm điều kiện, 5 đã bị thu hồi."
 export function skipSentences(skipped: IocImport["summary"]["skipped"]): string[] {

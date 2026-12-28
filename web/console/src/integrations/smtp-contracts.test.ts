@@ -17,16 +17,16 @@ const smtp = {
 };
 
 // Thẻ Email của một máy chủ đang gửi được; change ghi đè phần cần thử.
-const card = (change: object) => integrationsSchema.parse({ siem, smtp: { ...smtp, state: "connected", ...change } }).smtp!;
+const card = (change: object) => integrationsSchema.parse({ siem, ioc_sources: [], smtp: { ...smtp, state: "connected", ...change } }).smtp!;
 
 describe("tình trạng gửi email", () => {
   it("đọc được cả khi chưa khai và khi Integration Service bản cũ không có", () => {
-    expect(integrationsSchema.parse({ siem, smtp }).smtp?.state).toBe("not_configured");
-    expect(integrationsSchema.parse({ siem, smtp: null }).smtp).toBeNull();
+    expect(integrationsSchema.parse({ siem, smtp, ioc_sources: [] }).smtp?.state).toBe("not_configured");
+    expect(integrationsSchema.parse({ siem, smtp: null, ioc_sources: [] }).smtp).toBeNull();
   });
 
   it("từ chối tình trạng không biết", () => {
-    expect(integrationsSchema.safeParse({ siem, smtp: { ...smtp, state: "unspecified" } }).success).toBe(false);
+    expect(integrationsSchema.safeParse({ siem, ioc_sources: [], smtp: { ...smtp, state: "unspecified" } }).success).toBe(false);
   });
 
   // Dòng đầu thẻ theo bảng của 06.22 mục 26.

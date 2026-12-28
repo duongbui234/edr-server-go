@@ -179,6 +179,11 @@ FROM runtime AS edr-agent-sim
 COPY --from=build --chown=nonroot:nonroot /out/fs/var/lib/edr-agent-sim /var/lib/edr-agent-sim
 ENTRYPOINT ["/app/edr-agent-sim"]
 
+# Server TAXII 2.1 giả lập của lab (LLD 06.22 mục 44.1): công cụ test đóng vai server tin tình báo của tổ chức,
+# không phải service của EDR, nên không có HEALTHCHECK.
+FROM runtime AS edr-taxii-sim
+ENTRYPOINT ["/app/edr-taxii-sim"]
+
 # Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
 # nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán
 # vào PostgreSQL.

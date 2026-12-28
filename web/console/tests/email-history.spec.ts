@@ -55,8 +55,10 @@ async function mockAPI(page: Page, role = "administrator") {
           state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, down_since: null,
           pending_messages: 0, oldest_pending_at: null, updated_at: null, stale: false, gaps: [], resend: null,
         },
-        smtp: null,
+        smtp: null, ioc_sources: [],
       } });
+    } else if (path === "/api/v1/integrations/ioc-sources") {
+      await route.fulfill({ json: { sources: [] } });
     } else if (path === "/api/v1/integrations/siem") {
       await route.fulfill({ json: {
         version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,

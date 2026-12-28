@@ -173,6 +173,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	// lúc khởi động; lời gọi đầu tiên mới nối và lỗi thì tuyến trả 503.
 	var integrationClient integrationv1.IntegrationServiceClient
 	var emailAdminClient integrationv1.EmailAdminServiceClient
+	var iocSourceClient integrationv1.IocSourceServiceClient
 	if cfg.IntegrationServiceAddr != "" {
 		// Hạn của kết nối là hạn dài nhất (gửi bản thử); các tuyến khác tự đặt hạn ngắn hơn.
 		integrationConn, err := dialInternal(cfg.IntegrationServiceAddr, identity, mtls.IntegrationService, siemTestRPCTimeout)
@@ -182,6 +183,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		defer func() { _ = integrationConn.Close() }()
 		integrationClient = integrationv1.NewIntegrationServiceClient(integrationConn)
 		emailAdminClient = integrationv1.NewEmailAdminServiceClient(integrationConn) // Cùng kết nối, cùng danh tính.
+		iocSourceClient = integrationv1.NewIocSourceServiceClient(integrationConn)   // Nguồn IoC.
 	}
 	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
 		WithAgentCommands(am.NewAgentCommandServiceClient(adminConn)), // Cùng cổng, cùng danh tính với phần quản trị.
@@ -189,7 +191,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection),
-		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient))
+		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient),
+		WithIocSourceAdmin(iocSourceClient))
 	if err != nil {
 		return err
 	}

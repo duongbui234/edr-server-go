@@ -3524,14 +3524,18 @@ paths:
       x-edr-activity: none
       responses:
         '200':
-          description: Tình trạng SIEM và email.
+          description: Tình trạng SIEM, email và nguồn IoC.
           content:
             application/json:
               schema:
                 type: object
-                required: [siem, smtp]
+                required: [siem, smtp, ioc_sources]
                 properties:
                   siem: {type: object}
+                  ioc_sources:
+                    type: array
+                    description: Mọi nguồn IoC theo tên, không có URL hay tài khoản. Khuôn ở 06.22 mục 41.1.
+                    items: {type: object}
                   smtp:
                     description: null khi Integration Service bản cũ hơn chưa trả.
                     oneOf:
