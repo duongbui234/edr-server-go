@@ -149,6 +149,8 @@ login
 assert_equal 'Sau nâng cấp: cấu hình SIEM còn nguyên' "$(siem_config)" "1 true siem.lab"
 assert_eventually 'Sau nâng cấp: SIEM vẫn Đang gửi' connected 90 siem_state
 assert_equal 'Sau nâng cấp: chưa khai máy chủ thư' "$(api /integrations | jq -r .smtp.state)" not_configured
+# Kiểm mã 200 trước: rule_names in rỗng cả khi tuyến trả lỗi, nên một mình nó không chứng minh là chưa có quy tắc.
+assert_equal 'Sau nâng cấp: tuyến quy tắc email trả lời' "$(get_status /email-rules)" 200
 assert_equal 'Sau nâng cấp: chưa có quy tắc email nào' "$(rule_names)" ""
 
 # Khai máy chủ thư của lab rồi tạo quy tắc bắt mọi mức, mọi nguồn: rộng nhất, để thấy cảnh báo cũ vẫn không sinh thư.

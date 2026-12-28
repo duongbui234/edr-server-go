@@ -5,6 +5,8 @@ package integrationservice_test
 
 import (
 	"fmt"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -227,6 +229,18 @@ func keyOf(match *integrationv1.EmailMatch) *integrationv1.EmailMatchKey {
 	return &integrationv1.EmailMatchKey{RuleId: match.GetRuleId(), AlertId: match.GetAlertId(), MatchedAt: match.GetMatchedAt()}
 }
 
+// markRestoredSQL trả câu mark_restored mà scripts/lab-restore.sh chạy sau khi khôi phục database của Integration
+// Service. Bài thử đọc từ script thay vì chép lại, nên xoá hay sửa sai câu đó thì bài hỏng.
+func markRestoredSQL(t *testing.T) string {
+	t.Helper()
+	script, err := os.ReadFile("../../../scripts/lab-restore.sh")
+	require.NoError(t, err)
+	// Câu nằm trong dòng echo có chú thích mark_restored, không chứa dấu nháy kép.
+	match := regexp.MustCompile(`echo "([^"]+)" \| # mark_restored`).FindSubmatch(script)
+	require.NotNil(t, match, "lab-restore.sh không còn câu mark_restored")
+	return string(match[1])
+}
+
 // Đối soát trả đúng các lần khớp chưa có, kể cả lần khớp mới của cảnh báo đã có mục cũ; sau
 // khi khôi phục kho và chạy mark_restored, không thiếu thư và thư lặp ghi "có thể trùng"
 // (Đ28).
@@ -249,8 +263,8 @@ func TestReconcileAfterRestore(t *testing.T) {
 	require.True(t, proto.Equal(keyOf(lost), response.GetMissing()[0]))
 	require.True(t, proto.Equal(keyOf(newer), response.GetMissing()[1]))
 
-	// Bước của người vận hành sau khi khôi phục (06.22 mục 25).
-	_, err = e.admin.ExecContext(t.Context(), "UPDATE email_item SET possibly_duplicate = true WHERE state = 'pending'")
+	// Bước của người vận hành sau khi khôi phục (06.22 mục 25): chạy đúng câu mà script khôi phục chạy.
+	_, err = e.admin.ExecContext(t.Context(), markRestoredSQL(t))
 	require.NoError(t, err)
 	lost.Redelivery, newer.Redelivery = true, true
 	e.send(t, rule, lost, newer)

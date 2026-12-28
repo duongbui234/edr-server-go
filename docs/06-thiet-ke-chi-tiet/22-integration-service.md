@@ -60,6 +60,8 @@
 
 **Thay đổi 28/12/2026** Ticket 18, nghiệm thu Đợt 2 (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Độ trễ của thư Nghiêm trọng đo ở `lab-smoke`, không phải `lab-siem` hay bài tải email như mục 29 ghi; ca giết tiến trình chạy ở test tích hợp. Sửa theo: dòng Trạng thái, mục 32. (2) `scripts/lab-restore.sh` đã chạy `mark_restored` cho database của Integration Service, giải quyết phần “Chưa sửa theo” của dòng ticket 13 ở trên. Sửa theo: mã đã có. Chưa sửa theo: không có.
 
+**Thay đổi 28/12/2026** Theo lượt soát riêng ticket 18 (tự duyệt, 28/12/2026). (1) Bảng kiểm thử ghi đúng nơi đo độ trễ và nơi chạy ca giết tiến trình. (2) Việc còn mở 3 của phần email đã chốt. Sửa theo: mục 29, 31. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2382,7 +2384,7 @@ Seam: biên Integration Service. Một đầu là `DeliverEmailMatches`; đầu 
 | 2 | Read-only, SOC Analyst, Administrator bị giới hạn nhóm gọi mọi tuyến ghi, lịch sử và `rule-health` | 403 kèm kiểm toán; mật khẩu không có trong log, kiểm toán, phản hồi | Đ30 |
 | 1 | `lab-smoke`: KT-05 gây cảnh báo Nghiêm trọng | Thư tới máy chủ giả, đúng liên kết; tìm mọi IP, tài khoản, đường dẫn, mã băm đã gieo trong thư: không có | Q9, Q40 |
 | 1 | `lab-console`: khai, gửi thử, tạo quy tắc, mở liên kết khi chưa đăng nhập | Đăng nhập xong về đúng cảnh báo | ticket 13 |
-| 1 | `lab-siem` hoặc bài tải email: đo độ trễ từ lúc bản tin lên topic tới lúc thư vào máy chủ giả; giết Alert Management rồi Integration Service giữa cửa sổ gom | p95 ≤ 60 giây cho Nghiêm trọng; không mất | Q40 |
+| 1 | `lab-smoke`: đo độ trễ từ lúc bản tin lên topic tới lúc thư vào máy chủ giả. Test tích hợp bằng tiến trình thật: giết Alert Management rồi Integration Service giữa cửa sổ gom | p95 ≤ 60 giây cho Nghiêm trọng; không mất | Q40 |
 | 1 | `lab-upgrade` từ cuối Đợt 1, lùi rồi lên lại | Cảnh báo cũ không sinh thư; SIEM không đổi | ticket 18 |
 
 ## 30. Email: tài liệu sửa sau khi duyệt và thứ tự làm
@@ -2413,7 +2415,7 @@ Seam: biên Integration Service. Một đầu là `DeliverEmailMatches`; đầu 
 | --- | --- | --- | --- |
 | 1 | Không đọc thư trả lại: "đã gửi" chỉ nghĩa là máy chủ nhận. Đề xuất `from_address` là hộp thư có người xem | Mục 22 | Người triển khai |
 | 2 | Cả Integration Service lẫn PostgreSQL của nó ngừng: chỉ còn cảnh báo trên Console, không email, không SIEM. Cần giám sát từ ngoài | Mục 27, [việc mở 6](#17-việc-còn-mở) | Người dùng, khi thêm cảnh báo Prometheus |
-| 3 | Lưu cấu hình SIEM (Đợt 1) chưa đòi `all_groups`; sẽ theo cùng luật với Đ30, sửa ở nhánh khác | Mục 10 | Nhánh sửa SIEM |
+| 3 | Lưu cấu hình SIEM (Đợt 1) chưa đòi `all_groups`; sẽ theo cùng luật với Đ30, sửa ở nhánh khác. **Đã chốt** (tự duyệt, 28/12/2026): đã sửa, mọi cấu hình tích hợp đòi phạm vi toàn bộ nhóm (mã `40c47ac`) | Mục 10 | |
 | 4 | Mailpit làm máy chủ thư giả chưa được kiểm (STARTTLS bắt buộc, đăng nhập, API đọc thư). **Đã chốt** (tự duyệt, 28/12/2026): dùng được; v1.35.1 trả 5xx cho `AUTH` và `MAIL` trước STARTTLS, nhận TLS ngay ở chế độ riêng và cho đọc thư qua API (`smtp_mailpit_test.go`) | Mục 28 | |
 | 5 | Cảnh báo "Không gửi được email" gộp theo ngày: đợt hỏng thứ hai trong ngày không sinh cảnh báo mới. **Đã chốt** (tự duyệt, 28/12/2026): giữ giống cảnh báo SIEM đang chạy; người dùng chốt việc mở 12 thì đổi cả hai cùng lúc | Mục 24, [việc mở 12](#17-việc-còn-mở) | |
 | 6 | Người nhận của một quy tắc thấy địa chỉ của nhau ở `To`. **Đã chốt** (tự duyệt, 28/12/2026): mỗi thư một người nhận (Đ24) | Mục 23 | |

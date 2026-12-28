@@ -3683,6 +3683,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmailRuleInput'
+              unevaluatedProperties: false
       responses:
         '201':
           description: Quy tắc đã tạo.
@@ -3727,6 +3728,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EmailRuleUpdate'
+              unevaluatedProperties: false
       responses:
         '200':
           description: Quy tắc sau khi sửa.
@@ -4012,8 +4014,9 @@ components:
         code: {type: string, description: Mã EDR-TEST-… ghi trong thư; rỗng khi không nhận.}
         error_code: {type: string, description: Mã ở 06.22 mục 21.2; rỗng khi được nhận.}
     EmailRuleInput:
+      # Không đặt additionalProperties ở đây: EmailRuleUpdate và EmailRule mở rộng khuôn này bằng allOf. Hai thân
+      # yêu cầu tự chặn trường lạ bằng unevaluatedProperties.
       type: object
-      additionalProperties: false
       required: [name, min_severity, group_id, sources, recipients, digest_minutes, enabled]
       properties:
         name: {type: string, minLength: 1, maxLength: 100}

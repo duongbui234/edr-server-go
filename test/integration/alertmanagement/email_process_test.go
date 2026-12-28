@@ -327,6 +327,29 @@ func pauseFirst(t *testing.T, db *sql.DB, role, event, condition string) {
 	if condition != "" {
 		condition = "WHEN (" + condition + ")"
 	}
+	installPause(t, db, role, "CREATE TRIGGER process_test_pause BEFORE "+event+" FOR EACH ROW "+condition)
+}
+
+// pauseFirstCommit làm lệnh COMMIT của giao dịch đầu tiên đã thêm dòng vào table đứng trong pg_sleep: trigger hoãn
+// chỉ chạy lúc commit. Dùng khi phải biết mọi dòng của giao dịch đó cùng chưa commit; phần nào đã được commit riêng
+// trước đó thì còn lại sau khi giết. Cũng không chịu hạn 2 giây của bước xét quy tắc như khi dừng ngay ở câu ghi.
+//
+// Tham số:
+//   - db, role: như pauseFirst.
+//   - table:    bảng mà giao dịch cần dừng đã ghi vào.
+func pauseFirstCommit(t *testing.T, db *sql.DB, role, table string) {
+	t.Helper()
+	installPause(t, db, role, "CREATE CONSTRAINT TRIGGER process_test_pause AFTER INSERT ON "+table+
+		" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW")
+}
+
+// installPause tạo hàm ngủ một lần và trigger gọi nó.
+//
+// Tham số:
+//   - db, role: như pauseFirst.
+//   - trigger:  câu CREATE TRIGGER, trừ phần EXECUTE FUNCTION.
+func installPause(t *testing.T, db *sql.DB, role, trigger string) {
+	t.Helper()
 	for _, statement := range []string{
 		"CREATE SEQUENCE process_test_pauses",
 		"GRANT USAGE ON SEQUENCE process_test_pauses TO " + role,
@@ -335,8 +358,7 @@ func pauseFirst(t *testing.T, db *sql.DB, role, event, condition string) {
 			IF nextval('process_test_pauses') = 1 THEN PERFORM pg_sleep(60); END IF;
 			RETURN NEW;
 		END $$`,
-		"CREATE TRIGGER process_test_pause BEFORE " + event + " FOR EACH ROW " + condition +
-			" EXECUTE FUNCTION process_test_pause()",
+		trigger + " EXECUTE FUNCTION process_test_pause()",
 	} {
 		_, err := db.ExecContext(t.Context(), statement)
 		require.NoError(t, err)
@@ -365,7 +387,8 @@ func TestKilledBetweenStepsLosesNothing(t *testing.T) {
 	t.Parallel()
 	for name, run := range map[string]func(*testing.T, *processLab){
 		"0: Alert Management, trước khi commit giao dịch nhận": func(t *testing.T, p *processLab) {
-			pauseFirst(t, p.lab.admin, "alert_management_runtime", "INSERT ON alert", "")
+			// Dừng ở COMMIT của giao dịch đã ghi email_match: cảnh báo mà được commit riêng trước đó thì còn lại.
+			pauseFirstCommit(t, p.lab.admin, "alert_management_runtime", "email_match")
 			p.startIntegration(t, 0)
 			kill := p.startAlertManagement(t, settleSoon)
 			p.publish(t, 1, alertcontract.SeverityCritical)
