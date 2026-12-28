@@ -3400,7 +3400,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: IOC_LIST_CHANGED, người khác vừa nhập lại danh sách.
+          description: IOC_LIST_CHANGED, người khác vừa nhập lại danh sách; hoặc IOC_LIST_FROM_SOURCE, danh sách do một nguồn TAXII giữ.
           content:
             application/json:
               schema:
@@ -3484,7 +3484,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: IOC_LIST_CHANGED, hoặc IOC_LIMIT kèm fields.active và fields.adding.
+          description: IOC_LIST_CHANGED, hoặc IOC_LIMIT kèm fields.active và fields.adding, hoặc IOC_LIST_FROM_SOURCE khi tên đó là danh sách của một nguồn TAXII.
           content:
             application/json:
               schema:
@@ -4145,7 +4145,7 @@ components:
               last_sent_at: {type: [string, 'null'], format: date-time}
     IocList:
       type: object
-      required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded]
+      required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded, source_id]
       properties:
         list_id: {type: string, format: uuid}
         name: {type: string}
@@ -4157,6 +4157,7 @@ components:
         expired: {type: integer}
         revoked: {type: integer}
         excluded: {type: integer}
+        source_id: {type: string, description: Nguồn TAXII sở hữu danh sách; rỗng với danh sách nhập từ tệp.}
     IocEntry:
       type: object
       required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at]
