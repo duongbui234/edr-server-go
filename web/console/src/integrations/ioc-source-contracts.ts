@@ -75,6 +75,9 @@ export const iocSavedSchema = z.object({ source_id: z.uuid(), version, disabled_
 // Thân trả về của …/enable và …/disable.
 export const iocToggledSchema = z.object({ version });
 
+// Thân trả về của …/pull: số IoC đã gỡ, 0 khi bỏ bản kéo.
+export const iocDecidedSchema = z.object({ removed_values: count });
+
 // Thân trả về của …/test.
 export const iocTestSchema = z.object({
   error_code: z.string(), // Rỗng khi kéo thử được.
@@ -202,5 +205,6 @@ export function iocRefusal(code: string): string | undefined {
     IOC_SOURCE_BUSY: "Nguồn đang bận. Hãy thử lại sau ít phút.",
     SECRET_REQUIRED: "Phải nhập lại mật khẩu hoặc token của nguồn.",
     INTEGRATION_VERSION_CONFLICT: "Nguồn đã được người khác lưu. Đã tải lại bản mới, hãy làm lại.",
+    IOC_PULL_CHANGED: "Bản kéo đang chờ đã đổi. Hãy xem lại số mới rồi bấm lại.",
   } as Readonly<Record<string, string>>)[code];
 }

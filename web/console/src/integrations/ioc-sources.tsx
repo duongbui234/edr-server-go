@@ -12,14 +12,14 @@ import { skipReasonText, skipSentences } from "../ioc/contracts";
 import { maxPEMBytes, type IocSourceStatus } from "./contracts";
 import { certificateText, Choices, describedBy, PEMField, Radio } from "./form-parts";
 import {
-  iocFieldError, iocFormSchema, iocRefusal, iocSavedSchema, iocSourceErrorText, iocSourcesSchema, iocStateLabels,
-  iocTestSchema, iocTestSentences, iocToggledSchema, toIocForm, toIocSaveBody,
+  iocDecidedSchema, iocFieldError, iocFormSchema, iocRefusal, iocSavedSchema, iocSourceErrorText, iocSourcesSchema,
+  iocStateLabels, iocTestSchema, iocTestSentences, iocToggledSchema, toIocForm, toIocSaveBody,
   type IocForm, type IocSource, type IocTest,
 } from "./ioc-source-contracts";
 import { dateTime } from "./siem-resend";
 
 // Mục "Nguồn IoC" của trang Tích hợp (06.22 mục 42): tình trạng mọi nguồn cho cả ba vai trò; Administrator thêm,
-// sửa, kéo thử, bật và tắt. Server kiểm quyền lại ở mọi lượt gọi.
+// sửa, kéo thử, bật, tắt, và áp hoặc bỏ bản kéo đang chờ. Server kiểm quyền lại ở mọi lượt gọi.
 
 const sourcesPath = "/integrations/ioc-sources";
 const countFormat = new Intl.NumberFormat("vi-VN");
@@ -94,7 +94,11 @@ function ManagedSources({ statuses, onChanged }: { statuses: IocSourceStatus[]; 
   </>;
 }
 
-// Tên, trạng thái và số đếm của một nguồn: phần cả ba vai trò thấy. children là các nút của Administrator.
+// ID của câu "bản kéo chờ" của một nguồn, để nút Áp và Bỏ đọc nó làm mô tả.
+const heldID = (status: IocSourceStatus) => `held-${status.source_id}`;
+
+// Tên, trạng thái, số đếm và bản kéo chờ của một nguồn: phần cả ba vai trò thấy. children là các nút của
+// Administrator.
 function SourceItem({ status, children }: { status: IocSourceStatus; children?: ReactNode }) {
   const headingId = useId();
   return <li aria-labelledby={headingId} className="border-t border-border pt-3">
@@ -112,6 +116,11 @@ function SourceItem({ status, children }: { status: IocSourceStatus; children?: 
       <dt>Bỏ vì trần</dt><dd>{countFormat.format(status.dropped)}</dd>
     </dl>
     {skipSentences(status.skipped).map((sentence) => <p key={sentence} className="text-sm text-muted-foreground">{sentence}</p>)}
+    {status.held && <p id={heldID(status)} className="mt-2 text-sm font-medium">
+      Bản kéo {status.held.since && <>lúc <Time value={status.held.since} /> </>}sẽ làm mất{" "}
+      {countFormat.format(status.held.would_remove)} trong {countFormat.format(status.held.current)} IoC. Danh sách cũ vẫn
+      được dùng.
+    </p>}
     {children}
   </li>;
 }
@@ -123,7 +132,7 @@ function Time({ value }: { value: string }) {
 // Kết quả của lần bấm gần nhất: kéo thử được, hay một câu lỗi.
 type Outcome = { test: IocTest } | { error: string };
 
-// Một nguồn với các nút Sửa, Kéo thử, Bật hoặc Tắt.
+// Một nguồn với các nút Áp bản kéo, Bỏ, Sửa, Kéo thử, Bật hoặc Tắt.
 function ManagedSource({ status, source, onChanged, onSaved }: {
   status: IocSourceStatus;
   source: IocSource | undefined; // Vắng khi cấu hình chưa tải xong: chưa có nút.
@@ -135,12 +144,16 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
   const [testing, setTesting] = useState(false); // Kéo thử có thể tới vài chục giây.
   const [toggling, setToggling] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // Đang áp (true) hay đang bỏ (false) bản kéo chờ; null khi rảnh.
+  const [deciding, setDeciding] = useState<boolean | null>(null);
+  // Lời từ chối của lần áp hay bỏ. Để riêng vì phải còn thấy khi bản chờ đã biến mất hay cấu hình chưa tải xong.
+  const [refused, setRefused] = useState<string | null>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const formId = useId();
   const hintId = useId();
 
   // Đổi lỗi của một lượt gọi thành câu.
-  const failure = (error: unknown): Outcome => ({
+  const failure = (error: unknown): { error: string } => ({
     error: (error instanceof ApiError ? iocRefusal(error.code) : undefined) ?? apiErrorMessage(error),
   });
 
@@ -149,6 +162,7 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
     if (testing || toggling || !source) return;
     setTesting(true);
     setOutcome(null);
+    setRefused(null);
     try {
       const out = iocTestSchema.parse(await request<unknown>(`${sourcesPath}/${source.source_id}/test`, { method: "POST" }));
       setOutcome(out.error_code ? { error: iocSourceErrorText(out.error_code) } : { test: out });
@@ -164,6 +178,7 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
     if (testing || toggling || !source) return;
     setToggling(true);
     setOutcome(null);
+    setRefused(null);
     try {
       iocToggledSchema.parse(await request<unknown>(`${sourcesPath}/${source.source_id}/${enable ? "enable" : "disable"}`,
         { method: "POST", body: { version: source.version } }));
@@ -175,14 +190,47 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
     }
   }
 
+  // Áp hay bỏ bản kéo đang chờ. Gửi đúng ID và số đang hiện: server từ chối nếu một trong hai đã đổi.
+  async function decide(accept: boolean) {
+    if (deciding !== null || !status.held) return;
+    setDeciding(accept);
+    setRefused(null);
+    let removed: number;
+    try {
+      removed = iocDecidedSchema.parse(await request<unknown>(`${sourcesPath}/${status.source_id}/pull`, {
+        method: "POST", body: { pull_id: status.held.pull_id, would_remove: status.held.would_remove, accept },
+      })).removed_values;
+    } catch (error) {
+      await onChanged(); // Số mới phải hiện ra trước khi người dùng bấm lại.
+      setRefused(failure(error).error);
+      setDeciding(null);
+      return;
+    }
+    // Khối chờ sắp biến mất, nên câu báo của cả mục nhận focus.
+    await onSaved(accept
+      ? `Đã áp bản kéo của nguồn ${status.name}: gỡ ${countFormat.format(removed)} IoC.`
+      : `Đã bỏ bản kéo của nguồn ${status.name}. Danh sách giữ nguyên.`);
+    setDeciding(null);
+  }
+
   const enabled = status.state === "enabled";
   const untested = status.state === "declared"; // Chưa kéo thử được thì server không cho bật.
   return <SourceItem status={status}>
+    {status.held && <div className="mt-2 flex flex-wrap gap-2">
+      <Button aria-busy={deciding === true} aria-describedby={heldID(status)} onClick={() => void decide(true)}>
+        {deciding === true ? "Đang áp…" : "Áp bản kéo"}
+      </Button>
+      <Button variant="outline" aria-busy={deciding === false} aria-describedby={heldID(status)}
+        onClick={() => void decide(false)}>
+        {deciding === false ? "Đang bỏ…" : "Bỏ"}
+      </Button>
+    </div>}
+    {refused && <div className="mt-2"><FormAlert>{refused}</FormAlert></div>}
     {source && <div className="mt-2 grid justify-items-start gap-2">
       {!source.secret_readable && <FormAlert>Không mở được mật khẩu hoặc token đã lưu, hãy nhập lại.</FormAlert>}
       <div className="flex flex-wrap gap-2">
         <Button ref={editRef} variant="outline" aria-expanded={editing} aria-controls={formId}
-          onClick={() => { setOutcome(null); setEditing(true); }}>Sửa</Button>
+          onClick={() => { setOutcome(null); setRefused(null); setEditing(true); }}>Sửa</Button>
         <Button variant="outline" aria-busy={testing} onClick={() => void test()}>
           {testing ? "Đang kéo thử…" : "Kéo thử"}
         </Button>

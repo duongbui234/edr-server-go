@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
-// Mục "Nguồn IoC" của trang Tích hợp (ticket 21 của Phase 5, 06.22 mục 42). API giả trả đúng khuôn của API Gateway
+// Mục "Nguồn IoC" của trang Tích hợp (ticket 21 và 23 của Phase 5, 06.22 mục 42). API giả trả đúng khuôn của API Gateway
 // (internal/apigateway/integrations_ioc.go).
 
 const collection = "https://taxii.lab/api/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/";
@@ -17,7 +17,13 @@ const siem = {
 const status = (change: object = {}) => ({
   source_id: sourceID, name: "Nguồn thử", state: "declared", last_ok_at: null, last_attempt_at: null,
   last_error_code: "", last_error_at: null, failing_since: null, indicators: 0, accepted: 0, in_list: 0, dropped: 0,
-  skipped: [], ...change,
+  skipped: [], held: null, ...change,
+});
+
+// Bản kéo đang chờ xác nhận, đúng ví dụ của 06.22 mục 42; change ghi đè phần cần thử.
+const pullID = "0d3c7a52-6f0e-4f55-9a1b-2a9c0c0e7b11";
+const held = (change: object = {}) => ({
+  pull_id: pullID, current: 1191, would_remove: 1188, since: "2026-12-28T19:00:00Z", ...change,
 });
 
 // Cấu hình đã lưu của nguồn đó.
@@ -31,7 +37,7 @@ const config = (change: object = {}) => ({
 type Server = {
   statuses: ReturnType<typeof status>[];
   configs: ReturnType<typeof config>[];
-  bodies: unknown[]; // Thân của POST, PUT, enable, disable theo thứ tự.
+  bodies: unknown[]; // Thân của POST, PUT, enable, disable, pull theo thứ tự.
   calls: string[]; // "METHOD đường dẫn" của mọi lượt gọi tới /integrations/ioc-sources.
   test: object; // Phản hồi của …/test.
   refusal: { status: number; body: object } | null; // Phản hồi cho lượt ghi kế tiếp.
@@ -89,6 +95,12 @@ async function mockAPI(page: Page, role: string, initial: Partial<Server> = {}) 
     }
     const body = request.postDataJSON();
     server.bodies.push(body);
+    if (path.endsWith("/pull")) {
+      await new Promise((done) => setTimeout(done, 200)); // Đủ lâu để lượt bấm thứ hai tới khi lượt đầu còn đang chạy.
+      server.statuses = server.statuses.map((item) => ({ ...item, held: null }));
+      await route.fulfill({ json: { removed_values: body.accept ? body.would_remove : 0 } });
+      return;
+    }
     if (path.endsWith("/enable") || path.endsWith("/disable")) {
       server.statuses = server.statuses.map((item) => ({ ...item, state: path.endsWith("/enable") ? "enabled" : "disabled" }));
       server.configs = server.configs.map((item) => ({ ...item, version: item.version + 1 }));
@@ -213,18 +225,73 @@ test("người khác lưu trước: mở lại form thì thấy bản mới", as
   await expect(form.getByLabel("Tên đăng nhập")).toHaveValue("nguoi-khac");
 });
 
+const heldSentence = /Bản kéo lúc .+ sẽ làm mất 1\.188 trong 1\.191 IoC\. Danh sách cũ vẫn được dùng\./;
+
+test("bản kéo chờ xác nhận: Administrator áp, bấm hai lần chỉ gửi một lượt", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", {
+    statuses: [status({ state: "enabled", held: held() })], configs: [config()],
+  });
+  await page.goto("/integrations");
+  await expect(item(page).getByText(heldSentence)).toBeVisible();
+  await expect(item(page).locator("time[datetime='2026-12-28T19:00:00Z']")).toBeVisible();
+  const apply = item(page).getByRole("button", { name: "Áp bản kéo" });
+  // Trình đọc màn hình nghe được nút này áp cái gì.
+  await expect(apply).toHaveAccessibleDescription(heldSentence);
+
+  await apply.dblclick();
+  const notice = section(page).getByText("Đã áp bản kéo của nguồn Nguồn thử: gỡ 1.188 IoC.");
+  await expect(notice).toBeVisible();
+  await expect(notice.locator("..")).toBeFocused(); // Khối chờ biến mất nên focus về câu báo.
+  await expect(item(page).getByText(heldSentence)).toHaveCount(0);
+  await expect(apply).toHaveCount(0);
+  expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1188, accept: true }]);
+  expect(server.calls.filter((call) => call.startsWith("POST"))).toEqual([`POST /integrations/ioc-sources/${sourceID}/pull`]);
+});
+
+test("bản kéo chờ xác nhận: Administrator bỏ, danh sách giữ nguyên", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", {
+    statuses: [status({ state: "enabled", held: held() })], configs: [config()],
+  });
+  await page.goto("/integrations");
+  await item(page).getByRole("button", { name: "Bỏ", exact: true }).click();
+  await expect(section(page).getByText("Đã bỏ bản kéo của nguồn Nguồn thử. Danh sách giữ nguyên.")).toBeVisible();
+  await expect(item(page).getByText(heldSentence)).toHaveCount(0);
+  expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1188, accept: false }]);
+});
+
+test("bản kéo chờ đã đổi: hiện số mới, bấm lại mới áp đúng số đó", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", {
+    statuses: [status({ state: "enabled", held: held() })], configs: [config()],
+  });
+  await page.goto("/integrations");
+  await expect(item(page).getByText(heldSentence)).toBeVisible();
+
+  // Kéo đêm kế đổi số trong lúc trang đang mở.
+  server.statuses = [status({ state: "enabled", held: held({ would_remove: 1190 }) })];
+  server.refusal = { status: 409, body: { code: "IOC_PULL_CHANGED" } };
+  await item(page).getByRole("button", { name: "Áp bản kéo" }).click();
+  await expect(item(page).getByRole("alert")).toHaveText("Bản kéo đang chờ đã đổi. Hãy xem lại số mới rồi bấm lại.");
+  await expect(item(page).getByText("sẽ làm mất 1.190 trong 1.191 IoC", { exact: false })).toBeVisible();
+
+  await item(page).getByRole("button", { name: "Áp bản kéo" }).click();
+  await expect(section(page).getByText("Đã áp bản kéo của nguồn Nguồn thử: gỡ 1.190 IoC.")).toBeVisible();
+  await expect(item(page).getByRole("alert")).toHaveCount(0);
+  expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1190, accept: true }]);
+});
+
 // Hai vai trò không quản trị thấy tình trạng và số đếm, không có nút và không gọi tuyến cấu hình.
 for (const role of ["soc_analyst", "read_only"]) {
   test(`${role} xem tình trạng nguồn mà không sửa được`, async ({ page }) => {
     const server = await mockAPI(page, role, { statuses: [status({
       state: "enabled", last_ok_at: "2026-12-28T03:04:06Z", accepted: 5, last_error_code: "TAXII_SERVER_ERROR",
       last_error_at: "2026-12-28T04:00:00Z", failing_since: "2026-12-28T04:00:00Z",
-      skipped: [{ code: "EXPIRED", count: 2 }],
+      skipped: [{ code: "EXPIRED", count: 2 }], held: held(),
     })] });
     await page.goto("/integrations");
     await expect(item(page).getByRole("status")).toHaveText("Đang bật");
     await expect(item(page).getByText("Máy chủ báo lỗi")).toBeVisible();
     await expect(item(page).getByText("đã hết hạn", { exact: false })).toBeVisible();
+    await expect(item(page).getByText(heldSentence)).toBeVisible();
     await expect(section(page).getByRole("button")).toHaveCount(0);
     expect(server.calls).toEqual([]);
   });
@@ -235,7 +302,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await mockAPI(page, "administrator", {
-      statuses: [status({ state: "enabled", last_ok_at: "2026-12-28T03:04:06Z", accepted: 5, last_error_code: "DNS_FAILED" })],
+      statuses: [status({
+        state: "enabled", last_ok_at: "2026-12-28T03:04:06Z", accepted: 5, last_error_code: "DNS_FAILED", held: held(),
+      })],
       configs: [config({ ca: [{ subject: "CN=EDR Lab TAXII CA", not_after: "2027-12-28T00:00:00Z" }] })],
     });
     await page.goto("/integrations");
