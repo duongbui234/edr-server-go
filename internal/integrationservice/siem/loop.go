@@ -176,7 +176,9 @@ func (l *Loop) Run(ctx context.Context) {
 
 // hold gửi trong khi còn giữ khoá. Trả nil khi ctx bị huỷ, lỗi khi phiên phải bỏ.
 func (l *Loop) hold(ctx context.Context, session Session) (err error) {
-	s := &sending{Loop: l, session: session, interval: rhythmBase}
+	// Mọi câu của phiên đi qua graceSession: thiếu nó thì việc dừng dịch vụ đóng luôn kết nối giữ
+	// khoá, và lần đóng sạch cuối không ghi được.
+	s := &sending{Loop: l, session: graceSession{inner: session, grace: l.options.StopTimeout / 4}, interval: rhythmBase}
 	// Đăng ký trước s.stop nên chạy sau nó. Phiên bị bỏ thì không còn kết nối nào, mà lần đóng sạch
 	// của s.stop không đổi ô "đang nối": không ghi lại thì suốt lúc chờ phiên sau trang vẫn nói đang
 	// gửi, và vòng theo dõi tưởng đợt hỏng đã lui.
@@ -186,12 +188,12 @@ func (l *Loop) hold(ctx context.Context, session Session) (err error) {
 		}
 		record, cancel := detach(ctx, l.options.StopTimeout/4)
 		defer cancel()
-		if unlinkErr := session.Unlinked(record, l.options.Now()); unlinkErr != nil {
+		if unlinkErr := s.session.Unlinked(record, l.options.Now()); unlinkErr != nil {
 			// Kho hỏng cũng là lý do hay gặp để bỏ phiên; phiên sau ghi lại ô này lúc giành khoá.
 			l.options.Log.WarnContext(ctx, "chưa ghi được phiên gửi SIEM đã mất kết nối", "err", unlinkErr)
 		}
 	}()
-	if err := session.Unlinked(ctx, l.options.Now()); err != nil { // Bản vừa giành khoá chưa nối gì.
+	if err := s.session.Unlinked(ctx, l.options.Now()); err != nil { // Bản vừa giành khoá chưa nối gì.
 		return err
 	}
 	// Gửi lại bằng tay chạy cạnh luồng chính trong lúc giữ khoá (mục 6.4). Phiên bị bỏ thì nó

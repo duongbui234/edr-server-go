@@ -35,6 +35,8 @@
 
 **Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 1 của ticket 10, bốn đường sai (tự duyệt, 28/12/2026). (1) Đóng sạch giữa lúc đang gửi lại không còn bỏ dòng đã xác nhận mà lượt gửi lại chưa tới; trước đó tắt đúng lúc ấy làm đoạn này không được gửi lại và không nằm trong khoảng nào. Sửa theo: mục 6.3, 14. (2) Bật lần đầu rồi tắt, bật lại trước khi luồng áp thì gửi từ lần bật đầu. Sửa theo: mục 6.1, 14. (3) Đồng hồ lùi sau một lần lỗi không còn làm SIEM đã chạy lại bị coi là chưa xác nhận. Sửa theo: mục 8, 14. (4) Dừng service: hai kết nối SIEM dừng cùng lúc; việc nhận ra mạng EDR dừng được và không giữ kết quả làm dở. Sửa theo: mục 4.2, 6.3, 14.
 
+**Thay đổi 28/12/2026** Theo log của `lab-upgrade`, dừng service không còn làm mất việc ghi lần đóng sạch (tự duyệt, 28/12/2026). (1) Trước đó mỗi lần dừng lúc đang nối đều đóng luôn kết nối giữ khoá, nên dòng đã gửi nằm lại ở trạng thái chưa xác nhận tới lần đóng sạch sau. Không mất dòng. Sửa theo: mục 6.3, 14.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -450,7 +452,7 @@ Syslog không có xác nhận. Ghi được vào kết nối chỉ nghĩa là by
 
 `crypto/tls` trả EOF ngay khi đọc được `close_notify`, trước FIN; máy chủ còn dữ liệu chưa đọc có thể gửi `close_notify` rồi RST, nên phải đọc tiếp `NetConn()`. FIN của máy chủ cũng chưa đủ: máy chủ đóng chiều ghi trước khi đọc hết vẫn gửi FIN trong khi dữ liệu của EDR còn nằm trong hàng đợi gửi. Vì vậy sau FIN, EDR chờ hàng đợi đó rỗng (`ioctl SIOCOUTQ`) và socket không có lỗi (`SO_ERROR`), vẫn trong hạn 30 giây. Hai phép hỏi này chỉ có trên Linux.
 
-Luồng đóng sạch khi kết nối đã mở đủ một **nhịp**, kể cả lúc không có gì để gửi (Đ2); trước khi tắt, trước khi đổi đích, khi lần gửi lại xong và khi dịch vụ dừng (hạn lấy từ ngân sách tắt máy). Đóng sạch xong thì nối lại ngay và đọc tiếp; `up_since` không đổi. Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn phần bằng nhau: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Kết nối chính và kết nối gửi lại dừng cùng lúc, nên cả hai nằm trong một ngân sách. Nhịp ban đầu 45 giây, rồi tự chỉnh:
+Luồng đóng sạch khi kết nối đã mở đủ một **nhịp**, kể cả lúc không có gì để gửi (Đ2); trước khi tắt, trước khi đổi đích, khi lần gửi lại xong và khi dịch vụ dừng (hạn lấy từ ngân sách tắt máy). Đóng sạch xong thì nối lại ngay và đọc tiếp; `up_since` không đổi. Khi dịch vụ dừng, ngân sách của luồng gửi chia bốn phần bằng nhau: ghi nốt dòng đang ghi, commit, đóng sạch, ghi nhận lần đóng. Kết nối chính và kết nối gửi lại dừng cùng lúc, nên cả hai nằm trong một ngân sách. Lệnh dừng không huỷ ngay câu trên kết nối PostgreSQL đang giữ khoá gửi: câu đang chạy được thêm một phần tư ngân sách, và sau lệnh dừng không chạy câu mới nào ngoài việc ghi nhận. Không làm vậy thì thư viện PostgreSQL đóng luôn kết nối đó (context đã huỷ được báo là kết nối hỏng) và lần đóng sạch cuối không ghi được. Nhịp ban đầu 45 giây, rồi tự chỉnh:
 
 | Sự kiện | Nhịp kế tiếp |
 | --- | --- |
@@ -964,6 +966,7 @@ Seam theo spec: (1) lab, Filebeat ở đầu ra; (2) biên Integration Service: 
 | 2 | Bản ghi đang chờ không đọc được; bảng `siem_sent` bị khoá làm luồng không commit được; bản khác giữ khoá gửi | Trang không còn nói đang gửi, `oldest_pending_at` không rỗng; sau 15 phút có cảnh báo Trung bình (đồng hồ tiêm) |
 | 2 | Kho từ chối ghi `siem_position` ngay lúc bật, và ghi `siem_sent` sau khi đã nối | Trang không còn nói "Đang gửi" khi phiên bị bỏ; có `down_since`; sau 15 phút có cảnh báo Trung bình |
 | 2 | Topic `alert` bị tạo lại sau khi service đã đưa một cảnh báo lên | Cảnh báo sau đó vẫn lên topic mới |
+| 2 | Dừng service lúc đang nối, và lúc một câu trên kết nối giữ khoá còn đang chạy | Lần đóng sạch được ghi, không còn dòng chưa xác nhận |
 | unit | Một lô lọt qua sau chỗ kẹt; `down_since` ở tương lai; còn đang nghi | Đợt hỏng không bị xoá; mốc kéo về giờ hiện tại |
 | 2 | SIEM không đóng theo, không có gì chờ trên topic, quá 5 ngày | Dòng chưa xác nhận đủ để báo Cao |
 | 2 | Tạo lại topic trong lúc SIEM tắt, rồi để quá 5 ngày | Không cảnh báo nào; phần của topic cũ là khoảng đã mất |

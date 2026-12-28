@@ -55,6 +55,7 @@ Hai agent soát độc lập `be4e992..be21602`: một theo `CODING_STANDARDS.md
 - `phase5.spec.ts` tìm cảnh báo khoá tài khoản theo `entity_value` (là user_id) nên ca Console của ô 2 chắc chắn hỏng.
 - Khoá riêng đã giải mã chưa được xoá ở một nhánh lỗi; hai kết nối SIEM dừng nối đuôi nhau có thể vượt ngân sách dừng (chỉ suy từ mã, chưa có test); xoá một dòng `alert_outbox` lúc dừng dùng hạn 5 giây cố định.
 - Ô chọn mức tối thiểu chưa nối lỗi (`aria`), ba chú thích nói sai, chú thích còn thiếu ở proto và các struct.
+- Thấy sau đó, trong log CI của `lab-upgrade`: mỗi lần dừng service lúc đang nối, lần đóng sạch cuối không ghi được, vì context đã huỷ làm đóng luôn kết nối giữ khoá (`siem/session.go`, hai test dừng ở `send_test.go`).
 
 **Không sửa, và lý do:**
 

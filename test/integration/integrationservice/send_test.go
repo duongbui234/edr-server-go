@@ -724,6 +724,73 @@ func TestStoppingIsBoundedWhileSIEMDoesNotClose(t *testing.T) {
 	require.Less(t, time.Since(started), 3*time.Second)
 }
 
+// TestStoppingRecordsTheCleanClose: dịch vụ dừng êm lúc đang nối thì lần đóng sạch phải
+// được ghi lại. Không ghi được thì mỗi lần triển khai để lại dòng "chưa xác nhận" dù SIEM
+// đã nhận đủ, và giờ của chúng cứ già đi cho tới lần đóng sạch sau.
+func TestStoppingRecordsTheCleanClose(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	s.enable(0, receiver.Port, 2)
+	s.publish(t, record(t, finding(t, nil)))
+	frames(t, receiver, 1)
+	// Dòng đã ghi vào kho mà chưa được xác nhận: nhịp đóng sạch đầu tiên còn xa (45 giây).
+	eventually(t, func() bool { return s.sentRows(t, "NOT confirmed") == 1 }, "dòng đã ghi vào kho")
+
+	s.stop()
+
+	require.Zero(t, s.sentRows(t, "NOT confirmed"), "dừng êm phải xác nhận dòng đã gửi")
+	require.Equal(t, 1, s.sentRows(t, "confirmed"))
+}
+
+// sentRows đếm dòng siem_sent theo điều kiện where (hằng viết trong test); -1 khi chưa hỏi được.
+func (s *sendLab) sentRows(t *testing.T, where string) int {
+	t.Helper()
+	n := -1
+	_ = s.admin.QueryRowContext(t.Context(), "SELECT count(*) FROM siem_sent WHERE "+where).Scan(&n)
+	return n
+}
+
+// TestStoppingDuringAQueryStillRecordsTheCleanClose: lệnh dừng tới lúc một câu trên kết nối
+// giữ khoá còn đang chạy (kho chậm một nhịp) thì câu đó được chạy nốt, kết nối còn nguyên và
+// lần đóng sạch vẫn được ghi.
+func TestStoppingDuringAQueryStillRecordsTheCleanClose(t *testing.T) {
+	t.Parallel()
+	// Ngân sách dừng rộng, để khoảng ân hạn (một phần tư) dư sức cho máy CI chậm.
+	s := newSendLab(t, func(o *siem.LoopOptions) { o.StopTimeout = 20 * time.Second })
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	s.enable(0, receiver.Port, 2)
+	s.publish(t, record(t, finding(t, nil)))
+	frames(t, receiver, 1)
+	eventually(t, func() bool { return s.sentRows(t, "NOT confirmed") == 1 }, "dòng đã ghi vào kho")
+
+	// Khoá bảng tình trạng để câu kế tiếp của luồng gửi đứng chờ.
+	lock, err := s.admin.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Rollback() }) // Chạy trước việc dừng luồng, kể cả khi test hỏng.
+	_, err = lock.ExecContext(t.Context(), "LOCK TABLE siem_status IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	eventually(t, func() bool {
+		var waiting int
+		_ = s.admin.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity a
+			JOIN pg_locks l ON l.pid = a.pid AND l.locktype = 'advisory'
+			WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'`).Scan(&waiting)
+		return waiting == 1
+	}, "bản giữ khoá đang chờ kho")
+
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); s.stop() }()
+	select {
+	case <-stopped:
+		t.Fatal("luồng gửi dừng mà bỏ câu đang chạy dở")
+	case <-time.After(300 * time.Millisecond): // Đủ để một câu bị huỷ ngay kịp trả về.
+	}
+	require.NoError(t, lock.Rollback())
+	<-stopped
+
+	require.Zero(t, s.sentRows(t, "NOT confirmed"), "dừng êm phải xác nhận dòng đã gửi")
+}
+
 // TestNothingPublishedAfterDisableIsSent: luồng đọc lại cấu hình sau khi lấy được lô, nên
 // bản tin lên topic sau khi lệnh tắt đã trả lời không được gửi, kể cả khi luồng đang
 // chờ đọc và chưa được báo.
