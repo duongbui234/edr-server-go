@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -58,12 +60,41 @@ type Position struct {
 	Partition int32  // Partition của bản ghi.
 	Offset    int64  // Offset của bản ghi. Ghi xong thì vị trí đọc mới là Offset + 1.
 	Held      int64  // Vị trí tiến trình đọc được lúc nhận partition, hoặc vừa ghi ở bản ghi trước. Khác giá trị trong kho thì không được ghi.
+	// BrokerTime: giờ Redpanda nhận bản ghi (topic alert dùng LogAppendTime). Đi theo dòng khớp quy tắc email sang bên
+	// gửi để đo độ trễ từ topic tới hộp thư. Giá trị zero thì cột topic_at là NULL.
+	BrokerTime time.Time
 }
 
 // Store là nơi duy nhất trong dịch vụ có SQL. Dùng chung giữa nhiều goroutine được.
 type Store struct {
-	db       *sql.DB         // Pool role runtime. Role này không sửa được sổ bản tin và kiểm toán.
-	recorder *audit.Recorder // Ghi kiểm toán cùng giao dịch với việc xoá theo hạn và xử lý lại.
+	db       *sql.DB          // Pool role runtime. Role này không sửa được sổ bản tin và kiểm toán.
+	recorder *audit.Recorder  // Ghi kiểm toán cùng giao dịch với việc xoá theo hạn và xử lý lại.
+	now      func() time.Time // Đồng hồ của service: mọi mốc giờ của phần email lấy từ đây (06.19 mục 19).
+	log      *slog.Logger     // Ghi lỗi của phần email mà không trả ra ngoài, ví dụ lỗi xét quy tắc.
+	mail     *emailMetrics    // Số đo đếm của phần email.
+	// wake đánh thức vòng giao sau giao dịch ghi dòng khớp hoặc đổi quy tắc. Đệm 1: nhiều tín hiệu gộp làm một.
+	wake chan struct{}
+}
+
+// StoreOption đổi một mặc định của Store.
+type StoreOption func(*storeOptions)
+
+// storeOptions gom các giá trị mà StoreOption đặt, trước khi Store được dựng.
+type storeOptions struct {
+	now     func() time.Time      // Đồng hồ của phần email.
+	log     *slog.Logger          // Nơi ghi lỗi không trả ra ngoài.
+	metrics prometheus.Registerer // Nơi đăng ký số đo của phần email.
+}
+
+// WithClock thay đồng hồ của phần email, mặc định time.Now. Test dùng nó để tua giờ.
+func WithClock(now func() time.Time) StoreOption { return func(o *storeOptions) { o.now = now } }
+
+// WithLogger đặt logger của Store. Mặc định bỏ mọi dòng log, cho lệnh vận hành và test không cần đọc log.
+func WithLogger(log *slog.Logger) StoreOption { return func(o *storeOptions) { o.log = log } }
+
+// WithMetrics đăng ký số đo đếm của phần email vào reg. Mặc định một registry riêng không ai đọc.
+func WithMetrics(reg prometheus.Registerer) StoreOption {
+	return func(o *storeOptions) { o.metrics = reg }
 }
 
 // NewStore gắn pool và bộ ghi kiểm toán của tiến trình.
@@ -71,8 +102,16 @@ type Store struct {
 // Tham số:
 //   - db:       pool tới edr_alert_management bằng role runtime. Bên gọi đóng.
 //   - recorder: bộ ghi kiểm toán của dịch vụ hoặc của lệnh vận hành.
-func NewStore(db *sql.DB, recorder *audit.Recorder) *Store {
-	return &Store{db: db, recorder: recorder}
+//   - options:  đồng hồ, logger và nơi đăng ký số đo, khi khác mặc định.
+func NewStore(db *sql.DB, recorder *audit.Recorder, options ...StoreOption) *Store {
+	o := storeOptions{now: time.Now, log: slog.New(slog.DiscardHandler), metrics: prometheus.NewRegistry()}
+	for _, option := range options {
+		option(&o)
+	}
+	return &Store{
+		db: db, recorder: recorder, now: o.now, log: o.log,
+		mail: newEmailMetrics(o.metrics), wake: make(chan struct{}, 1),
+	}
 }
 
 // Apply cộng một bản tin vào hồ sơ và ghi vị trí đọc trong một giao dịch
@@ -89,9 +128,10 @@ func NewStore(db *sql.DB, recorder *audit.Recorder) *Store {
 //   - Lỗi khác: tạm thời. Thử lại, không bỏ qua.
 func (s *Store) Apply(ctx context.Context, at Position, m alertcontract.Message) (Result, error) {
 	var result Result
+	var mail emailOutcome
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		if result, err = merge(ctx, tx, m); err != nil {
+		if result, mail, err = s.merge(ctx, tx, m, at.BrokerTime); err != nil {
 			return err
 		}
 		return advance(ctx, tx, at)
@@ -99,6 +139,7 @@ func (s *Store) Apply(ctx context.Context, at Position, m alertcontract.Message)
 	if err != nil {
 		return "", err
 	}
+	s.afterEmail(mail) // Sau commit: lần thử lại của một giao dịch huỷ không được đếm.
 	return result, nil
 }
 
@@ -236,6 +277,7 @@ func (s *Store) CountRejects(ctx context.Context) (int64, error) {
 // lỗi của PostgreSQL; hai trường hợp này dòng được giữ nguyên.
 func (s *Store) RetryReject(ctx context.Context, id RejectID) (Result, error) {
 	var result Result
+	var mail emailOutcome
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		// Xoá trước rồi mới xử lý: DELETE khoá dòng, nên hai người chạy lệnh cùng
 		// lúc thì chỉ một người lấy được. Lỗi ở bước sau huỷ cả giao dịch và dòng
@@ -261,12 +303,14 @@ func (s *Store) RetryReject(ctx context.Context, id RejectID) (Result, error) {
 		if err != nil {
 			return err
 		}
-		result, err = merge(ctx, tx, m)
+		// Bản ghi đi lại không còn giờ broker, nên topic_at là NULL.
+		result, mail, err = s.merge(ctx, tx, m, time.Time{})
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
+	s.afterEmail(mail)
 	return result, nil
 }
 
@@ -397,18 +441,20 @@ func (s *Store) inTx(ctx context.Context, work func(tx *sql.Tx) error) error {
 	return nil
 }
 
-// merge chạy bước 1 tới 5 của giao dịch nhận (06.19 mục 3.3): ghi sổ bản tin rồi
-// cộng bản tin vào hồ sơ. Mọi phép gộp ở bảng alert và alert_agent chỉ dùng cộng,
+// merge chạy bước 1 tới 5 của giao dịch nhận (06.19 mục 3.3): ghi sổ bản tin, cộng
+// bản tin vào hồ sơ, rồi xét quy tắc email (mục 19.1). Mọi phép gộp ở bảng alert và alert_agent chỉ dùng cộng,
 // nhỏ nhất, lớn nhất và "đã từng", nên thứ tự bản tin tới không làm đổi kết quả.
 // Riêng sự kiện mẫu và đối tượng: quá trần thì bản tin tới trước được giữ.
 //
 // Tham số:
-//   - ctx: hạn của giao dịch.
-//   - tx:  giao dịch do Apply hoặc RetryReject mở.
-//   - m:   bản tin đã qua Decode.
+//   - ctx:     hạn của giao dịch.
+//   - tx:      giao dịch do Apply, RetryReject hay việc tạo cảnh báo hệ thống mở.
+//   - m:       bản tin đã qua Decode.
+//   - topicAt: giờ broker của bản ghi; zero khi bản tin không qua topic.
 //
-// Trả Duplicate khi bản tin đã có trong sổ; khi đó không đọc ghi gì thêm.
-func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, error) {
+// Trả Duplicate khi bản tin đã có trong sổ; khi đó không đọc ghi gì thêm. emailOutcome nói phần email đã làm gì,
+// để bên gọi đếm sau khi commit.
+func (s *Store) merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message, topicAt time.Time) (Result, emailOutcome, error) {
 	// (1) Sổ bản tin. Ghi trước dòng alert nên khoá ngoại được kiểm lúc commit.
 	// Tiến trình khác đang xử lý cùng bản tin thì câu này đợi tới khi nó commit,
 	// rồi báo 0 dòng.
@@ -418,12 +464,12 @@ func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, er
 		ON CONFLICT DO NOTHING`,
 		m.OccurrenceID, m.AlertID[:], m.Count)
 	if err != nil {
-		return "", fmt.Errorf("ghi sổ bản tin: %w", err)
+		return "", emailOutcome{}, fmt.Errorf("ghi sổ bản tin: %w", err)
 	}
 	if n, err := added.RowsAffected(); err != nil {
-		return "", fmt.Errorf("ghi sổ bản tin: %w", err)
+		return "", emailOutcome{}, fmt.Errorf("ghi sổ bản tin: %w", err)
 	} else if n == 0 {
-		return Duplicate, nil
+		return Duplicate, emailOutcome{}, nil
 	}
 
 	// (2) Hồ sơ cảnh báo. Không đụng tới các cột trạng thái: cảnh báo đã đóng giữ
@@ -439,7 +485,11 @@ func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, er
 		iocKind, iocValue = sql.NullString{String: m.IoC.Kind, Valid: true}, sql.NullString{String: m.IoC.Value, Valid: true}
 		iocLists = append([]string{}, m.IoC.Lists...)
 	}
-	var created bool
+	var (
+		created  bool
+		severity int16  // Mức của cảnh báo sau khi gộp, cho việc xét quy tắc.
+		source   string // Nguồn của cảnh báo sau khi gộp.
+	)
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO alert AS a (alert_id, source, rule_id, rule_version, title, description, attack,
 		  severity_id, risk_score, entity_fields, entity_value, event_count, message_count, partial,
@@ -469,26 +519,31 @@ func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, er
 		      FROM unnest(a.ioc_lists || EXCLUDED.ioc_lists) WITH ORDINALITY AS all_names (name, position)
 		      GROUP BY name ORDER BY first LIMIT $19) AS u), '{}') END,
 		  last_received_at = GREATEST(a.last_received_at, EXCLUDED.last_received_at) -- Đồng hồ PostgreSQL lùi thì cảnh báo không tụt xuống dưới.
-		RETURNING message_count = 1`,
+		RETURNING message_count = 1, severity_id, source`,
 		m.AlertID[:], string(m.Source), m.RuleID, m.RuleVersion, m.Title, m.Description, m.Attacks,
 		m.Severity, m.RiskScore, m.EntityFields, m.EntityValue, m.Count, m.Partial,
-		m.FirstSeen, m.LastSeen, iocKind, iocValue, iocLists, alertcontract.MaxIndicatorLists).Scan(&created); err != nil {
-		return "", fmt.Errorf("gộp hồ sơ cảnh báo: %w", err)
+		m.FirstSeen, m.LastSeen, iocKind, iocValue, iocLists, alertcontract.MaxIndicatorLists).Scan(&created, &severity, &source); err != nil {
+		return "", emailOutcome{}, fmt.Errorf("gộp hồ sơ cảnh báo: %w", err)
 	}
 
 	if err := mergeAgents(ctx, tx, m); err != nil {
-		return "", err
+		return "", emailOutcome{}, err
 	}
 	if err := mergeEvidence(ctx, tx, m); err != nil {
-		return "", err
+		return "", emailOutcome{}, err
 	}
 	if err := mergeObservables(ctx, tx, m); err != nil {
-		return "", err
+		return "", emailOutcome{}, err
+	}
+	// Xét quy tắc sau khi Máy đã gộp, vì thư ghi tên Máy của cả cảnh báo (06.19 mục 19.1).
+	mail, err := s.emailStep(ctx, tx, newEmailInput(m, severity, source, topicAt, s.now()))
+	if err != nil {
+		return "", emailOutcome{}, err
 	}
 	if created {
-		return Created, nil
+		return Created, mail, nil
 	}
-	return Updated, nil
+	return Updated, mail, nil
 }
 
 // mergeAgents là bước 3: thêm các bản cài của m vào cảnh báo bằng một câu, dù

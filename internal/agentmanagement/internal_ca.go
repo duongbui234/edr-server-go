@@ -74,11 +74,14 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.DetectionEngine, mtls.ServerPairDir), mtls.DetectionEngine, x509.ExtKeyUsageServerAuth, now); err != nil {
 		return fmt.Errorf("cấp danh tính nhận lời gọi của %s: %w", mtls.DetectionEngine, err)
 	}
-	// Event Search ngược lại: gốc volume là cặp nhận, và worker xuất tệp tự gọi Agent
-	// Management lấy phạm vi bị chặn bằng cặp thứ hai này (LLD 9.9 mục 8.1). Lộ khoá
-	// nhận của nó không cho ai gọi được Agent Management.
-	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.EventSearch, mtls.ClientPairDir), mtls.EventSearch, x509.ExtKeyUsageClientAuth, now); err != nil {
-		return fmt.Errorf("cấp danh tính để gọi của %s: %w", mtls.EventSearch, err)
+	// Hai dịch vụ ngược lại: gốc volume là cặp nhận, và chúng tự gọi dịch vụ khác bằng cặp thứ hai ở
+	// client/. Event Search: worker xuất tệp gọi Agent Management lấy phạm vi bị chặn (LLD 9.9 mục 8.1).
+	// Alert Management: giao cảnh báo khớp quy tắc email sang Integration Service (06.19 mục 23). Lộ khoá
+	// nhận của chúng không cho ai gọi được dịch vụ kia.
+	for _, name := range []string{mtls.EventSearch, mtls.AlertManagement} {
+		if err := ca.ensureInternalCert(filepath.Join(outDir, name, mtls.ClientPairDir), name, x509.ExtKeyUsageClientAuth, now); err != nil {
+			return fmt.Errorf("cấp danh tính để gọi của %s: %w", name, err)
+		}
 	}
 	return nil
 }

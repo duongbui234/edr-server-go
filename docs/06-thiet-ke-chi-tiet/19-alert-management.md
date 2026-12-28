@@ -74,6 +74,8 @@
 
 **Thay đổi 28/12/2026** Tự duyệt phần email sau lượt review độc lập thứ tư, không đổi SQL hay hợp đồng ở đây; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): mọi điểm Đ ở mục 16.2; việc mở 1, 2, 6, 7 ở mục 28. Sửa theo: đầu trang, mục 16, 28, 29, [README](README.md). 04.3 v1.27, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: không có phần tài liệu nào; mã ở ticket 12–18.
 
+**Thay đổi 28/12/2026** Làm phần Alert Management theo [ticket 13 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/13-email-ngay-khi-nghiem-trong.md). (1) **Đã chốt** (tự duyệt, 28/12/2026): `link_reset` không hạ cờ đã báo của đường tới Integration Service khi còn dòng chờ quá 15 phút; câu cũ cho cảnh báo hệ thống lặp ở mỗi vòng khi lời gọi thăm được mà hàng chờ vẫn kẹt. Sửa theo: mục 21.3. (2) **Đã chốt** (tự duyệt, 28/12/2026): dòng xét lại bị xoá khi không còn quy tắc theo nhóm nào có thể khớp nó (`recheck_waits`), thay vì nằm 24 giờ rồi bị đếm là hết hạn; `recheck_lock_alert` đọc thêm `source`; giao dịch xét lại đặt hạn mỗi câu 2 giây. Sửa theo: mục 19.2. (3) **Đã chốt** (tự duyệt, 28/12/2026): trang Quy tắc email mở từ trang Tích hợp, không thêm mục vào thanh điều hướng đã đầy. Sửa theo: mục 23. (4) Chưa làm ở ticket này: chọn theo nhóm, bản chép cây và cảnh báo `integration.group_sync_failed` (ticket 14; hiện chọn nhóm bị từ chối bằng `GROUP_UNKNOWN`), cột tình trạng gửi của từng quy tắc (ticket 17). Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -1555,11 +1557,11 @@ WHERE (first_seq <= $1 OR from_error OR received_at < $3::timestamptz - interval
 ORDER BY alert_id LIMIT 20;
 ```
 
-Một giao dịch cho mỗi trang, mỗi dòng một `SAVEPOINT`. Với mỗi dòng: khoá cảnh báo **trước**, rồi mới khoá dòng xét lại, cùng thứ tự với đường nhận nên không khoá chéo.
+Một giao dịch cho mỗi trang, hạn mỗi câu 2 giây như lần xét đầu, mỗi dòng một `SAVEPOINT`. Với mỗi dòng: khoá cảnh báo **trước**, rồi mới khoá dòng xét lại, cùng thứ tự với đường nhận nên không khoá chéo.
 
 ```sql
 -- name: recheck_lock_alert
-SELECT severity_id FROM alert WHERE alert_id = $1 FOR SHARE; -- Việc đổi trạng thái không chen vào giữa.
+SELECT severity_id, source FROM alert WHERE alert_id = $1 FOR SHARE; -- Việc đổi trạng thái không chen vào giữa.
 ```
 
 ```sql
@@ -1570,7 +1572,14 @@ SELECT agent_ids, group_ids, detection_name, too_old, topic_at, rules_version, f
 FROM email_recheck WHERE alert_id = $1 FOR UPDATE SKIP LOCKED; -- Không dòng nào: bản khác đang xét.
 ```
 
-Rồi chạy `raise_severity` với mức hiện tại (lần xét đầu có thể đã bị huỷ cả phần tăng mức), `candidates` với `$5` là `rules_version` và `$6` là true khi dòng chưa được cây mới hơn phủ **và chưa quá 24 giờ**, `facts`, `insert_match` với `too_old` của dòng. Lượt cuối (quá 24 giờ) vì vậy xét cả quy tắc theo nhóm bằng bản chép đang có, kể cả khi Agent Management vẫn dừng; dòng bị xoá mà chưa được cây mới hơn phủ thì tăng `edr_alert_email_recheck_expired_total`. Dòng đã được cây phủ tới bản tin mới nhất (`last_seq` không quá mốc) hoặc đã quá 24 giờ thì xoá; còn lại thì giữ và hạ cờ lỗi.
+Rồi chạy `raise_severity` với mức hiện tại (lần xét đầu có thể đã bị huỷ cả phần tăng mức), `candidates` với `$5` là `rules_version` và `$6` là true khi dòng chưa được cây mới hơn phủ **và chưa quá 24 giờ**, `facts`, `insert_match` với `too_old` của dòng. Lượt cuối (quá 24 giờ) vì vậy xét cả quy tắc theo nhóm bằng bản chép đang có, kể cả khi Agent Management vẫn dừng; dòng bị xoá mà chưa được cây mới hơn phủ thì tăng `edr_alert_email_recheck_expired_total`. Dòng đã được cây phủ tới bản tin mới nhất (`last_seq` không quá mốc) hoặc đã quá 24 giờ thì xoá. Dòng còn lại chỉ được giữ khi còn quy tắc theo nhóm có thể khớp nó (`recheck_waits`); không còn thì xoá, không tính là hết hạn. Còn thì giữ và hạ cờ lỗi.
+
+```sql
+-- name: recheck_waits
+-- $1: rules_version của dòng. false: không quy tắc theo nhóm nào xét được bản tin này, nên không có gì để chờ cây.
+SELECT EXISTS (SELECT FROM email_rule
+  WHERE enabled AND deleted_at IS NULL AND group_id IS NOT NULL AND effective_version <= $1);
+```
 
 ```sql
 -- name: recheck_delete
@@ -1869,10 +1878,16 @@ UPDATE email_link SET alerted = true WHERE peer = $1 AND NOT alerted;
 
 ```sql
 -- name: link_reset
--- Cho báo lại sau 5 phút khoẻ liền; mốc ở tương lai do đồng hồ lùi bị kéo về bây giờ. $1: bây giờ.
-UPDATE email_link SET alerted = alerted AND NOT coalesce(healthy_since < $1::timestamptz - interval '5 minutes', false),
-  failing_since = CASE WHEN failing_since > $1 THEN $1 ELSE failing_since END,
-  healthy_since = CASE WHEN healthy_since > $1 THEN $1 ELSE healthy_since END;
+-- Cho báo lại sau 5 phút khoẻ liền; mốc ở tương lai do đồng hồ lùi bị kéo về bây giờ. Đường tới Integration Service còn
+-- dòng chờ quá 15 phút thì đợt hỏng chưa hết dù lời gọi thăm vẫn được: không kiểm điều này thì cờ hạ rồi bật lại ở mỗi
+-- vòng 10 giây, mỗi lần thêm một lần cảnh báo. $1: bây giờ; $2: dịch vụ.
+UPDATE email_link l SET
+  alerted = l.alerted AND NOT (coalesce(l.healthy_since < $1::timestamptz - interval '5 minutes', false)
+    AND (l.peer <> 'integration-service' OR NOT EXISTS (SELECT FROM email_match
+      WHERE delivery = 'pending' AND queued_at < $1::timestamptz - interval '15 minutes'))),
+  failing_since = CASE WHEN l.failing_since > $1::timestamptz THEN $1::timestamptz ELSE l.failing_since END,
+  healthy_since = CASE WHEN l.healthy_since > $1::timestamptz THEN $1::timestamptz ELSE l.healthy_since END
+WHERE l.peer = $2;
 ```
 
 | Loại | Rule ID | Tên | Khi nào | `edr.integration` | Mức, điểm |
@@ -2058,7 +2073,7 @@ Ghi trong cùng giao dịch với thay đổi, như mục 9.2.
 
 ## 23. Email: trang Console
 
-**Quy tắc email** (`/email-rules`, trong `adminRoutes`).
+**Quy tắc email** (`/email-rules`, trong `adminRoutes`, mở bằng liên kết trên trang Tích hợp chỉ Administrator thấy: thanh điều hướng của Administrator đã đầy ở màn 1280px).
 
 - Bảng: tên, mức tối thiểu, nhóm, nguồn, số người nhận, bật hay tắt, và tình trạng gửi 24 giờ qua của từng quy tắc (số email không gửi được, địa chỉ bị từ chối; lấy từ Integration Service, không lấy được thì ô ghi "không rõ").
 - Trống: "Chưa có quy tắc nào. Cảnh báo chỉ hiện trên Console."

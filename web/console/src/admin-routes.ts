@@ -2,6 +2,7 @@ import { KeyRound, ScrollText, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { AuditPage } from "./pages/audit";
+import { EmailRulesPage } from "./pages/email-rules";
 import { EnrollmentTokensPage } from "./pages/enrollment-tokens";
 import { SecurityPolicyPage } from "./pages/security-policy";
 import { UsersPage } from "./pages/users";
@@ -20,4 +21,6 @@ export const adminRoutes: AdminRoute[] = [
   { path: "/audit", label: "Kiểm toán", component: AuditPage, icon: ScrollText },
   // Không có icon nên không hiện trên thanh điều hướng; mở từ màn Người dùng.
   { path: "/users/security", label: "Cấu hình bảo mật", component: SecurityPolicyPage },
+  // Cũng không có icon: thanh điều hướng đã đầy ở màn 1280px. Mở từ trang Tích hợp.
+  { path: "/email-rules", label: "Quy tắc email", component: EmailRulesPage },
 ];

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { openMachines } from "./navigation";
 
 test("Console đóng gói đăng nhập và đăng xuất qua API Gateway HTTPS", async ({ page, context, baseURL }) => {
   const { EDR_CONSOLE_TEST_USERNAME: username, EDR_CONSOLE_TEST_PASSWORD: password } = process.env;
@@ -24,7 +23,8 @@ test("Console đóng gói đăng nhập và đăng xuất qua API Gateway HTTPS"
   const login = page.waitForResponse((response) => response.url() === `${origin}/api/v1/auth/login`);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   expect((await login).status()).toBe(200);
-  await openMachines(page);
+  // Trang đã xin lúc chưa có phiên: đăng nhập xong Console vào đúng đó.
+  await expect(page).toHaveURL("/machines");
   await expect(page.getByRole("table", { name: "Danh sách Máy" })).toBeVisible();
 
   const cookie = (await context.cookies()).find((item) => item.name === "__Host-edr_session");
@@ -32,6 +32,17 @@ test("Console đóng gói đăng nhập và đăng xuất qua API Gateway HTTPS"
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Máy", exact: true })).toBeVisible();
+
+  // Liên kết trong email mở từ một site khác. Cookie SameSite=Strict không đi theo lượt điều hướng đó, nhưng lời hỏi
+  // phiên Console gửi sau đó cùng site nên vẫn kèm: người đang đăng nhập không bị đòi đăng nhập lại (06.19 mục 23).
+  await page.route("https://mail.example.test/**", (route) => route.fulfill({
+    contentType: "text/html; charset=utf-8", body: `<a href="${origin}/alerts">Mở cảnh báo</a>`,
+  }));
+  await page.goto("https://mail.example.test/thu");
+  await page.getByRole("link", { name: "Mở cảnh báo" }).click();
+  await expect(page.getByRole("heading", { name: "Cảnh báo", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/alerts");
+
   await page.getByRole("button", { name: "Tài khoản · Administrator" }).click();
   const logout = page.waitForResponse((response) => response.url() === `${origin}/api/v1/auth/logout`);
   await page.getByRole("menuitem", { name: "Đăng xuất" }).click();

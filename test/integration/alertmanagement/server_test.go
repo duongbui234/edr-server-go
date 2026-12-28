@@ -30,11 +30,17 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// client mở cổng gRPC của Alert Management trên kho của test và trả client gọi
-// vào đó. Server dựng bằng đúng hàm của dịch vụ và client trình chứng chỉ API
+// client mở cổng gRPC của Alert Management trên kho của test và trả client của service cảnh báo.
+func (l *lab) client(t *testing.T) alertsv1.AlertManagementServiceClient {
+	t.Helper()
+	return alertsv1.NewAlertManagementServiceClient(l.conn(t))
+}
+
+// conn mở cổng gRPC của Alert Management trên kho của test và trả kết nối tới nó.
+// Server dựng bằng đúng hàm của dịch vụ và client trình chứng chỉ API
 // Gateway, nên mọi lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ
 // thay đường mạng.
-func (l *lab) client(t *testing.T) alertsv1.AlertManagementServiceClient {
+func (l *lab) conn(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
@@ -46,7 +52,7 @@ func (l *lab) client(t *testing.T) alertsv1.AlertManagementServiceClient {
 		grpc.WithTransportCredentials(credentials.NewTLS(load(mtls.APIGateway).ClientTLS(mtls.AlertManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	return alertsv1.NewAlertManagementServiceClient(conn)
+	return conn
 }
 
 // everyGroup là người xem có toàn bộ nhóm, như mọi tài khoản ở bản 01/04.

@@ -25,6 +25,9 @@ const (
 	// Hai loại về kết nối SIEM của Integration Service (06.22 mục 8).
 	KindSIEMUnreachable = "integration.siem_unreachable" // Không gửi được đều đặn quá 15 phút.
 	KindSIEMBacklog     = "integration.siem_backlog"     // Bản tin chờ sắp bị topic xoá, hoặc đã bị xoá.
+	// Hai loại về đường từ Alert Management sang Integration Service cho email (06.19 mục 21.3).
+	KindIntegrationUnreachable = "integration.service_unreachable" // Đường gọi hỏng liền 15 phút.
+	KindEmailRejected          = "integration.email_rejected"      // Có cảnh báo bị Integration Service từ chối hẳn.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -33,18 +36,20 @@ const (
 // hai.
 const HealthRuleID = "d6582ac4-34d3-48de-a001-b429bc0fdf1b"
 
-// Hai rule_id cố định của cảnh báo kết nối SIEM (06.19 mục 3.2). Không được đổi, cùng lý do
+// Rule_id cố định của các cảnh báo kết nối (06.19 mục 3.2 và 21.3). Không được đổi, cùng lý do
 // với HealthRuleID.
 const (
-	siemUnreachableRuleID = "7ecaae7f-df4a-43cb-a468-6777ddcd695b"
-	siemBacklogRuleID     = "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a"
+	siemUnreachableRuleID        = "7ecaae7f-df4a-43cb-a468-6777ddcd695b"
+	siemBacklogRuleID            = "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a"
+	integrationUnreachableRuleID = "29d83cfd-45b4-44b7-8714-05eff8381c5f"
+	emailRejectedRuleID          = "63e32ed8-9702-4f03-b5d9-6b4b02fb84e4"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
-// trạng phát hiện và hai loại về kết nối SIEM. Alert Management cho mọi tài khoản xem chúng,
+// trạng phát hiện và các loại về kết nối. Alert Management cho mọi tài khoản xem chúng,
 // kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
 func GlobalRuleIDs() []string {
-	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID}
+	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID, emailRejectedRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -136,10 +141,27 @@ var systemRules = map[string]systemRule{
 			"trước khi gửi được. Sửa kết nối SIEM ngay; mở trang Tích hợp để xem phần còn chờ và phần đã mất.",
 		severity: SeverityHigh, riskScore: 70,
 	},
+	// Tên, mức độ và điểm theo bảng ở 06.19 mục 21.3. Mô tả không nêu người nhận hay địa chỉ:
+	// cảnh báo này ai cũng xem được.
+	KindIntegrationUnreachable: {
+		id:    uuid.MustParse(integrationUnreachableRuleID),
+		title: "Không liên lạc được Integration Service",
+		description: "Quá 15 phút cảnh báo cần gửi email không chuyển được sang dịch vụ gửi, nên chưa có thư nào đi. " +
+			"Cảnh báo vẫn chờ và được chuyển khi đường thông lại; quá 7 ngày thì bị bỏ. " +
+			"Kiểm Integration Service và kết nối nội bộ.",
+		severity: SeverityMedium, riskScore: 50,
+	},
+	KindEmailRejected: {
+		id:    uuid.MustParse(emailRejectedRuleID),
+		title: "Có cảnh báo không chuyển đi gửi email được",
+		description: "Dịch vụ gửi từ chối hẳn ít nhất một cảnh báo khớp quy tắc email: cảnh báo đó sẽ không có thư. " +
+			"Trang Quy tắc email hiện số lượng; log của Alert Management ghi mã của từng cảnh báo bị từ chối.",
+		severity: SeverityMedium, riskScore: 50,
+	},
 }
 
-// SystemAlert là các dữ kiện mà Agent Management, Identity & Access hoặc Integration Service
-// biết lúc ra quyết định. Bên gọi chỉ điền dữ kiện; tên, mức độ và cách gộp do
+// SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
+// Alert Management biết lúc ra quyết định. Bên gọi chỉ điền dữ kiện; tên, mức độ và cách gộp do
 // Message lấy từ systemRules.
 type SystemAlert struct {
 	Kind         string    // Một trong các hằng Kind….
@@ -152,8 +174,8 @@ type SystemAlert struct {
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
 	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
 
-	// Connection là tên kết nối hỏng ("siem"). Bắt buộc với các loại integration.*: mỗi kết
-	// nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
+	// Connection là tên kết nối hỏng ("siem", "integration-service"). Bắt buộc với các loại
+	// integration.*: mỗi kết nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
 	Connection string
 }
 
@@ -184,7 +206,7 @@ func (a SystemAlert) Message() (Message, error) {
 
 	var entity string // Giá trị của trường gộp; một phần của AlertID.
 	switch a.Kind {
-	case KindSIEMUnreachable, KindSIEMBacklog:
+	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected:
 		if a.Connection == "" {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
 		}

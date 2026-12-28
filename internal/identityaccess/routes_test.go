@@ -11,6 +11,7 @@ import (
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -72,6 +73,24 @@ func TestExportRoutePermissions(t *testing.T) {
 		require.Equal(t, events.EventsExport, action, route)
 		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
 		require.True(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
+		require.False(t, roleAllowed(contract.RoleReadOnly, action), route)
+	}
+}
+
+// Quy tắc email gửi dữ liệu của mọi nhóm tới địa chỉ tuỳ ý, nên cả đọc lẫn ghi chỉ Administrator (06.19 mục 22.3).
+// Phạm vi toàn bộ nhóm do Alert Management kiểm thêm.
+func TestEmailRuleRoutePermissions(t *testing.T) {
+	for _, route := range [][2]string{
+		{"GET", alerts.EmailRulesPath},
+		{"POST", alerts.EmailRulesPath},
+		{"PUT", alerts.EmailRulePath},
+		{"DELETE", alerts.EmailRulePath},
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.Equal(t, integrations.EmailRulesWrite, action, route)
+		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
+		require.False(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
 		require.False(t, roleAllowed(contract.RoleReadOnly, action), route)
 	}
 }

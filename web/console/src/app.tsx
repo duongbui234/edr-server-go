@@ -34,7 +34,7 @@ function RequireAdministrator() {
 }
 
 export function App() {
-  const { status, session, error, retryBootstrap } = useAuth();
+  const { status, session, error, retryBootstrap, returnTo } = useAuth();
   const { pathname } = useLocation();
   // Đăng nhập xong mở trang Cảnh báo, việc đầu tiên của người trực. Đề xuất của người viết, chưa chốt (06.19
   // mục 10); muốn mở lại trang Máy thì đổi đúng đường dẫn này.
@@ -69,7 +69,8 @@ export function App() {
           </div>
         ) : (
           <Routes>
-            <Route path="/login" element={session ? <Navigate to={landing} replace /> : <LoginPage />} />
+            {/* Vừa đăng nhập từ một liên kết thì đi tiếp tới trang của liên kết đó. */}
+            <Route path="/login" element={session ? <Navigate to={returnTo ?? landing} replace /> : <LoginPage />} />
             <Route path="/change-password" element={session ? <ChangePasswordPage /> : <Navigate to="/login" replace />} />
             <Route element={<RequireFullSession />}>
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />

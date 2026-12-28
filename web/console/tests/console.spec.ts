@@ -75,7 +75,9 @@ test("đăng nhập, khôi phục phiên với CSRF mới và đăng xuất", as
   await expect(page.getByRole("alert")).toContainText("Đăng nhập không thành công");
   await expect(page.getByRole("alert")).not.toContainText("Chi tiết nội bộ");
   await fillLogin(page);
-  await expect(page).toHaveURL("/alerts");
+  await expect(page).toHaveURL("/machines"); // Trang đang xin lúc chưa có phiên.
+  await expect(page.getByRole("heading", { name: "Máy", exact: true })).toBeFocused();
+  await page.getByRole("link", { name: "Cảnh báo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Cảnh báo", exact: true })).toBeFocused();
   await page.getByRole("link", { name: "Máy", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Máy", exact: true })).toBeFocused();
@@ -178,6 +180,82 @@ test("phiên hạn chế chỉ mở đổi mật khẩu, tải lại yêu cầu 
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("status")).toHaveText("Đã đổi mật khẩu. Vui lòng đăng nhập lại.");
   await fillLogin(page, newPassword);
+  await expect(page).toHaveURL("/machines"); // Trang đã xin trước khi phải đổi mật khẩu.
+});
+
+// Liên kết trong email mở /alerts/{alert_id}. Người chưa đăng nhập phải tới đúng trang đó sau khi đăng nhập, còn đăng
+// xuất và hết phiên giữa chừng thì không được đưa người đăng nhập sau tới trang của người trước.
+const linked = "/alerts/6f1c2b1e-7a44-4f0e-9a2c-1d9b8c7a6e55";
+
+test("mở liên kết khi chưa có phiên thì đăng nhập xong, kể cả sau khi đổi mật khẩu, vào đúng trang đó", async ({ page }) => {
+  let restricted = false;
+  let changed = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/session")) return route.fulfill({ status: 401, json: problem("SESSION_INVALID") });
+    if (path.endsWith("/login")) {
+      restricted = !changed;
+      return route.fulfill({ json: session(token, restricted) });
+    }
+    if (path.endsWith("/password/change")) {
+      changed = true;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 404, json: problem("NOT_FOUND") });
+  });
+
+  await page.goto(`${linked}?status=new`);
+  await expect(page).toHaveURL("/login"); // Đường quay lại không nằm trên URL.
+  await fillLogin(page);
+  await expect(page).toHaveURL("/change-password");
+  await page.getByLabel("Mật khẩu hiện tại", { exact: true }).fill(account.password);
+  await page.getByLabel("Mật khẩu mới", { exact: true }).fill("mat-khau-moi-12345");
+  await page.getByLabel("Nhập lại mật khẩu mới", { exact: true }).fill("mat-khau-moi-12345");
+  await page.getByRole("button", { name: "Đổi và đăng nhập lại" }).click();
+  await expect(page).toHaveURL("/login");
+  await fillLogin(page, "mat-khau-moi-12345");
+  await expect(page).toHaveURL(`${linked}?status=new`);
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]); // Đọc một lần rồi xoá.
+});
+
+test("đăng xuất và hết phiên giữa chừng không lưu đường quay lại", async ({ page }) => {
+  let loggedIn = true;
+  let expired = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/session")) {
+      return loggedIn ? route.fulfill({ json: session(token) }) : route.fulfill({ status: 401, json: problem("SESSION_INVALID") });
+    }
+    if (path.endsWith("/login")) {
+      loggedIn = true;
+      expired = false;
+      return route.fulfill({ json: session(token) });
+    }
+    if (path.endsWith("/logout")) {
+      loggedIn = false;
+      return route.fulfill({ status: 204 });
+    }
+    if (expired) return route.fulfill({ status: 401, json: problem("SESSION_INVALID") });
+    if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/agent-groups/tree") return route.fulfill({ json: emptyTree });
+    if (path === "/api/v1/alerts") return route.fulfill({ json: emptyAlerts });
+    if (path === "/api/v1/alerts/summary") return route.fulfill({ json: stillActiveNone });
+    return route.fulfill({ status: 404, json: problem("NOT_FOUND") });
+  });
+
+  await page.goto("/machines");
+  await openAccount(page);
+  await page.getByRole("menuitem", { name: "Đăng xuất" }).click();
+  await expect(page).toHaveURL("/login");
+  await fillLogin(page);
+  await expect(page).toHaveURL("/alerts");
+
+  // Phiên hết hạn khi trang đang chạy: người đăng nhập sau đó vào trang Cảnh báo, không phải trang đang xem.
+  expired = true;
+  await page.getByRole("link", { name: "Máy", exact: true }).click();
+  await expect(page).toHaveURL("/login");
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
+  await fillLogin(page);
   await expect(page).toHaveURL("/alerts");
 });
 
