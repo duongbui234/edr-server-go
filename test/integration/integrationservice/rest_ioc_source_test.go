@@ -6,6 +6,7 @@ package integrationservice_test
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/taxiisim"
 )
 
-// TestIOCSourceRoutes: Administrator khai, kéo thử, bật và tắt qua REST; mật khẩu không trở lại;
+// TestIOCSourceRoutes: Administrator khai, kéo thử, bật, tắt và xoá qua REST; mật khẩu không trở lại;
 // vai trò khác chỉ thấy thẻ tình trạng.
 func TestIOCSourceRoutes(t *testing.T) {
 	t.Parallel()
@@ -120,8 +121,29 @@ func TestIOCSourceRoutes(t *testing.T) {
 			c.call(t, who, http.MethodPost, path, encode(body)),
 			c.call(t, who, http.MethodPost, item+"/test", ""),
 			c.call(t, who, http.MethodPost, item+"/enable", version(1)),
+			c.call(t, who, http.MethodDelete, item+"?version=1", ""),
 		} {
 			require.Equal(t, http.StatusForbidden, call.status, call.body)
 		}
 	}
+
+	// Xoá: cần đúng một ?version=; bản cũ là 409. Lab này không có Detection engine nên danh sách còn chờ gỡ.
+	require.NoError(t, json.Unmarshal([]byte(updated.body), &saved))
+	for name, query := range map[string]string{
+		"thiếu version": "", "version không phải số": "?version=moi", "version 0": "?version=0",
+		"tham số lạ": "?version=1&x=1", "hai version": "?version=1&version=2",
+	} {
+		bad := c.call(t, admin, http.MethodDelete, item+query, "")
+		require.Equal(t, http.StatusBadRequest, bad.status, "%s: %s", name, bad.body)
+	}
+	old := c.call(t, admin, http.MethodDelete, item+"?version=1", "")
+	require.Equal(t, http.StatusConflict, old.status, old.body)
+	require.Contains(t, old.body, "INTEGRATION_VERSION_CONFLICT")
+	current := item + "?version=" + strconv.FormatUint(saved.Version, 10)
+	deleted := c.call(t, admin, http.MethodDelete, current, "")
+	require.Equal(t, http.StatusOK, deleted.status, deleted.body)
+	require.JSONEq(t, `{"removed_values":0,"list_removal_pending":true}`, deleted.body)
+	gone := c.call(t, admin, http.MethodDelete, current, "")
+	require.Equal(t, http.StatusNotFound, gone.status, gone.body)
+	require.JSONEq(t, `{"sources":[]}`, c.call(t, admin, http.MethodGet, path, "").body)
 }

@@ -36,8 +36,8 @@ const (
 	iocTestSlots = 2
 )
 
-// iocSourceAdmin phục vụ IocSourceService trên cùng Server với các RPC cấu hình khác. RPC chưa
-// làm (xoá) rơi về UnimplementedIocSourceServiceServer, trả UNIMPLEMENTED.
+// iocSourceAdmin phục vụ IocSourceService trên cùng Server với các RPC cấu hình khác. RPC thêm vào
+// hợp đồng mà chưa làm thì rơi về UnimplementedIocSourceServiceServer, trả UNIMPLEMENTED.
 type iocSourceAdmin struct {
 	integrationv1.UnimplementedIocSourceServiceServer
 	*Server

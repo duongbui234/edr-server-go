@@ -39,7 +39,7 @@ CREATE UNIQUE INDEX ioc_source_name ON ioc_source (lower(name));
 -- Tình trạng kéo, một dòng mỗi nguồn. Vòng kéo và vòng theo dõi ghi.
 CREATE TABLE ioc_source_state (
   source_id         uuid PRIMARY KEY REFERENCES ioc_source ON DELETE CASCADE,
-  enabled_at        timestamptz,                        -- Lần bật gần nhất; mốc cho cảnh báo khi chưa kéo được lần nào.
+  enabled_at        timestamptz,                        -- Lần bật hay khôi phục gần nhất; mốc cho cảnh báo đang hỏng.
   next_pull_at      timestamptz NOT NULL DEFAULT now(), -- Đến hạn kéo phần mới.
   next_full_at      timestamptz NOT NULL DEFAULT now(), -- Đến hạn kéo toàn bộ.
   claim_id          uuid,                               -- Bản Integration Service đang kéo nguồn này.

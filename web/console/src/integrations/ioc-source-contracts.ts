@@ -78,6 +78,12 @@ export const iocToggledSchema = z.object({ version });
 // Thân trả về của …/pull: số IoC đã gỡ, 0 khi bỏ bản kéo.
 export const iocDecidedSchema = z.object({ removed_values: count });
 
+// Thân trả về của DELETE một nguồn.
+export const iocDeletedSchema = z.object({
+  removed_values: count, // Số IoC bộ phát hiện vừa gỡ; 0 khi danh sách chưa gỡ được.
+  list_removal_pending: z.boolean(), // true: nguồn đã xoá, bộ phát hiện chưa trả lời, server tự gỡ danh sách sau.
+});
+
 // Thân trả về của …/test.
 export const iocTestSchema = z.object({
   error_code: z.string(), // Rỗng khi kéo thử được.

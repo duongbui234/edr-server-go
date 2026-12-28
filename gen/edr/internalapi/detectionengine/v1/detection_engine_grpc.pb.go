@@ -190,7 +190,9 @@ type DetectionEngineServiceClient interface {
 	ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse], error)
 	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
 	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
-	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+	// actor vắng là lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là system/integration-service.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; PERMISSION_DENIED khi có actor mà vai trò không được đổi
+	// danh sách IoC hay thiếu địa chỉ; UNAVAILABLE khi không ghi được.
 	DeleteSourceIocList(ctx context.Context, in *DeleteSourceIocListRequest, opts ...grpc.CallOption) (*DeleteSourceIocListResponse, error)
 }
 
@@ -563,7 +565,9 @@ type DetectionEngineServiceServer interface {
 	ApplySourceIocList(grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]) error
 	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
 	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
-	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+	// actor vắng là lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là system/integration-service.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; PERMISSION_DENIED khi có actor mà vai trò không được đổi
+	// danh sách IoC hay thiếu địa chỉ; UNAVAILABLE khi không ghi được.
 	DeleteSourceIocList(context.Context, *DeleteSourceIocListRequest) (*DeleteSourceIocListResponse, error)
 	mustEmbedUnimplementedDetectionEngineServiceServer()
 }

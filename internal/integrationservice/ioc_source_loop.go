@@ -53,9 +53,12 @@ const (
 	iocMarkOverlap = 5 * time.Minute
 )
 
-// SourceListReceiver là phần của Detection engine mà vòng kéo gọi; client gRPC sinh sẵn thoả nó.
+// SourceListReceiver là phần của Detection engine mà Integration Service gọi cho danh sách của nguồn: giao danh sách
+// và gỡ nó khi nguồn bị xoá. Client gRPC sinh sẵn thoả nó.
 type SourceListReceiver interface {
 	ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[devv1.ApplySourceIocListRequest, devv1.ApplySourceIocListResponse], error)
+	// DeleteSourceIocList gỡ danh sách của một nguồn đã xoá; gọi lại không đổi gì (ioc_source_delete.go).
+	DeleteSourceIocList(ctx context.Context, in *devv1.DeleteSourceIocListRequest, opts ...grpc.CallOption) (*devv1.DeleteSourceIocListResponse, error)
 }
 
 // IocLoopOptions là những thứ vòng kéo cần ngoài kho.
@@ -119,14 +122,20 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	}
 }
 
-// Run chạy vòng kéo, vòng giao lại, vòng theo dõi và việc cập nhật số đo tới khi ctx bị huỷ, và trả về khi mọi lượt
-// đang chạy đã nhả việc. Lượt đang chạy lúc dừng bị cắt, không tính là hỏng.
+// Run chạy vòng kéo, vòng giao lại, vòng xoá lại, vòng theo dõi và việc cập nhật số đo tới khi ctx bị huỷ, và trả về
+// khi mọi lượt đang chạy đã nhả việc. Lượt đang chạy lúc dừng bị cắt, không tính là hỏng.
 func (l *IocLoop) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	workers.Go(func() { l.redeliverLoop(ctx) })
 	workers.Go(func() { l.every(ctx, iocReportEvery, "đọc số liệu nguồn IoC", l.Report) })
 	workers.Go(func() { l.every(ctx, iocWatchEvery, "theo dõi nguồn IoC", l.Watch) })
+	// Nguồn đã xoá mà Detection engine chưa trả lời (mục 39.6). Lượt gọi lại cho mọi nguồn đã xoá nằm ở redeliverLoop.
+	workers.Go(func() {
+		l.every(ctx, iocRemoveEvery, "gỡ danh sách của nguồn đã xoá", func(ctx context.Context) error {
+			return l.RemoveDeleted(ctx, false) // Chỉ nguồn chưa xác nhận.
+		})
+	})
 
 	slots := make(chan struct{}, iocPullWorkers)
 	ticker := time.NewTicker(l.tick)
@@ -180,9 +189,10 @@ func (l *IocLoop) every(ctx context.Context, period time.Duration, what string, 
 	}
 }
 
-// redeliverLoop gọi Redeliver ngay rồi mỗi ngày, tới khi ctx bị huỷ. Lần nào còn nguồn chưa giao được vì lỗi tạm thời
-// thì làm lại sau năm phút: lúc khởi động, Detection engine chưa lên mà phải đợi một ngày thì một bản Detection engine
-// vừa khôi phục thiếu IoC suốt ngày đó.
+// redeliverLoop gỡ lại danh sách của mọi nguồn đã xoá rồi gọi Redeliver, ngay lúc khởi động rồi mỗi ngày, tới khi ctx
+// bị huỷ. Gỡ trước: một nguồn khai lại cùng tên bị từ chối IOC_LIST_NAME_TAKEN chừng nào danh sách cũ còn. Lần nào còn
+// việc chưa xong vì lỗi tạm thời thì làm lại sau năm phút: lúc khởi động, Detection engine chưa lên mà phải đợi một
+// ngày thì một bản Detection engine vừa khôi phục thiếu IoC, và giữ danh sách đã xoá, suốt ngày đó.
 func (l *IocLoop) redeliverLoop(ctx context.Context) {
 	timer := time.NewTimer(0) // Lần đầu chạy ngay.
 	defer timer.Stop()
@@ -193,8 +203,9 @@ func (l *IocLoop) redeliverLoop(ctx context.Context) {
 		case <-timer.C:
 		}
 		next := iocRedeliverEvery
-		if err := l.Redeliver(ctx); err != nil && ctx.Err() == nil {
-			l.log.WarnContext(ctx, "giao lại các nguồn IoC", "err", err, "retry_in", iocRedeliverRetry)
+		// Hai việc độc lập: việc này hỏng không chặn việc kia.
+		if err := errors.Join(l.RemoveDeleted(ctx, true), l.Redeliver(ctx)); err != nil && ctx.Err() == nil {
+			l.log.WarnContext(ctx, "gỡ lại và giao lại các nguồn IoC", "err", err, "retry_in", iocRedeliverRetry)
 			next = iocRedeliverRetry
 		}
 		timer.Reset(next)

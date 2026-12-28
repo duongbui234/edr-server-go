@@ -13,14 +13,14 @@ import { skipReasonText, skipSentences } from "../ioc/contracts";
 import { maxPEMBytes, type IocSourceStatus } from "./contracts";
 import { certificateText, Choices, describedBy, PEMField, Radio } from "./form-parts";
 import {
-  iocDecidedSchema, iocFieldError, iocFormSchema, iocRefusal, iocSavedSchema, iocSourceErrorText, iocSourcesSchema,
-  iocStateLabels, iocTestSchema, iocTestSentences, iocToggledSchema, toIocForm, toIocSaveBody,
+  iocDecidedSchema, iocDeletedSchema, iocFieldError, iocFormSchema, iocRefusal, iocSavedSchema, iocSourceErrorText,
+  iocSourcesSchema, iocStateLabels, iocTestSchema, iocTestSentences, iocToggledSchema, toIocForm, toIocSaveBody,
   type IocForm, type IocSource, type IocTest,
 } from "./ioc-source-contracts";
 import { dateTime } from "./siem-resend";
 
 // Mục "Nguồn IoC" của trang Tích hợp (06.22 mục 42): tình trạng mọi nguồn cho cả ba vai trò; Administrator thêm,
-// sửa, kéo thử, bật, tắt, và áp hoặc bỏ bản kéo đang chờ. Server kiểm quyền lại ở mọi lượt gọi.
+// sửa, kéo thử, bật, tắt, xoá, và áp hoặc bỏ bản kéo đang chờ. Server kiểm quyền lại ở mọi lượt gọi.
 
 const sourcesPath = "/integrations/ioc-sources";
 const countFormat = new Intl.NumberFormat("vi-VN");
@@ -134,7 +134,7 @@ function Time({ value }: { value: string }) {
 // Kết quả của lần bấm gần nhất: kéo thử được, hay một câu lỗi.
 type Outcome = { test: IocTest } | { error: string };
 
-// Một nguồn với các nút Áp bản kéo, Bỏ, Sửa, Kéo thử, Bật hoặc Tắt.
+// Một nguồn với các nút Áp bản kéo, Bỏ, Sửa, Kéo thử, Bật hoặc Tắt, và Xoá.
 function ManagedSource({ status, source, onChanged, onSaved }: {
   status: IocSourceStatus;
   source: IocSource | undefined; // Vắng khi cấu hình chưa tải xong: chưa có nút.
@@ -154,6 +154,11 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
   // trang vừa tự tải lại.
   const [confirming, setConfirming] = useState<IocSourceStatus["held"]>(null);
   const confirmId = useId();
+  // Hộp hỏi lại trước khi xoá; null khi đóng. Chụp số IoC và bản cấu hình lúc bấm: con số không đổi dưới mắt người đang
+  // đọc, và người khác lưu trong lúc hộp mở thì lượt xoá bị từ chối.
+  const [removing, setRemoving] = useState<{ inList: number; version: number } | null>(null);
+  const [deleting, setDeleting] = useState(false); // Lượt xoá đang chạy.
+  const removeId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
   const formId = useId();
   const hintId = useId();
@@ -221,6 +226,31 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
     setDeciding(null);
   }
 
+  // Xoá nguồn cùng danh sách IoC của nó. version là bản cấu hình lúc mở hộp: server từ chối nếu đã có bản mới.
+  async function remove(version: number) {
+    if (deleting) return;
+    setDeleting(true);
+    setOutcome(null);
+    setRefused(null);
+    let out;
+    try {
+      out = iocDeletedSchema.parse(await request<unknown>(`${sourcesPath}/${status.source_id}?version=${version}`,
+        { method: "DELETE" }));
+    } catch (error) {
+      await onChanged(); // Lần mở hộp sau phải dựng từ bản mới.
+      setRefused(failure(error).error);
+      setDeleting(false);
+      setRemoving(null);
+      return;
+    }
+    setRemoving(null);
+    // Nguồn sắp biến khỏi trang, nên câu báo của cả mục nhận focus.
+    await onSaved(out.list_removal_pending
+      ? `Đã xoá nguồn ${status.name}. Danh sách IoC sẽ được gỡ khi bộ phát hiện trả lời.`
+      : `Đã xoá nguồn ${status.name}: gỡ ${countFormat.format(out.removed_values)} IoC.`);
+    setDeleting(false);
+  }
+
   const enabled = status.state === "enabled";
   const untested = status.state === "declared"; // Chưa kéo thử được thì server không cho bật.
   return <SourceItem status={status}>
@@ -249,6 +279,24 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
         </Button>
       </div>
     </ModalDialog>}
+    {removing && <ModalDialog labelledBy={removeId} describedBy={`${removeId}-warning`} busy={deleting}
+      onClose={() => setRemoving(null)} className="w-[min(460px,calc(100vw-2rem))]">
+      <h3 id={removeId} className="text-base font-semibold break-all">Xoá nguồn {status.name}?</h3>
+      <p id={`${removeId}-warning`} className="mt-3 text-sm">
+        {countFormat.format(removing.inList)} IoC trong danh sách của nguồn này sẽ không còn được đối chiếu, trừ giá trị
+        còn ở danh sách khác. Cảnh báo đã tạo vẫn còn.
+      </p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {/* Huỷ đứng trước để hộp mở ra với tiêu điểm ở lựa chọn an toàn. */}
+        <Button variant="outline" disabled={deleting} onClick={() => setRemoving(null)}>Huỷ</Button>
+        {/* Chữ đỏ trên nền thẻ: chữ trắng trên nền --destructive không đủ tương phản ở giao diện tối. */}
+        <Button variant="outline" disabled={deleting}
+          className="border-destructive/30 text-destructive hover:border-destructive hover:bg-destructive/10"
+          onClick={() => void remove(removing.version)}>
+          {deleting ? "Đang xoá…" : "Xoá nguồn"}
+        </Button>
+      </div>
+    </ModalDialog>}
     {refused && <div className="mt-2"><FormAlert>{refused}</FormAlert></div>}
     {source && <div className="mt-2 grid justify-items-start gap-2">
       {!source.secret_readable && <FormAlert>Không mở được mật khẩu hoặc token đã lưu, hãy nhập lại.</FormAlert>}
@@ -262,6 +310,11 @@ function ManagedSource({ status, source, onChanged, onSaved }: {
           aria-describedby={!enabled && untested ? hintId : undefined} onClick={() => void toggle(!enabled)}>
           {enabled ? "Tắt" : "Bật"}
         </Button>
+        <Button variant="outline" onClick={() => {
+          setOutcome(null);
+          setRefused(null);
+          setRemoving({ inList: status.in_list, version: source.version });
+        }}>Xoá</Button>
       </div>
       {!enabled && untested && <p id={hintId} className="text-xs text-muted-foreground">Kéo thử được thì mới bật được.</p>}
       {outcome && "error" in outcome && <FormAlert>{outcome.error}</FormAlert>}

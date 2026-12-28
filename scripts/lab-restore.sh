@@ -192,6 +192,8 @@ if [[ "$service" == integration-service ]]; then
   echo "✔ đã đánh dấu email đang chờ là có thể trùng"
   # Bản chép nguồn IoC lùi theo bản sao lưu nên có thể còn thứ nguồn đã gỡ hay thu hồi sau đó: chỉ giao lại sau một
   # lượt kéo toàn bộ (06.22 mục 44.3). Bắt buộc: thiếu nó thì kéo phần mới trên bản chép cũ có thể gỡ IoC còn hiệu lực.
+  # enabled_at và failing_since đặt lại để cảnh báo "Nguồn IoC đang hỏng" tính từ lúc khôi phục: giữ mốc của bản sao
+  # thì mọi nguồn đang bật bị báo hỏng ngay, trước lượt kéo đầu (mục 40). CASE giữ nguồn chưa bật lần nào là NULL.
   # Test tích hợp đọc câu bắt đầu từ dòng "-- name:" tới dấu chấm phẩy đầu tiên.
   # shellcheck disable=SC2016
   "${compose[@]}" exec -T postgres sh -c \
@@ -199,7 +201,8 @@ if [[ "$service" == integration-service ]]; then
 -- name: mark_ioc_restored
 UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
   next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
-  held_full_id = NULL, held_stale = false, alerted_held = false, claim_id = NULL, claimed_until = NULL;
+  held_full_id = NULL, held_stale = false, alerted_held = false, claim_id = NULL, claimed_until = NULL,
+  enabled_at = CASE WHEN enabled_at IS NOT NULL THEN clock_timestamp() END, failing_since = NULL;
 SQL
   echo "✔ đã đánh dấu bản chép nguồn IoC phải kéo lại toàn bộ"
 fi

@@ -23,10 +23,11 @@ const iocWatchEvery = 60 * time.Second
 // errPullChanged: bản kéo đang chờ không còn như người bấm đang thấy (đã áp, đã bỏ, hay số đã đổi).
 var errPullChanged = errors.New("bản kéo đang chờ đã đổi")
 
-// Watch xếp cảnh báo hệ thống cho các nguồn cần báo (mục 40). Gọi mỗi phút từ Run; hai bản cùng chạy vẫn chỉ xếp một
-// lần. ctx huỷ khi service dừng. Trả lỗi khi kho không ghi được; lượt sau làm lại.
+// Watch xếp cảnh báo hệ thống cho các nguồn cần báo (mục 40): đang hỏng, hoặc có bản kéo chờ xác nhận. Gọi mỗi phút từ
+// Run; hai bản cùng chạy vẫn chỉ xếp một lần. ctx huỷ khi service dừng. Trả lỗi khi kho không ghi được; lượt sau làm
+// lại. Hai loại độc lập: loại này hỏng không chặn loại kia.
 func (l *IocLoop) Watch(ctx context.Context) error {
-	return l.store.queueHeldPullAlerts(ctx)
+	return errors.Join(l.store.queueFailingSourceAlerts(ctx), l.store.queueHeldPullAlerts(ctx))
 }
 
 // queueHeldPullAlerts xếp một cảnh báo "có bản kéo chờ xác nhận" cho mỗi nguồn đang chờ mà chưa được báo, và bật cờ
