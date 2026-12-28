@@ -47,6 +47,7 @@ CREATE TABLE ioc_source_state (
   added_mark        text NOT NULL DEFAULT '' CHECK (length(added_mark) <= 64), -- X-TAXII-Date-Added-Last, nguyên văn.
   full_id           uuid,                               -- ID của lần kéo toàn bộ gần nhất đã vào bản chép.
   mirror_version    integer,                            -- content_version của lần đó: khác thì bản chép thuộc URL cũ.
+  mirror_cut        boolean NOT NULL DEFAULT false,     -- Bản chép đang thiếu thứ nguồn có, vì một trần đã cắt.
   last_attempt_at   timestamptz,
   last_ok_at        timestamptz,                        -- Lần gần nhất Detection engine đã nhận.
   last_full_ok_at   timestamptz,                        -- Như trên, với lần kéo toàn bộ.

@@ -131,7 +131,12 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	if err != nil {
 		return 0, lockError("khoá nguồn để xác nhận", err)
 	}
-	values, _, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
+	values, total, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
+	if err != nil {
+		return 0, err
+	}
+	// Như mọi lần giao: phần bị trần cắt không phải phần nguồn đã gỡ.
+	truncated, err := iocTruncated(txCtx, tx, id, len(values), total)
 	if err != nil {
 		return 0, err
 	}
@@ -143,7 +148,7 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	sendCtx, stop := context.WithTimeout(txCtx, iocConfirmDeadline)
 	defer stop()
 	resp, err := sendSourceList(sendCtx, s.detection, source, values,
-		sourceSend{actor: actor, requestID: request.String(), acceptRemovalUpTo: accept})
+		sourceSend{actor: actor, requestID: request.String(), acceptRemovalUpTo: accept, truncated: truncated})
 	if err != nil {
 		return 0, &deliveryError{err: err}
 	}

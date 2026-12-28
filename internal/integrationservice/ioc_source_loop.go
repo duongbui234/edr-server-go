@@ -360,7 +360,7 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 // đối tượng mới nhất, không được giữ.
 func readMirror(result taxii.Result, maxValues int) mirrorPull {
 	objects, unreadable := iocread.Objects(result.Objects, maxValues)
-	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}}
+	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}, shed: result.Dropped}
 	for _, object := range objects {
 		out.seen = append(out.seen, object.ID)
 		if object.Bad {
@@ -417,7 +417,11 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	if err != nil {
 		return false, err
 	}
-	resp, err := sendSourceList(ctx, l.detection, source, values, sourceSend{})
+	truncated, err := iocTruncated(txCtx, tx, job.id, len(values), total)
+	if err != nil {
+		return false, err
+	}
+	resp, err := sendSourceList(ctx, l.detection, source, values, sourceSend{truncated: truncated})
 	if err != nil {
 		return false, &deliveryError{err: err}
 	}
@@ -447,6 +451,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 // sourceSend là phần của header khác nhau giữa các loại lần giao. Giá trị rỗng là lần giao thường của vòng kéo.
 type sourceSend struct {
 	restoreOnly       bool           // Giao lại để khôi phục: Detection engine không gỡ, không rút hạn.
+	truncated         bool           // Bản giao có thể thiếu giá trị nguồn vẫn đang phát hành (iocTruncated).
 	acceptRemovalUpTo uint32         // Số IoC Administrator đã đồng ý cho mất khi xác nhận bản kéo; 0: không đồng ý gì.
 	actor             *am.AdminActor // Người xác nhận, cho kiểm toán của Detection engine; nil: vòng kéo.
 	requestID         string         // Nối kiểm toán với lượt HTTP; rỗng: tự sinh.
@@ -498,6 +503,7 @@ func sendSourceList(ctx context.Context, receiver SourceListReceiver, source ioc
 		Actor:             how.actor, // Vắng: Detection engine ghi là system/integration-service.
 		RequestId:         how.requestID,
 		RestoreOnly:       how.restoreOnly,
+		Truncated:         how.truncated, // Thiếu thì giá trị bị trần cắt bị tính là nguồn đã gỡ, danh sách bị giữ oan.
 	}}})
 	for chunk := range slices.Chunk(values, detection.SourceIocChunkSize) {
 		if err != nil {
@@ -584,11 +590,16 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	values, _, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
+	values, total, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
 	if err != nil {
 		return err
 	}
-	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true}); err != nil {
+	// Bản chép bị cắt cũng không được làm lượt giao lại bật cờ giữ.
+	truncated, err := iocTruncated(txCtx, tx, id, len(values), total)
+	if err != nil {
+		return err
+	}
+	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true, truncated: truncated}); err != nil {
 		return &deliveryError{err: err}
 	}
 	return nil

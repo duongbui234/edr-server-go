@@ -74,6 +74,7 @@ type SourceDelivery struct {
 	Values      []SourceIoc // Trọn nội dung, value không trùng.
 	Accept      int         // accept_removal_up_to.
 	RestoreOnly bool        // Lượt giao lại để khôi phục.
+	Truncated   bool        // Bên gửi đã bỏ bớt giá trị vì trần (header truncated).
 }
 
 // SourceApplied là kết quả một lần giao, trả cho Integration Service (06.17 mục 25.1).
@@ -283,7 +284,7 @@ func sourceList(ctx context.Context, tx *sql.Tx, d SourceDelivery) (list uuid.UU
 // cái nào là mới.
 func planFromStore(ctx context.Context, tx *sql.Tx, list uuid.UUID, held bool, d SourceDelivery) (sourcePlan, map[string]bool, error) {
 	in := sourcePlanInput{
-		Delivered: d.Values, Held: held, RestoreOnly: d.RestoreOnly, Accept: d.Accept,
+		Delivered: d.Values, Held: held, RestoreOnly: d.RestoreOnly, Accept: d.Accept, Truncated: d.Truncated,
 		Elsewhere: map[string]bool{}, Excluded: map[string]bool{}, Remembered: map[string]bool{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&in.Now); err != nil {

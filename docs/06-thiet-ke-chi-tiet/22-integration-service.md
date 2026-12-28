@@ -92,6 +92,10 @@
 
 **Thay đổi 29/12/2026** Theo review độc lập ticket 23 (tự duyệt, 29/12/2026). (1) Sau "Bỏ", đợt giữ mới trong cùng lần kéo toàn bộ không hiện cho tới lần kéo toàn bộ kế; `discarded_full_id` nay được xoá khi đợt giữ hết (đã tái hiện bằng test). Sửa theo: mục 39.5. (2) Lượt xác nhận chưa nằm trong ngân sách dừng. Sửa theo: mục 39.5. (3) Kiểm toán lời từ chối ghi `pull_id` và `would_remove`. Sửa theo: mục 39.5. (4) Áp bản kéo hỏi lại bằng hộp thoại, và câu trên trang ghi giờ bắt đầu chờ. Sửa theo: mục 42. (5) Ghi rõ người bấm đồng ý một số chứ không phải một tập, và hạ trần trong lúc chờ. Sửa theo: mục 39.5. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo ticket 25 của Phase 5 (tự duyệt, 29/12/2026). (1) Lần giao bị trần bộ nhớ, trần bản chép hay trần một lần giao cắt bớt thì header mang `truncated`, để Detection engine không coi phần bị cắt là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)). Sửa theo: mục 37.4, 39.4. Chưa sửa theo: không có.
+
+**Thay đổi 29/12/2026** Khi gộp ticket 25 (tự duyệt, 29/12/2026): trần giá trị của bản chép, thêm sau review ticket 22, cắt bản chép mà không bật `truncated`, nên nguồn chỉ thêm chỉ dấu vẫn bị giữ (test của ticket 25 tái hiện). Thêm cột `mirror_cut` trong `00003`, chưa phát hành nên sửa tại chỗ. Sửa theo: mục 36, 37.4, 39.4. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2668,6 +2672,7 @@ CREATE TABLE ioc_source_state (
   added_mark        text NOT NULL DEFAULT '' CHECK (length(added_mark) <= 64), -- X-TAXII-Date-Added-Last, nguyên văn.
   full_id           uuid,                               -- ID của lần kéo toàn bộ gần nhất đã vào bản chép.
   mirror_version    integer,                            -- content_version của lần đó: khác thì bản chép thuộc URL cũ.
+  mirror_cut        boolean NOT NULL DEFAULT false,     -- Bản chép đang thiếu thứ nguồn có, vì một trần đã cắt.
   last_attempt_at   timestamptz,
   last_ok_at        timestamptz,                        -- Lần gần nhất Detection engine đã nhận.
   last_full_ok_at   timestamptz,                        -- Như trên, với lần kéo toàn bộ.
@@ -2779,6 +2784,8 @@ Authorization: Basic … | Bearer …
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
 | Giá trị giữ trong bản chép một nguồn | 100.000, từ đối tượng mới nhất theo `modified`; đối tượng không có giá trị không bị trần này cắt | Phần cũ hơn không được giữ, đếm vào `dropped` |
 | Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
+
+Ba trần cuối (bộ nhớ, lần giao, và hai trần đối tượng, giá trị của bản chép ở mục 39.4) cắt giá trị trước khi tới Detection engine. Lần giao đó mang `truncated`, để phần bị cắt không bị coi là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)).
 
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
 
@@ -2922,6 +2929,11 @@ WITH ranked AS (
 -- Chỉ ở lần kéo toàn bộ: nhớ bản chép thuộc content_version nào ($2).
 UPDATE ioc_source_state SET mirror_version = $2 WHERE source_id = $1;
 
+-- $2 = lượt kéo toàn bộ, $3 = lượt này có một trần đã cắt (bộ nhớ, đối tượng hay giá trị). Lượt toàn bộ dựng lại
+-- bản chép nên đặt lại cờ; lượt phần mới chỉ bật, vì phần đã cắt trước đó không quay lại.
+UPDATE ioc_source_state SET mirror_cut = CASE WHEN $2::boolean THEN $3::boolean ELSE mirror_cut OR $3::boolean END
+WHERE source_id = $1;
+
 -- Cùng giao dịch: đang chờ xác nhận thì số đã hiện cho Administrator có thể không còn đúng với bản
 -- chép. Lần giao ghi lại held_* đặt cờ này về sai.
 UPDATE ioc_source_state SET held_stale = true WHERE source_id = $1 AND held_since IS NOT NULL;
@@ -2948,6 +2960,8 @@ ORDER BY max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_i
          max(o.modified) DESC, v.value
 LIMIT 100000;
 ```
+
+Header của mọi lần giao (kéo, giao lại, xác nhận) đặt `truncated` khi `total` lớn hơn số giá trị được giao, hay khi `ioc_source_state.mirror_cut` đúng: một trần đã cắt bản chép ở lượt này hay lượt trước.
 
 Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình nguồn. Lần giao chạy trong một giao dịch của Integration Service giữ khoá `FOR SHARE` dòng `ioc_source` suốt lời gọi (hạn 60 giây; `idle_in_transaction_session_timeout` 90 giây), rồi ghi bước 5 và commit. Lấy khoá xong, giao dịch **kiểm lại** `enabled`, `content_version` và `claim_id` trước khi gọi: nguồn có thể vừa bị tắt hay đổi URL sau bước 3. Tắt, đổi cấu hình và xoá lấy khoá xung đột với `FOR SHARE` nên **đợi lần giao đang chạy xong** hoặc trả `SOURCE_BUSY`; sau khi chúng trả lời OK thì không còn gì mới của nguồn được ghi. Lượt giao lại `restore_only` là ngoại lệ: nó chỉ thêm lại thứ bản chép đã có.
 

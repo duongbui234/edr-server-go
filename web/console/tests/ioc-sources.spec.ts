@@ -295,6 +295,31 @@ test("bản kéo chờ đã đổi: hiện số mới, bấm lại mới áp đ�
   expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1190, accept: true }]);
 });
 
+// Số bỏ vì trần nằm ở đúng nguồn, và Administrator sửa được trần của từng nguồn (ticket 25 của Phase 5).
+test("số bỏ vì trần hiện ở đúng nguồn, sửa được trần", async ({ page }) => {
+  const other = "bbf55c44-85fa-4e20-9ab0-69b04c48350b";
+  const server = await mockAPI(page, "administrator", {
+    statuses: [
+      status({ state: "enabled", accepted: 37000, in_list: 20000, dropped: 17000 }),
+      status({ source_id: other, name: "Nguồn nhỏ", state: "enabled", accepted: 1000, in_list: 1000 }),
+    ],
+    configs: [config()],
+  });
+  await page.goto("/integrations");
+  const count = (name: string, label: string) => item(page, name).getByText(label, { exact: true }).locator("+ dd");
+  await expect(count("Nguồn thử", "Trong danh sách")).toHaveText("20.000");
+  await expect(count("Nguồn thử", "Bỏ vì trần")).toHaveText("17.000");
+  await expect(count("Nguồn nhỏ", "Bỏ vì trần")).toHaveText("0");
+
+  await item(page).getByRole("button", { name: "Sửa" }).click();
+  const form = page.getByRole("form", { name: "Sửa nguồn Nguồn thử" });
+  await expect(form.getByLabel("Số IoC tối đa")).toHaveValue("20000");
+  await form.getByLabel("Số IoC tối đa").fill("5000");
+  await form.getByRole("button", { name: "Lưu nguồn" }).click();
+  await expect(section(page).getByText("Đã lưu nguồn.", { exact: false })).toBeVisible();
+  expect(server.bodies.at(-1)).toMatchObject({ version: 1, max_iocs: 5000 });
+});
+
 // Hai vai trò không quản trị thấy tình trạng và số đếm, không có nút và không gọi tuyến cấu hình.
 for (const role of ["soc_analyst", "read_only"]) {
   test(`${role} xem tình trạng nguồn mà không sửa được`, async ({ page }) => {

@@ -91,6 +91,7 @@ type mirrorPull struct {
 	seen []string    // Mọi id đọc được của lượt, gồm cả đối tượng hỏng.
 	bad  int         // Số đối tượng hỏng.
 	over int         // Số giá trị không ghi vì trần của bản chép.
+	shed int         // Số đối tượng client TAXII đã bỏ vì trần bộ nhớ.
 }
 
 // applyIocMirror ghi một lượt kéo vào bản chép trong một giao dịch (mục 39.4).
@@ -163,13 +164,16 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 		return 0, fmt.Errorf("cắt bản chép theo trần: %w", err)
 	}
 	// held_stale: đang chờ xác nhận thì số đã hiện cho Administrator có thể không còn đúng với bản chép.
+	// mirror_cut: một trần vừa cắt thì bản chép thiếu thứ nguồn có. Lượt toàn bộ dựng lại từ đầu nên đặt lại cờ, lượt
+	// phần mới chỉ bật: phần đã cắt trước đó không quay lại (iocTruncated).
 	if _, err := tx.ExecContext(ctx, `UPDATE ioc_source_state SET
 			indicators = (SELECT count(*) FROM ioc_source_object WHERE source_id = $1),
 			bad_objects = CASE WHEN $2 THEN $3 ELSE greatest(bad_objects, $3) END,
 			full_id = CASE WHEN $2 THEN $4::uuid ELSE full_id END,
 			mirror_version = CASE WHEN $2 THEN $5 ELSE mirror_version END,
+			mirror_cut = CASE WHEN $2 THEN $6 ELSE mirror_cut OR $6 END,
 			held_stale = held_stale OR held_since IS NOT NULL
-		WHERE source_id = $1`, job.id, job.full, pull.bad, uuid.New(), contentVersion); err != nil {
+		WHERE source_id = $1`, job.id, job.full, pull.bad, uuid.New(), contentVersion, cut > 0 || pull.over > 0 || pull.shed > 0); err != nil {
 		return 0, fmt.Errorf("ghi số liệu bản chép: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -261,6 +265,18 @@ func iocContent(ctx context.Context, tx *sql.Tx, source iocSource, limit int) ([
 		return nil, 0, fmt.Errorf("đọc bản chép để giao: %w", err)
 	}
 	return out, total, nil
+}
+
+// iocTruncated cho biết bản giao có thể thiếu giá trị mà nguồn vẫn đang phát hành (mục 39.4): một lần giao không mang
+// hết bản chép (delivered nhỏ hơn total), hay chính bản chép đã bị một trần cắt (mirror_cut), ở lượt này hay lượt trước.
+// Detection engine dựa vào đó để không coi giá trị cũ bị trần cắt là nguồn đã gỡ.
+func iocTruncated(ctx context.Context, tx *sql.Tx, id uuid.UUID, delivered, total int) (bool, error) {
+	var mirrorCut bool
+	if err := tx.QueryRowContext(ctx, `SELECT mirror_cut FROM ioc_source_state WHERE source_id = $1`,
+		id).Scan(&mirrorCut); err != nil {
+		return false, fmt.Errorf("xem bản chép có bị cắt không: %w", err)
+	}
+	return total > delivered || mirrorCut, nil
 }
 
 // iocSkippedCounts đếm lý do bỏ của bản chép theo mã, cộng số đối tượng hỏng.
