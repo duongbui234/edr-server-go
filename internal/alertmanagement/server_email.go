@@ -171,6 +171,8 @@ func (s *EmailRuleServer) ruleFailure(ctx context.Context, err error) error {
 		return rpcerr.New(codes.AlreadyExists, contract.Domain, contract.EmailRuleNameReason, "tên quy tắc đã có")
 	case errors.Is(err, ErrEmailRuleLimit):
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.EmailRuleLimitReason, "đã đủ số quy tắc email")
+	case errors.Is(err, ErrEmailRuleGroup):
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.GroupUnknownReason, "chưa chọn được nhóm này")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
 	case ctx.Err() != nil:
@@ -186,8 +188,8 @@ var emailSources = []string{"rule", "ioc", "endpoint", "system"}
 
 // emailRuleSpec kiểm và chuẩn hoá nội dung người dùng gửi. Địa chỉ được đổi sang chữ thường và bỏ trùng trước khi đếm.
 //
-// Trả INVALID_ARGUMENT kèm mã của từng ô sai, hoặc FAILED_PRECONDITION (GROUP_UNKNOWN) khi chọn một nhóm. Khoá
-// "recipients.<i>" chỉ địa chỉ thứ i (đếm từ 0) của danh sách gửi lên, để trang đánh dấu đúng dòng.
+// Trả INVALID_ARGUMENT kèm mã của từng ô sai. Khoá "recipients.<i>" chỉ địa chỉ thứ i (đếm từ 0) của danh sách gửi
+// lên, để trang đánh dấu đúng dòng. Nhóm có thật hay không do Store quyết.
 func emailRuleSpec(in *alertsv1.EmailRuleSpec) (EmailRuleSpec, error) {
 	fields := map[string]string{}
 	spec := EmailRuleSpec{Name: strings.TrimSpace(in.GetName()), Enabled: in.GetEnabled()}
@@ -246,16 +248,15 @@ func emailRuleSpec(in *alertsv1.EmailRuleSpec) (EmailRuleSpec, error) {
 		fields["recipients"] = integrations.FieldRequired
 	}
 
-	group := in.GetGroupId()
-	if group != "" && uuid.Validate(group) != nil {
-		fields["group_id"] = integrations.FieldInvalid
+	if group := in.GetGroupId(); group != "" { // Rỗng là "Mọi nhóm".
+		id, err := uuid.Parse(group)
+		if err != nil {
+			fields["group_id"] = integrations.FieldInvalid
+		}
+		spec.GroupID = uuid.NullUUID{UUID: id, Valid: true}
 	}
 	if len(fields) > 0 {
 		return EmailRuleSpec{}, ruleValidationError(fields)
-	}
-	// Quy tắc theo nhóm chưa dùng được: chưa có bản chép cây nhóm (ticket 14 thay đoạn này bằng việc tra group_node).
-	if group != "" {
-		return EmailRuleSpec{}, rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.GroupUnknownReason, "chưa chọn được nhóm này")
 	}
 	return spec, nil
 }

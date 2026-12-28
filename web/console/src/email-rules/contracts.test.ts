@@ -74,6 +74,21 @@ describe("banner", () => {
     };
     expect(keys({ changes_pending: true, rules: [rule] })).toEqual(["changes"]); // Vừa mở trang, đã lưu từ lâu.
   });
+  test("nói cây nhóm đã cũ khi có quy tắc theo nhóm đang bật", () => {
+    const grouped = {
+      rule_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", name: "a", min_severity: 5,
+      group_id: "7d1c9a52-4a2f-4c5e-9a3b-1f6b5c7d8e90", sources: ["rule"], recipients: ["a@example.test"],
+      digest_minutes: 5, enabled: true, revision: 1, group_name: "Kế toán", group_deleted: false,
+      updated_at: "2026-12-28T09:00:00Z",
+    };
+    const old = "2026-12-28T09:58:00Z";
+    expect(keys({ rules: [grouped], group_synced_at: "2026-12-28T09:59:30Z" })).toEqual([]);
+    expect(keys({ rules: [grouped], group_synced_at: old })).toEqual(["groups"]);
+    expect(keys({ rules: [grouped] })).toEqual(["groups"]); // Chưa chép được lần nào.
+    // Không quy tắc nào đang dùng cây nhóm thì cây cũ không làm hỏng gì.
+    expect(keys({ rules: [{ ...grouped, enabled: false }], group_synced_at: old })).toEqual([]);
+    expect(keys({ rules: [{ ...grouped, group_id: "", group_name: "" }], group_synced_at: old })).toEqual([]);
+  });
   test("nói cảnh báo không chuyển đi được và chưa xét được", () => {
     expect(keys({ undelivered_matches: 1, unevaluated_alerts: 2 })).toEqual(["undelivered", "unevaluated"]);
   });

@@ -280,7 +280,7 @@ func TestReconcileRedeliversWhatTheSenderLost(t *testing.T) {
 func TestOnlyOneInstanceDelivers(t *testing.T) {
 	t.Parallel()
 	l := newMailLab(t)
-	l.rule(t, onlyRules)
+	rule := l.rule(t, onlyRules)
 	locks := func() int64 {
 		return l.number(t, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted
 			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
@@ -298,7 +298,9 @@ func TestOnlyOneInstanceDelivers(t *testing.T) {
 
 	stopFirst()
 	l.applyAlerts(t, 2, 2)
-	eventually(t, func() bool { return second.received() == 1 }, "bản kia tiếp quản")
+	// Không đếm số lần khớp của bản kia: vừa giành khoá thì nó đối soát, và giao lại cả lần khớp 1 mà bên nhận của nó chưa
+	// có. Số đếm có thể nhảy từ 0 lên 2, nên chỉ hỏi lần khớp 2 đã tới chưa.
+	eventually(t, func() bool { return second.match(rule, 2) != nil }, "bản kia tiếp quản")
 	require.Equal(t, 1, l.sender.received())
 }
 

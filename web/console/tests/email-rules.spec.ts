@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page, type Request } from "@playwright/test";
+import { deletedGroup, groupNode, rootGroup } from "./groups";
 
 // Một quy tắc đúng hợp đồng của GET /api/v1/email-rules.
 const rule = {
@@ -7,6 +8,10 @@ const rule = {
   sources: ["rule", "ioc", "endpoint", "system"], recipients: ["truc@example.test", "doi@example.test"],
   digest_minutes: 5, enabled: true, revision: 3, updated_at: "2026-12-28T03:00:00Z", group_name: "", group_deleted: false,
 };
+
+// Cây nhóm của ô "Nhóm" trong hộp quy tắc.
+const finance = groupNode("5b6f0c1a-3d2e-4f70-9a8b-1c2d3e4f5a6b", "Kế toán");
+const tree = { groups: [rootGroup, finance], deleted: [deletedGroup] };
 
 const listBody = (change: object = {}) => ({
   rules: [] as object[], max_rules: 100, pending_matches: 0, oldest_pending_at: null, group_synced_at: null,
@@ -34,6 +39,8 @@ async function mockAPI(page: Page, role = "administrator", smtp?: string) {
       } });
     } else if (path === "/api/v1/auth/session/activity") {
       await route.fulfill({ status: 204 });
+    } else if (path === "/api/v1/agent-groups/tree") {
+      await route.fulfill({ json: tree });
     } else if (path === "/api/v1/integrations") {
       await route.fulfill({ json: {
         siem: {
@@ -145,6 +152,53 @@ test("sửa gặp bản đã cũ thì báo và tải lại; tắt và xoá nói 
   await expect(table(page)).toContainText("Chưa có quy tắc nào.");
   await expect(page.getByRole("heading", { name: "Quy tắc email", level: 1 })).toBeFocused();
   expect(server.writes.at(-1)).toMatchObject({ method: "DELETE", path: `/api/v1/email-rules/${rule.rule_id}?revision=4` });
+});
+
+test("quy tắc đặt được cho một nhóm; nhóm không chọn được thì báo ngay tại ô", async ({ page }) => {
+  const server = await mockAPI(page);
+  await page.goto("/email-rules");
+  await page.getByRole("button", { name: "Thêm quy tắc" }).click();
+  await dialog(page).getByLabel("Tên quy tắc").fill("Kế toán");
+  await dialog(page).getByLabel("Người nhận").fill("ketoan@example.test");
+  const group = dialog(page).getByLabel("Nhóm", { exact: true });
+  await expect(group).toHaveValue(""); // Mặc định là mọi nhóm.
+  await expect(group).toHaveAccessibleDescription(/gồm cả nhóm con/);
+  await group.selectOption(finance.group_id);
+
+  server.write = () => ({ status: 409, json: { code: "GROUP_UNKNOWN" } });
+  await dialog(page).getByRole("button", { name: "Lưu quy tắc" }).click();
+  await expect(group).toHaveAttribute("aria-invalid", "true");
+  await expect(group).toHaveAccessibleDescription(/Chưa chọn được nhóm này/);
+  await expect(group).toBeFocused();
+
+  const saved = { ...rule, name: "Kế toán", group_id: finance.group_id, group_name: "Kế toán" };
+  server.write = () => ({ status: 201, json: saved });
+  // Cây nhóm cũ hơn một phút so với lúc đọc danh sách thì trang nói, vì quy tắc theo nhóm đang xét trên cây đó.
+  server.list = listBody({ rules: [saved], group_synced_at: "2020-01-01T00:00:00Z" });
+  await dialog(page).getByRole("button", { name: "Lưu quy tắc" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(server.writes.at(-1)?.body).toMatchObject({ name: "Kế toán", group_id: finance.group_id });
+  await expect(table(page).getByRole("row", { name: /Kế toán/ })).toContainText("Kế toán");
+  await expect(page.getByRole("status", { name: "Tình trạng gửi email" })).toContainText("Cây nhóm cập nhật lúc");
+
+  await page.getByRole("button", { name: "Sửa Kế toán" }).click();
+  await expect(dialog(page).getByLabel("Nhóm", { exact: true })).toHaveValue(finance.group_id);
+});
+
+test("sửa quy tắc có nhóm đã xoá vẫn giữ và gọi tên nhóm đó, đổi được sang mọi nhóm", async ({ page }) => {
+  const server = await mockAPI(page);
+  const orphan = { ...rule, group_id: deletedGroup.group_id, group_name: deletedGroup.name, group_deleted: true };
+  server.list = listBody({ rules: [orphan], group_synced_at: new Date().toISOString() });
+  server.write = () => ({ status: 200, json: { ...rule, revision: 4 } });
+  await page.goto("/email-rules");
+  await page.getByRole("button", { name: "Sửa Trực đêm" }).click();
+  const group = dialog(page).getByLabel("Nhóm", { exact: true });
+  await expect(group).toHaveValue(deletedGroup.group_id);
+  await expect(group.locator("option:checked")).toHaveText("Kho cũ (đã xoá)");
+  await group.selectOption("");
+  await dialog(page).getByRole("button", { name: "Lưu quy tắc" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(server.writes.at(-1)?.body).toMatchObject({ group_id: "", revision: 3 });
 });
 
 test("banner nói khi email chưa đi được và khi nhóm của quy tắc đã xoá", async ({ page }) => {

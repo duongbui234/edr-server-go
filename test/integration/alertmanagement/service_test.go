@@ -56,30 +56,34 @@ func freeAddress(t *testing.T) string {
 }
 
 // startService chạy cả dịch vụ Alert Management (vòng đọc topic và cổng gRPC mTLS)
-// trên kho của test, với danh tính trong dir. Trả địa chỉ gRPC. Tự dừng khi test
-// xong và báo hỏng nếu dịch vụ dừng với lỗi.
+// trên kho của test, với danh tính trong dir. edit sửa cấu hình trước khi chạy. Trả
+// địa chỉ gRPC và registry số đo của dịch vụ. Tự dừng khi test xong và báo hỏng nếu
+// dịch vụ dừng với lỗi.
 //
 // Mọi dịch vụ dùng chung topic và group cố định, nên mỗi lúc chỉ một test được
 // gọi hàm này.
-func (l *lab) startService(t *testing.T, dir string) string {
+func (l *lab) startService(t *testing.T, dir string, edit func(*alertmanagement.Config)) (string, *prometheus.Registry) {
 	t.Helper()
 	address := freeAddress(t)
 	identity := filepath.Join(dir, mtls.AlertManagement)
 	rt := &app.Runtime{Log: logger(t), Health: health.New(), Metrics: prometheus.NewRegistry()}
 	ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
 	done := make(chan error, 1)
-	go func() {
-		done <- alertmanagement.Run(ctx, rt, alertmanagement.Config{
-			Base:             config.Base{ShutdownTimeout: 15 * time.Second}, // Hạn dừng như mặc định khi chạy thật.
-			DatabaseURL:      dsnFor(l.database, "alert_management_runtime"), // Role runtime, đúng quyền của lab.
-			KafkaBrokers:     brokers,                                        // Redpanda của gói test.
-			Retention:        8760 * time.Hour,                               // Hạn lưu mặc định.
-			GRPCAddr:         address,                                        // Cổng gRPC nội bộ.
-			InternalCAFile:   filepath.Join(identity, "ca.crt"),              // CA nội bộ.
-			InternalCertFile: filepath.Join(identity, "tls.crt"),             // Chứng chỉ server của dịch vụ.
-			InternalKeyFile:  filepath.Join(identity, "tls.key"),             // Khoá riêng của chứng chỉ đó.
-		})
-	}()
+	cfg := alertmanagement.Config{
+		Base:             config.Base{ShutdownTimeout: 15 * time.Second}, // Hạn dừng như mặc định khi chạy thật.
+		DatabaseURL:      dsnFor(l.database, "alert_management_runtime"), // Role runtime, đúng quyền của lab.
+		KafkaBrokers:     brokers,                                        // Redpanda của gói test.
+		Retention:        8760 * time.Hour,                               // Hạn lưu mặc định.
+		GRPCAddr:         address,                                        // Cổng gRPC nội bộ.
+		InternalCAFile:   filepath.Join(identity, "ca.crt"),              // CA nội bộ.
+		InternalCertFile: filepath.Join(identity, "tls.crt"),             // Chứng chỉ server của dịch vụ.
+		InternalKeyFile:  filepath.Join(identity, "tls.key"),             // Khoá riêng của chứng chỉ đó.
+		// Cặp khoá gọi đi mà ca provision-internal cấp cho Alert Management.
+		InternalClientCertFile: filepath.Join(identity, mtls.ClientPairDir, "tls.crt"),
+		InternalClientKeyFile:  filepath.Join(identity, mtls.ClientPairDir, "tls.key"),
+	}
+	edit(&cfg)
+	go func() { done <- alertmanagement.Run(ctx, rt, cfg) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -89,7 +93,7 @@ func (l *lab) startService(t *testing.T, dir string) string {
 			t.Error("dịch vụ không dừng")
 		}
 	})
-	return address
+	return address, rt.Metrics
 }
 
 // createAuditTopic tạo topic audit trên broker chung của gói; đã có thì thôi.
@@ -175,7 +179,10 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	l.createTopic(t, 1)
 	createAuditTopic(t)
 	dir, load := internalIdentities(t)
-	address := l.startService(t, dir)
+	tree := newFakeDirectory()
+	address, metrics := l.startService(t, dir, func(cfg *alertmanagement.Config) {
+		cfg.AgentManagementAddr = tree.listen(t, load) // Dịch vụ tự chép cây nhóm từ đây.
+	})
 	l.send(t, phase1Lock(uuid.New(), uuid.New()))
 
 	// dial mở client tới cổng của dịch vụ với cấu hình TLS đã cho.
@@ -216,6 +223,19 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	require.Equal(t, "success", record.Outcome)
 	// Cùng vòng gửi đó báo mốc đầy đủ của Alert Management.
 	l.requireWatermark(t, alertmanagement.Name)
+	// Vòng 10 giây của dịch vụ chạy thật chép cây nhóm bằng cặp khoá gọi đi và xuất tuổi của bản chép.
+	eventually(t, func() bool {
+		families, err := metrics.Gather()
+		if err != nil {
+			return false
+		}
+		for _, family := range families {
+			if family.GetName() == "edr_alert_group_sync_age_seconds" {
+				return l.number(t, "SELECT count(*) FROM group_node") == 3
+			}
+		}
+		return false
+	}, "cây nhóm được chép và số đo tuổi bản chép xuất hiện")
 
 	for _, name := range []string{mtls.AgentGateway, mtls.DetectionEngine} {
 		_, err := list(dial(load(name).ClientTLS(mtls.AlertManagement)))

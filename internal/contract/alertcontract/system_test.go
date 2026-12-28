@@ -119,6 +119,8 @@ func TestSystemAlertForConnection(t *testing.T) {
 			"63e32ed8-9702-4f03-b5d9-6b4b02fb84e4", "Có cảnh báo không chuyển đi gửi email được", 3, 50},
 		{"không gửi được email", KindSMTPUnreachable, "smtp", "96b9bfe6-3519-4daf-b932-67735ae9d157",
 			"Không gửi được email", 3, 50},
+		{"không đồng bộ được cây nhóm", KindGroupSyncFailed, "agent-management",
+			"e93559b6-d345-4e92-86d8-295be8501cc7", "Không đồng bộ được cây nhóm cho quy tắc email", 3, 50},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: testTime, Connection: tt.connection}.Message()
@@ -139,7 +141,7 @@ func TestSystemAlertForConnection(t *testing.T) {
 		})
 	}
 	require.Contains(t, GlobalRuleIDs(), HealthRuleID)
-	require.Len(t, GlobalRuleIDs(), 6, "thêm luật vào đây là cho mọi tài khoản xem nó")
+	require.Len(t, GlobalRuleIDs(), 7, "thêm luật vào đây là cho mọi tài khoản xem nó")
 }
 
 // TestSystemAlertRejectsMissingFacts kiểm các trường hợp bên gọi điền thiếu.

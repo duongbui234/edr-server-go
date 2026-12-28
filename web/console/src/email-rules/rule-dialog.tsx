@@ -8,6 +8,7 @@ import { CheckGroup } from "../components/check-group";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { GroupSelect } from "../groups/group-select";
 import {
   emailRuleFormSchema, emailRuleSchema, maxRecipients, ruleFieldError, toRuleBody, toRuleForm,
   type EmailRule, type EmailRuleForm,
@@ -29,6 +30,8 @@ export function RuleDialog({ rule, changesPending, onSaved, onStale, onClose }: 
   });
   const sources = useController({ control, name: "sources" });
   const severity = useController({ control, name: "min_severity" });
+  // useController vì cây nhóm tới sau: giá trị của ô phải theo form, không theo lựa chọn đang có trên trang.
+  const group = useController({ control, name: "group_id" });
 
   async function submit(form: EmailRuleForm) {
     try {
@@ -59,7 +62,10 @@ export function RuleDialog({ rule, changesPending, onSaved, onStale, onClose }: 
         return;
       }
       if (error.code === "GROUP_UNKNOWN") {
-        setError("root.server", { message: "Chưa chọn được nhóm của quy tắc này." });
+        // Nhóm vừa bị xoá, hoặc Alert Management chưa chép được cây nhóm có nó.
+        setError("group_id", {
+          message: "Chưa chọn được nhóm này: nhóm vừa bị xoá, hoặc cây nhóm chưa được cập nhật. Hãy chọn lại hay thử lại sau.",
+        }, { shouldFocus: true });
         return;
       }
       if (error.code === "VALIDATION_FAILED") {
@@ -93,8 +99,10 @@ export function RuleDialog({ rule, changesPending, onSaved, onStale, onClose }: 
           {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </FormField>
-      {/* Chọn theo nhóm có ở ticket sau; đến lúc đó quy tắc nào cũng áp cho mọi nhóm. */}
-      <p className="text-sm text-muted-foreground">Áp cho cảnh báo của mọi nhóm.</p>
+      {/* Không khoá ô trong lúc gửi: lỗi GROUP_UNKNOWN về khi form còn đang gửi, và ô bị khoá thì không nhận được
+          tiêu điểm. Thân gửi đi đã chốt trước đó nên đổi ô lúc này không đổi gì. */}
+      <GroupSelect id="rule-group" emptyLabel="Mọi nhóm" {...group.field} error={errors.group_id?.message}
+        hint="Chọn một nhóm thì gồm cả nhóm con. Cảnh báo không gắn Máy nào chỉ khớp “Mọi nhóm”." />
       <div className="grid gap-1.5">
         <CheckGroup legend="Nguồn cảnh báo" labels={sourceLabels} disabled={isSubmitting} field={sources.field} />
         {errors.sources?.message && <p role="alert" className="text-sm text-destructive">{errors.sources.message}</p>}

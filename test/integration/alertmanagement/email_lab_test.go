@@ -50,13 +50,14 @@ type mailLab struct {
 }
 
 // newMailLab dựng kho, cổng gRPC và bên nhận giả cho test hiện tại. Vòng giao chỉ chạy khi test gọi startDelivery.
-func newMailLab(t *testing.T) *mailLab {
+// options thêm vào cấu hình của kho, ví dụ Agent Management giả.
+func newMailLab(t *testing.T, options ...alertmanagement.StoreOption) *mailLab {
 	t.Helper()
 	l := newLab(t)
 	m := &mailLab{lab: l, clock: &testClock{}, sender: newFakeSender()}
 	l.metrics = prometheus.NewRegistry() // newLab đã đăng ký vào registry cũ; kho mới cần registry riêng.
-	l.store = alertmanagement.NewStore(l.runtime, audit.New(alertmanagement.Name, logger(t), l.metrics),
-		alertmanagement.WithClock(m.clock.Now), alertmanagement.WithLogger(logger(t)), alertmanagement.WithMetrics(l.metrics))
+	l.store = alertmanagement.NewStore(l.runtime, audit.New(alertmanagement.Name, logger(t), l.metrics), append(options,
+		alertmanagement.WithClock(m.clock.Now), alertmanagement.WithLogger(logger(t)), alertmanagement.WithMetrics(l.metrics))...)
 	m.rules = alertsv1.NewEmailRuleServiceClient(l.conn(t))
 	return m
 }
@@ -162,10 +163,11 @@ func (l *mailLab) systemAlerts(t *testing.T, title string) int64 {
 	return l.number(t, "SELECT coalesce(sum(message_count), 0) FROM alert WHERE source = 'system' AND title = $1", title)
 }
 
-// Tiêu đề hai cảnh báo hệ thống của phần email.
+// Tiêu đề ba cảnh báo hệ thống của phần email.
 const (
 	unreachableTitle = "Không liên lạc được Integration Service"
 	rejectedTitle    = "Có cảnh báo không chuyển đi gửi email được"
+	groupSyncTitle   = "Không đồng bộ được cây nhóm cho quy tắc email"
 )
 
 // fakeSender là Integration Service giả: nhận và nhớ mọi thứ như bên thật (ghi đè theo khoá), trả lỗi theo respond.
@@ -179,6 +181,7 @@ type fakeSender struct {
 	deliveries map[string]int                                        // Số lần nhận mỗi khoá.
 	updates    []*integrationv1.EmailMatchUpdate                     // Mọi cập nhật đã nhận.
 	rules      map[string]*integrationv1.EmailRuleSnapshot           // Ảnh quy tắc mới nhất theo ID.
+	notices    []*integrationv1.EmailRuleNotice                      // Mọi thư báo đã nhận, kể cả nhận lại.
 }
 
 func newFakeSender() *fakeSender {
@@ -222,6 +225,7 @@ func (f *fakeSender) DeliverEmailMatches(_ context.Context, req *integrationv1.D
 		f.deliveries[key]++
 	}
 	f.updates = append(f.updates, req.GetUpdates()...)
+	f.notices = append(f.notices, req.GetNotices()...)
 	return &integrationv1.DeliverEmailMatchesResponse{}, nil
 }
 
@@ -266,6 +270,13 @@ func (f *fakeSender) match(rule *alertsv1.EmailRule, n int) *integrationv1.Email
 	defer f.mu.Unlock()
 	id := alertID(n)
 	return f.matches[matchID(rule.GetRuleId(), id[:])]
+}
+
+// notified trả bản sao các thư báo đã nhận.
+func (f *fakeSender) notified() []*integrationv1.EmailRuleNotice {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.notices)
 }
 
 // received trả số lần khớp khác khoá đã nhận.
