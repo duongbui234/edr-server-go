@@ -226,8 +226,9 @@ func TestIocLoopTakesTwentyThousandIndicatorsInTime(t *testing.T) {
 
 // Nguồn mới ghi mà autovacuum chưa kịp phân tích: thống kê chỉ biết nguồn cũ, nên PostgreSQL tưởng nguồn mới có một dòng và
 // ghép lồng 20.000 với 20.000 (06.22 mục 39.4). Lượt kéo thứ hai, khi danh sách đã có giá trị, là lúc việc đó xảy ra.
+// Không t.Parallel(): bài ghi hơn 100.000 dòng và đo thời gian; chạy cùng bài khác thì số đo lệch theo tải, và làm
+// các bài kia chậm theo.
 func TestIocLoopStaysFastBeforeStatisticsCatchUp(t *testing.T) {
-	t.Parallel()
 	const indicators = 20_000
 	modified := time.Now().Add(-time.Hour)
 	scenario := taxiisim.Scenario{PageSize: 1000}
