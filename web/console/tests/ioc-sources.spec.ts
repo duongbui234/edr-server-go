@@ -189,6 +189,9 @@ test("sửa nguồn: giữ bí mật, lỗi hiện đúng ô, đổi URL thì b�
   await expect(edit).toBeFocused();
 
   await edit.click();
+  // Form đưa focus vào ô đầu tiên chậm một nhịp (setFocus của react-hook-form dùng setTimeout): gõ trước lúc đó thì
+  // chữ có thể rơi vào ô tên.
+  await expect(form.getByLabel("Tên nguồn")).toBeFocused();
   await form.getByLabel("URL collection TAXII 2.1").fill("https://khac.lab/api/collections/1/");
   await expect(form.getByText("Nguồn sẽ tắt; IoC đang có vẫn dùng tới hạn.", { exact: false })).toBeVisible();
 
