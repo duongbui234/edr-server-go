@@ -101,7 +101,7 @@ func TestIntakeSurvivesEmailFailures(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name  string
-		setup func(t *testing.T, l *mailLab)         // Chạy trước bản tin đầu.
+		setup func(t *testing.T, l *mailLab)        // Chạy trước bản tin đầu.
 		spoil func(t *testing.T, l *mailLab) func() // Làm hỏng rồi trả hàm sửa.
 	}{
 		{"ghi dòng khớp vi phạm ràng buộc", nil, func(t *testing.T, l *mailLab) func() {

@@ -16,6 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
@@ -72,6 +73,8 @@ type Store struct {
 	now      func() time.Time // Đồng hồ của service: mọi mốc giờ của phần email lấy từ đây (06.19 mục 19).
 	log      *slog.Logger     // Ghi lỗi của phần email mà không trả ra ngoài, ví dụ lỗi xét quy tắc.
 	mail     *emailMetrics    // Số đo đếm của phần email.
+	// directory hỏi cây nhóm của Agent Management; nil khi chưa khai địa chỉ.
+	directory am.GroupDirectoryServiceClient
 	// wake đánh thức vòng giao sau giao dịch ghi dòng khớp hoặc đổi quy tắc. Đệm 1: nhiều tín hiệu gộp làm một.
 	wake chan struct{}
 }
@@ -84,6 +87,8 @@ type storeOptions struct {
 	now     func() time.Time      // Đồng hồ của phần email.
 	log     *slog.Logger          // Nơi ghi lỗi không trả ra ngoài.
 	metrics prometheus.Registerer // Nơi đăng ký số đo của phần email.
+	// directory hỏi cây nhóm của quy tắc theo nhóm.
+	directory am.GroupDirectoryServiceClient
 }
 
 // WithClock thay đồng hồ của phần email, mặc định time.Now. Test dùng nó để tua giờ.
@@ -110,7 +115,7 @@ func NewStore(db *sql.DB, recorder *audit.Recorder, options ...StoreOption) *Sto
 	}
 	return &Store{
 		db: db, recorder: recorder, now: o.now, log: o.log,
-		mail: newEmailMetrics(o.metrics), wake: make(chan struct{}, 1),
+		mail: newEmailMetrics(o.metrics), wake: make(chan struct{}, 1), directory: o.directory,
 	}
 }
 

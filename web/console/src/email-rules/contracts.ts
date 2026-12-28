@@ -154,6 +154,16 @@ export function ruleBanners(list: EmailRuleList, smtpState: string | undefined, 
       ? "Máy chủ email đang tắt. Email đang chờ và bị bỏ sau 24 giờ."
       : "Chưa khai máy chủ email. Email đang chờ và bị bỏ sau 24 giờ." });
   }
+  // Quy tắc theo nhóm xét trên bản chép cây nhóm, chép lại mỗi 10 giây. Bản chép cũ hơn một phút thì việc dời hay
+  // tạo nhóm gần đây chưa được tính.
+  if (list.rules.some((rule) => rule.enabled && rule.group_id !== "")) {
+    if (!list.group_synced_at) {
+      banners.push({ key: "groups", text: "Chưa chép được cây nhóm, nên quy tắc theo nhóm chưa khớp được." });
+    } else if (now - Date.parse(list.group_synced_at) > minute) {
+      banners.push({ key: "groups", text: `Cây nhóm cập nhật lúc ${formatTime(list.group_synced_at)}. `
+        + "Thay đổi nhóm sau giờ đó chưa được tính cho quy tắc theo nhóm." });
+    }
+  }
   if (list.pending_matches > 0 && list.oldest_pending_at && now - Date.parse(list.oldest_pending_at) > minute) {
     banners.push({ key: "pending",
       text: `${list.pending_matches} cảnh báo đã khớp đang chờ chuyển đi gửi, cũ nhất lúc ${formatTime(list.oldest_pending_at)}.` });

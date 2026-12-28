@@ -76,8 +76,8 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 	}
 	// Hai dịch vụ ngược lại: gốc volume là cặp nhận, và chúng tự gọi dịch vụ khác bằng cặp thứ hai ở
 	// client/. Event Search: worker xuất tệp gọi Agent Management lấy phạm vi bị chặn (LLD 9.9 mục 8.1).
-	// Alert Management: giao cảnh báo khớp quy tắc email sang Integration Service (06.19 mục 23). Lộ khoá
-	// nhận của chúng không cho ai gọi được dịch vụ kia.
+	// Alert Management: giao cảnh báo khớp quy tắc email sang Integration Service (06.19 mục 21) và lấy cây
+	// nhóm của Agent Management (mục 20). Lộ khoá nhận của chúng không cho ai gọi được dịch vụ kia.
 	for _, name := range []string{mtls.EventSearch, mtls.AlertManagement} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, name, mtls.ClientPairDir), name, x509.ExtKeyUsageClientAuth, now); err != nil {
 			return fmt.Errorf("cấp danh tính để gọi của %s: %w", name, err)

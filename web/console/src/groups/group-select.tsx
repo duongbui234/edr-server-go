@@ -17,12 +17,16 @@ const filterNotes = {
 //
 // - emptyLabel: chữ của lựa chọn rỗng, ví dụ "Tất cả nhóm" ở bộ lọc.
 // - filterBy:   chỉ đặt ở bộ lọc; quyết định câu dưới ô và phần nhóm đã xoá.
+// - hint:       câu giải thích dưới ô, dùng khi không phải bộ lọc.
+// - error:      lỗi của ô do form hay API báo; có thì ô được đánh dấu sai và đọc kèm câu lỗi.
 // - select:     thuộc tính còn lại của <select>, gồm value, onChange và ref của react-hook-form.
-export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhóm", filterBy, ...select }: {
+export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhóm", filterBy, hint, error, ...select }: {
   id: string;
   label?: string;
   emptyLabel?: string;
   filterBy?: keyof typeof filterNotes;
+  hint?: string;
+  error?: string;
 } & Omit<ComponentProps<"select">, "id" | "children" | "className">) {
   const tree = useGroupTree();
   const options = useMemo(() => treeOptions(tree.data?.groups ?? []), [tree.data]);
@@ -31,10 +35,13 @@ export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhó
   // nó, nếu không ô sẽ nói "Tất cả nhóm" trong khi trang đang lọc.
   const chosen = typeof select.value === "string" ? select.value : "";
   const missing = chosen !== "" && ![...options, ...deleted].some((option) => option.id === chosen);
-  const described = [filterBy && `${id}-note`, tree.isError && `${id}-tree-error`].filter(Boolean).join(" ");
+  const note = filterBy ? filterNotes[filterBy] : hint;
+  const described = [error && `${id}-error`, note && `${id}-note`, tree.isError && `${id}-tree-error`]
+    .filter(Boolean).join(" ");
 
-  return <FormField id={id} label={label}>
-    <select id={id} aria-describedby={described || undefined} {...select}
+  // FormField tự hiện câu lỗi với id `${id}-error` mà aria-describedby ở trên trỏ tới.
+  return <FormField id={id} label={label} error={error}>
+    <select id={id} aria-invalid={error ? true : undefined} aria-describedby={described || undefined} {...select}
       className="min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground disabled:opacity-60">
       <option value="">{emptyLabel}</option>
       {missing && <option value={chosen}>{groupNames(tree.data).get(chosen) ?? chosen}</option>}
@@ -43,7 +50,7 @@ export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhó
         {deleted.map((option) => <option key={option.id} value={option.id}>{option.text}</option>)}
       </optgroup>}
     </select>
-    {filterBy && <p id={`${id}-note`} className="text-xs text-muted-foreground">{filterNotes[filterBy]}</p>}
+    {note && <p id={`${id}-note`} className="text-xs text-muted-foreground">{note}</p>}
     {tree.isError && <div className="flex flex-wrap items-center gap-2">
       <p id={`${id}-tree-error`} className="text-sm text-destructive">Chưa đọc được cây nhóm.</p>
       <Button variant="outline" disabled={tree.isFetching} onClick={() => {

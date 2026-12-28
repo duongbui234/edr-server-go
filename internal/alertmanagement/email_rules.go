@@ -29,6 +29,8 @@ var (
 	ErrEmailRuleName = errors.New("tên quy tắc email đã có")
 	// ErrEmailRuleLimit báo đã đủ contract.MaxEmailRules quy tắc.
 	ErrEmailRuleLimit = errors.New("đã đủ số quy tắc email")
+	// ErrEmailRuleGroup báo nhóm được chọn không có trong cây, đã xoá, hoặc chưa hỏi được.
+	ErrEmailRuleGroup = errors.New("nhóm của quy tắc email không dùng được")
 )
 
 // EmailRuleSpec là phần người dùng nhập của một quy tắc, đã kiểm ở cổng gRPC.
@@ -137,9 +139,59 @@ func bumpRulesVersion(ctx context.Context, tx *sql.Tx) (int64, error) {
 	return version, nil
 }
 
-// CreateEmailRule tạo một quy tắc và ghi kiểm toán. Trả ErrEmailRuleLimit hay ErrEmailRuleName khi bị từ chối, lỗi
-// khác là PostgreSQL; khi lỗi không ghi gì.
+// refreshGroup đồng bộ cây một lần khi nhóm sắp chọn chưa dùng được trong bản chép (06.19 mục 22.1): nhóm vừa tạo ở
+// trang Nhóm phải chọn được ngay. Việc quyết có nhận hay không nằm ở requireGroup trong giao dịch lưu.
+//
+// Tham số:
+//   - rule:  quy tắc đang sửa, uuid.Nil khi tạo. Sửa mà giữ nguyên nhóm thì không kiểm nên không hỏi.
+//   - group: nhóm được chọn; NULL là "Mọi nhóm".
+//
+// Trả lỗi khi PostgreSQL không đọc được. Hỏi Agent Management lỗi chỉ được ghi log.
+func (s *Store) refreshGroup(ctx context.Context, rule uuid.UUID, group uuid.NullUUID) error {
+	if !group.Valid {
+		return nil
+	}
+	var needed bool
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT NOT EXISTS (SELECT FROM group_node WHERE group_id = $1 AND NOT deleted AND NOT missing)
+		  AND NOT EXISTS (SELECT FROM email_rule WHERE rule_id = $2 AND group_id = $1)`, group.UUID, rule).Scan(&needed); err != nil {
+		return fmt.Errorf("xem nhóm của quy tắc trong bản chép: %w", err)
+	}
+	if !needed {
+		return nil
+	}
+	applied, err := s.SyncGroups(ctx)
+	if !applied && err == nil && s.directory != nil {
+		_, err = s.SyncGroups(ctx) // Lượt định kỳ vừa chen vào; câu trả lời của nó có thể cũ hơn lúc nhóm được tạo.
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "không đồng bộ được cây nhóm khi lưu quy tắc", "err", err)
+	}
+	return nil
+}
+
+// requireGroup trả ErrEmailRuleGroup khi group không phải một nhóm đang dùng trong bản chép. "Mọi nhóm" luôn được.
+func requireGroup(ctx context.Context, tx *sql.Tx, group uuid.NullUUID) error {
+	if !group.Valid {
+		return nil
+	}
+	var live bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT FROM group_node WHERE group_id = $1 AND NOT deleted AND NOT missing)`, group.UUID).Scan(&live); err != nil {
+		return fmt.Errorf("kiểm nhóm của quy tắc: %w", err)
+	}
+	if !live {
+		return ErrEmailRuleGroup
+	}
+	return nil
+}
+
+// CreateEmailRule tạo một quy tắc và ghi kiểm toán. Trả ErrEmailRuleLimit, ErrEmailRuleName hay ErrEmailRuleGroup khi
+// bị từ chối, lỗi khác là PostgreSQL; khi lỗi không ghi gì.
 func (s *Store) CreateEmailRule(ctx context.Context, who Actor, spec EmailRuleSpec) (EmailRule, error) {
+	if err := s.refreshGroup(ctx, uuid.Nil, spec.GroupID); err != nil {
+		return EmailRule{}, err
+	}
 	id := uuid.New()
 	now := s.now()
 	var rule EmailRule
@@ -154,6 +206,9 @@ func (s *Store) CreateEmailRule(ctx context.Context, who Actor, spec EmailRuleSp
 		}
 		if count >= contract.MaxEmailRules {
 			return ErrEmailRuleLimit
+		}
+		if err := requireGroup(ctx, tx, spec.GroupID); err != nil {
+			return err
 		}
 		// effective_version là version vừa tăng: quy tắc này không áp cho cảnh báo đang chờ xét lại (Q34).
 		if _, err := tx.ExecContext(ctx, `
@@ -177,9 +232,12 @@ func (s *Store) CreateEmailRule(ctx context.Context, who Actor, spec EmailRuleSp
 }
 
 // UpdateEmailRule thay nội dung của quy tắc id ở bản revision. Đổi điều kiện khớp (bật, mức, nhóm, nguồn) thì quy tắc
-// chỉ áp cho bản tin tới sau (Q34). Trả ErrEmailRuleNotFound, ErrEmailRuleConflict, ErrEmailRuleName hay lỗi của
-// PostgreSQL; khi lỗi không ghi gì.
+// chỉ áp cho bản tin tới sau (Q34). Trả ErrEmailRuleNotFound, ErrEmailRuleConflict, ErrEmailRuleName,
+// ErrEmailRuleGroup (chỉ khi đổi sang nhóm khác) hay lỗi của PostgreSQL; khi lỗi không ghi gì.
 func (s *Store) UpdateEmailRule(ctx context.Context, who Actor, id uuid.UUID, revision int64, spec EmailRuleSpec) (EmailRule, error) {
+	if err := s.refreshGroup(ctx, id, spec.GroupID); err != nil {
+		return EmailRule{}, err
+	}
 	now := s.now()
 	var rule EmailRule
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -195,6 +253,12 @@ func (s *Store) UpdateEmailRule(ctx context.Context, who Actor, id uuid.UUID, re
 			effective = version
 		}
 		groupChanged := old.Spec.GroupID != spec.GroupID
+		// Giữ nguyên nhóm thì không kiểm: quy tắc của nhóm đã xoá vẫn tắt và sửa người nhận được.
+		if groupChanged {
+			if err := requireGroup(ctx, tx, spec.GroupID); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_rule SET name = $2, min_severity = $3, group_id = $4, sources = $5, recipients = $6,
 			  digest_minutes = $7, enabled = $8, revision = revision + 1, effective_version = $9, updated_at = $10,

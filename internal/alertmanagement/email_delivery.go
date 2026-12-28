@@ -232,23 +232,15 @@ func (d *Delivery) cycle(ctx context.Context, conn *sql.Conn) error {
 // recordLink ghi kết quả của vòng vào email_link, để việc báo hỏng thấy đường gọi (mục 21.3). Một lời gọi thành công
 // trong vòng là đường còn thông: một mục hỏng không làm đường bị coi là đứt.
 func (d *Delivery) recordLink(ctx context.Context, conn *sql.Conn, now time.Time) error {
-	var query string
 	switch {
 	case d.callOK:
 		d.outage = false
-		// -- name: link_ok
-		query = `UPDATE email_link SET failing_since = NULL, healthy_since = coalesce(healthy_since, $2) WHERE peer = $1`
 	case d.callFailed:
 		d.outage = true
-		// -- name: link_failed
-		query = `UPDATE email_link SET failing_since = coalesce(failing_since, $2), healthy_since = NULL WHERE peer = $1`
 	default:
 		return nil // Vòng này không gọi gì.
 	}
-	if _, err := conn.ExecContext(ctx, query, peerIntegrationService, now); err != nil {
-		return fmt.Errorf("ghi tình trạng đường gọi: %w", err)
-	}
-	return nil
+	return linkResult(ctx, conn, peerIntegrationService, d.callOK, now)
 }
 
 // callResult là cách xử lý một lời gọi (bảng ở mục 21.1).
@@ -768,7 +760,7 @@ type pendingNotice struct {
 	message *integrationv1.EmailRuleNotice
 }
 
-// deliverNotices gửi thư báo nhóm của quy tắc không còn (Đ15). Thư báo chỉ sinh khi cây nhóm được chép (ticket 14).
+// deliverNotices gửi thư báo nhóm của quy tắc không còn (Đ15). Thư báo sinh khi lượt chép cây nhóm thấy nhóm mất (mục 20).
 func (d *Delivery) deliverNotices(ctx context.Context, conn *sql.Conn) error {
 	var rows []pendingNotice
 	// -- name: pending_notices
@@ -963,9 +955,10 @@ func (d *Delivery) markMissing(ctx context.Context, conn *sql.Conn, missing []*i
 
 // emailBacklog là tình trạng hàng chờ cho số đo.
 type emailBacklog struct {
-	pending       int64   // Số dòng chờ giao.
-	oldestSeconds float64 // Tuổi của dòng vào hàng lâu nhất.
-	recheck       int64   // Số cảnh báo chờ xét lại.
+	pending       int64        // Số dòng chờ giao.
+	oldestSeconds float64      // Tuổi của dòng vào hàng lâu nhất.
+	recheck       int64        // Số cảnh báo chờ xét lại.
+	groupSyncedAt sql.NullTime // Lần chép cây nhóm gần nhất; không hợp lệ khi chưa lần nào.
 }
 
 // emailBacklog đọc tình trạng hàng chờ.
@@ -973,8 +966,9 @@ func (s *Store) emailBacklog(ctx context.Context) (emailBacklog, error) {
 	var out emailBacklog
 	err := s.db.QueryRowContext(ctx, `
 		SELECT count(*), coalesce(greatest(extract(epoch FROM $1::timestamptz - min(queued_at)), 0), 0),
-		  (SELECT count(*) FROM email_recheck)
-		FROM email_match WHERE delivery = 'pending'`, s.now()).Scan(&out.pending, &out.oldestSeconds, &out.recheck)
+		  (SELECT count(*) FROM email_recheck),
+		  (SELECT synced_at FROM group_sync WHERE id = 1)
+		FROM email_match WHERE delivery = 'pending'`, s.now()).Scan(&out.pending, &out.oldestSeconds, &out.recheck, &out.groupSyncedAt)
 	if err != nil {
 		return emailBacklog{}, fmt.Errorf("đếm hàng chờ email: %w", err)
 	}

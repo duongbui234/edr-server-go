@@ -14,8 +14,8 @@ import (
 )
 
 // Xét lại quy tắc email (06.19 mục 19.2). Một dòng email_recheck sinh khi lần xét trong giao dịch nhận bị lỗi (Đ17),
-// hoặc khi còn quy tắc theo nhóm chưa khớp và bản chép cây nhóm có thể cũ (Đ13). Ticket 13 chưa chép cây nhóm nên
-// chỉ xét lại dòng lỗi và dòng đã quá 24 giờ; ticket 14 truyền mốc đọc trước lần đồng bộ.
+// hoặc khi còn quy tắc theo nhóm chưa khớp và bản chép cây nhóm có thể cũ (Đ13). Việc định kỳ đọc mốc, đồng bộ cây
+// (mục 20) rồi mới xét lại.
 
 // recheckPage là số dòng một giao dịch xét lại. Nhỏ vì giao dịch khoá cảnh báo của cả trang: trang lớn chặn đường
 // nhận và việc đổi trạng thái lâu.

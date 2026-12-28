@@ -28,6 +28,8 @@ const (
 	// Hai loại về đường từ Alert Management sang Integration Service cho email (06.19 mục 21.3).
 	KindIntegrationUnreachable = "integration.service_unreachable" // Đường gọi hỏng liền 15 phút.
 	KindEmailRejected          = "integration.email_rejected"      // Có cảnh báo bị Integration Service từ chối hẳn.
+	// Đường từ Alert Management sang Agent Management để chép cây nhóm của quy tắc email (06.19 mục 21.3).
+	KindGroupSyncFailed = "integration.group_sync_failed" // Đồng bộ hỏng liền 15 phút khi có quy tắc theo nhóm.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -43,13 +45,14 @@ const (
 	siemBacklogRuleID            = "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a"
 	integrationUnreachableRuleID = "29d83cfd-45b4-44b7-8714-05eff8381c5f"
 	emailRejectedRuleID          = "63e32ed8-9702-4f03-b5d9-6b4b02fb84e4"
+	groupSyncFailedRuleID        = "e93559b6-d345-4e92-86d8-295be8501cc7"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
 // trạng phát hiện và các loại về kết nối. Alert Management cho mọi tài khoản xem chúng,
 // kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
 func GlobalRuleIDs() []string {
-	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID, emailRejectedRuleID}
+	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID, emailRejectedRuleID, groupSyncFailedRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -151,6 +154,14 @@ var systemRules = map[string]systemRule{
 			"Kiểm Integration Service và kết nối nội bộ.",
 		severity: SeverityMedium, riskScore: 50,
 	},
+	KindGroupSyncFailed: {
+		id:    uuid.MustParse(groupSyncFailedRuleID),
+		title: "Không đồng bộ được cây nhóm cho quy tắc email",
+		description: "Quá 15 phút Alert Management không chép được cây nhóm từ Agent Management, trong khi có quy tắc email theo nhóm " +
+			"đang bật. Các quy tắc đó đang xét trên bản chép cũ: Máy ở nhóm mới tạo hoặc vừa dời có thể không được báo đúng " +
+			"người. Kiểm Agent Management và kết nối nội bộ.",
+		severity: SeverityMedium, riskScore: 50,
+	},
 	KindEmailRejected: {
 		id:    uuid.MustParse(emailRejectedRuleID),
 		title: "Có cảnh báo không chuyển đi gửi email được",
@@ -174,7 +185,7 @@ type SystemAlert struct {
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
 	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
 
-	// Connection là tên kết nối hỏng ("siem", "integration-service"). Bắt buộc với các loại
+	// Connection là tên kết nối hỏng ("siem", "integration-service", "agent-management"). Bắt buộc với các loại
 	// integration.*: mỗi kết nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
 	Connection string
 }
@@ -206,7 +217,7 @@ func (a SystemAlert) Message() (Message, error) {
 
 	var entity string // Giá trị của trường gộp; một phần của AlertID.
 	switch a.Kind {
-	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected:
+	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected, KindGroupSyncFailed:
 		if a.Connection == "" {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
 		}

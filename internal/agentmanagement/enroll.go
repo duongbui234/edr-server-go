@@ -99,7 +99,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
 	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway. Detection
 	// engine và Event Search (worker xuất tệp) chỉ được gọi đúng một RPC đọc phạm vi
-	// bị chặn.
+	// bị chặn; Alert Management chỉ được đọc danh sách nhóm.
 	policy := mtls.RPCPolicy{
 		amv1.AgentAdministrationService_GetUplinkHolds_FullMethodName:             {mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch}, // Bên đọc kho cần ảnh chụp trước mỗi lượt.
 		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
@@ -151,10 +151,11 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentLifecycleService_UnenrollAgent_FullMethodName:                   {mtls.APIGateway}, // LLD 9.7 mục 8.3.
 		amv1.AgentLifecycleService_IssueUninstallCode_FullMethodName:              {mtls.APIGateway},
 		amv1.AgentLifecycleService_RotateUninstallSecret_FullMethodName:           {mtls.APIGateway},
+		amv1.GroupDirectoryService_GetGroupDirectory_FullMethodName:               {mtls.AlertManagement}, // Bản chép cây nhóm cho quy tắc email (06.19 mục 20).
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch))),
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch, mtls.AlertManagement))),
 		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm quyền trước khi RPC một lượt chạy.
 		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
 	)
@@ -186,6 +187,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
 		lostAfter: opts.LostAfter,
 	})
+	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{
 		db: db, audit: opts.Audit, // Lệnh khôi phục, ngoại lệ và kiểm toán nằm trong một giao dịch.
 		downlink:  opts.Downlink, // Gợi ý "policy đổi" và "có lệnh mới" sau commit.

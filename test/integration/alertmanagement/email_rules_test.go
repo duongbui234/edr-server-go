@@ -114,7 +114,7 @@ func TestEmailRuleRejectsBadFields(t *testing.T) {
 	_, err := l.rules.CreateEmailRule(t.Context(), &alertsv1.CreateEmailRuleRequest{
 		Actor: adminActor(), Spec: spec(func(s *alertsv1.EmailRuleSpec) { s.GroupId = groupA.String() }),
 	})
-	require.Equal(t, codes.FailedPrecondition, status.Code(err), "quy tắc theo nhóm chưa dùng được (ticket 14)")
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "nhóm không có trong bản chép và chưa khai Agent Management")
 	require.Equal(t, contract.GroupUnknownReason, rpcerr.Reason(err))
 	require.Empty(t, l.list(t).GetRules())
 }

@@ -58,7 +58,7 @@ func newEmailMetrics(reg prometheus.Registerer) *emailMetrics {
 	return m
 }
 
-// emailCollector xuất ba số đo mức của hàng chờ email. Đọc database mỗi lần scrape, nên đúng cả sau khi khởi động
+// emailCollector xuất bốn số đo mức của phần email. Đọc database mỗi lần scrape, nên đúng cả sau khi khởi động
 // lại và không cần bản nào đang giữ khoá giao.
 type emailCollector struct {
 	store   *Store           // Nơi đếm.
@@ -66,6 +66,8 @@ type emailCollector struct {
 	pending *prometheus.Desc // Số dòng khớp chờ giao.
 	oldest  *prometheus.Desc // Tuổi (giây) của dòng chờ lâu nhất, tính từ queued_at. Cảnh báo: trên 60.
 	recheck *prometheus.Desc // Số cảnh báo chờ xét lại. Cảnh báo: tăng liên tục.
+	// groupAge: tuổi (giây) của bản chép cây nhóm. Chưa chép lần nào thì không xuất. Cảnh báo: trên 60.
+	groupAge *prometheus.Desc
 }
 
 // newEmailCollector dựng collector đọc bằng store và báo lỗi qua log. Run đăng ký nó vào registry của tiến trình.
@@ -76,6 +78,8 @@ func newEmailCollector(store *Store, log *slog.Logger) *emailCollector {
 		oldest: prometheus.NewDesc("edr_alert_email_oldest_pending_seconds",
 			"Age of the email match that has waited longest to be handed over.", nil, nil),
 		recheck: prometheus.NewDesc("edr_alert_email_recheck_waiting", "Number of alerts waiting for email rules to be checked again.", nil, nil),
+		groupAge: prometheus.NewDesc("edr_alert_group_sync_age_seconds",
+			"Time since the group tree was last copied from Agent Management.", nil, nil),
 	}
 }
 
@@ -84,6 +88,7 @@ func (c *emailCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.pending
 	ch <- c.oldest
 	ch <- c.recheck
+	ch <- c.groupAge
 }
 
 // Collect đọc hàng chờ. Không đọc được thì không gửi số nào: gửi 0 sẽ tắt nhầm cảnh báo đang bật.
@@ -98,4 +103,8 @@ func (c *emailCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.pending, prometheus.GaugeValue, float64(backlog.pending))
 	ch <- prometheus.MustNewConstMetric(c.oldest, prometheus.GaugeValue, backlog.oldestSeconds)
 	ch <- prometheus.MustNewConstMetric(c.recheck, prometheus.GaugeValue, float64(backlog.recheck))
+	if backlog.groupSyncedAt.Valid {
+		age := max(c.store.now().Sub(backlog.groupSyncedAt.Time), 0) // Đồng hồ bị chỉnh lùi không ra tuổi âm.
+		ch <- prometheus.MustNewConstMetric(c.groupAge, prometheus.GaugeValue, age.Seconds())
+	}
 }
