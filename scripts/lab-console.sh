@@ -78,6 +78,10 @@ services:
       # Ca "Fixture giới hạn nhóm" của phase2.spec.ts ghi iam_user_group_scope;
       # sản phẩm để tắt (06.23 việc mở 10).
       EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
+  integration-service:
+    environment:
+      # Liên kết trong email dựng từ địa chỉ này: phải đúng địa chỉ mà trình duyệt của bài thử mở.
+      EDR_API_GATEWAY_ORIGIN: '${EDR_CONSOLE_BASE_URL%:443}'
   agent-sim-proxy:
     extends:
       file: '$EDR_PHASE1_COMPOSE_FILE'
@@ -103,9 +107,10 @@ YAML
 # API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
 # Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
 # Alert Management cho trang Cảnh báo của Phase 3, Detection engine để certutil của agent giả lập thành
-# cảnh báo. Integration Service cho trang Tích hợp của Phase 5, siem-receiver đóng vai SIEM của tổ chức.
+# cảnh báo. Integration Service cho trang Tích hợp của Phase 5, siem-receiver đóng vai SIEM của tổ chức, hai
+# mail-receiver đóng vai máy chủ thư của tổ chức (STARTTLS và TLS ngay).
 "${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search \
-  alert-management detection-engine integration-service siem-receiver prometheus
+  alert-management detection-engine integration-service siem-receiver mail-receiver mail-receiver-tls prometheus
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \
