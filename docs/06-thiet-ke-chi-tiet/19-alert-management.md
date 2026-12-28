@@ -72,7 +72,7 @@
 
 **Thay đổi 28/12/2026** Theo lượt review độc lập thứ ba của phần email, **bản nháp, chưa duyệt**; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): trần Q7 đếm theo (quy tắc, người nhận) ([06.22 Đ22](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)); Đ19 và ví dụ mục 17 viết lại theo đó. (2) Dòng lỗi vĩnh viễn xếp sau (`failed_at`); đối soát gửi kèm `matched_at`; ảnh quy tắc mang `group_id`; mọi mốc giờ do đồng hồ service truyền vào; thứ tự nâng cấp thêm Identity & Access. Sửa theo: mục 16–29, 06.22 mục 19–32. Chưa sửa theo: như các dòng trên.
 
-**Thay đổi 28/12/2026** Tự duyệt phần email sau lượt review độc lập thứ tư, không đổi SQL hay hợp đồng ở đây; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): mọi điểm Đ ở mục 16.2; việc mở 1, 2, 6, 7 ở mục 28. Sửa theo: đầu trang, mục 16, 28, 29, [README](README.md). Chưa sửa theo: 04.3, [06.23](23-danh-tinh-va-quan-tri.md), GLOSSARY và ticket 12–18, sửa ở bước kế.
+**Thay đổi 28/12/2026** Tự duyệt phần email sau lượt review độc lập thứ tư, không đổi SQL hay hợp đồng ở đây; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): mọi điểm Đ ở mục 16.2; việc mở 1, 2, 6, 7 ở mục 28. Sửa theo: đầu trang, mục 16, 28, 29, [README](README.md). 04.3 v1.27, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: không có phần tài liệu nào; mã ở ticket 12–18.
 
 ## 1. Mục tiêu và ranh giới
 

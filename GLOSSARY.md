@@ -148,6 +148,9 @@ Việc gửi thêm lần nữa các **bản tin cảnh báo** đã gửi sang SI
 **Quy tắc email**
 Điều kiện chọn **cảnh báo** cần báo qua email, kèm danh sách người nhận. Mỗi **cảnh báo** sinh tối đa một email cho mỗi quy tắc, vào lần đầu nó khớp, kể cả khi khớp muộn vì tăng mức độ hoặc lan sang **nhóm Máy** khác.
 
+**Thư gửi ngay và thư gom**
+**Cảnh báo** mức Nghiêm trọng đi ngay bằng thư gửi ngay, mỗi **quy tắc email** và người nhận tối đa 10 thư trong 10 phút. Phần còn lại dồn trong một cửa sổ 1–5 phút rồi đi chung một thư gom.
+
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
 

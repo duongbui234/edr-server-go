@@ -118,6 +118,8 @@
 
 **Thay đổi 28/12/2026** `integrations.write` đòi phạm vi toàn bộ nhóm, theo [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 28/12/2026). Phạm vi được kiểm ở Integration Service, Identity & Access không đổi. Sửa theo: mục 1.2.
 
+**Thay đổi 28/12/2026** `email_rules.write` đòi phạm vi toàn bộ nhóm, theo thiết kế email đã duyệt (tự duyệt, 28/12/2026, [06.22 Đ30](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)). Sửa theo: mục 1.2. Chưa sửa theo: tuyến REST và RPC của email ở mục 3 cùng OpenAPI nháp, sửa cùng mã của ticket 12, 13 và 17.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -197,9 +199,9 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
 | Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
-| Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có | Không | Không |
+| Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
 
-Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)).
+Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)). `email_rules.write` cũng đòi phạm vi toàn bộ, vì quy tắc và lịch sử gửi chạm cảnh báo của mọi nhóm (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi) Đ30). Phạm vi được kiểm ở service giữ dữ liệu, Identity & Access không đổi.
 
 Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `quarantine.read` và `quarantine.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.4 mục 1.2](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) Đ10). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên `agents.unenroll` và `uninstall_codes.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.7 mục 1.2](09-07-vong-doi-agent.md#12-các-điểm-duyệt-cùng-lld) Đ11).
 

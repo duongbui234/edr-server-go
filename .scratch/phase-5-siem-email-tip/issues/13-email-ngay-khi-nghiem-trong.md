@@ -16,5 +16,13 @@
 - [ ] Không có IP, tài khoản, đường dẫn hay mã băm, kể cả trong thư về cảnh báo IoC.
 - [ ] Tên luật hay tên Máy có ký tự xuống dòng không thêm được tiêu đề thư hay người nhận.
 - [ ] Liên kết mở đúng cảnh báo. Người chưa đăng nhập thì đăng nhập xong được đưa tới đúng cảnh báo đó; hiện Console luôn đưa về danh sách Cảnh báo. Địa chỉ quay lại chỉ nhận đường dẫn trong Console.
-- [ ] SOC Analyst và Read-only không xem và không sửa được quy tắc và người nhận. Mỗi lần tạo quy tắc có kiểm toán.
+- [ ] SOC Analyst, Read-only và Administrator bị giới hạn nhóm không xem và không sửa được quy tắc và người nhận (Đ30). Mỗi lần tạo quy tắc có kiểm toán.
 - [ ] Có số đo từ lúc bản tin lên topic tới lúc thư vào hộp thư giả lập.
+
+**Theo LLD đã duyệt (28/12/2026):**
+
+- [ ] Hàng chờ là dòng `email_match`, giao bằng `DeliverEmailMatches` qua mTLS; chứng chỉ client mới cho Alert Management (Đ14).
+- [ ] Đối soát mỗi 5 phút phần khớp 24 giờ gần nhất; khôi phục database một bên thì không email nào mất mà không có dòng (Đ14, Đ28).
+- [ ] Mỗi người nhận một thư riêng (Đ24). Thư liệt kê mọi Máy và nhóm của cảnh báo (Đ37).
+- [ ] Lỗi khi xét quy tắc không làm mất và không làm kẹt cảnh báo (Đ17).
+- [ ] Đường lùi và thứ tự nâng cấp theo 06.19 mục 25: Identity & Access lên trước API Gateway.

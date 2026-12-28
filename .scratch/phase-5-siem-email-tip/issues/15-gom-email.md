@@ -7,8 +7,13 @@
 **Status:** ready-for-agent
 
 - [ ] Cảnh báo dưới mức Nghiêm trọng gom 5 phút cho mỗi quy tắc. Chỉnh được từ 1 tới 5 phút.
-- [ ] 200 cảnh báo Nghiêm trọng trong một phút: 10 email gửi ngay, phần còn lại nằm trong email gom. Cộng lại đủ 200 cảnh báo.
+- [ ] 200 cảnh báo Nghiêm trọng trong một phút: mỗi người nhận 10 email gửi ngay của mỗi quy tắc, phần còn lại nằm trong email gom. Cộng lại đủ 200 cảnh báo (Đ22).
 - [ ] Cảnh báo đã đóng trước lúc gửi thì không nằm trong email gom. Không còn cảnh báo nào thì không gửi.
-- [ ] Mỗi cảnh báo trong email gom có liên kết riêng. Quá giới hạn số cảnh báo thì phần còn lại hiện theo LLD.
+- [ ] Mỗi cảnh báo trong email gom có liên kết riêng. Một thư liệt kê tối đa 100 cảnh báo, phần còn lại đếm theo mức (Đ23).
 - [ ] Email gom theo cùng quy tắc nội dung ở ticket 13: không IP, tài khoản, đường dẫn, mã băm.
 - [ ] Giết Alert Management, rồi Integration Service, giữa cửa sổ gom: không sót cảnh báo nào.
+
+**Theo LLD đã duyệt (28/12/2026):**
+
+- [ ] Trần đếm theo (quy tắc, người nhận), tính bằng thư chứ không bằng cảnh báo (Đ22).
+- [ ] Cảnh báo đang chờ gom mà tăng lên Nghiêm trọng thì đi ngay khi còn dưới trần (Đ19).

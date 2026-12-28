@@ -15,3 +15,8 @@
 - [ ] 04.3 mục 9.12 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) và [danh mục LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) sửa theo mã.
 - [ ] Code review cả đợt theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
 - [ ] `make check` đạt.
+
+**Theo LLD đã duyệt (28/12/2026):**
+
+- [ ] Lab có máy chủ thư giả nhận STARTTLS và TLS ngay, đứng ở mạng theo 06.22 mục 28.
+- [ ] Đường lùi theo 06.19 mục 25 đã chạy thử: không chạy `goose down`.

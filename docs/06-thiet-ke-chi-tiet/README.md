@@ -79,6 +79,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 28/12/2026** Thêm 06.22 cho Đợt 1 của Phase 5. **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2 của LLD. Sửa theo: danh mục tính năng, kiểm tra bản nháp. Chưa sửa theo: các tài liệu ở 06.22 mục 15, sửa cùng mã.
 
+**Thay đổi 28/12/2026** Duyệt phần email của Đợt 2 trong 06.19 và 06.22 (tự duyệt, 28/12/2026, sau bốn lượt review độc lập). Sửa theo: danh mục tính năng, kiểm tra bản nháp, 04.3 v1.27, 06.23 mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -108,8 +110,8 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly](09-04-ket-qua-bao-ve-tai-may.md) | Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã. Hai danh sách policy cộng dồn theo cây nhóm, danh sách tệp cách ly từ sự kiện và bản kê, khôi phục tệp cùng ngoại lệ trên từng Máy |
 | [LLD luồng 9.7 · Huỷ đăng ký và mã gỡ](09-07-vong-doi-agent.md) | Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, đã có mã. Huỷ đăng ký trong một bước, mã gỡ 16 ký tự kiểm được khi không có mạng, tin gỡ và cảnh báo khi dùng mã hết hạn, cấp lại bí mật mã gỡ |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
-| [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
-| [06.22 · Integration Service: kết nối ra ngoài và gửi SIEM](22-integration-service.md) | Đã duyệt (tự duyệt, 28/12/2026) cho Đợt 1 của Phase 5. Mã của Đợt 1 đã đủ: hàm dựng CEF, dịch vụ, trang Tích hợp, khai SIEM, bản thử, chặn đường vào EDR, luồng gửi cảnh báo, gửi lại khi đứt, khoảng chưa gửi, gửi lại tay và cảnh báo hệ thống khi SIEM hỏng; bài nghiệm thu trên lab ở mục 14. Container Integration Service, TLS và địa chỉ bị chặn, bí mật, gửi CEF qua syslog TLS không mất dòng, tắt bật và gửi lại, cảnh báo hệ thống, trang Tích hợp. |
+| [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. Phần email (mục 16–29, Đợt 2 của Phase 5) đã duyệt (tự duyệt, 28/12/2026), chưa có mã: quy tắc email, bản chép cây nhóm, xét quy tắc trong giao dịch nhận, giao cho Integration Service và đối soát. |
+| [06.22 · Integration Service: kết nối ra ngoài và gửi SIEM](22-integration-service.md) | Đã duyệt (tự duyệt, 28/12/2026) cho Đợt 1 của Phase 5. Mã của Đợt 1 đã đủ: hàm dựng CEF, dịch vụ, trang Tích hợp, khai SIEM, bản thử, chặn đường vào EDR, luồng gửi cảnh báo, gửi lại khi đứt, khoảng chưa gửi, gửi lại tay và cảnh báo hệ thống khi SIEM hỏng; bài nghiệm thu trên lab ở mục 14. Container Integration Service, TLS và địa chỉ bị chặn, bí mật, gửi CEF qua syslog TLS không mất dòng, tắt bật và gửi lại, cảnh báo hệ thống, trang Tích hợp. Phần email (mục 19–32, Đợt 2) đã duyệt (tự duyệt, 28/12/2026), chưa có mã: cấu hình SMTP, hàng chờ theo cảnh báo và người nhận, thư gửi ngay và thư gom, thử lại 24 giờ, lịch sử 30 ngày. |
 | [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 5. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
 | [06.17 · IoC](17-ioc.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. Nhập CSV vào danh sách có tên, thu hồi và loại trừ, đối chiếu bằng lượt quét, đối chiếu lùi 7 ngày, cảnh báo nguồn `ioc`. |
 
@@ -130,7 +132,7 @@ Người dùng duyệt LLD trước khi viết mã. Cách viết, chạy thử, 
 - LLD luồng 9.3: phần đã chạy và chưa chạy ghi ở [mục 16](09-03-gui-xuong-agent.md#16-kiểm-tra-bản-nháp) cho lệnh và [mục 33](09-03-gui-xuong-agent.md#33-kiểm-tra-bản-nháp-phần-policy) cho nhóm và policy.
 - LLD luồng 9.4: phần đã chạy và chưa chạy ghi ở [mục 17](09-04-ket-qua-bao-ve-tai-may.md#17-kiểm-tra-bản-nháp).
 - LLD luồng 9.7: phần đã chạy và chưa chạy ghi ở [mục 17](09-07-vong-doi-agent.md#17-kiểm-tra-bản-nháp).
-- 06.22: phần đã chạy và chưa chạy, cùng kết quả review, ghi ở [mục 18](22-integration-service.md#18-kiểm-tra-bản-nháp).
+- 06.22: phần đã chạy và chưa chạy, cùng kết quả review, ghi ở [mục 18](22-integration-service.md#18-kiểm-tra-bản-nháp); phần email ở [mục 32](22-integration-service.md#32-email-kiểm-tra-bản-nháp) và [06.19 mục 29](19-alert-management.md#29-email-kiểm-tra-bản-nháp).
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 

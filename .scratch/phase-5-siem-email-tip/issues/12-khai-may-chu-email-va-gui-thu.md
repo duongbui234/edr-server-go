@@ -11,5 +11,11 @@
 - [ ] CA sai, tên máy sai, chứng chỉ hết hạn: Console nêu đúng lý do. Địa chỉ trỏ vào EDR Server bị từ chối như ở ticket 05.
 - [ ] Sai mật khẩu, người gửi bị từ chối, người nhận bị từ chối: mỗi ca một lý do riêng.
 - [ ] Đổi địa chỉ máy chủ thì mật khẩu đã lưu được xử lý theo LLD của ticket 01.
-- [ ] Trang Tích hợp cho cả ba vai trò thấy tình trạng và lỗi gần nhất. Chỉ Administrator sửa và gửi thử được.
+- [ ] Trang Tích hợp cho cả ba vai trò thấy tình trạng và lỗi gần nhất. Chỉ Administrator có phạm vi toàn bộ nhóm sửa và gửi thử được (Đ30).
 - [ ] Mỗi lần đổi cấu hình có bản ghi kiểm toán. Mật khẩu không có trong log, kiểm toán, lỗi hay phản hồi API.
+
+**Theo LLD đã duyệt (28/12/2026):**
+
+- [ ] TLS ngay hoặc STARTTLS bắt buộc; có công tắc Bật như SIEM (Đ20, Đ21).
+- [ ] Thăm dò máy chủ 5 phút một lần; tình trạng và lỗi gần nhất theo mục 24 của 06.22.
+- [ ] Chạy thử Mailpit làm máy chủ thư giả trước khi dựa vào nó (06.22 việc mở 4).
