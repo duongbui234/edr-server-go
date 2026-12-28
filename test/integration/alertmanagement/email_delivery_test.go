@@ -191,6 +191,45 @@ func TestDeliveryRejectsNothingWhenEveryCallFails(t *testing.T) {
 	require.EqualValues(t, 2, l.systemAlerts(t, unreachableTitle))
 }
 
+// Bên nhận hỏng hay hồi lại giữa một vòng thì trong cùng vòng có cảnh báo lỗi khi đi một mình và cảnh báo khác đi
+// được, dù không cảnh báo nào hỏng. Không được từ chối hẳn: từ chối hẳn là cảnh báo đó mất email (06.19 mục 21.1).
+func TestDeliveryDoesNotRejectWhenReceiverFlapsMidCycle(t *testing.T) {
+	t.Parallel()
+	for name, fails := range map[string]func(call int) bool{
+		// Lời cả lô và lời của cảnh báo đầu lỗi, rồi bên nhận hồi lại: hai cảnh báo sau đi được trong cùng vòng.
+		"hồi lại giữa vòng": func(call int) bool { return call <= 2 },
+		// Lời cả lô lỗi, cảnh báo đầu đi được, rồi bên nhận hỏng: hai cảnh báo sau lỗi trong cùng vòng.
+		"hỏng giữa vòng": func(call int) bool { return call != 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newMailLab(t)
+			l.rule(t, onlyRules)
+			calls := 0 // Chỉ đếm lời mang cảnh báo; hàm trả lời chạy dưới khoá của bên nhận giả.
+			l.sender.answer(func(req *integrationv1.DeliverEmailMatchesRequest) error {
+				if len(req.GetMatches()) == 0 {
+					return nil
+				}
+				calls++
+				if fails(calls) {
+					return status.Error(codes.Internal, "bên nhận giả đang hỏng")
+				}
+				return nil
+			})
+			l.applyAlerts(t, 1, 3)
+			l.startDelivery(t)
+			eventually(t, func() bool { return l.matches(t, "failed_at IS NOT NULL OR delivery <> 'pending'") == 3 },
+				"vòng giao đã đụng cả ba cảnh báo")
+			l.sender.answer(nil)
+			l.clock.Advance(time.Minute) // Bỏ qua lúc giãn.
+			eventually(t, func() bool { return l.matches(t, "delivery <> 'pending'") == 3 }, "cả ba đã ra khỏi hàng chờ")
+			require.Zero(t, l.matches(t, "delivery = 'rejected'"), "không cảnh báo nào hỏng")
+			require.EqualValues(t, 3, l.matches(t, "delivery = 'delivered'"))
+			require.Zero(t, l.systemAlerts(t, rejectedTitle))
+		})
+	}
+}
+
 // TestStaleBacklogDoesNotAlertAgain: đường gọi khoẻ nhưng còn một dòng chờ quá 15 phút (nó luôn quá hạn) thì báo một
 // lần, không báo lại mỗi vòng kiểm.
 func TestStaleBacklogDoesNotAlertAgain(t *testing.T) {
