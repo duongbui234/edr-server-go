@@ -2,10 +2,10 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** Phần nguồn IoC (mục 33–48, Đợt 3): **Bản nháp**, chưa review, chưa duyệt, chưa có mã. |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
-| Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email) |
+| Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email), [19–27](../../.scratch/phase-5-siem-email-tip/issues/19-lld-nguon-ioc-va-tep-stix.md) (nguồn IoC) |
 
 **Thay đổi 28/12/2026** Bản đầu, cho Đợt 1 của Phase 5 (ticket 01). (1) **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2, sau ba vòng review độc lập (mục 18). Sửa theo: [danh mục](README.md), 04.3 v1.19 (mục 11.7, 12.1, 18), ADR 0017, 06.23 mục 1.2, ticket 04, 05, 07, 08, 09. Chưa sửa theo: 04.3 mục 8.1 và 12.2 (khi có mã), 06.19, `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh`, sửa cùng mã của ticket 02, 03, 09 và 10.
 
@@ -62,7 +62,9 @@
 
 **Thay đổi 28/12/2026** Theo lượt soát riêng ticket 18 (tự duyệt, 28/12/2026). (1) Bảng kiểm thử ghi đúng nơi đo độ trễ và nơi chạy ca giết tiến trình. (2) Việc còn mở 3 của phần email đã chốt. Sửa theo: mục 29, 31. Chưa sửa theo: không có.
 
-Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
+**Thay đổi 28/12/2026** Ticket 19: thêm phần nguồn IoC vào cuối (mục 33–48) theo Q13, Q22–Q29, Q37–Q40 (người dùng, 27/12/2026). **Bản nháp**, chưa review, chưa duyệt; mục 1–32 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ38, Đ41–Đ48, Đ55 ở mục 33.2; Đ39, Đ40, Đ49–Đ54 ở [06.17 mục 16.2](17-ioc.md#162-các-điểm-duyệt-cùng-lld). Sửa theo: mục 33–48, [06.17 mục 16–32](17-ioc.md#16-tệp-stix-và-danh-sách-của-nguồn-đợt-3-của-phase-5-mục-tiêu-và-ranh-giới), [README](README.md). Chưa sửa theo: mục 3, 9.1, 9.2, [04.3](../03-kien-truc-backend.md) mục 9.11, 11.7 và hình container, [06.19](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md), [GLOSSARY](../../GLOSSARY.md), `scripts/proto-sync.sh`, ticket 20–27; sửa sau khi duyệt.
+
+Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -2453,3 +2455,795 @@ Ngày 28/12/2026, sau lượt sửa theo review thứ tư. Các khối được 
 **Ticket 17 (28/12/2026).** Lịch sử, `rule-health` và việc dọn đã có mã; `search_waiting`, `search_history`, `rule_health` và `purge_history` chạy trên PostgreSQL thật ở `test/integration/integrationservice/email_history_test.go` và `rest_email_history_test.go`, gồm ca dọn khi một dòng cũ đang bị khoá mà thư vẫn đi. Chưa đo lại thời gian của các câu này sau khi thêm loại thư vào khoá.
 
 **Ticket 18 (28/12/2026).** Đã chạy trên lab Compose: `lab-smoke` (STARTTLS và TLS ngay, CA sai, sai tên máy, địa chỉ bị chặn, thư của KT-05, mật khẩu không có trong log, bus, kiểm toán, phản hồi API), `lab-console` (khai máy chủ, gửi thử, quy tắc, liên kết trong thư, lịch sử, ba vai trò) và `scripts/lab-upgrade-phase5-dot2.sh`. **Đã đo** (một máy 20 lõi đang chạy cả việc khác): 50 thư Nghiêm trọng của 10 cảnh báo ghi thẳng lên topic `alert`, từ giờ broker tới lúc hộp thư giả nhận, p50 31 ms, p95 62 ms, lớn nhất 76 ms (ngưỡng Q40: p95 ≤ 60 giây). Số này chỉ đúng khi mỗi (quy tắc, người nhận) còn trong trần 10 thư gửi ngay mỗi 10 phút; phần vượt trần chờ cửa sổ gom của quy tắc (1–5 phút), nên có thể quá 60 giây. Chưa đo dưới tải. `lab-smoke` chạy `lab-restore.sh` cho Integration Service khi hàng chờ email còn trống, nên `mark_restored` trên hàng chờ có thư chỉ được kiểm ở test tích hợp. Chờ thật 5 và 11 phút sau dấu chấm vẫn chưa chạy.
+
+## 33. Nguồn IoC (Đợt 3): mục tiêu và ranh giới
+
+Phần này (mục 33–48) là **bản nháp**, ticket 19. Nó thiết kế việc kéo **IoC** từ server TAXII 2.1: khai nguồn, kéo thử, bật, kéo theo giờ và theo đêm, giữ lại bản kéo đáng ngờ, tắt, xoá và cảnh báo. Đọc mẫu STIX, lược đồ danh sách, trần, thu hồi và đối chiếu lùi nằm ở [06.17 mục 16–32](17-ioc.md#16-tệp-stix-và-danh-sách-của-nguồn-đợt-3-của-phase-5-mục-tiêu-và-ranh-giới). Mục 4 (kết nối ra ngoài) và mục 8 (cảnh báo hệ thống) được dùng lại.
+
+**Từ cần biết.** **TAXII 2.1** là giao thức HTTP để lấy tin tình báo từ một server. Server chia dữ liệu thành các **collection**; mỗi collection trả các đối tượng **STIX** (JSON). Lấy theo trang: server trả một phần cùng `more: true` khi còn, và báo giờ nó nhận đối tượng cuối cùng trong header `X-TAXII-Date-Added-Last`. **Mốc kéo** là giờ đó; lần sau chỉ xin đối tượng thêm sau mốc (`added_after`).
+
+**Người dùng làm được:** Administrator khai một collection, kéo thử để xem nhận và bỏ gì, rồi bật; IoC mới của nguồn được canh trong khoảng một giờ và được tìm lùi 7 ngày; cả ba vai trò thấy nguồn đang khoẻ hay hỏng.
+
+**Khó nhất:** danh sách được thay mà không ai xem trước, từ một server ngoài có thể chậm, hỏng, trả rỗng, trả quá lớn hay bị chiếm. Không lỗi nào trong số đó được âm thầm làm mất phát hiện.
+
+**Ngoài phạm vi:** dò `taxii2/` để liệt kê collection (Administrator dán URL của collection), ghi lên server TAXII, TAXII 2.0, proxy HTTP (Q38), đăng nhập bằng chứng chỉ client (Q37 chỉ Basic, Bearer, không có).
+
+| Nhu cầu (spec Phase 5) và điểm phải quyết | Mục |
+| --- | --- |
+| 38, 39: khai, kéo thử, số bỏ qua theo lý do | 39.7, 42 |
+| 40, 41: IoC mới hiệu lực trong khoảng một giờ, đối chiếu lùi 7 ngày | 39.2, 39.4; [06.17 mục 22](17-ioc.md#22-đối-chiếu-lùi-khi-danh-sách-đổi-liên-tục-đ52-further-notes-f) |
+| 42: IoC bị nguồn gỡ thì thôi trong ngày | 39.3 |
+| 43: thu hồi không sống lại | [06.17 mục 23](17-ioc.md#23-thu-hồi-ở-danh-sách-của-nguồn-q10-đ53) |
+| 44: mức độ và số ngày hiệu lực theo nguồn | 36, 42 |
+| 45: nguồn trả gần rỗng thì giữ và hỏi | 39.5 |
+| 46: nguồn quá lớn | 37.4; [06.17 mục 21.4](17-ioc.md#214-trần-q24-đ54) |
+| 47: tắt hoặc xoá nguồn | 38.1, 39.6 |
+| 48: cảnh báo nguồn hỏng quá 24 giờ | 40 |
+| Further Notes (g): mốc kéo khi khôi phục PostgreSQL | 44.3 |
+| Further Notes (e), (f) | [06.17 mục 19 và 22](17-ioc.md#19-nhập-tệp-stix) |
+
+### 33.1 Đã chốt
+
+| Q | Quyết định |
+| --- | --- |
+| 22 | Kéo phần mới mỗi giờ (chỉnh 15 phút–24 giờ). Mỗi đêm kéo lại toàn bộ để thấy IoC nguồn đã xoá |
+| 23 | Lần kéo đêm cũng chỉ lấy phần nguồn thêm trong số ngày hiệu lực |
+| 25 | Lần kéo làm mất quá nửa danh sách thì chờ Administrator xác nhận |
+| 27 | Nguồn mới phải kéo thử rồi mới bật; bật thì đối chiếu lùi 7 ngày. Tắt thì IoC giữ tới hạn. Xoá nguồn thì xoá danh sách |
+| 28, 29 | Bắt buộc TLS, kiểm chuỗi và tên, nạp được CA riêng. Được nối IP nội bộ; chặn loopback, link-local, mạng container của EDR, theo IP thật lúc nối |
+| 37, 38 | TAXII đăng nhập Basic, token Bearer hoặc không. Không qua proxy HTTP |
+| 39 | Bí mật mã hoá bằng khoá ngoài database, không lộ ra log, lỗi, kiểm toán, API |
+| 13, 40 | Chỉ Administrator cấu hình; cả ba vai trò xem tình trạng. Nguồn 20.000 IoC có hiệu lực trong 5 phút |
+
+### 33.2 Các điểm duyệt cùng LLD
+
+**Đề xuất của người viết, chưa chốt** cả các điểm dưới đây. Đ39, Đ40, Đ49–Đ54 nằm ở [06.17 mục 16.2](17-ioc.md#162-các-điểm-duyệt-cùng-lld).
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ38 | Integration Service giữ **bản chép** các đối tượng nguồn đang có; mỗi lần giao gửi **trọn** danh sách cho Detection engine (mục 39.4) | Detection engine phải giữ đối tượng STIX và nhận phần thay đổi: luật của TAXII lan sang service phát hiện, lệch một lần là lệch mãi |
+| Đ41 | Không theo bất kỳ chuyển hướng HTTP nào (mục 37.1) | Phải tự kiểm địa chỉ mới và quyết có gửi mật khẩu theo không |
+| Đ42 | Đổi URL thì nguồn tắt và phải kéo thử lại. Đổi máy chủ, cổng, CA, kiểu đăng nhập hay tên đăng nhập thì nhập lại bí mật. Đổi riêng bí mật hay cấu hình khác thì không (mục 38.1) | Đổi URL là đổi nguồn mà chưa ai xem nó đưa gì |
+| Đ43 | Mốc kéo chỉ ghi sau khi Detection engine nhận; lần sau xin lùi 5 phút trước mốc (mục 39.2) | Ghi mốc sớm mà giao hỏng thì phải dựa vào bản chép; không lùi thì đối tượng server ghi trễ bị sót tới đêm |
+| Đ44 | Trần với server TAXII ở mục 37.4; vượt trần là hỏng cả lượt, không nạp một phần | Nạp một phần thì lần kéo đêm coi phần chưa đọc là đã bị xoá |
+| Đ45 | Xoá nguồn: Detection engine ghi dấu đã xoá; Integration Service giữ ID đã xoá và gọi xoá lại mỗi ngày (mục 39.6) | Khôi phục một trong hai database để lại danh sách mồ côi còn được đối chiếu mà không ai xoá được |
+| Đ46 | Hai luật cảnh báo hệ thống; "không kéo được" gồm cả không giao được cho Detection engine, vòng kéo đứng, và kéo đêm không xong quá 48 giờ (mục 40) | Kéo đêm hỏng mãi mà kéo giờ vẫn chạy thì IoC bị nguồn xoá còn mãi, không ai biết |
+| Đ47 | Kéo thử đọc tối đa 10 trang, 30 giây; nói rõ khi số liệu chỉ là một phần (mục 39.7) | Kéo thử cả nguồn lớn vượt hạn trả lời của cổng HTTPS |
+| Đ48 | Tối đa 20 nguồn; mỗi bản kéo tối đa 2 nguồn cùng lúc | Không có trần cho bộ nhớ và số kết nối ra |
+| Đ55 | Lần kéo đầu sau khi bật hay bật lại là kéo toàn bộ. Kéo đêm lúc 01:00 theo `EDR_INTEGRATION_SERVICE_TIMEZONE`, mỗi nguồn lệch một đoạn cố định dưới 60 phút | Bật lại sau một tháng mà chỉ kéo phần mới thì phần nguồn đã xoá còn mãi tới đêm |
+
+## 34. Nguồn IoC: ví dụ xuyên suốt
+
+```text
+09:50  quantri khai nguồn "CERT-A": https://taxii.cert-a.example/api/collections/9c1e/,
+       Bearer token, CA của CERT-A, mức và hạn mặc định. Bấm Kéo thử.
+09:51  "1.201 chỉ dấu, nhận 1.180 giá trị, bỏ 14 chỉ dấu (9 có thêm điều kiện, 5 đã thu hồi)."
+10:00  quantri bấm Bật. Lần kéo đầu (toàn bộ, 90 ngày) giao 1.180 giá trị; danh sách "CERT-A"
+       có hiệu lực lúc 10:00; việc đối chiếu lùi 7 ngày chạy.
+10:01  Cảnh báo mức Cao: KT-05 đã chạy tệp có mã băm của nguồn hôm 22/12.
+11:00  Kéo giờ: added_after = mốc − 5 phút. 12 giá trị mới.
+02:00  Kéo đêm: server trả 3 đối tượng. Danh sách giữ nguyên, phần gỡ bị hoãn.
+02:01  Cảnh báo Trung bình "Nguồn IoC có bản kéo chờ xác nhận", thực thể ioc:CERT-A.
+08:00  quantri hỏi CERT-A, biết server của họ lỗi. Bấm Bỏ bản kéo.
+02:00  (hôm sau) Server đã sửa: bản kéo không mất quá nửa, áp như thường.
+```
+
+## 35. Thành phần và ranh giới mã
+
+Không thêm container, topic hay kho. 04.3 mục 9.11 đã có luồng Integration Service gọi Detection engine bằng gRPC.
+
+```text
+server TAXII ◄── HTTPS ── Integration Service ── gRPC/mTLS ──► Detection engine
+                            │  vòng kéo, vòng theo dõi              danh sách, đối chiếu
+                            ▼
+                          PostgreSQL: cấu hình, mốc, bản chép nguồn
+```
+
+| Phần | Việc |
+| --- | --- |
+| `internal/integrationservice/taxii` | Client HTTP: nối qua `outbound.Dialer`, đọc trang, trần, mã lỗi. Không chạm database |
+| `internal/integrationservice` (tệp `ioc_source_*.go`) | RPC cấu hình, kho, vòng kéo, vòng theo dõi, gọi Detection engine |
+| `internal/iocread` | Đọc đối tượng STIX (06.17 mục 18) |
+
+Ba goroutine mới, mỗi cái có context riêng và dừng theo `EDR_SHUTDOWN_TIMEOUT`: **vòng kéo** (5 giây một lần, tối đa 2 lượt đang chạy), **vòng theo dõi** (60 giây một lần), **vòng xoá lại** (lúc khởi động và mỗi 24 giờ). Không cái nào dùng chung khoá hay hàng chờ với gửi SIEM và email, và không giữ kết nối PostgreSQL trong lúc chờ server TAXII: nguồn treo không làm chậm hai phần kia. Lần giao (mục 39.4) thì có giữ một kết nối, nên tối đa 2 trong 10 kết nối của pool. Mọi giao dịch của phần này đặt `idle_in_transaction_session_timeout` (30 giây; giao dịch giao 90 giây), để máy mất điện không giữ khoá mãi.
+
+## 36. Nguồn IoC: dữ liệu
+
+Migration `00003_nguon_ioc.sql` của Integration Service.
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '5s';
+
+-- Cấu hình một nguồn. Chỉ API của Administrator ghi.
+CREATE TABLE ioc_source (
+  source_id          uuid PRIMARY KEY,                                        -- Cũng là khoá của danh sách ở Detection engine.
+  name               text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),    -- Tên trên trang và tên danh sách IoC.
+  url                text NOT NULL CHECK (length(url) BETWEEN 10 AND 2048),   -- URL collection, https, kết thúc bằng "/".
+  auth_kind          text NOT NULL CHECK (auth_kind IN ('none', 'basic', 'bearer')),
+  username           text NOT NULL DEFAULT '' CHECK (length(username) <= 256),-- Chỉ với basic.
+  secret_sealed      bytea,                                                   -- Mật khẩu hoặc token, AES-256-GCM (mục 37.2).
+  secret_key_version integer,                                                 -- Phiên bản khoá đã mã hoá.
+  ca_pem             text NOT NULL DEFAULT '',                                -- Rỗng: CA của hệ điều hành.
+  interval_seconds   integer NOT NULL DEFAULT 3600 CHECK (interval_seconds BETWEEN 900 AND 86400),
+  validity_days      integer NOT NULL DEFAULT 90 CHECK (validity_days BETWEEN 1 AND 365),
+  severity_sha256    smallint NOT NULL DEFAULT 4 CHECK (severity_sha256 BETWEEN 2 AND 5),
+  severity_sha1      smallint NOT NULL DEFAULT 4 CHECK (severity_sha1 BETWEEN 2 AND 5),
+  severity_md5       smallint NOT NULL DEFAULT 4 CHECK (severity_md5 BETWEEN 2 AND 5),
+  severity_ip        smallint NOT NULL DEFAULT 3 CHECK (severity_ip BETWEEN 2 AND 5),
+  max_iocs           integer NOT NULL DEFAULT 20000 CHECK (max_iocs BETWEEN 1 AND 40000),
+  enabled            boolean NOT NULL DEFAULT false,
+  content_version    integer NOT NULL DEFAULT 1,  -- Tăng khi URL đổi: kéo thử cũ không còn nói về nguồn này.
+  tested_version     integer,                     -- content_version của lần kéo thử thành công gần nhất.
+  version            bigint NOT NULL DEFAULT 1,   -- Khoá lạc quan: hai người sửa thì người sau nhận xung đột.
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK ((auth_kind = 'none') = (secret_sealed IS NULL)),
+  CHECK ((secret_sealed IS NULL) = (secret_key_version IS NULL)),
+  -- IS NOT DISTINCT FROM: tested_version NULL phải làm điều kiện sai, không thành "không rõ" rồi lọt.
+  CHECK (NOT enabled OR tested_version IS NOT DISTINCT FROM content_version)
+);
+CREATE UNIQUE INDEX ioc_source_name ON ioc_source (lower(name));
+
+-- Tình trạng kéo, một dòng mỗi nguồn. Vòng kéo và vòng theo dõi ghi.
+CREATE TABLE ioc_source_state (
+  source_id         uuid PRIMARY KEY REFERENCES ioc_source ON DELETE CASCADE,
+  enabled_at        timestamptz,                        -- Lần bật gần nhất; mốc cho cảnh báo khi chưa kéo được lần nào.
+  next_pull_at      timestamptz NOT NULL DEFAULT now(), -- Đến hạn kéo phần mới.
+  next_full_at      timestamptz NOT NULL DEFAULT now(), -- Đến hạn kéo toàn bộ.
+  claim_id          uuid,                               -- Bản Integration Service đang kéo nguồn này.
+  claimed_until     timestamptz,                        -- Quá giờ này bản khác được nhận.
+  added_mark        text NOT NULL DEFAULT '' CHECK (length(added_mark) <= 64), -- X-TAXII-Date-Added-Last, nguyên văn.
+  full_id           uuid,                               -- ID của lần kéo toàn bộ gần nhất đã vào bản chép.
+  last_attempt_at   timestamptz,
+  last_ok_at        timestamptz,                        -- Lần gần nhất Detection engine đã nhận.
+  last_full_ok_at   timestamptz,                        -- Như trên, với lần kéo toàn bộ.
+  failing_since     timestamptz,                        -- Lần hỏng đầu tiên sau lần ổn gần nhất.
+  failures          integer NOT NULL DEFAULT 0,         -- Số lần hỏng liền, để giãn lần thử.
+  last_error_code   text NOT NULL DEFAULT '',           -- Mã ở mục 37.5, không có nội dung server trả.
+  last_error_at     timestamptz,
+  indicators        integer NOT NULL DEFAULT 0,         -- Số chỉ dấu trong bản chép.
+  accepted          integer NOT NULL DEFAULT 0,         -- Số giá trị chưa hết hạn đã giao.
+  in_list           integer NOT NULL DEFAULT 0,         -- Số dòng chưa hết hạn của danh sách sau lần giao.
+  dropped           integer NOT NULL DEFAULT 0,         -- Bị bỏ vì trần.
+  skipped           jsonb NOT NULL DEFAULT '{}',        -- Mã lý do → số.
+  held_since        timestamptz,                        -- Có giá trị: đang chờ xác nhận.
+  held_current      integer,                            -- Số đang được đối chiếu lúc bị giữ.
+  held_removing     integer,                            -- Số sẽ mất nếu xác nhận.
+  held_full_id      uuid,                               -- full_id lúc bị giữ.
+  discarded_full_id uuid,                               -- Administrator đã bỏ bản của lần kéo toàn bộ này.
+  alerted_failing   boolean NOT NULL DEFAULT false,
+  alerted_held      boolean NOT NULL DEFAULT false,
+  CHECK ((claim_id IS NULL) = (claimed_until IS NULL)),
+  CHECK ((held_since IS NULL) = (held_removing IS NULL) AND (held_since IS NULL) = (held_current IS NULL))
+);
+
+-- Bản chép: mỗi đối tượng indicator nguồn đang có, đã đọc bằng internal/iocread. Không giữ
+-- chuỗi pattern hay JSON gốc.
+CREATE TABLE ioc_source_object (
+  source_id     uuid NOT NULL REFERENCES ioc_source ON DELETE CASCADE,
+  object_id     text NOT NULL CHECK (length(object_id) BETWEEN 1 AND 100), -- id của STIX.
+  modified      timestamptz NOT NULL,                  -- Phiên bản của đối tượng, giờ của nguồn.
+  first_seen_at timestamptz NOT NULL DEFAULT now(),    -- Lần đầu thấy phiên bản này; chặn modified ở tương lai.
+  revoked       boolean NOT NULL DEFAULT false,        -- Nguồn đã thu hồi: không góp giá trị nào.
+  valid_until   timestamptz,
+  vals          text[] NOT NULL DEFAULT '{}' CHECK (cardinality(vals) <= 1000), -- Giá trị đã chuẩn hoá.
+  skipped       text[] NOT NULL DEFAULT '{}',          -- Một mã cho mỗi chỉ dấu hay giá trị bị bỏ.
+  description   text NOT NULL DEFAULT '' CHECK (length(description) <= 500),
+  PRIMARY KEY (source_id, object_id)
+);
+
+-- Nguồn đã xoá, để gọi Detection engine xoá lại (Đ45). Không sửa, không xoá.
+CREATE TABLE ioc_source_deleted (
+  source_id  uuid PRIMARY KEY,
+  deleted_at timestamptz NOT NULL DEFAULT now()
+);
+
+REVOKE ALL ON ioc_source, ioc_source_state, ioc_source_object, ioc_source_deleted FROM PUBLIC, integration_service_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ioc_source, ioc_source_state, ioc_source_object TO integration_service_runtime;
+GRANT SELECT, INSERT ON ioc_source_deleted TO integration_service_runtime;
+
+-- +goose Down
+SET LOCAL lock_timeout = '5s';
+DROP TABLE ioc_source_deleted, ioc_source_object, ioc_source_state, ioc_source;
+```
+
+Dữ liệu sẵn có: bốn bảng mới, không backfill. Ai xoá: bản chép đi theo nguồn; đối tượng không còn ở lần kéo toàn bộ bị xoá (mục 39.4); `ioc_source_deleted` giữ mãi. Bản chép giữ tối đa 100.000 đối tượng mỗi nguồn, mới nhất theo `modified`.
+
+`alert_outbox` không đổi lược đồ: cột `connection` nhận `ioc:<tên nguồn>`.
+
+## 37. Kết nối tới server TAXII
+
+### 37.1 URL và TLS
+
+- URL của collection phải là `https://`, không có tên đăng nhập, chuỗi truy vấn hay `#`; thiếu `/` cuối thì thêm.
+- `http.Transport` dùng `DialTLSContext` gọi `outbound.Dialer.DialTLS` (mục 4): kiểm chính sách địa chỉ trên **IP thật lúc nối**, TLS 1.2 trở lên, kiểm chuỗi và tên bằng CA đã nạp hoặc CA hệ điều hành. `Proxy` là `nil`, nên biến `HTTP_PROXY` không có tác dụng (Q38). HTTP/1.1.
+- `CheckRedirect` trả `http.ErrUseLastResponse` (Đ41): phản hồi 3xx là lỗi `TAXII_REDIRECT`. Chuyển hướng tới địa chỉ bị chặn vì vậy không bao giờ được nối, và mật khẩu không đi theo sang máy khác.
+- Lúc lưu, service phân giải tên và từ chối `ADDRESS_BLOCKED` như đích SIEM, để người khai thấy sớm. Chốt thật vẫn là lúc nối.
+
+### 37.2 Đăng nhập và bí mật
+
+`auth_kind` là `none`, `basic` (header `Authorization: Basic`) hoặc `bearer`. Bí mật mã hoá bằng `secretbox` với dữ liệu kèm (AAD):
+
+```text
+edr:integration:ioc-source:<source_id>:<auth_kind>:<host>:<port>:<sha256 của CA>:<username>
+```
+
+AAD gắn bí mật với đúng nguồn và đúng đích: chép dòng mã hoá sang nguồn khác, hay đổi máy chủ rồi dùng lại bí mật cũ, thì giải mã hỏng. Đổi một trong các phần đó mà không nhập lại bí mật thì trả `SECRET_REQUIRED` (Đ42, như Đ1). Mất tệp khoá thì nguồn hiện `SECRET_REQUIRED` tới khi nhập lại. Bản rõ được xoá khỏi bộ nhớ sau khi dựng header, ở mọi đường thoát; chuỗi header do thư viện HTTP giữ thì không xoá được, nên không bao giờ ghi vào log.
+
+### 37.3 Yêu cầu
+
+```text
+GET {url}                       # collection còn đó và đọc được (can_read)
+GET {url}objects/?match[type]=indicator&match[version]=last&match[spec_version]=2.1&limit=1000
+                 &added_after=<giờ>            # mọi lượt kéo
+                 [&next=<giá trị của server>]  # trang sau
+Accept: application/taxii+json;version=2.1
+Authorization: Basic … | Bearer …
+```
+
+- Trang kế: `more: true` có `next` thì gửi lại cùng bộ lọc kèm `next`; không có `next` thì dùng `X-TAXII-Date-Added-Last` của trang đó làm `added_after`.
+- Server có thể bỏ qua bộ lọc nó không hiểu, nên client vẫn tự lọc loại và phiên bản; trùng `id` trong một lượt thì giữ `modified` lớn nhất.
+- `Content-Type` phải là `application/taxii+json`; khác thì `TAXII_NOT_SUPPORTED`.
+
+### 37.4 Trần với server xấu (Đ44, Đ48)
+
+| Trần | Giá trị | Vượt thì |
+| --- | --- | --- |
+| Header của phản hồi | 64 KiB | `TAXII_NOT_SUPPORTED` |
+| Một trang, sau khi giải nén gzip | 10 MiB | `TAXII_TOO_LARGE` |
+| Một yêu cầu | 60 giây | `TAXII_TIMEOUT` |
+| Cả lượt kéo | 10 phút | `TAXII_TIMEOUT` |
+| Số trang một lượt | 2.000 | `TAXII_PAGINATION` |
+| Tổng byte một lượt | 512 MiB | `TAXII_TOO_LARGE` |
+| `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
+| JSON lồng quá 32 tầng | — | `TAXII_NOT_SUPPORTED` |
+| Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
+
+Lượt hỏng vì trần thì không áp gì: bản chép, danh sách và mốc giữ nguyên. Body đọc qua bộ đếm byte nên bom gzip bị cắt ở trần trang.
+
+### 37.5 Mã lỗi
+
+Mã kết nối của mục 4.3 (`DNS_FAILED`, `CONNECT_FAILED`, `TLS_*`, `ADDRESS_BLOCKED`, `POLICY_UNREADY`, `SECRET_REQUIRED`) dùng nguyên. Thêm:
+
+| Mã | Khi | Câu trên trang |
+| --- | --- | --- |
+| `TAXII_AUTH_FAILED` | 401 | Sai tài khoản hoặc token |
+| `TAXII_FORBIDDEN` | 403, hoặc `can_read: false` | Tài khoản không được đọc collection này |
+| `TAXII_COLLECTION_NOT_FOUND` | 404 ở URL collection | Không có collection ở URL này |
+| `TAXII_NOT_SUPPORTED` | 406, sai `Content-Type`, JSON không đúng khuôn | Máy chủ không nói TAXII 2.1 |
+| `TAXII_REDIRECT` | 3xx | Máy chủ chuyển hướng; hãy khai đúng URL cuối |
+| `TAXII_RATE_LIMITED` | 429 | Máy chủ yêu cầu giãn; thử lại theo `Retry-After`, tối đa 1 giờ |
+| `TAXII_SERVER_ERROR` | 5xx, mã 4xx khác | Máy chủ báo lỗi |
+| `TAXII_TOO_LARGE`, `TAXII_PAGINATION`, `TAXII_TIMEOUT` | Mục 37.4 | Máy chủ trả quá lớn, phân trang lỗi, quá chậm |
+| `DETECTION_UNAVAILABLE` | Không giao được cho Detection engine | Không nạp được vào bộ phát hiện |
+| `IOC_LIST_NAME_TAKEN`, `IOC_SOURCE_DELETED` | Detection engine từ chối | Trùng tên danh sách; nguồn đã bị xoá |
+
+Thân phản hồi lỗi của server không được ghi vào database, log hay API: nó do bên ngoài viết.
+
+## 38. Trạng thái của nguồn và của một lượt kéo
+
+### 38.1 Nguồn
+
+Bốn trạng thái suy từ `enabled`, `tested_version`, `content_version`, `enabled_at`:
+
+| Trạng thái | Nghĩa |
+| --- | --- |
+| Vừa khai | `tested_version` khác `content_version`, chưa bật |
+| Đã kéo thử | Bằng nhau, chưa bật lần nào |
+| Đang bật | `enabled` |
+| Đang tắt | Đã từng bật, nay tắt |
+
+| Từ | Sang | Ai, giao dịch nào | Ghi chú |
+| --- | --- | --- | --- |
+| — | Vừa khai | Administrator tạo; một giao dịch cùng kiểm toán | |
+| Vừa khai | Đã kéo thử | Kéo thử thành công: `tested_version = <bản đã thử>` `WHERE content_version` còn đúng bản đó | Người khác đổi URL giữa chừng thì không có tác dụng |
+| Đã kéo thử, Đang tắt | Đang bật | Administrator; đòi `tested_version = content_version` và giải mã được bí mật | Đặt `next_full_at = now()`, `enabled_at`, xoá số hỏng |
+| Đang bật | Đang tắt | Administrator; khoá `FOR UPDATE` dòng `ioc_source`, đợi lượt giao đang chạy | Xoá trạng thái chờ xác nhận và cờ cảnh báo. IoC giữ tới hạn |
+| Bất kỳ | Vừa khai | Administrator đổi URL (Đ42): `content_version + 1`, `enabled = false`, `added_mark = ''` | Trang nói trước khi lưu |
+| Bất kỳ | Không còn | Administrator xoá (mục 39.6) | Danh sách IoC bị xoá |
+
+Đổi cấu hình khác thì có tác dụng ở lượt kéo kế; lưu xong đặt `next_pull_at = now()`.
+
+`SECRET_REQUIRED`, chờ xác nhận và hỏng là **tình trạng kèm theo**, không phải trạng thái riêng.
+
+### 38.2 Một lượt kéo
+
+| Bước | Đã ghi gì | Chết ở đây thì | Danh sách và mốc |
+| --- | --- | --- | --- |
+| 1. Nhận việc (giao dịch ngắn) | `claim_id`, `claimed_until`, `last_attempt_at` | Hết 15 phút bản khác nhận lại | Nguyên |
+| 2. Đọc các trang | Không gì; giữ trong bộ nhớ | Như trên; lượt sau đọc lại từ mốc cũ | Nguyên |
+| 3. Áp vào bản chép (một giao dịch) | Đối tượng, số bỏ qua, `full_id` | Trước commit: không gì. Sau commit: lượt sau đọc lại từ mốc cũ, áp lại không đổi gì | Nguyên; bản chép đi trước |
+| 4. Giao cho Detection engine | Phía kia: trọn một giao dịch | Trước commit: danh sách cũ. Sau commit mà chưa ghi bước 5: lần sau giao lại, không đổi gì | Cũ hoặc mới trọn vẹn; mốc nguyên |
+| 5. Ghi kết quả (một giao dịch) | `added_mark`, `last_ok_at`, số liệu, `next_*`, nhả việc | — | Mới; mốc dời |
+
+Mọi lượt hỏng ở bước 2–4 ghi mã lỗi, `failing_since` (nếu đang trống), `failures + 1`, `next_pull_at = now() + min(5 phút × 2^(failures−1), chu kỳ)`, và nhả việc. Lượt kéo **toàn bộ** hỏng còn đặt `next_full_at = now() + 1 giờ`, để trong một giờ đó kéo phần mới vẫn chạy: một lần kéo đêm luôn hỏng không được chặn IoC mới.
+
+## 39. Lượt kéo
+
+### 39.1 Nhận việc
+
+```sql
+-- $1 = claim mới, $2 = số giây giữ việc (900). Mỗi lần nhận một nguồn đến hạn.
+UPDATE ioc_source_state AS s SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2),
+  last_attempt_at = clock_timestamp()
+WHERE s.source_id = (
+  SELECT t.source_id FROM ioc_source_state AS t JOIN ioc_source AS c USING (source_id)
+  WHERE c.enabled
+    -- Không ai giữ. Hạn giữ xa hơn $2 giây nghĩa là đồng hồ PostgreSQL vừa bị chỉnh lùi.
+    AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
+    -- Đến hạn kéo giờ hay kéo đêm. Giờ hẹn xa hơn một chu kỳ cũng là đồng hồ lùi.
+    AND (NOT t.next_pull_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => c.interval_seconds + 300)
+      OR NOT t.next_full_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(hours => 26))
+  ORDER BY least(t.next_pull_at, t.next_full_at), t.source_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
+-- full_pull phải cùng điều kiện với phần chọn việc: next_full_at xa bất thường mà chỉ kéo phần
+-- mới thì nó không bao giờ được đặt lại, và nguồn bị nhận liên tục.
+RETURNING s.source_id, s.added_mark,
+  s.added_mark = '' OR NOT s.next_full_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(hours => 26) AS full_pull;
+```
+
+Hạn giữ 15 phút dài hơn hạn lượt kéo (10 phút) cộng hạn giao (60 giây), nên một nguồn chỉ có một bản ghi tại một thời điểm. Một tiến trình bị treo lâu hơn hạn rồi mới giao thì có thể đè bản cũ hơn; lần giao kế sửa lại, trong một chu kỳ.
+
+### 39.2 Kéo phần mới
+
+`added_after = added_mark − 5 phút` (Đ43). Lùi để bắt đối tượng server ghi trễ; đọc lại không đổi gì. Mốc mới là `X-TAXII-Date-Added-Last` lớn nhất đã thấy; server không gửi header này thì mốc giữ nguyên. Mọi giờ của mốc là giờ của server TAXII, không trộn với đồng hồ của EDR.
+
+### 39.3 Kéo toàn bộ
+
+Dùng khi `added_mark` rỗng (lần đầu), sau khi bật (Đ55) và mỗi đêm. `added_after = now() − validity_days − 1 giờ` (Q23; một giờ dư cho đồng hồ hai máy lệch nhau). Khác kéo phần mới ở một chỗ: đối tượng có trong bản chép mà lượt này không thấy thì **bị xoá khỏi bản chép**, rồi khỏi danh sách ở lần giao. Đối tượng nguồn thêm trước cửa sổ đó cũng rơi theo, kể cả khi `valid_until` còn xa: xem việc còn mở 1.
+
+Xong thì `next_full_at` là 01:00 đêm kế theo giờ `EDR_INTEGRATION_SERVICE_TIMEZONE`, cộng một đoạn cố định của nguồn dưới 60 phút, tính từ `source_id` (Đ55).
+
+### 39.4 Áp vào bản chép và giao
+
+Giao dịch áp bản chép khoá `FOR SHARE` dòng `ioc_source`, kiểm `enabled`, `content_version` và `claim_id` còn đúng; sai thì bỏ cả lượt.
+
+```sql
+-- $1 nguồn, $2 mảng JSON tối đa 5.000 đối tượng, id không trùng nhau. Phiên bản cũ hơn bản đang
+-- giữ thì không đè. first_seen_at chỉ đổi khi phiên bản đổi.
+INSERT INTO ioc_source_object AS o (source_id, object_id, modified, revoked, valid_until, vals, skipped, description)
+SELECT $1, i.object_id, i.modified, i.revoked, i.valid_until, i.vals, i.skipped, i.description
+FROM jsonb_to_recordset($2::jsonb)
+       AS i(object_id text, modified timestamptz, revoked boolean, valid_until timestamptz,
+            vals text[], skipped text[], description text)
+ON CONFLICT (source_id, object_id) DO UPDATE SET
+  modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
+  vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
+  first_seen_at = CASE WHEN o.modified = EXCLUDED.modified THEN o.first_seen_at ELSE now() END
+WHERE EXCLUDED.modified >= o.modified;
+
+-- Chỉ ở lần kéo toàn bộ: bỏ đối tượng không còn thấy. $2 = mọi object_id của lượt này.
+DELETE FROM ioc_source_object AS o WHERE o.source_id = $1
+  AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS seen(id) WHERE seen.id = o.object_id);
+
+-- Trần bản chép: giữ 100.000 đối tượng mới nhất.
+DELETE FROM ioc_source_object WHERE source_id = $1 AND object_id IN (
+  SELECT object_id FROM ioc_source_object WHERE source_id = $1 ORDER BY modified DESC, object_id OFFSET 100000);
+```
+
+Nội dung giao đọc từ bản chép, không từ lượt kéo, nên một lần giao luôn trọn:
+
+```sql
+-- $1 nguồn, $2 validity_days. Mỗi giá trị một dòng: hạn muộn nhất, phiên bản lớn nhất, mô tả của
+-- phiên bản đó. least(...) chặn modified ở tương lai làm hạn dài thêm.
+SELECT v.value,
+       max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $2))) AS expires_at,
+       max(o.modified) AS version,
+       (array_agg(o.description ORDER BY o.modified DESC, o.object_id))[1] AS description
+FROM ioc_source_object AS o CROSS JOIN LATERAL unnest(o.vals) AS v(value)
+WHERE o.source_id = $1 AND NOT o.revoked
+GROUP BY v.value;
+```
+
+Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình nguồn. Lần giao chạy trong một giao dịch của Integration Service giữ khoá `FOR SHARE` dòng `ioc_source` suốt lời gọi (hạn 60 giây; `idle_in_transaction_session_timeout` 90 giây), rồi ghi bước 5 và commit. Tắt và xoá nguồn lấy `FOR UPDATE` nên **đợi lần giao đang chạy xong**; sau khi chúng trả lời thì không còn gì được ghi.
+
+Sau **mỗi** lượt kéo thành công đều giao, kể cả khi bản chép không đổi: Detection engine vừa khôi phục được nạp lại, và lần giao không đổi gì thì không tốn gì.
+
+### 39.5 Bản kéo chờ xác nhận
+
+Detection engine trả `held = true` khi lần giao làm mất quá nửa danh sách (06.17 mục 21.3). Integration Service ghi `held_*` (giữ `held_since` cũ nếu đang chờ), trừ khi `full_id` bằng `discarded_full_id`. Phần mới đã vào danh sách nên mốc vẫn dời và lượt này tính là thành công.
+
+| Trong lúc chờ | Xảy ra |
+| --- | --- |
+| Kéo giờ | Vẫn chạy và giao; phần thêm có hiệu lực, không gỡ gì |
+| Kéo đêm kế | Thay bản chép bằng kết quả mới. Không còn mất quá nửa thì áp và hết chờ; còn thì số được cập nhật. Không bao giờ áp bản của đêm cũ |
+| Xác nhận | Administrator gửi `full_id` và số sẽ mất đã thấy. Khác số đang lưu thì `PULL_CHANGED`. Đúng thì nhận việc như vòng kéo, giao với `accept_removal_up_to` bằng số đó (hạn 40 giây); Detection engine tính ra số lớn hơn thì vẫn giữ và trả `PULL_CHANGED` |
+| Bỏ | `discarded_full_id = held_full_id`, xoá `held_*`. Danh sách giữ nguyên tới lần kéo toàn bộ kế |
+
+Nguồn đang bị vòng kéo giữ thì xác nhận trả `SOURCE_BUSY`; thử lại sau.
+
+### 39.6 Tắt, xoá và xoá lại
+
+**Tắt:** đổi `enabled` sau khi khoá `FOR UPDATE` (hạn chờ khoá 30 giây). Không gọi Detection engine.
+
+**Xoá:** một giao dịch: khoá `FOR UPDATE` (hạn chờ 30 giây) → gọi `DeleteSourceIocList` (hạn 10 giây) → ghi `ioc_source_deleted`, xoá `ioc_source` (bản chép đi theo), kiểm toán → commit. Detection engine không trả lời thì không đổi gì và trả `UNAVAILABLE`. Commit hỏng sau khi phía kia đã xoá thì nguồn còn lại, lần giao kế nhận `IOC_SOURCE_DELETED`, và Administrator xoá lại.
+
+**Xoá lại (Đ45):** lúc khởi động và mỗi ngày, gọi `DeleteSourceIocList` cho mọi ID trong `ioc_source_deleted`. Gọi lặp không đổi gì; nó dọn danh sách mà bản Detection engine vừa khôi phục đưa trở lại.
+
+### 39.7 Kéo thử
+
+Đồng bộ trong RPC, hạn 40 giây (ngắn hơn 45 giây của API Gateway). Kiểm collection, rồi đọc tối đa 10 trang trong 30 giây với cùng cửa sổ, bộ lọc, trần và `iocread` như kéo thật. Không ghi bản chép, không gọi Detection engine. Trả: số chỉ dấu, số giá trị nhận, số bỏ qua theo lý do, 20 ví dụ (ID đối tượng và mã), và `partial = true` khi còn trang chưa đọc (Đ47).
+
+Thành công (nối được, đăng nhập được, đúng TAXII 2.1, đọc được trang đầu) thì ghi `tested_version` và kiểm toán. Nguồn đang được vòng kéo giữ thì trả `SOURCE_BUSY`, nên mỗi nguồn chỉ có một kết nối đang chạy.
+
+## 40. Nguồn IoC: cảnh báo hệ thống
+
+Vòng theo dõi 60 giây một lần, cùng cách của mục 8: điều kiện đúng và cờ chưa bật thì ghi `alert_outbox` và bật cờ trong một giao dịch.
+
+| Loại | Rule ID | Tên | Mức, điểm | Điều kiện |
+| --- | --- | --- | --- | --- |
+| `integration.ioc_source_failing` | `7cb91f4e-b4ed-48e9-be10-e9efb18cb49a` | Không kéo được nguồn IoC | Trung bình, 50 | Nguồn đang bật và: hỏng liền 24 giờ; hoặc quá 24 giờ cộng một chu kỳ không có lần nào xong; hoặc quá 48 giờ không có lần kéo toàn bộ nào xong |
+| `integration.ioc_pull_held` | `e9dfecf3-5680-4874-b00d-5572d16deb33` | Nguồn IoC có bản kéo chờ xác nhận | Trung bình, 50 | `held_since` có giá trị |
+
+Thực thể `edr.integration` = `ioc:<tên nguồn>`: hai nguồn hỏng là hai cảnh báo. Mô tả không nêu URL. Hai Rule ID vào `alertcontract.GlobalRuleIDs()`, nên mọi tài khoản xem được.
+
+```sql
+-- Chạy đầu mỗi vòng. Đồng hồ PostgreSQL vừa bị chỉnh lùi thì mốc nằm ở tương lai; kéo về hiện
+-- tại, nếu không cảnh báo bị hoãn đúng bằng khoảng lùi. CASE để mốc NULL vẫn là NULL.
+UPDATE ioc_source_state SET
+  failing_since = CASE WHEN failing_since > clock_timestamp() THEN clock_timestamp() ELSE failing_since END,
+  last_ok_at = CASE WHEN last_ok_at > clock_timestamp() THEN clock_timestamp() ELSE last_ok_at END,
+  last_full_ok_at = CASE WHEN last_full_ok_at > clock_timestamp() THEN clock_timestamp() ELSE last_full_ok_at END,
+  enabled_at = CASE WHEN enabled_at > clock_timestamp() THEN clock_timestamp() ELSE enabled_at END
+WHERE greatest(failing_since, last_ok_at, last_full_ok_at, enabled_at) > clock_timestamp();
+
+-- Nguồn cần báo "không kéo được". Giờ đều lấy từ PostgreSQL. greatest(...) với enabled_at để
+-- nguồn vừa bật lại sau một tháng không bị báo ngay vì lần kéo được cuối đã cũ.
+SELECT c.source_id, c.name FROM ioc_source AS c JOIN ioc_source_state AS s USING (source_id)
+WHERE c.enabled AND NOT s.alerted_failing AND (
+     s.failing_since <= clock_timestamp() - interval '24 hours'
+  OR greatest(s.last_ok_at, s.enabled_at) <= clock_timestamp() - interval '24 hours' - make_interval(secs => c.interval_seconds)
+  OR greatest(s.last_full_ok_at, s.enabled_at) <= clock_timestamp() - interval '48 hours')
+FOR UPDATE OF s SKIP LOCKED;
+```
+
+Cờ `alerted_failing` chỉ hạ khi cả ba điều kiện đều sai, để một lần kéo giờ thành công giữa lúc kéo đêm vẫn hỏng không làm báo lại mỗi phút.
+
+**Ảnh hưởng của việc mở 12 (mục 17), chưa quyết.** Cảnh báo gộp theo (luật, thực thể, ngày). Một nguồn hỏng, được sửa, rồi hỏng lại trong cùng ngày chỉ làm tăng số lần của cảnh báo cũ; cảnh báo cũ đã đóng thì không có cảnh báo mới. Phần này đi theo cách đang chạy; người dùng đổi ở việc mở 12 thì ID của hai loại mới đổi theo cùng lúc.
+
+## 41. Hợp đồng
+
+### 41.1 Phần thêm vào `integration_service.proto`
+
+Như `SmtpStatus`, tình trạng nguồn nằm ở khối 9.1 vì `GetOverviewResponse` dùng nó. Ticket 21 thêm vào khối 9.1 cùng commit với `proto/`.
+
+```proto
+// Thêm vào message GetOverviewResponse:
+//   repeated IocSourceStatus ioc_sources = 3; // Mọi nguồn IoC, theo tên; không có URL hay tài khoản.
+
+// Trạng thái của một nguồn (mục 38.1).
+enum IocSourceState {
+  IOC_SOURCE_STATE_UNSPECIFIED = 0; // Không có trong phản hồi.
+  IOC_SOURCE_STATE_DECLARED = 1; // Vừa khai, chưa kéo thử.
+  IOC_SOURCE_STATE_TESTED = 2; // Đã kéo thử, chưa bật lần nào.
+  IOC_SOURCE_STATE_ENABLED = 3; // Đang bật.
+  IOC_SOURCE_STATE_DISABLED = 4; // Đang tắt; IoC đã có còn hiệu lực tới hạn.
+}
+
+message IocSourceStatus {
+  string source_id = 1; // Để mở cấu hình và nối với danh sách ở trang IoC.
+  string name = 2;
+  IocSourceState state = 3;
+  optional google.protobuf.Timestamp last_ok_at = 4; // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
+  optional google.protobuf.Timestamp last_attempt_at = 5;
+  string last_error_code = 6; // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
+  optional google.protobuf.Timestamp last_error_at = 7;
+  optional google.protobuf.Timestamp failing_since = 8; // Vắng khi đang khoẻ.
+  uint32 indicators = 9; // Số chỉ dấu nguồn đang có.
+  uint32 accepted = 10; // Số giá trị chưa hết hạn đã nhận.
+  uint32 in_list = 11; // Số đang nằm trong danh sách.
+  uint32 dropped = 12; // Bị bỏ vì trần.
+  repeated IocSkipped skipped = 13; // Số bỏ qua theo lý do (06.17 mục 18.2).
+  optional IocHeldPull held = 14; // Vắng khi không có bản chờ.
+}
+
+// Số bỏ qua của một lý do.
+message IocSkipped {
+  string code = 1; // Mã lý do ở 06.17 mục 18.2, hoặc EXPIRED.
+  uint32 count = 2; // Số chỉ dấu hay giá trị bị bỏ.
+}
+
+// Bản kéo đang chờ xác nhận (mục 39.5).
+message IocHeldPull {
+  string pull_id = 1; // Gửi lại khi xác nhận hay bỏ.
+  uint32 current = 2; // Số đang được đối chiếu lúc bị giữ.
+  uint32 would_remove = 3; // Số sẽ mất nếu xác nhận.
+  google.protobuf.Timestamp since = 4; // Lúc bắt đầu chờ.
+}
+```
+
+### 41.2 gRPC: `ioc_source.proto`
+
+```proto
+// Cấu hình nguồn IoC, API Gateway ↔ Integration Service (06.22 mục 41). API Gateway đã kiểm
+// phiên và quyền; service kiểm lại actor là Administrator.
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/integrationservice/v1/integration_service.proto";
+
+// Lỗi chung: PERMISSION_DENIED khi actor thiếu hoặc sai vai trò; UNAVAILABLE khi không ghi được
+// kho hay kiểm toán; NOT_FOUND (IOC_SOURCE_NOT_FOUND).
+service IocSourceService {
+  // ListIocSources trả cấu hình mọi nguồn, không có bí mật.
+  rpc ListIocSources(ListIocSourcesRequest) returns (ListIocSourcesResponse);
+  // SaveIocSource tạo (source_id rỗng) hoặc sửa một nguồn. Lỗi: INVALID_ARGUMENT (trường sai,
+  // gồm SECRET_REQUIRED, ADDRESS_BLOCKED), ABORTED (VERSION_CONFLICT), ALREADY_EXISTS (IOC_SOURCE_NAME_TAKEN),
+  // FAILED_PRECONDITION (IOC_SOURCE_LIMIT) khi đã đủ 20 nguồn.
+  rpc SaveIocSource(SaveIocSourceRequest) returns (SaveIocSourceResponse);
+  // TestIocSource kéo thử bằng cấu hình đã lưu. Server TAXII lỗi vẫn trả OK với error_code.
+  // Lỗi: ABORTED (SOURCE_BUSY).
+  rpc TestIocSource(TestIocSourceRequest) returns (TestIocSourceResponse);
+  // SetIocSourceEnabled bật hoặc tắt. Lỗi: FAILED_PRECONDITION (IOC_SOURCE_NOT_TESTED,
+  // SECRET_REQUIRED), ABORTED (SOURCE_BUSY) khi chờ lượt giao quá 30 giây.
+  rpc SetIocSourceEnabled(SetIocSourceEnabledRequest) returns (SetIocSourceEnabledResponse);
+  // DeleteIocSource xoá nguồn và danh sách của nó. Lỗi: UNAVAILABLE khi Detection engine không
+  // trả lời (không xoá gì), ABORTED (SOURCE_BUSY).
+  rpc DeleteIocSource(DeleteIocSourceRequest) returns (DeleteIocSourceResponse);
+  // DecideIocPull xác nhận hoặc bỏ bản kéo đang chờ. Lỗi: ABORTED (PULL_CHANGED, SOURCE_BUSY),
+  // UNAVAILABLE khi Detection engine không trả lời.
+  rpc DecideIocPull(DecideIocPullRequest) returns (DecideIocPullResponse);
+}
+
+enum IocAuthKind {
+  IOC_AUTH_KIND_UNSPECIFIED = 0; // Không hợp lệ khi lưu.
+  IOC_AUTH_KIND_NONE = 1;
+  IOC_AUTH_KIND_BASIC = 2;
+  IOC_AUTH_KIND_BEARER = 3;
+}
+
+// Phần người dùng đặt của một nguồn.
+message IocSourceSettings {
+  string name = 1; // 1 đến 100 ký tự.
+  string url = 2; // URL https của collection.
+  IocAuthKind auth_kind = 3; // Cách đăng nhập server (Q37).
+  string username = 4; // Chỉ với BASIC.
+  uint32 interval_seconds = 5; // 900 đến 86400.
+  uint32 validity_days = 6; // 1 đến 365.
+  uint32 severity_sha256 = 7; // 2 đến 5, cho cả bốn trường mức.
+  uint32 severity_sha1 = 8;
+  uint32 severity_md5 = 9;
+  uint32 severity_ip = 10;
+  uint32 max_iocs = 11; // 1 đến 40000.
+}
+
+// Cấu hình một nguồn như Administrator đọc được.
+message IocSourceConfig {
+  string source_id = 1; // UUID do service sinh.
+  uint64 version = 2; // Gửi lại khi lưu.
+  IocSourceSettings settings = 3; // Phần người dùng đặt.
+  repeated CertificateInfo ca = 4; // Rỗng: dùng CA hệ thống.
+  bool has_secret = 5; // true: đã lưu mật khẩu hoặc token.
+  bool secret_readable = 6; // false: phải nhập lại.
+}
+
+message ListIocSourcesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+}
+
+message ListIocSourcesResponse {
+  repeated IocSourceConfig sources = 1; // Theo tên, tối đa 20.
+}
+
+// Tạo hay sửa một nguồn.
+message SaveIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Rỗng: tạo mới.
+  uint64 version = 4; // Bản đang sửa; 0 khi tạo.
+  IocSourceSettings settings = 5; // Toàn bộ cấu hình mới, không sửa từng phần.
+  optional string secret = 6; // Mật khẩu hoặc token. Vắng: giữ.
+  optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
+}
+
+message SaveIocSourceResponse {
+  IocSourceConfig source = 1; // Bản vừa lưu.
+  bool disabled_by_change = 2; // true: URL đổi nên nguồn vừa bị tắt.
+}
+
+message TestIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+}
+
+message TestIocSourceResponse {
+  string error_code = 1; // Rỗng khi kéo thử thành công.
+  uint32 indicators = 2; // Số chỉ dấu đã đọc.
+  uint32 accepted = 3; // Số giá trị sẽ nhận.
+  repeated IocSkipped skipped = 4; // Số bỏ qua theo lý do.
+  bool partial = 5; // true: mới đọc một phần của nguồn.
+  repeated IocSkippedExample examples = 6; // Tối đa 20.
+}
+
+// Một ví dụ bị bỏ qua.
+message IocSkippedExample {
+  string object_id = 1; // id STIX của chỉ dấu.
+  string code = 2; // Mã lý do.
+}
+
+message SetIocSourceEnabledRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  bool enabled = 4; // true: bật; false: tắt.
+  uint64 version = 5; // Bản người bấm đang thấy.
+}
+
+message SetIocSourceEnabledResponse {
+  uint64 version = 1; // Bản sau khi đổi.
+}
+
+message DeleteIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  uint64 version = 4; // Bản người bấm đang thấy.
+}
+
+message DeleteIocSourceResponse {
+  uint32 removed_values = 1; // Số dòng IoC đã xoá ở bộ phát hiện.
+}
+
+message DecideIocPullRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  string pull_id = 4; // Của IocHeldPull người bấm đang thấy.
+  uint32 would_remove = 5; // Số người bấm đã thấy.
+  bool accept = 6; // true: áp; false: bỏ.
+}
+
+message DecideIocPullResponse {
+  uint32 removed_values = 1; // 0 khi bỏ.
+}
+```
+
+### 41.3 REST
+
+| Tuyến | Hành động | Ghi chú |
+| --- | --- | --- |
+| `GET /api/v1/integrations` | `integrations.read` | Thêm `ioc_sources` |
+| `GET /api/v1/integrations/ioc-sources` | `integrations.write` | Cấu hình |
+| `POST /api/v1/integrations/ioc-sources`, `PUT …/{id}` | `integrations.write` | 409 `INTEGRATION_VERSION_CONFLICT`, 422 theo trường |
+| `POST …/{id}/test`, `…/{id}/enable`, `…/{id}/disable` | `integrations.write` | 409 `IOC_SOURCE_NOT_TESTED`, `IOC_SOURCE_BUSY` |
+| `DELETE …/{id}?version=` | `integrations.write` | |
+| `POST …/{id}/pull` | `integrations.write` | Thân `{"pull_id","would_remove","accept"}`; 409 `IOC_PULL_CHANGED` |
+
+Mọi tuyến ghi đòi Origin và CSRF như các tuyến tích hợp đang có. Hạn gọi của API Gateway: kéo thử, bật, tắt, xoá, quyết bản kéo 45 giây; còn lại 5 giây.
+
+## 42. Nguồn IoC: quyền, kiểm toán và trang
+
+Không có hành động mới ở 06.23: `integrations.read` cho cả ba vai trò, `integrations.write` cho Administrator có phạm vi mọi nhóm. `rpcPolicy` của Integration Service thêm sáu RPC của `IocSourceService`, chỉ cho API Gateway. Kiểm toán cùng giao dịch: `ioc_source.create`, `.update`, `.test`, `.enable`, `.disable`, `.delete`, `.pull_accept`, `.pull_discard`; chi tiết có tên, host, cổng, các số, không có bí mật hay URL đầy đủ.
+
+| Trang Tích hợp, mục "Nguồn IoC" | Hiện |
+| --- | --- |
+| Chưa khai | "Chưa có nguồn IoC." Administrator thấy nút Thêm nguồn |
+| Mỗi nguồn (ba vai trò) | Tên, trạng thái, lần kéo được gần nhất, số nhận, số trong danh sách, số bỏ vì trần, số bỏ qua theo lý do, lỗi gần nhất |
+| Kéo thử | "Đang kéo thử…", rồi số nhận và bỏ; `partial` thì "Mới đọc phần đầu của nguồn" |
+| Chờ xác nhận | "Bản kéo lúc 02:00 sẽ làm mất 1.188 trong 1.191 IoC. Danh sách cũ vẫn được dùng." Administrator: Áp bản kéo, Bỏ. Vai trò khác: chỉ thấy dòng này |
+| Đổi URL | Trước khi lưu: "Nguồn sẽ tắt; IoC đang có vẫn dùng tới hạn. Kéo thử rồi bật lại." |
+| Xoá | Hộp thoại nêu số IoC sẽ mất và "cảnh báo đã tạo vẫn còn" |
+| Lỗi tải, không có quyền | Như các mục khác của trang |
+
+## 43. Nguồn IoC: hành vi khi lỗi
+
+| Lỗi | Hành vi |
+| --- | --- |
+| Server TAXII dừng, chậm, 401, 404, 5xx | Lượt hỏng với mã; danh sách giữ; giãn thử lại; 24 giờ thì cảnh báo |
+| Server trả rỗng hay gần rỗng | Kéo giờ: không gỡ gì (chỉ kéo phần mới). Kéo đêm: bị giữ, hỏi Administrator |
+| Server trả quá lớn, phân trang vô tận, chuyển hướng | Lượt hỏng (mục 37.4, 37.5); không nạp một phần |
+| Đứt giữa hai trang | Không ghi gì; mốc nguyên; lượt sau kéo lại |
+| CA sai, sai tên, hết hạn | `TLS_*` như SIEM |
+| PostgreSQL của Integration Service dừng | Vòng kéo đứng, thử lại; danh sách ở Detection engine không đổi |
+| Detection engine dừng hay chậm | `DETECTION_UNAVAILABLE`; mốc nguyên; lượt sau kéo và giao lại; quá 24 giờ thì cảnh báo |
+| Redpanda dừng | Vòng kéo không dùng bus. Cảnh báo hệ thống chờ trong outbox |
+| Identity & Access dừng | Không cấu hình được; vòng kéo vẫn chạy |
+| Mất tệp khoá | `SECRET_REQUIRED` ở mọi nguồn có bí mật |
+| Đồng hồ PostgreSQL lùi | Giờ hẹn xa bất thường được coi là đến hạn (mục 39.1) |
+| Nhiều bản Integration Service | `claim_id` cho một nguồn một bản; bản chết thì 15 phút sau bản khác nhận |
+| Integration Service dừng hẳn | IoC đang có vẫn được đối chiếu tới hạn; không có cảnh báo từ chính nó (như việc mở 6) |
+
+## 44. Nguồn IoC: cấu hình, số đo, triển khai
+
+### 44.1 Cấu hình và số đo
+
+| Biến mới | Ý nghĩa |
+| --- | --- |
+| `EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR` | Địa chỉ gRPC của Detection engine |
+| `EDR_INTEGRATION_SERVICE_INTERNAL_CLIENT_CERT_FILE`, `…_KEY_FILE` | Cặp chứng chỉ **client** của integration-service do Internal CA cấp. Cặp đang có chỉ mang mục đích server, nên job cấp khoá phải cấp thêm |
+
+Detection engine cho phép danh tính `integration-service` bắt tay, và chỉ hai RPC của nguồn. Lab: server TAXII giả lập nằm trên mạng `external`.
+
+| Số đo | Nhãn |
+| --- | --- |
+| `edr_ioc_source_pulls_total` | `kind` = `test`, `incremental`, `full`; `result` = `ok`, `held`, `error` |
+| `edr_ioc_source_pull_seconds`, `edr_ioc_source_effective_seconds` | `kind`. Số sau tính từ lúc bắt đầu kéo tới khi Detection engine commit; ngưỡng Q40 là 5 phút cho 20.000 IoC |
+| `edr_ioc_source_last_success_age_seconds`, `edr_ioc_source_values`, `edr_ioc_source_held` | `source` = `source_id` (tối đa 20); `values` thêm `state` = `accepted`, `in_list`, `dropped` |
+
+Log của một lượt ghi ID nguồn, loại, số trang, số đối tượng, thời gian và mã lỗi; không ghi URL đầy đủ, header hay giá trị IoC.
+
+### 44.2 Thứ tự nâng cấp và đường lùi
+
+Identity & Access (không đổi hành động, nhưng nhận loại kiểm toán mới) → Alert Management (hai Rule ID toàn cục) → Detection engine (migration `00007`, hai RPC) → job cấp chứng chỉ client → Integration Service (migration `00003`) → API Gateway cùng Console. Sai thứ tự thì lỗi thấy được: Integration Service mới gặp Detection engine cũ nhận `UNIMPLEMENTED`; API Gateway mới gặp Detection engine cũ: tệp STIX bị đọc như CSV và bị từ chối; `list_id` của thu hồi bị bỏ qua nên thu hồi ở mọi danh sách, vì vậy Detection engine phải lên trước.
+
+**Đường lùi.** Tắt mọi nguồn trước. Lùi Integration Service: bảng mới để lại, không kéo nữa, IoC dùng tới hạn. Lùi Detection engine: **không** chạy migration Down; bản cũ coi danh sách nguồn là danh sách thường, nên cho nhập đè và xoá, và thu hồi của nó không ghi trí nhớ, tức IoC thu hồi trong lúc lùi sống lại ở lần giao sau khi nâng cấp lại. Báo SOC không thu hồi IoC của nguồn trong lúc đó.
+
+### 44.3 Khôi phục PostgreSQL (điểm g)
+
+| Khôi phục | Chuyện gì xảy ra |
+| --- | --- |
+| Integration Service về bản cũ | Mốc và bản chép lùi theo. Lượt kế đọc lại từ mốc cũ nên phần mới quay lại; kéo đêm gỡ đối tượng server đã xoá. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn (Administrator khai lại sẽ thành danh sách mới; xem việc còn mở 3). Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
+| Detection engine về bản cũ | Lần giao kế (tối đa một chu kỳ) nạp lại. Nguồn xoá sau bản sao lưu được xoá lại trong một ngày |
+
+Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại.
+
+## 45. Nguồn IoC: kiểm thử
+
+| Seam | Kịch bản | Dấu hiệu đúng |
+| --- | --- | --- |
+| Integration Service (server TLS của test, PostgreSQL thật) | Basic, Bearer, không đăng nhập, CA riêng; 401, 403, 404, sai `Content-Type`, chuyển hướng tới địa chỉ bị chặn (Đ41) | Đúng mã; không kết nối nào tới đích chuyển hướng |
+| Cùng seam | Trang quá lớn, bom gzip, `next` lặp, `more` mãi không có đối tượng, server treo (Đ44, Đ48) | Lượt hỏng trong trần; bộ nhớ có giới hạn; SIEM và email vẫn đi |
+| Cùng seam | Cắt kết nối sau mỗi trang; giết tiến trình ở từng bước của mục 38.2 (Đ38, Đ43) | Danh sách cũ còn nguyên, mốc không dời; lượt sau xong |
+| Cùng seam | Kéo đêm trả rỗng, đúng nửa, quá nửa; rồi kéo giờ, kéo đêm, xác nhận, bỏ, xác nhận số cũ (Đ40) | Theo mục 39.5 |
+| Cùng seam | Kéo thử nguồn 50 trang (Đ47) | Trả trong 40 giây, `partial` |
+| Cùng seam | Đổi URL, đổi máy chủ không kèm bí mật, đổi token (Đ42) | Tắt và đòi kéo thử; `SECRET_REQUIRED`; không đòi kéo thử |
+| Cùng seam | Tắt, xoá giữa lúc đang giao; khôi phục từng database (Đ45, Đ55) | Sau khi lệnh trả lời không còn ghi; không có danh sách mồ côi |
+| Cùng seam, đồng hồ PostgreSQL chỉnh bằng dữ liệu test | Hỏng 23 giờ và 25 giờ; kéo đêm hỏng 49 giờ trong khi kéo giờ ổn; hai nguồn; nguồn tắt (Đ46) | Đúng số cảnh báo, đúng loại, không lặp mỗi phút |
+| Cùng seam | Hai bản cùng chạy | Mỗi nguồn một lượt tại một thời điểm |
+| Cùng seam, các dòng còn lại của mục 43 | CA sai, sai tên, hết hạn; dừng PostgreSQL của Integration Service, Detection engine, Redpanda, Identity & Access; mất tệp khoá; giờ hẹn xa vì đồng hồ lùi; Integration Service dừng hẳn | Đúng mã và đúng hành vi ở mục 43; IoC đang có vẫn ra cảnh báo |
+| Biên lab | Server TAXII giả lập: khai, kéo thử, bật, sự kiện 6 ngày trước, thêm IoC ở lượt kế, gỡ ở lượt đêm, xác nhận, tắt, xoá; ba vai trò | Cảnh báo KT-05; Read-only và SOC bị từ chối, có kiểm toán |
+| Biên lab | Nguồn 20.000 IoC, đo `edr_ioc_source_effective_seconds` và độ trễ đối chiếu sự kiện mới | ≤ 5 phút; ngưỡng phát hiện cũ giữ |
+| Biên lab | Quét log, topic, kiểm toán, phản hồi API tìm mật khẩu và token đã khai | Không có |
+
+## 46. Nguồn IoC: tài liệu sửa sau khi duyệt và thứ tự làm
+
+| Tài liệu | Sửa gì |
+| --- | --- |
+| [04.3](../03-kien-truc-backend.md) mục 9.11, 11.7 và hình container | Bước 4: phần mới vẫn vào khi bản kéo bị giữ; dòng `Hiện trạng`; đường Integration Service → Detection engine |
+| Mục 3, 9.1, 9.2 của LLD này | Thêm thành phần, khối proto, tuyến REST |
+| [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2 | Tuyến mới của `integrations.write` |
+| [06.19](19-alert-management.md) | Hai luật cảnh báo hệ thống |
+| [GLOSSARY](../../GLOSSARY.md) | "Bản chép nguồn" |
+| `scripts/proto-sync.sh` | Dòng trích khối `ioc_source.proto` |
+
+| Ticket | Phần |
+| --- | --- |
+| 20 | `internal/iocread`, nhập tệp STIX (06.17 mục 18, 19) |
+| 21 | Migration `00003`, client TAXII, cấu hình, kéo thử, trang (mục 36, 37, 39.7, 41, 42) |
+| 22 | Vòng kéo, bản chép, giao, RPC của Detection engine, migration `00007`, đối chiếu lùi, chứng chỉ client (mục 38, 39.1–39.4; 06.17 mục 20–22) |
+| 23 | Kéo toàn bộ theo đêm, bản chờ (mục 39.3, 39.5) |
+| 24 | Thu hồi (06.17 mục 23) |
+| 25 | Trần và số bỏ (06.17 mục 21.4) |
+| 26 | Tắt, xoá, xoá lại, cảnh báo (mục 39.6, 40) |
+| 27 | Nghiệm thu (mục 45, 44) |
+
+## 47. Nguồn IoC: việc còn mở
+
+| # | Việc còn mở | Căn cứ | Ai | Khi nào |
+| --- | --- | --- | --- | --- |
+| 1 | **IoC có `valid_until` còn xa bị gỡ ở lần kéo đêm** khi server đã thêm nó quá `validity_days` ngày, và lần kéo đầu không lấy loại này. Đề xuất: giữ đối tượng đã thấy, có `valid_until` còn hạn và `first_seen_at` trước cửa sổ, vì kéo đêm không nhìn tới nó nên không biết nó bị xoá hay chưa. **Đề xuất của người viết, chưa chốt**; bản nháp làm đúng Q23. | Q22, Q23 | Người dùng | Trước ticket 23 |
+| 2 | **Các điểm duyệt** ở mục 33.2. **Đề xuất của người viết, chưa chốt.** | Mục 33.2 | Người viết LLD, sau review độc lập | Trước ticket 20 |
+| 3 | Khôi phục Integration Service làm mất cấu hình nguồn khai sau bản sao lưu; danh sách của nó ở Detection engine không ai xoá được tới khi IoC hết hạn | Mục 44.3 | Người dùng | Cùng thủ tục khôi phục của ticket 27 |
+| 4 | Một lượt kéo đang chạy giữ khoá dòng nguồn suốt lời gọi Detection engine, tối đa 60 giây; tắt hay xoá phải đợi | Mục 39.4 | Người viết | Đo ở ticket 27 |
+| 5 | Chưa đo với server TAXII thật (MISP, OpenCTI…): cách họ phân trang và gắn `match[…]` có thể khác | Mục 37.3 | Người dùng | Khi có nguồn thật |
+
+## 48. Nguồn IoC: kiểm tra bản nháp
+
+Chạy ngày 28/12/2026, chung cho mục 33–48 và [06.17 mục 16–32](17-ioc.md#16-tệp-stix-và-danh-sách-của-nguồn-đợt-3-của-phase-5-mục-tiêu-và-ranh-giới).
+
+| Khối | Cách chạy | Kết quả |
+| --- | --- | --- |
+| Migration `00007` và `00003` | PostgreSQL 16.16 (`postgres:16.16-alpine`), container tạm không mạng, database và role tạo bằng `deploy/compose/postgres/service.sql`; role migration chạy mọi migration đang có rồi bản mới | Up, Down, Up đạt. Down của Detection engine chạy được khi đã có danh sách của nguồn |
+| Câu lệnh mục 39.1, 39.4, 40 và 06.17 mục 21.5, 22, 23 | `PREPARE` rồi `EXECUTE` bằng role runtime, không khai kiểu tham số. Điều kiện của mục 22 ghép vào `claimGapSQL` đang chạy | Đạt các ca: thu hồi một và mọi danh sách; giao lại cùng phiên bản, bỏ rồi đưa lại, phiên bản mới; gộp và xếp hàng việc đối chiếu lùi; nhận nguồn đến hạn và đồng hồ lùi; bản chép và nội dung giao; các điều kiện của cảnh báo "không kéo được"; quyền của role runtime |
+| Thời gian ở cỡ trần | Cùng container, máy phát triển, một kết nối, chưa `ANALYZE` | Ghi 20.000 giá trị 0,54 giây; tạo việc đối chiếu lùi 20.000 giá trị 0,41 giây; đọc 20.000 dòng 21 ms; chỗ đã chiếm với 40.000 dòng 32 ms; một khối 5.000 đối tượng 70 ms; nội dung giao từ 100.000 đối tượng 0,32 giây; xoá đối tượng không còn thấy 74 ms |
+| Khối Protobuf mục 41 và 06.17 mục 25.1 | Ghép vào bản chép của `proto/`, buf 1.74.0 | `buf lint`, `buf build` đạt; `buf breaking` so với `proto/` của nhánh đạt |
+
+**Chưa chạy:**
+
+- Không có mã Go: `planSourceApply`, `internal/iocread`, client TAXII, ba goroutine và các hạn thời gian chỉ là thiết kế.
+- Chưa thử hai giao dịch tranh nhau thật (thu hồi với lần giao, hai bản cùng nhận một nguồn, tắt với lần giao).
+- Chưa chạy lab Compose, chưa có server TAXII giả lập hay thật.
+- Chưa đo: trọn đường kéo tới lúc có hiệu lực (ngưỡng 5 phút của Q40), bộ nhớ khi đọc tệp STIX 16 MiB, độ trễ đối chiếu sự kiện mới trong lúc nạp.
