@@ -842,6 +842,60 @@ func TestIocLoopDeliversTheNewestValuesWhenThereAreTooMany(t *testing.T) {
 	require.EqualValues(t, 100000, p.engine.deliveries()[0].GetValueCount())
 }
 
+// Bật lại một nguồn thì kéo toàn bộ ngay, không chờ lượt đêm. Đây là cách đưa IoC cũ trở lại sau khi một lần khôi
+// phục làm số ngày hiệu lực lùi từ 90 về 30 (06.22 mục 44.3).
+func TestIocLoopPullsEverythingWhenTheSourceIsEnabledAgain(t *testing.T) {
+	t.Parallel()
+	recent, old := time.Now().Add(-time.Hour), time.Now().Add(-60*24*time.Hour)
+	scenario := taxiisim.Scenario{Objects: []json.RawMessage{hashIndicator(1, recent), hashIndicator(2, old)}}
+	p := newPullLab(t, scenario)
+	days := func(n uint32) {
+		edited := p.edit(p.config())
+		edited.Settings.ValidityDays = n // Số ngày một IoC không có valid_until còn hiệu lực, tính từ modified.
+		p.save(edited)
+	}
+	days(30)
+	p.run()
+	require.Equal(t, shas(1), p.engine.values(sourceName), "IoC 60 ngày tuổi đã hết hạn với số ngày 30")
+
+	days(90)
+	_, err := p.toggle(p.source, p.config().GetVersion(), false)
+	require.NoError(t, err)
+	p.idle()
+	_, err = p.toggle(p.source, p.config().GetVersion(), true)
+	require.NoError(t, err)
+	p.sim.Set(scenario) // Xoá danh sách yêu cầu đã nhận, để chỉ soát lượt sau khi bật.
+	p.run()
+
+	require.WithinDuration(t, time.Now().Add(-90*24*time.Hour-time.Hour), p.addedAfter()[0], time.Minute)
+	require.Equal(t, shas(1, 2), p.engine.values(sourceName))
+}
+
+// Mất tệp khoá thì không mở được mật khẩu đã lưu: lượt kéo ghi SECRET_REQUIRED, không gọi server TAXII, danh sách
+// và mốc giữ nguyên (06.22 mục 43).
+func TestIocLoopStopsWhenTheKeyFileIsGone(t *testing.T) {
+	t.Parallel()
+	scenario := hashes(time.Now().Add(-time.Hour), 1, 2)
+	p := newPullLab(t, scenario)
+	p.save(basic(p.edit(p.config()), "edr", "mat-khau-thu"))
+	p.run()
+	before := p.state()
+	require.Empty(t, before.code)
+
+	require.NoError(t, os.Remove(filepath.Join(p.keyDir, "v1"))) // v1 là tệp khoá duy nhất của lab.
+	p.sim.Set(scenario)
+	p.due()
+	p.run()
+
+	s := p.state()
+	require.Equal(t, "SECRET_REQUIRED", s.code)
+	require.Equal(t, before.mark, s.mark)
+	require.False(t, s.claimed)
+	require.Empty(t, p.sim.Requests(), "không gửi yêu cầu thiếu mật khẩu")
+	require.Equal(t, shas(1, 2), p.engine.values(sourceName))
+	require.NotContains(t, p.logs.String(), "mat-khau-thu")
+}
+
 // rawObjects đổi các chuỗi JSON thành đối tượng của kịch bản.
 func rawObjects(objects ...string) []json.RawMessage {
 	out := make([]json.RawMessage, len(objects))

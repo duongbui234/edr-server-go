@@ -27,6 +27,10 @@
 - `make check-fast` đạt. `make console-check` đạt (400 test đơn vị, 359 test trình duyệt). `docker compose config --no-interpolate` và `bash -n scripts/lab-restore.sh` đạt.
 - `go test -race -count=1 -p 1 -parallel 4 ./test/integration/...`: 1.922 đạt, 1 trượt là `TestDeliverReconnectsWhenReplyTimesOut` (1,004 s so với ngưỡng 1 s). Test này chập chờn theo thời gian, thuộc phần Agent giả lập và Agent Gateway mà ticket không đụng: chạy riêng 3 lần trượt 1, sau đó 6 rồi 40 lần đều đạt; trên commit gốc 6, 12 và 40 lần đều đạt.
 
+Sau lượt chạy đó thêm hai test cho dòng còn thiếu của 06.22 mục 43 và 44.3 (bật lại nguồn thì kéo toàn bộ ngay; mất tệp khoá thì `SECRET_REQUIRED` và không gọi server), rồi chạy lại cả gói `test/integration/integrationservice`: đạt.
+
+**Dòng của 06.22 mục 45 thuộc ticket này chưa có test riêng:** SIEM và email vẫn đi khi nguồn treo; giết tiến trình thật; PostgreSQL của Integration Service dừng giữa chừng.
+
 **Cách kiểm từng ô và giới hạn của nó.**
 
 - Ô 1: kiểm thành hai nửa, chưa chạy liền một đường. Vòng kéo giao vào Detection engine thật (PostgreSQL); danh sách nguồn giao vào Detection engine chạy với ClickHouse thật ra cảnh báo cho sự kiện 6 ngày trước. Ticket 27 chạy liền trên lab.
