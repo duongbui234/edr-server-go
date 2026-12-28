@@ -1971,6 +1971,10 @@ message SourceIocHeader {
   string request_id = 7; // Nối bản ghi kiểm toán với lượt chạy.
   // true: giao lại bản chép để khôi phục; không xoá, không rút hạn, không xoá trí nhớ thu hồi (06.17 mục 21.2).
   bool restore_only = 8;
+  // true: bản giao có thể thiếu giá trị mà nguồn vẫn đang phát hành, vì vượt trần của một lần giao, của bản chép hay
+  // của lượt đọc (06.22 mục 37.4). Detection engine không coi giá trị cũ bị trần cắt là nguồn đã gỡ (06.17 mục 21.3).
+  // Vắng (bên gửi bản cũ) là false: mọi giá trị vắng mặt đều tính là mất, như trước khi có trường này.
+  bool truncated = 9;
 }
 
 // Một chunk giá trị.

@@ -63,6 +63,7 @@ func newPlanList(t *testing.T) *planList {
 type deliveryKind struct {
 	restoreOnly bool
 	accept      int
+	truncated   bool // Bản giao bị trần cắt bớt giá trị mà nguồn vẫn có.
 }
 
 // deliver giao một bản đầy đủ và áp kế hoạch vào danh sách giả.
@@ -73,7 +74,7 @@ func (l *planList) deliver(values []SourceIoc, kind deliveryKind) sourcePlan {
 		delete(l.memory, value)
 	}
 	in := sourcePlanInput{
-		Delivered: values, Held: l.held, RestoreOnly: kind.restoreOnly, Accept: kind.accept,
+		Delivered: values, Held: l.held, RestoreOnly: kind.restoreOnly, Accept: kind.accept, Truncated: kind.truncated,
 		Cap: sourceCap(l.max, l.otherRows), ElsewhereTotal: len(l.elsewhere), Elsewhere: map[string]bool{},
 		Excluded: map[string]bool{}, Remembered: map[string]bool{}, Now: l.now,
 	}
@@ -234,6 +235,74 @@ func TestPlanSourceApplyCapIsNotALoss(t *testing.T) {
 	require.Equal(t, 20, plan.Dropped)
 	require.Len(t, list.matched(), 10)
 	require.Equal(t, span(11, 20), list.matched(), "phiên bản mới trước, rồi theo giá trị")
+}
+
+// ranked dựng các giá trị from..to (kể cả hai đầu), số lớn hơn thì modified mới hơn.
+func ranked(from, to int) []SourceIoc {
+	var out []SourceIoc
+	for n := from; n <= to; n++ {
+		out = append(out, delivered(n, 30*day, time.Duration(100-n)*time.Hour))
+	}
+	return out
+}
+
+// Bản giao bị trần cắt: giá trị cũ không còn trong bản giao chỉ được coi là bị cắt, không phải bị nguồn gỡ, khi
+// phần được giao vẫn lấp đủ trần và nó không mới hơn giá trị cũ nhất được giao (06.17 mục 21.3).
+func TestPlanSourceApplyValuesCutFromTheDeliveryAreNotALoss(t *testing.T) {
+	tests := []struct {
+		name      string
+		delivery  []SourceIoc // Lần giao thứ hai, sau khi danh sách đang giữ 3..6 với trần 4.
+		truncated bool
+		held      bool
+		want      []int // Danh sách sau lần giao.
+	}{
+		{name: "bị cắt và đủ lấp trần thì danh sách đổi sang phần mới", delivery: ranked(8, 12), truncated: true, want: span(9, 12)},
+		{name: "không bị cắt thì vắng mặt là bị gỡ", delivery: ranked(8, 12), held: true, want: span(3, 6)},
+		{name: "giá trị mới hơn phần cũ nhất được giao mà vắng là bị gỡ", delivery: append(ranked(2, 2), ranked(8, 10)...), truncated: true, held: true, want: span(3, 6)},
+		{name: "bị cắt mà không đủ lấp trần thì vẫn bảo vệ danh sách", delivery: ranked(8, 9), truncated: true, held: true, want: span(3, 6)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list := newPlanList(t)
+			list.max = 4
+			list.deliver(ranked(1, 6), deliveryKind{})
+			require.Equal(t, span(3, 6), list.matched())
+
+			plan := list.deliver(tt.delivery, deliveryKind{truncated: tt.truncated})
+
+			require.Equal(t, tt.held, plan.Held)
+			require.Equal(t, tt.want, list.matched())
+		})
+	}
+}
+
+// Đã giữ thì bản giao bị cắt không tự thả: phần mới đẩy giá trị cũ ra khỏi bản giao không phải là lý do để gỡ chúng
+// khi chưa ai xác nhận.
+func TestPlanSourceApplyTruncationDoesNotReleaseAHeldList(t *testing.T) {
+	list := newPlanList(t)
+	list.max = 4
+	list.deliver(ranked(1, 6), deliveryKind{})
+	require.True(t, list.deliver(ranked(3, 3), deliveryKind{}).Held)
+
+	plan := list.deliver(ranked(8, 12), deliveryKind{truncated: true})
+	require.True(t, plan.Held)
+	require.Equal(t, 4, plan.Lost)
+	require.Equal(t, span(3, 6), list.matched())
+
+	require.False(t, list.deliver(ranked(8, 12), deliveryKind{truncated: true, accept: plan.Lost}).Held)
+	require.Equal(t, span(9, 12), list.matched())
+}
+
+// Lượt giao lại để khôi phục mang bản chép đang bị cắt cũng không bật cờ giữ.
+func TestPlanSourceApplyTruncatedRestoreDoesNotRaiseHeld(t *testing.T) {
+	list := newPlanList(t)
+	list.max = 4
+	list.deliver(ranked(1, 6), deliveryKind{})
+
+	plan := list.deliver(ranked(8, 12), deliveryKind{restoreOnly: true, truncated: true})
+
+	require.False(t, plan.Held)
+	require.Zero(t, plan.Lost)
 }
 
 func TestPlanSourceApplyExpiryShortenedBelowSevenDaysCountsAsLoss(t *testing.T) {

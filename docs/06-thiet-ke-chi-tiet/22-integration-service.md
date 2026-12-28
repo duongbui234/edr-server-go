@@ -86,6 +86,8 @@
 **Thay đổi 28/12/2026** Theo review độc lập ticket 21 (tự duyệt, 28/12/2026). (1) Server TAXII hay thiết bị đứng giữa làm mật khẩu, token rơi vào log của Integration Service được, bằng cách chép header `Authorization` vào một phản hồi hỏng (đã tái hiện bằng test). Lỗi của client giờ chỉ ghi kiểu lỗi, mỗi yêu cầu một kết nối. Sửa theo: mục 44.1. (2) Thêm trần 100.000 phần tử một trang. Sửa theo: mục 37.4. (3) Trường `secret` của `SaveIocSourceRequest` là `bytes` để hai bên xoá được khỏi bộ nhớ; hợp đồng này chưa phát hành. Sửa theo: mục 41.2. (4) Form sửa nguồn gặp `INTEGRATION_VERSION_CONFLICT` thì tải lại cấu hình, để mở lại form thấy bản mới.
 **Thay đổi 28/12/2026** Theo ticket 22, kéo theo lịch và giao sang bộ phát hiện (tự duyệt, 28/12/2026). Đã có mã: bản chép (mục 36), vòng kéo, mốc, giao và giao lại (mục 38, 39.1–39.4), `mark_ioc_restored` trong `scripts/lab-restore.sh` (mục 44.3), số đo và cấu hình (mục 44), hai RPC của bộ phát hiện ([06.17 mục 20–22](17-ioc.md#20-dữ-liệu)). Chạy sớm vì ticket 22 cần mới đúng: (1) câu nhận việc ở mục 39.1 đã đòi kéo toàn bộ theo đêm (ticket 23). (2) Chốt chặn mất quá nửa và trần nằm trong lần giao (ticket 23, 25): Integration Service ghi `held_*`, số đo và log, nhưng trang chưa hiện, chưa có Áp bản kéo hay Bỏ, chưa có cảnh báo. (3) Thu hồi ở trang IoC ghi trí nhớ thu hồi của danh sách nguồn (một phần ticket 24). Khác bản trước hoặc chốt thêm: (4) lỗi kho trong lượt kéo mang mã `STORE_REJECTED` để được giãn như mọi lỗi. Sửa theo: mục 37.5. (5) Đối tượng lồng quá sâu đọc được `id` vẫn tính là đã thấy. Sửa theo: mục 37.4. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 04.3 mục 7, 8, 9.11, 11.7, `GLOSSARY.md` ("Bản chép nguồn"); việc này giải quyết phần Chưa sửa theo của dòng ticket 21. Chưa sửa theo: [06.19](19-alert-management.md) (hai luật cảnh báo hệ thống, ticket 26).
 
+**Thay đổi 29/12/2026** Theo ticket 25 của Phase 5 (tự duyệt, 29/12/2026). (1) Lần giao bị trần bộ nhớ, trần bản chép hay trần một lần giao cắt bớt thì header mang `truncated`, để Detection engine không coi phần bị cắt là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)). Sửa theo: mục 37.4, 39.4. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2772,6 +2774,8 @@ Authorization: Basic … | Bearer …
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
 | Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
 
+Ba trần cuối (bộ nhớ, lần giao, và trần 100.000 đối tượng của bản chép ở mục 39.4) cắt giá trị trước khi tới Detection engine. Lần giao đó mang `truncated`, để phần bị cắt không bị coi là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)).
+
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
 
 Lượt hỏng vì trần thì không áp gì: bản chép, danh sách và mốc giữ nguyên. Body đọc qua bộ đếm byte nên bom gzip bị cắt ở trần trang.
@@ -2926,6 +2930,8 @@ ORDER BY max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_i
          max(o.modified) DESC, v.value
 LIMIT 100000;
 ```
+
+Header của lần giao đặt `truncated` khi `total` lớn hơn số giá trị được giao, khi bản chép đang đầy (`ioc_source_state.indicators` ≥ 100.000, tức đối tượng cũ đã bị cắt ở lượt này hay lượt trước), hay khi lượt đọc này đã bỏ đối tượng vì trần bộ nhớ. Lượt giao lại `restore_only` đặt theo hai điều kiện đầu.
 
 Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình nguồn. Lần giao chạy trong một giao dịch của Integration Service giữ khoá `FOR SHARE` dòng `ioc_source` suốt lời gọi (hạn 60 giây; `idle_in_transaction_session_timeout` 90 giây), rồi ghi bước 5 và commit. Lấy khoá xong, giao dịch **kiểm lại** `enabled`, `content_version` và `claim_id` trước khi gọi: nguồn có thể vừa bị tắt hay đổi URL sau bước 3. Tắt, đổi cấu hình và xoá lấy khoá xung đột với `FOR SHARE` nên **đợi lần giao đang chạy xong** hoặc trả `SOURCE_BUSY`; sau khi chúng trả lời OK thì không còn gì mới của nguồn được ghi. Lượt giao lại `restore_only` là ngoại lệ: nó chỉ thêm lại thứ bản chép đã có.
 

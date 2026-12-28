@@ -247,6 +247,18 @@ func iocContent(ctx context.Context, tx *sql.Tx, source iocSource, limit int) ([
 	return out, total, nil
 }
 
+// iocTruncated cho biết bản giao có thể thiếu giá trị mà nguồn vẫn đang phát hành (mục 39.4): một lần giao không mang
+// hết bản chép (delivered nhỏ hơn total), hay bản chép đã chạm trần maxMirrorObjects nên đối tượng cũ đã bị cắt, ở lượt
+// này hay lượt trước. Detection engine dựa vào đó để không coi giá trị cũ bị trần cắt là nguồn đã gỡ.
+func iocTruncated(ctx context.Context, tx *sql.Tx, id uuid.UUID, delivered, total int) (bool, error) {
+	var mirrorFull bool
+	if err := tx.QueryRowContext(ctx, `SELECT indicators >= $2 FROM ioc_source_state WHERE source_id = $1`,
+		id, maxMirrorObjects).Scan(&mirrorFull); err != nil {
+		return false, fmt.Errorf("đọc cỡ bản chép: %w", err)
+	}
+	return total > delivered || mirrorFull, nil
+}
+
 // iocSkippedCounts đếm lý do bỏ của bản chép theo mã, cộng số đối tượng hỏng.
 func iocSkippedCounts(ctx context.Context, tx *sql.Tx, id uuid.UUID, badCode string) (map[string]int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT code, count(*) FROM ioc_source_object, unnest(skipped) AS code

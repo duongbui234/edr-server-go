@@ -351,7 +351,12 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	if err != nil {
 		return false, err
 	}
-	resp, err := l.send(ctx, source, values, false)
+	truncated, err := iocTruncated(txCtx, tx, job.id, len(values), total)
+	if err != nil {
+		return false, err
+	}
+	// result.Dropped > 0: lượt đọc này đã bỏ đối tượng cũ vì trần bộ nhớ, và lượt toàn bộ xoá chúng khỏi bản chép.
+	resp, err := l.send(ctx, source, values, &devv1.SourceIocHeader{Truncated: truncated || result.Dropped > 0})
 	if err != nil {
 		return false, &deliveryError{err: err}
 	}
@@ -384,8 +389,9 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 
 // send gửi cả danh sách của source cho Detection engine theo từng khối và trả phản hồi.
 //
-// Tham số: source là cấu hình đang khoá; values đọc từ bản chép; restoreOnly là lượt giao lại, không gỡ gì.
-func (l *IocLoop) send(ctx context.Context, source iocSource, values []iocValue, restoreOnly bool) (*devv1.ApplySourceIocListResponse, error) {
+// Tham số: source là cấu hình đang khoá; values đọc từ bản chép; header mang sẵn các cờ riêng của lượt giao
+// (restore_only: lượt giao lại, không gỡ gì; truncated: trần đã cắt bớt giá trị), send điền phần còn lại rồi gửi.
+func (l *IocLoop) send(ctx context.Context, source iocSource, values []iocValue, header *devv1.SourceIocHeader) (*devv1.ApplySourceIocListResponse, error) {
 	if l.detection == nil {
 		return nil, status.Error(codes.Unavailable, "chưa khai EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR")
 	}
@@ -398,14 +404,10 @@ func (l *IocLoop) send(ctx context.Context, source iocSource, values []iocValue,
 	if err != nil {
 		return nil, err
 	}
-	err = call.Send(&devv1.ApplySourceIocListRequest{Part: &devv1.ApplySourceIocListRequest_Header{Header: &devv1.SourceIocHeader{
-		SourceId:    source.ID.String(),
-		SourceName:  source.Name,
-		MaxIocs:     count(source.MaxIocs),
-		ValueCount:  count(len(values)),
-		RequestId:   uuid.NewString(), // Actor vắng: Detection engine ghi là system/integration-service.
-		RestoreOnly: restoreOnly,
-	}}})
+	header.SourceId, header.SourceName = source.ID.String(), source.Name
+	header.MaxIocs, header.ValueCount = count(source.MaxIocs), count(len(values))
+	header.RequestId = uuid.NewString() // Actor vắng: Detection engine ghi là system/integration-service.
+	err = call.Send(&devv1.ApplySourceIocListRequest{Part: &devv1.ApplySourceIocListRequest_Header{Header: header}})
 	for chunk := range slices.Chunk(values, detection.SourceIocChunkSize) {
 		if err != nil {
 			break
@@ -481,11 +483,16 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	values, _, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
+	values, total, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
 	if err != nil {
 		return err
 	}
-	if _, err := l.send(ctx, source, values, true); err != nil {
+	// Bản chép bị cắt cũng không được làm lượt giao lại bật cờ giữ.
+	truncated, err := iocTruncated(txCtx, tx, id, len(values), total)
+	if err != nil {
+		return err
+	}
+	if _, err := l.send(ctx, source, values, &devv1.SourceIocHeader{RestoreOnly: true, Truncated: truncated}); err != nil {
 		return &deliveryError{err: err}
 	}
 	return nil
