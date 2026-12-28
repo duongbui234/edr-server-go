@@ -4051,7 +4051,7 @@ type SourceIocHeader struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	SourceId          string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`                                 // UUID nguồn ở Integration Service.
 	SourceName        string                 `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`                           // Tên danh sách, 1 đến 100 ký tự; đổi tên nguồn thì danh sách đổi theo.
-	MaxIocs           uint32                 `protobuf:"varint,3,opt,name=max_iocs,json=maxIocs,proto3" json:"max_iocs,omitempty"`                                   // Trần của nguồn, 1.000 đến 40.000.
+	MaxIocs           uint32                 `protobuf:"varint,3,opt,name=max_iocs,json=maxIocs,proto3" json:"max_iocs,omitempty"`                                   // Trần của nguồn, 1 đến 40.000.
 	ValueCount        uint32                 `protobuf:"varint,4,opt,name=value_count,json=valueCount,proto3" json:"value_count,omitempty"`                          // Tổng số giá trị ở các chunk, 0 đến 100.000.
 	AcceptRemovalUpTo uint32                 `protobuf:"varint,5,opt,name=accept_removal_up_to,json=acceptRemovalUpTo,proto3" json:"accept_removal_up_to,omitempty"` // Số giá trị Administrator đã đồng ý cho mất khi xác nhận bản chờ; 0 khi không xác nhận.
 	// Người làm, ghi vào kiểm toán: người xác nhận, hoặc actor rỗng khi là vòng kéo (ghi là system/integration-service).

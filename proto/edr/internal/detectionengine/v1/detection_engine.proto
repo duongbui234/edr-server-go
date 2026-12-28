@@ -638,7 +638,7 @@ message ApplySourceIocListRequest {
 message SourceIocHeader {
   string source_id = 1; // UUID nguồn ở Integration Service.
   string source_name = 2; // Tên danh sách, 1 đến 100 ký tự; đổi tên nguồn thì danh sách đổi theo.
-  uint32 max_iocs = 3; // Trần của nguồn, 1.000 đến 40.000.
+  uint32 max_iocs = 3; // Trần của nguồn, 1 đến 40.000.
   uint32 value_count = 4; // Tổng số giá trị ở các chunk, 0 đến 100.000.
   uint32 accept_removal_up_to = 5; // Số giá trị Administrator đã đồng ý cho mất khi xác nhận bản chờ; 0 khi không xác nhận.
   // Người làm, ghi vào kiểm toán: người xác nhận, hoặc actor rỗng khi là vòng kéo (ghi là system/integration-service).

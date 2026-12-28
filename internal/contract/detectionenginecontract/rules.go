@@ -220,7 +220,7 @@ const (
 	MaxSourceIocs      = 40_000  // Dòng chưa hết hạn của mọi danh sách nguồn cộng lại (Đ54).
 	MaxSourceDelivery  = 100_000 // Giá trị nhiều nhất của một lần giao, cũng là trần giữ ở bản chép (06.22 mục 39.4).
 	SourceIocChunkSize = 2_000   // Giá trị nhiều nhất của một chunk; vừa giới hạn 4 MiB của một thông điệp gRPC.
-	MinSourceCap       = 1_000   // Trần khai nhỏ nhất của một nguồn (06.22 mục 36, cột max_iocs).
+	MinSourceCap       = 1       // Trần khai nhỏ nhất của một nguồn, bằng CHECK của cột ioc_source.max_iocs (06.22 mục 36).
 	// MaxIocDescription là số ký tự nhiều nhất của mô tả một IoC, bằng CHECK của bảng ioc_entry.
 	MaxIocDescription = 500
 )
