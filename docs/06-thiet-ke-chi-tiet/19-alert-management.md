@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 tới 7 của mục 14 (nhận và lưu, danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái, trang Cảnh báo, khuôn chung ở bên gửi, đọc sự kiện gốc, xuất CEF và STIX). **Phần email (mục 16–29, Phase 5 Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập, chưa có mã.**
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 tới 7 của mục 14 (nhận và lưu, danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái, trang Cảnh báo, khuôn chung ở bên gửi, đọc sự kiện gốc, xuất CEF và STIX). **Phần email (mục 16–29, Phase 5 Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập, đã có mã (ticket 12–17 của Phase 5) và đã kiểm trên lab (ticket 18).**
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -81,6 +81,8 @@
 **Thay đổi 28/12/2026** Theo [ticket 17 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/17-lich-su-gui-30-ngay.md) (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Trang Quy tắc email có cột "Gửi 24 giờ qua" lấy từ `rule-health` và liên kết tới trang Lịch sử email, giải quyết phần "cột tình trạng gửi" ở (4) của dòng ticket 13 phía trên. Sửa theo: không cần. Chưa sửa theo: không có.
 
 **Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 2 (tự duyệt, 28/12/2026). (1) Số cảnh báo chưa xét được gồm cả dòng đang chờ cây mà lượt xét lại hỏng. Sửa theo: mục 19.2. (2) Quy tắc, cập nhật và thư báo bị bên gửi từ chối được đếm ở `edr_alert_email_refused_total`. Sửa theo: mục 25. (3) `ListEmailRulesResponse` thêm `server_time` (trường 9), để Console không so giờ máy chủ với đồng hồ trình duyệt. Sửa theo: mục 22.1, 23, `proto/`, `gen/`. Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Ticket 18 của Phase 5, nghiệm thu Đợt 2 (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) `lab-smoke` đưa thư về một cảnh báo Nghiêm trọng của KT-05 tới máy chủ thư giả và đo độ trễ; `lab-console` đi từ khai máy chủ thư tới mở cảnh báo bằng liên kết trong thư, với ba vai trò; `lab-upgrade` nâng từ cuối Đợt 1 theo mục 25, lùi không chạy `goose down` rồi lên lại. Số đo ở [06.22 mục 32](22-integration-service.md#32-email-kiểm-tra-bản-nháp). (2) Ca giết tiến trình chạy bằng tiến trình thật ở test tích hợp (`email_process_test.go`), không phải ở lab. Sửa theo: dòng Trạng thái. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 

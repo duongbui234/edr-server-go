@@ -77,6 +77,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 28/12/2026 (v1.32).** Theo ticket 17 của Phase 5: lịch sử gửi email 30 ngày, tình trạng gửi theo quy tắc, việc dọn lịch sử cũ và trang `/email-history` đã có. Không thêm container, topic, kho hay sơ đồ. Sửa theo: mục 7 (bảng khối), 8.1, 9.12, 11.7. Chưa sửa theo: không.
 
+**Thay đổi 28/12/2026 (v1.33).** Theo ticket 18 của Phase 5 (nghiệm thu Đợt 2 trên lab): đường email đã kiểm từ đầu tới cuối. Không thêm container, topic hay kho. Sơ đồ giữ nguyên: không hình nào còn nét đứt cho đường email. Sửa theo: mục 1 (bảng khối), 7, 9.12. Chưa sửa theo: không.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -88,7 +90,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S1 Tiếp nhận, quản lý Agent | Cấp danh tính, giữ kết nối, nhận sự kiện không mất không trùng | Đã có, kể cả lệnh, policy, tệp cách ly, khôi phục tệp, huỷ đăng ký và mã gỡ |
 | S2 Lưu trữ, tìm kiếm | Chuẩn hoá theo OCSF, ghi ClickHouse, tra cứu | Đã có, gồm ngôn ngữ truy vấn, xuất tệp và cây tiến trình |
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
-| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
+| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái, xuất và quy tắc email |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
 | S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp: tình trạng SIEM, khai đích, gửi bản thử, gửi cảnh báo tới SIEM, gửi lại khi đứt, gửi lại một khoảng theo yêu cầu và cảnh báo hệ thống khi SIEM hỏng. Quy tắc email và hàng chờ đã có ở Alert Management, việc gửi email và lịch sử gửi ở Integration Service; kéo IoC ở Phase 5, báo cáo ở Phase 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
@@ -156,7 +158,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | ① Agent | Agent Gateway, cổng 8443 | TLS lúc đăng ký, mTLS cho phiên và tải tệp | Đã có |
 | ② Trình duyệt của SOC, quản trị viên | API Gateway, cổng 443 | HTTPS | Đã có |
 | ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Đã có (Phase 5, Đợt 1) |
-| ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Phase 5 |
+| ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Đã có (Phase 5, Đợt 2) |
 | ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp ở Phase 3, kéo về ở Phase 5 |
 | ⑥ Nguồn gói cập nhật | Update Service, hoặc người vận hành nhập tệp | HTTPS hoặc tệp có ký | Phase 6 |
 
@@ -478,7 +480,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1, dòng CEF có số Máy, tên Máy và giá trị IoC, dựng bằng hàm dùng chung với phần gửi SIEM sau này (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8 đã có: chọn mọi nhóm hay một nhóm (gồm cả nhóm con) và chọn nguồn; Agent Management trả cây nhóm cho Alert Management. Bước 9 đã có phần của Alert Management (đồng bộ cây nhóm, xếp hàng trong giao dịch nhận, xét lại theo cây mới, giao, đối soát, thư báo nhóm không còn, cảnh báo hệ thống); Integration Service đã nhận và gửi thư: Nghiêm trọng gửi ngay trong trần, còn lại gom, thử lại tới 24 giờ, thư báo nhóm không còn. Trang lịch sử gửi, tình trạng theo quy tắc và việc dọn lịch sử quá 30 ngày đã có; cả đường chưa kiểm trên lab. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md), [06.22 mục 19–32](06-thiet-ke-chi-tiet/22-integration-service.md#19-email-đợt-2-mục-tiêu-và-ranh-giới).
+**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1, dòng CEF có số Máy, tên Máy và giá trị IoC, dựng bằng hàm dùng chung với phần gửi SIEM sau này (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8 đã có: chọn mọi nhóm hay một nhóm (gồm cả nhóm con) và chọn nguồn; Agent Management trả cây nhóm cho Alert Management. Bước 9 đã có phần của Alert Management (đồng bộ cây nhóm, xếp hàng trong giao dịch nhận, xét lại theo cây mới, giao, đối soát, thư báo nhóm không còn, cảnh báo hệ thống); Integration Service đã nhận và gửi thư: Nghiêm trọng gửi ngay trong trần, còn lại gom, thử lại tới 24 giờ, thư báo nhóm không còn. Trang lịch sử gửi, tình trạng theo quy tắc và việc dọn lịch sử quá 30 ngày đã có. Cả đường đã kiểm trên lab: `lab-smoke` đưa thư về một cảnh báo Nghiêm trọng của KT-05 tới máy chủ thư giả, `lab-console` đi từ khai máy chủ tới mở cảnh báo bằng liên kết trong thư, `lab-upgrade` nâng từ Đợt 1 và lùi về. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md), [06.22 mục 19–32](06-thiet-ke-chi-tiet/22-integration-service.md#19-email-đợt-2-mục-tiêu-và-ranh-giới).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

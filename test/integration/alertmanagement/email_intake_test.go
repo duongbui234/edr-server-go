@@ -224,6 +224,26 @@ func TestIntakeKeepsRulesVersionForRecheck(t *testing.T) {
 	require.EqualValues(t, 1, l.matches(t, "rule_id = '"+before.GetRuleId()+"'"), "sửa người nhận không làm mất dòng xét lại")
 }
 
+// TestSavingARuleDoesNotRescanOldAlerts: lưu một quy tắc, mới hay sửa, không tự xét lại cảnh báo đã lưu; chỉ bản tin
+// tới sau lúc lưu mới khớp (Q34). Không có điều này thì hạ mức của một quy tắc là gửi thư về mọi cảnh báo cũ.
+func TestSavingARuleDoesNotRescanOldAlerts(t *testing.T) {
+	t.Parallel()
+	l := newMailLab(t)
+	// Quy tắc chỉ nhận mức Nghiêm trọng, nên cảnh báo mức Trung bình của bản tin đầu không khớp.
+	rule := l.rule(t, func(s *alertsv1.EmailRuleSpec) { s.MinSeverity = alertcontract.SeverityCritical })
+	l.apply(t, l.message(t, 1, nil))
+	require.Zero(t, l.matches(t, "true"))
+
+	// Hạ mức của quy tắc cũ và thêm một quy tắc khớp được, rồi chạy cả lượt xét lại.
+	l.update(t, rule, func(s *alertsv1.EmailRuleSpec) { s.MinSeverity = alertcontract.SeverityMedium })
+	l.rule(t, nil)
+	require.NoError(t, l.store.RecheckEmail(t.Context(), sql.NullInt64{}))
+	require.Zero(t, l.matches(t, "true"), "lưu quy tắc không xét lại cảnh báo cũ")
+
+	l.apply(t, l.message(t, 1, nil))
+	require.EqualValues(t, 2, l.matches(t, "delivery = 'pending'"), "bản tin mới thì cả hai quy tắc khớp")
+}
+
 // TestAppliedPositionKeepsTopicTime: giờ broker của bản ghi đi theo dòng khớp, để đo độ trễ từ topic tới hộp thư.
 func TestAppliedPositionKeepsTopicTime(t *testing.T) {
 	t.Parallel()

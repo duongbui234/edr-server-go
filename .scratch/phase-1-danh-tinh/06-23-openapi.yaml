@@ -3504,6 +3504,384 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /integrations:
+    get:
+      summary: Tình trạng các kết nối ra ngoài
+      description: Khoá smtp là tình trạng gửi email, không có địa chỉ hay cấu hình nào. Khoá siem theo 06.22 mục 9.2,
+        chưa chép khuôn vào đây.
+      operationId: getIntegrations
+      x-internal-rpc: GetOverview
+      x-edr-action: integrations.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Tình trạng SIEM và email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [siem, smtp]
+                properties:
+                  siem: {type: object}
+                  smtp:
+                    description: null khi Integration Service bản cũ hơn chưa trả.
+                    oneOf:
+                    - $ref: '#/components/schemas/SmtpStatus'
+                    - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /integrations/smtp:
+    get:
+      summary: Cấu hình máy chủ email, không có mật khẩu
+      operationId: getSmtpConfig
+      x-internal-rpc: GetSmtpConfig
+      x-edr-action: integrations.write
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Cấu hình đang lưu; version 0 là chưa khai.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmtpConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+    put:
+      summary: Lưu, bật hoặc tắt máy chủ email
+      operationId: saveSmtpConfig
+      x-internal-rpc: SaveSmtpConfig
+      x-edr-action: integrations.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Thân tối đa 128 KiB. Vắng ca_pem là giữ CA đã lưu; vắng hay null password là giữ mật khẩu đã lưu.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmtpSave'
+      responses:
+        '200':
+          description: Đã lưu; trả số bản mới.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmtpSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: INTEGRATION_VERSION_CONFLICT, hoặc chưa khai địa chỉ Web Console khi bật.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: VALIDATION_FAILED kèm fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /integrations/smtp/test:
+    post:
+      summary: Gửi một thư thử bằng cấu hình đã lưu
+      operationId: testSmtp
+      x-internal-rpc: TestSmtp
+      x-edr-action: integrations.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Địa chỉ nhận thư thử.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmtpTest'
+      responses:
+        '200':
+          description: Kết quả gửi. Máy chủ từ chối vẫn là 200 kèm error_code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmtpTestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Chưa khai máy chủ email.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Địa chỉ nhận sai.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /email-rules:
+    get:
+      summary: Quy tắc email và tình trạng phần chờ giao
+      operationId: listEmailRules
+      x-internal-rpc: ListEmailRules
+      x-edr-action: email_rules.write
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Mọi quy tắc, có địa chỉ người nhận.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailRuleList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+    post:
+      summary: Tạo quy tắc email
+      operationId: createEmailRule
+      x-internal-rpc: CreateEmailRule
+      x-edr-action: email_rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Thân tối đa 8 KiB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRuleInput'
+      responses:
+        '201':
+          description: Quy tắc đã tạo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailRule'
+        '400':
+          description: INVALID_REQUEST, hoặc VALIDATION_FAILED kèm fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: EMAIL_RULE_NAME, EMAIL_RULE_LIMIT hoặc GROUP_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /email-rules/{rule_id}:
+    put:
+      summary: Sửa, bật hoặc tắt quy tắc email
+      operationId: updateEmailRule
+      x-internal-rpc: UpdateEmailRule
+      x-edr-action: email_rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - {name: rule_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        description: Như khi tạo, thêm revision đang thấy.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRuleUpdate'
+      responses:
+        '200':
+          description: Quy tắc sau khi sửa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailRule'
+        '400':
+          description: INVALID_REQUEST, hoặc VALIDATION_FAILED kèm fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: VERSION_CONFLICT, EMAIL_RULE_NAME hoặc GROUP_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+    delete:
+      summary: Xoá quy tắc email
+      operationId: deleteEmailRule
+      x-internal-rpc: DeleteEmailRule
+      x-edr-action: email_rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - {name: rule_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: revision, in: query, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '204':
+          description: Đã xoá. Thư đã xếp trước đó vẫn được gửi.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: VERSION_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /email-history/search:
+    post:
+      summary: Tìm lịch sử gửi email 30 ngày
+      operationId: searchEmailHistory
+      x-internal-rpc: SearchEmailHistory
+      x-edr-action: email_rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Dùng POST để địa chỉ người nhận không nằm trong URL. Trường nào cũng bỏ trống được.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailHistorySearch'
+      responses:
+        '200':
+          description: Một trang; trang đầu kèm mọi dòng đang chờ (tối đa 500).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailHistoryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Ô lọc sai, kèm fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /email-history/rule-health:
+    get:
+      summary: Tình trạng gửi theo từng quy tắc
+      operationId: getEmailRuleHealth
+      x-internal-rpc: GetEmailRuleHealth
+      x-edr-action: email_rules.write
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Quy tắc có thư trong 24 giờ hay đang chờ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailRuleHealthList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
+  /email-history/{entry_id}:
+    get:
+      summary: Nội dung một dòng lịch sử
+      operationId: getEmailHistoryItem
+      x-internal-rpc: GetEmailHistoryItem
+      x-edr-action: email_rules.write
+      x-edr-activity: interactive
+      parameters:
+      - {name: entry_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: page_token, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Cảnh báo của thư đó, 100 mục một trang.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailHistoryItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Dòng không còn trong lịch sử.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: page_token sai.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EmailUnavailable'
 components:
   securitySchemes:
     UserSession:
@@ -3572,6 +3950,183 @@ components:
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
   schemas:
+    SmtpStatus:
+      type: object
+      required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,
+        failed_24h, stale, updated_at]
+      properties:
+        state: {type: string, enum: [not_configured, disabled, connected, reconnecting, secret_required]}
+        last_success_at: {type: [string, 'null'], format: date-time}
+        last_error_code: {type: string}
+        last_error_at: {type: [string, 'null'], format: date-time}
+        failing_since: {type: [string, 'null'], format: date-time}
+        waiting_emails: {type: integer, minimum: 0}
+        oldest_waiting_at: {type: [string, 'null'], format: date-time}
+        failed_24h: {type: integer, minimum: 0}
+        stale: {type: boolean}
+        updated_at: {type: [string, 'null'], format: date-time}
+    SmtpConfig:
+      type: object
+      required: [version, host, port, tls_mode, ca, username, has_password, secret_readable, from_address, enabled]
+      properties:
+        version: {type: integer, minimum: 0, description: 0 là chưa khai; gửi lại khi lưu.}
+        host: {type: string}
+        port: {type: integer, minimum: 0, maximum: 65535}
+        tls_mode: {type: string, enum: ['', implicit, starttls]}
+        ca: {type: array, description: CA nội bộ; rỗng là dùng CA của hệ thống., items: {type: object}}
+        username: {type: string, description: Rỗng là không đăng nhập.}
+        has_password: {type: boolean}
+        secret_readable: {type: boolean, description: false là phải nhập lại mật khẩu.}
+        from_address: {type: string}
+        enabled: {type: boolean}
+    SmtpSave:
+      type: object
+      additionalProperties: false
+      required: [version, host, port, tls_mode, username, from_address, enabled]
+      properties:
+        version: {type: integer, minimum: 0}
+        host: {type: string}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        tls_mode: {type: string, enum: [implicit, starttls]}
+        ca_pem: {type: string, description: Chuỗi rỗng là dùng CA của hệ thống.}
+        username: {type: string}
+        password: {type: [string, 'null'], writeOnly: true}
+        from_address: {type: string}
+        enabled: {type: boolean}
+    SmtpSaved:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer, minimum: 1}
+    SmtpTest:
+      type: object
+      additionalProperties: false
+      required: [recipient]
+      properties:
+        recipient: {type: string, maxLength: 254}
+    SmtpTestResult:
+      type: object
+      required: [accepted, code, error_code]
+      properties:
+        accepted: {type: boolean, description: Máy chủ đã nhận; không nghĩa là thư tới hộp.}
+        code: {type: string, description: Mã EDR-TEST-… ghi trong thư; rỗng khi không nhận.}
+        error_code: {type: string, description: Mã ở 06.22 mục 21.2; rỗng khi được nhận.}
+    EmailRuleInput:
+      type: object
+      additionalProperties: false
+      required: [name, min_severity, group_id, sources, recipients, digest_minutes, enabled]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        min_severity: {type: integer, minimum: 2, maximum: 5}
+        group_id: {type: string, description: Rỗng là mọi nhóm; chọn một nhóm thì gồm cả nhóm con.}
+        sources: {type: array, minItems: 1, items: {type: string, enum: [rule, ioc, endpoint, system]}}
+        recipients: {type: array, items: {type: string, maxLength: 254}, description: 1–20 địa chỉ khác nhau.}
+        digest_minutes: {type: integer, minimum: 1, maximum: 5}
+        enabled: {type: boolean}
+    EmailRuleUpdate:
+      allOf:
+      - $ref: '#/components/schemas/EmailRuleInput'
+      - type: object
+        required: [revision]
+        properties:
+          revision: {type: integer, minimum: 1}
+    EmailRule:
+      allOf:
+      - $ref: '#/components/schemas/EmailRuleInput'
+      - type: object
+        required: [rule_id, revision, updated_at, group_name, group_deleted]
+        properties:
+          rule_id: {type: string, format: uuid}
+          revision: {type: integer, minimum: 1}
+          updated_at: {type: string, format: date-time}
+          group_name: {type: string}
+          group_deleted: {type: boolean}
+    EmailRuleList:
+      type: object
+      required: [rules, max_rules, pending_matches, oldest_pending_at, group_synced_at, changes_pending,
+        undelivered_matches, unevaluated_alerts, server_time]
+      properties:
+        rules: {type: array, items: {$ref: '#/components/schemas/EmailRule'}}
+        max_rules: {type: integer}
+        pending_matches: {type: integer, minimum: 0}
+        oldest_pending_at: {type: [string, 'null'], format: date-time}
+        group_synced_at: {type: [string, 'null'], format: date-time}
+        changes_pending: {type: boolean}
+        undelivered_matches: {type: integer, minimum: 0}
+        unevaluated_alerts: {type: integer, minimum: 0}
+        # Giờ Alert Management lúc đọc; null khi Alert Management còn bản chưa gửi trường này.
+        server_time: {type: [string, 'null'], format: date-time}
+    EmailHistorySearch:
+      type: object
+      additionalProperties: false
+      properties:
+        recipient: {type: string, maxLength: 254}
+        rule_id: {type: string}
+        result: {type: string, enum: ['', waiting, sent, possibly_duplicate, failed, too_old, closed, removed]}
+        page_size: {type: integer, minimum: 0, maximum: 100, description: 0 lấy 50.}
+        page_token: {type: string}
+    EmailHistoryEntry:
+      type: object
+      required: [entry_id, created_at, rule_id, rule_name, recipient, alert_count, result, notice, error_code,
+        finished_at, top_severity]
+      properties:
+        entry_id: {type: integer}
+        created_at: {type: string, format: date-time}
+        rule_id: {type: string, format: uuid}
+        rule_name: {type: string}
+        recipient: {type: string}
+        alert_count: {type: integer, minimum: 0}
+        result: {type: string, enum: [waiting, sent, possibly_duplicate, failed, too_old, closed, removed]}
+        notice: {type: boolean, description: Thư báo nhóm không còn.}
+        error_code: {type: string}
+        finished_at: {type: [string, 'null'], format: date-time}
+        top_severity: {type: integer, minimum: 0, maximum: 5}
+    EmailHistoryPage:
+      type: object
+      required: [entries, next_page_token, waiting_truncated]
+      properties:
+        entries: {type: array, items: {$ref: '#/components/schemas/EmailHistoryEntry'}}
+        next_page_token: {type: string}
+        waiting_truncated: {type: boolean}
+    EmailHistoryItem:
+      type: object
+      required: [entry, alerts, next_page_token, smtp_code, attempts]
+      properties:
+        entry: {$ref: '#/components/schemas/EmailHistoryEntry'}
+        alerts:
+          type: array
+          items:
+            type: object
+            required: [alert_id, detection_name, severity_id, hostnames, closed, matched_at, unknown_attempts,
+              error_code, notice_group]
+            properties:
+              alert_id: {type: string, description: Hex 64 ký tự; rỗng ở thư báo.}
+              detection_name: {type: string}
+              severity_id: {type: integer}
+              hostnames: {type: array, items: {type: string}}
+              closed: {type: boolean}
+              matched_at: {type: string, format: date-time}
+              unknown_attempts: {type: integer}
+              error_code: {type: string}
+              notice_group: {type: string}
+        next_page_token: {type: string}
+        smtp_code: {type: integer}
+        attempts: {type: integer}
+    EmailRuleHealthList:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          items:
+            type: object
+            required: [rule_id, waiting, failed_24h, rejected_recipients_24h, last_sent_at]
+            properties:
+              rule_id: {type: string, format: uuid}
+              waiting: {type: integer}
+              failed_24h: {type: integer}
+              rejected_recipients_24h: {type: integer}
+              last_sent_at: {type: [string, 'null'], format: date-time}
     IocList:
       type: object
       required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded]
@@ -4774,6 +5329,13 @@ components:
       - allowed_admin_cidrs
       additionalProperties: false
   responses:
+    EmailUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Alert Management, Integration Service hay database của chúng không sẵn
+        sàng, hoặc không ghi được kiểm toán.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     EventConcurrencyLimit:
       description: EVENT_USER_QUERY_LIMIT (hai lượt mỗi người) hoặc EVENT_GLOBAL_QUERY_LIMIT (tám lượt trong lab).
       content:

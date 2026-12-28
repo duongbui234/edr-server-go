@@ -122,6 +122,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 17 của Phase 5 (tự duyệt, 28/12/2026, [06.22 mục 25.3](22-integration-service.md#253-rest)): `POST /email-history/search`, `GET /email-history/{entry_id}` và `GET /email-history/rule-health` đòi `email_rules.write`, đã có mã. Sửa theo: không cần sửa bảng quyền ở mục 1.2. Chưa sửa theo: mục 3 và OpenAPI nháp cho mọi tuyến email.
 
+**Thay đổi 28/12/2026** Ticket 18 của Phase 5 (tự duyệt, 28/12/2026). (1) Ghi các tuyến email vào hợp đồng dùng chung, giải quyết phần email của hai dòng “Chưa sửa theo” ở trên. Sửa theo: mục 3 (Phần bổ sung Phase 5) và OpenAPI nháp, gồm cả `GET /integrations`. Chưa sửa theo: tuyến `/integrations/siem…` chưa có trong OpenAPI nháp và mục 3; bảng RPC ở mục 1.1 chưa có RPC của Integration Service.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1073,6 +1075,23 @@ message ExportAuditRecordsResponse {
   repeated AuditRecord items = 1; // Một lô, mới nhất trước, tối đa 500 dòng.
 }
 ```
+
+### Phần bổ sung Phase 5
+
+Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223-rest-và-quyền) (quy tắc) và [06.22 mục 25.3](22-integration-service.md#253-rest) (máy chủ thư, lịch sử), đã duyệt và đã có mã. Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). `email_rules.write` và `integrations.write` chỉ Administrator có và đòi phạm vi toàn bộ nhóm; Identity & Access kiểm vai trò, service giữ dữ liệu kiểm lại vai trò và phạm vi. Mọi tuyến `POST`, `PUT` và `DELETE` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
+| --- | --- | --- |
+| `GET /integrations` | `integrations.read` (ba vai trò) | Tình trạng SIEM (`siem`) và email (`smtp`), không có địa chỉ hay cấu hình. |
+| `GET`, `PUT /integrations/smtp` | `integrations.write` | Cấu hình máy chủ thư. Không lượt đọc nào trả mật khẩu; vắng `password` khi lưu là giữ mật khẩu cũ. Thân của `PUT` tối đa 128 KiB. |
+| `POST /integrations/smtp/test` | `integrations.write` | Gửi một thư thử bằng cấu hình đã lưu. |
+| `GET`, `POST /email-rules` | `email_rules.write` | Mọi quy tắc và tình trạng phần chờ giao; tạo quy tắc (201). Đọc cũng đòi quyền ghi vì có địa chỉ người nhận. |
+| `PUT`, `DELETE /email-rules/{rule_id}` | `email_rules.write` | Sửa mang `revision` trong thân, xoá mang `?revision=`. Thân tối đa 8 KiB. |
+| `POST /email-history/search` | `email_rules.write` | Lịch sử gửi 30 ngày. Dùng `POST` để địa chỉ người nhận không nằm trong URL. |
+| `GET /email-history/{entry_id}` | `email_rules.write` | Cảnh báo của một thư, 100 mục một trang. |
+| `GET /email-history/rule-health` | `email_rules.write` | Số thư chờ, hỏng và bị từ chối theo quy tắc. |
+
+Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 
 ## 4. Kiểm toán, outbox và thu hồi khẩn cấp
 
