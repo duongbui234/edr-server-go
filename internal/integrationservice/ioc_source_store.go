@@ -85,6 +85,10 @@ type iocView struct {
 	inList        int64          // Số dòng chưa hết hạn của danh sách.
 	dropped       int64          // Bị bỏ vì trần.
 	skipped       map[string]int // Mã lý do → số.
+	heldSince     sql.NullTime   // Bản kéo chờ xác nhận bắt đầu chờ lúc nào; NULL: không có bản chờ.
+	heldCurrent   sql.NullInt64  // Số đang được đối chiếu lúc bị giữ.
+	heldRemoving  sql.NullInt64  // Số sẽ mất nếu xác nhận.
+	heldFullID    uuid.NullUUID  // Lần kéo toàn bộ của bản đang chờ, là pull_id người bấm gửi lại.
 }
 
 // IocSources đọc mọi nguồn kèm tình trạng, theo tên (nhiều nhất contract.MaxIocSources dòng).
@@ -93,7 +97,8 @@ func (s *Store) IocSources(ctx context.Context) ([]iocView, error) {
 			COALESCE(s.secret_key_version, ''), s.ca_pem, s.interval_seconds, s.validity_days, s.severity_sha256,
 			s.severity_sha1, s.severity_md5, s.severity_ip, s.max_iocs, s.enabled, s.content_version, s.tested_version,
 			s.version, t.enabled_at, t.last_ok_at, t.last_attempt_at, t.last_error_code, t.last_error_at,
-			t.failing_since, t.indicators, t.accepted, t.in_list, t.dropped, t.skipped
+			t.failing_since, t.indicators, t.accepted, t.in_list, t.dropped, t.skipped, t.held_since, t.held_current,
+			t.held_removing, t.held_full_id
 		FROM ioc_source AS s JOIN ioc_source_state AS t USING (source_id) ORDER BY lower(s.name), s.source_id`)
 	if err != nil {
 		return nil, fmt.Errorf("đọc các nguồn IoC: %w", err)
@@ -104,7 +109,8 @@ func (s *Store) IocSources(ctx context.Context) ([]iocView, error) {
 		var v iocView
 		var skipped []byte
 		v.source, err = scanIocSource(rows, &v.enabledAt, &v.lastOKAt, &v.lastAttemptAt, &v.lastErrorCode, &v.lastErrorAt,
-			&v.failingSince, &v.indicators, &v.accepted, &v.inList, &v.dropped, &skipped)
+			&v.failingSince, &v.indicators, &v.accepted, &v.inList, &v.dropped, &skipped, &v.heldSince, &v.heldCurrent,
+			&v.heldRemoving, &v.heldFullID)
 		if err != nil {
 			return nil, fmt.Errorf("đọc các nguồn IoC: %w", err)
 		}

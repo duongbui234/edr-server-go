@@ -282,6 +282,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		SmtpChanged:   emailHealth.Notify, // Lưu xong thì thăm dò ngay.
 		EmailQueued:   emailSender.Queued, // Nhận xong thì gửi ngay.
 		IocMetrics:    iocMetrics,         // Đếm lượt kéo thử.
+		Detection:     iocDetection,       // Áp bản kéo chờ; nil: trả chưa dùng được.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
@@ -362,7 +363,7 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.IocSourceService_TestIocSource_FullMethodName:       {mtls.APIGateway}, // Kéo thử.
 		integrationv1.IocSourceService_SetIocSourceEnabled_FullMethodName: {mtls.APIGateway}, // Bật, tắt.
 		integrationv1.IocSourceService_DeleteIocSource_FullMethodName:     {mtls.APIGateway}, // Xoá; chưa làm.
-		integrationv1.IocSourceService_DecideIocPull_FullMethodName:       {mtls.APIGateway}, // Quyết bản kéo chờ; chưa làm.
+		integrationv1.IocSourceService_DecideIocPull_FullMethodName:       {mtls.APIGateway}, // Áp hoặc bỏ bản kéo chờ.
 
 		integrationv1.EmailDeliveryService_DeliverEmailMatches_FullMethodName:   {mtls.AlertManagement}, // Giao cảnh báo.
 		integrationv1.EmailDeliveryService_ReconcileEmailMatches_FullMethodName: {mtls.AlertManagement}, // Đối soát.

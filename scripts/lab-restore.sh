@@ -199,7 +199,7 @@ if [[ "$service" == integration-service ]]; then
 -- name: mark_ioc_restored
 UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
   next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
-  held_full_id = NULL, held_stale = false, claim_id = NULL, claimed_until = NULL;
+  held_full_id = NULL, held_stale = false, alerted_held = false, claim_id = NULL, claimed_until = NULL;
 SQL
   echo "✔ đã đánh dấu bản chép nguồn IoC phải kéo lại toàn bộ"
 fi

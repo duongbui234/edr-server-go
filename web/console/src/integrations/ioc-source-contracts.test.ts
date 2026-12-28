@@ -19,7 +19,7 @@ describe("tình trạng nguồn IoC", () => {
   const status = {
     source_id: source.source_id, name: "Nguồn thử", state: "enabled", last_ok_at: "2026-12-28T03:04:06Z",
     last_attempt_at: null, last_error_code: "", last_error_at: null, failing_since: null,
-    indicators: 7, accepted: 5, in_list: 0, dropped: 0, skipped: [{ code: "IP_INTERNAL", count: 1 }],
+    indicators: 7, accepted: 5, in_list: 0, dropped: 0, skipped: [{ code: "IP_INTERNAL", count: 1 }], held: null,
   };
   const siem = {
     state: "not_configured", last_sent_at: null, last_error_code: "", last_error_at: null, down_since: null,
@@ -31,6 +31,15 @@ describe("tình trạng nguồn IoC", () => {
     expect(integrationsSchema.parse(body).ioc_sources[0].accepted).toBe(5);
     expect(integrationsSchema.safeParse({ ...body, ioc_sources: [{ ...status, state: "unspecified" }] }).success).toBe(false);
     expect(integrationsSchema.safeParse({ siem, smtp: null }).success).toBe(false);
+  });
+
+  it("đọc được bản kéo chờ xác nhận, và đòi khoá held", () => {
+    const held = { pull_id: source.source_id, current: 1191, would_remove: 1188, since: "2026-12-28T19:00:00Z" };
+    const body = { siem, smtp: null, ioc_sources: [{ ...status, held }] };
+    expect(integrationsSchema.parse(body).ioc_sources[0].held?.would_remove).toBe(1188);
+    // Thiếu khoá held là API Gateway khác bản: không được hiểu thành "không có bản chờ".
+    const { held: _, ...missing } = { ...status, held };
+    expect(integrationsSchema.safeParse({ ...body, ioc_sources: [missing] }).success).toBe(false);
   });
 
   it("mỗi trạng thái một nhãn", () => {

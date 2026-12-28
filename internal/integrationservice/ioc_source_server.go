@@ -37,7 +37,7 @@ const (
 )
 
 // iocSourceAdmin phục vụ IocSourceService trên cùng Server với các RPC cấu hình khác. RPC chưa
-// làm (xoá, quyết bản kéo) rơi về UnimplementedIocSourceServiceServer, trả UNIMPLEMENTED.
+// làm (xoá) rơi về UnimplementedIocSourceServiceServer, trả UNIMPLEMENTED.
 type iocSourceAdmin struct {
 	integrationv1.UnimplementedIocSourceServiceServer
 	*Server
@@ -181,6 +181,7 @@ func (s *Server) iocError(ctx context.Context, what string, err error, refuse fu
 		{errSourceBusy, codes.Aborted, contract.ReasonIocSourceBusy, "source_busy", "nguồn đang bận, thử lại sau"},
 		{errSourceNotTested, codes.FailedPrecondition, contract.ReasonIocSourceNotTested, "not_tested", "nguồn chưa kéo thử được"},
 		{errSecretRequired, codes.FailedPrecondition, contract.CodeSecretRequired, "secret_required", "phải nhập lại mật khẩu hoặc token"},
+		{errPullChanged, codes.Aborted, contract.ReasonIocPullChanged, "pull_changed", "bản kéo đang chờ đã đổi"},
 	} {
 		if errors.Is(err, known.err) {
 			refuse(known.audit, nil)
@@ -322,6 +323,14 @@ func (s *Server) iocOverview(ctx context.Context) ([]*integrationv1.IocSourceSta
 			InList:        count(view.inList),
 			Dropped:       count(view.dropped),
 			Skipped:       iocSkipped(view.skipped),
+		}
+		if view.heldSince.Valid {
+			status.Held = &integrationv1.IocHeldPull{
+				PullId:      view.heldFullID.UUID.String(),  // Người bấm gửi lại, để không áp nhầm bản khác.
+				Current:     count(view.heldCurrent.Int64),  // Số đang được đối chiếu.
+				WouldRemove: count(view.heldRemoving.Int64), // Số sẽ mất nếu xác nhận.
+				Since:       timestamp(view.heldSince),      // Lúc bắt đầu chờ.
+			}
 		}
 		// Mất tệp khoá không ghi gì vào kho: tính lúc đọc, như thẻ SIEM và email.
 		if !s.iocSecretReadable(view.source) {

@@ -167,7 +167,7 @@ Các đối tượng STIX đã đọc của một **nguồn IoC**, do Integratio
 Lần kéo đầu của một **nguồn IoC**, cho Administrator xem nhận được gì và bỏ qua gì trước khi bật nguồn. Chưa **IoC** nào có hiệu lực. Khác với **luật phát hiện** ở chế độ Chạy thử.
 
 **Bản kéo chờ xác nhận**
-Kết quả kéo làm mất quá nửa **danh sách IoC** của nguồn. EDR Server giữ danh sách cũ cho tới khi Administrator xác nhận.
+Kết quả kéo làm mất quá nửa **danh sách IoC** của nguồn. EDR Server giữ danh sách cũ cho tới khi Administrator xác nhận; Administrator bỏ bản đó thì danh sách cũ ở lại.
 
 **Thu hồi IoC**
 Đánh dấu một **IoC** là sai ở mọi **danh sách IoC** đang có nó. Ở danh sách nhập từ tệp, lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại. Ở danh sách của **nguồn IoC**, chỉ khi nguồn phát hành phiên bản mới hơn của chính IoC đó; kéo lại phiên bản cũ thì vẫn là đã thu hồi.

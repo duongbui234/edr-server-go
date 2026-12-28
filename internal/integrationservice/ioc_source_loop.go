@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	devv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	detection "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
@@ -118,13 +119,14 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	}
 }
 
-// Run chạy vòng kéo, vòng giao lại và việc cập nhật số đo tới khi ctx bị huỷ, và trả về khi mọi lượt đang chạy đã
-// nhả việc. Lượt đang chạy lúc dừng bị cắt, không tính là hỏng.
+// Run chạy vòng kéo, vòng giao lại, vòng theo dõi và việc cập nhật số đo tới khi ctx bị huỷ, và trả về khi mọi lượt
+// đang chạy đã nhả việc. Lượt đang chạy lúc dừng bị cắt, không tính là hỏng.
 func (l *IocLoop) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	workers.Go(func() { l.redeliverLoop(ctx) })
 	workers.Go(func() { l.every(ctx, iocReportEvery, "đọc số liệu nguồn IoC", l.Report) })
+	workers.Go(func() { l.every(ctx, iocWatchEvery, "theo dõi nguồn IoC", l.Watch) })
 
 	slots := make(chan struct{}, iocPullWorkers)
 	ticker := time.NewTicker(l.tick)
@@ -415,7 +417,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	if err != nil {
 		return false, err
 	}
-	resp, err := l.send(ctx, source, values, false)
+	resp, err := sendSourceList(ctx, l.detection, source, values, sourceSend{})
 	if err != nil {
 		return false, &deliveryError{err: err}
 	}
@@ -423,12 +425,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	if err != nil {
 		return false, err
 	}
-	accepted := 0
-	for _, v := range values {
-		if v.liveVersion.Valid {
-			accepted++
-		}
-	}
+	accepted := liveValues(values)
 	if expired := len(values) - accepted; expired > 0 {
 		skipped[iocExpired] = expired
 	}
@@ -447,29 +444,60 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	})
 }
 
-// send gửi cả danh sách của source cho Detection engine theo từng khối và trả phản hồi.
+// sourceSend là phần của header khác nhau giữa các loại lần giao. Giá trị rỗng là lần giao thường của vòng kéo.
+type sourceSend struct {
+	restoreOnly       bool           // Giao lại để khôi phục: Detection engine không gỡ, không rút hạn.
+	acceptRemovalUpTo uint32         // Số IoC Administrator đã đồng ý cho mất khi xác nhận bản kéo; 0: không đồng ý gì.
+	actor             *am.AdminActor // Người xác nhận, cho kiểm toán của Detection engine; nil: vòng kéo.
+	requestID         string         // Nối kiểm toán với lượt HTTP; rỗng: tự sinh.
+}
+
+// liveValues đếm giá trị còn hạn trong một lần giao; phần còn lại đã hết hạn hay bị thu hồi.
+func liveValues(values []iocValue) int {
+	live := 0
+	for _, v := range values {
+		if v.liveVersion.Valid {
+			live++
+		}
+	}
+	return live
+}
+
+// sendSourceList gửi cả danh sách của source cho Detection engine theo từng khối và trả phản hồi.
 //
-// Tham số: source là cấu hình đang khoá; values đọc từ bản chép; restoreOnly là lượt giao lại, không gỡ gì.
-func (l *IocLoop) send(ctx context.Context, source iocSource, values []iocValue, restoreOnly bool) (*devv1.ApplySourceIocListResponse, error) {
-	if l.detection == nil {
+// Tham số:
+//   - ctx:      hạn của người gọi; hàm còn tự giới hạn ở iocApplyDeadline.
+//   - receiver: client tới Detection engine; nil khi service chưa được khai địa chỉ, lỗi trả về là Unavailable.
+//   - source:   cấu hình đang khoá.
+//   - values:   đọc từ bản chép.
+//   - how:      loại lần giao.
+func sendSourceList(ctx context.Context, receiver SourceListReceiver, source iocSource, values []iocValue,
+	how sourceSend,
+) (*devv1.ApplySourceIocListResponse, error) {
+	if receiver == nil {
 		return nil, status.Error(codes.Unavailable, "chưa khai EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR")
 	}
 	severity := map[string]int{
 		"sha256": source.SeveritySHA256, "sha1": source.SeveritySHA1, "md5": source.SeverityMD5, "ip": source.SeverityIP,
 	}
+	if how.requestID == "" {
+		how.requestID = uuid.NewString()
+	}
 	ctx, cancel := context.WithTimeout(ctx, iocApplyDeadline)
 	defer cancel()
-	call, err := l.detection.ApplySourceIocList(ctx)
+	call, err := receiver.ApplySourceIocList(ctx)
 	if err != nil {
 		return nil, err
 	}
 	err = call.Send(&devv1.ApplySourceIocListRequest{Part: &devv1.ApplySourceIocListRequest_Header{Header: &devv1.SourceIocHeader{
-		SourceId:    source.ID.String(),
-		SourceName:  source.Name,
-		MaxIocs:     count(source.MaxIocs),
-		ValueCount:  count(len(values)),
-		RequestId:   uuid.NewString(), // Actor vắng: Detection engine ghi là system/integration-service.
-		RestoreOnly: restoreOnly,
+		SourceId:          source.ID.String(),
+		SourceName:        source.Name,
+		MaxIocs:           count(source.MaxIocs),
+		ValueCount:        count(len(values)),
+		AcceptRemovalUpTo: how.acceptRemovalUpTo,
+		Actor:             how.actor, // Vắng: Detection engine ghi là system/integration-service.
+		RequestId:         how.requestID,
+		RestoreOnly:       how.restoreOnly,
 	}}})
 	for chunk := range slices.Chunk(values, detection.SourceIocChunkSize) {
 		if err != nil {
@@ -560,7 +588,7 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if _, err := l.send(ctx, source, values, true); err != nil {
+	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true}); err != nil {
 		return &deliveryError{err: err}
 	}
 	return nil

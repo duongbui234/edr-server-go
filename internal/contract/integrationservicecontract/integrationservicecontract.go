@@ -82,6 +82,8 @@ const (
 	// IocSourceEnablePath và IocSourceDisablePath: tuyến REST bật và tắt nguồn (POST).
 	IocSourceEnablePath  = IocSourcePath + "/enable"
 	IocSourceDisablePath = IocSourcePath + "/disable"
+	// IocSourcePullPath: tuyến REST áp hoặc bỏ bản kéo đang chờ xác nhận (POST).
+	IocSourcePullPath = IocSourcePath + "/pull"
 	// MaxIocSourceBody: trần thân POST và PUT của nguồn IoC ở API Gateway, đủ cho một ô CA
 	// tối đa MaxPEM sau khi mã hoá JSON.
 	MaxIocSourceBody = 128 << 10
@@ -112,6 +114,7 @@ const (
 	ReasonIocSourceLimit     = "IOC_SOURCE_LIMIT"      // Đã đủ MaxIocSources nguồn.
 	ReasonIocSourceNotTested = "IOC_SOURCE_NOT_TESTED" // Bật nguồn chưa kéo thử được ở URL hiện tại.
 	ReasonIocSourceBusy      = "SOURCE_BUSY"           // Nguồn đang có một lượt chạy giữ.
+	ReasonIocPullChanged     = "PULL_CHANGED"          // Bản kéo đang chờ không còn như người bấm đang thấy.
 )
 
 // Mã lỗi của từng trường trong VALIDATION_FAILED. Trang Tích hợp đổi mỗi mã thành một
@@ -245,6 +248,9 @@ const (
 	ActionIocSourceTest    = "ioc_source.test"    // Kéo thử.
 	ActionIocSourceEnable  = "ioc_source.enable"  // Bật.
 	ActionIocSourceDisable = "ioc_source.disable" // Tắt.
+	// Quyết định về bản kéo đang chờ xác nhận (06.22 mục 39.5).
+	ActionIocSourcePullAccept  = "ioc_source.pull_accept"  // Áp bản kéo: gỡ những IoC nguồn không còn.
+	ActionIocSourcePullDiscard = "ioc_source.pull_discard" // Bỏ bản kéo: giữ danh sách cũ.
 )
 
 // Cách đăng nhập server TAXII ở REST và trong kho (cột ioc_source.auth_kind).

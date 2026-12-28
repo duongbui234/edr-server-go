@@ -56,6 +56,14 @@ const smtpStatusSchema = z.object({
 // Số bị bỏ vì một lý do (06.17 mục 18.2, hoặc EXPIRED).
 export const iocSkippedSchema = z.object({ code: z.string(), count: z.number().int().nonnegative() });
 
+// Bản kéo đang chờ xác nhận (06.22 mục 39.5): nguồn trả về bản làm mất quá nửa danh sách.
+const iocHeldSchema = z.object({
+  pull_id: z.uuid(), // Gửi lại khi áp hay bỏ, để không trả lời nhầm bản khác.
+  current: z.number().int().nonnegative(), // Giá trị đang được đối chiếu lúc bị giữ.
+  would_remove: z.number().int().nonnegative(), // Số sẽ mất nếu áp.
+  since: time, // Bắt đầu chờ lúc nào.
+});
+
 // Tình trạng một nguồn IoC (06.22 mục 42). API Gateway dựng ở internal/apigateway/integrations_ioc.go.
 const iocSourceStatusSchema = z.object({
   source_id: z.uuid(), // Nối với cấu hình của nguồn.
@@ -71,6 +79,7 @@ const iocSourceStatusSchema = z.object({
   in_list: z.number().int().nonnegative(), // Đang trong danh sách.
   dropped: z.number().int().nonnegative(), // Bỏ vì trần.
   skipped: z.array(iocSkippedSchema), // Bỏ qua theo lý do.
+  held: iocHeldSchema.nullable(), // null khi không có bản chờ.
 });
 export type IocSourceStatus = z.infer<typeof iocSourceStatusSchema>;
 

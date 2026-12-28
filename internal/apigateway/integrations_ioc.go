@@ -1,7 +1,7 @@
 package apigateway
 
 // Các tuyến nguồn IoC của trang Tích hợp (06.22 mục 41.3): liệt kê, khai, sửa, kéo thử, bật,
-// tắt, cùng thẻ tình trạng trong GET /api/v1/integrations.
+// tắt, áp hoặc bỏ bản kéo chờ, cùng thẻ tình trạng trong GET /api/v1/integrations.
 
 import (
 	"context"
@@ -17,8 +17,8 @@ import (
 	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 )
 
-// iocSourceRPCTimeout là hạn của kéo thử, bật và tắt: kéo thử chạy tới 40 giây ở dịch vụ, tắt
-// đợi lượt giao đang chạy tới 30 giây. Ngắn hơn WriteTimeout 60 giây của cổng HTTPS.
+// iocSourceRPCTimeout là hạn của kéo thử, bật, tắt và quyết bản kéo chờ: kéo thử và việc áp chạy tới 40 giây ở dịch vụ,
+// tắt đợi lượt giao đang chạy tới 30 giây. Ngắn hơn WriteTimeout 60 giây của cổng HTTPS.
 const iocSourceRPCTimeout = 45 * time.Second
 
 // iocRefusals đổi reason của lời bị từ chối vì tình trạng nguồn thành mã 409 và câu cho người
@@ -29,6 +29,7 @@ var iocRefusals = map[string]struct{ code, message string }{
 	integrations.ReasonIocSourceNotTested: {integrations.ReasonIocSourceNotTested, "Nguồn chưa kéo thử được. Hãy kéo thử rồi bật."},
 	integrations.ReasonIocSourceBusy:      {"IOC_SOURCE_BUSY", "Nguồn đang bận. Hãy thử lại sau ít phút."},
 	integrations.CodeSecretRequired:       {integrations.CodeSecretRequired, "Phải nhập lại mật khẩu hoặc token của nguồn."},
+	integrations.ReasonIocPullChanged:     {"IOC_PULL_CHANGED", "Bản kéo đang chờ đã đổi. Hãy xem lại số mới rồi bấm lại."},
 }
 
 // WithIocSourceAdmin gắn client nguồn IoC của Integration Service. Không gắn, hoặc gắn nil, thì
@@ -46,6 +47,7 @@ func (g *gateway) registerIocSources() {
 	g.protected(http.MethodPost, integrations.IocSourceTestPath, integrations.IntegrationsWrite, g.testIocSource)
 	g.protected(http.MethodPost, integrations.IocSourceEnablePath, integrations.IntegrationsWrite, g.enableIocSource)
 	g.protected(http.MethodPost, integrations.IocSourceDisablePath, integrations.IntegrationsWrite, g.disableIocSource)
+	g.protected(http.MethodPost, integrations.IocSourcePullPath, integrations.IntegrationsWrite, g.decideIocPull)
 }
 
 // iocSourceStatusJSON là IocSourceStatus ở REST. Không có URL hay tài khoản, vì cả ba vai trò
@@ -64,6 +66,15 @@ type iocSourceStatusJSON struct {
 	InList        uint32           `json:"in_list"`         // Số đang trong danh sách.
 	Dropped       uint32           `json:"dropped"`         // Số bỏ vì trần.
 	Skipped       []iocSkippedJSON `json:"skipped"`         // [] khi không bỏ gì.
+	Held          *iocHeldJSON     `json:"held"`            // Bản kéo chờ xác nhận; null khi không có.
+}
+
+// iocHeldJSON là bản kéo đang chờ. Danh sách cũ vẫn được đối chiếu.
+type iocHeldJSON struct {
+	PullID      string  `json:"pull_id"`      // Gửi lại khi áp hay bỏ, để không trả lời nhầm bản khác.
+	Current     uint32  `json:"current"`      // Số IoC đang được đối chiếu lúc bị giữ.
+	WouldRemove uint32  `json:"would_remove"` // Số sẽ mất nếu áp.
+	Since       *string `json:"since"`        // Bắt đầu chờ lúc nào.
 }
 
 // iocSkippedJSON là số bị bỏ vì một lý do.
@@ -90,6 +101,13 @@ func toIocStatusJSON(sources []*integrationv1.IocSourceStatus) ([]iocSourceStatu
 		if state == "" {
 			return nil, false
 		}
+		var held *iocHeldJSON
+		if pull := source.GetHeld(); pull != nil {
+			held = &iocHeldJSON{
+				PullID: pull.GetPullId(), Current: pull.GetCurrent(), WouldRemove: pull.GetWouldRemove(),
+				Since: optionalEventTime(pull.Since),
+			}
+		}
 		out = append(out, iocSourceStatusJSON{
 			SourceID: source.GetSourceId(), Name: source.GetName(), State: state,
 			LastOKAt:      optionalEventTime(source.LastOkAt),
@@ -99,7 +117,7 @@ func toIocStatusJSON(sources []*integrationv1.IocSourceStatus) ([]iocSourceStatu
 			FailingSince:  optionalEventTime(source.FailingSince),
 			Indicators:    source.GetIndicators(), Accepted: source.GetAccepted(),
 			InList: source.GetInList(), Dropped: source.GetDropped(),
-			Skipped: toIocSkippedJSON(source.GetSkipped()),
+			Skipped: toIocSkippedJSON(source.GetSkipped()), Held: held,
 		})
 	}
 	return out, true
@@ -404,4 +422,46 @@ func (g *gateway) setIocSourceEnabled(w http.ResponseWriter, r *http.Request, se
 	}
 	version := out.GetVersion()
 	writeJSON(w, http.StatusOK, iocToggleJSON{Version: &version})
+}
+
+// iocPullDecisionJSON là thân của POST …/pull. Cả ba ô bắt buộc, nên dùng con trỏ để thiếu là lỗi.
+type iocPullDecisionJSON struct {
+	PullID      *string `json:"pull_id"`      // Của bản người bấm đang thấy.
+	WouldRemove *uint32 `json:"would_remove"` // Số sẽ mất người bấm đang thấy.
+	Accept      *bool   `json:"accept"`       // true: áp; false: bỏ.
+}
+
+// iocPulledJSON là thân trả về của POST …/pull.
+type iocPulledJSON struct {
+	RemovedValues uint32 `json:"removed_values"` // Số IoC đã gỡ; 0 khi bỏ.
+}
+
+// decideIocPull áp hoặc bỏ bản kéo đang chờ của một nguồn. Thân sai khuôn là 400; bản hay số đã đổi là 409
+// IOC_PULL_CHANGED, nguồn đang bận là 409 IOC_SOURCE_BUSY; bộ phát hiện không trả lời là 503.
+//
+// Tham số: như listIocSources.
+func (g *gateway) decideIocPull(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	if !g.iocRequest(w, r, session) {
+		return
+	}
+	id, ok := g.iocSourceID(w, r, session)
+	if !ok {
+		return
+	}
+	var body iocPullDecisionJSON
+	if !readJSON(w, r, &body) || body.PullID == nil || body.WouldRemove == nil || body.Accept == nil || !queryUUID(*body.PullID) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), iocSourceRPCTimeout)
+	defer cancel()
+	out, err := g.iocSources.DecideIocPull(ctx, &integrationv1.DecideIocPullRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(), SourceId: id,
+		PullId: *body.PullID, WouldRemove: *body.WouldRemove, Accept: *body.Accept,
+	})
+	if err != nil {
+		writeIntegrationError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, iocPulledJSON{RemovedValues: out.GetRemovedValues()})
 }
