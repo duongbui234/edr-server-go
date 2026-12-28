@@ -165,24 +165,31 @@ func TestCommandNeedsDatabaseURL(t *testing.T) {
 	require.ErrorContains(t, Command(t.Context(), []string{"migrate"}), DatabaseEnv)
 }
 
-// TestRPCPolicyAllowsAPIGatewayOnEveryMethod đi qua mọi RPC khai trong hợp đồng của các
+// TestRPCPolicyNamesOneCallerForEveryMethod đi qua mọi RPC khai trong hợp đồng của các
 // service mà cổng gRPC đăng ký. Bảng quyền từ chối RPC không có tên, nên RPC thêm vào proto
-// mà quên khai ở bảng sẽ luôn trả PERMISSION_DENIED khi chạy thật dù handler đúng.
-func TestRPCPolicyAllowsAPIGatewayOnEveryMethod(t *testing.T) {
-	var methods []string // Tên đầy đủ "/gói.Service/Method".
-	for _, desc := range []grpc.ServiceDesc{integrationv1.IntegrationService_ServiceDesc, integrationv1.EmailAdminService_ServiceDesc} {
-		require.NotEmpty(t, desc.Methods, desc.ServiceName)
-		for _, method := range desc.Methods {
-			methods = append(methods, "/"+desc.ServiceName+"/"+method.MethodName)
-		}
-		for _, stream := range desc.Streams {
-			methods = append(methods, "/"+desc.ServiceName+"/"+stream.StreamName)
-		}
-	}
-
+// mà quên khai ở bảng sẽ luôn trả PERMISSION_DENIED khi chạy thật dù handler đúng. Cấu hình
+// chỉ API Gateway được gọi; giao cảnh báo cần gửi chỉ Alert Management được gọi.
+func TestRPCPolicyNamesOneCallerForEveryMethod(t *testing.T) {
 	policy := rpcPolicy()
-	for _, method := range methods {
-		require.Equal(t, []string{mtls.APIGateway}, policy[method], method)
+	count := 0 // Số RPC của mọi service.
+	for caller, services := range map[string][]grpc.ServiceDesc{
+		mtls.APIGateway:      {integrationv1.IntegrationService_ServiceDesc, integrationv1.EmailAdminService_ServiceDesc},
+		mtls.AlertManagement: {integrationv1.EmailDeliveryService_ServiceDesc},
+	} {
+		for _, desc := range services {
+			require.NotEmpty(t, desc.Methods, desc.ServiceName)
+			var methods []string // Tên đầy đủ "/gói.Service/Method".
+			for _, method := range desc.Methods {
+				methods = append(methods, "/"+desc.ServiceName+"/"+method.MethodName)
+			}
+			for _, stream := range desc.Streams {
+				methods = append(methods, "/"+desc.ServiceName+"/"+stream.StreamName)
+			}
+			for _, method := range methods {
+				require.Equal(t, []string{caller}, policy[method], method)
+			}
+			count += len(methods)
+		}
 	}
-	require.Len(t, policy, len(methods), "bảng quyền không giữ tên RPC đã bỏ khỏi hợp đồng")
+	require.Len(t, policy, count, "bảng quyền không giữ tên RPC đã bỏ khỏi hợp đồng")
 }

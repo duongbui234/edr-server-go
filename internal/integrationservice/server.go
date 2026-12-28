@@ -47,6 +47,9 @@ type ServerOptions struct {
 	// SmtpChanged báo vòng thăm dò rằng cấu hình máy chủ email vừa đổi; nil thì vòng tự
 	// thấy ở nhịp kế.
 	SmtpChanged func()
+	// EmailQueued báo luồng gửi email rằng vừa nhận một lô, kèm số mục đóng ngay theo trạng
+	// thái; nil thì luồng tự thấy ở nhịp kế.
+	EmailQueued func(closedByState map[string]int)
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -70,9 +73,10 @@ type Server struct {
 	topicRange func(context.Context, time.Time) (siem.Range, error) // Đoạn topic theo giờ.
 	changed    func()                                               // Báo luồng gửi.
 
-	dialer        *outbound.Dialer // Đường nối ra ngoài, dùng cho gửi thử email.
-	consoleOrigin string           // Địa chỉ Web Console; rỗng là chưa khai.
-	smtpChanged   func()           // Báo vòng thăm dò.
+	dialer        *outbound.Dialer     // Đường nối ra ngoài, dùng cho gửi thử email.
+	consoleOrigin string               // Địa chỉ Web Console; rỗng là chưa khai.
+	smtpChanged   func()               // Báo vòng thăm dò.
+	emailQueued   func(map[string]int) // Báo luồng gửi email.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -105,6 +109,7 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		dialer:        dialer,                // Cùng chính sách địa chỉ với đường tới SIEM.
 		consoleOrigin: options.ConsoleOrigin, // Tên EHLO; điều kiện để bật email.
 		smtpChanged:   smtpChanged,           // Thăm dò ngay sau khi lưu.
+		emailQueued:   options.EmailQueued,   // nil: luồng gửi tự thấy ở nhịp kế.
 	}
 }
 

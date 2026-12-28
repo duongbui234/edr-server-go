@@ -51,13 +51,18 @@ type smtpLab struct {
 // Service biết địa chỉ Web Console; edits sửa thêm tuỳ chọn của dịch vụ.
 func newSMTPLab(t *testing.T, edit func(*smtptest.Config), edits ...func(*integrationservice.ServerOptions)) *smtpLab {
 	t.Helper()
+	return newSMTPLabOn(t, newLab(t), edit, edits...)
+}
+
+// newSMTPLabOn như newSMTPLab, trên database của l: cho bài cần cả SIEM lẫn email.
+func newSMTPLabOn(t *testing.T, l *lab, edit func(*smtptest.Config), edits ...func(*integrationservice.ServerOptions)) *smtpLab {
+	t.Helper()
 	ca := tlstest.NewCA(t, "Lab Org CA")
 	leaf := ca.Issue(t, "mail", []string{"localhost"})
 	config := smtptest.Config{TLS: serverTLS(leaf), Mechanisms: []string{"PLAIN", "LOGIN"}, Username: smtpUser, Password: smtpPassword}
 	if edit != nil {
 		edit(&config)
 	}
-	l := newLab(t)
 	options := append([]func(*integrationservice.ServerOptions){
 		func(o *integrationservice.ServerOptions) { o.ConsoleOrigin = consoleOrigin },
 	}, edits...)
