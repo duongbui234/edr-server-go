@@ -427,6 +427,23 @@ func TestSmtpTestMailRefusesBeforeConnecting(t *testing.T) {
 	}
 }
 
+// Đích của mật khẩu (máy chủ, cổng, CA, tên đăng nhập) bị sửa thẳng trong database: mật khẩu không mở được, nên không
+// bao giờ đi tới đích khác (06.22 mục 21.3).
+func TestSmtpPasswordStaysWithItsTarget(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"host = '127.0.0.1'", "port = port + 1", "ca_pem = NULL", "username = 'khac'"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			s := newSMTPLab(t, nil)
+			s.save(s.config(0))
+			_, err := s.admin.ExecContext(t.Context(), "UPDATE smtp_config SET "+change)
+			require.NoError(t, err)
+			require.Equal(t, contract.CodeSecretUnreadable, s.sendTest("truc@corp.test").GetErrorCode())
+			require.Zero(t, s.server.Sessions(), "không nối tới đâu cả")
+		})
+	}
+}
+
 // Mất tệp khoá: tình trạng đòi nhập lại mật khẩu, gửi thử báo không mở được, và nhập lại
 // là xong khi khoá trở lại.
 func TestSmtpUnreadablePassword(t *testing.T) {
