@@ -97,15 +97,15 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_alert_.*
         action: keep
-  # Integration Service (LLD 06.22 mục 13): số đo edr_integration_* của luồng gửi và vòng
-  # theo dõi, cùng "up" cho biết service còn sống.
+  # Integration Service (LLD 06.22 mục 13, 44.1): số đo edr_integration_* của luồng gửi và vòng
+  # theo dõi, edr_ioc_source_* của vòng kéo nguồn IoC, cùng "up" cho biết service còn sống.
   - job_name: integration-service
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:
       - targets: ['integration-service:9090']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: edr_integration_.*
+        regex: edr_integration_.*|edr_ioc_source_.*
         action: keep
   # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn và của từng luật,
   # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi; số IoC đang hiệu lực
