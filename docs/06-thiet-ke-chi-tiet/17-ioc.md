@@ -1,6 +1,6 @@
 # 06.17 · IoC: nhập, đối chiếu và cảnh báo
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md). Mục 16–32 (nguồn TAXII và tệp STIX, Đợt 3 của Phase 5) là **Bản nháp**: chưa review, chưa duyệt, chưa có mã.
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md). Mục 16–32 (Đợt 3 của Phase 5): phần tệp STIX (mục 18, 19, phần tệp của mục 25.1) đã duyệt để viết ticket 20 (tự duyệt, 28/12/2026); phần danh sách của nguồn TAXII là **Bản nháp**, đang review, chưa có mã.
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q13, Q18 (người dùng, 23/12/2026) và Q33–Q37 (người dùng, 24/12/2026) cho Đợt 6 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 12, chờ duyệt.
 
@@ -35,6 +35,8 @@
 **Thay đổi 28/12/2026** Theo review độc lập vòng 5, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) chỉ quên lần thu hồi khi giá trị còn hạn trong bản giao; (2) `mirror_at`: Detection engine từ chối lượt giao lại và xác nhận mang bản chép cũ hơn. Sửa theo: mục 20, 21.1, 21.2, 21.5, 23, 25.1, 29. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
 
 **Thay đổi 28/12/2026** Theo review độc lập vòng 6, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) số đếm `mirror_seq`, `base_seq` thay cho `mirror_at` của dòng trên; (2) `live_version` cho việc quên lần thu hồi. Sửa theo: mục 20, 21.1, 21.2, 21.5, 23, 25.1, 29. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
+
+**Thay đổi 28/12/2026** **Đã chốt** (tự duyệt, 28/12/2026): duyệt riêng phần tệp STIX để viết ticket 20, gồm Đ39, Đ49, Đ50, Đ51 và mục 18, 19, phần tệp của mục 25.1. Các vòng review 2 đến 6 không nêu lỗi nào ở phần này; phần này không đụng Đ40, Đ53 hay câu nào đang hỏi người dùng. Phần danh sách của nguồn (mục 20 đến 23) còn là bản nháp.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -593,15 +595,15 @@ Phần này (mục 16–32) là **bản nháp**, ticket 19. Phần kéo từ ser
 
 ### 16.2 Các điểm duyệt cùng LLD
 
-**Đề xuất của người viết, chưa chốt** cả các điểm dưới đây. Số điểm nối tiếp [06.22 mục 33.2](22-integration-service.md#332-các-điểm-duyệt-cùng-lld) (Đ38, Đ41–Đ48).
+Điểm nào chưa ghi **Đã chốt** thì là **đề xuất của người viết, chưa chốt**. Số điểm nối tiếp [06.22 mục 33.2](22-integration-service.md#332-các-điểm-duyệt-cùng-lld) (Đ38, Đ41–Đ48).
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
-| Đ39 | Đọc STIX và chuẩn hoá giá trị nằm ở thư viện chung `internal/iocread`, Detection engine và Integration Service cùng dùng (mục 18.1) | Chép quy tắc sang hai nơi; sửa một bên thì "kéo thử" nói khác "nạp thật" |
+| Đ39 | **Đã chốt (tự duyệt, 28/12/2026).** Đọc STIX và chuẩn hoá giá trị nằm ở thư viện chung `internal/iocread`, Detection engine và Integration Service cùng dùng (mục 18.1) | Chép quy tắc sang hai nơi; sửa một bên thì "kéo thử" nói khác "nạp thật" |
 | Đ40 | Chốt "mất quá nửa" nằm ở Detection engine và áp cho **mọi** lần giao, không riêng kéo đêm. "Mất" gồm cả giá trị bị rút hạn xuống dưới 7 ngày. Khi giữ lại, IoC mới của bản đó **vẫn được thêm**; chỉ việc gỡ và rút hạn bị hoãn, và danh sách đã bị giữ chỉ tự thả khi bản mới không gỡ gì (mục 21.3) | Nguồn hỏng gỡ hàng loạt trong lần kéo giờ thì không bị chặn. Hoãn cả phần mới thì IoC mới nhất không được canh tới khi có người bấm |
-| Đ49 | Tệp STIX tối đa 16 MiB, 20.000 đối tượng, 10.000 giá trị; mỗi bản Detection engine đọc một tệp STIX một lúc (mục 19) | Giữ 3 MiB thì tệp 10.000 IoC không vào được |
-| Đ50 | Mẫu STIX: `IN (…)` coi như nhiều phép bằng nối "hoặc"; IPv4 `/32` và IPv6 `/128` là một IP; khoá băm không phân biệt hoa thường và dấu gạch; trong mẫu nối "hoặc", nhánh loại chưa hỗ trợ bị bỏ còn nhánh kia vẫn nhận (mục 18.3) | Nhiều nguồn thật bị bỏ gần hết |
-| Đ51 | Không dùng `valid_from`: IoC có hiệu lực ngay khi vào danh sách | IoC công bố trước giờ `valid_from` không được canh trong khoảng đó |
+| Đ49 | **Đã chốt (tự duyệt, 28/12/2026).** Tệp STIX tối đa 16 MiB, 20.000 đối tượng, 10.000 giá trị; mỗi bản Detection engine đọc một tệp STIX một lúc (mục 19) | Giữ 3 MiB thì tệp 10.000 IoC không vào được |
+| Đ50 | **Đã chốt (tự duyệt, 28/12/2026).** Mẫu STIX: `IN (…)` coi như nhiều phép bằng nối "hoặc"; IPv4 `/32` và IPv6 `/128` là một IP; khoá băm không phân biệt hoa thường và dấu gạch; trong mẫu nối "hoặc", nhánh loại chưa hỗ trợ bị bỏ còn nhánh kia vẫn nhận (mục 18.3) | Nhiều nguồn thật bị bỏ gần hết |
+| Đ51 | **Đã chốt (tự duyệt, 28/12/2026).** Không dùng `valid_from`: IoC có hiệu lực ngay khi vào danh sách | IoC công bố trước giờ `valid_from` không được canh trong khoảng đó |
 | Đ52 | Giá trị mới gộp vào việc đối chiếu lùi còn phủ đủ 7 ngày; mỗi lúc chỉ chạy một việc `ioc` (mục 22) | Mỗi lần giao một việc 7 ngày; nhiều nguồn làm việc dồn và chậm quét bù của luật khác |
 | Đ53 | Thu hồi từ một dòng của danh sách nguồn chỉ thu hồi ở danh sách đó; thu hồi từ dòng của danh sách tệp giữ Đ5 (mọi danh sách) (mục 23). **Đổi một phần Đ5 đã chốt**, theo ticket 24 | Giữ nguyên Đ5: một lần bấm tắt ở mọi nơi, và tiêu chí của ticket 24 phải sửa |
 | Đ54 | Trần tổng 40.000 chia theo đến trước: nguồn đã có không mất chỗ vì nguồn khác lớn lên (mục 21.4) | Chia đều thì thêm một nguồn làm IoC của nguồn cũ rơi khỏi danh sách |
