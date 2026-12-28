@@ -1,0 +1,244 @@
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/integrationservice/v1/integration_service.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Alert Management giao cảnh báo đã khớp quy tắc (06.19 mục 21).
+service EmailDeliveryService {
+  // DeliverEmailMatches ghi cả yêu cầu trong một giao dịch; OK là đã lưu bền. Giao lại an toàn.
+  // Lỗi: INVALID_ARGUMENT (khuôn sai), INTERNAL (kho hay mã từ chối; gửi nguyên lại cũng vậy), PERMISSION_DENIED,
+  // UNAVAILABLE (thử lại).
+  rpc DeliverEmailMatches(DeliverEmailMatchesRequest) returns (DeliverEmailMatchesResponse);
+  // ReconcileEmailMatches trả các khoá chưa có, tối đa 1.000 khoá một lần. Lỗi như trên.
+  rpc ReconcileEmailMatches(ReconcileEmailMatchesRequest) returns (ReconcileEmailMatchesResponse);
+}
+
+// Phần của quy tắc mà việc gửi cần; ghi đè bản đang giữ.
+message EmailRuleSnapshot {
+  string rule_id = 1; // ID quy tắc.
+  string name = 2; // Tên.
+  repeated string recipients = 3; // 1–20 địa chỉ chữ thường.
+  uint32 digest_minutes = 4; // 1–5.
+  string group_id = 5; // Nhóm của quy tắc; rỗng: "Mọi nhóm". Quyết người mới thêm được chép mục đang chờ nào (Đ25).
+}
+
+// Một cảnh báo đã khớp một quy tắc.
+message EmailMatch {
+  string rule_id = 1; // Quy tắc; phải có trong rules của cùng yêu cầu.
+  bytes alert_id = 2; // 32 byte.
+  google.protobuf.Timestamp matched_at = 3; // Lúc khớp, để hiển thị và sinh Message-ID.
+  string detection_name = 4; // Tên luật, không phải tiêu đề cảnh báo.
+  uint32 severity_id = 5; // 2–5.
+  uint32 machine_count = 6; // Tổng số Máy lúc khớp.
+  repeated string hostnames = 7; // Tối đa 10.
+  repeated string group_names = 8; // Tối đa 10.
+  uint64 event_count = 9; // "Số lần".
+  google.protobuf.Timestamp first_seen_at = 10; // Giờ phát sinh đầu.
+  google.protobuf.Timestamp last_seen_at = 11; // Giờ phát sinh cuối.
+  bool closed = 12; // Cảnh báo đang đóng.
+  google.protobuf.Duration age = 13; // Tuổi của lần khớp lúc gửi, theo một đồng hồ của Alert Management; hạn 24 giờ tính từ đó.
+  bool too_old = 14; // Chỉ ghi "bỏ vì quá cũ".
+  bool redelivery = 15; // Giao lại sau đối soát: thư có thể trùng.
+  optional google.protobuf.Timestamp topic_at = 16; // Giờ broker nhận bản tin, để đo độ trễ; vắng khi không qua topic.
+}
+
+// Đổi mức hay trạng thái của một cảnh báo đã giao.
+message EmailMatchUpdate {
+  string rule_id = 1; // Quy tắc.
+  bytes alert_id = 2; // Cảnh báo.
+  bool closed = 3; // Đang đóng.
+  uint32 severity_id = 4; // Mức hiện tại.
+}
+
+// Báo cho người nhận rằng nhóm của quy tắc đã bị xoá.
+message EmailRuleNotice {
+  string notice_id = 1; // UUID v5 của rule_id, group_id và lúc thấy nhóm mất; loại trùng.
+  string rule_id = 2; // Quy tắc; phải có trong rules.
+  string group_name = 3; // Tên nhóm không còn.
+}
+
+// Khoá của một cảnh báo đã khớp.
+message EmailMatchKey {
+  string rule_id = 1; // Quy tắc.
+  bytes alert_id = 2; // Cảnh báo.
+  google.protobuf.Timestamp matched_at = 3; // Lần khớp đang hỏi; mục đã đóng của lần khớp khác không tính là có.
+}
+
+message DeliverEmailMatchesRequest {
+  repeated EmailRuleSnapshot rules = 1; // Tối đa 200; gồm quy tắc của mọi cảnh báo và thư báo trong yêu cầu.
+  repeated EmailMatch matches = 2; // Tối đa 200, và cả yêu cầu tối đa 3 MiB.
+  repeated EmailMatchUpdate updates = 3; // Tối đa 200.
+  repeated EmailRuleNotice notices = 4; // Tối đa 100.
+}
+
+message DeliverEmailMatchesResponse {}
+
+message ReconcileEmailMatchesRequest {
+  repeated EmailMatchKey keys = 1; // Tối đa 1.000.
+}
+
+message ReconcileEmailMatchesResponse {
+  repeated EmailMatchKey missing = 1; // Khoá Integration Service không có.
+}
+
+// Cấu hình máy chủ email và lịch sử gửi. API Gateway đã kiểm phiên và quyền; service kiểm lại.
+service EmailAdminService {
+  // GetSmtpConfig trả cấu hình, không có mật khẩu. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
+  rpc GetSmtpConfig(GetSmtpConfigRequest) returns (GetSmtpConfigResponse);
+  // SaveSmtpConfig lưu, bật hoặc tắt. Lỗi: INVALID_ARGUMENT (trường sai, gồm SECRET_REQUIRED),
+  // ABORTED (VERSION_CONFLICT), FAILED_PRECONDITION (CONSOLE_ORIGIN_REQUIRED: bật mà thiếu EDR_API_GATEWAY_ORIGIN),
+  // PERMISSION_DENIED, UNAVAILABLE.
+  rpc SaveSmtpConfig(SaveSmtpConfigRequest) returns (SaveSmtpConfigResponse);
+  // TestSmtp gửi một thư thử bằng cấu hình đã lưu. Máy chủ từ chối vẫn trả OK kèm error_code.
+  // Lỗi: INVALID_ARGUMENT (địa chỉ), FAILED_PRECONDITION (SMTP_NOT_CONFIGURED), PERMISSION_DENIED, UNAVAILABLE.
+  rpc TestSmtp(TestSmtpRequest) returns (TestSmtpResponse);
+  // SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (page_token), PERMISSION_DENIED.
+  rpc SearchEmailHistory(SearchEmailHistoryRequest) returns (SearchEmailHistoryResponse);
+  // GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: NOT_FOUND, PERMISSION_DENIED.
+  rpc GetEmailHistoryItem(GetEmailHistoryItemRequest) returns (GetEmailHistoryItemResponse);
+  // GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED.
+  rpc GetEmailRuleHealth(GetEmailRuleHealthRequest) returns (GetEmailRuleHealthResponse);
+}
+
+enum SmtpTlsMode {
+  SMTP_TLS_MODE_UNSPECIFIED = 0; // Không hợp lệ khi lưu.
+  SMTP_TLS_MODE_IMPLICIT = 1; // TLS ngay.
+  SMTP_TLS_MODE_STARTTLS = 2; // STARTTLS bắt buộc.
+}
+
+enum EmailResult {
+  EMAIL_RESULT_UNSPECIFIED = 0; // Khi lọc: mọi kết quả.
+  EMAIL_RESULT_WAITING = 1; // Đang chờ.
+  EMAIL_RESULT_SENT = 2; // Đã gửi: máy chủ đã nhận.
+  EMAIL_RESULT_POSSIBLY_DUPLICATE = 3; // Đã gửi, có thể trùng.
+  EMAIL_RESULT_FAILED = 4; // Không gửi được, kèm error_code.
+  EMAIL_RESULT_TOO_OLD = 5; // Bỏ vì quá cũ.
+  EMAIL_RESULT_CLOSED = 6; // Bỏ vì cảnh báo đã đóng.
+  EMAIL_RESULT_REMOVED = 7; // Bỏ vì người nhận đã bị gỡ khỏi quy tắc.
+}
+
+message GetSmtpConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+}
+
+message GetSmtpConfigResponse {
+  uint64 version = 1; // 0: chưa khai.
+  string host = 2; // Máy chủ.
+  uint32 port = 3; // Cổng.
+  SmtpTlsMode tls_mode = 4; // Cách lên TLS.
+  repeated CertificateInfo ca = 5; // Rỗng: CA hệ thống.
+  string username = 6; // Rỗng: không đăng nhập.
+  bool has_password = 7; // Đã lưu mật khẩu.
+  bool secret_readable = 8; // false: phải nhập lại.
+  string from_address = 9; // Địa chỉ gửi.
+  bool enabled = 10; // Đang bật.
+}
+
+message SaveSmtpConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  uint64 version = 3; // Bản đang sửa; 0 khi khai lần đầu.
+  string host = 4; // Máy chủ.
+  uint32 port = 5; // Cổng.
+  SmtpTlsMode tls_mode = 6; // Cách lên TLS.
+  optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
+  string username = 8; // Rỗng: không đăng nhập, bỏ mật khẩu đã lưu.
+  optional bytes password = 9; // Vắng: giữ. bytes để xoá được sau khi dùng.
+  string from_address = 10; // Địa chỉ gửi.
+  bool enabled = 11; // Bật hay tắt.
+}
+
+message SaveSmtpConfigResponse {
+  uint64 version = 1; // Bản vừa lưu.
+}
+
+message TestSmtpRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  string recipient = 3; // Địa chỉ nhận thư thử.
+}
+
+message TestSmtpResponse {
+  bool accepted = 1; // true: máy chủ đã nhận; không nghĩa là thư tới hộp thư.
+  string code = 2; // EDR-TEST-… ghi trong thư.
+  string error_code = 3; // Mã ở mục 21.2.
+}
+
+message SearchEmailHistoryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  string recipient = 3; // Địa chỉ đầy đủ; rỗng: mọi.
+  string rule_id = 4; // Rỗng: mọi quy tắc.
+  EmailResult result = 5; // UNSPECIFIED: mọi.
+  uint32 page_size = 6; // 1–100, tính trên dòng đã kết thúc.
+  string page_token = 7; // Rỗng ở trang đầu.
+}
+
+message EmailHistoryEntry {
+  int64 entry_id = 1; // Mã dòng: item_id nhỏ nhất của nhóm.
+  google.protobuf.Timestamp created_at = 2; // Mục cũ nhất của dòng được lưu lúc nào.
+  string rule_id = 3; // Quy tắc.
+  string rule_name = 4; // Tên lúc tạo.
+  string recipient = 5; // Người nhận.
+  uint32 alert_count = 6; // Số cảnh báo; 0 ở thư báo.
+  EmailResult result = 7; // Kết quả.
+  bool notice = 8; // Thư báo nhóm không còn.
+  string error_code = 9; // Lý do, khi có; dòng đang chờ mang lỗi của lượt gần nhất.
+  optional google.protobuf.Timestamp finished_at = 10; // Vắng khi đang chờ.
+  uint32 top_severity = 11; // Mức cao nhất; 0 ở thư báo.
+}
+
+message SearchEmailHistoryResponse {
+  repeated EmailHistoryEntry entries = 1; // Trang đầu: dòng đang chờ, rồi dòng đã kết thúc; mới trước.
+  string next_page_token = 2; // Rỗng: hết.
+  bool waiting_truncated = 3; // true: còn dòng đang chờ ngoài 500 dòng đã trả.
+}
+
+message GetEmailHistoryItemRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  int64 entry_id = 3; // Dòng cần xem.
+  string page_token = 4; // Trang cảnh báo, 100 một trang.
+}
+
+message EmailHistoryAlert {
+  bytes alert_id = 1; // Để dựng liên kết; rỗng ở thư báo.
+  string detection_name = 2; // Tên luật.
+  uint32 severity_id = 3; // Mức.
+  repeated string hostnames = 4; // Máy.
+  bool closed = 5; // Đã đóng.
+  google.protobuf.Timestamp matched_at = 6; // Lúc khớp.
+  uint32 unknown_attempts = 7; // Số lượt không rõ đã tới chưa.
+  string error_code = 8; // Lý do không gửi của mục này.
+  string notice_group = 9; // Tên nhóm không còn, ở thư báo.
+}
+
+message GetEmailHistoryItemResponse {
+  EmailHistoryEntry entry = 1; // Dòng.
+  repeated EmailHistoryAlert alerts = 2; // Một trang cảnh báo.
+  string next_page_token = 3; // Rỗng: hết.
+  uint32 smtp_code = 4; // Mã của máy chủ khi có.
+  uint32 attempts = 5; // Dòng đang chờ: số lượt hỏng liền nhau.
+}
+
+message GetEmailRuleHealthRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+}
+
+message EmailRuleHealth {
+  string rule_id = 1; // Quy tắc.
+  uint32 waiting = 2; // Thư đang chờ.
+  uint32 failed_24h = 3; // Thư không gửi được.
+  uint32 rejected_recipients_24h = 4; // Địa chỉ bị từ chối.
+  optional google.protobuf.Timestamp last_sent_at = 5; // Lần gửi được gần nhất.
+}
+
+message GetEmailRuleHealthResponse {
+  repeated EmailRuleHealth rules = 1; // Quy tắc có hoạt động trong 30 ngày.
+}

@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package edr.internal.alertmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Quy tắc email (06.19 mục 22). Chỉ Administrator có phạm vi toàn bộ nhóm.
+service EmailRuleService {
+  // ListEmailRules trả mọi quy tắc chưa xoá và tình trạng phần chờ giao. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
+  rpc ListEmailRules(ListEmailRulesRequest) returns (ListEmailRulesResponse);
+  // CreateEmailRule tạo một quy tắc. Lỗi: INVALID_ARGUMENT (trường sai), FAILED_PRECONDITION
+  // (EMAIL_RULE_LIMIT, GROUP_UNKNOWN), ALREADY_EXISTS (tên trùng), PERMISSION_DENIED, UNAVAILABLE.
+  // GROUP_UNKNOWN chỉ xét nhóm được chọn mới; sửa quy tắc mà giữ nguyên nhóm (kể cả nhóm đã xoá) không bị từ chối.
+  rpc CreateEmailRule(CreateEmailRuleRequest) returns (CreateEmailRuleResponse);
+  // UpdateEmailRule sửa, bật hoặc tắt. Lỗi như trên, thêm NOT_FOUND và ABORTED (VERSION_CONFLICT).
+  rpc UpdateEmailRule(UpdateEmailRuleRequest) returns (UpdateEmailRuleResponse);
+  // DeleteEmailRule xoá quy tắc; email đã xếp vẫn gửi. Lỗi: NOT_FOUND, ABORTED, PERMISSION_DENIED, UNAVAILABLE.
+  rpc DeleteEmailRule(DeleteEmailRuleRequest) returns (DeleteEmailRuleResponse);
+}
+
+// Phần người dùng nhập.
+message EmailRuleSpec {
+  string name = 1; // 1–100 ký tự, không trùng quy tắc khác (không phân biệt hoa thường).
+  uint32 min_severity = 2; // 2–5.
+  string group_id = 3; // Rỗng: "Mọi nhóm".
+  repeated string sources = 4; // rule, ioc, endpoint, system; ít nhất một.
+  repeated string recipients = 5; // 1–20 địa chỉ ASCII, không kèm tên hiển thị.
+  uint32 digest_minutes = 6; // 1–5.
+  bool enabled = 7; // false: không xét bản tin mới.
+}
+
+// Một quy tắc đã lưu.
+message EmailRule {
+  string rule_id = 1; // ID quy tắc.
+  EmailRuleSpec spec = 2; // Nội dung.
+  uint64 revision = 3; // Gửi lại khi sửa hay xoá.
+  google.protobuf.Timestamp updated_at = 4; // Lần lưu gần nhất.
+  string group_name = 5; // Tên nhóm theo bản chép cây; rỗng với "Mọi nhóm".
+  bool group_deleted = 6; // true: nhóm đã xoá, quy tắc không còn khớp cảnh báo mới.
+}
+
+message ListEmailRulesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+}
+
+message ListEmailRulesResponse {
+  repeated EmailRule rules = 1; // Theo tên.
+  uint32 max_rules = 2; // Trần số quy tắc.
+  uint64 pending_matches = 3; // Cảnh báo đã khớp mà Integration Service chưa nhận.
+  optional google.protobuf.Timestamp oldest_pending_at = 4; // Lúc khớp của dòng chờ cũ nhất; vắng khi không chờ.
+  optional google.protobuf.Timestamp group_synced_at = 5; // Cây nhóm cập nhật lần cuối; vắng khi chưa lần nào.
+  bool changes_pending = 6; // true: có thay đổi quy tắc Integration Service chưa nhận; người vừa gỡ còn có thể nhận thư đang chờ.
+  uint64 undelivered_matches = 7; // Cảnh báo đã khớp bị bên gửi từ chối hẳn hay chờ quá 7 ngày (mục 21.1), trong 30 ngày qua.
+  uint64 unevaluated_alerts = 8; // Cảnh báo đang xét quy tắc bị lỗi (mục 19.2).
+}
+
+message CreateEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  EmailRuleSpec spec = 3; // Nội dung quy tắc.
+}
+
+message CreateEmailRuleResponse {
+  EmailRule rule = 1; // Quy tắc vừa tạo.
+}
+
+message UpdateEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string rule_id = 3; // Quy tắc cần sửa.
+  uint64 revision = 4; // Bản người dùng đang sửa.
+  EmailRuleSpec spec = 5; // Nội dung mới, thay toàn bộ.
+}
+
+message UpdateEmailRuleResponse {
+  EmailRule rule = 1; // Quy tắc sau khi sửa.
+}
+
+message DeleteEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string rule_id = 3; // Quy tắc cần xoá.
+  uint64 revision = 4; // Bản người dùng đang xem.
+}
+
+message DeleteEmailRuleResponse {}

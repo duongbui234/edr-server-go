@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+// Cây nhóm cho dịch vụ khác chép lại (06.19 mục 20).
+service GroupDirectoryService {
+  // GetGroupDirectory trả toàn bộ cây. Lỗi: PERMISSION_DENIED khi sai danh tính, UNAVAILABLE khi không đọc được kho.
+  rpc GetGroupDirectory(GetGroupDirectoryRequest) returns (GetGroupDirectoryResponse);
+}
+
+message GetGroupDirectoryRequest {
+  string known_fingerprint = 1; // Dấu của bản đang giữ; rỗng khi chưa có.
+}
+
+message GetGroupDirectoryResponse {
+  bool unchanged = 1; // true: cây không đổi so với known_fingerprint, groups rỗng.
+  string fingerprint = 2; // SHA-256 dạng hex của danh sách đã sắp theo group_id.
+  repeated DirectoryGroup groups = 3; // Nhóm đang dùng, rồi nhóm đã xoá trong 460 ngày; nhóm xoá tối đa 10.000, mới trước.
+}
+
+message DirectoryGroup {
+  string group_id = 1; // ID nhóm.
+  string name = 2; // Tên hiển thị.
+  string parent_id = 3; // Nhóm cha thật; rỗng ở nhóm gốc.
+  bool deleted = 4; // Đã xoá.
+}

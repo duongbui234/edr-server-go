@@ -48,6 +48,8 @@
 
 **Thay đổi 28/12/2026** Theo lượt review độc lập thứ tư của phần email (không còn lỗi mức chặn) rồi tự duyệt; mục 1–18 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): `failing_since` tính cả cặp đang thử lại mà quá giờ không ai thử; quy tắc đổi sang "Mọi nhóm" thì người mới nhận mọi mục đang chờ; `insert_pairs` không so trước sau giữa giờ của hai bản; tham số mảng NULL được coi là rỗng; lượt có mốc quá 1 phút trong tương lai được nhả. Sửa theo: mục 20, 22.1, 22.2, 24, 29, 31, 32. (2) Duyệt mục 19–32: mọi điểm Đ có nhãn. Sửa theo: đầu trang, mục 19, [README](README.md), 04.3 v1.27, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: `scripts/proto-sync.sh`, `.golangci.yml`, sửa cùng mã.
 
+**Thay đổi 28/12/2026** Ticket 12: hợp đồng email của 06.22 và 06.19 vào `proto/` (tự duyệt, 28/12/2026). (1) Trường `smtp` và `SmtpStatus` chuyển từ khối mục 25.1 sang khối mục 9.1, không đổi nội dung. Sửa theo: mục 9.1, 25.1, `scripts/proto-sync.sh`, `gen/`. Chưa sửa theo: `.golangci.yml`, sửa cùng mã nếu cần luật mới.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -678,7 +680,8 @@ message GetOverviewRequest {
 }
 
 message GetOverviewResponse {
-  SiemStatus siem = 1; // Đợt 2 thêm smtp, Đợt 3 thêm nguồn IoC.
+  SiemStatus siem = 1; // Tình trạng kết nối SIEM. Đợt 3 thêm nguồn IoC.
+  SmtpStatus smtp = 2; // Tình trạng máy chủ email.
 }
 
 // Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
@@ -800,6 +803,21 @@ message CancelSiemResendRequest {
 }
 
 message CancelSiemResendResponse {}
+
+// Tình trạng gửi email mà mọi vai trò thấy; không có địa chỉ hay cấu hình. state lấy theo thứ tự: chưa khai là
+// NOT_CONFIGURED, công tắc tắt là DISABLED, không mở được mật khẩu là SECRET_REQUIRED, có failing_since là
+// RECONNECTING, còn lại CONNECTED.
+message SmtpStatus {
+  ConnectionState state = 1; // Như trên.
+  optional google.protobuf.Timestamp last_success_at = 2; // smtp_status.last_success_at.
+  string last_error_code = 3; // Mã ở mục 21.2.
+  optional google.protobuf.Timestamp last_error_at = 4; // Giờ của mã trên.
+  optional google.protobuf.Timestamp failing_since = 5; // smtp_status.failing_since; vắng khi đang khoẻ.
+  uint64 waiting_emails = 6; // Số thư đang chờ: số cặp còn mục pending.
+  optional google.protobuf.Timestamp oldest_waiting_at = 7; // Mục pending cũ nhất.
+  uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
+  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ.
+}
 ```
 
 Trần: CA và chứng chỉ PEM tối đa 64 KiB mỗi trường; `gaps` tối đa 20; yêu cầu gRPC trong trần mặc định 4 MiB.
@@ -1868,26 +1886,7 @@ Mô tả không nêu địa chỉ máy chủ. Quy tắc email lấy nguồn `sys
 
 ### 25.1 Phần thêm vào `integration_service.proto`
 
-Khi viết mã, chép phần này vào khối của mục 9.1 và xoá ở đây: tệp chỉ có một bản chép.
-
-```proto
-// Thêm vào GetOverviewResponse:  SmtpStatus smtp = 2; // Tình trạng máy chủ email.
-
-// Tình trạng gửi email mà mọi vai trò thấy; không có địa chỉ hay cấu hình. state lấy theo thứ tự: chưa khai là
-// NOT_CONFIGURED, công tắc tắt là DISABLED, không mở được mật khẩu là SECRET_REQUIRED, có failing_since là
-// RECONNECTING, còn lại CONNECTED.
-message SmtpStatus {
-  ConnectionState state = 1; // Như trên.
-  optional google.protobuf.Timestamp last_success_at = 2; // smtp_status.last_success_at.
-  string last_error_code = 3; // Mã ở mục 21.2.
-  optional google.protobuf.Timestamp last_error_at = 4; // Giờ của mã trên.
-  optional google.protobuf.Timestamp failing_since = 5; // smtp_status.failing_since; vắng khi đang khoẻ.
-  uint64 waiting_emails = 6; // Số thư đang chờ: số cặp còn mục pending.
-  optional google.protobuf.Timestamp oldest_waiting_at = 7; // Mục pending cũ nhất.
-  uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
-  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ.
-}
-```
+Trường `smtp` của `GetOverviewResponse` và `SmtpStatus` đã chép vào khối của [mục 9.1](#91-grpc): tệp chỉ có một bản chép.
 
 ### 25.2 gRPC: `email.proto`
 
