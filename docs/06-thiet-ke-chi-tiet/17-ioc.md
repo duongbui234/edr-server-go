@@ -52,6 +52,8 @@
 
 **Thay đổi 29/12/2026** Theo ticket 25 của Phase 5 (tự duyệt, 29/12/2026). (1) **Sửa lỗi:** trần của một lần giao, của bản chép và của lượt đọc cắt giá trị trước khi tới Detection engine, và phần bị cắt bị tính là mất: nguồn chỉ thêm chỉ dấu cũng bị giữ. Header của lần giao thêm `truncated`; phần bị cắt không còn tính là mất khi phần được giao đủ lấp trần của nguồn. Sửa theo: mục 21.2, 21.3, 25.1, 29; 06.16 mục 10; 06.22 mục 37.4, 39.4. (2) Đo độ trễ đối chiếu trong lúc giao 20.000 giá trị; máy quá tải thì có lượt vượt 10 giây, ghi thành việc mở 6, ngưỡng không đổi. Sửa theo: mục 31. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 25 (tự duyệt, 29/12/2026): (1) của dòng trên bỏ. Luật `truncated` để nguồn lớn gỡ hay thay IoC đang ở danh sách mà không bị giữ (đã tái hiện), khi nhiều đối tượng cùng `modified` hay nguồn đóng dấu giờ mới mỗi lần xuất. Thay bằng việc Integration Service luôn giao giá trị danh sách đang giữ; Detection engine trở lại như trước ticket 25. Sửa theo: mục 21.2, 21.3, 25.1, 29; 06.16 mục 10; [06.22 mục 36, 37.4, 39.4](22-integration-service.md#394-áp-vào-bản-chép-và-giao). Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -844,9 +846,7 @@ Hàm thuần `planSourceApply`, có test theo bảng. Ký hiệu:
 - `fill(X, chỗ, ngân sách)`: lấy từ `X` theo phiên bản mới trước rồi theo giá trị, tối đa `chỗ` phần tử, tốn không quá `ngân sách` giá trị chưa có ở đâu khác; `cap` là trần của nguồn (mục 21.4).
 
 ```text
-mốc cắt = nếu truncated và chưa giữ và |I⁺| ≥ cap: phiên bản cũ nhất của I⁺; không thì không có   # mục 21.3
-lost = {v ∈ M : (v ∉ I, trừ khi có mốc cắt và phiên bản của v không mới hơn mốc cắt),
-                 hoặc hạn mới sớm hơn hạn đang giữ và còn dưới 7 ngày}                         # mục 21.3
+lost = {v ∈ M : v ∉ I, hoặc hạn mới sớm hơn hạn đang giữ và còn dưới 7 ngày}     # mục 21.3
 giữ  = |lost| > accept_removal_up_to  và  (held  hoặc  2·|lost| > |M|)
 
 nếu restore_only và I rỗng: dừng, không đổi gì   # bản rỗng không thêm được gì mà còn bật cờ giữ
@@ -888,12 +888,7 @@ dropped = |I⁺| − |I⁺ ∩ đích|                  # số bị bỏ vì tr�
 - Khi chưa giữ, đúng một nửa thì áp như thường. Danh sách đang rỗng thì không có gì để giữ.
 - Bản rỗng từ nguồn mất 100% nên luôn bị giữ.
 - Bị trần cắt **không** phải là mất: `lost` tính trên mọi giá trị được giao, kể cả phần không vào được danh sách.
-- **Trần cắt trước khi tới Detection engine cũng vậy.** Một lần giao mang tối đa 100.000 giá trị, bản chép và bộ nhớ của lượt đọc giữ tối đa 100.000 đối tượng ([06.22 mục 37.4](22-integration-service.md#374-trần-với-server-xấu-đ44-đ48)); phần bị cắt vắng mặt trong bản giao dù nguồn vẫn phát hành. Integration Service đặt `truncated` trong header. **Đã chốt** (tự duyệt, 29/12/2026): khi `truncated`, danh sách chưa giữ và phần còn hạn được giao đủ lấp `cap`, giá trị vắng mặt mà phiên bản không mới hơn giá trị cũ nhất được giao thì không tính là mất. Nó vẫn rời danh sách, vì đã có `cap` giá trị mới hơn. Ba điều kiện:
-  - phiên bản: trần cắt theo phiên bản mới trước, nên giá trị mới hơn mốc mà vắng là nguồn đã gỡ;
-  - đủ lấp `cap`: bản chép đầy chỉ dấu không dùng được (tên miền, URL) có thể đẩy mã băm ra ngoài trần; khi đó danh sách sẽ ngắn đi, nên chốt vẫn giữ;
-  - chưa giữ: đã giữ thì chỉ người xác nhận, hay nguồn giao lại giá trị, mới thả được.
-
-  Giới hạn: nguồn gỡ một giá trị cũ hơn mốc đúng lúc bản giao bị cắt thì không phân biệt được với bị cắt; giá trị đó đằng nào cũng ngoài `cap`. Nguồn đẩy hơn `cap` giá trị mới hơn vẫn thay được cả danh sách mà không qua chốt, như trước khi có `truncated`.
+- **Trần cắt trước khi tới Detection engine thì sao.** Một lần giao mang tối đa 100.000 giá trị, bản chép và bộ nhớ của lượt đọc cũng có trần ([06.22 mục 37.4](22-integration-service.md#374-trần-với-server-xấu-đ44-đ48)). Detection engine không phân biệt được "bị cắt" với "nguồn đã gỡ", nên không thử: Integration Service nhớ giá trị danh sách đang giữ và luôn giao chúng khi nguồn còn phát hành, kể cả khi trần cắt phần còn lại ([06.22 mục 39.4](22-integration-service.md#394-áp-vào-bản-chép-và-giao)). Vắng mặt trong bản giao vì vậy chỉ còn một nghĩa. **Đã chốt** (tự duyệt, 29/12/2026).
 - Nguồn sửa hạn về quá khứ, hay rút xuống còn dưới 7 ngày, cũng là mất: một server ghi sai `valid_until` không được tắt cả danh sách mà không ai biết. Hạ số ngày hiệu lực của nguồn vì vậy cũng có thể bị giữ lại, và Administrator xác nhận.
 - Chốt này không chặn được mọi lỗi về hạn: server đặt `valid_until` còn hơn 7 ngày thì vẫn được áp, và danh sách hết hạn sau đó. Lưới cuối là cảnh báo khi nguồn không còn IoC nào còn hạn ([06.22 mục 40](22-integration-service.md#40-nguồn-ioc-cảnh-báo-hệ-thống)).
 - **Đã giữ thì chỉ tự thả khi không mất gì:** bản giao chứa đủ mọi giá trị đang được đối chiếu và không rút hạn giá trị nào, hoặc Administrator xác nhận. Không tính lại tỉ lệ trong lúc giữ, vì tỉ lệ tính lại nào cũng tự mở được: giá trị thêm trong lúc giữ làm mẫu số lớn lên, giá trị đã mất hết hạn dần làm cả tử lẫn mẫu nhỏ đi, một lượt loại trừ của SOC cũng vậy. Đổi lại, sau một lần giữ, nguồn bỏ dù một giá trị còn hạn cũng cần Administrator bấm Áp. Q25 chốt lúc nào bắt đầu chờ (mất quá nửa) và danh sách cũ vẫn được đối chiếu trong lúc chờ; lúc nào hết chờ thì Q25 chưa nói, luật này trả lời.
@@ -1164,9 +1159,6 @@ message SourceIocHeader {
   // restore_only: lượt giao lại lúc khởi động và hằng ngày. Chỉ thêm và gia hạn, không gỡ, không
   // thả cờ giữ (mục 21.2). Sai ở lượt giao sau một lượt kéo và ở lượt xác nhận.
   bool restore_only = 8;
-  // truncated: bản giao có thể thiếu giá trị mà nguồn vẫn phát hành, vì trần của một lần giao, của
-  // bản chép hay của lượt đọc (mục 21.3). Vắng là false.
-  bool truncated = 9;
 }
 
 // Một khối giá trị của stream giao.
@@ -1291,7 +1283,7 @@ Không biến môi trường mới ở Detection engine. Số đo thêm: `edr_io
 | Tích hợp Detection engine | Thu hồi, giao lại cùng phiên bản, phiên bản cũ, bỏ rồi đưa lại, phiên bản mới; hai đối tượng cùng giá trị; thu hồi song song lần giao (Đ53) | Theo mục 23 |
 | Tích hợp Detection engine | Ba lần giao liên tiếp khi việc lùi đầu đang chạy; khoảng trống của luật khác đang chờ (Đ52) | Tối đa hai việc `ioc`; sự kiện 6 ngày trước ra cảnh báo cho giá trị của lần giao thứ ba; luật khác vẫn tiến |
 | Tích hợp Detection engine | Giao 20.000 giá trị trong lúc sự kiện mới đang tới | Không sự kiện nào bị sót; độ trễ đối chiếu trong ngưỡng 10 giây của Phase 3 |
-| Unit `planSourceApply` và vòng kéo | Bản giao bị trần cắt: nguồn chỉ thêm; nguồn gỡ giá trị mới hơn mốc cắt; không đủ lấp `cap`; đang giữ; lượt `restore_only` | Chỉ ca đầu và `restore_only` không bị giữ (mục 21.3) |
+| Tích hợp vòng kéo | Bản chép đầy trần: nguồn chỉ thêm; nguồn gỡ giá trị đang ở danh sách; nguồn thay hết bằng giá trị mang giờ mới | Chỉ ca đầu không bị giữ (mục 21.3) |
 | Tích hợp Detection engine và API Gateway | Nhập tệp STIX 16 MiB qua cổng HTTPS | Không quá hạn gọi; không tuyến nào khác đổi hạn |
 | Tích hợp Detection engine | Đối tượng có NUL hay năm 0000 lẫn trong một lần nhập; `ioc-source delete` trên danh sách mồ côi; `DeleteSourceIocList` lần hai | Phần còn lại vào; xoá có kiểm toán và không tạo lại được; lần hai không ghi gì |
 | Tích hợp Detection engine | Gọi `ApplySourceIocList` bằng danh tính `apigateway`; integration-service gọi `ImportIocList` | `PERMISSION_DENIED` |

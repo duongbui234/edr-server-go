@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -360,7 +361,7 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 // đối tượng mới nhất, không được giữ.
 func readMirror(result taxii.Result, maxValues int) mirrorPull {
 	objects, unreadable := iocread.Objects(result.Objects, maxValues)
-	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}, shed: result.Dropped}
+	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}, over: map[string]int{}}
 	for _, object := range objects {
 		out.seen = append(out.seen, object.ID)
 		if object.Bad {
@@ -368,7 +369,7 @@ func readMirror(result taxii.Result, maxValues int) mirrorPull {
 			continue
 		}
 		if object.Over > 0 {
-			out.over += object.Over // Không ghi: ghi vào thì trần bản chép cũng cắt ngay.
+			out.over[object.ID] = object.Over // Không ghi: ghi vào thì trần bản chép cũng cắt ngay.
 			continue
 		}
 		row := mirrorRow{
@@ -417,11 +418,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	if err != nil {
 		return false, err
 	}
-	truncated, err := iocTruncated(txCtx, tx, job.id, len(values), total)
-	if err != nil {
-		return false, err
-	}
-	resp, err := sendSourceList(ctx, l.detection, source, values, sourceSend{truncated: truncated})
+	resp, err := sendSourceList(ctx, l.detection, source, values, sourceSend{})
 	if err != nil {
 		return false, &deliveryError{err: err}
 	}
@@ -440,6 +437,7 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 		nextFull: nextFullAt(now, l.location, job.id).Sub(now),
 		accepted: accepted,
 		inList:   int(resp.GetInList()),
+		listed:   listedValues(values, source.MaxIocs),
 		// Vượt trần một lần giao, trần danh sách, trần bộ nhớ của lượt đọc và trần bản chép.
 		dropped: total - len(values) + int(resp.GetDropped()) + result.Dropped + cut,
 		skipped: skipped,
@@ -451,10 +449,34 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 // sourceSend là phần của header khác nhau giữa các loại lần giao. Giá trị rỗng là lần giao thường của vòng kéo.
 type sourceSend struct {
 	restoreOnly       bool           // Giao lại để khôi phục: Detection engine không gỡ, không rút hạn.
-	truncated         bool           // Bản giao có thể thiếu giá trị nguồn vẫn đang phát hành (iocTruncated).
 	acceptRemovalUpTo uint32         // Số IoC Administrator đã đồng ý cho mất khi xác nhận bản kéo; 0: không đồng ý gì.
 	actor             *am.AdminActor // Người xác nhận, cho kiểm toán của Detection engine; nil: vòng kéo.
 	requestID         string         // Nối kiểm toán với lượt HTTP; rỗng: tự sinh.
+}
+
+// listedValues trả những giá trị của một lần giao mà danh sách của nguồn có thể giữ sau lần đó: còn hạn, đi theo phiên bản
+// mới trước rồi theo giá trị đúng như Detection engine chọn (06.17 mục 21.4), nhiều nhất trần của nguồn.
+// Lần giao sau luôn mang chúng khi nguồn còn phát hành (mục 39.4), nên trần của bản chép hay của lần giao không làm chúng
+// trông như bị nguồn gỡ. Tham số: values là nội dung vừa giao; limit là trần của nguồn lúc giao. Không trả nil: cột
+// listed_values không nhận NULL.
+func listedValues(values []iocValue, limit int) []string {
+	live := make([]iocValue, 0, len(values))
+	for _, v := range values {
+		if v.liveVersion.Valid {
+			live = append(live, v)
+		}
+	}
+	slices.SortFunc(live, func(a, b iocValue) int {
+		if c := b.version.Compare(a.version); c != 0 {
+			return c
+		}
+		return strings.Compare(a.value, b.value)
+	})
+	out := make([]string, min(len(live), limit, detection.MaxSourceIocs))
+	for i := range out {
+		out[i] = live[i].value
+	}
+	return out
 }
 
 // liveValues đếm giá trị còn hạn trong một lần giao; phần còn lại đã hết hạn hay bị thu hồi.
@@ -503,7 +525,6 @@ func sendSourceList(ctx context.Context, receiver SourceListReceiver, source ioc
 		Actor:             how.actor, // Vắng: Detection engine ghi là system/integration-service.
 		RequestId:         how.requestID,
 		RestoreOnly:       how.restoreOnly,
-		Truncated:         how.truncated, // Thiếu thì giá trị bị trần cắt bị tính là nguồn đã gỡ, danh sách bị giữ oan.
 	}}})
 	for chunk := range slices.Chunk(values, detection.SourceIocChunkSize) {
 		if err != nil {
@@ -590,16 +611,11 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	values, total, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
+	values, _, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
 	if err != nil {
 		return err
 	}
-	// Bản chép bị cắt cũng không được làm lượt giao lại bật cờ giữ.
-	truncated, err := iocTruncated(txCtx, tx, id, len(values), total)
-	if err != nil {
-		return err
-	}
-	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true, truncated: truncated}); err != nil {
+	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true}); err != nil {
 		return &deliveryError{err: err}
 	}
 	return nil

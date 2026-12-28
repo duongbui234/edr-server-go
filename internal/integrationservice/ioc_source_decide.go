@@ -131,12 +131,7 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	if err != nil {
 		return 0, lockError("khoá nguồn để xác nhận", err)
 	}
-	values, total, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
-	if err != nil {
-		return 0, err
-	}
-	// Như mọi lần giao: phần bị trần cắt không phải phần nguồn đã gỡ.
-	truncated, err := iocTruncated(txCtx, tx, id, len(values), total)
+	values, _, err := iocContent(txCtx, tx, source, detection.MaxSourceDelivery)
 	if err != nil {
 		return 0, err
 	}
@@ -148,7 +143,7 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	sendCtx, stop := context.WithTimeout(txCtx, iocConfirmDeadline)
 	defer stop()
 	resp, err := sendSourceList(sendCtx, s.detection, source, values,
-		sourceSend{actor: actor, requestID: request.String(), acceptRemovalUpTo: accept, truncated: truncated})
+		sourceSend{actor: actor, requestID: request.String(), acceptRemovalUpTo: accept})
 	if err != nil {
 		return 0, &deliveryError{err: err}
 	}
@@ -163,7 +158,7 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	}
 	if err := s.store.finishIocDecision(txCtx, tx, id, claim, iocDecision{
 		held: resp.GetHeld(), current: int(resp.GetCurrent()), wouldRemove: int(resp.GetWouldRemove()),
-		accepted: liveValues(values), inList: int(resp.GetInList()),
+		accepted: liveValues(values), inList: int(resp.GetInList()), listed: listedValues(values, source.MaxIocs),
 	}, event); err != nil {
 		return 0, err
 	}

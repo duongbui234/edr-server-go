@@ -364,11 +364,17 @@ func oldRow(agent string, seq int64, ip string, ago time.Duration) scanRow {
 // retroDone chờ tới khi mọi việc đối chiếu lùi của lab xong.
 func (l *engineLab) retroDone(t *testing.T) {
 	t.Helper()
+	l.retroDoneWithin(t, 60*time.Second)
+}
+
+// retroDoneWithin như retroDone với hạn chờ limit, cho test nạp nhiều: hạn này chỉ để test không treo, không phải ngưỡng.
+func (l *engineLab) retroDoneWithin(t *testing.T, limit time.Duration) {
+	t.Helper()
 	require.Eventually(t, func() bool {
 		var left int
 		err := l.db.QueryRowContext(t.Context(), `SELECT count(*) FROM scan_task WHERE reason = 'ioc' AND state = 'active'`).Scan(&left)
 		return err == nil && left == 0
-	}, 60*time.Second, 100*time.Millisecond, "đối chiếu lùi chưa xong")
+	}, limit, 100*time.Millisecond, "đối chiếu lùi chưa xong")
 }
 
 const day = 24 * time.Hour
@@ -672,7 +678,7 @@ func TestLargeSourceDeliveryDoesNotDelayNewEvents(t *testing.T) {
 	applyTook := time.Since(start)
 	phase.Store(2)
 	require.EqualValues(t, len(addresses), out.GetInList())
-	lab.retroDone(t)
+	lab.retroDoneWithin(t, 3*time.Minute)
 	retroTook := time.Since(start)
 	phase.Store(3)
 	<-time.After(3 * time.Second) // Sự kiện mới vẫn tới sau khi đối chiếu lùi xong.

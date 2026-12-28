@@ -6,6 +6,7 @@ package integrationservice_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -87,7 +88,8 @@ func TestSavingASourceForgetsTheBackoff(t *testing.T) {
 	require.Zero(t, p.state().failures)
 }
 
-// Bản chép không giữ quá trần số giá trị: giữ các đối tượng mới nhất, phần cũ đếm vào dropped (06.22 mục 37.4).
+// Bản chép giữ các đối tượng mới nhất tới trần số giá trị, phần cũ đếm vào dropped. Riêng giá trị danh sách đang giữ
+// thì ở lại dù vượt trần, tới khi không còn trong danh sách (06.22 mục 37.4, 39.4).
 func TestIocLoopCapsTheValuesItKeeps(t *testing.T) {
 	t.Parallel()
 	object := func(id int, age time.Duration, numbers ...int) json.RawMessage {
@@ -110,15 +112,86 @@ func TestIocLoopCapsTheValuesItKeeps(t *testing.T) {
 	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
 	require.Equal(t, 4, kept)
 
-	// Lượt kéo phần mới thêm một đối tượng mới hơn: đối tượng cũ nhất còn lại nhường chỗ.
+	// Lượt kéo phần mới thêm một đối tượng mới hơn. 3 và 4 vượt trần nhưng đang ở danh sách và nguồn vẫn phát hành,
+	// nên ở lại cả bản chép lẫn danh sách.
 	later := taxiisim.Scenario{}
 	later.Objects = append(later.Objects, object(4, time.Minute, 7, 8))
 	p.sim.Set(later)
 	p.due()
 	p.run()
 	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
+	require.Equal(t, 6, kept)
+	require.Equal(t, shas(3, 4, 5, 6, 7, 8), p.engine.values(sourceName))
+
+	// Trần của nguồn hạ còn 2: danh sách chỉ còn 7, 8, không bị giữ, và lượt sau bản chép về đúng trần của nó.
+	p.setCap(p.source, 2)
+	p.run()
+	require.Equal(t, shas(7, 8), p.engine.values(sourceName))
+	p.due()
+	p.run()
+	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
 	require.Equal(t, 4, kept)
-	require.Subset(t, p.engine.values(sourceName), shas(5, 6, 7, 8))
+	require.False(t, p.state().held.Valid)
+}
+
+// Trần của bản chép không được làm mờ ranh giới giữa "bị cắt" và "nguồn đã gỡ". Nguồn chỉ thêm thì không bị giữ;
+// nguồn gỡ hay thay hết giá trị đang ở danh sách thì bị giữ, dù bản chép lúc nào cũng đầy (06.17 mục 21.3).
+func TestIocLoopTellsAFullCopyFromARemoval(t *testing.T) {
+	t.Parallel()
+	start := time.Now().Add(-10 * time.Hour) // Mốc modified; khối sau mới hơn khối trước.
+	// block dựng các chỉ dấu từ from tới to (không kể to) cùng một modified, như một feed đóng dấu cả lô.
+	block := func(at time.Duration, from, to int) []json.RawMessage {
+		var objects []json.RawMessage
+		for n := from; n < to; n++ {
+			objects = append(objects, hashIndicator(n, start.Add(at)))
+		}
+		return objects
+	}
+	feed := func(blocks ...[]json.RawMessage) taxiisim.Scenario {
+		return taxiisim.Scenario{PageSize: 100, Objects: slices.Concat(blocks...)}
+	}
+	values := func(from, to int) []string {
+		var out []string
+		for n := from; n < to; n++ {
+			out = append(out, sha(n))
+		}
+		return out
+	}
+	setup := func(t *testing.T) *pullLab {
+		p := newPullLab(t, feed(block(0, 0, 400)), func(o *integrationservice.IocLoopOptions) { o.MaxMirrorValues = 300 })
+		p.setCap(p.source, 100)
+		p.run()
+		require.Equal(t, values(0, 100), p.engine.values(sourceName))
+		return p
+	}
+
+	t.Run("gỡ giá trị đang ở danh sách thì bị giữ", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t)
+		p.sim.Set(feed(block(0, 75, 400))) // 75 trong 100 giá trị đang ở danh sách bị gỡ, cùng modified với phần còn lại.
+		p.dueFull()
+		p.run()
+		require.EqualValues(t, 75, p.state().held.Int64)
+		require.Subset(t, p.engine.values(sourceName), values(0, 75))
+	})
+
+	t.Run("chỉ thêm thì không bị giữ, thay hết thì bị giữ", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t)
+		// 500 giá trị mới hơn đẩy cả danh sách cũ ra ngoài trần của bản chép, ở một lượt phần mới.
+		p.sim.Set(feed(block(0, 0, 400), block(time.Hour, 1000, 1500)))
+		p.due()
+		p.run()
+		require.False(t, p.state().held.Valid, "trần cắt không phải là nguồn gỡ, held_removing = %d", p.state().held.Int64)
+		require.Equal(t, values(1000, 1100), p.engine.values(sourceName))
+
+		// Nguồn đóng dấu giờ mới lên toàn giá trị khác: không giá trị nào đang ở danh sách còn được phát hành.
+		p.sim.Set(feed(block(2*time.Hour, 2000, 2500)))
+		p.dueFull()
+		p.run()
+		require.EqualValues(t, 100, p.state().held.Int64)
+		require.Subset(t, p.engine.values(sourceName), values(1000, 1100))
+	})
 }
 
 // Đổi URL sang collection dùng cùng id STIX với modified cũ hơn: bản của collection mới phải thắng, không thì một chỉ

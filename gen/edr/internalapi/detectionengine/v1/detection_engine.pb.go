@@ -4058,11 +4058,7 @@ type SourceIocHeader struct {
 	Actor     *v1.AdminActor `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
 	RequestId string         `protobuf:"bytes,7,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt chạy.
 	// true: giao lại bản chép để khôi phục; không xoá, không rút hạn, không xoá trí nhớ thu hồi (06.17 mục 21.2).
-	RestoreOnly bool `protobuf:"varint,8,opt,name=restore_only,json=restoreOnly,proto3" json:"restore_only,omitempty"`
-	// true: bản giao có thể thiếu giá trị mà nguồn vẫn đang phát hành, vì vượt trần của một lần giao, của bản chép hay
-	// của lượt đọc (06.22 mục 37.4). Detection engine không coi giá trị cũ bị trần cắt là nguồn đã gỡ (06.17 mục 21.3).
-	// Vắng (bên gửi bản cũ) là false: mọi giá trị vắng mặt đều tính là mất, như trước khi có trường này.
-	Truncated     bool `protobuf:"varint,9,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	RestoreOnly   bool `protobuf:"varint,8,opt,name=restore_only,json=restoreOnly,proto3" json:"restore_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4149,13 +4145,6 @@ func (x *SourceIocHeader) GetRequestId() string {
 func (x *SourceIocHeader) GetRestoreOnly() bool {
 	if x != nil {
 		return x.RestoreOnly
-	}
-	return false
-}
-
-func (x *SourceIocHeader) GetTruncated() bool {
-	if x != nil {
-		return x.Truncated
 	}
 	return false
 }
@@ -4831,7 +4820,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x19ApplySourceIocListRequest\x12J\n" +
 	"\x06header\x18\x01 \x01(\v20.edr.internal.detectionengine.v1.SourceIocHeaderH\x00R\x06header\x12G\n" +
 	"\x05chunk\x18\x02 \x01(\v2/.edr.internal.detectionengine.v1.SourceIocChunkH\x00R\x05chunkB\x06\n" +
-	"\x04part\"\xdf\x02\n" +
+	"\x04part\"\xc1\x02\n" +
 	"\x0fSourceIocHeader\x12\x1b\n" +
 	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12\x1f\n" +
 	"\vsource_name\x18\x02 \x01(\tR\n" +
@@ -4843,8 +4832,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x05actor\x18\x06 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\a \x01(\tR\trequestId\x12!\n" +
-	"\frestore_only\x18\b \x01(\bR\vrestoreOnly\x12\x1c\n" +
-	"\ttruncated\x18\t \x01(\bR\ttruncated\"T\n" +
+	"\frestore_only\x18\b \x01(\bR\vrestoreOnly\"T\n" +
 	"\x0eSourceIocChunk\x12B\n" +
 	"\x06values\x18\x01 \x03(\v2*.edr.internal.detectionengine.v1.SourceIocR\x06values\"\xb5\x02\n" +
 	"\tSourceIoc\x12\x14\n" +

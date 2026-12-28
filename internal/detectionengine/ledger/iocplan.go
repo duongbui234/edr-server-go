@@ -48,7 +48,6 @@ type sourcePlanInput struct {
 	Held        bool        // ioc_list.held trước lần giao.
 	RestoreOnly bool        // Lượt giao lại để khôi phục: chỉ thêm và gia hạn.
 	Accept      int         // accept_removal_up_to: số giá trị Administrator đã đồng ý cho mất; 0 với lượt thường.
-	Truncated   bool        // Bản giao bị trần cắt, nên vắng mặt chưa chắc là nguồn đã gỡ (cappedBelow).
 	Cap         int         // Trần của nguồn sau khi tính phần các nguồn khác đã chiếm (sourceCap).
 	// Elsewhere là các giá trị của I ∪ M đang được đối chiếu ở danh sách khác; ElsewhereTotal là |O|, tổng số giá trị
 	// khác nhau đang được đối chiếu ở danh sách khác (kể cả giá trị không liên quan lần giao này).
@@ -97,35 +96,6 @@ func forgottenRevocations(delivered []SourceIoc, memory map[string]time.Time, re
 	return forgotten
 }
 
-// cappedBelow trả phiên bản cũ nhất được giao khi bản giao bị trần cắt mà phần còn hạn được giao vẫn đủ lấp trần của
-// nguồn: giá trị đang giữ không mới hơn mốc đó mà vắng mặt thì coi là bị cắt (06.17 mục 21.3). Trần cắt theo phiên bản
-// mới trước, nên giá trị mới hơn mốc mà vắng mặt chắc chắn là nguồn đã gỡ.
-//
-// Trả zero, tức không miễn giá trị nào, khi:
-//   - bản giao trọn (Truncated là false);
-//   - danh sách đang bị giữ: đã giữ thì chỉ người xác nhận, hay nguồn giao lại giá trị, mới thả được;
-//   - phần còn hạn được giao ít hơn trần của nguồn: danh sách sẽ ngắn đi, nên vẫn để bước giữ bảo vệ nó.
-func cappedBelow(in sourcePlanInput) time.Time {
-	if !in.Truncated || in.Held {
-		return time.Time{}
-	}
-	live := 0            // |I⁺|.
-	var oldest time.Time // Phiên bản cũ nhất của I⁺.
-	for _, v := range in.Delivered {
-		if !v.ExpiresAt.After(in.Now) {
-			continue
-		}
-		live++
-		if oldest.IsZero() || v.Version.Before(oldest) {
-			oldest = v.Version
-		}
-	}
-	if live < in.Cap {
-		return time.Time{}
-	}
-	return oldest
-}
-
 // planSourceApply tính việc phải ghi của một lần giao. Xem bảng ba loại lượt giao ở 06.17 mục 21.2.
 func planSourceApply(in sourcePlanInput) sourcePlan {
 	rows := make(map[string]sourceRow, len(in.Rows)) // E theo giá trị.
@@ -141,7 +111,6 @@ func planSourceApply(in sourcePlanInput) sourcePlan {
 		delivered[v.Value] = v
 	}
 
-	cut := cappedBelow(in) // Zero: mọi giá trị vắng mặt đều do nguồn không còn phát hành.
 	plan := sourcePlan{Held: in.Held}
 	lost := map[string]bool{}
 	matchedElsewhere := 0 // |M ∩ O|, để tính |O ∪ M|.
@@ -154,11 +123,6 @@ func planSourceApply(in sourcePlanInput) sourcePlan {
 			matchedElsewhere++
 		}
 		v, ok := delivered[row.Value]
-		// Vắng mặt mà không mới hơn giá trị cũ nhất còn được giao: trần của lần giao cắt nó, không phải nguồn gỡ. Nó
-		// vẫn rời danh sách ở bước dưới, vì đã có đủ giá trị mới hơn lấp trần.
-		if !ok && !cut.IsZero() && !row.Version.After(cut) {
-			continue
-		}
 		if !ok || (v.ExpiresAt.Before(row.ExpiresAt) && v.ExpiresAt.Before(in.Now.Add(sourceShortened))) {
 			lost[row.Value] = true
 		}

@@ -96,6 +96,8 @@
 
 **Thay đổi 29/12/2026** Khi gộp ticket 25 (tự duyệt, 29/12/2026): trần giá trị của bản chép, thêm sau review ticket 22, cắt bản chép mà không bật `truncated`, nên nguồn chỉ thêm chỉ dấu vẫn bị giữ (test của ticket 25 tái hiện). Thêm cột `mirror_cut` trong `00003`, chưa phát hành nên sửa tại chỗ. Sửa theo: mục 36, 37.4, 39.4. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review độc lập ticket 25 (tự duyệt, 29/12/2026): luật `truncated` của hai dòng trên để nguồn trên 100.000 giá trị gỡ hay thay IoC đang ở danh sách mà không bị giữ (đã tái hiện từ đầu tới cuối). Bỏ `truncated` và cột `mirror_cut`; thay bằng cột `listed_values`, giá trị danh sách đang giữ luôn được giao lại và không bị trần bản chép cắt. Sửa theo: mục 36, 37.4, 39.4; [06.17 mục 21.2, 21.3, 25.1, 29](17-ioc.md#213-chốt-mất-quá-nửa-đ40); 06.16 mục 10. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2672,7 +2674,7 @@ CREATE TABLE ioc_source_state (
   added_mark        text NOT NULL DEFAULT '' CHECK (length(added_mark) <= 64), -- X-TAXII-Date-Added-Last, nguyên văn.
   full_id           uuid,                               -- ID của lần kéo toàn bộ gần nhất đã vào bản chép.
   mirror_version    integer,                            -- content_version của lần đó: khác thì bản chép thuộc URL cũ.
-  mirror_cut        boolean NOT NULL DEFAULT false,     -- Bản chép đang thiếu thứ nguồn có, vì một trần đã cắt.
+  listed_values     text[] NOT NULL DEFAULT '{}',       -- Giá trị danh sách có thể đang giữ: luôn giao lại khi nguồn còn có.
   last_attempt_at   timestamptz,
   last_ok_at        timestamptz,                        -- Lần gần nhất Detection engine đã nhận.
   last_full_ok_at   timestamptz,                        -- Như trên, với lần kéo toàn bộ.
@@ -2782,10 +2784,10 @@ Authorization: Basic … | Bearer …
 | `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
 | Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng. Đọc được `id` thì đối tượng vẫn tính là đã thấy, nên lượt kéo toàn bộ không gỡ bản tốt đang giữ |
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
-| Giá trị giữ trong bản chép một nguồn | 100.000, từ đối tượng mới nhất theo `modified`; đối tượng không có giá trị không bị trần này cắt | Phần cũ hơn không được giữ, đếm vào `dropped` |
-| Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
+| Giá trị giữ trong bản chép một nguồn | 100.000, từ đối tượng mới nhất theo `modified`; đối tượng không có giá trị không bị trần này cắt; giá trị danh sách đang giữ ở lại dù vượt trần | Phần cũ hơn không được giữ, đếm vào `dropped` |
+| Giá trị trong một lần giao | 100.000: còn hạn, rồi giá trị danh sách đang giữ, rồi mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
 
-Ba trần cuối (bộ nhớ, lần giao, và hai trần đối tượng, giá trị của bản chép ở mục 39.4) cắt giá trị trước khi tới Detection engine. Lần giao đó mang `truncated`, để phần bị cắt không bị coi là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)).
+Ba trần cuối (bộ nhớ, lần giao, và hai trần đối tượng, giá trị của bản chép ở mục 39.4) cắt giá trị trước khi tới Detection engine. Giá trị danh sách đang giữ không bị hai trần sau cắt (mục 39.4), để vắng mặt ở bản giao chỉ còn nghĩa là nguồn đã gỡ ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)). Riêng trần bộ nhớ cắt trước khi ghi: giá trị đang giữ bị lượt đọc toàn bộ bỏ vì trần đó thì tính là đã gỡ, tức nghiêng về phía giữ lại và hỏi.
 
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
 
@@ -2915,24 +2917,38 @@ WHERE $3::boolean OR EXCLUDED.modified >= o.modified;
 DELETE FROM ioc_source_object AS o WHERE o.source_id = $1
   AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS seen(id) WHERE seen.id = o.object_id);
 
--- Trần bản chép, từ đối tượng mới nhất: $2 = 100.000 đối tượng, $3 = 100.000 giá trị. Đối tượng
--- không có giá trị (đã thu hồi, mẫu không nhận) không bị trần giá trị cắt. Kết quả đếm vào dropped.
-WITH ranked AS (
+-- Trần bản chép, từ đối tượng mới nhất: $2 = 100.000 đối tượng, $3 = 100.000 giá trị, $4 = validity_days.
+-- Đối tượng không có giá trị (đã thu hồi, mẫu không nhận) không bị trần giá trị cắt. Giá trị danh sách
+-- đang giữ (listed_values) cũng không: mỗi giá trị có một đối tượng giữ (hạn muộn nhất), đối tượng đó
+-- nằm ngoài trần thì ở lại nhưng chỉ mang các giá trị nó giữ. Kết quả là số bị bỏ, đếm vào dropped.
+WITH listed AS (
+  SELECT unnest(listed_values) AS value FROM ioc_source_state WHERE source_id = $1
+), holder AS (
+  SELECT DISTINCT ON (v.value) v.value, o.object_id
+  FROM ioc_source_object AS o CROSS JOIN LATERAL unnest(o.vals) AS v(value) JOIN listed AS l ON l.value = v.value
+  WHERE o.source_id = $1
+  ORDER BY v.value, coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $4)) DESC,
+           o.modified DESC, o.object_id
+), kept AS (
+  SELECT object_id, array_agg(value ORDER BY value) AS vals FROM holder GROUP BY object_id
+), ranked AS (
   SELECT object_id, cardinality(vals) AS n, row_number() OVER w AS place, sum(cardinality(vals)) OVER w AS total
   FROM ioc_source_object WHERE source_id = $1 WINDOW w AS (ORDER BY modified DESC, object_id)
+), beyond AS (
+  SELECT r.object_id, r.n, k.vals AS keep FROM ranked AS r LEFT JOIN kept AS k ON k.object_id = r.object_id
+  WHERE r.place > $2 OR (r.total > $3 AND r.n > 0)
 ), gone AS (
-  DELETE FROM ioc_source_object AS o USING ranked AS r
-  WHERE o.source_id = $1 AND o.object_id = r.object_id AND (r.place > $2 OR (r.total > $3 AND r.n > 0))
-  RETURNING r.n
-) SELECT coalesce(sum(greatest(n, 1)), 0) FROM gone;
+  DELETE FROM ioc_source_object AS o USING beyond AS b
+  WHERE o.source_id = $1 AND o.object_id = b.object_id AND b.keep IS NULL
+  RETURNING b.n
+), narrowed AS (
+  UPDATE ioc_source_object AS o SET vals = b.keep FROM beyond AS b
+  WHERE o.source_id = $1 AND o.object_id = b.object_id AND b.keep IS NOT NULL
+  RETURNING b.n - cardinality(b.keep) AS n
+) SELECT (SELECT coalesce(sum(greatest(n, 1)), 0) FROM gone) + (SELECT coalesce(sum(n), 0) FROM narrowed);
 
 -- Chỉ ở lần kéo toàn bộ: nhớ bản chép thuộc content_version nào ($2).
 UPDATE ioc_source_state SET mirror_version = $2 WHERE source_id = $1;
-
--- $2 = lượt kéo toàn bộ, $3 = lượt này có một trần đã cắt (bộ nhớ, đối tượng hay giá trị). Lượt toàn bộ dựng lại
--- bản chép nên đặt lại cờ; lượt phần mới chỉ bật, vì phần đã cắt trước đó không quay lại.
-UPDATE ioc_source_state SET mirror_cut = CASE WHEN $2::boolean THEN $3::boolean ELSE mirror_cut OR $3::boolean END
-WHERE source_id = $1;
 
 -- Cùng giao dịch: đang chờ xác nhận thì số đã hiện cho Administrator có thể không còn đúng với bản
 -- chép. Lần giao ghi lại held_* đặt cờ này về sai.
@@ -2954,14 +2970,15 @@ SELECT v.value,
        (array_agg(o.description ORDER BY o.modified DESC, o.object_id))[1] AS description,
        count(*) OVER () AS total
 FROM ioc_source_object AS o CROSS JOIN LATERAL unnest(o.vals) AS v(value)
+LEFT JOIN (SELECT unnest(listed_values) AS value FROM ioc_source_state WHERE source_id = $1) AS l ON l.value = v.value
 WHERE o.source_id = $1 AND NOT o.revoked
 GROUP BY v.value
 ORDER BY max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $2))) > now() DESC,
-         max(o.modified) DESC, v.value
+         bool_or(l.value IS NOT NULL) DESC, max(o.modified) DESC, v.value
 LIMIT 100000;
 ```
 
-Header của mọi lần giao (kéo, giao lại, xác nhận) đặt `truncated` khi `total` lớn hơn số giá trị được giao, hay khi `ioc_source_state.mirror_cut` đúng: một trần đã cắt bản chép ở lượt này hay lượt trước.
+Lần giao sau một lượt kéo hay xác nhận mà không bị giữ thì ghi `listed_values`: giá trị còn hạn vừa giao, theo phiên bản mới trước rồi theo giá trị (đúng thứ tự [06.17 mục 21.4](17-ioc.md#214-trần-q24-đ54) chọn), tối đa trần của nguồn. Bị giữ thì danh sách còn nội dung cũ nên cột không đổi; lượt giao lại cũng không đổi nó. Nhờ cột này, giá trị đang ở danh sách luôn có trong bản giao kế khi nguồn còn phát hành, nên một trần không làm nguồn bị giữ oan, và giá trị nguồn thật sự gỡ vẫn vắng mặt.
 
 Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình nguồn. Lần giao chạy trong một giao dịch của Integration Service giữ khoá `FOR SHARE` dòng `ioc_source` suốt lời gọi (hạn 60 giây; `idle_in_transaction_session_timeout` 90 giây), rồi ghi bước 5 và commit. Lấy khoá xong, giao dịch **kiểm lại** `enabled`, `content_version` và `claim_id` trước khi gọi: nguồn có thể vừa bị tắt hay đổi URL sau bước 3. Tắt, đổi cấu hình và xoá lấy khoá xung đột với `FOR SHARE` nên **đợi lần giao đang chạy xong** hoặc trả `SOURCE_BUSY`; sau khi chúng trả lời OK thì không còn gì mới của nguồn được ghi. Lượt giao lại `restore_only` là ngoại lệ: nó chỉ thêm lại thứ bản chép đã có.
 

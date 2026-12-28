@@ -44,7 +44,7 @@ func (s *server) ApplySourceIocList(stream grpc.ClientStreamingServer[dev1.Apply
 	}
 	s.applied.Observe(s.now().Sub(started).Seconds())
 	s.log.InfoContext(ctx, "đã nhận danh sách của nguồn IoC", "source_id", delivery.Source, "delivered", len(delivery.Values),
-		"restore_only", delivery.RestoreOnly, "truncated", delivery.Truncated, "held", done.Held, "added", done.Added, "removed", done.Removed, "dropped", done.Dropped)
+		"restore_only", delivery.RestoreOnly, "held", done.Held, "added", done.Added, "removed", done.Removed, "dropped", done.Dropped)
 	out := &dev1.ApplySourceIocListResponse{
 		Held:        done.Held,                     // Danh sách đang bị giữ.
 		Current:     sourceCount(done.Current),     // Đang đối chiếu trước lần giao.
@@ -135,7 +135,7 @@ func readSourceDelivery(ctx context.Context, recv func() (*dev1.ApplySourceIocLi
 	}
 	return ledger.SourceDelivery{
 		Source: source, Name: name, Max: int(header.GetMaxIocs()), Values: values,
-		Accept: int(header.GetAcceptRemovalUpTo()), RestoreOnly: header.GetRestoreOnly(), Truncated: header.GetTruncated(),
+		Accept: int(header.GetAcceptRemovalUpTo()), RestoreOnly: header.GetRestoreOnly(),
 	}, actor, nil
 }
 
