@@ -16,8 +16,10 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // ServerOptions là những thứ cổng gRPC cần ngoài kho.
@@ -41,6 +43,15 @@ type ServerOptions struct {
 	// SiemChanged báo luồng gửi rằng cấu hình SIEM vừa đổi; nil thì luồng tự đọc lại
 	// sau vài giây.
 	SiemChanged func()
+	// ConsoleOrigin là địa chỉ Web Console (EDR_API_GATEWAY_ORIGIN): tên EHLO, Message-ID
+	// và liên kết trong thư. Rỗng thì không bật được việc gửi email.
+	ConsoleOrigin string
+	// SmtpChanged báo vòng thăm dò rằng cấu hình máy chủ email vừa đổi; nil thì vòng tự
+	// thấy ở nhịp kế.
+	SmtpChanged func()
+	// EmailQueued báo luồng gửi email rằng vừa nhận một lô, kèm số mục đóng ngay theo trạng
+	// thái; nil thì luồng tự thấy ở nhịp kế.
+	EmailQueued func(closedByState map[string]int)
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -49,7 +60,8 @@ const headTimeout = 5 * time.Second
 
 // Server là cổng gRPC của Integration Service (06.22 mục 9.1): kiểm người gọi, gọi
 // Store và đổi lỗi sang mã gRPC. Không có SQL ở đây. RPC thêm vào hợp đồng mà chưa làm thì
-// rơi về UnimplementedIntegrationServiceServer, trả UNIMPLEMENTED.
+// rơi về UnimplementedIntegrationServiceServer, trả UNIMPLEMENTED. Các RPC máy chủ email và lịch
+// sử gửi của EmailAdminService nằm ở emailAdmin, dùng chung các trường dưới đây.
 type Server struct {
 	integrationv1.UnimplementedIntegrationServiceServer
 	store      *Store           // Nơi đọc và ghi kho.
@@ -62,6 +74,11 @@ type Server struct {
 	topicHead  func(context.Context) (siem.Head, error)             // Vị trí cuối topic.
 	topicRange func(context.Context, time.Time) (siem.Range, error) // Đoạn topic theo giờ.
 	changed    func()                                               // Báo luồng gửi.
+
+	dialer        *outbound.Dialer     // Đường nối ra ngoài, dùng cho gửi thử email.
+	consoleOrigin string               // Địa chỉ Web Console; rỗng là chưa khai.
+	smtpChanged   func()               // Báo vòng thăm dò.
+	emailQueued   func(map[string]int) // Báo luồng gửi email.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -71,6 +88,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 	changed := options.SiemChanged
 	if changed == nil {
 		changed = func() {}
+	}
+	smtpChanged := options.SmtpChanged
+	if smtpChanged == nil {
+		smtpChanged = func() {}
 	}
 	return &Server{
 		store:      store,                    // Kho PostgreSQL của service.
@@ -86,6 +107,11 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		topicHead:  options.TopicHead,  // Hỏi cuối topic lúc bật; thiếu nó thì không bật được.
 		topicRange: options.TopicRange, // Đổi khoảng giờ thành offset lúc tạo lần gửi lại.
 		changed:    changed,            // Báo luồng gửi ngay sau khi lưu.
+
+		dialer:        dialer,                // Cùng chính sách địa chỉ với đường tới SIEM.
+		consoleOrigin: options.ConsoleOrigin, // Tên EHLO; điều kiện để bật email.
+		smtpChanged:   smtpChanged,           // Thăm dò ngay sau khi lưu.
+		emailQueued:   options.EmailQueued,   // nil: luồng gửi tự thấy ở nhịp kế.
 	}
 }
 
@@ -105,30 +131,39 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 	if _, err := requireViewer(req.GetActor()); err != nil {
 		return nil, err
 	}
-	config, found, err := s.store.SiemConfig(ctx)
+	siemView, err := s.siemOverview(ctx)
 	if err != nil {
 		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
 		return nil, unavailable("chưa đọc được tình trạng tích hợp")
 	}
+	smtpView, err := s.smtpOverview(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
+		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+	}
+	return &integrationv1.GetOverviewResponse{Siem: siemView, Smtp: smtpView}, nil
+}
+
+// siemOverview dựng tình trạng kết nối SIEM. Trả lỗi của kho.
+func (s *Server) siemOverview(ctx context.Context) (*integrationv1.SiemStatus, error) {
+	config, found, err := s.store.SiemConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if !found {
-		return &integrationv1.GetOverviewResponse{Siem: &integrationv1.SiemStatus{
-			State: integrationv1.ConnectionState_CONNECTION_STATE_NOT_CONFIGURED,
-		}}, nil
+		return &integrationv1.SiemStatus{State: integrationv1.ConnectionState_CONNECTION_STATE_NOT_CONFIGURED}, nil
 	}
 	progress, err := s.store.SiemStatus(ctx)
 	if err != nil {
-		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
-		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+		return nil, err
 	}
 	gaps, err := s.store.SiemGaps(ctx)
 	if err != nil {
-		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
-		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+		return nil, err
 	}
 	resend, resent, err := s.store.LatestResend(ctx)
 	if err != nil {
-		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
-		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+		return nil, err
 	}
 	out := &integrationv1.SiemStatus{
 		LastSentAt:    timestamp(progress.LastSentAt),  // Vắng khi chưa gửi lần nào.
@@ -180,7 +215,7 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 	default:
 		out.State = integrationv1.ConnectionState_CONNECTION_STATE_RECONNECTING
 	}
-	return &integrationv1.GetOverviewResponse{Siem: out}, nil
+	return out, nil
 }
 
 // timestamp đổi giờ đọc từ kho sang Protobuf; NULL trong kho là trường vắng.
@@ -234,14 +269,17 @@ func requireViewer(actor *am.AdminActor) (caller, error) {
 //
 // Lần bị Identity & Access từ chối theo vai trò đã được nó ghi kiểm toán, phép kiểm vai trò ở
 // đây chỉ là lớp thứ hai. Phạm vi nhóm thì chỉ kiểm ở đây, như các cấu hình chung khác.
+//
+// Hai lời từ chối quyền mang reason FORBIDDEN để API Gateway trả 403; thiếu danh tính là lỗi
+// triển khai nên không mang, và Gateway trả 503.
 func requireAdmin(actor *am.AdminActor) (caller, error) {
 	who, err := requireViewer(actor)
 	switch {
 	case err != nil:
 	case actor.GetRole() != auth.RoleAdministrator:
-		err = status.Error(codes.PermissionDenied, "chỉ Administrator được cấu hình tích hợp")
+		err = rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "chỉ Administrator được cấu hình tích hợp")
 	case !actor.GetAllGroups():
-		err = status.Error(codes.PermissionDenied, "cấu hình tích hợp cần phạm vi toàn bộ nhóm")
+		err = rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "cấu hình tích hợp cần phạm vi toàn bộ nhóm")
 	}
 	return who, err
 }

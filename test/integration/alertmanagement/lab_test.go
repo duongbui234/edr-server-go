@@ -58,7 +58,12 @@ var (
 	kafka           *kgo.Client                   // Client gửi bản ghi và lệnh quản trị, dùng chung cho mọi test.
 )
 
-func TestMain(m *testing.M) { os.Exit(run(m)) }
+func TestMain(m *testing.M) {
+	if config := os.Getenv(processEnv); config != "" {
+		os.Exit(runProcess(config)) // Tiến trình dịch vụ của một test: không dựng container, không chạy test.
+	}
+	os.Exit(run(m))
+}
 
 // run dựng PostgreSQL và Redpanda song song rồi chạy test. Tách khỏi TestMain để
 // defer dọn container chạy trước os.Exit. Trả 1 khi không dựng được.

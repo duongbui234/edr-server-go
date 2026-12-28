@@ -5,6 +5,9 @@
 //
 // Nó cũng đổi trạng thái và đếm cảnh báo theo yêu cầu từ cùng cổng đó.
 //
+// Phần email (06.19 mục 16–29): xét quy tắc ngay trong giao dịch nhận, giữ hàng chờ dòng khớp và giao sang Integration
+// Service qua gRPC. Quy tắc theo nhóm xét trên bản chép cây nhóm, đồng bộ từ Agent Management mỗi 10 giây.
+//
 // Xuất cảnh báo (STIX, CEF) chưa có ở đây.
 package alertmanagement
 
@@ -21,7 +24,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
@@ -72,12 +77,23 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// IntegrationServiceAddr: host:port gRPC của Integration Service, nơi nhận dòng khớp quy tắc email. Rỗng: dòng khớp
+	// nằm chờ và sau 15 phút có cảnh báo integration.service_unreachable.
+	IntegrationServiceAddr string `env:"EDR_ALERT_MANAGEMENT_INTEGRATION_SERVICE_ADDR"`
+	// AgentManagementAddr: host:port gRPC của Agent Management, nơi chép cây nhóm cho quy tắc email theo nhóm. Rỗng:
+	// quy tắc theo nhóm không đồng bộ được và sau 15 phút có cảnh báo integration.group_sync_failed.
+	AgentManagementAddr string `env:"EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR"`
+	// InternalClientCertFile, InternalClientKeyFile: cặp khoá để GỌI dịch vụ khác; chứng chỉ ở trên chỉ dùng làm server.
+	// `ca provision-internal` cấp. Chỉ đọc khi một trong hai địa chỉ trên được khai.
+	InternalClientCertFile string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_CERT_FILE" envDefault:"/etc/edr/internal-tls/client/tls.crt"`
+	InternalClientKeyFile  string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_KEY_FILE" envDefault:"/etc/edr/internal-tls/client/tls.key"`
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
 // danh tính mTLS → mở PostgreSQL → dựng vòng đọc topic và vòng gửi bản sao kiểm
 // toán → mở cổng gRPC → đăng ký số đo và kiểm tra sẵn sàng → chạy vòng đọc, vòng
-// gửi, việc xoá theo hạn và cổng gRPC tới khi có tín hiệu dừng.
+// gửi, vòng giao email, việc định kỳ của email, việc xoá theo hạn và cổng gRPC tới
+// khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -85,7 +101,8 @@ type Config struct {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của tài khoản bus alert-management.
 //
-// Trả lỗi khi hạn lưu quá ngắn hoặc quá dài, chứng chỉ nội bộ không dùng được, không mở được
+// Trả lỗi khi hạn lưu quá ngắn hoặc quá dài, chứng chỉ nội bộ (cả cặp gọi đi khi có địa chỉ
+// Integration Service hay Agent Management) không dùng được, địa chỉ đó sai dạng, không mở được
 // PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Sau khi đã khởi động, lỗi của
 // Redpanda và PostgreSQL không làm dịch vụ thoát vì vòng đọc tự thử lại; chỉ cổng
 // gRPC dừng bất thường mới trả lỗi, để tiến trình được khởi động lại.
@@ -101,6 +118,37 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	var (
+		sender integrationv1.EmailDeliveryServiceClient // nil khi chưa khai địa chỉ.
+		others []*mtls.Identity                         // Cặp khoá gọi đi, để số đo báo cặp hết hạn sớm nhất.
+		caller *mtls.Identity                           // Cặp khoá gọi đi; nil khi không gọi ai.
+	)
+	if cfg.IntegrationServiceAddr != "" || cfg.AgentManagementAddr != "" {
+		if caller, err = mtls.Load(cfg.InternalCAFile, cfg.InternalClientCertFile, cfg.InternalClientKeyFile, Name); err != nil {
+			return fmt.Errorf("cặp khoá gọi dịch vụ khác (ca provision-internal cấp): %w", err)
+		}
+		others = append(others, caller)
+	}
+	if cfg.IntegrationServiceAddr != "" {
+		// Chưa nối ngay: Integration Service chưa lên thì việc nhận cảnh báo vẫn chạy, dòng khớp nằm chờ.
+		conn, err := caller.Dial(cfg.IntegrationServiceAddr, mtls.IntegrationService)
+		if err != nil {
+			return fmt.Errorf("EDR_ALERT_MANAGEMENT_INTEGRATION_SERVICE_ADDR: %w", err)
+		}
+		defer func() { _ = conn.Close() }() // Chạy sau khi vòng giao đã dừng.
+		sender = integrationv1.NewEmailDeliveryServiceClient(conn)
+	}
+	// options gắn thêm vào Store khi có địa chỉ Agent Management.
+	options := []StoreOption{WithLogger(rt.Log), WithMetrics(rt.Metrics)}
+	if cfg.AgentManagementAddr != "" {
+		// Cũng chưa nối ngay: Agent Management dừng thì quy tắc theo nhóm xét trên bản chép cây đang có (Đ13).
+		conn, err := caller.Dial(cfg.AgentManagementAddr, mtls.AgentManagement)
+		if err != nil {
+			return fmt.Errorf("EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR: %w", err)
+		}
+		defer func() { _ = conn.Close() }() // Chạy sau khi vòng đồng bộ và cổng gRPC đã dừng.
+		options = append(options, WithGroupDirectory(amv1.NewGroupDirectoryServiceClient(conn)))
+	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -110,7 +158,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			rt.Log.Warn("đóng PostgreSQL", "err", err)
 		}
 	}()
-	store := NewStore(db, audit.New(Name, rt.Log, rt.Metrics))
+	store := NewStore(db, audit.New(Name, rt.Log, rt.Metrics), options...)
 	consumer, err := NewConsumer(store, ConsumerOptions{
 		Brokers: cfg.KafkaBrokers,    // Địa chỉ Redpanda.
 		Topic:   alertcontract.Topic, // Topic chung của mọi bên gửi cảnh báo.
@@ -125,6 +173,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	if err := rt.Metrics.Register(newRejectsCollector(store, rt.Log)); err != nil {
 		return fmt.Errorf("đăng ký số đo bản ghi hỏng: %w", err)
+	}
+	if err := rt.Metrics.Register(newEmailCollector(store, rt.Log)); err != nil {
+		return fmt.Errorf("đăng ký số đo hàng chờ email: %w", err)
 	}
 	// Producer chỉ gửi bản sao kiểm toán lên topic audit (06.23 mục 8); vòng đọc
 	// topic alert có client riêng.
@@ -152,7 +203,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics, others...)
 	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("alert-intake", consumer.Check) // Bắt cả lỗi mà ping không thấy, ví dụ thiếu quyền.
 
@@ -163,6 +214,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ, không ảnh hưởng sẵn sàng.
 	workers.Go(func() { auditCopies.Run(ctx) })
 	workers.Go(func() { runRetention(ctx, store, cfg.Retention, rt.Log) })
+	// Vòng giao chạy cả khi chưa có địa chỉ: nó còn dọn dòng chờ quá hạn. Integration Service dừng không làm dịch vụ
+	// hết sẵn sàng.
+	workers.Go(func() { NewDelivery(store, DeliveryOptions{Client: sender, Log: rt.Log}).Run(ctx) })
+	workers.Go(func() { store.RunEmailMaintenance(ctx, 0) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -190,6 +245,11 @@ func rpcPolicy() mtls.RPCPolicy {
 		alertsv1.AlertManagementService_CountAlerts_FullMethodName:    {mtls.APIGateway}, // Số đếm đầu trang Cảnh báo.
 		alertsv1.AlertManagementService_SetAlertStatus_FullMethodName: {mtls.APIGateway}, // Đổi trạng thái, một hay nhiều cảnh báo.
 		alertsv1.AlertManagementService_ExportAlerts_FullMethodName:   {mtls.APIGateway}, // Xuất CEF và STIX.
+		// Quy tắc email (06.19 mục 22.1).
+		alertsv1.EmailRuleService_ListEmailRules_FullMethodName:  {mtls.APIGateway}, // Đọc: danh sách có địa chỉ người nhận.
+		alertsv1.EmailRuleService_CreateEmailRule_FullMethodName: {mtls.APIGateway}, // Tạo.
+		alertsv1.EmailRuleService_UpdateEmailRule_FullMethodName: {mtls.APIGateway}, // Sửa, bật, tắt.
+		alertsv1.EmailRuleService_DeleteEmailRule_FullMethodName: {mtls.APIGateway}, // Xoá.
 	}
 }
 
@@ -212,6 +272,7 @@ func NewGRPCServer(store *Store, identity *mtls.Identity, log *slog.Logger) *grp
 		grpc.MaxSendMsgSize(contract.MaxExportMessage),
 	)
 	alertsv1.RegisterAlertManagementServiceServer(server, NewServer(store, log))
+	alertsv1.RegisterEmailRuleServiceServer(server, NewEmailRuleServer(store, log))
 	return server
 }
 

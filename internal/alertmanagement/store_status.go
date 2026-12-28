@@ -86,6 +86,7 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 	args := append(scope.args(), ids) // $1, $2: phạm vi. $3: các cảnh báo.
 	var alerts []Alert
 	var problems []StatusProblem
+	var matchesChanged int64 // Số dòng khớp quy tắc email đổi cờ đóng, để đánh thức vòng giao sau commit.
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		// (1) Khoá các dòng theo alert_id tăng dần, để hai yêu cầu chồng nhau không
 		// khoá chéo. FOR NO KEY UPDATE vẫn cho giao dịch nhận bản tin thêm dòng ở các
@@ -159,6 +160,19 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 				changed, seqs, from, change.To, change.Reason, change.By, change.ByName); err != nil {
 				return fmt.Errorf("ghi lịch sử trạng thái: %w", err)
 			}
+			// Dòng khớp quy tắc email đổi cờ đóng theo (06.19 mục 19.3, Q36): email gom bỏ cảnh báo đã đóng; mở lại thì
+			// bản tin kế tiếp được hỏi lại bên gửi (Đ33). Khoá alert trước email_match, cùng thứ tự với đường nhận.
+			// -- name: set_closed
+			closed := change.To == contract.StatusResolved || change.To == contract.StatusFalsePositive
+			result, err := tx.ExecContext(ctx, `
+				UPDATE email_match SET closed = $2, change_seq = change_seq + 1, dirty = true, reopened = NOT $2
+				WHERE alert_id = ANY ($1::bytea[]) AND closed <> $2`, changed, closed)
+			if err != nil {
+				return fmt.Errorf("đổi cờ đóng của dòng khớp: %w", err)
+			}
+			if matchesChanged, err = result.RowsAffected(); err != nil {
+				return fmt.Errorf("đổi cờ đóng của dòng khớp: %w", err)
+			}
 			// (4) Một dòng kiểm toán cho mỗi cảnh báo đã đổi. Lỗi thì huỷ cả giao dịch.
 			for i, id := range changed {
 				if err := s.auditChange(ctx, tx, change, alertcontract.AlertID(id), from[i], seqs[i]); err != nil {
@@ -188,6 +202,9 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("đổi trạng thái cảnh báo: %w", err)
+	}
+	if matchesChanged > 0 {
+		s.wakeDelivery()
 	}
 	return alerts, nil, nil
 }

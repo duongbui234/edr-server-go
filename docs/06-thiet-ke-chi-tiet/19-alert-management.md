@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 tới 7 của mục 14 (nhận và lưu, danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái, trang Cảnh báo, khuôn chung ở bên gửi, đọc sự kiện gốc, xuất CEF và STIX).
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 tới 7 của mục 14 (nhận và lưu, danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái, trang Cảnh báo, khuôn chung ở bên gửi, đọc sự kiện gốc, xuất CEF và STIX). **Phần email (mục 16–29, Phase 5 Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập, đã có mã (ticket 12–17 của Phase 5) và đã kiểm trên lab (ticket 18).**
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -63,6 +63,26 @@
 **Thay đổi 28/12/2026** Ticket 02 của Phase 5 (người dùng, 27/12/2026: Q31; tự duyệt, 28/12/2026: Đ4 và Đ5 của [06.22](22-integration-service.md)). (1) Hàm dựng CEF chuyển sang `internal/contract/alertcontract` (`BuildCEF`), để phần gửi SIEM gọi cùng hàm. (2) Tệp CEF thêm số Máy, tối đa 10 tên Máy, giá trị IoC, và có trần 8.000 byte một dòng. Dòng này giải quyết phần "bảng CEF ở mục 7" còn thiếu của dòng 27/12/2026 ở trên. Sửa theo: mục 7, 8. Chưa sửa theo: không có.
 
 **Thay đổi 28/12/2026** Ticket 09 của Phase 5, theo [06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống) (tự duyệt, 28/12/2026). (1) Thêm hai cảnh báo hệ thống của Integration Service về kết nối SIEM. Sửa theo: mục 3.2. (2) Tài khoản giới hạn nhóm xem được hai cảnh báo này, không đổi được trạng thái; điều kiện xem chung so với danh sách `alertcontract.GlobalRuleIDs()` thay cho một ID. Sửa theo: mục 6.1. Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Ticket 11 của Phase 5: thêm phần email vào cuối (mục 16–29), **bản nháp, chưa review, chưa duyệt**; mục 1–15 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ13–Đ19 ở mục 16.2, cùng Đ20–Đ31 của [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi). (2) Hai loại cảnh báo hệ thống mới ở mục 21.3, ngoài bảng của spec (Đ18). Sửa theo: 06.22 mục 19–32. Chưa sửa theo: 04.3 (thêm lời gọi Alert Management → Agent Management, **sửa trước khi viết mã**), mục 3.2, 3.3, 6.1, 9.1 của LLD này (mục 27), 06.23, README của thư mục, ticket 12–18 (chờ duyệt).
+
+**Thay đổi 28/12/2026** Sửa phần email theo một lượt review độc lập, **bản nháp, chưa duyệt**; mục 1–15 không đổi. Đề xuất của người viết, chưa chốt: (1) Bộ đếm phiên bản quy tắc thay cho giờ; danh sách gửi đi gồm quy tắc xoá trong 25 giờ (Đ32). (2) Bên gửi là nơi duy nhất quyết "đã có email"; dòng bỏ không chiếm cặp (Đ33). (3) Lời giao giới hạn 3 MiB, tách lỗi vĩnh viễn, chờ quá 7 ngày thì thôi; một bản giao (Đ14). (4) Lỗi xét bắt cả lỗi phía Go; dòng xét lại một cho mỗi cảnh báo, sống tối đa 24 giờ (Đ17, Đ13). (5) Nhóm biến khỏi cây được coi là không còn (Đ15); chỉ kiểm nhóm khi `group_id` đổi. (6) Đường quay lại sau đăng nhập chỉ lưu khi mở từ ngoài (mục 23). Sửa theo: mục 16–29, [06.22](22-integration-service.md) mục 19–32. Chưa sửa theo: 04.3 (sửa trước khi viết mã), 06.23, GLOSSARY (mục 27).
+
+**Thay đổi 28/12/2026** Theo mô hình gửi mới của [06.22](22-integration-service.md) và lượt review thứ hai, **bản nháp, chưa duyệt**; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): thư báo nhóm không còn tách riêng (Đ15); bên gửi không so phiên bản quy tắc và Alert Management chỉ có một bên giao tại một thời điểm (Đ32, mục 21.1). Thay phần bộ đếm ở mục (1) của dòng trên; danh sách gửi đi vẫn gồm quy tắc xoá trong 25 giờ. Sửa theo: mục 16–29, 06.22 mục 19–32. (2) Đề xuất của người viết, chưa chốt: cách cô lập lỗi của vòng giao (Đ14, mục 21.1); thêm cảnh báo hệ thống `integration.email_rejected` (Đ18, mục 21.3); `email_match.queued_at` để đối soát không bị báo là chờ lâu (mục 18, 21.2); dòng xét lại quá 24 giờ được xét một lượt cuối bằng bản chép đang có, kể cả quy tắc theo nhóm, và đếm số bỏ (mục 19). Sửa theo: mục 16–29. Chưa sửa theo: 04.3, 06.23, GLOSSARY, README của thư mục (mục 27).
+
+**Thay đổi 28/12/2026** Theo lượt review độc lập thứ ba của phần email, **bản nháp, chưa duyệt**; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): trần Q7 đếm theo (quy tắc, người nhận) ([06.22 Đ22](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)); Đ19 và ví dụ mục 17 viết lại theo đó. (2) Dòng lỗi vĩnh viễn xếp sau (`failed_at`); đối soát gửi kèm `matched_at`; ảnh quy tắc mang `group_id`; mọi mốc giờ do đồng hồ service truyền vào; thứ tự nâng cấp thêm Identity & Access. Sửa theo: mục 16–29, 06.22 mục 19–32. Chưa sửa theo: như các dòng trên.
+
+**Thay đổi 28/12/2026** Tự duyệt phần email sau lượt review độc lập thứ tư, không đổi SQL hay hợp đồng ở đây; mục 1–15 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): mọi điểm Đ ở mục 16.2; việc mở 1, 2, 6, 7 ở mục 28. Sửa theo: đầu trang, mục 16, 28, 29, [README](README.md). 04.3 v1.27, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: không có phần tài liệu nào; mã ở ticket 12–18.
+
+**Thay đổi 28/12/2026** Làm phần Alert Management theo [ticket 13 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/13-email-ngay-khi-nghiem-trong.md). (1) **Đã chốt** (tự duyệt, 28/12/2026): `link_reset` không hạ cờ đã báo của đường tới Integration Service khi còn dòng chờ quá 15 phút; câu cũ cho cảnh báo hệ thống lặp ở mỗi vòng khi lời gọi thăm được mà hàng chờ vẫn kẹt. Sửa theo: mục 21.3. (2) **Đã chốt** (tự duyệt, 28/12/2026): dòng xét lại bị xoá khi không còn quy tắc theo nhóm nào có thể khớp nó (`recheck_waits`), thay vì nằm 24 giờ rồi bị đếm là hết hạn; `recheck_lock_alert` đọc thêm `source`; giao dịch xét lại đặt hạn mỗi câu 2 giây. Sửa theo: mục 19.2. (3) **Đã chốt** (tự duyệt, 28/12/2026): trang Quy tắc email mở từ trang Tích hợp, không thêm mục vào thanh điều hướng đã đầy. Sửa theo: mục 23. (4) Chưa làm ở ticket này: chọn theo nhóm, bản chép cây và cảnh báo `integration.group_sync_failed` (ticket 14; hiện chọn nhóm bị từ chối bằng `GROUP_UNKNOWN`), cột tình trạng gửi của từng quy tắc (ticket 17). Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Làm phần nhóm theo [ticket 14 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/14-quy-tac-theo-nhom-va-nguon.md). (1) **Đã chốt** (tự duyệt, 28/12/2026): một phản hồi cây nhóm bị bỏ khi một lượt đồng bộ khác đã ghi sau lúc nó đọc dấu; không có kiểm này thì lượt đồng bộ của lời lưu quy tắc và vòng 10 giây chạy chồng nhau, và phản hồi cũ đè bản mới. Sửa theo: mục 20. (2) **Đã chốt** (tự duyệt, 28/12/2026): đọc được cây mà không ghi được bản chép cũng tính là lần đồng bộ hỏng, để cảnh báo `integration.group_sync_failed` thấy được. Sửa theo: mục 20. (3) **Đã chốt** (tự duyệt, 28/12/2026): banner cây nhóm cũ trên Console chỉ tính quy tắc theo nhóm **đang bật**, và nói cả trường hợp chưa chép được lần nào. Sửa theo: mục 23. Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Theo [ticket 17 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/17-lich-su-gui-30-ngay.md) (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Trang Quy tắc email có cột "Gửi 24 giờ qua" lấy từ `rule-health` và liên kết tới trang Lịch sử email, giải quyết phần "cột tình trạng gửi" ở (4) của dòng ticket 13 phía trên. Sửa theo: không cần. Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 2 (tự duyệt, 28/12/2026). (1) Số cảnh báo chưa xét được gồm cả dòng đang chờ cây mà lượt xét lại hỏng. Sửa theo: mục 19.2. (2) Quy tắc, cập nhật và thư báo bị bên gửi từ chối được đếm ở `edr_alert_email_refused_total`. Sửa theo: mục 25. (3) `ListEmailRulesResponse` thêm `server_time` (trường 9), để Console không so giờ máy chủ với đồng hồ trình duyệt. Sửa theo: mục 22.1, 23, `proto/`, `gen/`. Chưa sửa theo: không có.
+
+**Thay đổi 28/12/2026** Ticket 18 của Phase 5, nghiệm thu Đợt 2 (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) `lab-smoke` đưa thư về một cảnh báo Nghiêm trọng của KT-05 tới máy chủ thư giả và đo độ trễ; `lab-console` đi từ khai máy chủ thư tới mở cảnh báo bằng liên kết trong thư, với ba vai trò; `lab-upgrade` nâng từ cuối Đợt 1 theo mục 25, lùi không chạy `goose down` rồi lên lại. Số đo ở [06.22 mục 32](22-integration-service.md#32-email-kiểm-tra-bản-nháp). (2) Ca giết tiến trình chạy bằng tiến trình thật ở test tích hợp (`email_process_test.go`), không phải ở lab. Sửa theo: dòng Trạng thái. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1227,3 +1247,975 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 11 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã chốt** (người dùng, 23/12/2026): Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |
 | 12 | **Tên bộ máy quét của nguồn `ENDPOINT`.** Mục 9.1 nói Console ghi tên này, nhưng phát hiện Agent gửi lên (`EndpointAlertV1`) không có trường tên bộ máy quét, chỉ có `detection_type`. Đề xuất: đội Agent thêm trường vào hợp đồng, Event normalize chuyển sang `finding_info`; tới lúc đó Console chỉ ghi "lớp bảo vệ trên máy". | Mục 9.1 · ticket 18 của Phase 3 | Người dùng, đội Agent | Khi chốt hợp đồng Agent thật |
 | 13 | **Xử lý tại máy trong "Xem tất cả".** Cột "Đã chặn, cách ly, xoá, chỉ ghi nhận" chỉ có ở bảng sự kiện mẫu (tối đa 50). Cảnh báo của Agent có số lần lớn hơn thì người trực không thấy Agent đã làm gì với phần còn lại. Đề xuất: thêm `disposition_id` vào sổ khớp của Detection engine (migration và trường `Match`), hoặc Event Search trả trường này khi đọc theo ID. Người dùng (24/12/2026): để tới khi nghiệm thu Phase 3 mới quyết; việc vẫn mở. | Mục 6.4 · review đợt 3 | Người dùng | Khi nghiệm thu Phase 3 |
+
+## 16. Email: mục tiêu và ranh giới
+
+Mục 16–29 là phần email của Phase 5, Đợt 2 ([ticket 11](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md)), phía Alert Management. Phía gửi ở [06.22 mục 19–32](22-integration-service.md#19-email-đợt-2-mục-tiêu-và-ranh-giới). **Đã duyệt (tự duyệt, 28/12/2026).** Số `Đ` từ `Đ13` trở đi ở đây và ở 06.22 là một dãy chung của LLD email, nối tiếp dãy `Đ1`–`Đ12` của 06.22.
+
+Administrator đặt quy tắc email: mức độ tối thiểu, nhóm, nguồn và người nhận. Alert Management xét quy tắc ở mọi bản tin, quyết định cảnh báo nào cần email, rồi giao cho Integration Service gửi.
+
+Phần dễ sai nhất là **mất mà không ai biết**: cảnh báo khớp quy tắc nhưng không bao giờ tới hộp thư, và không có dòng nào nói vì sao. Vì vậy mọi cảnh báo đã khớp đều kết thúc ở một dòng lịch sử gửi, hoặc được đếm trên trang Quy tắc khi bên gửi không nhận được nó; còn chỗ nào đường giao bị kẹt thì có cảnh báo hệ thống.
+
+Ngoài phạm vi: địa chỉ email trong tài khoản người dùng, mẫu email tuỳ chỉnh, nhắn tin, webhook ([spec](../../.scratch/phase-5-siem-email-tip/spec.md), Out of Scope).
+
+### 16.1 Đã chốt
+
+| Q (Phase 5) | Điều đã chốt | Ở đâu |
+| --- | --- | --- |
+| Q6 | Mỗi cặp quy tắc và cảnh báo tối đa một email, vào lần đầu khớp, kể cả khớp muộn. Xét ở mọi bản tin (việc mở 7 của mục 15). "Đã có email thì không xét nữa": dòng ghi việc bỏ không tính là đã có email (Đ33) | 19.1 |
+| Q8 | Quy tắc gồm tên, mức độ tối thiểu, nhóm hoặc "Mọi nhóm", nguồn, 1–20 địa chỉ | 18 |
+| Q20 | Nhóm gồm cả nhóm con, kể cả tạo sau; khớp khi có ít nhất một Máy của bản tin thuộc nhóm, theo cây lúc nhận. Cảnh báo không gắn Máy chỉ khớp "Mọi nhóm" | 19, 20 |
+| Q34 | Quy tắc mới hoặc vừa sửa chỉ xét bản tin tới sau lúc lưu; cảnh báo cũ còn tiếp diễn vẫn sinh email | 19.1 |
+| Q35 | Bản tin tạo quá 24 giờ trước thì không sinh email, lịch sử ghi "bỏ vì quá cũ" | 19.1 |
+| Q36 | Cảnh báo đã đóng trước lúc gửi thì bỏ khỏi email gom | 19.3 |
+| Q13 | Chỉ Administrator xem và sửa quy tắc, người nhận, lịch sử | 22.3 |
+
+### 16.2 Điểm duyệt của phần quy tắc
+
+Người viết chốt mọi điểm khi tự duyệt (28/12/2026).
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ13 | **Đã chốt (tự duyệt, 28/12/2026).** **Điểm (c).** Alert Management giữ một bản chép cây nhóm, đồng bộ mỗi 10 giây qua RPC mới của Agent Management. Quy tắc xét ngay trong giao dịch nhận bằng bản chép, và cảnh báo có quy tắc theo nhóm chưa khớp được **xét lại** sau lần đồng bộ kế tiếp (mục 19.2). Một dòng chờ xét lại cho mỗi cảnh báo, không dòng nào sống quá 24 giờ | Hỏi Agent Management trong giao dịch nhận thì Agent Management dừng là việc nhận cảnh báo dừng theo. Chỉ xét một lần bằng bản chép thì Máy ở nhóm vừa tạo hay vừa dời không được báo, không ai biết |
+| Đ14 | **Đã chốt (tự duyệt, 28/12/2026).** **Điểm (d).** Dòng `email_match` chính là hàng chờ. Một bản Alert Management gọi `DeliverEmailMatches` của Integration Service; lỗi tạm thì thử lại, lỗi vĩnh viễn thì tách đôi lô tới đúng mục hỏng, chờ quá 7 ngày thì thôi. Chỉ từ chối hẳn một cảnh báo khi cùng vòng có cảnh báo khác đi được. Bên nhận là nơi duy nhất quyết cặp quy tắc và cảnh báo đã có email chưa. Mỗi 5 phút hai bên đối soát phần khớp 24 giờ gần nhất (mục 21) | Topic mới là đổi 04.3 và thêm ACL. Integration Service tự kéo thì đảo chiều của 04.3 mục 9.12 bước 9. Không đối soát thì khôi phục database của Integration Service làm mất email mà không dòng nào nói |
+| Đ15 | **Đã chốt (tự duyệt, 28/12/2026).** Nhóm của quy tắc bị xoá, hay biến khỏi cây (Agent Management khôi phục về bản cũ): quy tắc giữ nguyên và không còn khớp cảnh báo mới; trang ghi rõ, và người nhận của quy tắc được gửi **một email báo**. Nhóm quay lại thì quy tắc khớp lại. thư báo tách riêng; cảnh báo không bao giờ nhập vào nó, nó không mang và không giữ chỗ cảnh báo | Chỉ ghi trên trang thì đội đó ngừng nhận cảnh báo mà không hay. Tự đổi sang "Mọi nhóm" thì họ nhận cảnh báo của nhóm khác. Chặn xoá nhóm thì Agent Management phải gọi Alert Management |
+| Đ16 | **Đã chốt (tự duyệt, 28/12/2026).** Một quy tắc chọn được nhiều nguồn (mặc định cả bốn). Tên quy tắc duy nhất; tối đa 100 quy tắc | Một nguồn mỗi quy tắc: đội muốn luật và IoC phải tạo hai quy tắc và có thể nhận hai thư. Không trần thì mỗi bản tin xét không giới hạn quy tắc |
+| Đ17 | **Đã chốt (tự duyệt, 28/12/2026).** Lỗi khi xét quy tắc không làm mất và không làm kẹt cảnh báo: huỷ riêng phần xét bằng `SAVEPOINT` (mọi lỗi của phần xét, kể cả lỗi phía Go và quá hạn 2 giây), giữ cảnh báo, xét lại sau với số lần thử giãn dần, tối đa 24 giờ | Một lỗi trong phần email đẩy bản tin vào `alert_reject` (cảnh báo biến khỏi Console) hoặc chặn partition |
+| Đ18 | **Đã chốt (tự duyệt, 28/12/2026).** Alert Management có ba cảnh báo hệ thống mức Trung bình: không liên lạc được Integration Service quá 15 phút, không đồng bộ được cây nhóm quá 15 phút khi có quy tắc theo nhóm, và có cảnh báo bị Integration Service từ chối hẳn (mục 21.3). Thêm ngoài bảng cảnh báo hệ thống của spec | Integration Service chết, sai chứng chỉ hay từ chối một cảnh báo thì không email, và không cảnh báo nào ([06.22 việc mở 6](22-integration-service.md#17-việc-còn-mở)) |
+| Đ19 | **Đã chốt (tự duyệt, 28/12/2026).** Cảnh báo đang chờ trong email gom mà tăng lên Nghiêm trọng thì được gửi ngay khi người nhận còn dưới trần Q7 ([06.22 Đ22](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)). Vẫn một email cho mỗi cặp quy tắc và cảnh báo | Cảnh báo Nghiêm trọng đợi hết cửa sổ, tới 5 phút, trái Q7 |
+| Đ32 | **Đã chốt (tự duyệt, 28/12/2026).** Bên gửi không so phiên bản quy tắc: nó ghi đè theo ảnh tới sau, và các lần nhận xếp hàng bằng khoá. Alert Management chỉ có một bên giao tại một thời điểm và gửi lại ảnh quy tắc ít nhất mỗi phút (mục 21.1), nên ảnh cũ lỡ tới muộn bị ghi đè trong một phút, và khôi phục database nào cũng tự khớp lại | So bộ đếm hay giờ giữa hai kho thì khôi phục một bên làm quy tắc kẹt ở bản cũ, phải thêm đường vượt số (`CODING_STANDARDS.md`, "Thời gian giữa nhiều máy") |
+| Đ33 | **Đã chốt (tự duyệt, 28/12/2026).** Cặp đã có `email_match` được hỏi lại bên gửi khi có thể chưa ai nhận: bản trước "quá cũ", cảnh báo mở lại, hay lần khớp đã quá 25 giờ. Bên gửi bỏ qua cặp đã có email: có mục đang chờ, đã gửi, có thể đã tới hay bị từ chối hẳn | Một lần bỏ vì quá cũ hay hết hạn chiếm luôn cặp: cảnh báo còn tiếp diễn (luật gộp tới 7 ngày) không bao giờ có email |
+
+## 17. Email: ví dụ xuyên suốt
+
+Ngày 28/12/2026. Cây nhóm: "Toàn tổ chức" có "Kho" và "Kế toán". Ba quy tắc, cả ba lấy mọi nguồn:
+
+| Quy tắc | Nhóm | Mức tối thiểu | Người nhận |
+| --- | --- | --- | --- |
+| Kho | Kho | Trung bình | `kho-it@corp.test` |
+| Kế toán | Kế toán | Trung bình | `ketoan-it@corp.test` |
+| Trực đêm | Mọi nhóm | Nghiêm trọng | `truc@corp.test`, `quanly@corp.test` |
+
+Sau đó Administrator tạo nhóm con "Kế toán 2" dưới "Kế toán" và chuyển Máy KT-11 vào.
+
+| Giờ | Việc xảy ra | Alert Management | Integration Service |
+| --- | --- | --- | --- |
+| 22:40:00 | KT-05 (Kho) có cảnh báo "certutil tải tệp từ Internet", mức Trung bình | Khớp "Kho" trong giao dịch nhận; ghi `email_match`; giao trong chưa tới 1 giây | Một mục chờ cho `kho-it`, cửa sổ tới 22:45:00 |
+| 22:41:05 | Bản tin mới của cùng cảnh báo, thêm KT-11 (Kế toán 2) | "Kế toán" khớp vì "Kế toán 2" là nhóm con. "Kho" đã có email của cảnh báo này nên không xét | Một mục chờ cho `ketoan-it`, cửa sổ tới 22:46:05 |
+| 22:43:00 | Cảnh báo lên mức Cao | Không quy tắc mới khớp; cập nhật mức độ của hai dòng đã khớp | Sửa mức độ của hai mục đang chờ |
+| 22:44:00 | Cảnh báo lên Nghiêm trọng | "Trực đêm" khớp lần đầu; hai dòng kia được đánh dấu tăng mức (Đ19) | Gửi ngay bốn thư: `truc`, `quanly`, `kho-it`, `ketoan-it`; mỗi người tính một thư trong trần 10 của quy tắc. Tới hộp thư 22:44:05 |
+| 02:10 | Một đợt IoC: 200 cảnh báo Nghiêm trọng ở "Kho" trong 1 phút | 200 dòng khớp "Trực đêm" và 200 dòng khớp "Kho" | Mỗi người nhận tối đa 10 thư gửi ngay của mỗi quy tắc, mỗi thư mang các cảnh báo đang chờ lúc đó; phần còn lại chờ cửa sổ tới 02:15 rồi đi một thư gom: liệt kê tối đa 100, phần dư chỉ đếm |
+| 03:00 | Máy chủ email ngừng | Vẫn nhận và giao như thường | Mục dồn lại; mỗi cặp thử lại 10 tới 60 giây |
+| 03:15 | | Nhận cảnh báo hệ thống từ Integration Service | Không gửi được quá 15 phút: gửi cảnh báo "Không gửi được email" lên topic `alert` |
+| 05:00 | Máy chủ email chạy lại | | Trong 1 phút, mỗi người nhận một thư gộp cho mỗi quy tắc. Cảnh báo đã đóng không còn trong đó |
+| 06:10 | Hộp thư `truc` đầy (máy chủ trả 452); một cảnh báo Nghiêm trọng mới ở Kho | Khớp "Kho" và "Trực đêm" như thường | `kho-it` và `quanly` nhận ngay. Mục của `truc` chờ, thử lại 10 tới 60 giây |
+| 06:15 | Thêm một cảnh báo Nghiêm trọng ở Kho | Như trên | `kho-it` và `quanly` nhận thư mới ngay; `truc` giờ có 2 mục chờ |
+| 06:20 | Hộp thư `truc` được dọn | | `truc` nhận **một** thư 2 cảnh báo. `quanly` không nhận lại gì |
+
+## 18. Email: dữ liệu
+
+Migration `internal/alertmanagement/migrations/00006_quy_tac_email.sql`. Chỉ thêm bảng; khoá ngoại tới `alert` cần khoá ghi ngắn trên bảng đó, nên đặt `lock_timeout`.
+
+```sql
+SET LOCAL lock_timeout = '5s'; -- Khoá ngoại tới alert chặn ghi trong chốc lát; chờ lâu hơn thì migration dừng, chạy lại sau.
+
+-- Bộ đếm phiên bản của toàn bộ quy tắc, đúng một dòng. Chỉ database này đọc nó; bên gửi không so phiên bản (Đ32).
+CREATE TABLE email_rules_state (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), -- Một dòng duy nhất; CHECK chặn dòng thứ hai.
+  version bigint NOT NULL DEFAULT 0, -- Tăng trong giao dịch của mỗi lần tạo, sửa, xoá quy tắc (Q34); khoá dòng này cũng xếp hàng các lần lưu.
+  delivered_version bigint NOT NULL DEFAULT 0 -- version của ảnh quy tắc gần nhất bên gửi đã nhận; khác version là còn thay đổi chưa tới.
+);
+INSERT INTO email_rules_state (id) VALUES (1);
+
+-- Quy tắc email. Xoá là đánh dấu deleted_at: dòng đã khớp và lịch sử gửi còn trỏ tới rule_id.
+CREATE TABLE email_rule (
+  rule_id uuid PRIMARY KEY, -- Do Alert Management sinh; Integration Service dùng nó để loại trùng.
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 100), -- Tên hiện trên trang và trong thư.
+  min_severity smallint NOT NULL CHECK (min_severity BETWEEN 2 AND 5), -- Mức tối thiểu của cảnh báo; 5 là Nghiêm trọng.
+  group_id uuid, -- Nhóm áp dụng, gồm nhóm con; NULL: "Mọi nhóm", gồm cả cảnh báo không gắn Máy.
+  sources text[] NOT NULL -- Nguồn cảnh báo được lấy (Đ16).
+    CHECK (cardinality(sources) BETWEEN 1 AND 4 AND sources <@ ARRAY['rule', 'ioc', 'endpoint', 'system']),
+  recipients text[] NOT NULL CHECK (cardinality(recipients) BETWEEN 1 AND 20), -- Địa chỉ chữ thường, đã kiểm ở dịch vụ (Q8).
+  digest_minutes smallint NOT NULL CHECK (digest_minutes BETWEEN 1 AND 5), -- Độ dài cửa sổ gom (Q7).
+  enabled boolean NOT NULL, -- false: không xét; email đã xếp vẫn gửi.
+  revision bigint NOT NULL CHECK (revision >= 1), -- Tăng mỗi lần lưu; người lưu dựa trên bản cũ bị từ chối.
+  effective_version bigint NOT NULL, -- version lúc điều kiện khớp đổi lần cuối (tạo, bật, đổi mức, nhóm, nguồn); xét lại dùng nó (Q34).
+  created_at timestamptz NOT NULL, -- Giờ tạo.
+  updated_at timestamptz NOT NULL, -- Giờ lưu gần nhất, chỉ để hiển thị.
+  updated_by uuid NOT NULL, -- Administrator lưu gần nhất.
+  deleted_at timestamptz, -- NULL: đang dùng.
+  group_gone_at timestamptz, -- Lúc thấy nhóm của quy tắc không còn (Đ15); NULL: nhóm còn.
+  notice_pending boolean NOT NULL DEFAULT false -- true: email báo nhóm không còn chưa được Integration Service nhận.
+);
+CREATE UNIQUE INDEX email_rule_name ON email_rule (lower(name)) WHERE deleted_at IS NULL; -- Đ16.
+
+-- Cảnh báo đã khớp quy tắc, một dòng cho mỗi cặp. Cũng là hàng chờ giao sang Integration Service (Đ14).
+-- Việc "đã gửi email cho cặp này chưa" (Q6) do Integration Service quyết; dòng ở đây chỉ nói đã hỏi nó.
+CREATE TABLE email_match (
+  rule_id uuid NOT NULL REFERENCES email_rule, -- Quy tắc đã khớp.
+  alert_id bytea NOT NULL REFERENCES alert ON DELETE CASCADE, -- Cảnh báo; bị xoá theo hạn lưu thì dòng này đi theo.
+  matched_at timestamptz NOT NULL, -- Lúc khớp gần nhất theo đồng hồ service; tuổi gửi kèm và hạn 7 ngày tính từ đây.
+  detection_name text NOT NULL CHECK (length(detection_name) BETWEEN 1 AND 200), -- Tên luật phát hiện, không phải tiêu đề cảnh báo (Q9).
+  severity_id smallint NOT NULL CHECK (severity_id BETWEEN 2 AND 5), -- Mức của cảnh báo; tăng theo bản tin sau.
+  machine_count integer NOT NULL CHECK (machine_count >= 0), -- Số bản cài trong cảnh báo lúc khớp.
+  hostnames text[] NOT NULL CHECK (cardinality(hostnames) <= 10), -- Tên tối đa 10 Máy, Máy của bản tin làm khớp đứng trước.
+  group_ids uuid[] NOT NULL CHECK (cardinality(group_ids) <= 10), -- Nhóm của các Máy trên; tên đổi ra lúc giao.
+  event_count bigint NOT NULL CHECK (event_count >= 0), -- "Số lần" lúc khớp.
+  first_seen_at timestamptz NOT NULL, -- Giờ phát sinh đầu, theo đồng hồ của Máy.
+  last_seen_at timestamptz NOT NULL, -- Giờ phát sinh cuối lúc khớp.
+  topic_at timestamptz, -- Giờ broker nhận bản tin làm khớp (topic alert dùng LogAppendTime), để đo độ trễ; NULL: bản tin không qua topic.
+  closed boolean NOT NULL, -- Cảnh báo đang đóng: email gom bỏ nó ra (Q36).
+  too_old boolean NOT NULL, -- Bản tin tạo quá 24 giờ trước: chỉ ghi lịch sử, không gửi (Q35).
+  delivery text NOT NULL DEFAULT 'pending' -- pending: chờ giao; delivered: đã nhận; rejected: bên nhận từ chối hẳn; expired: chờ quá 7 ngày.
+    CHECK (delivery IN ('pending', 'delivered', 'rejected', 'expired')),
+  dirty boolean NOT NULL DEFAULT false, -- true: closed hay severity_id đổi và Integration Service chưa nhận đổi đó.
+  change_seq bigint NOT NULL DEFAULT 0, -- Tăng mỗi lần đổi closed hay severity_id; để xác nhận cập nhật không xoá đổi mới hơn.
+  reopened boolean NOT NULL DEFAULT false, -- true: cảnh báo vừa được mở lại; bản tin kế tiếp hỏi lại Integration Service (Đ33).
+  queued_at timestamptz NOT NULL, -- Lần gần nhất vào pending; tính "chờ bao lâu", kể cả sau đối soát.
+  redelivery boolean NOT NULL DEFAULT false, -- true: đối soát thấy bên nhận không có; email đó có thể trùng.
+  failed_at timestamptz, -- Lần gần nhất lỗi vĩnh viễn khi đi một mình; xếp sau các dòng chưa lỗi. NULL: chưa lỗi.
+  PRIMARY KEY (rule_id, alert_id)
+);
+CREATE INDEX email_match_alert ON email_match (alert_id); -- Đổi trạng thái, tăng mức, xoá theo cảnh báo.
+CREATE INDEX email_match_pending ON email_match (failed_at NULLS FIRST, severity_id DESC, matched_at)
+  WHERE delivery = 'pending'; -- Chưa lỗi trước, rồi mức cao, cũ trước.
+CREATE INDEX email_match_dirty ON email_match (failed_at NULLS FIRST, severity_id DESC, matched_at)
+  WHERE dirty AND delivery = 'delivered'; -- Cập nhật cần gửi.
+CREATE INDEX email_match_recent ON email_match (matched_at, rule_id, alert_id) WHERE delivery = 'delivered'; -- Đối soát theo trang.
+CREATE INDEX email_match_undelivered ON email_match (matched_at) WHERE delivery IN ('rejected', 'expired'); -- Số đếm trên trang quy tắc.
+
+CREATE SEQUENCE email_recheck_seq; -- Thứ tự đến, thay cho giờ: đồng hồ PostgreSQL bị chỉnh lùi không làm dòng nào bị bỏ sót.
+
+-- Cảnh báo phải xét lại sau lần đồng bộ cây nhóm kế tiếp, hoặc vì lần xét đầu lỗi (Đ13, Đ17).
+-- Một dòng cho mỗi cảnh báo và không dòng nào sống quá 24 giờ, nên cây không đồng bộ được lâu cũng không làm bảng phình.
+CREATE TABLE email_recheck (
+  alert_id bytea PRIMARY KEY REFERENCES alert ON DELETE CASCADE, -- Cảnh báo; bản tin sau của nó dồn vào dòng này.
+  agent_ids uuid[] NOT NULL CHECK (cardinality(agent_ids) <= 1000), -- Máy của các bản tin, để đặt tên chúng lên đầu.
+  group_ids uuid[] NOT NULL CHECK (cardinality(group_ids) <= 1000), -- Nhóm của các Máy đó lúc nhận sự kiện.
+  detection_name text NOT NULL CHECK (length(detection_name) BETWEEN 1 AND 200), -- Như cột cùng tên của email_match.
+  too_old boolean NOT NULL, -- true: mọi bản tin đã dồn vào đều tạo quá 24 giờ trước lúc nhận (Q35). Xét lại không so giờ lần nữa.
+  topic_at timestamptz, -- Giờ broker nhận bản tin mới nhất.
+  rules_version bigint NOT NULL, -- version quy tắc lúc nhận bản tin mới nhất; quy tắc đặt sau đó không áp (Q34).
+  from_error boolean NOT NULL, -- true: lần xét đầu lỗi và quy tắc "Mọi nhóm" chưa được xét; không cần chờ cây.
+  first_seq bigint NOT NULL DEFAULT nextval('email_recheck_seq'), -- Thứ tự của bản tin đầu; xét khi cây mới hơn nó.
+  last_seq bigint NOT NULL DEFAULT nextval('email_recheck_seq'), -- Thứ tự của bản tin mới nhất; còn mới hơn cây thì giữ dòng.
+  received_at timestamptz NOT NULL, -- Lúc nhận bản tin đầu theo đồng hồ service; quá 24 giờ thì xét lần cuối rồi xoá.
+  attempts smallint NOT NULL DEFAULT 0, -- Số lần xét lại bị lỗi.
+  next_try_at timestamptz -- Sau lỗi: sớm nhất được xét lại; NULL: ngay vòng tới.
+);
+
+-- Bản chép cây nhóm của Agent Management (Đ13). Không xoá dòng: sự kiện cũ còn mang nhóm đã xoá.
+CREATE TABLE group_node (
+  group_id uuid PRIMARY KEY, -- ID nhóm.
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 200), -- Tên để ghi trong thư.
+  parent_id uuid, -- Nhóm cha; NULL ở nhóm gốc. Nhóm đã xoá giữ cha cuối cùng.
+  deleted boolean NOT NULL, -- true: đã xoá ở Agent Management.
+  missing boolean NOT NULL DEFAULT false -- true: không còn trong cây Agent Management trả về, ví dụ sau khi nó khôi phục về bản cũ.
+);
+-- Lần đồng bộ gần nhất, đúng một dòng.
+CREATE TABLE group_sync (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), -- Một dòng duy nhất.
+  fingerprint text NOT NULL DEFAULT '', -- Dấu của cây đã chép; gửi lại để Agent Management khỏi trả khi không đổi.
+  synced_at timestamptz -- Lần gần nhất hỏi được; NULL khi chưa lần nào.
+);
+INSERT INTO group_sync (id) VALUES (1);
+
+-- Tình trạng hai đường gọi của phần email, để báo khi hỏng (Đ18).
+CREATE TABLE email_link (
+  peer text PRIMARY KEY CHECK (peer IN ('integration-service', 'agent-management')), -- Dịch vụ được gọi.
+  failing_since timestamptz, -- Lần gọi hỏng đầu tiên chưa được lần thành công nào xoá; NULL: đang khoẻ.
+  healthy_since timestamptz, -- Khoẻ liền từ lúc nào.
+  alerted boolean NOT NULL DEFAULT false -- true: đã tạo cảnh báo hệ thống cho đợt hỏng này.
+);
+INSERT INTO email_link (peer) VALUES ('integration-service'), ('agent-management');
+
+GRANT SELECT, UPDATE ON email_rules_state, group_sync, email_link TO alert_management_runtime; -- Dòng đã có sẵn từ migration.
+GRANT SELECT, INSERT, UPDATE ON email_rule, email_match, group_node TO alert_management_runtime; -- Không xoá: xoá quy tắc là đánh dấu.
+GRANT SELECT, INSERT, UPDATE, DELETE ON email_recheck TO alert_management_runtime; -- UPDATE để khoá và dồn dòng.
+GRANT USAGE ON SEQUENCE email_recheck_seq TO alert_management_runtime; -- Cho DEFAULT nextval khi chèn.
+```
+
+`Down` xoá tám bảng theo thứ tự ngược rồi xoá sequence. Xoá `email_match` là mất dấu đã hỏi bên gửi: không chạy `Down` để lùi phiên bản (mục 25).
+
+Ai xoá dữ liệu cũ: `email_match` đi theo cảnh báo khi hết hạn lưu (mục 12, 365 ngày). `email_recheck` bị xoá sau khi xét, muộn nhất sau 24 giờ. `email_rule` đã xoá và `group_node` giữ mãi; số dòng bị chặn bởi số lần người dùng tạo quy tắc và nhóm.
+
+## 19. Email: xét quy tắc
+
+Mọi mốc giờ trong các câu ở mục 19–22 do service truyền vào từ đồng hồ tiêm (`CODING_STANDARDS.md`, "Đồng hồ tiêm vào"), không lấy `now()` của PostgreSQL. Các hạn ở đây tính bằng phút tới ngày, nên lệch đồng hồ vài giây giữa hai bản Alert Management không đổi kết quả.
+
+### 19.1 Trong giao dịch nhận
+
+Thêm một bước vào giao dịch của mục 3.3, sau bước 5 và trước khi dời vị trí đọc. Bước này chạy khi bước 1 thêm được dòng (bản tin chưa thấy), kể cả bản ghi được `rejects retry` cho đi lại. Câu `INSERT INTO alert` ở bước 2 trả thêm `severity_id`, `source`.
+
+1. Đặt `SAVEPOINT email_eval`, rồi `SET LOCAL statement_timeout = '2s'` để một câu xét quy tắc chạy lâu không giữ giao dịch nhận (Đ17).
+2. Tăng mức cho dòng đã khớp (mục 19.3).
+3. Tìm quy tắc còn phải xét bằng câu `candidates`.
+4. Quy tắc có `group_matches` thì ghi `email_match`: đọc số liệu bằng câu `facts`, rồi `insert_match`. Ghi `too_old = true` khi `metadata.created_time` của bản tin cũ hơn đồng hồ của service (tiêm được trong test) quá 24 giờ 5 phút; 5 phút là dung sai đồng hồ giữa hai máy. So một lần lúc nhận; `upsert_recheck` giữ kết quả, không giữ giờ. `topic_at` là giờ của bản ghi Redpanda.
+5. Còn quy tắc theo nhóm chưa khớp và bản tin có Máy mang nhóm thì `upsert_recheck`.
+6. `RELEASE SAVEPOINT email_eval`, rồi `SET LOCAL statement_timeout TO DEFAULT`.
+
+"Tên luật" là `finding_info.analytic.name` của bản tin, thiếu thì là tiêu đề. Cảnh báo IoC (`source = ioc`) mà thiếu tên này thì ghi cố định "Đối chiếu IoC": tiêu đề của nó chứa giá trị IoC.
+
+**Quy tắc "đã có email thì không xét nữa" (Q6).** Dòng `email_match` đang có chặn việc khớp lại, trừ bốn trường hợp mà có thể chưa ai nhận được thư (Đ33): lần trước bị ghi "bỏ vì quá cũ"; cảnh báo vừa được mở lại; lần khớp trước đã hơn 25 giờ (bên gửi có thể đã bỏ nó vì hết hạn 24 giờ); hoặc `matched_at` ở tương lai quá 5 phút (đồng hồ bị chỉnh lùi). Khớp lại chỉ là hỏi lại: Integration Service bỏ qua cặp đã có email ([06.22 mục 22.1](22-integration-service.md#221-nhận-từ-alert-management)).
+
+```sql
+-- name: candidates
+-- $1: nhóm của các Máy trong bản tin; $2: mức của cảnh báo sau khi gộp; $3: nguồn; $4: alert_id;
+-- $5: NULL trong giao dịch nhận, rules_version khi xét lại; $6: true thì chỉ lấy quy tắc "Mọi nhóm"; $7: bây giờ.
+WITH RECURSIVE up (group_id) AS (
+  SELECT unnest($1::uuid[]) -- Bắt đầu từ nhóm của từng Máy.
+  UNION -- UNION bỏ trùng, nên dừng được cả khi bản chép lỡ có vòng.
+  SELECT n.parent_id FROM up JOIN group_node n ON n.group_id = up.group_id -- Đi lên nhóm cha.
+  WHERE n.parent_id IS NOT NULL
+)
+SELECT r.rule_id,
+       coalesce(r.group_id IS NULL OR r.group_id IN (SELECT group_id FROM up), false) AS group_matches -- Q20.
+FROM email_rule r
+WHERE r.enabled AND r.deleted_at IS NULL
+  AND r.min_severity <= $2 -- Mức của cảnh báo đạt ngưỡng.
+  AND $3::text = ANY (r.sources) -- Đúng nguồn.
+  AND ($5::bigint IS NULL OR r.effective_version <= $5) -- Q34: xét lại không áp quy tắc đặt sau lúc nhận.
+  AND (NOT $6::boolean OR r.group_id IS NULL) -- Chưa đồng bộ được cây thì chỉ "Mọi nhóm" xét được.
+  AND NOT EXISTS (SELECT FROM email_match m WHERE m.rule_id = r.rule_id AND m.alert_id = $4
+    AND NOT (m.too_old OR m.reopened -- Lần trước chắc hoặc có thể không sinh thư.
+      OR m.matched_at < $7::timestamptz - interval '25 hours'
+      OR m.matched_at > $7::timestamptz + interval '5 minutes'))
+ORDER BY r.rule_id; -- Thứ tự cố định để hai giao dịch không khoá chéo khi ghi email_match.
+```
+
+```sql
+-- name: facts
+-- $1: alert_id; $2: agent_id của các Máy trong bản tin.
+SELECT a.severity_id, a.event_count, a.first_seen_at, a.last_seen_at,
+       a.status IN ('resolved', 'false_positive') AS closed, -- Cảnh báo đã đóng vẫn khớp được; Q36 chỉ lọc email gom.
+       (SELECT count(DISTINCT agent_id) FROM alert_agent WHERE alert_id = $1) AS machine_count,
+       coalesce(array_agg(p.hostname ORDER BY p.in_message DESC, p.last_seen_at DESC, p.agent_id)
+                FILTER (WHERE p.hostname <> ''), '{}') AS hostnames,
+       coalesce(array_agg(DISTINCT p.group_id) FILTER (WHERE p.group_id IS NOT NULL), '{}') AS group_ids
+FROM alert a
+LEFT JOIN LATERAL ( -- Tối đa 10 Máy, Máy của bản tin trước.
+  SELECT l.agent_id, l.group_id, l.hostname, l.last_seen_at, l.agent_id = ANY ($2::uuid[]) AS in_message
+  FROM (SELECT DISTINCT ON (agent_id) agent_id, group_id, hostname, last_seen_at
+        FROM alert_agent WHERE alert_id = $1 ORDER BY agent_id, last_seen_at DESC) l -- Nhóm và tên mới nhất của mỗi Máy.
+  ORDER BY in_message DESC, l.last_seen_at DESC, l.agent_id
+  LIMIT 10
+) p ON true
+WHERE a.alert_id = $1
+GROUP BY a.alert_id;
+```
+
+```sql
+-- name: insert_match
+-- $1: các quy tắc khớp; $2: alert_id; $3: tên luật; $4…$11: kết quả của câu facts theo thứ tự severity_id, event_count,
+-- first_seen_at, last_seen_at, closed, machine_count, hostnames, group_ids; $12: bản tin quá cũ; $13: giờ lên topic;
+-- $14: bây giờ.
+INSERT INTO email_match AS m (rule_id, alert_id, detection_name, severity_id, event_count, first_seen_at,
+  last_seen_at, closed, machine_count, hostnames, group_ids, too_old, topic_at, matched_at, queued_at)
+SELECT r, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14 FROM unnest($1::uuid[]) AS r
+ON CONFLICT (rule_id, alert_id) DO UPDATE SET -- Khớp lại: số liệu mới, chờ giao lại; dirty giữ nguyên để đổi chưa gửi không mất.
+  matched_at = EXCLUDED.matched_at, detection_name = EXCLUDED.detection_name, severity_id = EXCLUDED.severity_id,
+  event_count = EXCLUDED.event_count, first_seen_at = EXCLUDED.first_seen_at, last_seen_at = EXCLUDED.last_seen_at,
+  closed = EXCLUDED.closed, machine_count = EXCLUDED.machine_count, hostnames = EXCLUDED.hostnames,
+  group_ids = EXCLUDED.group_ids, too_old = EXCLUDED.too_old, topic_at = EXCLUDED.topic_at,
+  delivery = 'pending', reopened = false, redelivery = false, queued_at = EXCLUDED.queued_at, failed_at = NULL
+WHERE (m.too_old AND NOT EXCLUDED.too_old) OR m.reopened -- Cùng điều kiện với candidates, để đường xét lại tới sau không đè.
+  OR m.matched_at < $14::timestamptz - interval '25 hours' OR m.matched_at > $14::timestamptz + interval '5 minutes';
+```
+
+```sql
+-- name: upsert_recheck
+-- $1: alert_id; $2: agent_id của bản tin; $3: group_id của chúng; $4: tên luật; $5: bản tin quá cũ; $6: giờ lên topic;
+-- $7: true khi dòng sinh vì lỗi; $8: bây giờ.
+INSERT INTO email_recheck AS c (alert_id, agent_ids, group_ids, detection_name, too_old, topic_at,
+  rules_version, from_error, received_at)
+VALUES ($1, $2, $3, $4, $5, $6, (SELECT version FROM email_rules_state WHERE id = 1), $7, $8)
+ON CONFLICT (alert_id) DO UPDATE SET -- Cảnh báo đã có dòng: hợp hai tập Máy và nhóm, lấy bản tin mới nhất.
+  agent_ids = ARRAY(SELECT DISTINCT u.x FROM unnest(c.agent_ids || EXCLUDED.agent_ids) AS u (x) LIMIT 1000),
+  group_ids = ARRAY(SELECT DISTINCT u.x FROM unnest(c.group_ids || EXCLUDED.group_ids) AS u (x) LIMIT 1000),
+  detection_name = EXCLUDED.detection_name,
+  too_old = c.too_old AND EXCLUDED.too_old, -- Một bản tin còn mới là đủ để gửi.
+  topic_at = EXCLUDED.topic_at,
+  rules_version = greatest(c.rules_version, EXCLUDED.rules_version),
+  from_error = c.from_error OR EXCLUDED.from_error,
+  last_seq = EXCLUDED.last_seq; -- first_seq và received_at giữ của bản tin đầu, để dòng không bị đẩy lùi mãi.
+```
+
+**Lỗi trong phần xét (Đ17).** Sau **mọi** lỗi của bước 2 tới 5, kể cả lỗi phía Go như quét kết quả, service chạy `ROLLBACK TO SAVEPOINT email_eval`. Cả giao dịch nhận thử lại như mục 3.5 khi lệnh đó hỏng (kết nối đã mất), khi ngữ cảnh đã bị huỷ, hoặc khi lỗi thuộc SQLSTATE lớp `08`, `40`, `53`, `57P`, `58` hay mã `55P03`. Còn lại là lỗi của riêng bản tin này, gồm cả `57014` do hạn 2 giây: ghi `upsert_recheck` với `from_error` trong một `SAVEPOINT` thứ hai, tăng `edr_alert_email_eval_failures_total`, ghi log mã lỗi và `alert_id`, rồi giao dịch nhận đi tiếp. Ghi dòng xét lại cũng lỗi kiểu này thì bỏ phần email của bản tin, tăng `edr_alert_email_eval_dropped_total` và ghi log. Nhờ vậy một lỗi của phần email không đẩy bản tin vào `alert_reject` và không giữ partition.
+
+Cảnh báo do chính Alert Management tạo (mục 21.3) và cảnh báo hệ thống của dịch vụ khác đi cùng đường này, nguồn `system`.
+
+### 19.2 Xét lại theo cây nhóm
+
+Mỗi vòng đồng bộ (10 giây, mục 20) đọc mốc `recheck_mark` **trước khi** hỏi Agent Management, rồi xét các dòng của `recheck_due`. Hỏi được thì dòng có `first_seq` không quá mốc được xét đủ; không hỏi được thì chỉ xét dòng `from_error` (quy tắc "Mọi nhóm" không cần cây) và dòng đã quá 24 giờ.
+
+```sql
+-- name: recheck_mark
+SELECT coalesce(max(last_seq), 0) FROM email_recheck; -- Mọi dòng tới mốc này đã commit trước lúc hỏi cây.
+```
+
+```sql
+-- name: recheck_due
+-- $1: mốc đọc trước lần đồng bộ thành công; NULL khi lần này không đồng bộ được. $2: alert_id cuối trang trước, rỗng ở trang
+-- đầu. $3: bây giờ.
+-- Trang nhỏ: giao dịch khoá cảnh báo của cả trang, trang lớn chặn đường nhận và việc đổi trạng thái lâu.
+SELECT alert_id FROM email_recheck
+WHERE (first_seq <= $1 OR from_error OR received_at < $3::timestamptz - interval '24 hours')
+  AND (next_try_at IS NULL OR next_try_at <= $3) -- Dòng vừa lỗi chờ hết lúc giãn.
+  AND alert_id > $2 -- Đi theo khoá, nên một dòng lỗi không chặn dòng sau.
+ORDER BY alert_id LIMIT 20;
+```
+
+Một giao dịch cho mỗi trang, hạn mỗi câu 2 giây như lần xét đầu, mỗi dòng một `SAVEPOINT`. Với mỗi dòng: khoá cảnh báo **trước**, rồi mới khoá dòng xét lại, cùng thứ tự với đường nhận nên không khoá chéo.
+
+```sql
+-- name: recheck_lock_alert
+SELECT severity_id, source FROM alert WHERE alert_id = $1 FOR SHARE; -- Việc đổi trạng thái không chen vào giữa.
+```
+
+```sql
+-- name: recheck_lock
+-- $1: alert_id; $2: bây giờ.
+SELECT agent_ids, group_ids, detection_name, too_old, topic_at, rules_version, from_error, first_seq, last_seq,
+  received_at < $2::timestamptz - interval '24 hours' AS expiring
+FROM email_recheck WHERE alert_id = $1 FOR UPDATE SKIP LOCKED; -- Không dòng nào: bản khác đang xét.
+```
+
+Rồi chạy `raise_severity` với mức hiện tại (lần xét đầu có thể đã bị huỷ cả phần tăng mức), `candidates` với `$5` là `rules_version` và `$6` là true khi dòng chưa được cây mới hơn phủ **và chưa quá 24 giờ**, `facts`, `insert_match` với `too_old` của dòng. Lượt cuối (quá 24 giờ) vì vậy xét cả quy tắc theo nhóm bằng bản chép đang có, kể cả khi Agent Management vẫn dừng; dòng bị xoá mà chưa được cây mới hơn phủ thì tăng `edr_alert_email_recheck_expired_total`. Dòng đã được cây phủ tới bản tin mới nhất (`last_seq` không quá mốc) hoặc đã quá 24 giờ thì xoá. Dòng còn lại chỉ được giữ khi còn quy tắc theo nhóm có thể khớp nó (`recheck_waits`); không còn thì xoá, không tính là hết hạn. Còn thì giữ và hạ cờ lỗi.
+
+```sql
+-- name: recheck_waits
+-- $1: rules_version của dòng. false: không quy tắc theo nhóm nào xét được bản tin này, nên không có gì để chờ cây.
+SELECT EXISTS (SELECT FROM email_rule
+  WHERE enabled AND deleted_at IS NULL AND group_id IS NOT NULL AND effective_version <= $1);
+```
+
+```sql
+-- name: recheck_delete
+DELETE FROM email_recheck WHERE alert_id = $1;
+```
+
+```sql
+-- name: recheck_keep
+UPDATE email_recheck SET from_error = false, attempts = 0, next_try_at = NULL WHERE alert_id = $1; -- Phần còn lại chờ cây.
+```
+
+```sql
+-- name: recheck_failed
+-- Sau ROLLBACK TO SAVEPOINT của dòng. Giãn 10, 20, 40 giây… tới 1 giờ. $1: alert_id; $2: bây giờ.
+UPDATE email_recheck SET attempts = attempts + 1,
+  next_try_at = $2::timestamptz + least(interval '10 seconds' * power(2, least(attempts, 9)), interval '1 hour')
+WHERE alert_id = $1;
+```
+
+Dòng lỗi đã quá 24 giờ bị xoá, tăng `edr_alert_email_eval_dropped_total` và ghi log: thử lại có giới hạn, không mãi. Trang Quy tắc hiện số cảnh báo đang xét lỗi: dòng `from_error`, và dòng đang chờ cây mà lượt xét lại hỏng (`attempts > 0`).
+
+Vì sao xét hai lượt. Lượt đầu cho kết quả ngay ở ca thường. Lượt hai bắt ba ca mà bản chép cũ tới 10 giây làm sót: Máy ở nhóm vừa tạo, nhóm vừa được dời xuống dưới nhóm của quy tắc, và bản chép rỗng ngay sau khi khôi phục database. Agent Management dừng thì cây không thể đổi, nên bản chép gần như đúng và lượt hai chỉ xác nhận lại. Một Máy của nhóm vừa được dời **ra khỏi** nhóm của quy tắc trong 10 giây trước bản tin vẫn khớp ở lượt đầu: báo thừa, chấp nhận.
+
+### 19.3 Đổi trạng thái và tăng mức
+
+Dòng đã khớp đổi mức và cờ đóng ở hai câu sau. Cả hai đặt `dirty` để vòng giao mang sang Integration Service.
+
+```sql
+-- name: raise_severity
+-- Trong giao dịch nhận và lượt xét lại. $1: alert_id; $2: mức của cảnh báo sau khi gộp.
+UPDATE email_match SET severity_id = $2, change_seq = change_seq + 1, dirty = true
+WHERE alert_id = $1 AND severity_id < $2; -- Chỉ khi tăng; phần lớn bản tin không đụng dòng nào.
+```
+
+```sql
+-- name: set_closed
+-- Trong giao dịch đổi trạng thái (mục 5.2), sau khi đã sửa alert. $1: các alert_id vừa đổi; $2: trạng thái mới có đóng không.
+UPDATE email_match SET closed = $2, change_seq = change_seq + 1, dirty = true,
+  reopened = NOT $2 -- Mở lại: nếu thư chưa đi vì cảnh báo đóng thì bản tin kế tiếp khớp lại được (Đ33).
+WHERE alert_id = ANY ($1::bytea[]) AND closed <> $2;
+```
+
+Thứ tự khoá luôn là `alert` rồi `email_match`, ở cả đường nhận, đổi trạng thái, xét lại và xoá theo hạn. Vòng giao chỉ khoá `email_match`; lỡ khoá chéo với đường nhận thì PostgreSQL huỷ một bên và bên đó chạy lại được.
+
+## 20. Email: cây nhóm
+
+Alert Management cần cây nhóm cho hai việc: xét nhóm con (Q20) và ghi tên nhóm vào thư (Q9). Cảnh báo chỉ mang `group_id` của từng Máy.
+
+Một goroutine gọi `GetGroupDirectory` của Agent Management mỗi 10 giây, hạn 5 giây, qua mTLS bằng cặp khoá gọi của Alert Management. Bản trả về gồm mọi nhóm đang dùng và đã xoá, kèm nhóm cha. Lời gọi này nhận tối đa 16 MiB: 11.000 nhóm tên dài nhất có thể vượt trần 4 MiB mặc định của gRPC (ước lượng khoảng 10 MB). Phản hồi đầy đủ mà thiếu nhóm gốc `00000000-0000-4000-8000-000000000001` (kho trống hay sai) bị bỏ và tính là lần gọi hỏng, để không đánh dấu mọi nhóm là mất. Một giao dịch ghi lại; giao dịch khoá dòng `group_sync` trước, và bỏ phản hồi nếu `synced_at` đã đổi từ lúc đọc dấu, vì khi đó một lượt đồng bộ khác (của vòng 10 giây hay của lời lưu quy tắc) đã ghi bản mới hơn (**Đã chốt**, tự duyệt, 28/12/2026). Ghi không được cũng tính là lần đồng bộ hỏng, như gọi không được (**Đã chốt**, tự duyệt, 28/12/2026):
+
+```sql
+-- name: upsert_groups
+-- $1…$4: bốn mảng song song từ phản hồi: group_id, tên, nhóm cha (NULL ở gốc và khi không biết), đã xoá.
+INSERT INTO group_node (group_id, name, parent_id, deleted)
+SELECT * FROM unnest($1::uuid[], $2::text[], $3::uuid[], $4::boolean[])
+ON CONFLICT (group_id) DO UPDATE SET name = EXCLUDED.name,
+  parent_id = coalesce(EXCLUDED.parent_id, group_node.parent_id), -- Nhóm đã xoá mất cha ở bên kia thì giữ cha cuối.
+  deleted = EXCLUDED.deleted, missing = false; -- Có trong phản hồi là còn.
+```
+
+```sql
+-- name: mark_missing_groups
+-- Chỉ sau phản hồi đầy đủ (không phải "không đổi"). $1: mọi group_id của phản hồi.
+UPDATE group_node SET missing = true WHERE NOT (group_id = ANY ($1::uuid[])) AND NOT missing;
+```
+
+```sql
+-- name: mark_gone_rules
+-- Cùng giao dịch, ở mọi lượt kể cả khi cây không đổi (bắt quy tắc vừa lưu đúng lúc nhóm bị xoá): quy tắc trỏ tới nhóm không còn (Đ15). $1: bây giờ.
+UPDATE email_rule r SET group_gone_at = $1, notice_pending = true
+FROM group_node n
+WHERE n.group_id = r.group_id AND (n.deleted OR n.missing) AND r.deleted_at IS NULL AND r.group_gone_at IS NULL;
+```
+
+```sql
+-- name: restore_rules
+-- Nhóm quay lại, ví dụ Agent Management được khôi phục lại bản mới hơn: quy tắc khớp như trước, bỏ thư báo chưa đi.
+UPDATE email_rule r SET group_gone_at = NULL, notice_pending = false
+FROM group_node n
+WHERE n.group_id = r.group_id AND NOT n.deleted AND NOT n.missing AND r.group_gone_at IS NOT NULL;
+```
+
+Nhóm chỉ xoá được khi không còn Máy, nhóm con hay token ([LLD 9.3](09-03-gui-xuong-agent.md)), nên quy tắc trỏ tới nhóm đã xoá không còn gì để khớp ngoài sự kiện cũ còn đang đến. Quy tắc giữ nguyên, vẫn bật, và `notice_pending` làm vòng giao mang một email báo tới người nhận của nó (mục 21.1). Đổi quy tắc sang một nhóm còn dùng thì xoá `group_gone_at` và `notice_pending`; lưu mà không đổi nhóm thì giữ nguyên hai cột này.
+
+`EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` rỗng thì không đồng bộ: quy tắc "Mọi nhóm" vẫn chạy, quy tắc theo nhóm chờ, và sau 15 phút có cảnh báo hệ thống. Vòng 10 giây vẫn chạy, để dòng xét lại do lỗi và dòng quá 24 giờ được xử lý.
+
+## 21. Email: giao sang Integration Service
+
+### 21.1 Hàng chờ và lời gọi
+
+**Một bản Alert Management giao tại một thời điểm**, kể cả khi chạy nhiều bản:
+
+- Bản giao giữ `pg_try_advisory_lock` trên một kết nối riêng, và **mọi** câu đọc, ghi của vòng giao đi qua chính kết nối đó. Kết nối chết thì PostgreSQL nhả khoá, và bản cũ cũng không đọc hay đánh dấu được gì nữa.
+- Vừa giành được khoá thì chờ 15 giây rồi mới gọi, dài hơn hạn 10 giây của lời gọi: lời gọi dở của bản giữ khoá trước đã xong hay đã bị huỷ.
+- Ảnh quy tắc được gửi lại ít nhất mỗi phút và bên gửi ghi đè theo ảnh tới sau (Đ32). Lỡ một lời gọi cũ vẫn tới muộn thì ảnh kế tiếp sửa lại. Khôi phục database của bên nào cũng vậy: không có số phiên bản nào giữa hai kho phải khớp nhau.
+
+Vòng được đánh thức sau mỗi giao dịch ghi `email_match` **hoặc đổi quy tắc**, và mỗi 1 giây. Mỗi loại đi bằng lời gọi riêng, nên một loại hỏng không chặn loại khác:
+
+1. **Quy tắc.** Đọc bằng `rules_snapshot`: mọi quy tắc còn dùng và quy tắc xoá trong 25 giờ, kèm người nhận lần cuối, nên gỡ một địa chỉ rồi xoá quy tắc ngay vẫn tới bên gửi. `version` khác `delivered_version`, hoặc đã 1 phút từ lần gửi trước, thì gửi, mỗi lời gọi tối đa 200 quy tắc; chỉ khi **mọi** lời thành công mới chạy `ack_rules_version`.
+2. **Cảnh báo.** Đọc `pending_matches`, đóng lời gọi tối đa N cảnh báo (N từ 200) **và** 3 MiB sau khi tuần tự hoá (trần gRPC là 4 MiB; một cảnh báo ở trần, chữ 4 byte, khoảng 20 KB). Lời gọi mang quy tắc của các cảnh báo trong nó, đọc bằng `rules_by_id` nên kể cả quy tắc đã xoá quá 25 giờ.
+3. **Cập nhật** mức và cờ đóng, từ `dirty_matches`.
+4. **Thư báo**, từ `pending_notices`, kèm quy tắc của chúng.
+
+Hạn mỗi lời gọi là 10 giây.
+
+```sql
+-- name: rules_snapshot
+-- Một câu nên version và danh sách quy tắc cùng một ảnh chụp. $1: bây giờ.
+SELECT s.version, s.delivered_version, r.rule_id, r.name, r.recipients, r.digest_minutes, r.group_id
+FROM email_rules_state s
+LEFT JOIN email_rule r ON r.deleted_at IS NULL OR r.deleted_at > $1::timestamptz - interval '25 hours' -- Quá hạn 24 giờ thì không còn thư chờ.
+ORDER BY r.rule_id;
+```
+
+```sql
+-- name: rules_by_id
+-- $1: quy tắc của các cảnh báo trong một lời gọi. Bên gửi cần dòng quy tắc trước khi nhận cảnh báo.
+SELECT rule_id, name, recipients, digest_minutes, group_id FROM email_rule WHERE rule_id = ANY ($1::uuid[]) ORDER BY rule_id;
+```
+
+```sql
+-- name: pending_matches
+-- age_seconds: tuổi của lần khớp; bên nhận tính hạn 24 giờ từ tuổi này, không so giờ của hai máy. $1: bây giờ.
+SELECT m.rule_id, m.alert_id, m.matched_at,
+       greatest(extract(epoch FROM $1::timestamptz - m.matched_at), 0)::bigint AS age_seconds, -- Đồng hồ lùi: kẹp về 0.
+       m.detection_name, m.severity_id, m.machine_count, m.hostnames,
+       ARRAY(SELECT n.name FROM group_node n WHERE n.group_id = ANY (m.group_ids) ORDER BY n.name) AS group_names,
+       m.event_count, m.first_seen_at, m.last_seen_at, m.closed, m.topic_at, m.too_old, m.redelivery
+FROM email_match m WHERE m.delivery = 'pending'
+ORDER BY m.failed_at NULLS FIRST, -- Dòng từng lỗi đi sau, để 200 dòng hỏng ở đầu không chặn phần còn lại.
+  m.severity_id DESC, m.matched_at LIMIT 200; -- Mức cao đi trước, để một đợt dồn không chặn cảnh báo Nghiêm trọng.
+```
+
+```sql
+-- name: dirty_matches
+SELECT rule_id, alert_id, closed, severity_id, change_seq
+FROM email_match WHERE dirty AND delivery = 'delivered'
+ORDER BY failed_at NULLS FIRST, severity_id DESC, matched_at LIMIT 200;
+```
+
+```sql
+-- name: pending_notices
+-- Thư báo chưa được nhận. group_gone_at đi vào notice_id, group_name đi vào thư.
+SELECT r.rule_id, r.group_id, r.group_gone_at, n.name AS group_name
+FROM email_rule r JOIN group_node n ON n.group_id = r.group_id
+WHERE r.notice_pending AND r.deleted_at IS NULL
+ORDER BY r.group_gone_at, r.rule_id LIMIT 100;
+```
+
+Thư báo có `notice_id` là UUID v5 của (`rule_id`, `group_id`, `group_gone_at`), nên giao lại không sinh thư thứ hai, còn nhóm mất lần nữa sinh thư mới.
+
+```sql
+-- name: mark_delivered
+-- $1…$3: khoá và matched_at của các dòng vừa được nhận, đúng như đã đọc.
+UPDATE email_match m SET delivery = 'delivered', redelivery = false, failed_at = NULL
+FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
+WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id
+  AND m.matched_at = k.matched_at; -- Dòng được khớp lại trong lúc gọi thì còn chờ, lần sau mang tiếp.
+```
+
+```sql
+-- name: mark_rejected
+-- Như mark_delivered, cho các khoá bên nhận từ chối hẳn.
+UPDATE email_match m SET delivery = 'rejected'
+FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
+WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id AND m.matched_at = k.matched_at;
+```
+
+```sql
+-- name: mark_failed
+-- Dòng vừa lỗi vĩnh viễn khi đi một mình (cảnh báo hay cập nhật): xuống cuối hàng. $1, $2: mảng khoá; $3: bây giờ.
+UPDATE email_match m SET failed_at = $3
+FROM unnest($1::uuid[], $2::bytea[]) AS k (rule_id, alert_id)
+WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id;
+```
+
+```sql
+-- name: mark_updated
+-- $1…$3: khoá và change_seq của các cập nhật đã được nhận hay bị từ chối hẳn.
+UPDATE email_match m SET dirty = false, failed_at = NULL
+FROM unnest($1::uuid[], $2::bytea[], $3::bigint[]) AS k (rule_id, alert_id, change_seq)
+WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id
+  AND m.change_seq = k.change_seq; -- Đổi thêm trong lúc gọi thì còn dirty.
+```
+
+```sql
+-- name: notice_done
+-- $1, $2: mảng song song (rule_id, group_gone_at) của các thư báo đã được nhận.
+UPDATE email_rule r SET notice_pending = false
+FROM unnest($1::uuid[], $2::timestamptz[]) AS k (rule_id, group_gone_at)
+WHERE r.rule_id = k.rule_id AND r.group_gone_at = k.group_gone_at; -- Nhóm mất lần nữa trong lúc gọi thì thư mới còn chờ.
+```
+
+```sql
+-- name: ack_rules_version
+-- $1: version đọc cùng ảnh quy tắc vừa được nhận hết.
+UPDATE email_rules_state SET delivered_version = $1 WHERE id = 1;
+```
+
+Mỗi phút, ba câu dọn phần không còn đáng giao:
+
+```sql
+-- name: expire_pending
+-- Chờ quá 7 ngày thì thôi, như alert_outbox (06.22 mục 8). $1: bây giờ.
+UPDATE email_match SET delivery = 'expired' WHERE delivery = 'pending' AND matched_at < $1::timestamptz - interval '7 days';
+```
+
+```sql
+-- name: expire_updates
+-- Mục bên gửi sống 24 giờ, nên đổi mức hay trạng thái của lần khớp quá 25 giờ không còn chỗ dùng. $1: bây giờ.
+UPDATE email_match SET dirty = false
+WHERE dirty AND delivery = 'delivered' AND matched_at < $1::timestamptz - interval '25 hours';
+```
+
+```sql
+-- name: expire_notices
+-- Thư báo không giao được sau 7 ngày thì thôi; dòng đỏ trên trang Quy tắc vẫn còn. $1: bây giờ.
+UPDATE email_rule SET notice_pending = false WHERE notice_pending AND group_gone_at < $1::timestamptz - interval '7 days';
+```
+
+**Lỗi tạm và lỗi vĩnh viễn** (`CODING_STANDARDS.md`, "Thử lại và consumer"):
+
+| Kết quả lời gọi | Xử lý |
+| --- | --- |
+| OK | Đánh dấu đã nhận; N gấp đôi tới 200 |
+| `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED` | Lô quá lớn cho lúc này: N còn một nửa (ít nhất 1), rồi thử lại như lỗi tạm |
+| `UNAVAILABLE`, `UNIMPLEMENTED`, `PERMISSION_DENIED`, `UNAUTHENTICATED`, `CANCELLED`, `ABORTED`, lỗi nối | Tạm: giữ nguyên, thử lại sau 1 giây, giãn tới 30 giây |
+| `INVALID_ARGUMENT`, `INTERNAL`, `OUT_OF_RANGE`, `FAILED_PRECONDITION`, `DATA_LOSS`, `UNKNOWN` | Một mục làm hỏng cả lời gọi: tách đôi lô, gửi từng nửa, tới đúng mục |
+
+Cảnh báo vẫn lỗi khi đi một mình chỉ bị từ chối hẳn (`mark_rejected`) **ở cuối vòng và chỉ khi vòng đó có cảnh báo khác đi được**. Cảnh báo hay cập nhật lỗi khi đi một mình được ghi `failed_at` (`mark_failed`), nên vòng sau đọc nó sau mọi dòng chưa lỗi: hơn 200 dòng hỏng cũng không chặn phần còn lại. Không cảnh báo nào đi được thì lỗi nằm ở bên nhận, không ở mục: giữ tất cả `pending` và thử lại. Cập nhật hỏng nằm lại `dirty` tới khi `expire_updates` dọn; thư báo hỏng tới khi `expire_notices` dọn; quy tắc hỏng làm `changes_pending` không hạ. Mọi lỗi vĩnh viễn đều ghi log khoá và tăng số đo.
+
+Có dòng vừa thành `rejected` thì cùng giao dịch với `mark_rejected` tạo cảnh báo hệ thống `integration.email_rejected` (mục 21.3): cảnh báo đó không sinh thư và không có dòng lịch sử bên gửi, nên phải có người thấy. Trang Quy tắc hiện số `rejected` và `expired`.
+
+### 21.2 Đối soát và khôi phục (điểm g)
+
+Mỗi 5 phút, và ngay sau lần gọi thành công đầu tiên sau một đợt hỏng, Alert Management gửi khoá, kèm `matched_at`, của mọi dòng khớp trong 24 giờ qua mà nó coi là đã giao, 1.000 khoá một lần. Integration Service trả các khoá chưa tới nó: không mục nào đã có email, cũng không mục nào của đúng lần khớp đó ([06.22 mục 25.2](22-integration-service.md#252-grpc-emailproto)); những dòng đó thành `pending` và `redelivery`. Đây là lượt hỏi định kỳ, không phải thử lại một bản ghi.
+
+```sql
+-- name: reconcile_page
+-- $1…$3: khoá cuối của trang trước; trang đầu truyền ('-infinity', UUID 0, rỗng). $4: bây giờ trừ 24 giờ.
+SELECT matched_at, rule_id, alert_id FROM email_match
+WHERE delivery = 'delivered' AND matched_at > $4 -- Cũ hơn thì có giao lại cũng bị bỏ vì quá hạn.
+  AND (matched_at, rule_id, alert_id) > ($1, $2, $3)
+ORDER BY matched_at, rule_id, alert_id LIMIT 1000;
+```
+
+```sql
+-- name: mark_missing
+-- $1, $2, $3: khoá và matched_at Integration Service báo chưa có; dòng vừa khớp lại đã chờ sẵn nên không đụng.
+-- $4: bây giờ. queued_at mới: dòng cũ quay lại hàng chờ không tính là đã chờ lâu.
+UPDATE email_match m SET delivery = 'pending', redelivery = true, queued_at = $4, failed_at = NULL
+FROM unnest($1::uuid[], $2::bytea[], $3::timestamptz[]) AS k (rule_id, alert_id, matched_at)
+WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id AND m.matched_at = k.matched_at;
+```
+
+| Kho trở về bản cũ | Điều xảy ra | Email trùng |
+| --- | --- | --- |
+| PostgreSQL của Alert Management | Vị trí đọc lùi nên bản tin được đọc lại. Cặp đã có ở Integration Service bị bỏ qua; cặp chưa từng tới đó được gửi nếu bản tin còn dưới 24 giờ, quá thì ghi "bỏ vì quá cũ". Ảnh quy tắc của bản sao lưu ghi đè bên gửi trong 1 phút, nên **người nhận đã gỡ sau lúc sao lưu quay lại**: kiểm trang Quy tắc email sau khi khôi phục | Không |
+| PostgreSQL của Integration Service | Đối soát giao lại trong 5 phút các cặp nó mất, tối đa 24 giờ trở lại. Quy tắc được ghi đè ở lần gửi ảnh kế tiếp. Lịch sử giữa lúc sao lưu và lúc khôi phục mất | Có, với email đã gửi sau lúc sao lưu ([06.22 mục 22.4](22-integration-service.md#224-bảng-trạng-thái-của-một-email)) |
+| PostgreSQL của Agent Management về trước lúc tạo một nhóm | Nhóm thành `missing`, quy tắc theo nó được ghi "nhóm không còn" và người nhận được báo (Đ15). Nhóm quay lại thì hai cột được xoá | Không |
+
+### 21.3 Cảnh báo hệ thống của Alert Management
+
+Mỗi lời gọi ghi kết quả vào `email_link`:
+
+```sql
+-- name: link_failed
+-- $1: dịch vụ được gọi; $2: bây giờ. Giữ mốc của lần hỏng đầu.
+UPDATE email_link SET failing_since = coalesce(failing_since, $2), healthy_since = NULL WHERE peer = $1;
+```
+
+```sql
+-- name: link_ok
+-- $1: dịch vụ được gọi; $2: bây giờ.
+UPDATE email_link SET failing_since = NULL, healthy_since = coalesce(healthy_since, $2) WHERE peer = $1;
+```
+
+Mỗi 10 giây một vòng đọc trạng thái. Đường tới Integration Service còn bị coi là hỏng khi dòng `pending` chờ lâu nhất đã vào hàng quá 15 phút:
+
+```sql
+-- name: link_state
+-- failing_since đã gộp tuổi hàng chờ; least bỏ qua NULL. has_group_rules: điều kiện của cảnh báo đồng bộ cây.
+SELECT l.peer, l.alerted,
+  CASE WHEN l.peer = 'integration-service'
+    THEN least(l.failing_since, (SELECT min(queued_at) FROM email_match WHERE delivery = 'pending'))
+    ELSE l.failing_since END AS failing_since,
+  EXISTS (SELECT FROM email_rule WHERE enabled AND deleted_at IS NULL AND group_id IS NOT NULL) AS has_group_rules
+FROM email_link l;
+```
+
+```sql
+-- name: link_alert
+-- $1: dịch vụ. Không đổi dòng nào: bản khác đã tạo cảnh báo.
+UPDATE email_link SET alerted = true WHERE peer = $1 AND NOT alerted;
+```
+
+```sql
+-- name: link_reset
+-- Cho báo lại sau 5 phút khoẻ liền; mốc ở tương lai do đồng hồ lùi bị kéo về bây giờ. Đường tới Integration Service còn
+-- dòng chờ quá 15 phút thì đợt hỏng chưa hết dù lời gọi thăm vẫn được: không kiểm điều này thì cờ hạ rồi bật lại ở mỗi
+-- vòng 10 giây, mỗi lần thêm một lần cảnh báo. $1: bây giờ; $2: dịch vụ.
+UPDATE email_link l SET
+  alerted = l.alerted AND NOT (coalesce(l.healthy_since < $1::timestamptz - interval '5 minutes', false)
+    AND (l.peer <> 'integration-service' OR NOT EXISTS (SELECT FROM email_match
+      WHERE delivery = 'pending' AND queued_at < $1::timestamptz - interval '15 minutes'))),
+  failing_since = CASE WHEN l.failing_since > $1::timestamptz THEN $1::timestamptz ELSE l.failing_since END,
+  healthy_since = CASE WHEN l.healthy_since > $1::timestamptz THEN $1::timestamptz ELSE l.healthy_since END
+WHERE l.peer = $2;
+```
+
+| Loại | Rule ID | Tên | Khi nào | `edr.integration` | Mức, điểm |
+| --- | --- | --- | --- | --- | --- |
+| `integration.service_unreachable` | `29d83cfd-45b4-44b7-8714-05eff8381c5f` | Không liên lạc được Integration Service | Đường tới Integration Service hỏng liền 15 phút | `integration-service` | Trung bình, 50 |
+| `integration.group_sync_failed` | `e93559b6-d345-4e92-86d8-295be8501cc7` | Không đồng bộ được cây nhóm cho quy tắc email | Đường tới Agent Management hỏng liền 15 phút **và** có quy tắc theo nhóm đang bật | `agent-management` | Trung bình, 50 |
+| `integration.email_rejected` | `63e32ed8-9702-4f03-b5d9-6b4b02fb84e4` | Có cảnh báo không chuyển đi gửi email được | Có dòng khớp vừa bị từ chối hẳn (mục 21.1); gộp theo ngày | `integration-service` | Trung bình, 50 |
+
+Alert Management không gửi ba cảnh báo này lên topic `alert`. Nó dựng bản tin bằng `alertcontract.SystemAlert` rồi đưa thẳng vào giao dịch nhận của mình (không dời vị trí đọc), trong cùng giao dịch với `link_alert`, nên đúng một cảnh báo cho mỗi đợt. `integration.email_rejected` không dùng `email_link`: nó được tạo cùng giao dịch với `mark_rejected`. Cảnh báo hiện trên Console ngay; nó khớp quy tắc email thì được gửi khi đường thông lại.
+
+Ba loại này thêm vào `GlobalRuleIDs()` như cảnh báo SIEM (mục 3.2, 6.1), cùng loại `integration.smtp_unreachable` của [06.22 mục 24](22-integration-service.md#24-email-thăm-dò-và-cảnh-báo-hệ-thống).
+
+## 22. Email: hợp đồng, quyền và kiểm toán
+
+### 22.1 gRPC của Alert Management
+
+Tệp mới `proto/edr/internal/alertmanagement/v1/email_rule.proto`, chỉ API Gateway gọi. LLD này giữ bản chép; `scripts/proto-sync.sh` thêm một dòng cho nó.
+
+```proto
+syntax = "proto3";
+
+package edr.internal.alertmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Quy tắc email (06.19 mục 22). Chỉ Administrator có phạm vi toàn bộ nhóm.
+service EmailRuleService {
+  // ListEmailRules trả mọi quy tắc chưa xoá và tình trạng phần chờ giao. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
+  rpc ListEmailRules(ListEmailRulesRequest) returns (ListEmailRulesResponse);
+  // CreateEmailRule tạo một quy tắc. Lỗi: INVALID_ARGUMENT (trường sai), FAILED_PRECONDITION
+  // (EMAIL_RULE_LIMIT, GROUP_UNKNOWN), ALREADY_EXISTS (tên trùng), PERMISSION_DENIED, UNAVAILABLE.
+  // GROUP_UNKNOWN chỉ xét nhóm được chọn mới; sửa quy tắc mà giữ nguyên nhóm (kể cả nhóm đã xoá) không bị từ chối.
+  rpc CreateEmailRule(CreateEmailRuleRequest) returns (CreateEmailRuleResponse);
+  // UpdateEmailRule sửa, bật hoặc tắt. Lỗi như trên, thêm NOT_FOUND và ABORTED (VERSION_CONFLICT).
+  rpc UpdateEmailRule(UpdateEmailRuleRequest) returns (UpdateEmailRuleResponse);
+  // DeleteEmailRule xoá quy tắc; email đã xếp vẫn gửi. Lỗi: NOT_FOUND, ABORTED, PERMISSION_DENIED, UNAVAILABLE.
+  rpc DeleteEmailRule(DeleteEmailRuleRequest) returns (DeleteEmailRuleResponse);
+}
+
+// Phần người dùng nhập.
+message EmailRuleSpec {
+  string name = 1; // 1–100 ký tự, không trùng quy tắc khác (không phân biệt hoa thường).
+  uint32 min_severity = 2; // 2–5.
+  string group_id = 3; // Rỗng: "Mọi nhóm".
+  repeated string sources = 4; // rule, ioc, endpoint, system; ít nhất một.
+  repeated string recipients = 5; // 1–20 địa chỉ ASCII, không kèm tên hiển thị.
+  uint32 digest_minutes = 6; // 1–5.
+  bool enabled = 7; // false: không xét bản tin mới.
+}
+
+// Một quy tắc đã lưu.
+message EmailRule {
+  string rule_id = 1; // ID quy tắc.
+  EmailRuleSpec spec = 2; // Nội dung.
+  uint64 revision = 3; // Gửi lại khi sửa hay xoá.
+  google.protobuf.Timestamp updated_at = 4; // Lần lưu gần nhất.
+  string group_name = 5; // Tên nhóm theo bản chép cây; rỗng với "Mọi nhóm".
+  bool group_deleted = 6; // true: nhóm đã xoá, quy tắc không còn khớp cảnh báo mới.
+}
+
+message ListEmailRulesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+}
+
+message ListEmailRulesResponse {
+  repeated EmailRule rules = 1; // Theo tên.
+  uint32 max_rules = 2; // Trần số quy tắc.
+  uint64 pending_matches = 3; // Cảnh báo đã khớp mà Integration Service chưa nhận.
+  optional google.protobuf.Timestamp oldest_pending_at = 4; // Lúc khớp của dòng chờ cũ nhất; vắng khi không chờ.
+  optional google.protobuf.Timestamp group_synced_at = 5; // Cây nhóm cập nhật lần cuối; vắng khi chưa lần nào.
+  bool changes_pending = 6; // true: có thay đổi quy tắc Integration Service chưa nhận; người vừa gỡ còn có thể nhận thư đang chờ.
+  uint64 undelivered_matches = 7; // Cảnh báo đã khớp bị bên gửi từ chối hẳn hay chờ quá 7 ngày (mục 21.1), trong 30 ngày qua.
+  uint64 unevaluated_alerts = 8; // Cảnh báo đang xét quy tắc bị lỗi (mục 19.2).
+  google.protobuf.Timestamp server_time = 9; // Giờ Alert Management lúc đọc, để Console tính tuổi các mốc.
+}
+
+message CreateEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  EmailRuleSpec spec = 3; // Nội dung quy tắc.
+}
+
+message CreateEmailRuleResponse {
+  EmailRule rule = 1; // Quy tắc vừa tạo.
+}
+
+message UpdateEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string rule_id = 3; // Quy tắc cần sửa.
+  uint64 revision = 4; // Bản người dùng đang sửa.
+  EmailRuleSpec spec = 5; // Nội dung mới, thay toàn bộ.
+}
+
+message UpdateEmailRuleResponse {
+  EmailRule rule = 1; // Quy tắc sau khi sửa.
+}
+
+message DeleteEmailRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string rule_id = 3; // Quy tắc cần xoá.
+  uint64 revision = 4; // Bản người dùng đang xem.
+}
+
+message DeleteEmailRuleResponse {}
+```
+
+Tạo quy tắc, hay sửa mà **đổi** `group_id`, chọn một nhóm chưa có trong `group_node` thì dịch vụ đồng bộ cây ngay một lần rồi mới kiểm; vẫn không có, đã xoá, đã mất, hay không hỏi được, thì trả `GROUP_UNKNOWN`. Sửa mà giữ nguyên nhóm thì không kiểm nhóm, nên quy tắc có nhóm đã xoá vẫn tắt và sửa người nhận được.
+
+Mỗi lần tạo, sửa hay xoá, giao dịch bắt đầu bằng câu `bump_rules_version`. Khoá dòng đó xếp hàng mọi lần lưu, nên hai người tạo cùng lúc không vượt trần 100, và `effective_version` của quy tắc lấy số vừa trả khi điều kiện khớp đổi (tạo, bật, đổi mức, nhóm hay nguồn); sửa tên, người nhận hay phút gom thì giữ số cũ.
+
+```sql
+-- name: bump_rules_version
+UPDATE email_rules_state SET version = version + 1 WHERE id = 1 RETURNING version;
+```
+
+```sql
+-- name: delete_rule
+-- $1: quy tắc; $2: revision người dùng đang xem; $3: người xoá; $4: bây giờ. Hạ notice_pending: quy tắc đã xoá không còn
+-- gì để báo.
+UPDATE email_rule SET deleted_at = $4, enabled = false, notice_pending = false, revision = revision + 1,
+  updated_at = $4, updated_by = $3
+WHERE rule_id = $1 AND revision = $2 AND deleted_at IS NULL;
+```
+
+Commit xong thì đánh thức vòng giao (mục 21.1).
+
+### 22.2 gRPC của Agent Management
+
+Tệp mới `proto/edr/internal/agentmanagement/v1/group_directory.proto`, chỉ danh tính `alert-management` gọi. Không có `actor`: đây là bản chép cho dịch vụ, không phải lượt xem của người, và Agent Management không ghi kiểm toán cho nó.
+
+```proto
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+// Cây nhóm cho dịch vụ khác chép lại (06.19 mục 20).
+service GroupDirectoryService {
+  // GetGroupDirectory trả toàn bộ cây. Lỗi: PERMISSION_DENIED khi sai danh tính, UNAVAILABLE khi không đọc được kho.
+  rpc GetGroupDirectory(GetGroupDirectoryRequest) returns (GetGroupDirectoryResponse);
+}
+
+message GetGroupDirectoryRequest {
+  string known_fingerprint = 1; // Dấu của bản đang giữ; rỗng khi chưa có.
+}
+
+message GetGroupDirectoryResponse {
+  bool unchanged = 1; // true: cây không đổi so với known_fingerprint, groups rỗng.
+  string fingerprint = 2; // SHA-256 dạng hex của danh sách đã sắp theo group_id.
+  repeated DirectoryGroup groups = 3; // Nhóm đang dùng, rồi nhóm đã xoá trong 460 ngày; nhóm xoá tối đa 10.000, mới trước.
+}
+
+message DirectoryGroup {
+  string group_id = 1; // ID nhóm.
+  string name = 2; // Tên hiển thị.
+  string parent_id = 3; // Nhóm cha thật; rỗng ở nhóm gốc.
+  bool deleted = 4; // Đã xoá.
+}
+```
+
+### 22.3 REST và quyền
+
+| Tuyến | RPC | Quyền |
+| --- | --- | --- |
+| `GET /api/v1/email-rules` | `ListEmailRules` | `email_rules.write` |
+| `POST /api/v1/email-rules` | `CreateEmailRule` | `email_rules.write` |
+| `PUT /api/v1/email-rules/{rule_id}` | `UpdateEmailRule` | `email_rules.write` |
+| `DELETE /api/v1/email-rules/{rule_id}?revision=` | `DeleteEmailRule` | `email_rules.write` |
+
+Đọc cũng cần `email_rules.write`, vì danh sách chứa địa chỉ người nhận (Q13). Tuyến ghi kiểm CSRF như mọi tuyến ghi; thân tối đa 8 KiB, đủ cho 20 địa chỉ 254 ký tự. Lỗi ánh xạ như các tuyến khác: trường sai 400 kèm mã từng ô, xung đột phiên bản và tên trùng 409, vượt trần và nhóm lạ 409, không liên lạc được 503.
+
+Alert Management còn đòi `actor.all_groups` cho cả bốn RPC ([Đ30](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)): quy tắc gửi dữ liệu của mọi nhóm tới địa chỉ tuỳ ý, nên tài khoản bị giới hạn nhóm không được đặt nó. Bị từ chối thì ghi kiểm toán `failure`.
+
+| Hành động kiểm toán | Đối tượng | Chi tiết |
+| --- | --- | --- |
+| `alert.email_rule.create` | `email_rule`, `rule_id` | Nội dung quy tắc, gồm người nhận |
+| `alert.email_rule.update` | `email_rule`, `rule_id` | Nội dung cũ và mới |
+| `alert.email_rule.delete` | `email_rule`, `rule_id` | Nội dung lúc xoá |
+
+Ghi trong cùng giao dịch với thay đổi, như mục 9.2.
+
+## 23. Email: trang Console
+
+**Quy tắc email** (`/email-rules`, trong `adminRoutes`, mở bằng liên kết trên trang Tích hợp chỉ Administrator thấy: thanh điều hướng của Administrator đã đầy ở màn 1280px).
+
+- Bảng: tên, mức tối thiểu, nhóm, nguồn, số người nhận, bật hay tắt, và tình trạng gửi 24 giờ qua của từng quy tắc (số email không gửi được, địa chỉ bị từ chối; lấy từ Integration Service, không lấy được thì ô ghi "không rõ").
+- Trống: "Chưa có quy tắc nào. Cảnh báo chỉ hiện trên Console."
+- Banner khi: chưa khai máy chủ email hoặc đang tắt ("Email đang chờ và bị bỏ sau 24 giờ"); có dòng chờ giao cũ hơn 1 phút ("N cảnh báo đã khớp đang chờ chuyển đi gửi, cũ nhất lúc …"); thay đổi quy tắc chưa tới bên gửi quá 1 phút ("Thay đổi chưa tới bên gửi email; người vừa gỡ vẫn có thể nhận thư đang chờ"); có cảnh báo không giao được hay đang xét lỗi ("N cảnh báo đã khớp không chuyển đi gửi được", "N cảnh báo chưa xét được quy tắc"); cây nhóm cũ hơn 1 phút, hay chưa chép được lần nào, và có quy tắc theo nhóm đang bật ("Cây nhóm cập nhật lúc …"). Tuổi của các mốc do máy chủ ghi tính theo `server_time` của phản hồi, không theo đồng hồ trình duyệt.
+- Quy tắc có nhóm đã xoá: dòng đỏ "Nhóm đã xoá, quy tắc không còn khớp cảnh báo mới".
+- Hộp tạo và sửa: tên, mức, nhóm (cây nhóm đang có, thêm "Mọi nhóm"), bốn ô nguồn, ô địa chỉ mỗi dòng một địa chỉ, số phút gom. Địa chỉ sai hay địa chỉ thứ 21 báo ngay tại ô. Xung đột phiên bản thì báo và tải lại.
+- Tắt và xoá có hộp xác nhận: "Email đã xếp trước lúc này vẫn được gửi tới người nhận hiện tại. Muốn chặn một địa chỉ thì sửa danh sách người nhận trước." Đường sang Integration Service đang hỏng (`changes_pending`) thì hộp ghi thêm: "Gỡ người nhận chưa có hiệu lực cho tới khi đường này thông."
+- SOC Analyst và Read-only không thấy mục này; mở thẳng đường dẫn thì ra trang không đủ quyền.
+
+**Liên kết trong thư** mở `/alerts/{alert_id}`. Đường quay lại chỉ được lưu khi Console **được mở từ ngoài mà chưa có phiên**: lượt hỏi `/api/v1/auth/session` đầu tiên của lần tải trang trả chưa đăng nhập. Khi đó đường dẫn đang xin (trừ trang đăng nhập) được lưu vào `sessionStorage` kèm giờ, rồi chuyển sang trang đăng nhập; đăng nhập xong, kể cả sau lần buộc đổi mật khẩu, thì đọc, xoá và đi tới đó nếu giờ lưu chưa quá 10 phút. Đăng xuất, hết phiên giữa chừng và đổi mật khẩu trong một trang đang chạy **không** lưu gì, và đăng xuất xoá khoá đó, nên người đăng nhập sau trên cùng tab không bị đưa tới trang của người trước. Chỉ nhận đường dẫn mà `new URL(đường dẫn, origin)` cho đúng origin của Console và bắt đầu bằng đúng một `/`; không đạt thì về danh sách Cảnh báo. Không đưa đường quay lại vào tham số URL. Cookie phiên là `SameSite=Strict`: trình duyệt không gửi nó ở lượt điều hướng từ trang thư sang, nhưng lời gọi `/api/v1/auth/session` mà Console gửi sau đó là cùng site nên vẫn kèm; `lab-console` phải kiểm điều này.
+
+## 24. Email: hành vi khi lỗi
+
+| Tình huống | Hệ thống làm gì | Người dùng thấy gì |
+| --- | --- | --- |
+| PostgreSQL của Alert Management ngừng | Như mục 11: nhận cảnh báo dừng và thử lại; không quy tắc nào được xét trong lúc đó | Console không tải được cảnh báo và quy tắc. Chạy lại thì bản tin chờ được xét; quá 24 giờ ghi "bỏ vì quá cũ" |
+| Agent Management ngừng | Nhận cảnh báo như thường; xét bằng bản chép cây; dòng xét lại chờ | Sau 15 phút có cảnh báo hệ thống nếu có quy tắc theo nhóm; trang Quy tắc ghi giờ cập nhật cây |
+| Integration Service ngừng | Dòng khớp nằm ở `email_match`, thử lại giãn tới 30 giây, tối đa 7 ngày | Banner trên trang Quy tắc; sau 15 phút có cảnh báo hệ thống. Chạy lại thì giao hết, phần quá 24 giờ ghi "không gửi được" |
+| Integration Service chậm hơn 10 giây mỗi lô | Lô chia đôi tới khi vừa hạn | Như thường, chậm hơn |
+| Integration Service từ chối một mục, lần nào cũng vậy | Tách đôi lô tới đúng mục; mục hỏng thành `rejected` khi mục khác đi được | Cảnh báo hệ thống `integration.email_rejected`; banner đếm; log ghi `alert_id` |
+| Gỡ người nhận trong lúc đường sang Integration Service hỏng | Thay đổi chờ; bên gửi còn giữ danh sách cũ và vẫn gửi theo nó | Banner "Thay đổi chưa tới bên gửi email"; gỡ chưa có hiệu lực |
+| Đồng hồ PostgreSQL bị chỉnh lùi | Thứ tự xét lại không dùng giờ và bên gửi không so phiên bản; tuổi gửi kèm kẹp về 0; cặp khớp ở tương lai được hỏi lại | Không có gì khác |
+| PostgreSQL của Integration Service ngừng | `DeliverEmailMatches` trả `UNAVAILABLE`, như trên | Như trên |
+| Máy chủ email ngừng | Không ảnh hưởng Alert Management ([06.22 mục 27](22-integration-service.md#27-email-hành-vi-khi-lỗi)) | |
+| Redpanda ngừng | Không có bản tin mới. Dòng đã khớp vẫn được giao và gửi | |
+| Identity & Access ngừng | Không xem, sửa được quy tắc. Xét và gửi chạy bình thường; bản sao kiểm toán chờ trong outbox | Console báo lỗi đăng nhập |
+| Lỗi mã hay dữ liệu khi xét quy tắc | Giữ cảnh báo, ghi `email_recheck`, thử lại giãn dần tối đa 24 giờ rồi bỏ (Đ17) | Số đo lỗi xét tăng; banner đếm cảnh báo chưa xét được |
+| Agent Management khôi phục về bản thiếu nhóm của quy tắc | Nhóm thành `missing`, quy tắc ghi nhóm không còn, thư báo đi (Đ15) | Dòng đỏ trên trang Quy tắc |
+| Bản tin tới hai lần, tới muộn, tới ngược thứ tự | Sổ bản tin chặn lần hai; bên gửi loại trùng theo cặp quy tắc và cảnh báo; mức độ chỉ tăng | Không có gì khác |
+| Chạy nhiều bản Alert Management | Một bản giao; bản khác tiếp quản sau khi giành được khoá và chờ 15 giây | Không có gì khác |
+
+Khoá giữ trong giao dịch khi máy mất điện được PostgreSQL nhả khi kết nối đứt; các vòng đều chạy lại được từ đầu.
+
+## 25. Email: cấu hình, số đo, triển khai
+
+| Biến | Mặc định | Nghĩa |
+| --- | --- | --- |
+| `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` | rỗng | Địa chỉ gRPC của Agent Management, để chép cây nhóm. Rỗng: không đồng bộ (mục 20) |
+| `EDR_ALERT_MANAGEMENT_INTEGRATION_SERVICE_ADDR` | rỗng | Địa chỉ gRPC của Integration Service. Rỗng: dòng khớp nằm chờ, sau 15 phút có cảnh báo |
+| `EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_CERT_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_KEY_FILE` | `client/tls.crt`, `client/tls.key` trong `/etc/edr/internal-tls` | Cặp khoá để gọi đi. Chứng chỉ hiện có của Alert Management chỉ dùng làm server, nên `ca provision-internal` cấp thêm cặp này, như Event Search. Chỉ bắt buộc khi một trong hai địa chỉ trên được khai |
+
+Compose khai hai địa chỉ. Các mốc 10 giây, 200 cảnh báo mỗi lô, 3 MiB, 200 quy tắc và 100 thư báo mỗi lời, chờ 15 giây sau khi giành khoá, 20 dòng xét lại mỗi trang, 5 phút, 15 phút, 24 giờ, 25 giờ, 7 ngày, 100 quy tắc, hạn xét 2 giây là hằng trong mã.
+
+| Metric | Cần chú ý khi |
+| --- | --- |
+| `edr_alert_email_matches_total` theo `result` (`queued`, `too_old`, `rejected`, `expired`) | `too_old` tăng ngoài lúc khôi phục; `rejected` hay `expired` khác 0 |
+| `edr_alert_email_refused_total` theo `kind` (`rule`, `update`, `notice`) | khác 0 |
+| `edr_alert_email_pending` và `edr_alert_email_oldest_pending_seconds` (tính từ `queued_at`) | cũ nhất trên 60 giây |
+| `edr_alert_email_eval_failures_total`, `edr_alert_email_eval_dropped_total` | khác 0 |
+| `edr_alert_email_recheck_expired_total` | khác 0 khi Agent Management không dừng |
+| `edr_alert_email_recheck_waiting` | tăng liên tục |
+| `edr_alert_group_sync_age_seconds` | trên 60 giây |
+
+**Thứ tự nâng cấp.** (1) `internal-ca-init` cấp cặp khoá gọi. (2) Agent Management (RPC mới, thêm `alert-management` vào danh sách được gọi). (3) Integration Service (migration `00002`, hai service gRPC mới). (4) Alert Management (migration `00006`). (5) Identity & Access: bảng tuyến nhận các tuyến email, tuyến chưa đăng ký bị từ chối. (6) API Gateway, rồi Console. Không đổi topic hay ACL Redpanda. Alert Management mới gặp Integration Service cũ thì lời gọi trả `UNIMPLEMENTED`, coi như lỗi tạm; gặp Agent Management cũ cũng vậy. Nâng từ Đợt 1 chưa có quy tắc nào, nên cảnh báo cũ không sinh email.
+
+**Đường lùi.** Lùi theo thứ tự ngược, không chạy `goose down`. Alert Management bản cũ bỏ qua các bảng mới. **Trong lúc lùi không có email, và không tự gửi bù:** bản tin bản cũ đã nhận thì không được xét lại. Phải nói rõ điều này với người trực trước khi lùi. Lùi riêng Integration Service thì dòng khớp chờ ở Alert Management và được giao khi nâng lại.
+
+## 26. Email: kiểm thử
+
+Seam là biên đang có của Alert Management: bản tin vào, lời gọi `DeliverEmailMatches` ra (Integration Service giả trong test), Agent Management giả trả cây nhóm. PostgreSQL và Redpanda thật, đồng hồ tiêm vào.
+
+| Ca | Dấu hiệu đúng | Phủ |
+| --- | --- | --- |
+| Ví dụ mục 17: Trung bình ở Kho, lan sang Kế toán, lên Cao, rồi Nghiêm trọng | Đúng một dòng khớp cho mỗi quy tắc, đúng lúc; ba cập nhật tăng mức | Q6, Q20, Đ19 |
+| 200 cảnh báo luôn bị từ chối đứng đầu hàng, rồi một cảnh báo mới | Cảnh báo mới được giao trong vài vòng; dòng hỏng thành `rejected` khi cùng vòng có dòng đi được | Đ14 |
+| Nhóm con tạo sau; nhóm dời vào và ra ngay trước bản tin | Lượt xét lại bắt được ca dời vào; ca dời ra báo thừa | Q20, Đ13 |
+| Cảnh báo không gắn Máy; bản tin khuôn cũ thiếu nhóm | Chỉ "Mọi nhóm" khớp | Q20 |
+| Agent Management dừng rồi chạy lại, có Máy ở nhóm chưa kịp chép | Nhận không dừng; sau khi chạy lại dòng khớp xuất hiện | Đ13, mục 24 |
+| Quy tắc lưu giữa hai bản tin; sửa người nhận trong lúc Agent Management dừng | Bản tin cũ không khớp quy tắc mới; sửa người nhận không làm mất dòng xét lại | Q34 |
+| Bản tin tạo 25 giờ trước; khôi phục PostgreSQL của Alert Management về ba ngày trước | `too_old`, không giao lại cặp đã có | Q35, mục 21.2 |
+| Làm câu `insert_match` lỗi vi phạm ràng buộc; làm lỗi quét kết quả của `facts` phía Go; làm câu `candidates` chạy quá 2 giây | Cảnh báo vẫn lưu, không vào `alert_reject`, offset đi tiếp; sửa xong thì khớp | Đ17, phát hiện 7 |
+| Lần xét đầu lỗi khi Agent Management đang dừng, có một quy tắc "Mọi nhóm" và một quy tắc theo nhóm; bản tin sau tăng mức trong lúc lỗi | "Mọi nhóm" khớp ở vòng kế tiếp dù chưa đồng bộ; quy tắc theo nhóm khớp sau khi đồng bộ; lượt xét lại cũng tăng mức | Đ17, phát hiện 7 |
+| Một dòng xét lại luôn lỗi trong 25 giờ | Số lần thử giãn tới 1 giờ; sau 24 giờ dòng bị xoá và số đo bỏ tăng | Đ17, phát hiện 7 |
+| Integration Service ngừng 20 phút rồi chạy lại | Đúng một cảnh báo hệ thống; mọi dòng được giao; không trùng | Đ14, Đ18 |
+| Bên nhận giả trả `INTERNAL` cho mọi lời có một `alert_id` nhất định; rồi cho **mọi** lời; rồi `UNAVAILABLE` 8 ngày (đồng hồ tiêm) | Ca đầu: đúng mục đó `rejected`, mục khác đi, đúng một cảnh báo `integration.email_rejected`. Ca hai: không mục nào `rejected`. Ca ba: `expired`; trang đếm | Đ14, Đ18 |
+| Bên nhận giả quá hạn với lô trên 50 cảnh báo | Lô chia đôi, mọi dòng được giao; N tăng lại tới 200 | Đ14 |
+| Lời thư báo luôn `INTERNAL` trong khi có cảnh báo chờ; rồi xoá quy tắc; quy tắc khác chờ 8 ngày | Cảnh báo vẫn đi; xoá quy tắc hạ `notice_pending`; quy tắc kia hạ sau 7 ngày | Đ15 |
+| 200 cảnh báo mà mọi tên ở trần, chữ 4 byte | Mỗi lời gọi dưới 3 MiB; không lời nào bị `RESOURCE_EXHAUSTED`; mọi dòng được giao | phát hiện 8 |
+| Sửa người nhận rồi xoá quy tắc trong 60 giây | Bên nhận thấy danh sách đã sửa của quy tắc đã xoá; `changes_pending` hạ sau khi được nhận | Đ14, phát hiện 3 |
+| Đồng hồ PostgreSQL lùi 1 giờ rồi sửa người nhận; khôi phục database về bản trước hai lần sửa; giữ một lời gọi quy tắc cũ tới sau lời mới | Bên nhận áp ảnh tới sau; chậm nhất một phút sau khớp với database | Đ32 |
+| Cặp đã bị bên gửi ghi "quá cũ"; bản tin mới của cùng cảnh báo. Cảnh báo đóng rồi mở lại. Cảnh báo tiếp diễn sau 26 giờ | Dòng khớp về `pending` và được giao lại; dòng khớp dưới 25 giờ không bị hỏi lại | Đ33, phát hiện 4 |
+| Quy tắc có nhóm đã xoá: tắt, sửa người nhận, rồi đổi sang nhóm khác | Hai lần đầu lưu được; đổi nhóm xoá dòng đỏ | phát hiện 6 |
+| Agent Management giả trả cây thiếu một nhóm, rồi trả lại; trả cây trống | Thiếu: quy tắc ghi nhóm không còn, một thư báo; trả lại: khớp như cũ; cây trống: bị bỏ, không đánh dấu gì | Đ15, phát hiện 11 |
+| Lần xét đầu lỗi, rồi Agent Management dừng 25 giờ, có một quy tắc theo nhóm | Lượt cuối khớp quy tắc theo nhóm bằng bản chép cũ; số đo `recheck_expired` tăng | Đ13, Đ17 |
+| 500 cảnh báo chờ xét lại, đổi trạng thái một cảnh báo giữa lúc quét | Mỗi giao dịch khoá nhiều nhất 20 cảnh báo; việc đổi trạng thái không chờ quá một trang | Đ13 |
+| Đối soát đưa một dòng khớp 20 giờ trước về `pending` | Không tạo `integration.service_unreachable` ngay; 15 phút sau vẫn chờ mới tạo | Đ18 |
+| Cây không đồng bộ được 30 giờ, 1.000 bản tin mỗi phút của 50 cảnh báo | `email_recheck` không quá 50 dòng; dòng quá 24 giờ được xét rồi xoá | Đ13, phát hiện 12 |
+| Bản tin vào topic thật | `topic_at` bằng giờ broker của bản ghi và đi theo mục sang bên gửi | phát hiện 14 |
+| Console: mở liên kết khi chưa đăng nhập; đăng xuất rồi đăng nhập người khác trên cùng tab | Lần đầu về đúng cảnh báo; lần sau về danh sách | phát hiện 15 |
+| Giết Alert Management sau commit, trong lúc gọi, sau khi được nhận mà chưa đánh dấu | Giao lại; bên nhận thấy cùng khoá | Đ14 |
+| Bên nhận mất một phần dòng | Đối soát giao lại đúng phần đó, có `redelivery` | Đ14, mục 21.2 |
+| Xoá nhóm của quy tắc | Trang ghi rõ; đúng một thư báo dù giao lại | Đ15 |
+| Đồng bộ cây hỏng 20 phút, có và không có quy tắc theo nhóm | Cảnh báo chỉ khi có quy tắc theo nhóm | Đ18 |
+| Hai Administrator cùng sửa; quy tắc thứ 101; tên trùng khác hoa thường; địa chỉ kèm tên hiển thị, có xuống dòng, không phải ASCII | Người sau bị từ chối; các ca còn lại 400 hoặc 409 đúng ô | Đ16 |
+| SOC Analyst, Read-only, Administrator bị giới hạn nhóm gọi thẳng API | 403 và có kiểm toán `failure` | Q13 |
+| 100 quy tắc, 200 cảnh báo trong một phút | `edr_alert_intake_delay_seconds` p95 vẫn dưới 5 giây (mục 12) | |
+| 10.000 dòng khớp Trung bình đang chờ giao, rồi một dòng Nghiêm trọng | Dòng Nghiêm trọng đi ở lô kế tiếp | Q40 |
+| Một dòng xét lại luôn lỗi đứng đầu hàng | Các dòng sau vẫn được xét; số đo lỗi tăng | Đ17 |
+| Hai bản Alert Management cùng chạy; bản giữ khoá giao mất kết nối giữa một lời gọi | Bản kia chờ 15 giây rồi mới gọi; không có hai lời gọi chồng nhau; không thiếu dòng | Đ14, Đ32 |
+| Hai lời tạo cùng lúc khi đã có 99 quy tắc | Đúng một lời thành công | Đ16 |
+
+Ca lab thuộc [06.22 mục 29](22-integration-service.md#29-email-kiểm-thử).
+
+## 27. Email: tài liệu sửa sau khi duyệt và thứ tự làm
+
+| Tài liệu | Sửa |
+| --- | --- |
+| [04.3](../03-kien-truc-backend.md) | Thêm lời gọi Alert Management → Agent Management (chép cây nhóm) vào sơ đồ container và mục 9.12; 9.12 bước 9 nói hàng chờ, một bản giao, đối soát; 11.5 và 12.1 không đổi topic. Đây là lời gọi mới nên phải sửa **trước khi viết mã** (04.3 mục 18) |
+| Mục 3.3 của LLD này | Bỏ câu chú thích "Việc 5.4 xếp email ngay tại đây" ở cột `created`; thêm bước xét quy tắc |
+| Mục 3.2, 6.1, 9.1 của LLD này | Bốn loại cảnh báo mới trong danh sách cảnh báo hệ thống; `proto-sync` thêm hai tệp |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: tuyến quy tắc email và lịch sử; quyền đòi toàn bộ nhóm |
+| [GLOSSARY](../../GLOSSARY.md) | "Quy tắc email", "email gom", "lịch sử gửi" |
+
+Thứ tự làm của cả hai phía ở [06.22 mục 30](22-integration-service.md#30-email-tài-liệu-sửa-sau-khi-duyệt-và-thứ-tự-làm).
+
+## 28. Email: việc còn mở
+
+| # | Việc | Căn cứ | Ai quyết, khi nào |
+| --- | --- | --- | --- |
+| 1 | Cảnh báo hệ thống gộp theo ngày, nên đợt hỏng thứ hai trong ngày chỉ tăng số lần và **không có email mới**. Cùng vấn đề với [06.22 việc mở 12](22-integration-service.md#17-việc-còn-mở). **Đã chốt** (tự duyệt, 28/12/2026): giữ giống các cảnh báo hệ thống đang chạy; người dùng chốt 06.22 việc mở 12 thì đổi cùng lúc | Mục 21.3, 5.3 | |
+| 2 | Xét lại theo cây dùng cây lúc đồng bộ được, không phải đúng cây lúc nhận. Lệch lớn chỉ khi đường đồng bộ hỏng lâu mà Agent Management vẫn chạy và cây bị sửa. **Đã chốt** (tự duyệt, 28/12/2026): giữ, vì xét đúng cây lúc nhận đòi lưu lịch sử cây ở hai dịch vụ | Mục 19.2, Q20 | |
+| 3 | Alert Management ngừng hay PostgreSQL của nó treo: không xét, không cảnh báo nào về email. Cần giám sát từ ngoài | Mục 24 | Người dùng, khi thêm cảnh báo Prometheus |
+| 4 | Người nhận không gắn tài khoản EDR (Q8): người đã nghỉ còn trong quy tắc vẫn nhận. Đề xuất: trang Quy tắc ghi lần sửa gần nhất để người quản trị rà định kỳ | Q8 | Người dùng |
+| 5 | Quy tắc theo nhóm chỉ khớp qua **Máy của bản tin** đang xét, không qua Máy đã có trong cảnh báo. Quy tắc tạo sau, hay Máy dời vào nhóm sau bản tin cuối của nó, thì cảnh báo còn tiếp diễn trên Máy khác không khớp cho tới khi một Máy thuộc nhóm có bản tin mới | Q20, mục 19.1 | Người dùng, nếu gặp |
+| 6 | Cảnh báo bị bên gửi từ chối hẳn hay chờ quá 7 ngày không có dòng lịch sử gửi; chỉ được đếm, ghi log, và cảnh báo hệ thống khi bị từ chối. **Đã chốt** (tự duyệt, 28/12/2026): giữ; dòng lịch sử thuộc bên gửi, mà bên gửi chưa nhận được cảnh báo đó | Mục 21.1 | |
+| 7 | Chỉ có một cảnh báo đang chờ và bên nhận luôn từ chối nó thì không ai bảo đảm lỗi là của mục: nó chờ tới khi có cảnh báo khác đi được, hay tới 7 ngày. Trong lúc đó cảnh báo "Không liên lạc được Integration Service" nổ sau 15 phút, tên không nói đúng nguyên nhân. **Đã chốt** (tự duyệt, 28/12/2026): giữ; bỏ sớm một cảnh báo khi không chắc lỗi là của mục thì một lỗi phía bên nhận làm mất cảnh báo | Mục 21.1 | |
+
+## 29. Email: kiểm tra bản nháp
+
+Ngày 28/12/2026, sau lượt sửa theo review thứ ba; lượt review thứ tư không đổi khối nào ở đây, và kịch bản chạy lại đạt. Các khối được trích thẳng từ mục 16–28.
+
+- **Đã chạy, PostgreSQL 16.16** (container tạm không mạng, đã xoá): migration `00001`–`00005` rồi DDL mục 18 bằng role migration trong một giao dịch; bằng role runtime `PREPARE` cả 40 câu SQL có tên ở mục 19–22, rồi chạy theo kịch bản, kiểm bằng assert. Đúng kỳ vọng: khớp lại sau 25 giờ tính theo giờ truyền vào; sau 201 dòng ghi lỗi, dòng mới vẫn đứng đầu `pending_matches`; đối soát chỉ đưa về chờ đúng lần khớp đã hỏi; cập nhật, đổi trạng thái và ba câu dọn đúng; dòng xét lại chờ cây, giãn sau lỗi và quá 24 giờ; nhóm mất sinh thư báo; ảnh quy tắc mang `group_id`; `link_reset` không kẹt khi đồng hồ lùi.
+- **Đã đo** (lượt trước; máy 20 lõi, dữ liệu sinh): với 2.001 nhóm và 100 quy tắc, `candidates` khoảng 4 ms (bản tin ở 1 nhóm) và 6 ms (1.000 nhóm); `facts` cho cảnh báo 1.000 Máy khoảng 7 ms; `pending_matches`, `dirty_matches`, `rules_snapshot` và `reconcile_page` trên 99.800 dòng khớp dưới 3 ms. Lượt này đổi thứ tự của `pending_matches` và `dirty_matches` cùng index của chúng, **chưa đo lại** ở cỡ đó.
+- **Đã chạy, buf** trên bản chép của `proto/` thêm hai tệp ở mục 22 cùng phần proto của 06.22: `lint` và `build` đạt; `breaking` của bản mới so với repo đạt, chiều ngược lại báo đúng phần được thêm (ba tệp, `SmtpStatus`, trường `smtp` và kiểu `google.protobuf.Duration` mới dùng).
+- **Chưa chạy:** mã Go (chưa có), gồm `GetGroupDirectory`, vòng giao và khoá một bên giao, chia đôi lô, phân loại lỗi và `SAVEPOINT` của Đ17 trong giao dịch nhận thật; hai giao dịch chạy đồng thời (thứ tự khoá mới xét trên giấy); độ trễ nhận khi có 100 quy tắc. Cỡ lớn nhất của phản hồi cây nhóm (khoảng 10 MB) là ước lượng.
+- **Review độc lập:** bốn lượt cho cả hai LLD email, ghi ở [06.22 mục 32](22-integration-service.md#32-email-kiểm-tra-bản-nháp). Lượt 4 không còn lỗi mức chặn.

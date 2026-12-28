@@ -113,6 +113,19 @@ var routeActions = map[string]string{
 	// Gửi lại đưa cảnh báo ra ngoài lần nữa, nên cũng đòi quyền ghi. Dòng trống ở trên để gofmt canh cột riêng.
 	"POST " + integrations.SIEMResendsPath:      integrations.IntegrationsWrite, // Gửi lại cảnh báo của một khoảng.
 	"POST " + integrations.SIEMResendCancelPath: integrations.IntegrationsWrite, // Huỷ lần gửi lại đang chạy.
+	// Quy tắc email (06.19 mục 22.3). Đọc cũng đòi quyền ghi: danh sách mang địa chỉ người nhận.
+	"GET " + alerts.EmailRulesPath:   integrations.EmailRulesWrite, // Danh sách quy tắc và tình trạng phần chờ giao.
+	"POST " + alerts.EmailRulesPath:  integrations.EmailRulesWrite, // Tạo; tuyến ghi nên Check đòi Origin và CSRF.
+	"PUT " + alerts.EmailRulePath:    integrations.EmailRulesWrite, // Sửa, bật, tắt.
+	"DELETE " + alerts.EmailRulePath: integrations.EmailRulesWrite, // Xoá.
+	// Máy chủ email (06.22 mục 25): cấu hình và thư thử chỉ cho Administrator, kể cả lượt đọc.
+	"GET " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Cấu hình máy chủ thư.
+	"PUT " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Lưu, bật, tắt.
+	"POST " + integrations.SMTPTestPath: integrations.IntegrationsWrite, // Gửi thư thử.
+	// Lịch sử gửi email (06.22 mục 25.3): dữ liệu là địa chỉ người nhận, nên cùng quyền với quy tắc.
+	"POST " + integrations.EmailHistorySearchPath: integrations.EmailRulesWrite, // Tìm lịch sử; POST để địa chỉ không nằm trong URL.
+	"GET " + integrations.EmailHistoryItemPath:    integrations.EmailRulesWrite, // Một dòng kèm cảnh báo.
+	"GET " + integrations.EmailRuleHealthPath:     integrations.EmailRulesWrite, // Tình trạng gửi theo quy tắc.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

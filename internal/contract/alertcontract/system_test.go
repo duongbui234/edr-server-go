@@ -97,24 +97,33 @@ func TestSystemAlertGroupsMassEnrollment(t *testing.T) {
 	require.Len(t, ids, 1)
 }
 
-// TestSystemAlertForSIEMConnection: cảnh báo về kết nối SIEM gộp theo kết nối mỗi ngày,
+// TestSystemAlertForConnection: cảnh báo về một kết nối ra ngoài gộp theo kết nối mỗi ngày,
 // không mang Máy nào.
-func TestSystemAlertForSIEMConnection(t *testing.T) {
+func TestSystemAlertForConnection(t *testing.T) {
 	for _, tt := range []struct {
-		name     string
-		kind     string
-		rule     string
-		title    string
-		severity int
-		risk     int
+		name       string
+		kind       string
+		connection string
+		rule       string
+		title      string
+		severity   int
+		risk       int
 	}{
-		{"không gửi được", KindSIEMUnreachable, "7ecaae7f-df4a-43cb-a468-6777ddcd695b",
+		{"không gửi được SIEM", KindSIEMUnreachable, "siem", "7ecaae7f-df4a-43cb-a468-6777ddcd695b",
 			"Không gửi được cảnh báo tới SIEM", 3, 50},
-		{"bản tin chờ sắp mất hoặc đã mất", KindSIEMBacklog, "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a",
+		{"bản tin chờ sắp mất hoặc đã mất", KindSIEMBacklog, "siem", "14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a",
 			"Bản tin chờ gửi SIEM sắp mất hoặc đã mất", 4, 70},
+		{"không liên lạc được Integration Service", KindIntegrationUnreachable, "integration-service",
+			"29d83cfd-45b4-44b7-8714-05eff8381c5f", "Không liên lạc được Integration Service", 3, 50},
+		{"cảnh báo email bị từ chối", KindEmailRejected, "integration-service",
+			"63e32ed8-9702-4f03-b5d9-6b4b02fb84e4", "Có cảnh báo không chuyển đi gửi email được", 3, 50},
+		{"không gửi được email", KindSMTPUnreachable, "smtp", "96b9bfe6-3519-4daf-b932-67735ae9d157",
+			"Không gửi được email", 3, 50},
+		{"không đồng bộ được cây nhóm", KindGroupSyncFailed, "agent-management",
+			"e93559b6-d345-4e92-86d8-295be8501cc7", "Không đồng bộ được cây nhóm cho quy tắc email", 3, 50},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: testTime, Connection: "siem"}.Message()
+			m, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: testTime, Connection: tt.connection}.Message()
 			require.NoError(t, err)
 			require.NoError(t, check(m, false), "tên và mô tả có sẵn phải nằm trong giới hạn")
 
@@ -124,15 +133,15 @@ func TestSystemAlertForSIEMConnection(t *testing.T) {
 			require.Equal(t, tt.severity, m.Severity)
 			require.Equal(t, tt.risk, m.RiskScore)
 			require.Equal(t, []string{"edr.integration"}, m.EntityFields)
-			require.Equal(t, "siem", m.EntityValue)
-			require.Equal(t, NewAlertID(rule, time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC), "siem"), m.AlertID)
+			require.Equal(t, tt.connection, m.EntityValue)
+			require.Equal(t, NewAlertID(rule, time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC), tt.connection), m.AlertID)
 			require.Empty(t, m.Agents)
 			require.Empty(t, m.Observables)
 			require.Contains(t, GlobalRuleIDs(), tt.rule, "mọi tài khoản phải xem được")
 		})
 	}
 	require.Contains(t, GlobalRuleIDs(), HealthRuleID)
-	require.Len(t, GlobalRuleIDs(), 3, "thêm luật vào đây là cho mọi tài khoản xem nó")
+	require.Len(t, GlobalRuleIDs(), 7, "thêm luật vào đây là cho mọi tài khoản xem nó")
 }
 
 // TestSystemAlertRejectsMissingFacts kiểm các trường hợp bên gọi điền thiếu.

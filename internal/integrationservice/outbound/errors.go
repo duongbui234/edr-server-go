@@ -77,6 +77,14 @@ func handshakeError(err error, asked, presented bool) *Error {
 	return &Error{Code: code, Err: err}
 }
 
+// HandshakeError đổi lỗi của một lần bắt tay TLS mà người gọi tự chạy (STARTTLS) sang mã
+// của mục 4.3. Phiên đó không có chứng chỉ phía EDR.
+func HandshakeError(err error) *Error { return handshakeError(err, false, false) }
+
+// IsTLSAlert cho biết err là cảnh báo TLS do máy chủ gửi. TLS 1.3 có thể từ chối máy khách
+// sau khi bắt tay đã xong ở phía này, nên người dùng DialTLS gặp nó ở lần đọc đầu.
+func IsTLSAlert(err error) bool { return isAlert(err) }
+
 // isAlert cho biết err là cảnh báo TLS do máy chủ gửi (crypto/tls bọc nó trong
 // net.OpError với Op "remote error").
 func isAlert(err error) bool {

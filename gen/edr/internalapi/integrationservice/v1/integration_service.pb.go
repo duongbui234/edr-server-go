@@ -139,7 +139,8 @@ func (x *GetOverviewRequest) GetRequestId() string {
 
 type GetOverviewResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Siem          *SiemStatus            `protobuf:"bytes,1,opt,name=siem,proto3" json:"siem,omitempty"` // Đợt 2 thêm smtp, Đợt 3 thêm nguồn IoC.
+	Siem          *SiemStatus            `protobuf:"bytes,1,opt,name=siem,proto3" json:"siem,omitempty"` // Tình trạng kết nối SIEM. Đợt 3 thêm nguồn IoC.
+	Smtp          *SmtpStatus            `protobuf:"bytes,2,opt,name=smtp,proto3" json:"smtp,omitempty"` // Tình trạng máy chủ email.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -177,6 +178,13 @@ func (*GetOverviewResponse) Descriptor() ([]byte, []int) {
 func (x *GetOverviewResponse) GetSiem() *SiemStatus {
 	if x != nil {
 		return x.Siem
+	}
+	return nil
+}
+
+func (x *GetOverviewResponse) GetSmtp() *SmtpStatus {
+	if x != nil {
+		return x.Smtp
 	}
 	return nil
 }
@@ -1221,6 +1229,125 @@ func (*CancelSiemResendResponse) Descriptor() ([]byte, []int) {
 	return file_edr_internal_integrationservice_v1_integration_service_proto_rawDescGZIP(), []int{16}
 }
 
+// Tình trạng gửi email mà mọi vai trò thấy; không có địa chỉ hay cấu hình. state lấy theo thứ tự: chưa khai là
+// NOT_CONFIGURED, công tắc tắt là DISABLED, không mở được mật khẩu là SECRET_REQUIRED, có failing_since là
+// RECONNECTING, còn lại CONNECTED.
+type SmtpStatus struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	State           ConnectionState        `protobuf:"varint,1,opt,name=state,proto3,enum=edr.internal.integrationservice.v1.ConnectionState" json:"state,omitempty"` // Như trên.
+	LastSuccessAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=last_success_at,json=lastSuccessAt,proto3,oneof" json:"last_success_at,omitempty"`             // smtp_status.last_success_at.
+	LastErrorCode   string                 `protobuf:"bytes,3,opt,name=last_error_code,json=lastErrorCode,proto3" json:"last_error_code,omitempty"`                   // Mã ở mục 21.2.
+	LastErrorAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_error_at,json=lastErrorAt,proto3,oneof" json:"last_error_at,omitempty"`                   // Giờ của mã trên.
+	FailingSince    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=failing_since,json=failingSince,proto3,oneof" json:"failing_since,omitempty"`                  // smtp_status.failing_since; vắng khi đang khoẻ.
+	WaitingEmails   uint64                 `protobuf:"varint,6,opt,name=waiting_emails,json=waitingEmails,proto3" json:"waiting_emails,omitempty"`                    // Số thư đang chờ: số cặp còn mục pending.
+	OldestWaitingAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=oldest_waiting_at,json=oldestWaitingAt,proto3,oneof" json:"oldest_waiting_at,omitempty"`       // Mục pending cũ nhất.
+	Failed_24H      uint64                 `protobuf:"varint,8,opt,name=failed_24h,json=failed24h,proto3" json:"failed_24h,omitempty"`                                // Thư "không gửi được" trong 24 giờ.
+	Stale           bool                   `protobuf:"varint,9,opt,name=stale,proto3" json:"stale,omitempty"`                                                         // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
+	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`                          // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SmtpStatus) Reset() {
+	*x = SmtpStatus{}
+	mi := &file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SmtpStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SmtpStatus) ProtoMessage() {}
+
+func (x *SmtpStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SmtpStatus.ProtoReflect.Descriptor instead.
+func (*SmtpStatus) Descriptor() ([]byte, []int) {
+	return file_edr_internal_integrationservice_v1_integration_service_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SmtpStatus) GetState() ConnectionState {
+	if x != nil {
+		return x.State
+	}
+	return ConnectionState_CONNECTION_STATE_UNSPECIFIED
+}
+
+func (x *SmtpStatus) GetLastSuccessAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSuccessAt
+	}
+	return nil
+}
+
+func (x *SmtpStatus) GetLastErrorCode() string {
+	if x != nil {
+		return x.LastErrorCode
+	}
+	return ""
+}
+
+func (x *SmtpStatus) GetLastErrorAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastErrorAt
+	}
+	return nil
+}
+
+func (x *SmtpStatus) GetFailingSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FailingSince
+	}
+	return nil
+}
+
+func (x *SmtpStatus) GetWaitingEmails() uint64 {
+	if x != nil {
+		return x.WaitingEmails
+	}
+	return 0
+}
+
+func (x *SmtpStatus) GetOldestWaitingAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OldestWaitingAt
+	}
+	return nil
+}
+
+func (x *SmtpStatus) GetFailed_24H() uint64 {
+	if x != nil {
+		return x.Failed_24H
+	}
+	return 0
+}
+
+func (x *SmtpStatus) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
+}
+
+func (x *SmtpStatus) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
 var File_edr_internal_integrationservice_v1_integration_service_proto protoreflect.FileDescriptor
 
 const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc = "" +
@@ -1229,9 +1356,10 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\x12GetOverviewRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\"Y\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\"\x9d\x01\n" +
 	"\x13GetOverviewResponse\x12B\n" +
-	"\x04siem\x18\x01 \x01(\v2..edr.internal.integrationservice.v1.SiemStatusR\x04siem\"\xf1\x05\n" +
+	"\x04siem\x18\x01 \x01(\v2..edr.internal.integrationservice.v1.SiemStatusR\x04siem\x12B\n" +
+	"\x04smtp\x18\x02 \x01(\v2..edr.internal.integrationservice.v1.SmtpStatusR\x04smtp\"\xf1\x05\n" +
 	"\n" +
 	"SiemStatus\x12I\n" +
 	"\x05state\x18\x01 \x01(\x0e23.edr.internal.integrationservice.v1.ConnectionStateR\x05state\x12A\n" +
@@ -1333,7 +1461,27 @@ const file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc 
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\"\x1a\n" +
-	"\x18CancelSiemResendResponse*\xe0\x01\n" +
+	"\x18CancelSiemResendResponse\"\x99\x05\n" +
+	"\n" +
+	"SmtpStatus\x12I\n" +
+	"\x05state\x18\x01 \x01(\x0e23.edr.internal.integrationservice.v1.ConnectionStateR\x05state\x12G\n" +
+	"\x0flast_success_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\rlastSuccessAt\x88\x01\x01\x12&\n" +
+	"\x0flast_error_code\x18\x03 \x01(\tR\rlastErrorCode\x12C\n" +
+	"\rlast_error_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampH\x01R\vlastErrorAt\x88\x01\x01\x12D\n" +
+	"\rfailing_since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x02R\ffailingSince\x88\x01\x01\x12%\n" +
+	"\x0ewaiting_emails\x18\x06 \x01(\x04R\rwaitingEmails\x12K\n" +
+	"\x11oldest_waiting_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x03R\x0foldestWaitingAt\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"failed_24h\x18\b \x01(\x04R\tfailed24h\x12\x14\n" +
+	"\x05stale\x18\t \x01(\bR\x05stale\x12>\n" +
+	"\n" +
+	"updated_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampH\x04R\tupdatedAt\x88\x01\x01B\x12\n" +
+	"\x10_last_success_atB\x10\n" +
+	"\x0e_last_error_atB\x10\n" +
+	"\x0e_failing_sinceB\x14\n" +
+	"\x12_oldest_waiting_atB\r\n" +
+	"\v_updated_at*\xe0\x01\n" +
 	"\x0fConnectionState\x12 \n" +
 	"\x1cCONNECTION_STATE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fCONNECTION_STATE_NOT_CONFIGURED\x10\x01\x12\x1d\n" +
@@ -1363,7 +1511,7 @@ func file_edr_internal_integrationservice_v1_integration_service_proto_rawDescGZ
 }
 
 var file_edr_internal_integrationservice_v1_integration_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_edr_internal_integrationservice_v1_integration_service_proto_goTypes = []any{
 	(ConnectionState)(0),             // 0: edr.internal.integrationservice.v1.ConnectionState
 	(*GetOverviewRequest)(nil),       // 1: edr.internal.integrationservice.v1.GetOverviewRequest
@@ -1383,53 +1531,61 @@ var file_edr_internal_integrationservice_v1_integration_service_proto_goTypes = 
 	(*StartSiemResendResponse)(nil),  // 15: edr.internal.integrationservice.v1.StartSiemResendResponse
 	(*CancelSiemResendRequest)(nil),  // 16: edr.internal.integrationservice.v1.CancelSiemResendRequest
 	(*CancelSiemResendResponse)(nil), // 17: edr.internal.integrationservice.v1.CancelSiemResendResponse
-	(*v1.AdminActor)(nil),            // 18: edr.internal.agentmanagement.v1.AdminActor
-	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
+	(*SmtpStatus)(nil),               // 18: edr.internal.integrationservice.v1.SmtpStatus
+	(*v1.AdminActor)(nil),            // 19: edr.internal.agentmanagement.v1.AdminActor
+	(*timestamppb.Timestamp)(nil),    // 20: google.protobuf.Timestamp
 }
 var file_edr_internal_integrationservice_v1_integration_service_proto_depIdxs = []int32{
-	18, // 0: edr.internal.integrationservice.v1.GetOverviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 0: edr.internal.integrationservice.v1.GetOverviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	3,  // 1: edr.internal.integrationservice.v1.GetOverviewResponse.siem:type_name -> edr.internal.integrationservice.v1.SiemStatus
-	0,  // 2: edr.internal.integrationservice.v1.SiemStatus.state:type_name -> edr.internal.integrationservice.v1.ConnectionState
-	19, // 3: edr.internal.integrationservice.v1.SiemStatus.last_sent_at:type_name -> google.protobuf.Timestamp
-	19, // 4: edr.internal.integrationservice.v1.SiemStatus.last_error_at:type_name -> google.protobuf.Timestamp
-	19, // 5: edr.internal.integrationservice.v1.SiemStatus.oldest_pending_at:type_name -> google.protobuf.Timestamp
-	19, // 6: edr.internal.integrationservice.v1.SiemStatus.updated_at:type_name -> google.protobuf.Timestamp
-	4,  // 7: edr.internal.integrationservice.v1.SiemStatus.gaps:type_name -> edr.internal.integrationservice.v1.SiemGap
-	5,  // 8: edr.internal.integrationservice.v1.SiemStatus.resend:type_name -> edr.internal.integrationservice.v1.SiemResend
-	19, // 9: edr.internal.integrationservice.v1.SiemStatus.down_since:type_name -> google.protobuf.Timestamp
-	19, // 10: edr.internal.integrationservice.v1.SiemGap.from:type_name -> google.protobuf.Timestamp
-	19, // 11: edr.internal.integrationservice.v1.SiemGap.to:type_name -> google.protobuf.Timestamp
-	19, // 12: edr.internal.integrationservice.v1.SiemResend.from:type_name -> google.protobuf.Timestamp
-	19, // 13: edr.internal.integrationservice.v1.SiemResend.to:type_name -> google.protobuf.Timestamp
-	19, // 14: edr.internal.integrationservice.v1.SiemResend.sent_until:type_name -> google.protobuf.Timestamp
-	18, // 15: edr.internal.integrationservice.v1.GetSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 16: edr.internal.integrationservice.v1.CertificateInfo.not_after:type_name -> google.protobuf.Timestamp
-	7,  // 17: edr.internal.integrationservice.v1.GetSiemConfigResponse.ca:type_name -> edr.internal.integrationservice.v1.CertificateInfo
-	7,  // 18: edr.internal.integrationservice.v1.GetSiemConfigResponse.client_certificate:type_name -> edr.internal.integrationservice.v1.CertificateInfo
-	18, // 19: edr.internal.integrationservice.v1.SaveSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	10, // 20: edr.internal.integrationservice.v1.SaveSiemConfigRequest.client_certificate:type_name -> edr.internal.integrationservice.v1.ClientCertificate
-	18, // 21: edr.internal.integrationservice.v1.TestSiemRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	18, // 22: edr.internal.integrationservice.v1.StartSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	19, // 23: edr.internal.integrationservice.v1.StartSiemResendRequest.from:type_name -> google.protobuf.Timestamp
-	19, // 24: edr.internal.integrationservice.v1.StartSiemResendRequest.to:type_name -> google.protobuf.Timestamp
-	18, // 25: edr.internal.integrationservice.v1.CancelSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	1,  // 26: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
-	6,  // 27: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
-	9,  // 28: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
-	12, // 29: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
-	14, // 30: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
-	16, // 31: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
-	2,  // 32: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
-	8,  // 33: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
-	11, // 34: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
-	13, // 35: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
-	15, // 36: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
-	17, // 37: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
-	32, // [32:38] is the sub-list for method output_type
-	26, // [26:32] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	18, // 2: edr.internal.integrationservice.v1.GetOverviewResponse.smtp:type_name -> edr.internal.integrationservice.v1.SmtpStatus
+	0,  // 3: edr.internal.integrationservice.v1.SiemStatus.state:type_name -> edr.internal.integrationservice.v1.ConnectionState
+	20, // 4: edr.internal.integrationservice.v1.SiemStatus.last_sent_at:type_name -> google.protobuf.Timestamp
+	20, // 5: edr.internal.integrationservice.v1.SiemStatus.last_error_at:type_name -> google.protobuf.Timestamp
+	20, // 6: edr.internal.integrationservice.v1.SiemStatus.oldest_pending_at:type_name -> google.protobuf.Timestamp
+	20, // 7: edr.internal.integrationservice.v1.SiemStatus.updated_at:type_name -> google.protobuf.Timestamp
+	4,  // 8: edr.internal.integrationservice.v1.SiemStatus.gaps:type_name -> edr.internal.integrationservice.v1.SiemGap
+	5,  // 9: edr.internal.integrationservice.v1.SiemStatus.resend:type_name -> edr.internal.integrationservice.v1.SiemResend
+	20, // 10: edr.internal.integrationservice.v1.SiemStatus.down_since:type_name -> google.protobuf.Timestamp
+	20, // 11: edr.internal.integrationservice.v1.SiemGap.from:type_name -> google.protobuf.Timestamp
+	20, // 12: edr.internal.integrationservice.v1.SiemGap.to:type_name -> google.protobuf.Timestamp
+	20, // 13: edr.internal.integrationservice.v1.SiemResend.from:type_name -> google.protobuf.Timestamp
+	20, // 14: edr.internal.integrationservice.v1.SiemResend.to:type_name -> google.protobuf.Timestamp
+	20, // 15: edr.internal.integrationservice.v1.SiemResend.sent_until:type_name -> google.protobuf.Timestamp
+	19, // 16: edr.internal.integrationservice.v1.GetSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	20, // 17: edr.internal.integrationservice.v1.CertificateInfo.not_after:type_name -> google.protobuf.Timestamp
+	7,  // 18: edr.internal.integrationservice.v1.GetSiemConfigResponse.ca:type_name -> edr.internal.integrationservice.v1.CertificateInfo
+	7,  // 19: edr.internal.integrationservice.v1.GetSiemConfigResponse.client_certificate:type_name -> edr.internal.integrationservice.v1.CertificateInfo
+	19, // 20: edr.internal.integrationservice.v1.SaveSiemConfigRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	10, // 21: edr.internal.integrationservice.v1.SaveSiemConfigRequest.client_certificate:type_name -> edr.internal.integrationservice.v1.ClientCertificate
+	19, // 22: edr.internal.integrationservice.v1.TestSiemRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 23: edr.internal.integrationservice.v1.StartSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	20, // 24: edr.internal.integrationservice.v1.StartSiemResendRequest.from:type_name -> google.protobuf.Timestamp
+	20, // 25: edr.internal.integrationservice.v1.StartSiemResendRequest.to:type_name -> google.protobuf.Timestamp
+	19, // 26: edr.internal.integrationservice.v1.CancelSiemResendRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	0,  // 27: edr.internal.integrationservice.v1.SmtpStatus.state:type_name -> edr.internal.integrationservice.v1.ConnectionState
+	20, // 28: edr.internal.integrationservice.v1.SmtpStatus.last_success_at:type_name -> google.protobuf.Timestamp
+	20, // 29: edr.internal.integrationservice.v1.SmtpStatus.last_error_at:type_name -> google.protobuf.Timestamp
+	20, // 30: edr.internal.integrationservice.v1.SmtpStatus.failing_since:type_name -> google.protobuf.Timestamp
+	20, // 31: edr.internal.integrationservice.v1.SmtpStatus.oldest_waiting_at:type_name -> google.protobuf.Timestamp
+	20, // 32: edr.internal.integrationservice.v1.SmtpStatus.updated_at:type_name -> google.protobuf.Timestamp
+	1,  // 33: edr.internal.integrationservice.v1.IntegrationService.GetOverview:input_type -> edr.internal.integrationservice.v1.GetOverviewRequest
+	6,  // 34: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:input_type -> edr.internal.integrationservice.v1.GetSiemConfigRequest
+	9,  // 35: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:input_type -> edr.internal.integrationservice.v1.SaveSiemConfigRequest
+	12, // 36: edr.internal.integrationservice.v1.IntegrationService.TestSiem:input_type -> edr.internal.integrationservice.v1.TestSiemRequest
+	14, // 37: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:input_type -> edr.internal.integrationservice.v1.StartSiemResendRequest
+	16, // 38: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:input_type -> edr.internal.integrationservice.v1.CancelSiemResendRequest
+	2,  // 39: edr.internal.integrationservice.v1.IntegrationService.GetOverview:output_type -> edr.internal.integrationservice.v1.GetOverviewResponse
+	8,  // 40: edr.internal.integrationservice.v1.IntegrationService.GetSiemConfig:output_type -> edr.internal.integrationservice.v1.GetSiemConfigResponse
+	11, // 41: edr.internal.integrationservice.v1.IntegrationService.SaveSiemConfig:output_type -> edr.internal.integrationservice.v1.SaveSiemConfigResponse
+	13, // 42: edr.internal.integrationservice.v1.IntegrationService.TestSiem:output_type -> edr.internal.integrationservice.v1.TestSiemResponse
+	15, // 43: edr.internal.integrationservice.v1.IntegrationService.StartSiemResend:output_type -> edr.internal.integrationservice.v1.StartSiemResendResponse
+	17, // 44: edr.internal.integrationservice.v1.IntegrationService.CancelSiemResend:output_type -> edr.internal.integrationservice.v1.CancelSiemResendResponse
+	39, // [39:45] is the sub-list for method output_type
+	33, // [33:39] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_integrationservice_v1_integration_service_proto_init() }
@@ -1442,13 +1598,14 @@ func file_edr_internal_integrationservice_v1_integration_service_proto_init() {
 	file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[4].OneofWrappers = []any{}
 	file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[7].OneofWrappers = []any{}
 	file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[8].OneofWrappers = []any{}
+	file_edr_internal_integrationservice_v1_integration_service_proto_msgTypes[17].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc), len(file_edr_internal_integrationservice_v1_integration_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

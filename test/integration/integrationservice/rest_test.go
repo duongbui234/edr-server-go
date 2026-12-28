@@ -65,8 +65,8 @@ type reply struct {
 
 // startConsole dựng Identity & Access trên một database riêng và API Gateway trên
 // HTTPS. integrations là client tới Integration Service; nil nghĩa là Gateway chưa
-// được cấu hình địa chỉ của nó.
-func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceClient) console {
+// được cấu hình địa chỉ của nó. options thêm client hay tuỳ chọn khác của Gateway.
+func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceClient, options ...apigateway.Option) console {
 	t.Helper()
 	database := "iam_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+database+" TEMPLATE edr_identity_access OWNER identity_access_migration")
@@ -83,7 +83,10 @@ func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceCli
 
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()
-	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now))
+	// Bật fixture giới hạn nhóm để bài dựng được Administrator chỉ có vài nhóm; bảng rỗng thì mọi
+	// tài khoản vẫn có toàn bộ nhóm.
+	iam.RegisterIdentityAccessServiceServer(server,
+		identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now, identityaccess.WithGroupScopeFixture()))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///identity-access",
@@ -98,8 +101,10 @@ func startConsole(t *testing.T, integrations integrationv1.IntegrationServiceCli
 	// sách đăng nhập theo giây chặn.
 	var second atomic.Int64
 	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), nil, consoleOrigin, dist,
-		apigateway.WithClock(func() time.Time { return time.Unix(second.Add(1), 0) }),
-		apigateway.WithIntegrationService(integrations))
+		append([]apigateway.Option{
+			apigateway.WithClock(func() time.Time { return time.Unix(second.Add(1), 0) }),
+			apigateway.WithIntegrationService(integrations),
+		}, options...)...)
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
@@ -154,10 +159,13 @@ func (c console) createUser(t *testing.T, admin account, username, role string) 
 	return c.login(t, username, "permanent-password")
 }
 
-// notConfigured là thân GET /api/v1/integrations khi chưa ai khai SIEM. Đây là hợp
-// đồng với trang Tích hợp của Console (web/console/src/integrations/contracts.ts).
+// notConfigured là thân GET /api/v1/integrations khi chưa ai khai SIEM hay máy chủ email.
+// Đây là hợp đồng với trang Tích hợp của Console (web/console/src/integrations/contracts.ts).
+// Chưa khai thì smtp không bao giờ "cũ": số chờ được đếm ngay lúc hỏi, và chưa có gì để theo dõi.
 const notConfigured = `{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,` +
-	`"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null}}`
+	`"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null},` +
+	`"smtp":{"state":"not_configured","last_success_at":null,"last_error_code":"","last_error_at":null,"failing_since":null,` +
+	`"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null}}`
 
 // TestEveryRoleSeesSIEMNotConfigured đi hết đường của trang Tích hợp: HTTPS → Check ở
 // Identity & Access → mTLS tới Integration Service → PostgreSQL. Chưa đăng nhập thì 401.

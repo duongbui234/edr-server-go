@@ -19,6 +19,11 @@
 #   - agent_lifecycle.proto trong cùng package      ↔ LLD 9.7, mục "8.3 Dịch vụ mới"
 #   - proto/edr/internal/integrationservice/v1/integration_service.proto
 #                                                  ↔ 06.22, mục "9.1 gRPC"
+#   - email.proto trong cùng package                 ↔ 06.22, mục "25.2 gRPC: email.proto"
+#   - proto/edr/internal/alertmanagement/v1/email_rule.proto
+#                                                  ↔ 06.19, mục "22.1 gRPC của Alert Management"
+#   - proto/edr/internal/agentmanagement/v1/group_directory.proto
+#                                                  ↔ 06.19, mục "22.2 gRPC của Agent Management"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -103,6 +108,13 @@ extract_block "$lld/16-detection-engine-va-luat.md" "## 10. Hợp đồng gRPC, 
 mkdir -p "$work/doc/edr/internal/integrationservice/v1"
 extract_block "$lld/22-integration-service.md" "### 9.1 gRPC" \
   > "$work/doc/edr/internal/integrationservice/v1/integration_service.proto"
+extract_block "$lld/22-integration-service.md" "### 25.2 gRPC: \`email.proto\`" \
+  > "$work/doc/edr/internal/integrationservice/v1/email.proto"
+# Hợp đồng quy tắc email giữa API Gateway và Alert Management, và cây nhóm Alert Management lấy từ Agent Management.
+extract_block "$lld/19-alert-management.md" "### 22.1 gRPC của Alert Management" \
+  > "$work/doc/edr/internal/alertmanagement/v1/email_rule.proto"
+extract_block "$lld/19-alert-management.md" "### 22.2 gRPC của Agent Management" \
+  > "$work/doc/edr/internal/agentmanagement/v1/group_directory.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \

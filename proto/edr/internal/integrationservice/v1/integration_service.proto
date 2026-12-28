@@ -35,7 +35,8 @@ message GetOverviewRequest {
 }
 
 message GetOverviewResponse {
-  SiemStatus siem = 1; // Đợt 2 thêm smtp, Đợt 3 thêm nguồn IoC.
+  SiemStatus siem = 1; // Tình trạng kết nối SIEM. Đợt 3 thêm nguồn IoC.
+  SmtpStatus smtp = 2; // Tình trạng máy chủ email.
 }
 
 // Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
@@ -157,3 +158,19 @@ message CancelSiemResendRequest {
 }
 
 message CancelSiemResendResponse {}
+
+// Tình trạng gửi email mà mọi vai trò thấy; không có địa chỉ hay cấu hình. state lấy theo thứ tự: chưa khai là
+// NOT_CONFIGURED, công tắc tắt là DISABLED, không mở được mật khẩu là SECRET_REQUIRED, có failing_since là
+// RECONNECTING, còn lại CONNECTED.
+message SmtpStatus {
+  ConnectionState state = 1; // Như trên.
+  optional google.protobuf.Timestamp last_success_at = 2; // smtp_status.last_success_at.
+  string last_error_code = 3; // Mã ở mục 21.2.
+  optional google.protobuf.Timestamp last_error_at = 4; // Giờ của mã trên.
+  optional google.protobuf.Timestamp failing_since = 5; // smtp_status.failing_since; vắng khi đang khoẻ.
+  uint64 waiting_emails = 6; // Số thư đang chờ: số cặp còn mục pending.
+  optional google.protobuf.Timestamp oldest_waiting_at = 7; // Mục pending cũ nhất.
+  uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
+  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
+  optional google.protobuf.Timestamp updated_at = 10; // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
+}

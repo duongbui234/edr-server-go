@@ -21,14 +21,15 @@ const (
 	AlertManagement = "alert-management"
 	DetectionEngine = "detection-engine"
 	// IntegrationService là danh tính của container nối ra hệ thống ngoài (SIEM, máy chủ
-	// thư, nguồn IoC). Chỉ API Gateway gọi nó (06.22 mục 3).
+	// thư, nguồn IoC). API Gateway gọi nó để đọc và sửa cấu hình (06.22 mục 3), Alert
+	// Management gọi để giao cảnh báo cần gửi email (06.19 mục 21).
 	IntegrationService = "integration-service"
 
 	// ServerPairDir là thư mục con giữ cặp khoá nhận lời gọi của dịch vụ vừa
 	// gọi vừa nhận mà gốc volume là cặp để gọi (Detection engine).
 	ServerPairDir = "server"
 	// ClientPairDir là thư mục con giữ cặp khoá để gọi của dịch vụ mà gốc volume là
-	// cặp nhận lời gọi (Event Search, LLD 9.9 mục 8.1).
+	// cặp nhận lời gọi (Event Search, LLD 9.9 mục 8.1; Alert Management, 06.19 mục 23).
 	ClientPairDir = "client"
 
 	// RenewBefore là ngưỡng cảnh báo và cấp lại chứng chỉ nội bộ khi dựng lab.

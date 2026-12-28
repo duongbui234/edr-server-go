@@ -43,6 +43,34 @@ func startRun(t *testing.T, run app.RunFunc) (addr string, stop context.CancelFu
 	return addr, cancel, res
 }
 
+// startReady giống startRun cho một service đã khởi động xong: run gọi setup,
+// rồi MarkReady, rồi chờ tín hiệu dừng. Hàm chỉ trả về sau MarkReady.
+// startRun trả về ngay khi run được gọi, nên test hỏi /readyz lúc đó có thể
+// còn nhận 503 "starting" trên máy chậm.
+//
+// Tham số:
+//   - setup: đăng ký kiểm tra phụ thuộc của test vào rt trước khi sẵn sàng.
+//
+// Trả về như startRun. Test dừng lỗi nếu sau 5 giây vẫn chưa sẵn sàng.
+func startReady(t *testing.T, setup func(rt *app.Runtime)) (addr string, stop context.CancelFunc, result <-chan error) {
+	t.Helper()
+	// marked đóng sau MarkReady, để test biết /readyz đã qua bước "starting".
+	marked := make(chan struct{})
+	addr, stop, result = startRun(t, func(ctx context.Context, rt *app.Runtime) error {
+		setup(rt)
+		rt.Health.MarkReady()
+		close(marked)
+		<-ctx.Done()
+		return nil
+	})
+	select {
+	case <-marked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("service không sẵn sàng sau 5 giây")
+	}
+	return addr, stop, result
+}
+
 // status trả mã HTTP của GET http://addr/path, hoặc 0 nếu không kết nối được.
 func status(addr, path string) int {
 	resp, err := http.Get("http://" + addr + path)
@@ -68,11 +96,8 @@ func waitResult(t *testing.T, res <-chan error) error {
 // Khi chạy, cổng quản trị có /healthz, /readyz và /metrics. Nhận tín hiệu
 // dừng thì run được báo qua ctx, app.Run trả nil và đóng cổng quản trị.
 func TestRunServesAdminAndStopsOnSignal(t *testing.T) {
-	addr, stop, res := startRun(t, func(ctx context.Context, rt *app.Runtime) error {
-		rt.Health.MarkReady()
-		<-ctx.Done()
-		return nil
-	})
+	// Không đăng ký kiểm tra phụ thuộc nào: sẵn sàng là /readyz trả 200.
+	addr, stop, res := startReady(t, func(*app.Runtime) {})
 	for _, p := range []string{"/healthz", "/readyz", "/metrics"} {
 		if c := status(addr, p); c != http.StatusOK {
 			t.Errorf("GET %s = %d, mong đợi 200", p, c)
@@ -89,11 +114,10 @@ func TestRunServesAdminAndStopsOnSignal(t *testing.T) {
 
 // Kiểm tra phụ thuộc do service đăng ký quyết định /readyz.
 func TestReadyzUsesServiceChecks(t *testing.T) {
-	addr, stop, res := startRun(t, func(ctx context.Context, rt *app.Runtime) error {
+	// Đã sẵn sàng rồi mới hỏi, để 503 nhận được là do postgres, không phải do
+	// service còn đang khởi động.
+	addr, stop, res := startReady(t, func(rt *app.Runtime) {
 		rt.Health.Add("postgres", func(context.Context) error { return errors.New("down") })
-		rt.Health.MarkReady()
-		<-ctx.Done()
-		return nil
 	})
 	if c := status(addr, "/readyz"); c != http.StatusServiceUnavailable {
 		t.Errorf("/readyz = %d, mong đợi 503 khi postgres lỗi", c)
@@ -190,16 +214,13 @@ func TestProbeFollowsReadyz(t *testing.T) {
 	// ok đọc từ goroutine của /readyz và ghi từ test, nên dùng atomic để không race.
 	var ok atomic.Bool
 	ok.Store(true)
-	addr, stop, res := startRun(t, func(ctx context.Context, rt *app.Runtime) error {
+	addr, stop, res := startReady(t, func(rt *app.Runtime) {
 		rt.Health.Add("dep", func(context.Context) error {
 			if ok.Load() {
 				return nil
 			}
 			return errors.New("down")
 		})
-		rt.Health.MarkReady()
-		<-ctx.Done()
-		return nil
 	})
 	if err := app.Probe(context.Background(), addr); err != nil {
 		t.Errorf("Probe khi sẵn sàng = %v, mong đợi nil", err)

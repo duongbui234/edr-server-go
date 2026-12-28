@@ -92,6 +92,9 @@ old_sends "sau bước 1, Agent Management mới với Gateway cũ"
 new_job event-search-migrate >/dev/null
 new_job alert-management-migrate >/dev/null
 new_job identity-access-migrate >/dev/null
+# Alert Management bản mới cần cặp khoá để tự gọi dịch vụ khác (06.19 mục 25), mà Internal CA của lab cũ chưa
+# cấp; new_up chạy --no-deps nên phải gọi internal-ca-init ở đây, thiếu là dịch vụ thoát vì thiếu tệp.
+new_job internal-ca-init >/dev/null
 new_up alert-management event-search identity-access
 old_sends "sau bước 2"
 # 3. Agent Gateway.

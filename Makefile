@@ -202,7 +202,8 @@ lab-load:
 # sao chưa có bảng lệnh và đường lùi (LLD 9.3 mục 11); ba bài của Phase 4 thử thêm
 # policy, danh sách tệp cách ly (LLD 9.4 mục 12), huỷ đăng ký và mã gỡ (LLD 9.7 mục 12).
 # Bài cuối Phase 4 thử lên Phase 5 Đợt 1: SIEM chưa khai, dữ liệu cũ và đường lùi (LLD
-# 06.22 mục 13).
+# 06.22 mục 13). Bài cuối Đợt 1 thử lên Đợt 2: SIEM đang bật vẫn gửi, cảnh báo cũ không sinh email và đường lùi
+# không chạy goose down (LLD 06.19 mục 25).
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
@@ -214,6 +215,7 @@ lab-upgrade:
 	scripts/lab-upgrade-phase4-dot3.sh
 	scripts/lab-upgrade-phase4-dot4.sh
 	scripts/lab-upgrade-phase5-dot1.sh
+	scripts/lab-upgrade-phase5-dot2.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào

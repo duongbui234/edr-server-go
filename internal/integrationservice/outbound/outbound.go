@@ -1,8 +1,8 @@
 // Package outbound là đường duy nhất Integration Service nối ra hệ thống của tổ chức
-// (LLD 06.22 mục 4): SIEM ở Đợt 1, máy chủ thư và nguồn TAXII ở các đợt sau. Nó luôn
-// nối bằng TLS 1.2 trở lên, luôn kiểm chuỗi chứng chỉ và tên máy, chặn địa chỉ ngay
-// lúc nối và đổi mọi lỗi thành một mã ở mục 4.3. Không chỗ nào khác trong dịch vụ gọi
-// net.Dial hay tls.Dial.
+// (LLD 06.22 mục 4 và 21.1): SIEM, máy chủ email, và nguồn TAXII ở đợt sau. TLS luôn từ
+// 1.2 trở lên, luôn kiểm chuỗi chứng chỉ và tên máy, địa chỉ bị chặn ngay lúc nối và mọi
+// lỗi đổi thành một mã ở mục 4.3. Không chỗ nào khác trong dịch vụ gọi net.Dial hay
+// tls.Dial. Kết nối chưa mã hoá chỉ có một đường là DialPlain, cho STARTTLS.
 package outbound
 
 import (
@@ -62,12 +62,61 @@ type preparer interface {
 func NewDialer(policy Policy) *Dialer { return &Dialer{policy: policy} }
 
 // Dial phân giải tên, nối TCP tới một địa chỉ được phép, bắt tay TLS rồi đọc thử một
-// giây. Huỷ ctx ở bất cứ bước nào thì Dial dừng.
+// giây. Dùng cho đích chỉ nhận (SIEM): máy chủ không gửi gì trước. Huỷ ctx ở bất cứ bước
+// nào thì Dial dừng.
 //
 // Trả kết nối sẵn để ghi, chưa đặt hạn. Lỗi là *Error mang mã ở mục 4.3.
 func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
+	conn, asked, err := d.dialTLS(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	if err := probe(ctx, conn, asked, target.ClientCert != nil); err != nil {
+		_ = conn.Close() // Đã có lỗi đọc thử để trả.
+		return nil, err
+	}
+	return conn, nil
+}
+
+// DialTLS như Dial nhưng không đọc thử sau bắt tay, cho giao thức mà máy chủ nói trước
+// (SMTP ở chế độ TLS ngay): đọc thử sẽ nuốt mất lời chào. Lỗi bắt tay đến muộn tự lộ ở
+// lần đọc đầu; người gọi nhận ra nó bằng IsTLSAlert.
+//
+// Trả kết nối đã bắt tay xong, chưa đặt hạn. Lỗi là *Error mang mã ở mục 4.3.
+func (d *Dialer) DialTLS(ctx context.Context, target Target) (*tls.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	conn, _, err := d.dialTLS(ctx, target)
+	return conn, err
+}
+
+// DialPlain nối TCP rõ tới target, cùng kiểm địa chỉ như Dial. Chỉ dành cho STARTTLS:
+// người gọi phải lên TLS bằng Target.TLSConfig trước khi gửi bất cứ bí mật hay nội dung
+// nào. RootCAs và ClientCert của target không được dùng ở bước này.
+//
+// Trả kết nối TCP, chưa đặt hạn. Lỗi là *Error mang mã ở mục 4.3.
+func (d *Dialer) DialPlain(ctx context.Context, target Target) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	return d.connect(ctx, target)
+}
+
+// TLSConfig trả cấu hình TLS để tin target: từ TLS 1.2, tên máy phải khớp chứng chỉ và
+// chuỗi phải dẫn tới CA đã khai (hay CA hệ thống). Không có tuỳ chọn bỏ kiểm. Chứng chỉ
+// phía EDR do dialTLS thêm; phiên STARTTLS không dùng chứng chỉ phía EDR (Đ20).
+func (t Target) TLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12, // RFC 5425 và 06.22 mục 4.1.
+		ServerName: t.Host,           // Tên mà chứng chỉ máy chủ phải khớp, kể cả khi là IP (khi đó cần IP SAN).
+		RootCAs:    t.RootCAs,        // nil: CA hệ thống của image.
+	}
+}
+
+// connect phân giải tên và nối TCP tới một địa chỉ mà chính sách cho phép. ctx mang hạn
+// chung của lần nối. Trả lỗi *Error.
+func (d *Dialer) connect(ctx context.Context, target Target) (net.Conn, error) {
 	if policy, ok := d.policy.(preparer); ok {
 		// Người gọi đã huỷ thì để bước nối bên dưới trả đúng lỗi huỷ.
 		if err := policy.Prepare(ctx); err != nil && ctx.Err() == nil {
@@ -102,31 +151,33 @@ func (d *Dialer) Dial(ctx context.Context, target Target) (*tls.Conn, error) {
 	if err != nil {
 		return nil, dialError(err, allowed.Load())
 	}
-	var asked atomic.Bool
-	config := &tls.Config{
-		MinVersion: tls.VersionTLS12, // RFC 5425 bắt buộc.
-		ServerName: target.Host,      // Tên mà chứng chỉ máy chủ phải khớp, kể cả khi là IP (khi đó cần IP SAN).
-		RootCAs:    target.RootCAs,   // nil: CA hệ thống của image.
-		// Hàm này được gọi khi máy chủ hỏi chứng chỉ phía EDR: ghi nhớ để lỗi sau đó
-		// nói đúng là do chứng chỉ, và trình chứng chỉ đã nạp nếu có.
-		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			asked.Store(true)
-			if target.ClientCert == nil {
-				return &tls.Certificate{}, nil // Chứng chỉ rỗng: nói với máy chủ là không có.
-			}
-			return target.ClientCert, nil
-		},
+	return raw, nil
+}
+
+// dialTLS nối rồi bắt tay TLS. asked cho biết máy chủ đã hỏi chứng chỉ phía EDR, để lỗi
+// đến sau đó nói đúng nguyên nhân. Lỗi là *Error.
+func (d *Dialer) dialTLS(ctx context.Context, target Target) (conn *tls.Conn, asked bool, err error) {
+	raw, err := d.connect(ctx, target)
+	if err != nil {
+		return nil, false, err
 	}
-	conn := tls.Client(raw, config)
+	var requested atomic.Bool
+	config := target.TLSConfig()
+	// Hàm này được gọi khi máy chủ hỏi chứng chỉ phía EDR: ghi nhớ để lỗi sau đó nói đúng
+	// là do chứng chỉ, và trình chứng chỉ đã nạp nếu có.
+	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		requested.Store(true)
+		if target.ClientCert == nil {
+			return &tls.Certificate{}, nil // Chứng chỉ rỗng: nói với máy chủ là không có.
+		}
+		return target.ClientCert, nil
+	}
+	conn = tls.Client(raw, config)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		_ = raw.Close() // Đã có lỗi bắt tay để trả.
-		return nil, handshakeError(err, asked.Load(), target.ClientCert != nil)
+		return nil, false, handshakeError(err, requested.Load(), target.ClientCert != nil)
 	}
-	if err := probe(ctx, conn, asked.Load(), target.ClientCert != nil); err != nil {
-		_ = conn.Close() // Đã có lỗi đọc thử để trả.
-		return nil, err
-	}
-	return conn, nil
+	return conn, requested.Load(), nil
 }
 
 // check đọc địa chỉ "ip:port" mà Control đưa và hỏi chính sách. Địa chỉ không đọc
@@ -146,8 +197,8 @@ func (d *Dialer) check(address string) error {
 // probe đọc thử tối đa probeTimeout ngay sau bắt tay. Hết giờ mà không có gì là tốt:
 // máy chủ syslog không gửi gì. Cảnh báo TLS, đóng kết nối hay lỗi khác là hỏng.
 //
-// Dữ liệu máy chủ gửi trong lúc này bị bỏ. SIEM không gửi gì; khi Đợt 2 dùng Dialer
-// cho SMTP (máy chủ chào trước) thì phải giữ lại byte đã đọc.
+// Dữ liệu máy chủ gửi trong lúc này bị bỏ. SIEM không gửi gì; SMTP (máy chủ chào trước)
+// dùng DialTLS và DialPlain, không qua bước này.
 func probe(ctx context.Context, conn *tls.Conn, asked, presented bool) error {
 	if err := conn.SetReadDeadline(time.Now().Add(probeTimeout)); err != nil {
 		return &Error{Code: contract.CodeConnectionLost, Err: err}

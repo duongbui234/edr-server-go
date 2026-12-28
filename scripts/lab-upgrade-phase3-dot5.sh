@@ -99,7 +99,9 @@ assert_eventually 'Bản cũ: sự kiện chạy tệp đã vào kho' 1 90 store
 gaps_before="$(rule_gaps)"
 
 echo "Nâng cấp theo thứ tự triển khai của 06.17 mục 10"
-# 1. Alert Management.
+# 1. Alert Management. Bản mới cần cặp khoá để tự gọi dịch vụ khác (06.19 mục 25), mà Internal CA của lab cũ
+# chưa cấp; dựng nó bằng --no-deps thì phải chạy internal-ca-init trước, thiếu là dịch vụ thoát vì thiếu tệp.
+new_job internal-ca-init >/dev/null
 new_job alert-management-migrate >/dev/null
 new_up alert-management
 mixed="$(sim_certutil mixed)"

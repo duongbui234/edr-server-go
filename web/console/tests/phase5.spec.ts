@@ -234,3 +234,235 @@ test("Phase 5 · SIEM: khai, gửi thử, bật, tắt, gửi lại bằng bàn 
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+// Một thư mà máy chủ thư giả STARTTLS của lab đang giữ.
+type Mail = { subject: string; to: string; text: string };
+
+// mails trả mọi thư máy chủ thư giả đang giữ, mỗi thư kèm thân dạng chữ. API của Mailpit không mở ra ngoài mạng lab
+// nên đọc ngay trong container của nó.
+async function mails(): Promise<Mail[]> {
+  const get = async <T>(path: string) => JSON.parse(await compose(["exec", "-T", "mail-receiver", "wget", "-qO-",
+    `http://127.0.0.1:8025/api/v1/${path}`])) as T;
+  const list = await get<{ messages: { ID: string; Subject: string; To: { Address: string }[] }[] }>("messages?limit=500");
+  return Promise.all(list.messages.map(async (message) => ({
+    subject: message.Subject, to: message.To[0].Address,
+    text: (await get<{ Text: string }>(`message/${message.ID}`)).Text,
+  })));
+}
+
+// secretFile đọc một tệp của bộ chứng chỉ và tài khoản lab-env.sh sinh cho máy chủ thư hay bộ nhận SIEM giả.
+function secretFile(dir: "mail-tls" | "receiver-tls", name: string) {
+  return readFileSync(join(env.EDR_STORE_TLS_DIR!, "..", dir, name), "utf8");
+}
+
+// Cảnh báo qua email (phiếu 18 Phase 5): khai máy chủ thư và gửi thử, tạo rồi sửa quy tắc, cảnh báo thật tới hộp
+// thư, liên kết trong thư mở đúng cảnh báo cả khi chưa đăng nhập, lịch sử gửi, và quyền của ba vai trò.
+test("Phase 5 · Email: máy chủ thư, quy tắc, liên kết trong thư, lịch sử và quyền ba vai trò", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(600_000);
+  const origin = new URL(baseURL!).origin;
+  const emailRule = "P5 email Nghiêm trọng", detectionRule = "P5 email đăng nhập sai";
+  const [username, ...rest] = secretFile("mail-tls", "auth").trim().split(":");
+  const password = rest.join(":");
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const reader = await newUser(context, browser, baseURL!, "p5-mail-xem", "read_only");
+  const soc = await newUser(context, browser, baseURL!, "p5-mail-truc", "soc_analyst");
+  try {
+    await page.getByRole("link", { name: "Tích hợp", exact: true }).click();
+    const card = page.getByRole("region", { name: "Email", exact: true });
+    await expect(card.getByText("Chưa khai máy chủ email", { exact: true })).toBeVisible();
+
+    const form = page.getByRole("form", { name: "Cấu hình email" });
+    const testForm = page.getByRole("form", { name: "Gửi thư thử" });
+    const field = (name: string) => form.getByRole("textbox", { name, exact: true });
+    // save bấm Lưu và chờ đúng câu trả lời của lượt này: câu báo "đã lưu" của lượt trước còn trên trang.
+    const save = async () => {
+      const response = page.waitForResponse((r) => r.url().endsWith("/integrations/smtp") && r.request().method() === "PUT");
+      await form.getByRole("button", { name: "Lưu cấu hình" }).click();
+      expect((await response).status()).toBe(200);
+      await expect(form.getByText("Đã lưu cấu hình email.")).toBeVisible();
+    };
+    // send gửi thư thử bằng cấu hình đã lưu và trả thân trả về.
+    const send = async () => {
+      const response = page.waitForResponse((r) => r.url().endsWith("/integrations/smtp/test"), { timeout: 60_000 });
+      await testForm.getByRole("button", { name: "Gửi thử", exact: true }).click();
+      return (await (await response).json()) as { accepted: boolean; code: string; error_code: string };
+    };
+
+    await field("Địa chỉ máy chủ").fill("mail.lab");
+    await form.getByRole("radio", { name: "STARTTLS bắt buộc (thường cổng 587)" }).check();
+    await expect(form.getByRole("spinbutton", { name: "Cổng" })).toHaveValue("587");
+    await form.getByRole("radio", { name: "Dùng CA nội bộ" }).check();
+    await field("CA dạng PEM").fill(secretFile("mail-tls", "ca.crt"));
+    await field("Tên đăng nhập").fill(username);
+    await form.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await field("Địa chỉ gửi").fill("edr-server@example.test");
+    await form.getByRole("switch", { name: "Bật gửi email" }).check();
+    await save();
+
+    await testForm.getByRole("textbox", { name: "Gửi thử tới" }).fill("thu@example.test");
+    const first = await send();
+    expect(first.accepted).toBe(true);
+    await expect(testForm.getByText(`Máy chủ đã nhận thư mã ${first.code}, kiểm hộp thư.`)).toBeVisible();
+    await expect.poll(async () => (await mails()).filter((mail) => mail.subject === `[EDR] Thư thử ${first.code}`).length,
+      { timeout: 30_000 }).toBe(1);
+
+    // Sai tên máy, sai CA, địa chỉ bị chặn: trang nêu đúng lý do. Đổi đích thì phải nhập lại mật khẩu.
+    const refused = async (reason: string) => {
+      await form.getByLabel("Mật khẩu", { exact: true }).fill(password);
+      await save();
+      expect((await send()).accepted).toBe(false);
+      await expect(testForm.getByText(reason)).toBeVisible();
+    };
+    await field("Địa chỉ máy chủ").fill("mail-receiver");
+    await refused("Chứng chỉ của máy chủ không khớp tên máy đã khai");
+    await field("Địa chỉ máy chủ").fill("mail.lab");
+    await form.getByRole("radio", { name: "Thay bằng CA khác" }).check();
+    await field("CA dạng PEM").fill(secretFile("receiver-tls", "ca.crt"));
+    await refused("Chứng chỉ của máy chủ không do CA đã khai ký");
+    await field("Địa chỉ máy chủ").fill("postgres");
+    await refused("Địa chỉ bị chặn");
+    await field("Địa chỉ máy chủ").fill("mail.lab");
+    await form.getByRole("radio", { name: "Thay bằng CA khác" }).check();
+    await field("CA dạng PEM").fill(secretFile("mail-tls", "ca.crt"));
+    await form.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await save();
+    expect((await send()).accepted).toBe(true);
+
+    // Mật khẩu đã lưu không quay về trình duyệt.
+    expect(await (await context.request.get("/api/v1/integrations/smtp")).text()).not.toContain(password);
+    await expect(form.getByLabel("Mật khẩu", { exact: true })).toHaveValue("");
+
+    // Tạo quy tắc rồi sửa nó.
+    await page.getByRole("link", { name: "Quy tắc email", exact: true }).click();
+    await expect(page.locator("#page-heading")).toHaveText("Quy tắc email");
+    await page.getByRole("button", { name: "Thêm quy tắc" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Tên quy tắc" }).fill(emailRule);
+    await expect(dialog.getByRole("combobox", { name: "Mức độ tối thiểu" })).toHaveValue("5");
+    for (const source of ["IoC", "Lớp bảo vệ trên máy", "Hệ thống"]) {
+      await dialog.getByRole("checkbox", { name: source, exact: true }).uncheck();
+    }
+    await dialog.getByRole("textbox", { name: "Người nhận" }).fill("soc@example.test");
+    await dialog.getByRole("button", { name: "Lưu quy tắc" }).click();
+    await expect(page.getByText(`Đã lưu quy tắc ${emailRule}.`)).toBeVisible();
+    await page.getByRole("button", { name: `Sửa ${emailRule}` }).click();
+    await dialog.getByRole("textbox", { name: "Người nhận" }).fill("soc@example.test\ntruc@example.test");
+    await dialog.getByRole("button", { name: "Lưu quy tắc" }).click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: emailRule }) });
+    await expect(row.getByRole("cell", { name: "2", exact: true })).toBeVisible();
+    await expect(row.getByRole("cell", { name: "Đang bật", exact: true })).toBeVisible();
+
+    // Cảnh báo Nghiêm trọng đi hết đường thật từ Agent giả lập tới hộp thư.
+    const headers = await writeHeaders(context, origin);
+    const created = await context.request.post("/api/v1/rules", { headers, data: {
+      name: detectionRule, description: "", query: "class_uid=3002 status_id=2", every_seconds: 60,
+      window_seconds: 0, alert_per_event: false, entity_fields: [], group_seconds: 86_400, cooldown_seconds: 300,
+      severity_id: 5, risk_score: 90, attack: [],
+    } });
+    expect(created.status()).toBe(201);
+    const rule = await created.json() as { rule_id: string; change_seq: number };
+    const mode = await context.request.post(`/api/v1/rules/${rule.rule_id}/mode`, { headers,
+      data: { change_seq: rule.change_seq, mode: "alert", confirm_untrialled: true } });
+    expect(mode.status()).toBe(200);
+    await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", "p5-mail"]);
+    const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+      "token", "create", "--group", "p5-mail", "--max-uses", "1"]);
+    const sim = (command: string, ...names: string[]) => compose(["run", "--rm", "-T", "--no-deps",
+      "-e", "EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p5-mail.db", "-e", "EDR_AGENT_SIM_HOSTNAME=KT-52",
+      ...names.flatMap((name) => ["-e", name]), "agent-sim", command], { EDR_AGENT_SIM_ENROLL_TOKEN: token });
+    await sim("enroll", "EDR_AGENT_SIM_ENROLL_TOKEN");
+    expect(await sim("kt05")).toContain("batches=1 acked=3");
+    const alertID = await alertOf(context, `&rule_id=${rule.rule_id}`, () => true, 200_000);
+
+    let link = "";
+    await expect(async () => {
+      const found = (await mails()).filter((mail) => mail.text.includes(`/alerts/${alertID}`));
+      expect(found.map((mail) => mail.to).sort()).toEqual(["soc@example.test", "truc@example.test"]);
+      link = found[0].text.match(new RegExp(`https://[^\\s/]+/alerts/${alertID}`))![0];
+      // Ba sự kiện mang tài khoản KT05\… và địa chỉ nguồn trong dải tài liệu; không thứ nào được vào thư.
+      for (const mail of found) expect(mail.text).not.toMatch(/192\.0\.2\.|198\.51\.100\.|KT05\\|ketoan01|administrator/);
+    }).toPass({ timeout: 90_000 });
+    expect(new URL(link).origin).toBe(origin);
+
+    // Đang đăng nhập: liên kết mở thẳng cảnh báo đó.
+    await page.goto(link);
+    await expect(page.getByRole("heading", { name: detectionRule })).toBeVisible();
+
+    // Chưa đăng nhập: context của người trực chưa có phiên (đổi mật khẩu tạm đã đóng phiên). Mở liên kết thì tới
+    // trang đăng nhập, đăng nhập xong tới đúng cảnh báo chứ không tới danh sách.
+    const socPage = await soc.context.newPage();
+    await socPage.goto(link);
+    await expect(socPage).toHaveURL("/login");
+    await socPage.getByLabel("Tên đăng nhập").fill("p5-mail-truc");
+    await socPage.getByLabel("Mật khẩu", { exact: true }).fill(soc.password);
+    await socPage.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await expect(socPage).toHaveURL(`/alerts/${alertID}`);
+    await expect(socPage.getByRole("heading", { name: detectionRule })).toBeVisible();
+
+    // Lịch sử gửi: hai thư đã gửi, lọc theo người nhận, mở chi tiết thấy đúng cảnh báo.
+    await page.goto("/email-history");
+    const entries = page.getByRole("row").filter({ hasText: emailRule });
+    await expect(entries).toHaveCount(2);
+    for (const recipient of ["soc@example.test", "truc@example.test"]) {
+      await expect(entries.filter({ hasText: recipient })).toContainText("Đã gửi");
+    }
+    const filter = page.getByRole("form", { name: "Lọc lịch sử email" });
+    await filter.getByRole("textbox", { name: "Người nhận" }).fill("truc@example.test");
+    await filter.getByRole("button", { name: "Tìm" }).click();
+    await expect(entries).toHaveCount(1);
+    await entries.getByRole("button", { name: /^Chi tiết/ }).click();
+    await expect(page.getByRole("list", { name: "Nội dung thư" }).getByRole("link", { name: detectionRule }))
+      .toHaveAttribute("href", `/alerts/${alertID}`);
+
+    // Thẻ Email nói đang gửi được sau khi thư đã đi.
+    await page.goto("/integrations");
+    await expect(card.getByText("Đang gửi được", { exact: true })).toBeVisible({ timeout: 90_000 });
+
+    // Read-only và SOC Analyst: chỉ xem tình trạng ở thẻ Email; không trang, không nút, không tuyến nào về quy tắc,
+    // máy chủ thư hay lịch sử. Gọi thẳng API thì bị từ chối và ghi kiểm toán.
+    const emailRules = await (await context.request.get("/api/v1/email-rules")).json() as { rules: { rule_id: string; revision: number }[] };
+    const [saved] = emailRules.rules;
+    const readerPage = await reader.context.newPage();
+    await login(readerPage, "p5-mail-xem", reader.password);
+    for (const [account, otherPage] of [[reader, readerPage], [soc, socPage]] as const) {
+      await otherPage.goto("/integrations");
+      await expect(otherPage.getByRole("region", { name: "Email", exact: true }).getByText("Đang gửi được", { exact: true }))
+        .toBeVisible({ timeout: 60_000 });
+      await expect(otherPage.getByRole("form")).toHaveCount(0);
+      await expect(otherPage.getByRole("link", { name: "Quy tắc email" })).toHaveCount(0);
+      await expect(otherPage.getByRole("link", { name: "Lịch sử email" })).toHaveCount(0);
+      for (const path of ["/email-rules", "/email-history"]) {
+        await otherPage.goto(path);
+        await expect(otherPage.getByText("Bạn không có quyền truy cập trang này.")).toBeVisible();
+      }
+      expect(await (await account.context.request.get("/api/v1/integrations")).text()).not.toContain("@example.test");
+      const write = await writeHeaders(account.context, origin);
+      const api = account.context.request;
+      const answers = [
+        await api.get("/api/v1/integrations/smtp"),
+        await api.put("/api/v1/integrations/smtp", { headers: write, data: {} }),
+        await api.post("/api/v1/integrations/smtp/test", { headers: write, data: {} }),
+        await api.get("/api/v1/email-rules"),
+        await api.post("/api/v1/email-rules", { headers: write, data: {} }),
+        await api.put(`/api/v1/email-rules/${saved.rule_id}`, { headers: write, data: {} }),
+        await api.delete(`/api/v1/email-rules/${saved.rule_id}?revision=${saved.revision}`, { headers: write }),
+        await api.post("/api/v1/email-history/search", { headers: write, data: {} }),
+        await api.get("/api/v1/email-history/1"),
+        await api.get("/api/v1/email-history/rule-health"),
+      ];
+      expect(answers.map((answer) => answer.status())).toEqual(Array(answers.length).fill(403));
+      expect(await auditRows(`event_type = 'access_denied' AND actor_id = '${account.userID}' AND outcome = 'failure'`))
+        .toBe(String(answers.length));
+      expect((await api.post("/api/v1/auth/logout", { headers: write })).status()).toBe(204);
+    }
+    // Quy tắc còn nguyên sau mọi lần thử của hai vai trò kia.
+    expect(await (await context.request.get("/api/v1/email-rules")).json()).toMatchObject({ rules: [saved] });
+  } finally {
+    await reader.context.close();
+    await soc.context.close();
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});

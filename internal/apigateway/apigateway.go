@@ -142,6 +142,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		events = es.NewEventSearchServiceClient(searchConn)
 	}
 	var alerts alertsv1.AlertManagementServiceClient
+	var emailRules alertsv1.EmailRuleServiceClient // Cùng cổng và danh tính với cảnh báo.
 	if cfg.AlertManagementAddr != "" {
 		// Alert Management áp hạn QueryTimeout cho mỗi câu đọc; xem alertRPCTimeout.
 		alertConn, err := dialInternal(cfg.AlertManagementAddr, identity, mtls.AlertManagement, alertRPCTimeout)
@@ -150,6 +151,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 		defer func() { _ = alertConn.Close() }()
 		alerts = alertsv1.NewAlertManagementServiceClient(alertConn)
+		emailRules = alertsv1.NewEmailRuleServiceClient(alertConn)
 	}
 	var detection dev1.DetectionEngineServiceClient
 	if cfg.DetectionEngineAddr != "" {
@@ -163,6 +165,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	// Dựng kết nối không nối ngay, nên Integration Service chưa chạy không làm Gateway hỏng
 	// lúc khởi động; lời gọi đầu tiên mới nối và lỗi thì tuyến trả 503.
 	var integrationClient integrationv1.IntegrationServiceClient
+	var emailAdminClient integrationv1.EmailAdminServiceClient
 	if cfg.IntegrationServiceAddr != "" {
 		// Hạn của kết nối là hạn dài nhất (gửi bản thử); các tuyến khác tự đặt hạn ngắn hơn.
 		integrationConn, err := dialInternal(cfg.IntegrationServiceAddr, identity, mtls.IntegrationService, siemTestRPCTimeout)
@@ -171,6 +174,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 		defer func() { _ = integrationConn.Close() }()
 		integrationClient = integrationv1.NewIntegrationServiceClient(integrationConn)
+		emailAdminClient = integrationv1.NewEmailAdminServiceClient(integrationConn) // Cùng kết nối, cùng danh tính.
 	}
 	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
 		WithAgentCommands(am.NewAgentCommandServiceClient(adminConn)), // Cùng cổng, cùng danh tính với phần quản trị.
@@ -178,7 +182,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection),
-		WithIntegrationService(integrationClient))
+		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient))
 	if err != nil {
 		return err
 	}

@@ -37,6 +37,13 @@ const (
 	MaxPolicySections  = 16                   // Số mục policy đọc từ một Hello hay một báo cáo.
 )
 
+// Giới hạn của GetGroupDirectory, RPC trả cả cây nhóm cho dịch vụ khác chép lại (06.19 mục 20, 22.2). Bên trả và
+// bên nhận dùng chung hai số này.
+const (
+	MaxDirectoryDeletedGroups = 10_000   // Số nhóm đã xoá tối đa trong một lần trả, giữ nhóm xoá gần nhất.
+	MaxGroupDirectoryBytes    = 16 << 20 // Trần nhận của bên gọi: cây đầy với tên dài nhất vẫn lọt, còn mặc định 4 MiB của gRPC thì không.
+)
+
 // Tên các mục policy trong PostgreSQL và API. Ba mục đầu đặt theo nhóm; ngoại lệ tệp thuộc riêng một bản
 // cài và không nằm trong policy của nhóm nào (LLD 9.4 mục 4.3).
 const (

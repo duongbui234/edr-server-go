@@ -461,6 +461,9 @@ check "detection-engine có cặp khoá nhận lời gọi riêng trong volume c
 # Agent Management lấy phạm vi bị chặn bằng cặp client/ (LLD 9.9 mục 8.1).
 check "event-search có cặp khoá gọi Agent Management riêng trong volume của nó" \
   docker cp "$(container_id event-search):/etc/edr/internal-tls/client/tls.crt" -
+# Alert Management cũng vậy: giao cảnh báo khớp quy tắc email sang Integration Service (LLD 06.19 mục 23).
+check "alert-management có cặp khoá gọi Integration Service riêng trong volume của nó" \
+  docker cp "$(container_id alert-management):/etc/edr/internal-tls/client/tls.crt" -
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".
@@ -932,6 +935,189 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
       jq -es 'length >= 2 and ([.[].cef.extensions.externalId] | unique | length) == 1' >/dev/null
   }
   check "SIEM nhận lại dòng phát sau bản sao, cùng ID bản tin" eventually 90 siem_again "$certutil_restore"
+
+  # Cảnh báo qua email (LLD 06.22 mục 22, 23 và 28; phiếu 18 Phase 5): khai máy chủ thư giả qua đúng API mà trang
+  # Tích hợp dùng, tạo quy tắc, gây một cảnh báo Nghiêm trọng bằng KT-05, đọc thư trong hộp thư giả và đo độ trễ.
+  mail_tls="${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../mail-tls"
+  # smtp_save lưu cấu hình máy chủ thư với tài khoản trong mail-tls/auth. $1 = version đang có (0 khi khai lần đầu);
+  # $2 = máy chủ; $3 = cổng; $4 = starttls hay implicit; $5 = tệp CA. Mật khẩu đi qua tệp và stdin nên không nằm
+  # trên dòng lệnh. Phải gửi mật khẩu mỗi lần: đổi máy chủ mà giữ mật khẩu cũ thì bị từ chối.
+  smtp_save() {
+    jq -n --argjson version "$1" --arg host "$2" --argjson port "$3" --arg mode "$4" --rawfile ca "$5" \
+      --rawfile auth "$mail_tls/auth" '($auth | rtrimstr("\n") | split(":")) as $account
+        | {version: $version, host: $host, port: $port, tls_mode: $mode, ca_pem: $ca, username: $account[0],
+           password: ($account[1:] | join(":")), from_address: "edr-server@example.test", enabled: true}' |
+      console_curl -b "$jar" -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary @- "$console_base/api/v1/integrations/smtp"
+  }
+  # smtp_saved lưu cấu hình và đạt khi version tăng đúng một. Tham số như smtp_save, trừ version lấy ở smtp_version.
+  smtp_saved() {
+    smtp_save "$smtp_version" "$@" | grep -q "\"version\":$((smtp_version + 1))[^0-9]" || return 1
+    smtp_version=$((smtp_version + 1))
+  }
+  # smtp_test gửi một thư thử bằng cấu hình đã lưu và in thân trả về.
+  smtp_test() {
+    console_curl --max-time 60 -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d '{"recipient":"thu@example.test"}' "$console_base/api/v1/integrations/smtp/test"
+  }
+  # smtp_refused đạt khi thư thử không được nhận và lỗi đúng mã $1.
+  smtp_refused() { smtp_test | jq -e --arg code "$1" '.accepted == false and .error_code == $code' >/dev/null; }
+  # mail_api in trả lời của API Mailpit tại đường dẫn $2 của máy chủ thư giả $1, đọc ngay trong container của nó.
+  mail_api() { "${compose[@]}" exec -T "$1" wget -qO- "http://127.0.0.1:8025/api/v1/$2"; }
+  # smtp_delivered gửi một thư thử và đạt khi máy chủ thư giả $1 giữ đúng thư mang mã của lần thử đó.
+  smtp_delivered() {
+    local code
+    code="$(smtp_test | jq -r 'select(.accepted) | .code')"
+    test -n "$code" && mail_api "$1" 'messages?limit=1000' |
+      jq -e --arg subject "[EDR] Thư thử $code" 'any(.messages[]; .Subject == $subject)' >/dev/null
+  }
+  smtp_version=0
+  check "lưu máy chủ thư của lab (STARTTLS), tin CA của nó" smtp_saved mail.lab 587 starttls "$mail_tls/ca.crt"
+  check "thư thử qua STARTTLS tới hộp thư giả" smtp_delivered mail-receiver
+  check "lưu máy chủ thư TLS ngay" smtp_saved smtps.lab 465 implicit "$mail_tls/ca.crt"
+  check "thư thử qua TLS ngay tới hộp thư giả" smtp_delivered mail-receiver-tls
+  # Cùng máy chủ, ba cách sai. Chứng chỉ hết hạn do test của gói gửi thư thử: lab không cấp chứng chỉ quá hạn.
+  check "lưu CA sai" smtp_saved mail.lab 587 starttls "$receiver_tls/ca.crt"
+  check "CA sai: thư thử bị từ chối đúng lý do" smtp_refused TLS_UNKNOWN_CA
+  check "lưu tên máy không có trong chứng chỉ" smtp_saved mail-receiver 587 starttls "$mail_tls/ca.crt"
+  check "sai tên máy: thư thử bị từ chối đúng lý do" smtp_refused TLS_HOSTNAME_MISMATCH
+  # Máy chủ thư cũng là kết nối ra ngoài: không nối được vào EDR (LLD 06.22 mục 4.2).
+  for target in postgres redpanda api-gateway 127.0.0.1 169.254.169.254; do
+    check "lưu máy chủ thư $target" smtp_saved "$target" 587 starttls "$mail_tls/ca.crt"
+    check "thư thử tới $target bị từ chối vì địa chỉ bị chặn" smtp_refused ADDRESS_BLOCKED
+  done
+  check "lưu lại máy chủ thư của lab" smtp_saved mail.lab 587 starttls "$mail_tls/ca.crt"
+
+  # email_rule_create tạo quy tắc email tên $1, nguồn $2 (mảng JSON), người nhận $3 (mảng JSON), từ mức Nghiêm trọng,
+  # mọi nhóm. Đạt khi API trả quy tắc đã tạo.
+  email_rule_create() {
+    console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d "{\"name\":\"$1\",\"min_severity\":5,\"group_id\":\"\",\"sources\":$2,\"recipients\":$3,\"digest_minutes\":1,\"enabled\":true}" \
+      "$console_base/api/v1/email-rules" | jq -e '.rule_id != null' >/dev/null
+  }
+  check "tạo quy tắc email cho cảnh báo Nghiêm trọng từ luật" \
+    email_rule_create "Smoke: Nghiêm trọng" '["rule"]' '["soc@example.test"]'
+  # Luật phát hiện mức Nghiêm trọng cho ba lần đăng nhập sai của KT-05.
+  critical_rule="$(console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+    -d '{"name":"Smoke: đăng nhập sai","description":"","query":"class_uid=3002 status_id=2","every_seconds":60,"window_seconds":0,"alert_per_event":false,"entity_fields":[],"group_seconds":86400,"cooldown_seconds":300,"severity_id":5,"risk_score":90,"attack":[]}' \
+    "$console_base/api/v1/rules")"
+  critical_rule_id="$(jq -r '.rule_id // empty' <<<"$critical_rule")"
+  # critical_mode đổi chế độ luật đó sang $1, theo change_seq đang có. Đạt khi API nhận.
+  critical_mode() {
+    local seq
+    seq="$(console_curl -b "$jar" "$console_base/api/v1/rules/$critical_rule_id" | jq -r '.change_seq')"
+    console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d "{\"change_seq\":$seq,\"mode\":\"$1\",\"confirm_untrialled\":true}" \
+      "$console_base/api/v1/rules/$critical_rule_id/mode" | jq -e --arg mode "$1" '.mode == $mode' >/dev/null
+  }
+  check "bật luật phát hiện mức Nghiêm trọng" critical_mode alert
+  mail_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  mail_agent="$(sim_state="${sim_state%.db}-mail.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$mail_token")"
+  mail_agent="${mail_agent#enrolled agent_id=}"
+  check "KT-05 của bản cài thử email gửi ba lần đăng nhập sai" \
+    test "$(sim_state="${sim_state%.db}-mail.db" sim kt05 || true)" = "kt05 agent_id=$mail_agent batches=1 acked=3 acked_seq=3"
+  # critical_alert_id in AlertID (hex) của cảnh báo do luật trên tạo cho bản cài này, rỗng khi chưa có.
+  critical_alert_id() {
+    psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT encode(a.alert_id, 'hex') FROM alert a JOIN alert_agent g USING (alert_id)
+       WHERE a.rule_id = '$critical_rule_id' AND g.agent_id = '$mail_agent' AND a.severity_id = 5"
+  }
+  critical_raised() { test -n "$(critical_alert_id)"; }
+  check "KT-05 gây cảnh báo Nghiêm trọng" eventually 180 critical_raised
+  critical_alert="$(critical_alert_id || true)"
+  # mail_texts in "<giờ nhận><TAB><người nhận><TAB><thân thư dạng JSON>" cho mỗi thư cảnh báo mà máy chủ thư giả
+  # STARTTLS giữ, gửi tới địa chỉ khớp biểu thức $1.
+  mail_texts() {
+    local id created to
+    mail_api mail-receiver 'messages?limit=1000' |
+      jq -r --arg to "$1" '.messages[] | select(.To[0].Address | test($to)) | [.ID, .Created, .To[0].Address] | @tsv' |
+      while IFS=$'\t' read -r id created to; do
+        # </dev/null: "compose exec" trong mail_api đọc stdin và sẽ nuốt các dòng còn lại của vòng.
+        printf '%s\t%s\t%s\n' "$created" "$to" "$(mail_api mail-receiver "message/$id" </dev/null | jq -c .Text)"
+      done
+  }
+  critical_mailed() { [[ -n "$critical_alert" ]] && grep -qF "/alerts/$critical_alert" <(mail_texts '^soc@'); }
+  check "thư của cảnh báo đó tới hộp thư giả, mang liên kết mở đúng nó" eventually 90 critical_mailed
+  check "liên kết trong thư mở đúng cảnh báo qua API của Console" grep -qF "\"alert_id\":\"$critical_alert\"" \
+    <(console_curl -b "$jar" "$console_base/api/v1/alerts/${critical_alert:-khong-co}")
+  # Ba sự kiện mang tài khoản KT05\… và địa chỉ nguồn trong dải tài liệu (agentsim/kt05.go); không thứ nào được vào thư.
+  critical_mail="$(mail_texts '^soc@' || true)"
+  check "thư không có IP, tài khoản hay SID của sự kiện" test -n "$critical_mail" -a \
+    -z "$(grep -E '192\.0\.2\.|198\.51\.100\.|KT05\\|administrator|ketoan01|guest|S-1-0-0' <<<"$critical_mail" || true)"
+  check "tạm dừng luật phát hiện mức Nghiêm trọng" critical_mode paused
+
+  # Ngưỡng Q40: cảnh báo Nghiêm trọng tới máy chủ thư giả p95 ≤ 60 giây, đo từ giờ bản tin lên topic alert
+  # (LogAppendTime) tới giờ máy chủ thư nhận thư. 10 bản tin cách nhau 2 giây, 5 người nhận: 50 thư. Không quá 10
+  # cảnh báo, vì quá trần gửi ngay thì phần sau đi theo cửa sổ gom (Q7).
+  check "tạo quy tắc email để đo độ trễ" email_rule_create "Smoke: đo độ trễ" '["endpoint"]' \
+    '["lat1@example.test","lat2@example.test","lat3@example.test","lat4@example.test","lat5@example.test"]'
+  # publish_critical ghi một bản tin Nghiêm trọng mới lên topic alert bằng danh tính Detection engine, theo khuôn của
+  # hợp đồng. Bản mẫu có đường dẫn, tên tệp và mã băm để kiểm thư không mang chúng.
+  publish_critical() {
+    jq -r --arg alert "$(openssl rand -hex 32)" --arg uid "$(cat /proc/sys/kernel/random/uuid)" \
+      --argjson now "$(date +%s%3N)" '.finding_info.uid = $alert | .metadata.uid = $uid | .severity_id = 5
+        | .time = $now | "\($alert) \(tojson)"' "$root/internal/contract/alertcontract/testdata/message-v1.json" |
+      redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic produce alert \
+        -f '%k %v\n' -H edr-type:ocsf-2004 -H edr-version:1 >/dev/null
+  }
+  for _ in $(seq 1 10); do
+    publish_critical || true # Ghi hỏng thì số thư thiếu và ca dưới báo ✘.
+    sleep 2
+  done
+  latency_mailed() {
+    mail_api mail-receiver 'messages?limit=1000' |
+      jq -e '[.messages[] | select(.To[0].Address | test("^lat"))] | length == 50' >/dev/null
+  }
+  check "50 thư của 10 cảnh báo tới hộp thư giả" eventually 120 latency_mailed
+  latency_mails="$(mktemp)" latency_ms="$(mktemp)" topic_ms="$(mktemp)"
+  mail_texts '^lat' >"$latency_mails" || true
+  redpanda_rpk topic consume alert --offset :end -f '%d %k\n' >"$topic_ms" || true
+  while IFS=$'\t' read -r created _ text; do
+    alert="$(grep -oE '/alerts/[0-9a-f]{64}' <<<"$text" | head -1 | cut -d/ -f3)"
+    at="$(awk -v key="${alert:-khong-co}" '$2 == key { print $1; exit }' "$topic_ms")"
+    [[ -z "$at" ]] || echo "$(($(date -d "$created" +%s%3N) - at))" >>"$latency_ms"
+  done <"$latency_mails"
+  sort -n -o "$latency_ms" "$latency_ms"
+  latency_count="$(wc -l <"$latency_ms")"
+  # Phân vị: số đứng ở vị trí làm tròn lên của phần trăm số dòng.
+  latency_at() { sed -n "$((($1 * latency_count + 99) / 100))p" "$latency_ms"; }
+  latency_p95="$(latency_at 95)"
+  echo "  – email Nghiêm trọng, từ topic alert tới hộp thư giả: $latency_count thư, p50 $(latency_at 50) ms," \
+    "p95 ${latency_p95:-?} ms, lớn nhất $(tail -1 "$latency_ms") ms (ngưỡng Q40: p95 ≤ 60000 ms)"
+  check "email Nghiêm trọng tới hộp thư giả p95 ≤ 60 giây, đo trên đủ 50 thư" \
+    test "$latency_count" = 50 -a "${latency_p95:-999999}" -le 60000
+  check "thư của bản tin mẫu không có đường dẫn, tên tệp hay mã băm" test -s "$latency_mails" -a \
+    -z "$(grep -E 'Users|a\.exe|b\.exe|275a021bbfb6489e' "$latency_mails" || true)"
+  rm -f "$latency_mails" "$latency_ms" "$topic_ms"
+
+  # Trang Lịch sử gửi đọc đúng thứ vừa gửi.
+  check "lịch sử gửi ghi thư của KT-05 là đã gửi" jq -e --arg to soc@example.test \
+    'any(.entries[]; .recipient == $to and .result == "sent" and .rule_name == "Smoke: Nghiêm trọng")' \
+    <(console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+      -d '{"recipient":"soc@example.test"}' "$console_base/api/v1/email-history/search")
+  # Mật khẩu máy chủ thư không ra khỏi Integration Service: không ở log, topic, bản gom kiểm toán hay phản hồi API.
+  # smtp_audited đạt khi kho gom kiểm toán của Identity & Access đã nhận bản ghi lưu máy chủ thư: bản ghi đã đi qua
+  # topic audit, nên phần gom dưới đây có dữ liệu thật của Integration Service.
+  smtp_audited() {
+    test "$(psql_as identity_access_migration "$EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD" edr_identity_access \
+      "SELECT count(*) > 0 FROM audit_archive WHERE action = 'integration.smtp.save'")" = t
+  }
+  check "kiểm toán lưu máy chủ thư tới kho gom" eventually 60 smtp_audited
+  mail_secrets="$(mktemp -d)"
+  # Chỉ log của dịch vụ EDR: máy chủ thư giả là phần mềm ngoài.
+  "${compose[@]}" logs --no-color agent-management agent-gateway identity-access api-gateway event-search \
+    alert-management detection-engine integration-service event-normalize event-sink >"$mail_secrets/log" 2>&1
+  redpanda_rpk topic consume audit --offset :end --format '%v\n' >"$mail_secrets/bus" || true
+  "${compose[@]}" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres edr_identity_access' \
+    >"$mail_secrets/audit" || true
+  { console_curl -b "$jar" "$console_base/api/v1/integrations/smtp"
+    console_curl -b "$jar" "$console_base/api/v1/integrations"; } >"$mail_secrets/api"
+  cut -d: -f2- "$mail_tls/auth" >"$mail_secrets/pattern" # Tệp mẫu, để mật khẩu không nằm trên dòng lệnh.
+  for place in log bus audit api; do
+    check "mật khẩu máy chủ thư không có trong $place" test -s "$mail_secrets/pattern" -a -s "$mail_secrets/$place" -a \
+      "$(grep -cFf "$mail_secrets/pattern" "$mail_secrets/$place")" = 0
+  done
+  rm -rf "$mail_secrets"
 
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.

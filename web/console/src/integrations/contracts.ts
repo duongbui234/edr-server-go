@@ -3,7 +3,7 @@ import { z } from "zod";
 // Khuôn của GET /api/v1/integrations (06.22 mục 9.2). API Gateway dựng thân ở internal/apigateway/integrations.go;
 // đổi bên nào phải đổi bên kia.
 
-// Năm tình trạng của kết nối SIEM, đúng tên mà integrationservicecontract.StateName trả về.
+// Năm tình trạng của kết nối SIEM và của gửi email, đúng tên mà integrationservicecontract.StateName trả về.
 const siemStates = ["not_configured", "disabled", "connected", "reconnecting", "secret_required"] as const;
 export type SiemState = (typeof siemStates)[number];
 
@@ -39,8 +39,21 @@ const resendSchema = z.object({
   error_code: z.string(), // Vì sao huỷ hoặc hỏng; rỗng khi không có.
 });
 
-// Toàn bộ phản hồi: mỗi kết nối ra ngoài một khoá, nay chỉ có SIEM. Không có địa chỉ hay cấu hình nào,
-// vì cả ba vai trò đọc được.
+// Tình trạng gửi email (06.22 mục 26). API Gateway dựng ở internal/apigateway/integrations_smtp.go.
+const smtpStatusSchema = z.object({
+  state: z.enum(siemStates), // Cùng bộ tên với SIEM; giá trị lạ làm cả phản hồi thành lỗi.
+  last_success_at: time, // Lần gần nhất máy chủ thư nhận một thư.
+  last_error_code: z.string(), // Mã ở 06.22 mục 21.2; rỗng khi chưa lỗi lần nào.
+  last_error_at: time, // Giờ của lỗi trên.
+  failing_since: time, // Gửi hỏng từ lúc nào; null khi đang khoẻ.
+  waiting_emails: z.number().int().nonnegative(), // Thư đang chờ gửi.
+  oldest_waiting_at: time, // Thư chờ cũ nhất.
+  failed_24h: z.number().int().nonnegative(), // Thư "không gửi được" trong 24 giờ.
+  stale: z.boolean(), // Vòng theo dõi không còn ghi nhịp: các số trên đã cũ.
+  updated_at: time, // Giờ của các số trên; null khi chưa khai.
+});
+
+// Toàn bộ phản hồi: mỗi kết nối ra ngoài một khoá. Không có địa chỉ hay cấu hình nào, vì cả ba vai trò đọc được.
 export const integrationsSchema = z.object({
   siem: z.object({
     state: z.enum(siemStates), // Tình trạng kết nối; giá trị lạ làm cả phản hồi thành lỗi.
@@ -55,8 +68,10 @@ export const integrationsSchema = z.object({
     gaps: z.array(gapSchema), // Khoảng chưa gửi; [] khi không có.
     resend: resendSchema.nullable(), // null khi chưa gửi lại lần nào.
   }),
+  smtp: smtpStatusSchema.nullable(), // null: Integration Service bản cũ hơn, chưa có gửi email.
 });
 export type SiemStatus = z.infer<typeof integrationsSchema>["siem"]; // Thứ thẻ tình trạng vẽ.
+export type SmtpStatus = z.infer<typeof smtpStatusSchema>; // Thứ thẻ Email vẽ.
 export type SiemGap = z.infer<typeof gapSchema>; // Một dòng của danh sách khoảng chưa gửi.
 export type SiemResend = z.infer<typeof resendSchema>; // Lần gửi lại gần nhất.
 
@@ -82,7 +97,7 @@ export function siemHeadline(siem: SiemStatus): string {
 export const maxPEMBytes = 64 * 1024;
 
 // Một chứng chỉ đã lưu: đủ để người dùng nhận ra, không có nội dung.
-const certificateSchema = z.object({
+export const certificateSchema = z.object({
   subject: z.string(), // Tên trong chứng chỉ.
   not_after: time, // Hết hạn lúc nào.
 });

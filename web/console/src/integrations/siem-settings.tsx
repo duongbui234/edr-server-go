@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { severityLabels } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
@@ -14,6 +13,7 @@ import {
   toSaveBody, toSiemForm,
 } from "./contracts";
 import type { SiemConfig, SiemForm } from "./contracts";
+import { certificateText, Choices, describedBy, PEMField, Radio } from "./form-parts";
 
 // Phần cấu hình SIEM trên trang Tích hợp (06.22 mục 11), chỉ dựng cho Administrator. Server kiểm quyền lại ở
 // mọi lượt gọi; ẩn form với vai trò khác chỉ để họ không thấy nút bấm không dùng được.
@@ -38,14 +38,6 @@ export function SiemSettings({ onSaved }: {
     </div>;
   }
   return <p role="status" className="text-sm text-muted-foreground">Đang tải cấu hình SIEM…</p>;
-}
-
-// Ngày hết hạn của chứng chỉ, chỉ cần tới ngày.
-const dateFormat = new Intl.DateTimeFormat("vi-VN");
-
-// Một chứng chỉ đã lưu thành một câu: tên và hạn, không có nội dung.
-function certificateText({ subject, not_after }: { subject: string; not_after: string | null }) {
-  return `${subject}, hết hạn ${not_after ? dateFormat.format(new Date(not_after)) : "không rõ"}`;
 }
 
 // Form sửa đích SIEM và nút gửi bản thử.
@@ -143,15 +135,8 @@ function SiemEditor({ config, onSaved, reload }: {
 
   // Thuộc tính chung của một ô PEM.
   const pemField = (name: "ca_pem" | "cert_pem" | "key_pem", label: string, fileLabel: string) => (
-    <FormField id={`siem-${name}`} label={label} error={errors[name]?.message}>
-      <textarea id={`siem-${name}`} rows={5} spellCheck={false} autoComplete="off" readOnly={isSubmitting} required
-        aria-invalid={Boolean(errors[name])} aria-describedby={errors[name] ? `siem-${name}-error` : undefined}
-        className="block w-full rounded-[7px] border border-input bg-card px-3 py-2 font-mono text-xs text-foreground aria-invalid:border-destructive"
-        {...register(name)} />
-      <label htmlFor={`siem-${name}-file`} className="text-xs text-muted-foreground">{fileLabel}</label>
-      <Input id={`siem-${name}-file`} type="file" accept=".pem,.crt,.cer,.key" disabled={isSubmitting}
-        onChange={(event) => void readFile(name, event.target)} />
-    </FormField>
+    <PEMField id={`siem-${name}`} label={label} fileLabel={fileLabel} error={errors[name]?.message} busy={isSubmitting}
+      field={register(name)} onFile={(input) => void readFile(name, input)} />
   );
 
   return (
@@ -244,31 +229,4 @@ function SiemEditor({ config, onSaved, reload }: {
       </div>
     </form>
   );
-}
-
-// describedBy ghép các ID mô tả của một ô; không có ID nào thì bỏ hẳn thuộc tính.
-function describedBy(...ids: (string | undefined | false)[]) {
-  return ids.filter(Boolean).join(" ") || undefined;
-}
-
-// Một nhóm lựa chọn có tiêu đề. Lỗi của cả nhóm gắn vào fieldset để trình đọc màn hình đọc cùng tên nhóm.
-function Choices({ legend, error, errorId, children }: {
-  legend: string; // Tên nhóm.
-  error: string | undefined; // Câu lỗi của cả nhóm, ví dụ phải nạp lại khoá.
-  errorId: string; // ID của câu lỗi.
-  children: ReactNode; // Các nút chọn và ô đi kèm.
-}) {
-  return <fieldset aria-describedby={error ? errorId : undefined} className="grid gap-2">
-    <legend className="mb-2 text-sm font-semibold">{legend}</legend>
-    {error && <p id={errorId} role="alert" className="text-sm text-destructive">{error}</p>}
-    {children}
-  </fieldset>;
-}
-
-// Một nút chọn kèm nhãn. Các thuộc tính còn lại (name, ref, onChange) do react-hook-form cấp.
-function Radio({ label, ...props }: ComponentProps<"input"> & { label: string }) {
-  return <label className="inline-flex min-h-9 items-center gap-2 text-sm">
-    <input type="radio" className="size-4 accent-primary" {...props} />
-    {label}
-  </label>;
 }

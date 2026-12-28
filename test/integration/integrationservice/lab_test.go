@@ -73,6 +73,9 @@ func TestMain(m *testing.M) {
 	if config := os.Getenv(senderEnv); config != "" {
 		os.Exit(runSender(config)) // Tiến trình gửi của một test: không dựng container, không chạy test.
 	}
+	if config := os.Getenv(emailSenderEnv); config != "" {
+		os.Exit(runEmailSender(config)) // Như trên, cho luồng gửi email.
+	}
 	os.Exit(run(m))
 }
 
@@ -299,15 +302,21 @@ func internalIdentities(t *testing.T) (dir string, load func(name string) *mtls.
 	}
 }
 
-// client mở cổng gRPC của Integration Service trên kho của test và trả client gọi
-// vào đó bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi
-// lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
-// edits sửa options trước khi dựng, cho test cần chính sách địa chỉ hay DNS khác.
-//
-// edits sửa các tuỳ chọn mặc định của server, như nối luồng gửi vào.
+// client như conn nhưng trả client của IntegrationService.
 func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) integrationv1.IntegrationServiceClient {
 	t.Helper()
-	_, load := internalIdentities(t)
+	return integrationv1.NewIntegrationServiceClient(l.conn(t, caller, edits...))
+}
+
+// conn mở cổng gRPC của Integration Service trên kho của test và trả kết nối gọi
+// vào đó bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi
+// lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
+//
+// edits sửa các tuỳ chọn mặc định của server trước khi dựng, như chính sách địa chỉ,
+// DNS khác hay nối luồng gửi vào.
+func (l *lab) conn(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) *grpc.ClientConn {
+	t.Helper()
+	dir, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
 	// Log đi cả vào đầu ra của test lẫn vào l.logs.
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &l.logs), nil))
@@ -327,12 +336,19 @@ func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationserv
 	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), options)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
+	// Alert Management vừa nhận vừa gọi: chứng chỉ để gọi nằm ở thư mục con riêng.
+	pair := filepath.Join(dir, caller)
+	if caller == mtls.AlertManagement {
+		pair = filepath.Join(pair, mtls.ClientPairDir)
+	}
+	identity, err := mtls.Load(filepath.Join(pair, "ca.crt"), filepath.Join(pair, "tls.crt"), filepath.Join(pair, "tls.key"), caller)
+	require.NoError(t, err)
 	conn, err := grpc.NewClient("passthrough:///integration-service",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(credentials.NewTLS(load(caller).ClientTLS(mtls.IntegrationService))))
+		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.IntegrationService))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	return integrationv1.NewIntegrationServiceClient(conn)
+	return conn
 }
 
 // actor là người gọi hợp lệ với vai trò cho trước, như API Gateway gắn sau khi Check.

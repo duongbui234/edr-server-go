@@ -118,6 +118,12 @@
 
 **Thay đổi 28/12/2026** `integrations.write` đòi phạm vi toàn bộ nhóm, theo [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 28/12/2026). Phạm vi được kiểm ở Integration Service, Identity & Access không đổi. Sửa theo: mục 1.2.
 
+**Thay đổi 28/12/2026** `email_rules.write` đòi phạm vi toàn bộ nhóm, theo thiết kế email đã duyệt (tự duyệt, 28/12/2026, [06.22 Đ30](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)). Sửa theo: mục 1.2. Chưa sửa theo: tuyến REST và RPC của email ở mục 3 cùng OpenAPI nháp, sửa cùng mã của ticket 12, 13 và 17.
+
+**Thay đổi 28/12/2026** Theo ticket 17 của Phase 5 (tự duyệt, 28/12/2026, [06.22 mục 25.3](22-integration-service.md#253-rest)): `POST /email-history/search`, `GET /email-history/{entry_id}` và `GET /email-history/rule-health` đòi `email_rules.write`, đã có mã. Sửa theo: không cần sửa bảng quyền ở mục 1.2. Chưa sửa theo: mục 3 và OpenAPI nháp cho mọi tuyến email.
+
+**Thay đổi 28/12/2026** Ticket 18 của Phase 5 (tự duyệt, 28/12/2026). (1) Ghi các tuyến email vào hợp đồng dùng chung, giải quyết phần email của hai dòng “Chưa sửa theo” ở trên. Sửa theo: mục 3 (Phần bổ sung Phase 5) và OpenAPI nháp, gồm cả `GET /integrations`. Chưa sửa theo: tuyến `/integrations/siem…` chưa có trong OpenAPI nháp và mục 3; bảng RPC ở mục 1.1 chưa có RPC của Integration Service.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -197,9 +203,9 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
 | Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
-| Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có | Không | Không |
+| Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
 
-Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)).
+Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)). `email_rules.write` cũng đòi phạm vi toàn bộ, vì quy tắc và lịch sử gửi chạm cảnh báo của mọi nhóm (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi) Đ30). Phạm vi được kiểm ở service giữ dữ liệu, Identity & Access không đổi.
 
 Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `quarantine.read` và `quarantine.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.4 mục 1.2](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) Đ10). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên `agents.unenroll` và `uninstall_codes.write` **đã chốt** (người dùng, 26/12/2026, [LLD 9.7 mục 1.2](09-07-vong-doi-agent.md#12-các-điểm-duyệt-cùng-lld) Đ11).
 
@@ -1069,6 +1075,23 @@ message ExportAuditRecordsResponse {
   repeated AuditRecord items = 1; // Một lô, mới nhất trước, tối đa 500 dòng.
 }
 ```
+
+### Phần bổ sung Phase 5
+
+Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223-rest-và-quyền) (quy tắc) và [06.22 mục 25.3](22-integration-service.md#253-rest) (máy chủ thư, lịch sử), đã duyệt và đã có mã. Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). `email_rules.write` và `integrations.write` chỉ Administrator có và đòi phạm vi toàn bộ nhóm; Identity & Access kiểm vai trò, service giữ dữ liệu kiểm lại vai trò và phạm vi. Mọi tuyến `POST`, `PUT` và `DELETE` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
+| --- | --- | --- |
+| `GET /integrations` | `integrations.read` (ba vai trò) | Tình trạng SIEM (`siem`) và email (`smtp`), không có địa chỉ hay cấu hình. |
+| `GET`, `PUT /integrations/smtp` | `integrations.write` | Cấu hình máy chủ thư. Không lượt đọc nào trả mật khẩu; vắng `password` khi lưu là giữ mật khẩu cũ. Thân của `PUT` tối đa 128 KiB. |
+| `POST /integrations/smtp/test` | `integrations.write` | Gửi một thư thử bằng cấu hình đã lưu. |
+| `GET`, `POST /email-rules` | `email_rules.write` | Mọi quy tắc và tình trạng phần chờ giao; tạo quy tắc (201). Đọc cũng đòi quyền ghi vì có địa chỉ người nhận. |
+| `PUT`, `DELETE /email-rules/{rule_id}` | `email_rules.write` | Sửa mang `revision` trong thân, xoá mang `?revision=`. Thân tối đa 8 KiB. |
+| `POST /email-history/search` | `email_rules.write` | Lịch sử gửi 30 ngày. Dùng `POST` để địa chỉ người nhận không nằm trong URL. |
+| `GET /email-history/{entry_id}` | `email_rules.write` | Cảnh báo của một thư, 100 mục một trang. |
+| `GET /email-history/rule-health` | `email_rules.write` | Số thư chờ, hỏng và bị từ chối theo quy tắc. |
+
+Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 
 ## 4. Kiểm toán, outbox và thu hồi khẩn cấp
 
