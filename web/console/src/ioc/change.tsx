@@ -50,7 +50,7 @@ function Actions({ busy, submit, onClose }: { busy: boolean; submit: string; onC
 
 // Hai cách tắt một IoC, đặt cạnh nhau, mỗi cách đúng một câu nói nó khác cách kia ở đâu.
 const stops = [
-  { value: "revoke", label: "Thu hồi", hint: "Bản này sai: lần nhập sau vẫn có giá trị này thì nó có hiệu lực lại." },
+  { value: "revoke", label: "Thu hồi", hint: "Bản này sai: lần nhập sau vẫn có giá trị này thì nó có hiệu lực lại. Với nguồn TAXII: chỉ khi nguồn phát hành bản mới hơn." },
   { value: "exclude", label: "Loại trừ", hint: "Với chúng ta, giá trị này không bao giờ là dấu hiệu xấu, dù danh sách nào có nó." },
 ] as const;
 

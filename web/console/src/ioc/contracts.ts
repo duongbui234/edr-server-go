@@ -32,6 +32,7 @@ const listSchema = z.object({
   excluded: count,
   retro_remaining_seconds: count, // Phần đối chiếu lùi còn lại, tính theo giờ sự kiện vào kho; 0 là không còn gì đang làm.
   retro_incomplete: z.boolean(), // Có đoạn đối chiếu lùi đang chờ người quyết ở trang luật, nên chưa thể coi là xong.
+  source_id: z.string(), // Nguồn TAXII giữ danh sách; rỗng là danh sách nhập từ tệp.
 });
 export type IocList = z.infer<typeof listSchema>;
 export const listsSchema = z.object({ items: z.array(listSchema) });
@@ -211,6 +212,8 @@ export function iocErrorMessage(error: unknown): string {
         return "Giá trị này không còn ở trạng thái đó, có thể người khác vừa đổi. Đóng hộp và xem lại.";
       case "IOC_LIST_NOT_FOUND":
         return "Danh sách này không còn.";
+      case "IOC_LIST_FROM_SOURCE":
+        return "Danh sách này do một nguồn TAXII giữ nên không nhập đè hay xoá ở đây. Đổi hay xoá nguồn ở trang Tích hợp.";
       case "IOC_ALREADY_EXCLUDED":
         return "Giá trị này đã được loại trừ.";
       case "IOC_EXCLUSION_LIMIT":
