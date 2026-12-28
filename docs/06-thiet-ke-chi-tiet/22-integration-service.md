@@ -78,6 +78,8 @@
 
 **Thay đổi 28/12/2026** Theo review độc lập vòng 7, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) bỏ `mirror_seq`, `acked_seq`, `held_seq` và câu `outdated` của hai dòng trên, dùng lại `held_stale`; (2) câu `mark_ioc_restored` trong thủ tục khôi phục. Sửa theo: mục 36, 38.2, 39.3, 39.4, 39.5, 44.3, 45, 46. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
 
+**Thay đổi 28/12/2026** Theo review độc lập vòng 8, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) `mark_ioc_restored` không xoá bản chép mà bỏ `full_id`, và lượt giao lại đòi `full_id`; (2) nói đúng điều xảy ra khi quên câu khôi phục. Sửa theo: mục 39.4, 44.3, 45.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2872,13 +2874,14 @@ Loại suy từ giá trị (`iocread`), mức lấy theo loại từ cấu hình
 
 Sau **mỗi** lượt kéo thành công đều giao, kể cả khi bản chép không đổi: Detection engine vừa khôi phục được nạp lại, và lần giao không đổi gì thì không tốn gì.
 
-**Giao lại hằng ngày.** Lúc khởi động và mỗi 24 giờ, vòng bảo trì giao bản chép của mọi nguồn đã từng giao được, **kể cả nguồn đang tắt hay đang hỏng**: nếu chỉ giao sau lượt kéo thành công thì Detection engine khôi phục về bản cũ không lấy lại được IoC của những nguồn đó. Lượt này mang `restore_only`: Detection engine chỉ thêm giá trị thiếu và gia hạn, không gỡ, không rút hạn, và đặt cờ giữ nếu bản chép làm mất quá nửa; lượt kéo kế mới ghi `held_*` ([06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi)), vì bản chép có thể cũ hơn danh sách (Integration Service vừa khôi phục) hay chứa phần gỡ chưa được giao. Trước khi gọi chỉ kiểm `content_version` và `claim_id`; không đổi mốc, `last_ok_at`, `failing_since` hay `held_*`. Nhận việc bằng câu riêng:
+**Giao lại hằng ngày.** Lúc khởi động và mỗi 24 giờ, vòng bảo trì giao bản chép của mọi nguồn đã từng giao được, **kể cả nguồn đang tắt hay đang hỏng**: nếu chỉ giao sau lượt kéo thành công thì Detection engine khôi phục về bản cũ không lấy lại được IoC của những nguồn đó. Lượt này mang `restore_only`: Detection engine chỉ thêm giá trị thiếu và gia hạn, không gỡ, không rút hạn, và đặt cờ giữ nếu bản chép làm mất quá nửa; lượt kéo kế mới ghi `held_*` ([06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi)), vì bản chép có thể chứa phần gỡ chưa được giao. Trước khi gọi chỉ kiểm `content_version` và `claim_id`; không đổi mốc, `last_ok_at`, `failing_since` hay `held_*`. Nhận việc bằng câu riêng:
 
 ```sql
 -- Nhận một nguồn cho lượt giao lại. $1 claim, $2 số giây giữ (900 như lượt kéo, không phải hạn lời
 -- gọi), $3 nguồn. Không đòi enabled; nguồn đang có lượt khác giữ thì bỏ qua, lần sau giao lại.
+-- full_id NULL: chưa lượt kéo toàn bộ nào áp vào bản chép, hay vừa khôi phục (mục 44.3).
 UPDATE ioc_source_state SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
-WHERE source_id = $3 AND (claimed_until IS NULL
+WHERE source_id = $3 AND full_id IS NOT NULL AND (claimed_until IS NULL
   OR NOT claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
 RETURNING source_id;
 ```
@@ -3248,24 +3251,24 @@ Alert Management (hai Rule ID toàn cục) → Detection engine (migration `0000
 
 | Khôi phục | Chuyện gì xảy ra |
 | --- | --- |
-| Integration Service về bản cũ | Thủ tục khôi phục chạy `mark_ioc_restored` (dưới) trước khi bật service: bản chép bị xoá và mốc rỗng, nên không còn gì cũ để giao. Mỗi nguồn đang bật đọc lại trọn từ server, và lần giao sau lượt đó đưa danh sách về đúng nguồn. Lượt kéo toàn bộ còn hỏng thì danh sách giữ như Detection engine đang có và chưa nhận IoC mới; cảnh báo "Nguồn IoC đang hỏng" báo. Nguồn tắt giữ nguyên danh sách. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn: người vận hành gỡ bằng `edr-detection-engine ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) trước khi khai lại cùng tên. Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
-| Detection engine về bản cũ | Nguồn đang chạy: lần giao kế (tối đa một chu kỳ) nạp lại. Nguồn tắt hay đang hỏng: lượt giao lại hằng ngày. Nguồn xoá sau bản sao lưu được xoá lại trong một ngày. Lần thu hồi sau bản sao lưu bị mất như mọi thao tác khác |
+| Integration Service về bản cũ | Thủ tục khôi phục chạy `mark_ioc_restored` (dưới) trước khi bật service: bản chép cũ không được giao cho tới khi một lượt kéo toàn bộ áp lên nó. Mỗi nguồn đang bật đọc lại trọn từ server, và lần giao sau lượt đó đưa danh sách về đúng nguồn. Lượt kéo toàn bộ còn hỏng thì danh sách giữ như Detection engine đang có và chưa nhận IoC mới; cảnh báo "Nguồn IoC đang hỏng" báo. Nguồn tắt giữ nguyên danh sách. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn: người vận hành gỡ bằng `edr-detection-engine ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) trước khi khai lại cùng tên. Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
+| Detection engine về bản cũ | Nguồn đang chạy: lần giao kế (tối đa một chu kỳ) nạp lại. Nguồn tắt hay đang hỏng: lượt giao lại hằng ngày, trừ khi Integration Service cũng vừa khôi phục; lúc đó phải chờ một lượt kéo toàn bộ (nguồn tắt thì bật lại). Nguồn xoá sau bản sao lưu được xoá lại trong một ngày. Lần thu hồi sau bản sao lưu bị mất như mọi thao tác khác |
 
 ```sql
 -- name: mark_ioc_restored
 -- scripts/lab-restore.sh và hướng dẫn vận hành chạy sau mark_restored (mục 22.6), trước khi bật
--- service. Bản chép lùi theo bản sao lưu nên có thể còn thứ nguồn đã gỡ hay thu hồi sau đó: xoá đi,
--- mốc rỗng buộc đọc lại trọn từ server. Bỏ bản chờ, vì số của nó tính trên bản chép vừa xoá.
--- Chạy lại lần nữa vẫn đúng.
-DELETE FROM ioc_source_object;
+-- service. Bản chép lùi theo bản sao lưu nên có thể còn thứ nguồn đã gỡ hay thu hồi sau đó, không
+-- được giao cho tới khi một lượt kéo toàn bộ áp lên nó: mốc rỗng buộc kéo toàn bộ, full_id bỏ trống
+-- chặn lượt giao lại (mục 39.4), bỏ bản chờ chặn nút Áp. Không xoá bản chép, vì đối tượng đang hỏng
+-- ở server chỉ còn bản tốt ở đó. Nhả việc đang giữ để khỏi chờ 15 phút. Chạy lại lần nữa vẫn đúng.
 UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
   next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
-  held_full_id = NULL, held_stale = false;
+  held_full_id = NULL, held_stale = false, claim_id = NULL, claimed_until = NULL;
 ```
 
-Quên chạy câu trên thì lượt giao lại có thể thêm lại IoC nguồn đã gỡ sau lúc sao lưu và danh sách bị giữ: thừa IoC và thấy được trên trang, không bỏ sót phát hiện. Đã cân nhắc để Detection engine tự nhận ra bản chép cũ, bằng giờ rồi bằng số đếm. Mỗi cách mở thêm một đường làm nguồn kẹt hay IoC sống lại khi mất phản hồi hay khôi phục hai lần, trong khi khôi phục vốn là thao tác tay theo thủ tục.
+Quên chạy câu trên thì thường chỉ thừa IoC (lượt giao lại thêm lại thứ nguồn đã gỡ, danh sách bị giữ). Nhưng nếu lượt kéo toàn bộ sau đó chưa được, kéo phần mới trên bản chép cũ hay nút Áp trên bản chờ cũ **có thể gỡ IoC** nguồn vẫn đang có, nên câu này nằm trong `scripts/lab-restore.sh`, không để người vận hành gõ. Đã cân nhắc để Detection engine tự nhận ra bản chép cũ, bằng giờ rồi bằng số đếm. Mỗi cách mở thêm một đường làm nguồn kẹt hay IoC sống lại khi mất phản hồi hay khôi phục hai lần, trong khi khôi phục vốn là thao tác tay theo thủ tục.
 
-Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại.
+Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại; trần và số ngày hiệu lực của từng nguồn cũng lùi theo bản sao, và trần thấp hơn thì lần giao kế cắt bớt không hỏi.
 
 ## 45. Nguồn IoC: kiểm thử
 
@@ -3289,7 +3292,8 @@ Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: n
 | Cùng seam | Mọi chỉ dấu hết hạn hoặc chỉ toàn tên miền | Cảnh báo "Nguồn IoC đang hỏng" một lần |
 | Cùng seam | 429 với `Retry-After: 0` và một ngày đã qua | Giãn dần như lỗi thường |
 | Cùng seam | Header mốc ghi năm 2100, header dài 100 ký tự, một đối tượng lồng 40 tầng, một đối tượng lồng 20.000 tầng | Mốc không nhảy tới tương lai, lượt vẫn xong |
-| Cùng seam | Khôi phục Integration Service về bản sao lưu cũ rồi chạy `mark_ioc_restored`, với server TAXII sống và đang chết; tắt nguồn sau một lượt kéo đêm giao hỏng | Không lần giao nào đưa lại IoC nguồn đã gỡ hay thu hồi, không bật cờ giữ oan; server sống thì danh sách về đúng nguồn |
+| Cùng seam | Khôi phục Integration Service về bản sao lưu cũ rồi chạy `mark_ioc_restored`, với server TAXII sống và đang chết; tắt nguồn sau một lượt kéo đêm giao hỏng | Không lần giao nào đưa lại IoC nguồn đã gỡ hay thu hồi, không bật cờ giữ oan; lượt giao lại của nguồn tắt không gỡ IoC nào; server sống thì danh sách về đúng nguồn |
+| Cùng seam | Phiên bản mới nhất của 200 trong 1.180 chỉ dấu đang hỏng ở server, rồi khôi phục theo thủ tục | 200 giá trị của bản tốt cũ còn trong danh sách |
 | Cùng seam | Mất phản hồi của một lần giao | Lần kế giao bình thường; kéo phần mới và nút Áp vẫn chạy |
 | Cùng seam | Khôi phục Detection engine khi nguồn đang tắt và khi server TAXII đang chết | IoC trở lại sau lượt giao lại |
 | Cùng seam, các dòng còn lại của mục 43 | CA sai, sai tên, hết hạn; dừng PostgreSQL của Integration Service, Detection engine, Redpanda, Identity & Access; mất tệp khoá; giờ hẹn xa vì đồng hồ lùi; Integration Service dừng hẳn | Đúng mã và đúng hành vi ở mục 43; IoC đang có vẫn ra cảnh báo |
