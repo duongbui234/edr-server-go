@@ -2,6 +2,7 @@ package integrationservice
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -47,4 +48,17 @@ func TestOutliveKeepsItsOwnLimitWhileRunning(t *testing.T) {
 		synctest.Wait()
 		require.ErrorIs(t, out.Err(), context.DeadlineExceeded)
 	})
+}
+
+// listedValues chỉ nhận giá trị còn hạn, đi theo phiên bản mới rồi theo giá trị, nhiều nhất trần của nguồn.
+func TestListedValuesKeepsLiveValuesUpToTheCap(t *testing.T) {
+	at := func(hour int) time.Time { return time.Date(2026, 12, 1, hour, 0, 0, 0, time.UTC) }
+	live := func(value string, hour int) iocValue {
+		return iocValue{value: value, version: at(hour), liveVersion: sql.NullTime{Time: at(hour), Valid: true}}
+	}
+	values := []iocValue{{value: "het-han", version: at(9)}, live("c", 1), live("b", 2), live("a", 2)}
+
+	require.Equal(t, []string{"a", "b"}, listedValues(values, 2))
+	require.Equal(t, []string{"a", "b", "c"}, listedValues(values, 10))
+	require.NotNil(t, listedValues(nil, 10), "cột listed_values không nhận NULL")
 }

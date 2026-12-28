@@ -104,7 +104,8 @@ type iocDecision struct {
 	wouldRemove int      // Số sẽ mất nếu xác nhận; dùng khi held.
 	accepted    int      // Giá trị còn hạn đã giao.
 	inList      int      // Giá trị còn hạn của danh sách sau lần giao.
-	listed      []string // Giá trị danh sách có thể đang giữ sau lần giao (listedValues); dùng khi không held.
+	listed      []string // Giá trị danh sách có thể đang giữ sau lần giao (listedValues).
+	delivered   []string // Mọi giá trị của lần giao; dùng khi held.
 }
 
 // finishIocDecision ghi kết quả lần giao xác nhận trong giao dịch giao, nhả việc và commit. Vẫn giữ thì ghi số mới cho
@@ -120,6 +121,10 @@ func (s *Store) finishIocDecision(ctx context.Context, tx *sql.Tx, id, claim uui
 				held_current = $3, held_removing = $4, held_full_id = full_id, held_stale = false,
 				accepted = $5, in_list = $6, claim_id = NULL, claimed_until = NULL
 			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.current, done.wouldRemove, done.accepted, done.inList)
+		// Vẫn giữ phần gỡ thì phần thêm của lần giao này đã vào danh sách.
+		if err == nil {
+			err = addListedValues(ctx, tx, id, done.delivered, done.listed)
+		}
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE ioc_source_state SET held_since = NULL, held_current = NULL, held_removing = NULL,
 				held_full_id = NULL, held_stale = false, alerted_held = false, discarded_full_id = NULL, accepted = $3, in_list = $4,

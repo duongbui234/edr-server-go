@@ -83,14 +83,17 @@ type mirrorRow struct {
 	Vals        []string   `json:"vals"`        // Giá trị đã chuẩn hoá; không được là null.
 	Skipped     []string   `json:"skipped"`     // Mã lý do bỏ; không được là null.
 	Description string     `json:"description"` // Tối đa 500 ký tự.
+	// Capped: lượt đọc đã bỏ bớt giá trị của đối tượng vì trần. Đối tượng như vậy chỉ được thêm mới khi còn mang giá trị;
+	// đã có trong bản chép thì luôn được ghi đè, để phiên bản cũ không ở lại thay nó.
+	Capped bool `json:"capped"`
 }
 
 // mirrorPull là kết quả của một lượt kéo đã đọc, sẵn để ghi vào bản chép.
 type mirrorPull struct {
-	rows []mirrorRow    // Đối tượng đọc được, id không trùng.
-	seen []string       // Mọi id đọc được của lượt, gồm cả đối tượng hỏng.
-	bad  int            // Số đối tượng hỏng.
-	over map[string]int // id đối tượng → số giá trị lượt đọc không ghi vì trần của bản chép.
+	rows []mirrorRow // Đối tượng đọc được, id không trùng.
+	seen []string    // Mọi id đọc được của lượt, gồm cả đối tượng hỏng.
+	bad  int         // Số đối tượng hỏng.
+	over int         // Số giá trị lượt đọc không ghi vì trần của bản chép.
 }
 
 // applyIocMirror ghi một lượt kéo vào bản chép trong một giao dịch (mục 39.4).
@@ -101,7 +104,7 @@ type mirrorPull struct {
 //   - pull:           những gì đọc được.
 //   - maxValues:      số giá trị nhiều nhất bản chép giữ cho nguồn, từ đối tượng mới nhất.
 //
-// Trả số bị bỏ vì trần bản chép: mỗi giá trị, và mỗi đối tượng không có giá trị nào, tính một. errIocRunDropped khi
+// Trả số bị bỏ vì trần bản chép: mỗi giá trị, và mỗi đối tượng không có giá trị nào bị cắt ở bước ghi, tính một. errIocRunDropped khi
 // nguồn đã đổi: không ghi gì.
 func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion int, pull mirrorPull, maxValues int) (int, error) {
 	tx, err := s.lockingTx(ctx, toggleLockWait)
@@ -134,7 +137,9 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			SELECT $1, i.object_id, i.modified, i.revoked, i.valid_until, i.vals, i.skipped, i.description
 			FROM jsonb_to_recordset($2::jsonb)
 				AS i(object_id text, modified timestamptz, revoked boolean, valid_until timestamptz,
-					vals text[], skipped text[], description text)
+					vals text[], skipped text[], description text, capped boolean)
+			WHERE NOT i.capped OR cardinality(i.vals) > 0
+				OR EXISTS (SELECT 1 FROM ioc_source_object AS x WHERE x.source_id = $1 AND x.object_id = i.object_id)
 			ON CONFLICT (source_id, object_id) DO UPDATE SET
 				modified = EXCLUDED.modified, revoked = EXCLUDED.revoked, valid_until = EXCLUDED.valid_until,
 				vals = EXCLUDED.vals, skipped = EXCLUDED.skipped, description = EXCLUDED.description,
@@ -148,20 +153,6 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS seen(id) WHERE seen.id = o.object_id)`,
 			job.id, pull.seen); err != nil {
 			return 0, fmt.Errorf("bỏ đối tượng nguồn đã gỡ: %w", err)
-		}
-	}
-	// Phần lượt đọc không ghi vì trần. Đối tượng đang có bản cũ trong bản chép thì không đếm ở đây: bản đó còn lại,
-	// hoặc bị câu cắt bên dưới đếm.
-	var unwritten int
-	if len(pull.over) > 0 {
-		ids, values := make([]string, 0, len(pull.over)), make([]int64, 0, len(pull.over))
-		for id, n := range pull.over {
-			ids, values = append(ids, id), append(values, int64(n))
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(i.n), 0) FROM unnest($2::text[], $3::bigint[]) AS i(id, n)
-			WHERE NOT EXISTS (SELECT 1 FROM ioc_source_object AS o WHERE o.source_id = $1 AND o.object_id = i.id)`,
-			job.id, ids, values).Scan(&unwritten); err != nil {
-			return 0, fmt.Errorf("đếm phần không ghi vì trần: %w", err)
 		}
 	}
 	// Giữ từ đối tượng mới nhất, tới trần số đối tượng và trần số giá trị. Đối tượng không có giá trị (đã thu hồi,
@@ -193,7 +184,7 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 			RETURNING b.n
 		), narrowed AS (
 			UPDATE ioc_source_object AS o SET vals = b.keep FROM beyond AS b
-			WHERE o.source_id = $1 AND o.object_id = b.object_id AND b.keep IS NOT NULL
+			WHERE o.source_id = $1 AND o.object_id = b.object_id AND b.keep IS NOT NULL AND o.vals IS DISTINCT FROM b.keep
 			RETURNING b.n - cardinality(b.keep) AS n
 		) SELECT (SELECT coalesce(sum(greatest(n, 1)), 0) FROM gone) + (SELECT coalesce(sum(n), 0) FROM narrowed)`,
 		job.id, maxMirrorObjects, maxValues, source.ValidityDays).Scan(&cut); err != nil {
@@ -212,7 +203,7 @@ func (s *Store) applyIocMirror(ctx context.Context, job iocJob, contentVersion i
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("ghi bản chép nguồn IoC: %w", err)
 	}
-	return cut + unwritten, nil
+	return cut + pull.over, nil
 }
 
 // iocLoopTx mở giao dịch của vòng kéo: chờ khoá tối đa 30 giây, và bị đóng khi đứng yên quá idle.
@@ -226,6 +217,43 @@ func (s *Store) iocLoopTx(ctx context.Context, idle string) (*sql.Tx, error) {
 		return nil, fmt.Errorf("đặt hạn giao dịch: %w", err)
 	}
 	return tx, nil
+}
+
+// addListedValues ghi listed_values sau một lần giao không gỡ gì (bị giữ, hay giao lại để khôi phục): giá trị đang ghi mà
+// lần giao này còn mang, cộng những giá trị lần giao đưa vào danh sách.
+//
+// Tham số: tx là giao dịch giao; id là nguồn; delivered là mọi giá trị của lần giao; listed là listedValues của nó.
+// Trả lỗi khi không ghi được.
+func addListedValues(ctx context.Context, tx *sql.Tx, id uuid.UUID, delivered, listed []string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE ioc_source_state SET listed_values = ARRAY(
+			SELECT o.v FROM unnest(listed_values) AS o(v) JOIN unnest($2::text[]) AS d(v) ON d.v = o.v
+			UNION SELECT unnest($3::text[]))
+		WHERE source_id = $1`, id, delivered, listed); err != nil {
+		return fmt.Errorf("ghi giá trị danh sách đang giữ: %w", err)
+	}
+	return nil
+}
+
+// iocListed trả listed_values của một nguồn: những giá trị danh sách của nó có thể đang giữ. ctx là của lượt đang kéo.
+// errIocRunDropped khi nguồn đã bị xoá.
+func (s *Store) iocListed(ctx context.Context, id uuid.UUID) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT v FROM ioc_source_state, unnest(listed_values) AS v WHERE source_id = $1`, id)
+	if err != nil {
+		return nil, fmt.Errorf("đọc giá trị danh sách đang giữ: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, fmt.Errorf("đọc giá trị danh sách đang giữ: %w", err)
+		}
+		out = append(out, value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("đọc giá trị danh sách đang giữ: %w", err)
+	}
+	return out, nil
 }
 
 // lockForIocRun khoá FOR SHARE dòng nguồn rồi kiểm lượt đang chạy còn hợp lệ: đúng content_version, claim còn là của
@@ -340,7 +368,9 @@ type iocSuccess struct {
 	held     bool           // Detection engine đang giữ phần gỡ.
 	current  int            // Số đang được đối chiếu lúc bị giữ.
 	removing int            // Số sẽ mất nếu xác nhận.
-	listed   []string       // Giá trị danh sách có thể đang giữ sau lần giao (listedValues); chỉ dùng khi không bị giữ.
+	listed   []string       // Giá trị danh sách có thể đang giữ sau lần giao (listedValues).
+	// delivered là mọi giá trị của lần giao; chỉ dùng khi bị giữ, để biết giá trị cũ nào còn được giao.
+	delivered []string
 	// stale: cấu hình được lưu lại sau lúc lượt này đọc. Giữ giờ hẹn mà lời lưu (hay lần bật) đã đặt, để cấu hình
 	// mới có tác dụng ngay thay vì sau một chu kỳ.
 	stale bool
@@ -359,11 +389,16 @@ func finishIocPull(ctx context.Context, tx *sql.Tx, job iocJob, source iocSource
 				held_current = $2, held_removing = $3, held_full_id = full_id, held_stale = false
 			WHERE source_id = $1 AND (discarded_full_id IS NULL OR discarded_full_id IS DISTINCT FROM full_id)`,
 			job.id, done.current, done.removing)
+		// Phần gỡ bị giữ nhưng phần thêm thì không, nên danh sách đang có cả giá trị cũ lẫn mới. Chạy cả khi đợt giữ đã bị
+		// Administrator bỏ: Detection engine vẫn nhận phần thêm.
+		if err == nil {
+			err = addListedValues(ctx, tx, job.id, done.delivered, done.listed)
+		}
 	} else {
 		// alerted_held hạ cùng bản chờ, để đợt chờ sau được báo lại (mục 40). discarded_full_id cũng xoá: "Bỏ" nói về đợt
 		// giữ đã hết, còn đợt giữ mới trong cùng lần kéo toàn bộ phải hiện ra.
-		// Bị giữ thì danh sách còn nội dung cũ, nên listed_values chỉ đổi ở nhánh này. ELSE listed_values để hàng không bị
-		// ghi lại mảng lớn khi nội dung không đổi.
+		// Không bị giữ thì danh sách đúng bằng lần giao này. ELSE listed_values để hàng không bị ghi lại mảng lớn khi nội
+		// dung không đổi.
 		_, err = tx.ExecContext(ctx, `UPDATE ioc_source_state SET held_since = NULL, held_current = NULL,
 			held_removing = NULL, held_full_id = NULL, held_stale = false, alerted_held = false, discarded_full_id = NULL,
 			listed_values = CASE WHEN listed_values IS DISTINCT FROM $2::text[] THEN $2::text[] ELSE listed_values END

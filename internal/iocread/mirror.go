@@ -27,8 +27,8 @@ type Object struct {
 	Description string    // Như Indicator.Description.
 	Values      []Value   // Giá trị được nhận, không trùng; rỗng khi chỉ dấu hay mọi giá trị bị bỏ.
 	Skipped     []string  // Một mã cho mỗi chỉ dấu hay giá trị bị bỏ, theo thứ tự bảng 18.2.
-	// Over là số giá trị bị bỏ vì trần maxValues; khác 0 thì Values rỗng. Bên gọi không ghi mục này vào bản chép, và
-	// cũng không coi là nguồn đã gỡ nó.
+	// Over là số giá trị bị bỏ vì trần maxValues. Khác 0 thì Values chỉ còn những giá trị bên gọi xin giữ (keep); mục
+	// không vì thế mà thành "nguồn đã gỡ".
 	Over int
 }
 
@@ -38,7 +38,10 @@ type Object struct {
 // maxValues là số giá trị nhiều nhất được giữ trong kết quả, tính từ mục mới nhất; mục làm vượt trần và mọi mục cũ
 // hơn có giá trị chỉ còn số đếm ở Over. Không có trần thì một server trả nhiều đối tượng, mỗi cái 1.000 giá trị, làm
 // hết bộ nhớ của tiến trình (06.22 mục 37.4).
-func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable int) {
+//
+// keep là những giá trị mà mục vượt trần vẫn phải mang theo: danh sách của nguồn đang giữ chúng (nil: không có). Một
+// giá trị được giữ ngoài trần một lần cho mỗi hạn muộn hơn lần trước, và cả phần giữ thêm không quá maxValues.
+func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (out []Object, unreadable int) {
 	heads := make([]head, len(objects))
 	latest := map[string]int{} // id → vị trí của phiên bản được xét, cùng luật với Read.
 	for i, data := range objects {
@@ -62,6 +65,8 @@ func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable
 
 	index := map[string]int{} // id → vị trí trong out.
 	total := 0                // Số giá trị đã xét, gồm cả phần vượt trần.
+	capped := map[int]bool{}  // Vị trí trong out đã bị lọc vì trần: phần còn lại của nó không lọc lại.
+	carried := retention{keep: keep, spare: maxValues, expiry: map[string]time.Time{}, implicit: map[string]bool{}}
 	for _, i := range order {
 		h := &heads[i]
 		var one Object
@@ -98,11 +103,63 @@ func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable
 		entry := &out[at]
 		total += len(entry.Values) - before
 		if n := len(entry.Values); n > 0 && total > maxValues {
-			entry.Over += n
-			entry.Values = nil // Bỏ tham chiếu ngay: đây là chỗ chặn bộ nhớ.
+			from := 0 // Giá trị đã qua lần lọc trước của chính mục này thì ở lại.
+			if capped[at] {
+				from = before
+			}
+			capped[at] = true
+			fresh := entry.Values[from:]
+			entry.Values = append(slices.Clip(entry.Values[:from]), carried.pick(fresh, entry.ValidUntil)...)
+			entry.Over += n - len(entry.Values)
+			if len(entry.Values) == 0 {
+				entry.Values = nil // Bỏ tham chiếu ngay: đây là chỗ chặn bộ nhớ.
+			}
+		} else {
+			carried.note(entry.Values, entry.ValidUntil)
 		}
 	}
 	return out, unreadable
+}
+
+// retention nhớ giá trị đang giữ nào đã có mục mang theo, để phần giữ ngoài trần không phình vì những bản lặp.
+type retention struct {
+	keep     map[string]bool      // Giá trị bên gọi xin giữ.
+	spare    int                  // Số giá trị còn được giữ ngoài trần.
+	expiry   map[string]time.Time // Hạn muộn nhất do nguồn đặt đã có mục mang, theo giá trị.
+	implicit map[string]bool      // Đã có mục không đặt hạn mang giá trị; mục mới nhất cho hạn suy ra muộn nhất.
+}
+
+// note ghi rằng một mục có hạn until (zero: nguồn không đặt) đang mang values.
+func (r *retention) note(values []Value, until time.Time) {
+	for _, v := range values {
+		if !r.keep[v.Value] {
+			continue
+		}
+		if until.IsZero() {
+			r.implicit[v.Value] = true
+		} else if until.After(r.expiry[v.Value]) {
+			r.expiry[v.Value] = until
+		}
+	}
+}
+
+// pick trả những giá trị của values mà mục vượt trần còn phải mang: được xin giữ, và chưa có mục nào mang nó với hạn
+// không kém. until là hạn của mục (zero: nguồn không đặt).
+func (r *retention) pick(values []Value, until time.Time) []Value {
+	var out []Value
+	for _, v := range values {
+		later := !r.implicit[v.Value]
+		if !until.IsZero() {
+			later = until.After(r.expiry[v.Value])
+		}
+		if r.spare == 0 || !r.keep[v.Value] || !later {
+			continue
+		}
+		r.spare--
+		out = append(out, v)
+		r.note([]Value{v}, until)
+	}
+	return out
 }
 
 // readObject xét một phiên bản đã chọn bằng readIndicator, với bộ đếm riêng để biết lý do bỏ của đúng đối tượng này.

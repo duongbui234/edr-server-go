@@ -109,9 +109,12 @@ type Result struct {
 	Bad     int               // Phần tử không phải đối tượng hay lồng quá sâu.
 	Dropped int               // Đối tượng cũ hơn bị bỏ vì trần Limits.Objects.
 	DeepIDs []string          // id của đối tượng bị bỏ vì lồng quá sâu (đã tính trong Bad); tối đa Limits.Objects.
-	Pages   int               // Số trang đã đọc trọn vẹn.
-	Mark    string            // X-TAXII-Date-Added-Last lớn nhất đọc được, nguyên văn; rỗng khi không có.
-	Partial bool              // Dừng vì Query.MaxPages trong khi server còn trang.
+	// DroppedIDs là id của đối tượng bị bỏ vì trần Limits.Objects: server vẫn phát hành chúng, nên bên gọi không được coi
+	// là đã gỡ. Tối đa droppedIDFactor lần Limits.Objects id; phần tử không có id thì không có mặt.
+	DroppedIDs []string
+	Pages      int    // Số trang đã đọc trọn vẹn.
+	Mark       string // X-TAXII-Date-Added-Last lớn nhất đọc được, nguyên văn; rỗng khi không có.
+	Partial    bool   // Dừng vì Query.MaxPages trong khi server còn trang.
 }
 
 // Client đọc collection TAXII. Dùng lại được cho nhiều lượt cùng lúc.
@@ -167,7 +170,7 @@ func (c *Client) Read(ctx context.Context, endpoint Endpoint, query Query) (Resu
 	for _, item := range kept.items {
 		result.Objects = append(result.Objects, item.raw)
 	}
-	result.Dropped = kept.dropped
+	result.Dropped, result.DroppedIDs = kept.dropped, kept.droppedIDs
 	return result, err
 }
 
@@ -357,6 +360,12 @@ func (s *session) get(ctx context.Context, target string, collection bool) ([]by
 	}
 	// Body đã được http.Transport giải nén gzip, nên trần này chặn cả "bom" nén.
 	body, err := io.ReadAll(io.LimitReader(response.Body, s.limits.PageBytes+1))
+	if err == nil {
+		// Hạn hết trong lúc đọc thì thân có thể bị cắt mà ReadAll không báo lỗi: đóng kết nối TLS gửi close_notify
+		// trước khi đóng TCP, server đáp kịp đoạn kết thúc thân. Không xét ở đây thì thân cụt bị báo là "không phải
+		// TAXII" thay vì quá hạn.
+		err = ctx.Err()
+	}
 	if err != nil {
 		return nil, nil, transportError(ctx, err)
 	}
@@ -466,16 +475,23 @@ func parseRetryAfter(header http.Header) time.Duration {
 	return min(max(at.Sub(now), 0), maxRetryAfter)
 }
 
+// droppedIDFactor: số id của đối tượng bị bỏ được nhớ lại, tính theo số lần trần đối tượng. 1.000.000 id phủ mọi
+// collection thật vừa trong Limits.TotalBytes, còn server trả vô số đối tượng tí hon không làm bộ nhớ và câu SQL nhận id
+// lớn mãi. id vượt phần này coi như không thấy, nên lượt kéo toàn bộ gỡ chúng và chốt mất quá nửa vẫn đứng sau.
+const droppedIDFactor = 10
+
 // keeper giữ tối đa limit đối tượng, mới nhất theo modified (06.22 mục 37.4).
 type keeper struct {
-	limit   int        // Trần số đối tượng.
-	items   []keptItem // Có thể tới gần 2×limit giữa hai lần cắt.
-	dropped int        // Số đã bỏ.
+	limit      int        // Trần số đối tượng.
+	items      []keptItem // Có thể tới gần 2×limit giữa hai lần cắt.
+	dropped    int        // Số đã bỏ.
+	droppedIDs []string   // id của những đối tượng đã bỏ mà đọc được id.
 }
 
 // keptItem là một đối tượng đang giữ.
 type keptItem struct {
 	modified time.Time       // Phiên bản theo server; giờ không đọc được là giá trị rỗng, bị bỏ trước.
+	id       string          // id STIX; rỗng khi không đọc được.
 	raw      json.RawMessage // Bản sao JSON, không trỏ vào trang.
 }
 
@@ -485,6 +501,7 @@ func (k *keeper) add(raw []byte) {
 	var head struct {
 		Type     string `json:"type"`     // Loại đối tượng STIX.
 		Modified string `json:"modified"` // Phiên bản, để giữ bản mới khi chạm trần.
+		ID       string `json:"id"`       // Để báo lại khi đối tượng bị bỏ vì trần.
 	}
 	// Trường sai kiểu thì để rỗng; đối tượng được giữ cho iocread đếm là hỏng.
 	_ = json.Unmarshal(raw, &head)
@@ -492,7 +509,7 @@ func (k *keeper) add(raw []byte) {
 		return
 	}
 	modified, _ := time.Parse(time.RFC3339Nano, head.Modified) // Sai thì là giờ rỗng.
-	k.items = append(k.items, keptItem{modified: modified, raw: slices.Clone(raw)})
+	k.items = append(k.items, keptItem{modified: modified, id: head.ID, raw: slices.Clone(raw)})
 	if len(k.items) >= 2*k.limit { // Cắt theo đợt để không phải sắp lại ở mỗi đối tượng.
 		k.trim()
 	}
@@ -505,6 +522,11 @@ func (k *keeper) trim() {
 	}
 	slices.SortStableFunc(k.items, func(a, b keptItem) int { return b.modified.Compare(a.modified) })
 	k.dropped += len(k.items) - k.limit
+	for _, item := range k.items[k.limit:] {
+		if item.id != "" && len(k.droppedIDs) < droppedIDFactor*k.limit {
+			k.droppedIDs = append(k.droppedIDs, item.id)
+		}
+	}
 	clear(k.items[k.limit:]) // Bỏ tham chiếu để bộ nhớ được thu hồi.
 	k.items = k.items[:k.limit]
 }

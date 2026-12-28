@@ -45,9 +45,13 @@ Sự kiện tới trước khi giá trị của nguồn có hiệu lực do đ�
 **Giới hạn còn lại.**
 
 - Bản chép đầy chỉ dấu không dùng được (tên miền, URL) có thể đẩy mã băm mới ra ngoài trần; mã băm đang ở danh sách thì không (06.22 mục 37.4).
-- Trần bộ nhớ của lượt đọc (100.000 đối tượng) cắt trước khi ghi: nguồn lớn hơn mức đó thêm ồ ạt thì giá trị đang giữ có thể bị tính là đã gỡ, và danh sách bị giữ để hỏi.
+- Detection engine đã commit mà Integration Service không ghi được thì `listed_values` thiếu giá trị vừa thêm cho tới lần giao kế (06.22 mục 39.4).
 - Nguồn đẩy nhiều giá trị mới hơn vẫn thay được cả danh sách mà không qua chốt, khi giá trị cũ vẫn còn được phát hành (06.17 mục 21.3, có từ trước).
 
 **Đã chạy.** `make check-fast` đạt. `go test -race -count=1 -p 1 -parallel 4` cho `test/integration/integrationservice` và `test/integration/detectionengine`: đạt; cho `test/integration`: trượt đúng một bài, `TestQuarantineStorm` (`Unavailable`), chạy riêng 10 lượt trượt 2. Bài đó thuộc Agent Management, không phụ thuộc gói nào ticket sửa; chưa chạy trên commit gốc. `make console-check`: 400 test đơn vị đạt, 360 test trình duyệt đạt, `machines.spec.ts:417` trượt một lượt lúc máy tải nặng rồi đạt khi chạy riêng. Không thêm tệp migration; review đã thêm cột `listed_values` vào `00003`, chưa phát hành. **Chưa chạy:** `make check`, lab Compose.
+
+**Review lại lần hai (29/12/2026), đã sửa.** (1) Trần 100.000 đối tượng của lượt đọc gỡ IoC đang ở danh sách mà không hỏi; giá trị phát lại bằng `id` mới cũng bị trần giá trị cắt. (2) Phiên bản cũ ở lại bản chép khi phiên bản mới nằm ngoài trần. (3) Lần giao bị giữ và lượt giao lại không ghi giá trị chúng thêm. (4) Quá hạn giữa thân phản hồi TAXII đôi khi báo "không hỗ trợ TAXII". Test mới: `ioc_loop_caps_test.go`, `TestObjectsKeepTheAskedValuesBeyondTheCap`, `TestListedValuesKeepsLiveValuesUpToTheCap`.
+
+**Chưa kiểm:** reviewer thấy câu cắt bản chép chạy trên 10 phút khi autovacuum tắt (thống kê của bộ lập kế hoạch cũ) trên nguồn 100.000 đối tượng.
 
 **Thứ tự nâng cấp:** như của đợt 3; hợp đồng giữa hai service không đổi.

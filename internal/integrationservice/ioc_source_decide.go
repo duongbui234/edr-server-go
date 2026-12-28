@@ -158,7 +158,7 @@ func (s *Server) applyHeldPull(ctx context.Context, actor *am.AdminActor, who ca
 	}
 	if err := s.store.finishIocDecision(txCtx, tx, id, claim, iocDecision{
 		held: resp.GetHeld(), current: int(resp.GetCurrent()), wouldRemove: int(resp.GetWouldRemove()),
-		accepted: liveValues(values), inList: int(resp.GetInList()), listed: listedValues(values, source.MaxIocs),
+		accepted: liveValues(values), inList: int(resp.GetInList()), listed: listedValues(values, source.MaxIocs), delivered: deliveredValues(values),
 	}, event); err != nil {
 		return 0, err
 	}

@@ -588,6 +588,10 @@ func TestReadKeepsTheNewestObjectsAndCountsTheRest(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"indicator--1", "indicator--2", "indicator--3", "indicator--4"}, ids(t, result.Objects))
 	require.Equal(t, total-4, result.Dropped)
+	// id của phần bị bỏ được báo lại, để bên gọi không coi chúng là đã gỡ.
+	require.Len(t, result.DroppedIDs, total-4)
+	require.Contains(t, result.DroppedIDs, "indicator--25")
+	require.NotContains(t, result.DroppedIDs, "indicator--1")
 }
 
 func TestReadCountsDeepObjectsAsBad(t *testing.T) {
