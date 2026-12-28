@@ -2,10 +2,10 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10) |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2) là bản nháp, chưa review, chưa duyệt.** |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
-| Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md) |
+| Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email) |
 
 **Thay đổi 28/12/2026** Bản đầu, cho Đợt 1 của Phase 5 (ticket 01). (1) **Đã chốt** (tự duyệt, 28/12/2026): mười hai điểm ở mục 1.2, sau ba vòng review độc lập (mục 18). Sửa theo: [danh mục](README.md), 04.3 v1.19 (mục 11.7, 12.1, 18), ADR 0017, 06.23 mục 1.2, ticket 04, 05, 07, 08, 09. Chưa sửa theo: 04.3 mục 8.1 và 12.2 (khi có mã), 06.19, `AGENTS.md`, `.golangci.yml`, `scripts/proto-sync.sh`, sửa cùng mã của ticket 02, 03, 09 và 10.
 
@@ -34,6 +34,8 @@
 **Thay đổi 28/12/2026** Theo ticket 10, nghiệm thu Đợt 1 (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Ngưỡng Q40 p95 ≤ 5 giây được đo ở `lab-siem`, ca 0: 600 bản tin rải đều, từ giờ trên topic tới lúc Filebeat đọc (`lab.read_at_ms`); bản cuối mang tiếng Việt, gạch đứng, dấu bằng, gạch chéo ngược và xuống dòng. Tên luật không chứa được xuống dòng (Detection engine và hợp đồng cảnh báo đều từ chối), nên xuống dòng chỉ thử ở giá trị tìm được. Sửa theo: mục 14. (2) Khôi phục PostgreSQL (mục 6.6) làm bằng `scripts/lab-restore.sh` với `EDR_RESTORE_SERVICE=integration-service`, `lab-smoke` chạy nó; khoá mã hoá bí mật không nằm trong database nên bản sao cũ vẫn mở được bí mật. Sửa theo: mục 6.6, 14. (3) Nâng cấp từ cuối Phase 4 và đường lùi của mục 13 có bài riêng `scripts/lab-upgrade-phase5-dot1.sh`. Cách nó bắt Identity & Access cũ gặp bản ghi kiểm toán của service: đưa consumer group về đầu topic `audit`. Sửa theo: mục 14. Chưa sửa theo: không.
 
 **Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 1 của ticket 10, bốn đường sai (tự duyệt, 28/12/2026). (1) Đóng sạch giữa lúc đang gửi lại không còn bỏ dòng đã xác nhận mà lượt gửi lại chưa tới; trước đó tắt đúng lúc ấy làm đoạn này không được gửi lại và không nằm trong khoảng nào. Sửa theo: mục 6.3, 14. (2) Bật lần đầu rồi tắt, bật lại trước khi luồng áp thì gửi từ lần bật đầu. Sửa theo: mục 6.1, 14. (3) Đồng hồ lùi sau một lần lỗi không còn làm SIEM đã chạy lại bị coi là chưa xác nhận. Sửa theo: mục 8, 14. (4) Dừng service: hai kết nối SIEM dừng cùng lúc; việc nhận ra mạng EDR dừng được và không giữ kết quả làm dở. Sửa theo: mục 4.2, 6.3, 14.
+
+**Thay đổi 28/12/2026** Ticket 11: thêm phần email vào cuối (mục 19–32), **bản nháp, chưa review, chưa duyệt**; mục 1–18 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ20–Đ31 ở mục 19.2; Đ13–Đ19 ở [06.19 mục 16.2](19-alert-management.md#162-điểm-duyệt-của-phần-quy-tắc). Sửa theo: 06.19 mục 16–29. Chưa sửa theo: 04.3, 06.23 mục 1.2, README của thư mục, ticket 12–18 (chờ duyệt).
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -1037,3 +1039,1212 @@ Ngày 28/12/2026.
 - **Sau tắt, bật lại và gửi lại (ticket 08, 28/12/2026):** test tích hợp với PostgreSQL, Redpanda v26.3.1 và máy chủ TLS của test, xét theo ID tới bộ nhận: tắt lúc còn dòng chưa xác nhận rồi gửi lại khoảng thì đủ ID; theo giờ đúng mức tối thiểu; bản mới không chậm đi khi đang gửi lại; giết tiến trình thì chạy tiếp; topic hết hạn giữa chừng thì `failed`. Trang Tích hợp kiểm bằng vitest và Playwright với API giả. Phần mới của `lab-smoke` chỉ kiểm cú pháp và biểu thức `jq` ở máy viết mã, chờ CI chạy.
 - **Sau biết SIEM hỏng (ticket 09, 28/12/2026):** test tích hợp với PostgreSQL, Redpanda v26.3.1 và máy chủ TLS của test, các mốc bằng đồng hồ tiêm: hỏng 14 phút không báo, quá 15 phút đúng một cảnh báo Trung bình; chập chờn không sinh loạt; SIEM không đóng theo vẫn có cảnh báo; SIEM tắt không báo, kể cả khi topic tạo lại lúc đó; tồn 5 ngày một cảnh báo Cao, dòng gửi lại không tính; bản ghi không đọc được, luồng chờ khoá gửi và luồng kẹt ở database đều không còn "Đang gửi"; giết service quanh lúc đưa outbox vẫn một cảnh báo. Tài khoản giới hạn nhóm xem được (test Alert Management). Trang Tích hợp kiểm bằng vitest và Playwright với API giả. Chưa thử: Redpanda ngừng hẳn (hành vi ở mục 12 suy từ mã). Phần mới của `lab-smoke` mới kiểm cú pháp, chờ CI chạy.
 - **Nghiệm thu Đợt 1 (ticket 10, 28/12/2026):** thêm test tích hợp cho tên đổi sang địa chỉ bị chặn khi luồng đang gửi, khôi phục bản sao cũ (cấu hình và vị trí lùi, gửi lại trùng ID) và lần gửi lại còn `running` trong bản sao. Ca gõ bàn phím của `lab-console` chạy được với API giả ở máy phát triển. Cấu hình Filebeat với `lab.read_at_ms` và các hàm đo của `lab-siem` chạy được với Filebeat 9.5.9 trong container rời. **Chưa chạy trên lab Compose:** bước mới của `lab-smoke`, ca 0 của `lab-siem`, `phase5.spec.ts` và `lab-upgrade-phase5-dot1.sh`; chờ CI.
+
+## 19. Email (Đợt 2): mục tiêu và ranh giới
+
+Mục 19–32 là phía gửi của phần email, Đợt 2 của Phase 5 ([ticket 11](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md)). Quy tắc và việc quyết định cảnh báo nào cần email ở [06.19 mục 16–29](19-alert-management.md#16-email-mục-tiêu-và-ranh-giới), kèm [ví dụ xuyên suốt](19-alert-management.md#17-email-ví-dụ-xuyên-suốt) dùng chung. **Bản nháp, chưa review, chưa duyệt.** Phần đã duyệt của tài liệu này (mục 1–18) không đổi.
+
+Integration Service giữ cấu hình máy chủ email (SMTP), hàng chờ, việc gửi và lịch sử gửi. Nó không xét quy tắc và không đọc database của Alert Management.
+
+**Phần dễ sai nhất** là gửi bằng một giao thức mà câu "đã nhận" có thể mất trên đường về (mục 22), và không để một cảnh báo nằm mãi trong hàng chờ mà không ai biết (mục 24).
+
+Ngoài phạm vi: đọc thư trả lại (bounce), ký DKIM, đính kèm, thư HTML, OAuth2 (Q37).
+
+### 19.1 Đã chốt
+
+| Q (Phase 5) | Điều đã chốt | Ở đâu |
+| --- | --- | --- |
+| Q7 | Nghiêm trọng gửi ngay. Mức khác gom 5 phút (chỉnh 1–5) thành một email cho mỗi quy tắc. Quá 10 email gửi ngay trong 10 phút thì phần sau cũng gom | 22.1 |
+| Q9 | Thư ghi tên luật, mức độ, Máy, nhóm, số lần, giờ và liên kết Console dựng từ `EDR_API_GATEWAY_ORIGIN`. Không ghi IP, tài khoản, đường dẫn, mã băm | 23 |
+| Q19 | Cảnh báo hệ thống mức Trung bình khi SMTP hỏng quá 15 phút | 24 |
+| Q21 | Máy chủ email hỏng thì thử lại 24 giờ, khi thông thì gộp phần chờ thành một email cho mỗi quy tắc; quá 24 giờ ghi "không gửi được"; lịch sử giữ 30 ngày | 22.3, 22.5 |
+| Q28, Q29 | TLS bắt buộc; chặn loopback, link-local và mạng EDR | 21.1 |
+| Q36 | Cảnh báo đã đóng trước lúc gửi thì bỏ khỏi email gom; email rỗng không gửi | 22.2 |
+| Q37, Q39 | Tên và mật khẩu, hoặc không đăng nhập. Bí mật mã hoá bằng tệp khoá | 21.3 |
+| Q40 | Lab: cảnh báo Nghiêm trọng tới máy chủ thư giả p95 ≤ 60 giây; giết Alert Management và Integration Service lúc đang gửi không mất thư, chỉ trùng khi dừng giữa lúc máy chủ nhận và lúc ghi "đã gửi" | 29 |
+
+### 19.2 Điểm duyệt của phần gửi
+
+Đề xuất của người viết, chưa chốt. Đ13–Đ19 ở [06.19 mục 16.2](19-alert-management.md#162-điểm-duyệt-của-phần-quy-tắc).
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ20 | TLS ngay (cổng 465) hoặc STARTTLS **bắt buộc** (587, 25). Máy chủ không nhận STARTTLS thì lỗi, không bao giờ gửi rõ. Không dùng chứng chỉ phía EDR cho SMTP | Kẻ đứng giữa gỡ STARTTLS là đọc được mật khẩu và nội dung cảnh báo |
+| Đ21 | SMTP có công tắc Bật như SIEM. Chưa khai hay đang tắt thì email **xếp hàng chờ**, quá 24 giờ ghi "không gửi được", và chờ quá 15 phút thì có cảnh báo hệ thống | Bỏ ngay lúc chưa bật thì quy tắc đặt trước khi khai máy chủ mất cảnh báo trong im lặng |
+| Đ22 | Trần 10 email gửi ngay trong 10 phút tính **cho mỗi quy tắc** | Tính chung cả hệ thống thì một quy tắc ồn đẩy cảnh báo Nghiêm trọng của đội khác vào email gom, chậm tới 5 phút. Cái giá: R quy tắc cùng khớp thì tối đa 10 × R thư trong 10 phút |
+| Đ23 | Cửa sổ gom bắt đầu lúc Integration Service lưu cảnh báo đầu tiên của quy tắc mà chưa có email gom đang mở. Một email liệt kê tối đa 100 cảnh báo, phần còn lại đếm theo mức độ | Tính từ lúc khớp thì hàng chờ bên Alert Management làm cửa sổ hết hạn ngay khi tới. Không trần thì một đợt 10.000 cảnh báo thành một thư vài MB, máy chủ thư từ chối và mất cả |
+| Đ24 | Lỗi tạm thời: mỗi quy tắc dồn phần chưa gửi vào **một** email chờ, thử lại giãn 10 tới 60 giây. Email mà máy chủ **có thể đã nhận** giữ nguyên nội dung và gửi lại riêng, nên sau sự cố một quy tắc có thể nhận hai thư | Gửi lại từng thư thì hết sự cố là một loạt thư (trái Q21). Đổi nội dung thư có thể đã tới thì máy chủ loại theo `Message-ID` bỏ bản mới, cảnh báo mới thêm vào mất không dấu vết |
+| Đ25 | Người nhận lấy theo quy tắc **lúc gửi**. Sửa, tắt hay xoá quy tắc không huỷ email đã xếp; muốn chặn một địa chỉ thì sửa danh sách trước | Chốt người nhận lúc khớp thì gỡ một địa chỉ sai không chặn được thư đang chờ |
+| Đ26 | "Không gửi được" nghĩa là 15 phút không thư nào tới được ai, kể cả khi máy chủ từ chối mọi người nhận; thêm một lượt thăm dò 5 phút một lần. Tên cảnh báo "Không gửi được email" (rộng hơn câu chữ Q19) | Chỉ xét lỗi nối thì sai địa chỉ hay cấm chuyển tiếp làm mất thư mà không ai biết |
+| Đ27 | Lịch sử thêm kết quả **"bỏ vì cảnh báo đã đóng"** và thư báo nhóm bị xoá (ticket 17 nêu năm kết quả). Thư chờ quá 24 giờ (Q21) ghi **"không gửi được"**, lý do `EXPIRED`; "bỏ vì quá cũ" chỉ dành cho bản tin đã quá 24 giờ lúc tới (Q35) | Cảnh báo bị lọc theo Q36 biến khỏi lịch sử, không trả lời được "vì sao tôi không nhận thư". Ghi thư hết hạn là "quá cũ" thì một lần máy chủ thư hỏng trông như dữ liệu cũ và không được đếm là lỗi |
+| Đ28 | Khôi phục PostgreSQL của Integration Service: thư chờ trong bản sao lưu được đánh dấu "có thể trùng" rồi gửi; đối soát giao lại phần mất (mục 22.6) | Không đánh dấu thì thư trùng mà lịch sử nói "đã gửi"; bỏ hết thư chờ thì mất cảnh báo |
+| Đ29 | Giờ trong thư theo `EDR_INTEGRATION_SERVICE_TIMEZONE`, mặc định `Asia/Ho_Chi_Minh` | Ghi UTC thì người trực đọc lệch 7 giờ |
+| Đ30 | Cấu hình SMTP, quy tắc email và lịch sử gửi chỉ cho Administrator **có phạm vi toàn bộ nhóm** | Administrator bị giới hạn nhóm tự gửi được cảnh báo của nhóm khác tới hộp thư của mình |
+| Đ31 | Mọi lỗi ở đường (nối, TLS, chào, đăng nhập, `MAIL FROM`) và lỗi người nhận mã `5.7.x` (cấm chuyển tiếp, chính sách) là **tạm thời**, thử lại tới 24 giờ | Cấu hình sai phía máy chủ thư biến mọi cảnh báo thành "không gửi được" vĩnh viễn trong vài phút, sửa xong không còn gì để gửi |
+
+## 20. Email: dữ liệu
+
+Migration `internal/integrationservice/migrations/00002_email.sql`, chỉ thêm bảng. Mọi mốc giờ dùng để xét cửa sổ do code truyền vào từ đồng hồ tiêm (`CODING_STANDARDS.md`, "Đồng hồ tiêm vào").
+
+```sql
+-- Máy chủ email, đúng một dòng. Chỉ API ghi.
+CREATE TABLE smtp_config (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), -- Một máy chủ; CHECK chặn dòng thứ hai.
+  version bigint NOT NULL CHECK (version >= 1), -- Tăng mỗi lần lưu; người lưu dựa trên bản cũ bị từ chối.
+  host text NOT NULL CHECK (char_length(host) BETWEEN 1 AND 253), -- Tên máy hoặc IP; cũng là tên chứng chỉ phải khớp.
+  port integer NOT NULL CHECK (port BETWEEN 1 AND 65535), -- Thường 465, 587 hay 25.
+  tls_mode text NOT NULL CHECK (tls_mode IN ('implicit', 'starttls')), -- Cách lên TLS (Đ20).
+  ca_pem text, -- CA nội bộ; NULL thì tin CA hệ thống.
+  username text CHECK (char_length(username) BETWEEN 1 AND 254), -- NULL: không đăng nhập (Q37).
+  password_sealed bytea, -- Mật khẩu đã mã hoá (mục 21.3).
+  key_version text, -- Tệp khoá đã dùng.
+  from_address text NOT NULL CHECK (char_length(from_address) BETWEEN 3 AND 254), -- Địa chỉ gửi và MAIL FROM.
+  enabled boolean NOT NULL DEFAULT false, -- false: email xếp hàng chờ (Đ21).
+  updated_at timestamptz NOT NULL, -- Lần lưu gần nhất.
+  updated_by uuid NOT NULL, -- Người lưu.
+  CHECK ((username IS NULL) = (password_sealed IS NULL)), -- Tên và mật khẩu đi cặp.
+  CHECK ((password_sealed IS NULL) = (key_version IS NULL))
+);
+
+-- Tình trạng gửi, đúng một dòng. Luồng gửi, vòng theo dõi và API ghi.
+CREATE TABLE smtp_status (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), -- Một dòng.
+  last_success_at timestamptz, -- Lần gần nhất máy chủ nhận một thư.
+  last_probe_at timestamptz, -- Lần thăm dò gần nhất.
+  link_failing_since timestamptz, -- Không nối hay đăng nhập được từ lúc nào; NULL: đường đang thông.
+  delivery_failing_since timestamptz, -- Lần thử đầu tiên không tới được ai kể từ lần thành công gần nhất.
+  healthy_since timestamptz, -- Không còn gì hỏng từ lúc nào.
+  last_error_code text NOT NULL DEFAULT '', -- Mã ở mục 21.2; không bao giờ là câu của máy chủ.
+  last_error_at timestamptz, -- Giờ của mã trên.
+  alerted boolean NOT NULL DEFAULT false, -- true: đã xếp cảnh báo hệ thống cho đợt này.
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp() -- Nhịp của vòng theo dõi; cũ quá 1 phút là "không rõ".
+);
+INSERT INTO smtp_status (id) VALUES (1);
+
+-- Bản chép phần của quy tắc mà việc gửi cần. Alert Management ghi đè qua mỗi lần giao.
+CREATE TABLE email_rule_copy (
+  rule_id uuid PRIMARY KEY, -- ID quy tắc; cũng là khoá tuần tự hoá mọi thay đổi email của quy tắc.
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100), -- Tên để ghi trong thư.
+  recipients text[] NOT NULL CHECK (cardinality(recipients) BETWEEN 1 AND 20), -- Người nhận hiện tại (Đ25).
+  digest_minutes smallint NOT NULL CHECK (digest_minutes BETWEEN 1 AND 5), -- Độ dài cửa sổ gom.
+  as_of timestamptz NOT NULL -- Giờ Alert Management đọc quy tắc; bản cũ hơn bị bỏ.
+);
+
+-- Một thư, hoặc một dòng ghi vì sao không có thư. Đây cũng là lịch sử gửi.
+CREATE TABLE email (
+  email_id uuid PRIMARY KEY, -- Cũng là phần trước @ của Message-ID; gửi lại giữ nguyên.
+  rule_id uuid NOT NULL REFERENCES email_rule_copy, -- Quy tắc; bản chép không bao giờ xoá.
+  rule_name text NOT NULL, -- Tên lúc tạo; đổi tên hay xoá quy tắc không đổi lịch sử.
+  kind text NOT NULL CHECK (kind IN ('immediate', 'digest', 'notice', 'dropped')), -- Gửi ngay, gom, báo nhóm xoá, ghi việc bỏ.
+  state text NOT NULL -- Mục 22.4.
+    CHECK (state IN ('waiting', 'sending', 'committing', 'sent', 'failed', 'too_old', 'closed')),
+  notice_group text, -- Tên nhóm đã xoá; chỉ có ở thư báo.
+  absorbing boolean NOT NULL DEFAULT false, -- true: cảnh báo mới của quy tắc dồn vào thư này.
+  frozen boolean NOT NULL DEFAULT false, -- true: máy chủ có thể đã giữ thư; không đổi nội dung nữa (Đ24).
+  possibly_duplicate boolean NOT NULL DEFAULT false, -- true: có người có thể nhận hai lần.
+  created_at timestamptz NOT NULL, -- Giờ tạo; thứ tự lịch sử và trần 10 thư trong 10 phút.
+  due_at timestamptz NOT NULL, -- Sớm nhất được gửi: hết cửa sổ gom hay hết lúc giãn.
+  attempts integer NOT NULL DEFAULT 0, -- Số lần đã giành để gửi; cũng là thẻ rào của lượt gửi.
+  error_code text NOT NULL DEFAULT '', -- Lỗi của lượt gần nhất, hoặc lý do bỏ.
+  finished_at timestamptz, -- Có khi và chỉ khi đã kết thúc; hạn lưu 30 ngày tính từ đây.
+  CHECK ((state IN ('sent', 'failed', 'too_old', 'closed')) = (finished_at IS NOT NULL)),
+  CHECK (NOT absorbing OR state = 'waiting'), -- Thư đang gửi không nhận thêm.
+  CHECK ((kind = 'notice') = (notice_group IS NOT NULL)),
+  CHECK (kind <> 'dropped' OR state IN ('failed', 'too_old', 'closed'))
+);
+CREATE UNIQUE INDEX email_absorbing ON email (rule_id) WHERE absorbing; -- Nhiều nhất một thư đang dồn cho mỗi quy tắc.
+CREATE INDEX email_due ON email (due_at) WHERE state = 'waiting'; -- Luồng gửi và đợt quét 24 giờ.
+CREATE INDEX email_history ON email (created_at DESC, email_id DESC); -- Lịch sử, phân trang theo khoá.
+CREATE INDEX email_rule_history ON email (rule_id, created_at DESC); -- Lọc theo quy tắc, đếm thư gửi ngay.
+CREATE INDEX email_finished ON email (finished_at) WHERE finished_at IS NOT NULL; -- Dọn theo hạn.
+
+-- Một cảnh báo đã khớp một quy tắc. Khoá chính là chỗ loại trùng của cả đường giao (Đ14).
+CREATE TABLE email_item (
+  rule_id uuid NOT NULL, -- Quy tắc.
+  alert_id bytea NOT NULL CHECK (octet_length(alert_id) = 32), -- ID cảnh báo 32 byte.
+  email_id uuid NOT NULL REFERENCES email ON DELETE CASCADE, -- Thư (hay dòng bỏ) đang chứa nó.
+  severity_id smallint NOT NULL CHECK (severity_id BETWEEN 2 AND 5), -- Mức, chỉ tăng.
+  detection_name text NOT NULL CHECK (char_length(detection_name) BETWEEN 1 AND 200), -- Tên luật.
+  machine_count integer NOT NULL CHECK (machine_count >= 0), -- Tổng số Máy lúc khớp.
+  hostnames text[] NOT NULL CHECK (cardinality(hostnames) <= 10), -- Tên tối đa 10 Máy.
+  group_names text[] NOT NULL CHECK (cardinality(group_names) <= 10), -- Tên nhóm của các Máy đó.
+  event_count bigint NOT NULL, -- "Số lần" lúc khớp.
+  first_seen_at timestamptz NOT NULL, -- Giờ phát sinh đầu.
+  last_seen_at timestamptz NOT NULL, -- Giờ phát sinh cuối.
+  matched_at timestamptz NOT NULL, -- Lúc khớp, đồng hồ PostgreSQL của Alert Management; hạn 24 giờ.
+  closed boolean NOT NULL, -- Cảnh báo đang đóng (Q36).
+  changed_at timestamptz NOT NULL, -- Mốc của lần đổi mức hay đóng; cập nhật cũ hơn bị bỏ.
+  PRIMARY KEY (rule_id, alert_id)
+);
+CREATE INDEX email_item_email ON email_item (email_id); -- Dựng nội dung, dồn thư, xoá theo thư.
+
+-- Người nhận của một thư và kết quả từng người.
+CREATE TABLE email_recipient (
+  email_id uuid NOT NULL REFERENCES email ON DELETE CASCADE, -- Thư.
+  address text NOT NULL CHECK (char_length(address) BETWEEN 3 AND 254 AND address = lower(address)), -- Chữ thường.
+  state text NOT NULL CHECK (state IN ('pending', 'accepted', 'rejected')), -- Chưa gửi được, máy chủ đã nhận, bị từ chối hẳn.
+  smtp_code integer, -- Mã ba chữ số của máy chủ; NULL khi chưa tới lượt.
+  detail text NOT NULL DEFAULT '', -- Mã cố định ở mục 21.2.
+  PRIMARY KEY (email_id, address)
+);
+CREATE INDEX email_recipient_address ON email_recipient (address, email_id); -- Tìm lịch sử theo người nhận.
+
+GRANT SELECT, INSERT, UPDATE ON smtp_config, email_rule_copy TO integration_service_runtime; -- Không xoá.
+GRANT SELECT, UPDATE ON smtp_status TO integration_service_runtime; -- Dòng đã có từ migration.
+GRANT SELECT, INSERT, UPDATE, DELETE ON email, email_item, email_recipient TO integration_service_runtime; -- Dồn và dọn cần xoá.
+```
+
+`Down` xoá sáu bảng theo thứ tự ngược. `alert_outbox` của `00001` nhận thêm `connection = 'smtp'`, không đổi lược đồ.
+
+## 21. Email: kết nối tới máy chủ
+
+### 21.1 TLS và đăng nhập
+
+Đi qua `outbound.Dialer` như SIEM, nên địa chỉ bị chặn của mục 4.2 và `TCP_USER_TIMEOUT` áp nguyên. `Dialer` cần hai thay đổi:
+
+- **Không đọc thử sau bắt tay.** Máy chủ SMTP chào trước; bước đọc thử của mục 4.1 sẽ nuốt mất lời chào. Với SMTP, lỗi bắt tay muộn tự lộ ở lần đọc đầu.
+- **Nối TCP rõ** (`DialPlain`) cho STARTTLS, cùng kiểm địa chỉ.
+
+Dùng `net/smtp` của thư viện chuẩn:
+
+1. Chế độ `implicit`: bắt tay TLS rồi mới đọc lời chào. Chế độ `starttls`: đọc lời chào, `EHLO`, đòi phần mở rộng `STARTTLS` (không có thì `STARTTLS_UNAVAILABLE`), rồi `StartTLS`. Byte máy chủ gửi thêm trước bắt tay bị bỏ cùng bộ đệm cũ, nên không chèn được lệnh vào phiên đã mã hoá.
+2. Cấu hình TLS như mục 4.1: từ TLS 1.2, `ServerName` là `host`, CA đã khai hoặc CA hệ thống, không có tuỳ chọn bỏ kiểm.
+3. `EHLO` dùng tên máy của `EDR_API_GATEWAY_ORIGIN`.
+4. Có `username` thì chỉ đăng nhập **sau** TLS, bằng `PLAIN`, không có thì `LOGIN`; máy chủ không nêu cơ chế nào trong hai thì `AUTH_UNSUPPORTED`, không gửi tiếp mà không đăng nhập. Cơ chế đăng nhập tự viết nhận mật khẩu là `[]byte` để `clear` được; `smtp.PlainAuth` đòi `string` nên không dùng.
+
+Nối có hạn 10 giây; cả một phiên có hạn 2 phút đặt trên kết nối. Huỷ ngữ cảnh thì đóng kết nối.
+
+### 21.2 Mã lỗi
+
+Không lưu, không hiện câu trả lời của máy chủ thư: nó thường chứa địa chỉ và IP. Lưu mã cố định và mã SMTP ba chữ số.
+
+| Bước | Trả lời | Mã | Xử lý |
+| --- | --- | --- | --- |
+| Nối, TLS | lỗi | các mã của mục 4.3, thêm `STARTTLS_UNAVAILABLE` | Tạm thời, lỗi đường |
+| Lời chào, `EHLO` | khác 2xx | `SMTP_GREETING_FAILED` | Tạm thời, lỗi đường |
+| Đăng nhập | không có cơ chế; bị từ chối | `AUTH_UNSUPPORTED`; `AUTH_FAILED` | Tạm thời, lỗi đường |
+| `MAIL FROM` | khác 2xx | `SENDER_REJECTED` | Tạm thời, lỗi đường (Đ31) |
+| `RCPT TO` | 4xx, hoặc 552 | `SMTP_TEMPORARY` | Tạm thời cho người đó |
+| `RCPT TO` | 5xx kèm `5.7.x` | `RELAY_DENIED` | Tạm thời cho người đó (Đ31) |
+| `RCPT TO` | 5xx khác | `RECIPIENT_REJECTED` | Bỏ người đó |
+| `DATA`, sau dấu chấm | 4xx | `SMTP_TEMPORARY` | Tạm thời; máy chủ chưa nhận |
+| `DATA`, sau dấu chấm | 5xx | `MESSAGE_REJECTED` | Vĩnh viễn |
+| Sau dấu chấm | đứt hay quá hạn | `CONNECTION_LOST` | Không biết: đóng băng, có thể trùng |
+
+Mã ngoài phiên: `EXPIRED` (chờ quá 24 giờ), `NOT_CONFIGURED`, `DISABLED`, `SECRET_UNREADABLE`.
+
+"Lỗi đường" đặt `link_failing_since`; các lỗi còn lại chứng tỏ đường đang thông.
+
+### 21.3 Bí mật
+
+Mật khẩu SMTP mã hoá như khoá phía EDR của mục 4.4, AAD `edr:integration:smtp:password:<host>:<port>:<sha256 CA>:<username>`. Đổi host, cổng, CA hay tên đăng nhập thì phải nhập lại mật khẩu (`SECRET_REQUIRED`, Đ1). Mật khẩu đi từ Console tới service dạng `bytes`, không qua `string` ở phía server, `clear` ở mọi nhánh, không vào log, kiểm toán hay phản hồi.
+
+## 22. Email: hàng chờ và trạng thái
+
+Mọi giao dịch đổi thư của một quy tắc khoá dòng `email_rule_copy` của quy tắc đó trước (`FOR UPDATE`, theo thứ tự `rule_id`), nên việc nhận từ Alert Management, việc gửi và việc quét hạn không chen nhau.
+
+### 22.1 Nhận từ Alert Management
+
+`DeliverEmailMatches` là **một** giao dịch; chỉ khi commit xong mới trả thành công.
+
+```sql
+-- name: upsert_rule
+-- Một lần cho mỗi quy tắc trong yêu cầu, theo thứ tự rule_id. $1: rule_id; $2: tên; $3: người nhận; $4: phút gom; $5: rules_as_of.
+INSERT INTO email_rule_copy (rule_id, name, recipients, digest_minutes, as_of)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (rule_id) DO UPDATE SET name = EXCLUDED.name, recipients = EXCLUDED.recipients,
+  digest_minutes = EXCLUDED.digest_minutes, as_of = EXCLUDED.as_of
+WHERE email_rule_copy.as_of < EXCLUDED.as_of; -- Bản đọc trước không đè bản đọc sau.
+```
+
+```sql
+-- name: lock_rules
+-- $1: mọi quy tắc yêu cầu đụng tới.
+SELECT rule_id, name, recipients, digest_minutes FROM email_rule_copy
+WHERE rule_id = ANY ($1::uuid[]) ORDER BY rule_id FOR UPDATE;
+```
+
+```sql
+-- name: missing_keys
+-- $1, $2: khoá (rule_id, alert_id). Trả khoá chưa có: dùng khi nhận và khi đối soát.
+SELECT k.rule_id, k.alert_id
+FROM unnest($1::uuid[], $2::bytea[]) AS k (rule_id, alert_id)
+LEFT JOIN email_item i ON i.rule_id = k.rule_id AND i.alert_id = k.alert_id
+WHERE i.rule_id IS NULL;
+```
+
+Service không từ chối lô vì nội dung chuỗi: tên nào cũng được làm sạch và cắt theo trần của cột, để một tên lạ không làm cả hàng chờ kẹt. Chỉ khuôn sai (UUID, `alert_id` không đủ 32 byte, mức ngoài 2–5) mới là `INVALID_ARGUMENT`.
+
+Cảnh báo đã có khoá thì bỏ qua. Mỗi cảnh báo mới, theo thứ tự trong yêu cầu (mức cao trước), vào đúng một chỗ:
+
+1. `too_old` → dòng `dropped`, trạng thái `too_old`.
+2. `matched_at` cũ hơn 24 giờ 5 phút → dòng `dropped`, `failed`, mã `EXPIRED`. Năm phút là dung sai giữa hai đồng hồ.
+3. Quy tắc đang bị **giữ lại** → email đang dồn của quy tắc (chưa có thì tạo, hạn là bây giờ).
+4. Mức Nghiêm trọng và quy tắc có dưới 10 email gửi ngay trong 10 phút qua → email `immediate` mới, hạn là bây giờ.
+5. Còn lại → email đang dồn; chưa có thì tạo `digest` với hạn `bây giờ + digest_minutes` (Đ23).
+
+"Giữ lại" là: SMTP chưa khai hay đang tắt, đường đang lỗi, hoặc quy tắc có thư chưa gửi được lần nào đang chờ thử lại.
+
+```sql
+-- name: place_state
+-- $1: quy tắc; $2: bây giờ trừ 10 phút; $3: bây giờ cộng 5 phút (thư "tạo ở tương lai" do đồng hồ lùi không chiếm trần mãi).
+SELECT
+  NOT coalesce((SELECT enabled FROM smtp_config WHERE id = 1), false)
+    OR (SELECT link_failing_since IS NOT NULL FROM smtp_status WHERE id = 1)
+    OR EXISTS (SELECT FROM email WHERE rule_id = $1 AND state = 'waiting' AND attempts > 0 AND NOT frozen) AS held,
+  (SELECT count(*) FROM email WHERE rule_id = $1 AND kind = 'immediate' AND created_at > $2 AND created_at <= $3)
+    AS recent_immediate;
+```
+
+```sql
+-- name: absorbing_email
+-- $1: quy tắc. Không dòng nào: chưa có thư đang dồn.
+SELECT email_id FROM email WHERE rule_id = $1 AND absorbing;
+```
+
+```sql
+-- name: new_email
+-- $1: ID mới; $2: quy tắc; $3: tên quy tắc; $4: immediate hay digest; $5: có dồn không; $6: bây giờ; $7: hạn gửi.
+INSERT INTO email (email_id, rule_id, rule_name, kind, state, absorbing, created_at, due_at)
+VALUES ($1, $2, $3, $4, 'waiting', $5, $6, $7);
+```
+
+```sql
+-- name: copy_recipients
+-- $1: thư; $2: quy tắc. Người nhận hiện tại của quy tắc.
+INSERT INTO email_recipient (email_id, address, state)
+SELECT $1, unnest(recipients), 'pending' FROM email_rule_copy WHERE rule_id = $2
+ON CONFLICT DO NOTHING;
+```
+
+```sql
+-- name: insert_item
+INSERT INTO email_item (rule_id, alert_id, email_id, severity_id, detection_name, machine_count, hostnames,
+  group_names, event_count, first_seen_at, last_seen_at, matched_at, closed, changed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
+```
+
+```sql
+-- name: dropped_record
+-- Gộp dòng bỏ theo quy tắc, lý do và giờ. $1: quy tắc; $2: too_old, failed hay closed; $3: bây giờ trừ 1 giờ.
+SELECT email_id FROM email
+WHERE rule_id = $1 AND kind = 'dropped' AND state = $2 AND created_at > $3
+ORDER BY created_at DESC LIMIT 1;
+```
+
+```sql
+-- name: new_record
+-- $1: ID mới; $2: quy tắc; $3: tên; $4: trạng thái; $5: bây giờ; $6: mã lý do.
+INSERT INTO email (email_id, rule_id, rule_name, kind, state, created_at, due_at, error_code, finished_at)
+VALUES ($1, $2, $3, 'dropped', $4, $5, $5, $6, $5);
+```
+
+Dòng `dropped` mới cũng chép người nhận (`copy_recipients`), để tìm lịch sử theo người nhận thấy được cả thư đã không gửi.
+
+Mục có `redelivery` thì thư nhận nó được đánh dấu `possibly_duplicate`.
+
+```sql
+-- name: flag_duplicate
+-- $1: thư.
+UPDATE email SET possibly_duplicate = true WHERE email_id = $1;
+```
+
+Cập nhật trạng thái và mức độ chỉ sửa mục đã có, không bao giờ thêm:
+
+```sql
+-- name: apply_update
+-- $1: quy tắc; $2: cảnh báo; $3: đang đóng; $4: mức; $5: changed_at.
+UPDATE email_item SET closed = $3, severity_id = greatest(severity_id, $4), changed_at = $5
+WHERE rule_id = $1 AND alert_id = $2 AND changed_at < $5 -- Cập nhật tới muộn không đè cái mới.
+RETURNING email_id, severity_id;
+```
+
+Mục vừa nhận mức 5 mà đang ở email dồn chưa thử lần nào, quy tắc không bị giữ lại và còn trong trần thì chuyển sang một email `immediate` mới (Đ19):
+
+```sql
+-- name: escalate_candidate
+-- $1: thư đang chứa mục. Có dòng: được phép chuyển.
+SELECT email_id FROM email
+WHERE email_id = $1 AND kind = 'digest' AND state = 'waiting' AND absorbing AND attempts = 0;
+```
+
+```sql
+-- name: move_item
+-- $1: thư mới; $2: quy tắc; $3: cảnh báo.
+UPDATE email_item SET email_id = $1 WHERE rule_id = $2 AND alert_id = $3;
+```
+
+```sql
+-- name: delete_if_empty
+-- $1: thư cũ. Thư báo không có mục nên không xoá ở đây.
+DELETE FROM email e WHERE e.email_id = $1 AND e.kind <> 'notice'
+  AND NOT EXISTS (SELECT FROM email_item i WHERE i.email_id = e.email_id);
+```
+
+Thư báo nhóm bị xoá không có mục:
+
+```sql
+-- name: insert_notice
+-- $1: notice_id; $2: quy tắc; $3: tên quy tắc; $4: tên nhóm; $5: bây giờ.
+INSERT INTO email (email_id, rule_id, rule_name, kind, state, notice_group, created_at, due_at)
+VALUES ($1, $2, $3, 'notice', 'waiting', $4, $5, $5)
+ON CONFLICT (email_id) DO NOTHING; -- Giao lại không sinh thư thứ hai.
+```
+
+Commit xong thì đánh thức luồng gửi.
+
+### 22.2 Gửi
+
+Chỉ một bản Integration Service gửi email tại một thời điểm, nhờ `pg_try_advisory_lock` trên kết nối riêng, khoá khác khoá gửi SIEM. Bốn worker, mỗi quy tắc nhiều nhất một thư đang gửi. Không giữ giao dịch hay kết nối kho trong lúc nói chuyện với máy chủ thư. Luồng email tách hẳn luồng SIEM: máy chủ thư treo không làm SIEM chậm.
+
+Vừa giành được khoá thì dọn phần lượt trước bỏ dở:
+
+```sql
+-- name: recover_sending
+-- Chưa ghi dấu chấm kết thúc: máy chủ chưa có thư. $1: bây giờ.
+UPDATE email SET state = 'waiting', due_at = $1 WHERE state = 'sending';
+```
+
+```sql
+-- name: recover_committing
+-- Có thể đã ghi dấu chấm: giữ nguyên nội dung và ghi là có thể trùng. $1: bây giờ.
+UPDATE email SET state = 'waiting', frozen = true, possibly_duplicate = true, due_at = $1 WHERE state = 'committing';
+```
+
+SMTP đang tắt, chưa khai hay không mở được mật khẩu thì không giành thư nào. Ngược lại:
+
+```sql
+-- name: next_due
+-- $1: các quy tắc đang có thư được gửi; $2: bây giờ; $3: bây giờ cộng 10 phút, xa hơn mọi cửa sổ gom và lần giãn.
+SELECT e.email_id, e.rule_id FROM email e
+WHERE e.state = 'waiting' AND (e.due_at <= $2 OR e.due_at > $3) -- Hạn quá xa chỉ có thể do đồng hồ bị lùi: gửi luôn.
+  AND NOT (e.rule_id = ANY ($1::uuid[]))
+ORDER BY (e.kind <> 'immediate'), -- Thư gửi ngay trước.
+  (SELECT max(i.severity_id) FROM email_item i WHERE i.email_id = e.email_id) DESC NULLS LAST, -- Rồi mức cao.
+  e.due_at
+LIMIT 1;
+```
+
+Giành thư là một giao dịch: khoá quy tắc, khoá lại dòng thư (vẫn phải `waiting` và tới hạn), rồi:
+
+1. Thư đã đóng băng mà mục **mới nhất** đã quá 24 giờ 5 phút thì kết thúc (`sent` nếu có người đã nhận, không thì `failed` mã `EXPIRED`).
+2. Thư chưa đóng băng: tách mục khớp quá 24 giờ 5 phút sang dòng `failed` mã `EXPIRED`; thư `digest` thì tách thêm mục đang đóng sang dòng `closed` (Q36). Thư `immediate` không lọc theo đóng.
+3. Không còn mục nào (trừ thư báo) thì xoá thư.
+4. Người nhận: thư chưa đóng băng lấy lại theo quy tắc hiện tại; thư đóng băng chỉ bỏ người đã bị gỡ khỏi quy tắc và chưa nhận. Không còn ai `pending` thì kết thúc.
+5. Đặt `sending`.
+
+```sql
+-- name: newest_expired
+-- Bước 1, thư đóng băng. $1: thư; $2: bây giờ trừ 24 giờ 5 phút. NULL (thư báo) thì xét theo created_at.
+SELECT max(matched_at) < $2 FROM email_item WHERE email_id = $1;
+```
+
+```sql
+-- name: has_expired
+-- $1: thư; $2: bây giờ trừ 24 giờ 5 phút.
+SELECT EXISTS (SELECT FROM email_item WHERE email_id = $1 AND matched_at < $2);
+```
+
+```sql
+-- name: move_expired
+-- $1: thư; $2: dòng bỏ nhận; $3: mốc như trên.
+UPDATE email_item SET email_id = $2 WHERE email_id = $1 AND matched_at < $3;
+```
+
+```sql
+-- name: has_closed
+-- $1: thư.
+SELECT EXISTS (SELECT FROM email_item WHERE email_id = $1 AND closed);
+```
+
+```sql
+-- name: move_closed
+-- $1: thư; $2: dòng closed nhận.
+UPDATE email_item SET email_id = $2 WHERE email_id = $1 AND closed;
+```
+
+```sql
+-- name: reset_recipients
+-- Thư chưa đóng băng, trước copy_recipients. $1: thư.
+DELETE FROM email_recipient WHERE email_id = $1;
+```
+
+```sql
+-- name: drop_removed_recipients
+-- Thư đóng băng. $1: thư; $2: quy tắc.
+DELETE FROM email_recipient r USING email_rule_copy c
+WHERE r.email_id = $1 AND c.rule_id = $2 AND r.state = 'pending' AND NOT (r.address = ANY (c.recipients));
+```
+
+```sql
+-- name: start_sending
+-- $1: thư. Trả attempts: thẻ rào của lượt này.
+UPDATE email SET state = 'sending', absorbing = false, attempts = attempts + 1
+WHERE email_id = $1 AND state = 'waiting'
+RETURNING attempts;
+```
+
+Worker mở phiên, gửi `MAIL FROM`, `RCPT TO` cho từng người còn `pending`, `DATA` và nội dung. **Trước khi ghi dấu chấm kết thúc** (đóng luồng `DATA`) nó ghi:
+
+```sql
+-- name: mark_committing
+-- $1: thư; $2: attempts của lượt này.
+UPDATE email SET state = 'committing' WHERE email_id = $1 AND state = 'sending' AND attempts = $2;
+```
+
+Không đổi được dòng nào (khoá gửi đã mất, bản khác đã giành) hay kho lỗi thì đóng kết nối, không ghi dấu chấm. Máy chủ không thể nhận một thư thiếu dấu chấm.
+
+### 22.3 Kết quả và gộp
+
+Kết quả ghi trong một giao dịch có khoá quy tắc. Câu đổi trạng thái đòi đúng `attempts`, nên một lượt đã mất quyền không đè được lượt mới.
+
+```sql
+-- name: record_recipient
+-- $1: thư; $2: địa chỉ; $3: accepted, rejected hay pending; $4: mã SMTP; $5: mã cố định.
+UPDATE email_recipient SET state = $3, smtp_code = $4, detail = $5 WHERE email_id = $1 AND address = $2;
+```
+
+```sql
+-- name: finish
+-- $1: thư; $2: sent hay failed; $3: mã lỗi; $4: bây giờ; $5: attempts.
+UPDATE email SET state = $2, error_code = $3, finished_at = $4
+WHERE email_id = $1 AND attempts = $5 AND state IN ('sending', 'committing');
+```
+
+```sql
+-- name: retry
+-- $1: thư; $2: đóng băng; $3: có thể trùng; $4: thành thư dồn; $5: hạn mới; $6: mã lỗi; $7: attempts.
+UPDATE email SET state = 'waiting', frozen = $2, possibly_duplicate = possibly_duplicate OR $3, absorbing = $4,
+  kind = CASE WHEN kind = 'immediate' AND NOT $2 THEN 'digest' ELSE kind END, -- Thư chưa tới ai thành thư gom.
+  due_at = $5, error_code = $6
+WHERE email_id = $1 AND attempts = $7 AND state IN ('sending', 'committing');
+```
+
+| Kết quả phiên | Thư | Người nhận |
+| --- | --- | --- |
+| Trả 250 sau dấu chấm, không ai còn chờ | `sent` | Người được `RCPT` nhận là `accepted`, người bị 5xx là `rejected` |
+| Trả 250, còn người bị lỗi tạm | `waiting`, đóng băng, thử lại riêng cho họ | Như trên, phần tạm vẫn `pending` |
+| Đã ghi dấu chấm, không nhận được trả lời | `waiting`, đóng băng, có thể trùng | `pending`, trừ người đã bị 5xx |
+| Lỗi tạm trước khi máy chủ nhận | `waiting`, **gộp** (dưới đây) | `pending` |
+| Mọi người nhận bị từ chối hẳn | `failed` `RECIPIENT_REJECTED`, hoặc `sent` nếu trước đó đã có người nhận | `rejected` |
+| `DATA` bị 5xx | `failed` `MESSAGE_REJECTED` (hoặc `sent` như trên) | |
+
+Thử lại giãn 10, 20, 40 rồi 60 giây theo `attempts`, không giới hạn số lần: hạn là 24 giờ.
+
+**Gộp** (chỉ thư chưa đóng băng, không phải thư báo). Quy tắc đã có thư đang dồn thì thư vừa lỗi dồn vào đó; chưa có thì chính nó thành thư dồn. Mọi thư chờ khác chưa đóng băng của quy tắc cũng dồn vào:
+
+```sql
+-- name: merge_items
+-- $1: thư đang dồn; $2: quy tắc.
+UPDATE email_item SET email_id = $1 WHERE email_id IN (
+  SELECT email_id FROM email
+  WHERE rule_id = $2 AND email_id <> $1 AND state = 'waiting' AND NOT frozen AND kind IN ('immediate', 'digest'));
+```
+
+```sql
+-- name: merge_cleanup
+-- $1, $2 như trên. Người nhận của thư bị xoá đi theo.
+DELETE FROM email e WHERE e.rule_id = $2 AND e.email_id <> $1 AND e.state = 'waiting' AND NOT e.frozen
+  AND e.kind IN ('immediate', 'digest') AND NOT EXISTS (SELECT FROM email_item i WHERE i.email_id = e.email_id);
+```
+
+```sql
+-- name: merge_target
+-- $1: thư đang dồn; $2: có thể trùng; $3: hạn thử lại; $4: attempts của thư vừa dồn vào.
+UPDATE email SET possibly_duplicate = possibly_duplicate OR $2, due_at = least(due_at, $3),
+  attempts = greatest(attempts, $4) -- Giữ dấu "đang thử lại" để quy tắc còn bị giữ lại.
+WHERE email_id = $1;
+```
+
+`Message-ID` là `email_id`, nên thư gửi lại mang cùng `Message-ID`. Thư chưa đóng băng được đổi nội dung vì máy chủ chưa từng nhận bản nào của nó.
+
+Kết quả cũng cập nhật tình trạng:
+
+```sql
+-- name: smtp_success
+-- $1: bây giờ.
+UPDATE smtp_status SET last_success_at = $1, link_failing_since = NULL, delivery_failing_since = NULL WHERE id = 1;
+```
+
+```sql
+-- name: smtp_failure
+-- $1: lỗi đường; $2: mã; $3: bây giờ.
+UPDATE smtp_status SET
+  link_failing_since = CASE WHEN $1 THEN coalesce(link_failing_since, $3) END, -- Tới được RCPT là đường thông.
+  delivery_failing_since = coalesce(delivery_failing_since, $3),
+  last_error_code = $2, last_error_at = $3
+WHERE id = 1;
+```
+
+### 22.4 Bảng trạng thái của một email
+
+| # | Chỗ tiến trình chết hoặc đứt | Còn lại | Sau khi chạy lại | Trùng được không |
+| --- | --- | --- | --- | --- |
+| 0 | Alert Management, trước khi commit giao dịch nhận | Không có gì | Bản tin được đọc và xét lại | Không |
+| 1 | Alert Management, sau commit, trước khi giao | `email_match` chờ; có thể thêm `email_recheck` | Vòng giao lấy lại | Không |
+| 2 | Integration Service, trước khi commit `DeliverEmailMatches` | Bên gửi mail chưa có gì; bên quy tắc còn chờ | Giao lại | Không |
+| 3 | Sau khi Integration Service commit, trả lời mất hay Alert Management chết trước `mark_delivered` | Hai bên đều có | Giao lại, bị loại theo `(rule_id, alert_id)` | Không |
+| 4 | Một trong hai, khi thư đang đợi hết cửa sổ gom | `waiting`, `due_at` ở tương lai | Tới hạn thì gửi; chỉ Alert Management chết thì Integration Service vẫn gửi | Không |
+| 5 | Integration Service, đang `sending`, trước `mark_committing` | `sending` | Về `waiting` (`recover_sending`) | Không |
+| 6 | Sau `mark_committing`, chưa ghi dấu chấm | `committing` | Đóng băng, gửi lại, ghi "có thể trùng" | Không, nhưng lịch sử ghi có thể |
+| 7 | Đã ghi dấu chấm, chưa nhận trả lời | `committing` | Như dòng 6 | Có thể |
+| 8 | Đã nhận 250, chưa ghi kết quả | `committing` | Như dòng 6 | **Có**: đây là cửa sổ trùng thật |
+| 9 | Đã ghi `sent` | `sent` | Không gửi lại | Không |
+| 10 | Không chết, đứt mạng sau dấu chấm | `waiting`, đóng băng | Gửi lại cùng nội dung, cùng `Message-ID` | Có thể |
+| 11 | Lỗi tạm trước khi máy chủ nhận | `waiting`, đã gộp | Thử lại | Không |
+| 12 | Lỗi vĩnh viễn | `failed` kèm mã | Không thử nữa | Không |
+| 13 | Chờ quá 24 giờ | `failed` `EXPIRED` | | |
+| 14 | Bản tin tạo quá 24 giờ trước | `too_old` | | |
+| 15 | Cảnh báo đóng trước khi email gom đi | `closed` | | |
+
+Mỗi lần chết ở dòng 7, 8 hay 10 thêm nhiều nhất một bản. Không dòng nào làm mất thư mà không để lại dòng lịch sử.
+
+### 22.5 Hạn 24 giờ và 30 ngày
+
+Mỗi phút, bản đang giữ khoá gửi quét thư chờ đã quá hạn, kể cả khi SMTP đang tắt:
+
+```sql
+-- name: overdue_emails
+-- $1: bây giờ trừ 24 giờ 5 phút. $2: bây giờ trừ 24 giờ, cho thư báo.
+SELECT e.email_id, e.rule_id FROM email e
+WHERE e.state = 'waiting' AND (
+  EXISTS (SELECT FROM email_item i WHERE i.email_id = e.email_id AND i.matched_at < $1)
+  OR (e.kind = 'notice' AND e.created_at < $2))
+ORDER BY e.due_at LIMIT 500;
+```
+
+Mỗi thư xử lý như bước 1 và 2 của lúc giành, dưới khoá quy tắc. Thư báo quá hạn thành `failed` `EXPIRED`:
+
+```sql
+-- name: expire_notice
+-- $1: thư; $2: bây giờ.
+UPDATE email SET state = 'failed', error_code = 'EXPIRED', finished_at = $2
+WHERE email_id = $1 AND kind = 'notice' AND state = 'waiting';
+```
+
+Mỗi giờ, dọn lịch sử quá 30 ngày, từng lô 1.000 dòng tới hết, mỗi lô một giao dịch nên không chặn việc gửi:
+
+```sql
+-- name: purge_history
+-- $1: bây giờ trừ 30 ngày. Mục và người nhận đi theo thư.
+DELETE FROM email WHERE email_id IN (
+  SELECT email_id FROM email WHERE finished_at < $1 ORDER BY finished_at LIMIT 1000);
+```
+
+Dọn làm mất khoá loại trùng của các mục đó. Không sinh thư thứ hai: Alert Management chỉ đối soát 24 giờ gần nhất, và giữ dấu "đã khớp" theo đời cảnh báo.
+
+### 22.6 Khôi phục PostgreSQL (điểm g)
+
+`scripts/lab-restore.sh` và hướng dẫn vận hành chạy thêm một câu sau khi nạp bản sao lưu, trước khi bật service:
+
+```sql
+-- name: mark_restored
+-- Mọi thư chưa xong trong bản sao lưu có thể đã được gửi sau lúc sao lưu.
+UPDATE email SET possibly_duplicate = true WHERE state IN ('waiting', 'sending', 'committing');
+```
+
+- Thư chờ lúc sao lưu được gửi (lại), ghi "có thể trùng".
+- Mục Integration Service mất được đối soát giao lại trong 5 phút, kèm `redelivery`, nên thư của chúng cũng ghi "có thể trùng". Chỉ phần khớp trong 24 giờ gần nhất.
+- Lịch sử từ lúc sao lưu tới lúc khôi phục mất. Cấu hình SMTP lùi theo bản sao; mật khẩu vẫn mở được nếu tệp khoá còn.
+
+Khôi phục PostgreSQL của Alert Management ở [06.19 mục 21.2](19-alert-management.md#212-đối-soát-và-khôi-phục-điểm-g).
+
+### 22.7 Ai chuyển trạng thái nào
+
+| Từ | Sang | Ai, trong giao dịch nào | Tranh chấp |
+| --- | --- | --- | --- |
+| (chưa có) | `waiting` | `DeliverEmailMatches` | Khoá quy tắc; khoá `(rule_id, alert_id)` |
+| (chưa có) | `too_old`, `failed` | `DeliverEmailMatches`, tách lúc giành, quét hạn | Khoá quy tắc |
+| (chưa có) | `closed` | Tách lúc giành | Khoá quy tắc |
+| `waiting` | `sending` | Luồng gửi, giao dịch giành | `WHERE state = 'waiting'`; tăng `attempts` |
+| `waiting` | (xoá) | Gộp, chuyển mục, thư rỗng | Khoá quy tắc |
+| `waiting` | `sent`, `failed` | Quét hạn, giao dịch giành (thư đóng băng, hết người nhận) | Khoá quy tắc |
+| `sending` | `committing` | Worker, ngay trước dấu chấm | Đúng `attempts`; không đổi được thì bỏ phiên |
+| `sending`, `committing` | `sent`, `failed`, `waiting` | Worker, giao dịch ghi kết quả | Khoá quy tắc và đúng `attempts`: lượt cũ thua |
+| `sending`, `committing` | `waiting` | Bản vừa giành khoá gửi (mục 22.2) | Chỉ bản giữ khoá gửi |
+| `sent`, `failed`, `too_old`, `closed` | (xoá) | Dọn quá 30 ngày | |
+
+Trạng thái đã kết thúc không quay lại. Cập nhật mức hay trạng thái cảnh báo chỉ đổi `email_item`, không đổi trạng thái thư, trừ việc chuyển mục sang thư gửi ngay (Đ19).
+
+## 23. Email: nội dung
+
+Thư chữ thuần, UTF-8, thân mã hoá base64, tiêu đề mã hoá theo RFC 2047.
+
+| Tiêu đề | Giá trị |
+| --- | --- |
+| `From` | `EDR Server <from_address>` |
+| `To` | Mọi người nhận của quy tắc |
+| `Subject` | Gửi ngay: `[EDR] Nghiêm trọng: <tên luật>`. Gom: `[EDR] <N> cảnh báo, cao nhất <mức> (<quy tắc>)`. Báo: `[EDR] Quy tắc "<quy tắc>": nhóm đã bị xoá` |
+| `Date` | Lúc tạo thư, nên thư gửi muộn lộ tuổi của nó |
+| `Message-ID` | `<email_id@tên máy Console>` |
+| `Auto-Submitted` | `auto-generated` (RFC 3834), để hộp thư tự động không trả lời |
+
+Thân thư gom:
+
+```text
+Quy tắc: Kho
+Giờ theo múi Asia/Ho_Chi_Minh. Số liệu lấy lúc cảnh báo khớp quy tắc.
+
+1. [Nghiêm trọng] certutil tải tệp từ Internet
+   Máy: KT-05, KT-11 (tổng 2 máy)
+   Nhóm: Kho, Kế toán 2
+   Số lần: 6
+   Lần đầu: 28/12/2026 22:40:00. Lần cuối: 28/12/2026 22:44:00
+   Xem: https://edr.example.com/alerts/<64 ký tự hex>
+
+Còn 90 cảnh báo không liệt kê: Nghiêm trọng 90.
+Xem tất cả: https://edr.example.com/alerts
+
+Thư này không ghi địa chỉ IP, tài khoản, đường dẫn hay mã băm. Mở liên kết và đăng nhập để xem chi tiết.
+```
+
+Thứ tự liệt kê: mức cao trước, rồi mới khớp trước; tối đa 100 (Đ23). Thư gửi ngay có đúng một mục. Thư báo ghi tên quy tắc, tên nhóm đã xoá, câu "quy tắc không còn khớp cảnh báo mới" và liên kết `/email-rules`.
+
+**Nội dung chỉ lấy từ cột của `email_item` và tên quy tắc.** Không có tiêu đề, mô tả, thực thể hay bằng chứng của cảnh báo trên đường này, nên lọt IP hay đường dẫn từ sự kiện là không thể về cấu trúc. Phần còn lại là chữ do Máy và người quản trị đặt, nên mỗi giá trị qua bộ lọc:
+
+1. Bỏ mọi ký tự nhóm Unicode `Cc`, `Cf`, `Zl`, `Zp` (xuống dòng, đảo chiều chữ, ký tự vô hình).
+2. Đoạn phân tích được thành địa chỉ IPv4 hay IPv6, và chuỗi hex liền từ 32 ký tự, thay bằng `[đã ẩn]`.
+3. Tên Máy chỉ được gồm chữ, số, `-`, `_`, `.`; khác thì thay cả tên bằng `(tên Máy không hợp lệ)`. Tên Máy do Agent tự khai.
+
+Bộ lọc không nhận ra được đường dẫn hay tên tài khoản do người viết luật gõ vào tên luật (mục 31).
+
+**Địa chỉ email** (người nhận, `from_address`, địa chỉ thử): một địa chỉ ASCII trần theo `net/mail`, không tên hiển thị, không xuống dòng, tối đa 254 ký tự; lưu chữ thường và bỏ trùng. Kiểm ở dịch vụ nhận đầu vào.
+
+## 24. Email: thăm dò và cảnh báo hệ thống
+
+**Thăm dò.** SMTP đã bật thì 5 phút một lần (và ngay sau khi lưu): nối, TLS, đăng nhập, `MAIL FROM`, `RSET`, `QUIT`. Nhờ vậy máy chủ hỏng được biết trước khi có cảnh báo Nghiêm trọng cần gửi.
+
+```sql
+-- name: probe_ok
+-- $1: bây giờ. Đã báo mà không còn gì chờ thì lượt thăm dò tốt cũng xoá dấu "không tới ai", để đợt sau báo lại được.
+UPDATE smtp_status SET last_probe_at = $1, link_failing_since = NULL,
+  delivery_failing_since = CASE WHEN alerted AND NOT EXISTS
+    (SELECT FROM email WHERE state IN ('waiting', 'sending', 'committing'))
+    THEN NULL ELSE delivery_failing_since END
+WHERE id = 1;
+```
+
+Thăm dò hỏng chỉ đặt `link_failing_since`, không đặt `delivery_failing_since`: chưa thư nào hỏng.
+
+```sql
+-- name: probe_failed
+-- $1: mã; $2: bây giờ.
+UPDATE smtp_status SET last_probe_at = $2, link_failing_since = coalesce(link_failing_since, $2),
+  last_error_code = $1, last_error_at = $2
+WHERE id = 1;
+```
+
+**Theo dõi.** Mỗi 10 giây, ở mọi bản, không cần khoá gửi:
+
+```sql
+-- name: unsendable_since
+-- $1: bây giờ trừ 1 phút: thư tới hạn mà quá một phút chưa ai giành. NULL: đang khoẻ.
+SELECT CASE
+  WHEN NOT coalesce((SELECT enabled FROM smtp_config WHERE id = 1), false)
+    THEN (SELECT min(created_at) FROM email WHERE state = 'waiting') -- Tắt chỉ đáng báo khi có thư kẹt.
+  ELSE (SELECT least(s.link_failing_since, s.delivery_failing_since,
+          (SELECT min(due_at) FROM email WHERE state = 'waiting' AND due_at < $1)) -- Luồng gửi kẹt hay chết.
+        FROM smtp_status s WHERE s.id = 1) -- least bỏ qua NULL.
+END;
+```
+
+`unsendable_since` cách đây từ 15 phút và chưa báo thì, trong một giao dịch:
+
+```sql
+-- name: claim_alert
+UPDATE smtp_status SET alerted = true WHERE id = 1 AND NOT alerted; -- Không đổi dòng nào: bản khác đã báo.
+```
+
+```sql
+-- name: queue_alert
+-- $1: ID bản tin; $2: bây giờ.
+INSERT INTO alert_outbox (id, kind, connection, occurred_at) VALUES ($1, 'integration.smtp_unreachable', 'smtp', $2);
+```
+
+```sql
+-- name: mark_health
+-- $1: đang khoẻ; $2: bây giờ; $3: bây giờ trừ 5 phút. Khoẻ liền 5 phút mới cho báo lại.
+UPDATE smtp_status SET
+  healthy_since = CASE WHEN $1 THEN coalesce(healthy_since, $2) END,
+  alerted = alerted AND NOT ($1 AND coalesce(healthy_since < $3, false)),
+  link_failing_since = CASE WHEN link_failing_since > $2 THEN $2 ELSE link_failing_since END, -- Đồng hồ lùi: kéo về bây giờ.
+  delivery_failing_since = CASE WHEN delivery_failing_since > $2 THEN $2 ELSE delivery_failing_since END,
+  updated_at = $2
+WHERE id = 1;
+```
+
+Cảnh báo đi qua `alert_outbox` như cảnh báo SIEM (mục 8):
+
+| Loại | Rule ID | Tên | Mức, điểm | Gộp theo |
+| --- | --- | --- | --- | --- |
+| `integration.smtp_unreachable` | `96b9bfe6-3519-4daf-b932-67735ae9d157` | Không gửi được email | Trung bình, 50 | `edr.integration` = `smtp`, mỗi ngày |
+
+Mô tả không nêu địa chỉ máy chủ. Quy tắc email lấy nguồn `system` cũng khớp nó; thư đó đi khi máy chủ chạy lại.
+
+## 25. Email: hợp đồng
+
+### 25.1 Phần thêm vào `integration_service.proto`
+
+Khi viết mã, chép phần này vào khối của mục 9.1 và xoá ở đây: tệp chỉ có một bản chép.
+
+```proto
+// Thêm vào GetOverviewResponse:  SmtpStatus smtp = 2; // Tình trạng máy chủ email.
+
+// Tình trạng gửi email mà mọi vai trò thấy; không có địa chỉ hay cấu hình.
+message SmtpStatus {
+  ConnectionState state = 1; // CONNECTED: đang gửi được; RECONNECTING: đang không gửi được.
+  optional google.protobuf.Timestamp last_success_at = 2; // Lần gần nhất máy chủ nhận một thư.
+  string last_error_code = 3; // Mã ở mục 21.2.
+  optional google.protobuf.Timestamp last_error_at = 4; // Giờ của mã trên.
+  optional google.protobuf.Timestamp failing_since = 5; // Vắng khi đang khoẻ.
+  uint64 waiting_emails = 6; // Thư chưa xong.
+  optional google.protobuf.Timestamp oldest_waiting_at = 7; // Lúc tạo thư chờ cũ nhất.
+  uint64 failed_24h = 8; // Thư kết thúc "không gửi được" trong 24 giờ.
+  bool stale = 9; // Vòng theo dõi không ghi nhịp quá 1 phút: số trên đã cũ.
+}
+```
+
+### 25.2 gRPC: `email.proto`
+
+Tệp mới `proto/edr/internal/integrationservice/v1/email.proto`; `scripts/proto-sync.sh` thêm một dòng cho mục này. `EmailDeliveryService` chỉ nhận danh tính `alert-management`, `EmailAdminService` chỉ nhận `api-gateway`.
+
+```proto
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/integrationservice/v1/integration_service.proto";
+import "google/protobuf/timestamp.proto";
+
+// Alert Management giao cảnh báo đã khớp quy tắc (06.19 mục 21).
+service EmailDeliveryService {
+  // DeliverEmailMatches ghi cả lô trong một giao dịch; trả OK là đã lưu bền. Giao lại an toàn.
+  // Lỗi: INVALID_ARGUMENT (khuôn sai), PERMISSION_DENIED, UNAVAILABLE (thử lại).
+  rpc DeliverEmailMatches(DeliverEmailMatchesRequest) returns (DeliverEmailMatchesResponse);
+  // ReconcileEmailMatches trả các khoá chưa có, tối đa 1.000 khoá một lần. Lỗi như trên.
+  rpc ReconcileEmailMatches(ReconcileEmailMatchesRequest) returns (ReconcileEmailMatchesResponse);
+}
+
+// Phần của quy tắc mà việc gửi cần.
+message EmailRuleSnapshot {
+  string rule_id = 1; // ID quy tắc.
+  string name = 2; // Tên.
+  repeated string recipients = 3; // 1–20 địa chỉ chữ thường.
+  uint32 digest_minutes = 4; // 1–5.
+}
+
+// Một cảnh báo đã khớp một quy tắc.
+message EmailMatch {
+  string rule_id = 1; // Quy tắc; phải có trong rules của cùng yêu cầu.
+  bytes alert_id = 2; // 32 byte.
+  google.protobuf.Timestamp matched_at = 3; // Lúc khớp.
+  string detection_name = 4; // Tên luật, không phải tiêu đề cảnh báo.
+  uint32 severity_id = 5; // 2–5.
+  uint32 machine_count = 6; // Tổng số Máy lúc khớp.
+  repeated string hostnames = 7; // Tối đa 10.
+  repeated string group_names = 8; // Tối đa 10.
+  uint64 event_count = 9; // "Số lần".
+  google.protobuf.Timestamp first_seen_at = 10; // Giờ phát sinh đầu.
+  google.protobuf.Timestamp last_seen_at = 11; // Giờ phát sinh cuối.
+  bool closed = 12; // Cảnh báo đang đóng.
+  google.protobuf.Timestamp changed_at = 13; // Mốc của closed và severity_id.
+  bool too_old = 14; // Chỉ ghi "bỏ vì quá cũ".
+  bool redelivery = 15; // Giao lại sau đối soát: thư có thể trùng.
+}
+
+// Đổi mức hay trạng thái của một cảnh báo đã giao.
+message EmailMatchUpdate {
+  string rule_id = 1; // Quy tắc.
+  bytes alert_id = 2; // Cảnh báo.
+  bool closed = 3; // Đang đóng.
+  uint32 severity_id = 4; // Mức hiện tại.
+  google.protobuf.Timestamp changed_at = 5; // Cũ hơn bản đang giữ thì bỏ.
+}
+
+// Báo cho người nhận rằng nhóm của quy tắc đã bị xoá.
+message EmailRuleNotice {
+  string notice_id = 1; // UUID v5 của rule_id và group_id; loại trùng.
+  string rule_id = 2; // Quy tắc.
+  string group_name = 3; // Tên nhóm đã xoá.
+}
+
+// Khoá của một cảnh báo đã khớp.
+message EmailMatchKey {
+  string rule_id = 1; // Quy tắc.
+  bytes alert_id = 2; // Cảnh báo.
+}
+
+message DeliverEmailMatchesRequest {
+  google.protobuf.Timestamp rules_as_of = 1; // Giờ đọc rules, đồng hồ PostgreSQL của Alert Management.
+  repeated EmailRuleSnapshot rules = 2; // Mọi quy tắc còn dùng và quy tắc của các mục trong lô.
+  repeated EmailMatch matches = 3; // Tối đa 200.
+  repeated EmailMatchUpdate updates = 4; // Tối đa 200.
+  repeated EmailRuleNotice notices = 5; // Thư báo đang chờ.
+}
+
+message DeliverEmailMatchesResponse {}
+
+message ReconcileEmailMatchesRequest {
+  repeated EmailMatchKey keys = 1; // Tối đa 1.000.
+}
+
+message ReconcileEmailMatchesResponse {
+  repeated EmailMatchKey missing = 1; // Khoá Integration Service không có.
+}
+
+// Cấu hình máy chủ email và lịch sử gửi. API Gateway đã kiểm phiên và quyền; service kiểm lại.
+service EmailAdminService {
+  // GetSmtpConfig trả cấu hình, không có mật khẩu. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
+  rpc GetSmtpConfig(GetSmtpConfigRequest) returns (GetSmtpConfigResponse);
+  // SaveSmtpConfig lưu, bật hoặc tắt. Lỗi: INVALID_ARGUMENT (trường sai, gồm SECRET_REQUIRED),
+  // ABORTED (VERSION_CONFLICT), PERMISSION_DENIED, UNAVAILABLE.
+  rpc SaveSmtpConfig(SaveSmtpConfigRequest) returns (SaveSmtpConfigResponse);
+  // TestSmtp gửi một thư thử bằng cấu hình đã lưu. Máy chủ từ chối vẫn trả OK kèm error_code.
+  // Lỗi: INVALID_ARGUMENT (địa chỉ), FAILED_PRECONDITION (SMTP_NOT_CONFIGURED), UNAVAILABLE.
+  rpc TestSmtp(TestSmtpRequest) returns (TestSmtpResponse);
+  // SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (page_token), PERMISSION_DENIED.
+  rpc SearchEmailHistory(SearchEmailHistoryRequest) returns (SearchEmailHistoryResponse);
+  // GetEmailHistoryItem trả một dòng kèm người nhận và cảnh báo. Lỗi: NOT_FOUND, PERMISSION_DENIED.
+  rpc GetEmailHistoryItem(GetEmailHistoryItemRequest) returns (GetEmailHistoryItemResponse);
+  // GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email.
+  rpc GetEmailRuleHealth(GetEmailRuleHealthRequest) returns (GetEmailRuleHealthResponse);
+}
+
+enum SmtpTlsMode {
+  SMTP_TLS_MODE_UNSPECIFIED = 0; // Không hợp lệ khi lưu.
+  SMTP_TLS_MODE_IMPLICIT = 1; // TLS ngay.
+  SMTP_TLS_MODE_STARTTLS = 2; // STARTTLS bắt buộc.
+}
+
+enum EmailResult {
+  EMAIL_RESULT_UNSPECIFIED = 0; // Khi lọc: mọi kết quả.
+  EMAIL_RESULT_WAITING = 1; // Đang chờ.
+  EMAIL_RESULT_SENT = 2; // Đã gửi: máy chủ đã nhận.
+  EMAIL_RESULT_POSSIBLY_DUPLICATE = 3; // Đã gửi, có thể trùng.
+  EMAIL_RESULT_FAILED = 4; // Không gửi được, kèm error_code.
+  EMAIL_RESULT_TOO_OLD = 5; // Bỏ vì quá cũ.
+  EMAIL_RESULT_CLOSED = 6; // Bỏ vì cảnh báo đã đóng.
+}
+
+enum EmailKind {
+  EMAIL_KIND_UNSPECIFIED = 0; // Không có trong phản hồi.
+  EMAIL_KIND_IMMEDIATE = 1; // Gửi ngay.
+  EMAIL_KIND_DIGEST = 2; // Gom.
+  EMAIL_KIND_NOTICE = 3; // Báo nhóm bị xoá.
+  EMAIL_KIND_DROPPED = 4; // Dòng ghi việc không gửi.
+}
+
+message GetSmtpConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+}
+
+message GetSmtpConfigResponse {
+  uint64 version = 1; // 0: chưa khai.
+  string host = 2; // Máy chủ.
+  uint32 port = 3; // Cổng.
+  SmtpTlsMode tls_mode = 4; // Cách lên TLS.
+  repeated CertificateInfo ca = 5; // Rỗng: CA hệ thống.
+  string username = 6; // Rỗng: không đăng nhập.
+  bool has_password = 7; // Đã lưu mật khẩu.
+  bool secret_readable = 8; // false: phải nhập lại.
+  string from_address = 9; // Địa chỉ gửi.
+  bool enabled = 10; // Đang bật.
+}
+
+message SaveSmtpConfigRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  uint64 version = 3; // Bản đang sửa; 0 khi khai lần đầu.
+  string host = 4; // Máy chủ.
+  uint32 port = 5; // Cổng.
+  SmtpTlsMode tls_mode = 6; // Cách lên TLS.
+  optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
+  string username = 8; // Rỗng: không đăng nhập, bỏ mật khẩu đã lưu.
+  optional bytes password = 9; // Vắng: giữ. bytes để xoá được sau khi dùng.
+  string from_address = 10; // Địa chỉ gửi.
+  bool enabled = 11; // Bật hay tắt.
+}
+
+message SaveSmtpConfigResponse {
+  uint64 version = 1; // Bản vừa lưu.
+}
+
+message TestSmtpRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  string recipient = 3; // Địa chỉ nhận thư thử.
+}
+
+message TestSmtpResponse {
+  bool accepted = 1; // true: máy chủ đã nhận; không nghĩa là thư tới hộp thư.
+  string code = 2; // EDR-TEST-… ghi trong thư.
+  string error_code = 3; // Mã ở mục 21.2.
+}
+
+message SearchEmailHistoryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  string recipient = 3; // Địa chỉ đầy đủ; rỗng: mọi.
+  string rule_id = 4; // Rỗng: mọi quy tắc.
+  EmailResult result = 5; // UNSPECIFIED: mọi.
+  uint32 page_size = 6; // 1–100.
+  string page_token = 7; // Rỗng ở trang đầu.
+}
+
+message EmailHistoryEntry {
+  string email_id = 1; // ID dòng.
+  google.protobuf.Timestamp created_at = 2; // Lúc tạo.
+  string rule_id = 3; // Quy tắc.
+  string rule_name = 4; // Tên lúc tạo.
+  repeated string recipients = 5; // Người nhận.
+  uint32 alert_count = 6; // Số cảnh báo.
+  EmailResult result = 7; // Kết quả.
+  EmailKind kind = 8; // Loại.
+  string error_code = 9; // Lý do, khi có.
+  optional google.protobuf.Timestamp finished_at = 10; // Vắng khi đang chờ.
+  uint32 top_severity = 11; // Mức cao nhất; 0 khi không có mục.
+}
+
+message SearchEmailHistoryResponse {
+  repeated EmailHistoryEntry entries = 1; // Mới trước.
+  string next_page_token = 2; // Rỗng: hết.
+}
+
+message GetEmailHistoryItemRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+  string email_id = 3; // Dòng cần xem.
+  string page_token = 4; // Trang cảnh báo, 100 một trang.
+}
+
+message EmailRecipientResult {
+  string address = 1; // Địa chỉ.
+  string state = 2; // pending, accepted hay rejected.
+  uint32 smtp_code = 3; // 0 khi chưa có.
+  string detail = 4; // Mã ở mục 21.2.
+}
+
+message EmailHistoryAlert {
+  bytes alert_id = 1; // Để dựng liên kết.
+  string detection_name = 2; // Tên luật.
+  uint32 severity_id = 3; // Mức.
+  repeated string hostnames = 4; // Máy.
+  bool closed = 5; // Đã đóng.
+  google.protobuf.Timestamp matched_at = 6; // Lúc khớp.
+}
+
+message GetEmailHistoryItemResponse {
+  EmailHistoryEntry entry = 1; // Dòng.
+  repeated EmailRecipientResult recipients = 2; // Kết quả từng người.
+  repeated EmailHistoryAlert alerts = 3; // Một trang cảnh báo.
+  string next_page_token = 4; // Rỗng: hết.
+  uint32 attempts = 5; // Số lần đã thử.
+}
+
+message GetEmailRuleHealthRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log.
+}
+
+message EmailRuleHealth {
+  string rule_id = 1; // Quy tắc.
+  uint32 waiting = 2; // Thư chưa xong.
+  uint32 failed_24h = 3; // Thư không gửi được.
+  uint32 rejected_recipients_24h = 4; // Địa chỉ bị từ chối.
+  optional google.protobuf.Timestamp last_sent_at = 5; // Lần gửi được gần nhất.
+}
+
+message GetEmailRuleHealthResponse {
+  repeated EmailRuleHealth rules = 1; // Quy tắc có hoạt động trong 30 ngày.
+}
+```
+
+### 25.3 REST
+
+| Tuyến | RPC | Quyền |
+| --- | --- | --- |
+| `GET /api/v1/integrations` (thêm khoá `smtp`) | `GetOverview` | `integrations.read` |
+| `GET`, `PUT /api/v1/integrations/smtp` | `GetSmtpConfig`, `SaveSmtpConfig` | `integrations.write` |
+| `POST /api/v1/integrations/smtp/test` | `TestSmtp` | `integrations.write` |
+| `POST /api/v1/email-history/search` | `SearchEmailHistory` | `email_rules.write` |
+| `GET /api/v1/email-history/{email_id}` | `GetEmailHistoryItem` | `email_rules.write` |
+| `GET /api/v1/email-history/rule-health` | `GetEmailRuleHealth` | `email_rules.write` |
+
+Tìm lịch sử dùng `POST` để địa chỉ người nhận không nằm trong URL và log truy cập. `PUT` SMTP đặt trần thân 128 KiB; mật khẩu đọc thẳng thành `[]byte` như khoá của SIEM. Trang 50 dòng, phân trang theo khoá `(created_at, email_id)`, nên dòng mới tới không xô lệch trang sau. Các mã lỗi chung như mục 9.2.
+
+```sql
+-- name: search_history
+-- $1, $2: khoá dòng cuối trang trước (NULL ở trang đầu); $3: địa chỉ (rỗng: mọi); $4: quy tắc (NULL: mọi);
+-- $5: kết quả (rỗng: mọi); $6: cỡ trang cộng 1.
+SELECT e.email_id, e.created_at, e.rule_id, e.rule_name, e.kind, e.state, e.possibly_duplicate, e.error_code,
+  e.finished_at,
+  (SELECT count(*) FROM email_item i WHERE i.email_id = e.email_id) AS alert_count,
+  (SELECT coalesce(max(i.severity_id), 0) FROM email_item i WHERE i.email_id = e.email_id) AS top_severity,
+  ARRAY(SELECT r.address FROM email_recipient r WHERE r.email_id = e.email_id ORDER BY r.address) AS recipients
+FROM email e
+WHERE ($1::timestamptz IS NULL OR (e.created_at, e.email_id) < ($1, $2::uuid))
+  AND ($3::text = '' OR EXISTS (SELECT FROM email_recipient r WHERE r.email_id = e.email_id AND r.address = $3))
+  AND ($4::uuid IS NULL OR e.rule_id = $4)
+  AND CASE $5::text
+        WHEN '' THEN true
+        WHEN 'waiting' THEN e.state IN ('waiting', 'sending', 'committing')
+        WHEN 'sent' THEN e.state = 'sent' AND NOT e.possibly_duplicate
+        WHEN 'possibly_duplicate' THEN e.state = 'sent' AND e.possibly_duplicate
+        ELSE e.state = $5 -- failed, too_old, closed.
+      END
+ORDER BY e.created_at DESC, e.email_id DESC
+LIMIT $6;
+```
+
+## 26. Email: quyền, kiểm toán và trang
+
+| Quyền | Vai trò | Gồm |
+| --- | --- | --- |
+| `integrations.read` | Cả ba | Tình trạng gửi email, không có địa chỉ |
+| `integrations.write` | Administrator | Cấu hình SMTP, thư thử |
+| `email_rules.write` | Administrator | Quy tắc, lịch sử gửi, tình trạng theo quy tắc |
+
+Cấu hình SMTP và lịch sử còn đòi `actor.all_groups` (Đ30); service tự kiểm, không chỉ dựa vào API Gateway.
+
+| Hành động kiểm toán | `details` (không bao giờ có mật khẩu) | Ghi cùng giao dịch với |
+| --- | --- | --- |
+| `integration.smtp.save` | Trường đã đổi, host, port, tls_mode, from_address, username, CA (sha256), enabled; bị từ chối: `reason_code` | Cấu hình; lời bị từ chối ghi giao dịch riêng |
+| `integration.smtp.test` | Địa chỉ thử, host, port | Giao dịch riêng **trước** khi nối |
+| `integration.smtp.test_result` | `accepted`, `error_code` | Sau khi gửi, `context.WithoutCancel` |
+
+Xem lịch sử không ghi kiểm toán, như xem cảnh báo.
+
+**Trang Tích hợp** thêm thẻ "Email":
+
+| Tình huống | Người dùng thấy |
+| --- | --- |
+| Chưa khai | "Chưa khai máy chủ email"; có thư chờ thì thêm số và "sẽ bỏ sau 24 giờ" |
+| Đang tắt | "Đang tắt", số thư chờ |
+| Đang gửi được | Lần gửi gần nhất, số chờ, số "không gửi được" trong 24 giờ |
+| Không gửi được | Câu của mã lỗi, từ lúc nào, số chờ, thư chờ cũ nhất |
+| Phải nhập lại mật khẩu | "Không mở được mật khẩu đã lưu, hãy nhập lại" |
+| Số liệu cũ | "Không rõ tình trạng" và giờ cập nhật cuối |
+
+Form (Administrator): địa chỉ, cổng, chế độ TLS (chọn chế độ thì gợi ý cổng 465 hay 587), CA, tên đăng nhập, mật khẩu (hiện "Đã lưu", không hiện lại), địa chỉ gửi, công tắc Bật, ô "Gửi thử tới" và nút gửi thử (chỉ khi không còn thay đổi chưa lưu). Kết quả thử ghi "Máy chủ đã nhận thư mã EDR-TEST-…, kiểm hộp thư", không ghi "thành công".
+
+**Trang Lịch sử email** (`/email-history`, trong `adminRoutes`): bảng gồm giờ, quy tắc, người nhận, số cảnh báo, mức cao nhất, kết quả; lọc theo người nhận (địa chỉ đầy đủ), quy tắc và kết quả; "Tải thêm". Mở một dòng thấy từng người nhận (đã nhận, bị từ chối kèm lý do, chưa gửi), số lần thử và danh sách cảnh báo có liên kết. Dùng được bằng bàn phím. Trống: "Chưa có email nào trong 30 ngày".
+
+## 27. Email: hành vi khi lỗi
+
+| Tình huống | Hệ thống làm gì | Người dùng thấy |
+| --- | --- | --- |
+| Máy chủ email ngừng hay không nối được | Mỗi quy tắc dồn một thư, thử giãn tới 60 giây, tối đa 24 giờ | "Không gửi được"; sau 15 phút có cảnh báo hệ thống; chạy lại thì mỗi quy tắc một thư gộp |
+| Máy chủ treo, không trả lời | Phiên bị cắt sau 2 phút; SIEM không ảnh hưởng | Như trên |
+| Sai mật khẩu, máy chủ từ chối địa chỉ gửi, cấm chuyển tiếp | Tạm thời, thử tới 24 giờ | Mã tương ứng; sau 15 phút có cảnh báo |
+| Một người nhận bị từ chối hẳn | Những người khác vẫn nhận | Lịch sử ghi người bị từ chối |
+| Mọi người nhận bị từ chối hẳn | `failed`, không thử lại | Lịch sử "không gửi được"; sau 15 phút không thư nào đi được thì có cảnh báo |
+| Máy chủ nhận thư rồi đứt | Gửi lại cùng nội dung | "Có thể gửi trùng" |
+| PostgreSQL của Integration Service ngừng | Không nhận, không gửi; lượt đang gửi không ghi được dấu chấm thì bỏ | Trang báo không lấy được tình trạng. Cảnh báo tới từ Alert Management sau 15 phút ([06.19 mục 21.3](19-alert-management.md#213-cảnh-báo-hệ-thống-của-alert-management)) |
+| Integration Service ngừng | Dòng khớp chờ ở Alert Management; thư đang chờ nằm trong database | Như trên |
+| Alert Management ngừng | Thư đã nhận vẫn gửi đúng hạn | |
+| Redpanda ngừng | Email chạy bình thường; cảnh báo hệ thống của nó chờ trong `alert_outbox` | Cảnh báo SMTP tới sau khi Redpanda chạy lại |
+| Mất tệp khoá | Không giành thư nào | "Phải nhập lại mật khẩu"; sau 15 phút có cảnh báo |
+| Mạng EDR chưa nhận ra | Không nối ra ngoài | `POLICY_UNREADY` |
+| Đồng hồ máy chủ nhảy tới hơn 24 giờ | Thư chờ bị coi là quá hạn, có dòng lịch sử cho từng thư | "Không gửi được" |
+
+Khoá quy tắc và khoá gửi được PostgreSQL nhả khi kết nối đứt. Triển khai một máy thì PostgreSQL và service cùng mất điện. Khi tách máy, máy của service mất điện thì PostgreSQL chỉ nhả khoá lúc TCP keepalive của nó phát hiện (mặc định Linux hơn 2 giờ); trong lúc đó bản khác không gửi được, và sau 15 phút có cảnh báo vì thư quá hạn gửi (mục 24). Đặt `tcp_keepalives_idle` là việc của hướng dẫn triển khai.
+
+Đồng hồ bị chỉnh lùi không làm thư nằm chờ: thư có hạn quá xa được gửi ngay, mốc hỏng ở tương lai kéo về bây giờ, trần 10 thư bỏ qua thư "tạo ở tương lai".
+
+## 28. Email: cấu hình, số đo, triển khai
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `EDR_INTEGRATION_SERVICE_TIMEZONE` | `Asia/Ho_Chi_Minh` | Tên múi giờ IANA cho giờ trong thư; sai thì không khởi động. Nhúng `time/tzdata` |
+| `EDR_API_GATEWAY_ORIGIN` | đã có | Nay còn dựng liên kết, `EHLO` và `Message-ID`. Compose đã đòi biến này; rỗng thì không cho bật SMTP (`CONSOLE_ORIGIN_REQUIRED`) |
+
+Bốn worker, phiên 2 phút, giãn 10–60 giây, 10 thư trong 10 phút, liệt kê 100, 24 giờ, 30 ngày, thăm dò 5 phút, theo dõi 10 giây, ngưỡng 15 phút, khoẻ lại 5 phút, số liệu cũ 1 phút là hằng trong mã. Hạn dừng: thôi giành thư, chờ lượt đang gửi trong phần drain của `EDR_SHUTDOWN_TIMEOUT`; hết hạn thì đóng kết nối, lần sau theo bảng 22.4.
+
+Số đo: `edr_integration_email_total{state}` (thư kết thúc), `edr_integration_email_attempts_total{result}`, `edr_integration_email_waiting`, `edr_integration_email_oldest_waiting_seconds`, histogram `edr_integration_email_latency_seconds` (từ lúc khớp tới lúc máy chủ nhận, gồm cả chờ ở Alert Management).
+
+**Lab.** Máy chủ thư giả `mail.lab` chỉ ở mạng `external`, có STARTTLS, TLS ngay và đăng nhập, chứng chỉ do `scripts/lab-env.sh` sinh; đề xuất Mailpit ghim digest (chưa kiểm, mục 31). Test đọc thư qua API của nó từ trong mạng `external`.
+
+**Nâng cấp và đường lùi**: thứ tự ở [06.19 mục 25](19-alert-management.md#25-email-cấu-hình-số-đo-triển-khai). Integration Service mới nhận thêm chứng chỉ client `alert-management`, chính sách mTLS theo từng RPC. Lùi Integration Service: thư chờ nằm lại trong database, gửi khi nâng lại nếu còn trong hạn; dòng khớp mới chờ ở Alert Management. Không chạy `goose down`.
+
+## 29. Email: kiểm thử
+
+Seam: biên Integration Service. Một đầu là `DeliverEmailMatches`; đầu kia là máy chủ SMTP do test điều khiển (STARTTLS và TLS ngay; trả mã bất kỳ theo bước; treo; đứt ở từng điểm). PostgreSQL thật, đồng hồ tiêm.
+
+| Seam | Kịch bản | Dấu hiệu đúng | Phủ |
+| --- | --- | --- | --- |
+| unit | Dựng thư từ mục có IP, mã băm, ký tự đảo chiều, xuống dòng trong tên Máy, luật, nhóm, quy tắc | Thư giải mã ra không còn giá trị đã gieo; một `Subject`; liên kết đúng | Q9, mục 23 |
+| unit, fuzz | Tên bất kỳ | Không thêm được tiêu đề thư; UTF-8 hợp lệ | mục 23 |
+| 2 | Máy chủ không nêu STARTTLS; chèn dữ liệu trước bắt tay; CA sai; chỉ có cơ chế lạ | Đúng mã; máy chủ không nhận mật khẩu hay nội dung | Đ20 |
+| 2 | Địa chỉ bị chặn; đổi host mà giữ mật khẩu | Không kết nối; `SECRET_REQUIRED` | Đ1 |
+| 2 | Chưa khai, khai nhưng tắt, rồi bật sau 20 phút và sau 25 giờ | Chờ; một cảnh báo; bật thì một thư mỗi quy tắc; quá hạn thành `EXPIRED` | Đ21, Q21 |
+| 2 | 200 Nghiêm trọng trong một phút, hai quy tắc | Mỗi quy tắc 10 gửi ngay và một thư gom đủ 190: liệt kê 100, đếm 90 | Đ22, Đ23, Q7 |
+| 2 | Cảnh báo đóng giữa cửa sổ; đóng hết; mở lại | Bị bỏ có dòng `closed`; thư rỗng không gửi | Q36, Đ27 |
+| 2 | Tăng lên Nghiêm trọng khi đang chờ gom | Gửi ngay, đúng một lần | Đ19 |
+| 2 | Máy chủ ngừng 23 giờ; 25 giờ | Một thư gộp mỗi quy tắc; phần quá hạn `EXPIRED` | Đ24, Q21 |
+| 2 | 4xx, rồi nhận; một người 550, một người 450, một người 5.7.1 | Người 550 bỏ; người khác nhận đúng một lần; `RELAY_DENIED` thử tiếp | Đ31 |
+| 2 | Đứt ở từng điểm của bảng 22.4; giết tiến trình ở 5–9 | Đúng cột "Sau khi chạy lại"; chỉ 7, 8, 10 có thể trùng | Q40 |
+| 2 | Đứt sau dấu chấm rồi có cảnh báo mới của quy tắc | Thư đóng băng gửi lại nguyên văn; cảnh báo mới ở thư khác | Đ24 |
+| 2 | Hai bản cùng chạy, bản giữ khoá mất kết nối giữa lúc gửi | Lượt cũ không ghi dấu chấm; nhiều nhất một thư trùng | 22.2 |
+| 2 | Giao lại cùng lô; lô đến ngược thứ tự; cập nhật cũ tới sau | Không thêm thư; mức và danh sách người nhận không lùi | Đ14 |
+| 2 | Sửa người nhận khi thư đang chờ, khi đóng băng | Người bị gỡ không nhận | Đ25 |
+| 2 | Mọi người nhận bị từ chối, không có thư khác | Sau 15 phút một cảnh báo; thăm dò tốt xoá dấu | Đ26 |
+| 2 | SMTP hỏng 14 rồi 16 phút; không có thư nào chờ | 14: không báo; 16: một cảnh báo (nhờ thăm dò) | Q19 |
+| 2 | Máy chủ thư treo trong khi SIEM đang gửi | Độ trễ dòng SIEM không đổi | ticket 16 |
+| 2 | Khôi phục PostgreSQL về bản cũ, chạy `mark_restored`, đối soát | Không thiếu; thư lặp ghi "có thể trùng" | Đ28 |
+| 2 | Lịch sử 30 và 31 ngày; phân trang khi có dòng mới; tìm theo người nhận, quy tắc, kết quả | Dọn đúng; trang không lặp, không sót | ticket 17 |
+| 2 | Múi giờ; biến sai | Giờ đúng múi; không khởi động | Đ29 |
+| 2 | Đồng hồ tiêm lùi 1 giờ khi có thư chờ, đang lỗi đường và đã đủ 10 thư | Thư vẫn đi; cảnh báo vẫn báo đúng hạn; trần không kẹt | mục 27 |
+| 2 | Tên luật, nhóm, Máy dài quá trần hay có ký tự điều khiển trong một lô | Cả lô được nhận; chuỗi được cắt và làm sạch | 22.1 |
+| 2 | Read-only, SOC Analyst, Administrator bị giới hạn nhóm gọi mọi tuyến ghi và lịch sử | 403 kèm kiểm toán; mật khẩu không có trong log, kiểm toán, phản hồi | Đ30 |
+| 1 | `lab-smoke`: KT-05 gây cảnh báo Nghiêm trọng | Thư tới máy chủ giả, đúng liên kết; tìm mọi IP, tài khoản, đường dẫn, mã băm đã gieo trong thư: không có | Q9, Q40 |
+| 1 | `lab-console`: khai, gửi thử, tạo quy tắc, mở liên kết khi chưa đăng nhập | Đăng nhập xong về đúng cảnh báo | ticket 13 |
+| 1 | `lab-siem` hoặc bài tải email: đo độ trễ; giết Alert Management rồi Integration Service giữa cửa sổ gom | p95 ≤ 60 giây cho Nghiêm trọng; không mất | Q40 |
+| 1 | `lab-upgrade` từ cuối Đợt 1, lùi rồi lên lại | Cảnh báo cũ không sinh thư; SIEM không đổi | ticket 18 |
+
+## 30. Email: tài liệu sửa sau khi duyệt và thứ tự làm
+
+| Tài liệu | Sửa |
+| --- | --- |
+| [04.3](../03-kien-truc-backend.md) | 8.1, 9.12 (email chạy thật, đối soát, lời gọi Alert Management → Agent Management), 11.7, 12.2 (bảng mới), sơ đồ. Sửa trước khi viết mã phần chép cây |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2 (tuyến mới, `all_groups`) |
+| [06.19](19-alert-management.md) | Theo mục 27 của nó |
+| `scripts/proto-sync.sh`, `.golangci.yml` | Ba tệp proto mới |
+| [GLOSSARY](../../GLOSSARY.md), [README](README.md) | Thuật ngữ; trạng thái LLD |
+
+Đề xuất sửa ticket theo thiết kế:
+
+| Bước | Ticket | Nội dung, gồm phần thêm so với ticket hiện tại |
+| --- | --- | --- |
+| 1 | [12](../../.scratch/phase-5-siem-email-tip/issues/12-khai-may-chu-email-va-gui-thu.md) | Cấu hình, hai chế độ TLS, thăm dò, tình trạng, thư thử, thay đổi ở `outbound` |
+| 2 | [13](../../.scratch/phase-5-siem-email-tip/issues/13-email-ngay-khi-nghiem-trong.md) | Quy tắc, `email_match`, hai RPC giao, đối soát, chứng chỉ client, gửi ngay, đường về sau đăng nhập |
+| 3 | [14](../../.scratch/phase-5-siem-email-tip/issues/14-quy-tac-theo-nhom-va-nguon.md) | RPC cây nhóm ở Agent Management, bản chép, xét lại, thư báo nhóm bị xoá, cảnh báo đồng bộ |
+| 4 | [15](../../.scratch/phase-5-siem-email-tip/issues/15-gom-email.md) | Gom, trần theo quy tắc, liệt kê 100, lọc đã đóng, tăng mức |
+| 5 | [16](../../.scratch/phase-5-siem-email-tip/issues/16-may-chu-email-hong-khong-sot.md) | Gộp, đóng băng, 24 giờ, cảnh báo hệ thống của cả hai service, sửa script khôi phục, test giết tiến trình. Ô "mỗi quy tắc một email gộp" thêm ngoại lệ thư đóng băng (Đ24) |
+| 6 | [17](../../.scratch/phase-5-siem-email-tip/issues/17-lich-su-gui-30-ngay.md) | Lịch sử, thêm "bỏ vì cảnh báo đã đóng" và thư báo, dọn; thư chờ quá 24 giờ hiện "không gửi được" (Đ27) |
+| 7 | [18](../../.scratch/phase-5-siem-email-tip/issues/18-nghiem-thu-dot-2.md) | Máy chủ thư giả ở lab, đo Q40, nâng cấp và lùi |
+
+## 31. Email: việc còn mở
+
+| # | Việc | Căn cứ | Ai quyết, khi nào |
+| --- | --- | --- | --- |
+| 1 | Không đọc thư trả lại: "đã gửi" chỉ nghĩa là máy chủ nhận. Đề xuất `from_address` là hộp thư có người xem | Mục 22 | Người triển khai |
+| 2 | Cả Integration Service lẫn PostgreSQL của nó ngừng: chỉ còn cảnh báo trên Console, không email, không SIEM. Cần giám sát từ ngoài | Mục 27, [việc mở 6](#17-việc-còn-mở) | Người dùng, khi thêm cảnh báo Prometheus |
+| 3 | Lưu cấu hình SIEM (Đợt 1) không đòi `all_groups`. Đề xuất thêm cho giống Đ30 | Mục 10 | Người duyệt |
+| 4 | Mailpit làm máy chủ thư giả chưa được kiểm (STARTTLS bắt buộc, đăng nhập, API đọc thư) | Mục 28 | Người làm ticket 12 |
+| 5 | Cảnh báo "Không gửi được email" gộp theo ngày: đợt hỏng thứ hai trong ngày không sinh cảnh báo mới | Mục 24, [việc mở 12](#17-việc-còn-mở) | Người duyệt |
+| 6 | Người nhận của một quy tắc thấy địa chỉ của nhau ở `To` | Mục 23 | Người duyệt |
+| 7 | Tên luật, tên nhóm, tên quy tắc do người đặt có thể chứa đường dẫn hay tên tài khoản; bộ lọc chỉ ẩn IP và chuỗi hex dài | Mục 23, Q9 | Người duyệt |
+| 8 | Máy chủ thư giới hạn tốc độ bằng 4xx thì quy tắc bị giữ lại và gộp; chưa có nút chỉnh tốc độ gửi | Mục 22.3 | Khi có máy chủ thư thật |
+
+## 32. Email: kiểm tra bản nháp
+
+Ngày 28/12/2026. Các khối được trích thẳng từ mục 19–31.
+
+- **Đã chạy, PostgreSQL 16.16** (container tạm không mạng, đã xoá): migration `00001` rồi DDL mục 20 bằng role migration; bằng role runtime cả 47 câu SQL có tên ở mục 22, 24 và 25. Chưa khai SMTP thì quy tắc bị giữ lại; bản quy tắc đọc trước không đè bản đọc sau; `mark_committing` sai lượt không đổi dòng nào; chết sau `committing` thành đóng băng và có thể trùng; người đã gỡ khỏi quy tắc rời khỏi thư đóng băng; lỗi tạm dồn vào thư đang dồn và kéo hạn sớm lại; mục đóng và mục quá hạn tách ra dòng riêng; tăng mức chuyển sang thư gửi ngay; thư báo không sinh hai lần; đồng hồ lùi không giữ thư, mốc ở tương lai bị kéo về; cảnh báo hệ thống chỉ xếp một lần; lịch sử lọc theo người nhận, quy tắc, kết quả và trang sau đúng; dọn quá 30 ngày; hai thư dồn, trạng thái sai, khoá trùng, chế độ TLS lạ và tên không kèm mật khẩu bị từ chối; runtime không xoá được cấu hình.
+- **Đã đo** (cùng container, máy 20 lõi, dữ liệu sinh): 101.000 thư, mỗi thư 2 cảnh báo và 3 người nhận: tìm lịch sử theo mọi kiểu lọc 1–17 ms; `next_due` với 1.000 thư chờ khoảng 13 ms; dọn một lô 1.000 thư dưới 40 ms. Cỡ `DeliverEmailMatches` tính từ descriptor: 0,06 MiB ở ca thường, 2,4 MiB khi mọi tên ở trần (200 cảnh báo, 200 cập nhật, 100 quy tắc), dưới trần 4 MiB của gRPC; kèm thêm 200 quy tắc đã xoá thì ước lượng khoảng 3,5 MiB. Thư gom 100 cảnh báo: 48 KB ở ca thường, 1,3 MB khi mọi tên ở trần.
+- **Đã chạy, buf:** như [06.19 mục 29](19-alert-management.md#29-email-kiểm-tra-bản-nháp), gồm phần mục 25.1 ghép vào `integration_service.proto` và tệp `email.proto`.
+- **Đã xem trong mã thư viện chuẩn Go:** `net/smtp` đọc bằng bộ đệm mới sau `StartTLS`, và dấu chấm kết thúc chỉ được ghi khi đóng luồng `DATA`.
+- **Chưa chạy:** mã Go (chưa có); hội thoại SMTP (STARTTLS, đăng nhập, mã lỗi) với bất kỳ máy chủ nào; Mailpit; bảng 22.4 khi giết tiến trình thật; khôi phục bằng `scripts/lab-restore.sh` kèm `mark_restored`; bộ lọc nội dung thư.
+- **Chưa làm:** review độc lập (bước 4) và tự duyệt (bước 5).
