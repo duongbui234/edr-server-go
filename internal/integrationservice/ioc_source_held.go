@@ -99,12 +99,11 @@ func (s *Store) iocDecisionRefusal(ctx context.Context, id, pull uuid.UUID, woul
 
 // iocDecision là kết quả của lần giao xác nhận, để ghi lại.
 type iocDecision struct {
-	held        bool     // Detection engine vẫn giữ: số sẽ mất lớn hơn số đã đồng ý, hay vừa tính lại.
-	current     int      // Số đang được đối chiếu; dùng khi held.
-	wouldRemove int      // Số sẽ mất nếu xác nhận; dùng khi held.
-	accepted    int      // Giá trị còn hạn đã giao.
-	inList      int      // Giá trị còn hạn của danh sách sau lần giao.
-	listed      []string // Giá trị danh sách có thể đang giữ sau lần giao (listedValues).
+	held        bool // Detection engine vẫn giữ: số sẽ mất lớn hơn số đã đồng ý, hay vừa tính lại.
+	current     int  // Số đang được đối chiếu; dùng khi held.
+	wouldRemove int  // Số sẽ mất nếu xác nhận; dùng khi held.
+	accepted    int  // Giá trị còn hạn đã giao.
+	inList      int  // Giá trị còn hạn của danh sách sau lần giao.
 }
 
 // finishIocDecision ghi kết quả lần giao xác nhận trong giao dịch giao, nhả việc và commit. Vẫn giữ thì ghi số mới cho
@@ -120,16 +119,11 @@ func (s *Store) finishIocDecision(ctx context.Context, tx *sql.Tx, id, claim uui
 				held_current = $3, held_removing = $4, held_full_id = full_id, held_stale = false,
 				accepted = $5, in_list = $6, claim_id = NULL, claimed_until = NULL
 			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.current, done.wouldRemove, done.accepted, done.inList)
-		// Vẫn giữ phần gỡ thì phần thêm của lần giao này đã vào danh sách.
-		if err == nil {
-			err = addListedValues(ctx, tx, id, done.listed)
-		}
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE ioc_source_state SET held_since = NULL, held_current = NULL, held_removing = NULL,
 				held_full_id = NULL, held_stale = false, alerted_held = false, discarded_full_id = NULL, accepted = $3, in_list = $4,
-				listed_values = CASE WHEN listed_values IS DISTINCT FROM $5::text[] THEN $5::text[] ELSE listed_values END,
 				claim_id = NULL, claimed_until = NULL
-			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.accepted, done.inList, done.listed)
+			WHERE source_id = $1 AND claim_id = $2`, id, claim, done.accepted, done.inList)
 	}
 	if err != nil {
 		return fmt.Errorf("ghi kết quả xác nhận bản kéo: %w", err)

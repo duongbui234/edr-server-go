@@ -53,7 +53,7 @@ type Limits struct {
 	PullTimeout    time.Duration // Cả lượt kéo; mặc định 10 phút.
 	Pages          int           // Số trang một lượt; mặc định 2.000.
 	IdlePages      int           // Số trang liền không có gì mới mà vẫn còn trang; mặc định 3.
-	Objects        int           // Số đối tượng giữ trong bộ nhớ; mặc định 100.000.
+	Objects        int           // Số chỉ dấu nhiều nhất của một lượt, quá thì TAXII_TOO_LARGE; mặc định 100.000.
 	PageItems      int           // Số phần tử của một trang; mặc định 100.000.
 }
 
@@ -101,17 +101,12 @@ func BearerAuthorization(token []byte) string { return "Bearer " + string(token)
 type Query struct {
 	AddedAfter time.Time // Chỉ xin đối tượng server nhận sau giờ này.
 	MaxPages   int       // Dừng sau từng này trang, đánh dấu Partial; 0 là đọc hết.
-	// Keep cho biết đối tượng nào ngoài trần Limits.Objects vẫn phải trả về, theo id và JSON của nó; nil: không có. Trần
-	// tính trên mọi chỉ dấu, nên bên gọi dùng nó cho đối tượng mà việc bỏ sẽ làm sai kết quả. Phần giữ thêm không quá
-	// spareFactor lần trần.
-	Keep func(id string, object json.RawMessage) bool
 }
 
 // Result là những gì một lượt đọc thu được, kể cả khi lượt đó hỏng ở một trang sau.
 type Result struct {
-	Objects []json.RawMessage // Đối tượng indicator, hoặc đối tượng không đọc được loại; phần Query.Keep giữ thêm ở cuối.
+	Objects []json.RawMessage // Đối tượng indicator, hoặc đối tượng không đọc được loại; tối đa Limits.Objects.
 	Bad     int               // Phần tử không phải đối tượng hay lồng quá sâu.
-	Dropped int               // Đối tượng cũ hơn bị bỏ vì trần Limits.Objects.
 	DeepIDs []string          // id của đối tượng bị bỏ vì lồng quá sâu (đã tính trong Bad); tối đa Limits.Objects.
 	Pages   int               // Số trang đã đọc trọn vẹn.
 	Mark    string            // X-TAXII-Date-Added-Last lớn nhất đọc được, nguyên văn; rỗng khi không có.
@@ -164,14 +159,8 @@ func (c *Client) Read(ctx context.Context, endpoint Endpoint, query Query) (Resu
 	if err := session.checkCollection(ctx); err != nil {
 		return Result{}, err
 	}
-	kept := keeper{limit: c.limits.Objects, keep: query.Keep, spared: map[string]int{}}
 	var result Result
-	err := session.readPages(ctx, query, &kept, &result)
-	kept.trim()
-	for _, item := range slices.Concat(kept.items, kept.spare) {
-		result.Objects = append(result.Objects, item.raw)
-	}
-	result.Dropped = kept.dropped
+	err := session.readPages(ctx, query, &result)
 	return result, err
 }
 
@@ -224,11 +213,11 @@ func (s *session) checkCollection(ctx context.Context) error {
 	return nil
 }
 
-// readPages đọc các trang đối tượng cho tới khi server hết hay chạm trần, ghi đối tượng
-// vào kept và số liệu vào result.
+// readPages đọc các trang đối tượng cho tới khi server hết hay đủ query.MaxPages, ghi đối
+// tượng và số liệu vào result.
 //
-// Trả lỗi *outbound.Error. Trang đã đọc trọn trước lỗi vẫn nằm trong kept và result.
-func (s *session) readPages(ctx context.Context, query Query, kept *keeper, result *Result) error {
+// Trả lỗi *outbound.Error. Trang đã đọc trọn trước lỗi vẫn nằm trong result.
+func (s *session) readPages(ctx context.Context, query Query, result *Result) error {
 	added := query.AddedAfter.UTC()
 	values := url.Values{
 		"match[type]":         {"indicator"},                    // Chỉ xin chỉ dấu.
@@ -258,9 +247,15 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 			}
 			return &outbound.Error{Code: code, Err: err}
 		}
+		objects := indicators(page.objects)
+		// Quá trần thì hỏng cả lượt, không cắt: phần bị cắt sẽ trông như nguồn đã gỡ, và lượt kéo toàn bộ gỡ nó khỏi
+		// danh sách (Đ44).
+		if len(result.Objects)+len(objects) > s.limits.Objects || len(result.DeepIDs)+len(page.deepIDs) > s.limits.Objects {
+			return &outbound.Error{Code: contract.CodeTAXIITooLarge, Err: fmt.Errorf("nguồn trả quá %d chỉ dấu", s.limits.Objects)}
+		}
 		result.Pages++
 		result.Bad += page.bad
-		result.DeepIDs = append(result.DeepIDs, page.deepIDs[:min(len(page.deepIDs), s.limits.Objects-len(result.DeepIDs))]...)
+		result.DeepIDs = append(result.DeepIDs, page.deepIDs...)
 		// Bộ dấu không được lớn mãi theo một server trả vô số đối tượng nhỏ.
 		if len(seen) > 2*s.limits.Objects {
 			clear(seen)
@@ -270,7 +265,9 @@ func (s *session) readPages(ctx context.Context, query Query, kept *keeper, resu
 			if mark := maphash.Bytes(seed, raw); !seen[mark] {
 				seen[mark], fresh = true, true
 			}
-			kept.add(raw)
+		}
+		for _, raw := range objects {
+			result.Objects = append(result.Objects, slices.Clone(raw)) // Bản sao: raw trỏ vào thân trang.
 		}
 		mark, markAt, marked := readMark(header)
 		// Giữ mốc lớn nhất: server không buộc trả trang theo thứ tự nhận, mốc nhỏ hơn làm lượt sau đọc lại thừa.
@@ -476,78 +473,19 @@ func parseRetryAfter(header http.Header) time.Duration {
 	return min(max(at.Sub(now), 0), maxRetryAfter)
 }
 
-// spareFactor: số đối tượng Query.Keep được giữ ngoài trần, tính theo số lần trần. Đủ cho mọi đối tượng một bản chép đang
-// có; server trả vô số đối tượng cùng mang một giá trị đang giữ không làm bộ nhớ lớn mãi.
-const spareFactor = 2
-
-// keeper giữ tối đa limit đối tượng, mới nhất theo modified (06.22 mục 37.4).
-type keeper struct {
-	limit   int                                          // Trần số đối tượng.
-	keep    func(id string, object json.RawMessage) bool // Query.Keep; nil: không giữ thêm.
-	items   []keptItem                                   // Có thể tới gần 2×limit giữa hai lần cắt.
-	spare   []keptItem                                   // Ngoài trần mà bên gọi vẫn cần, mỗi id một phiên bản.
-	spared  map[string]int                               // id → vị trí trong spare.
-	dropped int                                          // Số đã bỏ.
-}
-
-// keptItem là một đối tượng đang giữ.
-type keptItem struct {
-	modified time.Time       // Phiên bản theo server; giờ không đọc được là giá trị rỗng, bị bỏ trước.
-	id       string          // id STIX; rỗng khi không đọc được.
-	raw      json.RawMessage // Bản sao JSON, không trỏ vào trang.
-}
-
-// add giữ lại raw nếu nó là indicator hoặc không đọc được loại. Server có thể bỏ qua bộ lọc
-// nó không hiểu, nên client vẫn tự lọc (mục 37.3).
-func (k *keeper) add(raw []byte) {
-	var head struct {
-		Type     string `json:"type"`     // Loại đối tượng STIX.
-		Modified string `json:"modified"` // Phiên bản, để giữ bản mới khi chạm trần.
-		ID       string `json:"id"`       // Để Query.Keep nhận ra đối tượng khi nó nằm ngoài trần.
-	}
-	// Trường sai kiểu thì để rỗng; đối tượng được giữ cho iocread đếm là hỏng.
-	_ = json.Unmarshal(raw, &head)
-	if head.Type != "" && head.Type != "indicator" {
-		return
-	}
-	modified, _ := time.Parse(time.RFC3339Nano, head.Modified) // Sai thì là giờ rỗng.
-	k.items = append(k.items, keptItem{modified: modified, id: head.ID, raw: slices.Clone(raw)})
-	if len(k.items) >= 2*k.limit { // Cắt theo đợt để không phải sắp lại ở mỗi đối tượng.
-		k.trim()
-	}
-}
-
-// trim cắt items còn limit đối tượng mới nhất.
-func (k *keeper) trim() {
-	if len(k.items) <= k.limit {
-		return
-	}
-	slices.SortStableFunc(k.items, func(a, b keptItem) int { return b.modified.Compare(a.modified) })
-	for _, item := range k.items[k.limit:] {
-		if !k.save(item) {
-			k.dropped++
+// indicators trả những phần tử của objects là indicator hoặc không đọc được loại (để iocread đếm là hỏng), giữ thứ tự.
+// Server có thể bỏ qua bộ lọc nó không hiểu, nên client vẫn tự lọc (mục 37.3). Kết quả trỏ vào cùng vùng nhớ.
+func indicators(objects [][]byte) [][]byte {
+	out := make([][]byte, 0, len(objects))
+	for _, raw := range objects {
+		var head struct {
+			Type string `json:"type"` // Loại đối tượng STIX.
+		}
+		// Trường sai kiểu thì để rỗng; đối tượng được giữ cho iocread đếm là hỏng.
+		_ = json.Unmarshal(raw, &head)
+		if head.Type == "" || head.Type == "indicator" {
+			out = append(out, raw)
 		}
 	}
-	clear(k.items[k.limit:]) // Bỏ tham chiếu để bộ nhớ được thu hồi.
-	k.items = k.items[:k.limit]
-}
-
-// save giữ item ngoài trần khi Query.Keep cần nó; một id chỉ giữ phiên bản mới nhất. Trả false khi item bị bỏ.
-func (k *keeper) save(item keptItem) bool {
-	// Đối tượng không có id thì iocread không đọc ra mục nào, giữ lại cũng không dùng được.
-	if k.keep == nil || item.id == "" || !k.keep(item.id, item.raw) {
-		return false
-	}
-	if at, ok := k.spared[item.id]; ok {
-		if item.modified.After(k.spare[at].modified) {
-			k.spare[at] = item
-		}
-		return true
-	}
-	if len(k.spare) >= spareFactor*k.limit {
-		return false
-	}
-	k.spared[item.id] = len(k.spare)
-	k.spare = append(k.spare, item)
-	return true
+	return out
 }

@@ -891,32 +891,6 @@ func TestIocLoopKeepsTheListWhenTheSourceSuddenlyShrinks(t *testing.T) {
 	require.False(t, p.state().held.Valid, "không còn mất gì thì hết chờ")
 }
 
-// Bản chép nhiều giá trị hơn một lần giao mang được: vẫn giao, phần dôi đếm vào dropped.
-func TestIocLoopDeliversTheNewestValuesWhenThereAreTooMany(t *testing.T) {
-	t.Parallel()
-	scenario := taxiisim.Scenario{}
-	for object := range 101 {
-		values := make([]string, 1000)
-		for i := range values {
-			values[i] = fmt.Sprintf("'%032x'", object*1000+i)
-		}
-		scenario.Objects = append(scenario.Objects, taxiisim.Indicator(object+1, "[file:hashes.MD5 IN ("+strings.Join(values, ",")+")]",
-			time.Now().Add(-time.Duration(200-object)*time.Minute)))
-	}
-	p := newPullLab(t, scenario)
-	edited := p.edit(p.config())
-	edited.Settings.MaxIocs = 40000
-	p.save(edited)
-	p.run()
-
-	s := p.state()
-	require.Empty(t, s.code)
-	require.Equal(t, 40000, s.inList)
-	require.Equal(t, 100000, s.accepted)
-	require.Equal(t, 101000-40000, s.dropped)
-	require.EqualValues(t, 100000, p.engine.deliveries()[0].GetValueCount())
-}
-
 // Bật lại một nguồn thì kéo toàn bộ ngay, không chờ lượt đêm. Đây là cách đưa IoC cũ trở lại sau khi một lần khôi
 // phục làm số ngày hiệu lực lùi từ 90 về 30 (06.22 mục 44.3).
 func TestIocLoopPullsEverythingWhenTheSourceIsEnabledAgain(t *testing.T) {

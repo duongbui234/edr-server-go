@@ -23,7 +23,7 @@ const sourceErrorMessages: Readonly<Record<string, string>> = {
   TAXII_REDIRECT: "Máy chủ chuyển hướng; hãy khai đúng URL cuối",
   TAXII_RATE_LIMITED: "Máy chủ yêu cầu giãn; hãy thử lại sau",
   TAXII_SERVER_ERROR: "Máy chủ báo lỗi",
-  TAXII_TOO_LARGE: "Máy chủ trả dữ liệu quá lớn",
+  TAXII_TOO_LARGE: "Nguồn trả quá nhiều dữ liệu; giảm số ngày hiệu lực hoặc khai collection hẹp hơn",
   TAXII_PAGINATION: "Máy chủ phân trang lỗi",
   TAXII_TIMEOUT: "Máy chủ trả lời quá chậm",
   SECRET_REQUIRED: "Không mở được mật khẩu hoặc token đã lưu, hãy nhập lại",

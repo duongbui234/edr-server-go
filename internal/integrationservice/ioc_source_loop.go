@@ -8,15 +8,14 @@ package integrationservice
 // lượt sau đọc lại đúng phần đó và áp lại không đổi gì.
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +48,8 @@ const (
 	// iocCleanupDeadline là hạn của lần ghi sau khi lượt đã xong hay bị huỷ: nhả việc, ghi lỗi.
 	iocCleanupDeadline = 3 * time.Second
 	iocStopTimeout     = 10 * time.Second // Ngân sách dừng khi bên gọi không đặt.
-	// maxMirrorValues là số giá trị nhiều nhất bản chép giữ cho một nguồn (mục 37.4): bằng số giá trị một lần giao.
+	// maxMirrorValues là số giá trị nhiều nhất của một lượt đọc và của bản chép một nguồn (mục 37.4): bằng số giá trị một
+	// lần giao, nên bản chép luôn được giao trọn.
 	maxMirrorValues = detection.MaxSourceDelivery
 	// iocMarkOverlap: kéo phần mới lùi lại từng này để bắt đối tượng server ghi trễ (Đ43).
 	iocMarkOverlap = 5 * time.Minute
@@ -76,10 +76,12 @@ type IocLoopOptions struct {
 	Tick         time.Duration      // Nhịp tìm nguồn đến hạn; 0 là 5 giây.
 	// RemoveEvery là nhịp gọi lại cho nguồn đã xoá chưa gỡ được danh sách; 0 là 60 giây (mục 39.6). Test đặt nhỏ.
 	RemoveEvery time.Duration
-	// MaxMirrorValues là số giá trị nhiều nhất bản chép giữ cho một nguồn; 0 là 100.000 (mục 37.4). Test đặt nhỏ.
-	MaxMirrorValues int
-	// MaxReadObjects là số đối tượng nhiều nhất một lượt đọc giữ, mới nhất; 0 là trần của client (100.000). Test đặt nhỏ.
-	MaxReadObjects int
+	// MaxValues là số giá trị nhiều nhất của một lượt đọc và của bản chép một nguồn; 0 là 100.000. Vượt thì lượt kéo hỏng
+	// TAXII_TOO_LARGE, không cắt bớt (mục 37.4). Test đặt nhỏ.
+	MaxValues int
+	// MaxObjects là số đối tượng nhiều nhất của một lượt đọc và của bản chép một nguồn; 0 là 100.000, vượt thì như trên.
+	// Test đặt nhỏ.
+	MaxObjects int
 	// StopTimeout là ngân sách của việc dừng, lấy từ EDR_SHUTDOWN_TIMEOUT: lượt đang ghi kết quả được thêm một nửa,
 	// việc nhả nguồn một phần tư. 0 là 10 giây. Thiếu nó thì một PostgreSQL treo giữ tiến trình quá hạn dừng.
 	StopTimeout time.Duration
@@ -87,18 +89,19 @@ type IocLoopOptions struct {
 
 // IocLoop kéo các nguồn IoC đang bật. Chạy được nhiều bản cùng lúc: claim_id cho một nguồn đúng một bản.
 type IocLoop struct {
-	store     *Store
-	log       *slog.Logger
-	keyDir    string
-	taxii     *taxii.Client
-	detection SourceListReceiver
-	location  *time.Location
-	now       func() time.Time
-	metrics   *IocMetrics
-	tick      time.Duration
-	maxValues int           // Trần giá trị của bản chép.
-	stop      time.Duration // Ngân sách dừng.
-	remove    time.Duration // Nhịp gọi lại của vòng xoá.
+	store      *Store
+	log        *slog.Logger
+	keyDir     string
+	taxii      *taxii.Client
+	detection  SourceListReceiver
+	location   *time.Location
+	now        func() time.Time
+	metrics    *IocMetrics
+	tick       time.Duration
+	maxValues  int           // Trần giá trị của lượt đọc và của bản chép.
+	maxObjects int           // Trần đối tượng của bản chép; client giữ trần đó cho lượt đọc.
+	stop       time.Duration // Ngân sách dừng.
+	remove     time.Duration // Nhịp gọi lại của vòng xoá.
 }
 
 // NewIocLoop dựng vòng kéo trên store.
@@ -113,10 +116,8 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	if metrics == nil {
 		metrics = NewIocMetrics(nil)
 	}
-	maxValues := options.MaxMirrorValues
-	if maxValues == 0 {
-		maxValues = maxMirrorValues
-	}
+	maxValues := cmp.Or(options.MaxValues, maxMirrorValues)
+	maxObjects := cmp.Or(options.MaxObjects, maxMirrorObjects)
 	stop := options.StopTimeout
 	if stop == 0 {
 		stop = iocStopTimeout
@@ -127,9 +128,9 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 	}
 	return &IocLoop{
 		store: store, log: options.Log, keyDir: options.SecretKeyDir,
-		taxii:     taxii.NewClient(dialer, taxii.Limits{Objects: options.MaxReadObjects}), // 0 là trần mặc định của mục 37.4.
+		taxii:     taxii.NewClient(dialer, taxii.Limits{Objects: maxObjects}),
 		detection: options.Detection, location: options.Location, now: options.Now, metrics: metrics, tick: tick,
-		maxValues: maxValues, stop: stop, remove: remove,
+		maxValues: maxValues, maxObjects: maxObjects, stop: stop, remove: remove,
 	}
 }
 
@@ -284,6 +285,9 @@ func iocFailureCode(err error) string {
 	if coded, ok := errors.AsType[*outbound.Error](err); ok {
 		return coded.Code
 	}
+	if errors.Is(err, errIocSourceTooLarge) {
+		return contract.CodeTAXIITooLarge
+	}
 	return contract.CodeStoreRejected // PostgreSQL của service từ chối bước ghi.
 }
 
@@ -340,20 +344,7 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	}
 	report.interval = time.Duration(source.IntervalSeconds) * time.Second
 	report.version = source.Version
-	// Claim đang giữ nên không việc nào khác đổi bản chép hay listed_values cho tới bước ghi bản chép.
-	listed, err := l.store.iocListed(ctx, job.id)
-	if err != nil {
-		return report, err
-	}
-	mirrored, err := l.store.iocMirrored(ctx, job.id)
-	if err != nil {
-		return report, err
-	}
-	// Trần của lượt đọc không được bỏ đối tượng bản chép đang có (phiên bản mới, kể cả thu hồi, phải được đọc; bỏ nó thì
-	// bản cũ ở lại hay trông như bị gỡ) hay đối tượng mang giá trị danh sách đang giữ (nguồn phát lại bằng id mới).
-	result, err := l.read(ctx, source, job, start, func(id string, object json.RawMessage) bool {
-		return mirrored[id] || iocread.Mentions(object, listed)
-	})
+	result, err := l.read(ctx, source, job, start)
 	report.pages, report.objects = result.Pages, len(result.Objects)
 	kind := pullKindIncremental
 	if job.full {
@@ -363,18 +354,19 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	if err != nil {
 		return report, err // Lượt đọc hỏng thì không áp gì, kể cả các trang đã đọc.
 	}
-	cut, err := l.store.applyIocMirror(ctx, job, source.ContentVersion, readMirror(result, l.maxValues, listed), l.maxValues)
+	pull, err := readMirror(result, l.maxValues)
 	if err != nil {
 		return report, err
 	}
-	report.held, err = l.deliver(ctx, job, source, result, cut)
+	if err := l.store.applyIocMirror(ctx, job, source.ContentVersion, pull, l.maxObjects, l.maxValues); err != nil {
+		return report, err
+	}
+	report.held, err = l.deliver(ctx, job, source, result)
 	return report, err
 }
 
-// read đọc nguồn từ cửa sổ của loại lượt kéo. keep là taxii.Query.Keep.
-func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start time.Time,
-	keep func(string, json.RawMessage) bool,
-) (taxii.Result, error) {
+// read đọc nguồn từ cửa sổ của loại lượt kéo.
+func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start time.Time) (taxii.Result, error) {
 	authorization, err := iocAuthorization(l.keyDir, source)
 	if err != nil {
 		return taxii.Result{}, err
@@ -390,14 +382,16 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 	}
 	return l.taxii.Read(ctx,
 		taxii.Endpoint{URL: source.URL, Authorization: authorization, RootCAs: roots},
-		taxii.Query{AddedAfter: added, Keep: keep})
+		taxii.Query{AddedAfter: added})
 }
 
-// readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4). Giá trị vượt maxValues, tính từ
-// đối tượng mới nhất, không được giữ, trừ giá trị danh sách đang giữ (listed): cắt chúng thì ở lần giao chúng trông
-// như bị nguồn gỡ, hoặc bản chép còn giữ mãi phiên bản cũ mà nguồn đã thay.
-func readMirror(result taxii.Result, maxValues int, listed map[string]bool) mirrorPull {
-	objects, unreadable := iocread.Objects(result.Objects, maxValues, listed)
+// readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4). Trả errIocSourceTooLarge khi các
+// chỉ dấu mang quá maxValues giá trị: cả lượt hỏng, vì phần bị cắt sẽ trông như nguồn đã gỡ.
+func readMirror(result taxii.Result, maxValues int) (mirrorPull, error) {
+	objects, unreadable, ok := iocread.Objects(result.Objects, maxValues)
+	if !ok {
+		return mirrorPull{}, fmt.Errorf("lượt đọc quá %d giá trị: %w", maxValues, errIocSourceTooLarge)
+	}
 	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}}
 	for _, object := range objects {
 		out.seen = append(out.seen, object.ID)
@@ -405,13 +399,11 @@ func readMirror(result taxii.Result, maxValues int, listed map[string]bool) mirr
 			out.bad++ // Không ghi: bản tốt đang giữ, nếu có, ở lại.
 			continue
 		}
-		out.over += object.Over
 		row := mirrorRow{
 			ObjectID: object.ID,
 			// Cắt tới micro giây của PostgreSQL: làm tròn lên có thể đẩy năm 9999 sang 10000.
 			Modified: object.Modified.Truncate(time.Microsecond), Revoked: object.Revoked,
 			Vals: []string{}, Skipped: append([]string{}, object.Skipped...), Description: object.Description,
-			Capped: object.Over > 0,
 		}
 		if !object.ValidUntil.IsZero() {
 			until := object.ValidUntil.Truncate(time.Microsecond)
@@ -428,14 +420,14 @@ func readMirror(result taxii.Result, maxValues int, listed map[string]bool) mirr
 			out.seen = append(out.seen, id)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // deliver giao bản chép cho Detection engine trong một giao dịch giữ FOR SHARE dòng nguồn suốt lời gọi, rồi ghi bước
 // 5 và commit (mục 39.4). Sau khi tắt, đổi cấu hình hay xoá trả lời thì không còn gì mới của nguồn được ghi.
 //
 // Trả held khi Detection engine giữ phần gỡ.
-func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, result taxii.Result, cut int) (bool, error) {
+func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, result taxii.Result) (bool, error) {
 	// Giao dịch không theo ctx: service dừng lúc Detection engine vừa commit thì vẫn ghi được bước 5.
 	txCtx, cancel := outlive(ctx, iocDeliveryLimit, l.stop/2)
 	defer cancel()
@@ -472,9 +464,8 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 		nextFull: nextFullAt(now, l.location, job.id).Sub(now),
 		accepted: accepted,
 		inList:   int(resp.GetInList()),
-		listed:   listedValues(values, source.MaxIocs),
-		// Vượt trần một lần giao, trần danh sách, trần bộ nhớ của lượt đọc và trần bản chép.
-		dropped: total - len(values) + int(resp.GetDropped()) + result.Dropped + cut,
+		// Vượt trần danh sách của nguồn (Q24); total - len(values) chỉ khác 0 nếu bản chép vượt trần một lần giao.
+		dropped: total - len(values) + int(resp.GetDropped()),
 		skipped: skipped,
 		held:    resp.GetHeld(), current: int(resp.GetCurrent()), removing: int(resp.GetWouldRemove()),
 		stale: source.Version != read.Version,
@@ -487,31 +478,6 @@ type sourceSend struct {
 	acceptRemovalUpTo uint32         // Số IoC Administrator đã đồng ý cho mất khi xác nhận bản kéo; 0: không đồng ý gì.
 	actor             *am.AdminActor // Người xác nhận, cho kiểm toán của Detection engine; nil: vòng kéo.
 	requestID         string         // Nối kiểm toán với lượt HTTP; rỗng: tự sinh.
-}
-
-// listedValues trả những giá trị của một lần giao mà danh sách của nguồn có thể giữ sau lần đó: còn hạn, đi theo phiên bản
-// mới trước rồi theo giá trị đúng như Detection engine chọn (06.17 mục 21.4), nhiều nhất trần của nguồn.
-// Lần giao sau luôn mang chúng khi nguồn còn phát hành (mục 39.4), nên trần của bản chép hay của lần giao không làm chúng
-// trông như bị nguồn gỡ. Tham số: values là nội dung vừa giao; limit là trần của nguồn lúc giao. Không trả nil: cột
-// listed_values không nhận NULL.
-func listedValues(values []iocValue, limit int) []string {
-	live := make([]iocValue, 0, len(values))
-	for _, v := range values {
-		if v.liveVersion.Valid {
-			live = append(live, v)
-		}
-	}
-	slices.SortFunc(live, func(a, b iocValue) int {
-		if c := b.version.Compare(a.version); c != 0 {
-			return c
-		}
-		return strings.Compare(a.value, b.value)
-	})
-	out := make([]string, min(len(live), limit, detection.MaxSourceIocs))
-	for i := range out {
-		out[i] = live[i].value
-	}
-	return out
 }
 
 // liveValues đếm giá trị còn hạn trong một lần giao; phần còn lại đã hết hạn hay bị thu hồi.
@@ -641,7 +607,7 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }() // Không làm gì sau khi Commit thành công.
+	defer func() { _ = tx.Rollback() }() // Lượt giao lại không ghi gì.
 	source, err := lockForIocRun(txCtx, tx, id, claim, read.ContentVersion, false)
 	if err != nil {
 		return err
@@ -652,14 +618,6 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	}
 	if _, err := sendSourceList(ctx, l.detection, source, values, sourceSend{restoreOnly: true}); err != nil {
 		return &deliveryError{err: err}
-	}
-	// Lượt này có thể vừa thêm giá trị vào danh sách (bản giao của lượt kéo hỏng), nên nhớ chúng để trần không làm chúng
-	// trông như bị nguồn gỡ. Đây là thứ duy nhất lượt giao lại ghi.
-	if err := addListedValues(txCtx, tx, id, listedValues(values, source.MaxIocs)); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("ghi giá trị của lượt giao lại: %w", err)
 	}
 	return nil
 }

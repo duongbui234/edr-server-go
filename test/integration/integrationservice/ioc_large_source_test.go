@@ -149,24 +149,24 @@ func TestIocLoopCapsEverySourceAndFollowsANewCap(t *testing.T) {
 		WHERE l.source_id IS NOT NULL AND v.revoked_at IS NULL AND v.expires_at > now()`))
 }
 
-// Trần của một lần giao cắt mất phần cũ của bản chép, kể cả giá trị đang nằm trong danh sách. Đó không phải là nguồn
-// gỡ IoC: lượt đó không bị giữ, và danh sách vẫn là những giá trị mới nhất trong trần (06.17 mục 21.3 và 21.4).
-func TestIocLoopDoesNotHoldTheListWhenACapCutsItsValues(t *testing.T) {
+// Trần của danh sách cắt mất phần cũ của nguồn, kể cả giá trị đang nằm trong danh sách. Đó không phải là nguồn gỡ IoC:
+// lượt đó không bị giữ, và danh sách vẫn là những giá trị mới nhất trong trần (06.17 mục 21.3 và 21.4). Đúng 100.000 giá
+// trị là trần của một nguồn; quá một đối tượng thì cả lượt hỏng và danh sách giữ nguyên (06.22 mục 37.4).
+func TestIocLoopKeepsTheNewestValuesUpToTheSourceCap(t *testing.T) {
 	t.Parallel()
 	start := time.Now().Add(-10 * time.Hour) // Mốc modified của đối tượng cũ nhất; đối tượng sau mới hơn một phút.
-	p := newPullLab(t, md5Objects(start, 0, 101))
+	p := newPullLab(t, md5Objects(start, 0, 60))
 	p.setCap(p.source, 40000)
 	p.run()
 	require.Equal(t, 40000, p.state().inList)
 
-	// Nguồn chỉ THÊM 90 đối tượng mới hơn, không gỡ gì. Bản chép có 191.000 giá trị, một lần giao mang 100.000, nên
-	// 30.000 trong số 40.000 giá trị đang ở danh sách không còn trong bản giao.
-	p.sim.Set(md5Objects(start, 0, 191))
+	// Nguồn chỉ THÊM 40 đối tượng mới hơn, không gỡ gì: 40.000 giá trị đang ở danh sách đều rơi khỏi phần mới nhất.
+	p.sim.Set(md5Objects(start, 0, 100))
 	p.engine.breakWith(status.Error(codes.Unavailable, "dừng")) // Bản chép đổi mà lần giao chưa tới nơi.
 	p.dueFull()
 	p.run()
 	p.engine.breakWith(nil)
-	// Lượt giao lại lúc khởi động mang bản chép đã bị cắt: không được bật cờ giữ.
+	// Lượt giao lại lúc khởi động mang bản chép mới hơn danh sách: không được bật cờ giữ.
 	require.NoError(t, p.loop.Redeliver(t.Context()))
 	require.Equal(t, []string{"false"}, p.engine.column(`SELECT held::text FROM ioc_list WHERE name = $1`, sourceName))
 	p.dueFull()
@@ -176,8 +176,16 @@ func TestIocLoopDoesNotHoldTheListWhenACapCutsItsValues(t *testing.T) {
 	require.Empty(t, s.code)
 	require.False(t, s.held.Valid, "trần cắt không phải là nguồn gỡ IoC, held_removing = %d", s.held.Int64)
 	require.Equal(t, 40000, s.inList)
-	require.Equal(t, 191000-40000, s.dropped)
-	require.Equal(t, md5Value(151000), p.oldestListed(sourceName), "40.000 giá trị mới nhất là của đối tượng 151 tới 190")
+	require.Equal(t, 100000-40000, s.dropped)
+	deliveries := p.engine.deliveries()
+	require.EqualValues(t, 100000, deliveries[len(deliveries)-1].GetValueCount(), "lần giao mang trọn bản chép")
+	require.Equal(t, md5Value(60000), p.oldestListed(sourceName), "40.000 giá trị mới nhất là của đối tượng 60 tới 99")
+
+	p.sim.Set(md5Objects(start, 0, 101))
+	p.dueFull()
+	p.run()
+	require.Equal(t, "TAXII_TOO_LARGE", p.state().code)
+	require.Equal(t, md5Value(60000), p.oldestListed(sourceName))
 }
 
 // effective đọc số mẫu và tổng số giây của edr_ioc_source_effective_seconds cho một loại lượt kéo.
@@ -224,9 +232,10 @@ func TestIocLoopTakesTwentyThousandIndicatorsInTime(t *testing.T) {
 	require.Less(t, seconds, (5 * time.Minute).Seconds())
 }
 
-// Nguồn mới ghi mà autovacuum chưa kịp phân tích: thống kê chỉ biết nguồn cũ, nên PostgreSQL tưởng nguồn mới có một dòng và
-// ghép lồng 20.000 với 20.000 (06.22 mục 39.4). Lượt kéo thứ hai, khi danh sách đã có giá trị, là lúc việc đó xảy ra.
-// Không t.Parallel(): bài ghi hơn 100.000 dòng và đo thời gian; chạy cùng bài khác thì số đo lệch theo tải, và làm
+// Nguồn mới ghi mà autovacuum chưa kịp phân tích: thống kê chỉ biết nguồn cũ, nên PostgreSQL tưởng nguồn mới có một dòng
+// (06.22 mục 39.4). Một câu ghép hai tập lớn của bản chép khi đó dễ bị chạy lồng, tới vài phút trong lúc dòng nguồn bị
+// khoá. Bài này chặn việc thêm một câu như vậy: lượt kéo thứ hai, khi danh sách đã có giá trị, phải xong trong 30 giây.
+// Không t.Parallel():bài ghi hơn 100.000 dòng và đo thời gian; chạy cùng bài khác thì số đo lệch theo tải, và làm
 // các bài kia chậm theo.
 func TestIocLoopStaysFastBeforeStatisticsCatchUp(t *testing.T) {
 	const indicators = 20_000

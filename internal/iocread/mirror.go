@@ -27,22 +27,15 @@ type Object struct {
 	Description string    // Như Indicator.Description.
 	Values      []Value   // Giá trị được nhận, không trùng; rỗng khi chỉ dấu hay mọi giá trị bị bỏ.
 	Skipped     []string  // Một mã cho mỗi chỉ dấu hay giá trị bị bỏ, theo thứ tự bảng 18.2.
-	// Over là số giá trị bị bỏ vì trần maxValues. Khác 0 thì Values chỉ còn những giá trị bên gọi xin giữ (keep); mục
-	// không vì thế mà thành "nguồn đã gỡ".
-	Over int
 }
 
 // Objects đọc objects và trả mỗi id một mục, modified mới trước; unreadable là số phần tử hỏng không đọc được id.
-// Đối tượng loại khác indicator không có mục. Hàm không trả lỗi: đối tượng hỏng được đánh dấu hay đếm.
+// Đối tượng loại khác indicator không có mục. Đối tượng hỏng được đánh dấu hay đếm, không thành lỗi.
 //
-// maxValues là số giá trị nhiều nhất được giữ trong kết quả, tính từ mục mới nhất; mục làm vượt trần và mọi mục cũ
-// hơn có giá trị chỉ còn số đếm ở Over. Không có trần thì một server trả nhiều đối tượng, mỗi cái 1.000 giá trị, làm
-// hết bộ nhớ của tiến trình (06.22 mục 37.4).
-//
-// keep là những giá trị mà mục vượt trần vẫn phải mang theo: danh sách của nguồn đang giữ chúng (nil: không có). Mỗi giá
-// trị đó luôn có ít nhất một mục mang; các mục khác cũng mang nó cho tới khi phần lặp tới maxValues, để một mục bị thu
-// hồi ở lượt sau không lấy giá trị đi khỏi danh sách trong khi mục khác vẫn phát hành.
-func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (out []Object, unreadable int) {
+// maxValues là số giá trị nhiều nhất của cả kết quả (cộng theo mục). Không có trần thì một server trả nhiều đối tượng,
+// mỗi cái 1.000 giá trị, làm hết bộ nhớ của tiến trình. Vượt trần thì ok là false và không trả mục nào: cắt bớt rồi chạy
+// tiếp sẽ làm giá trị bị cắt trông như nguồn đã gỡ, và Detection engine gỡ nó khỏi danh sách (06.22 mục 37.4).
+func Objects(objects []json.RawMessage, maxValues int) (out []Object, unreadable int, ok bool) {
 	heads := make([]head, len(objects))
 	latest := map[string]int{} // id → vị trí của phiên bản được xét, cùng luật với Read.
 	for i, data := range objects {
@@ -57,7 +50,7 @@ func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (ou
 		}
 	}
 
-	// Xét mới trước để trần giữ phần mới nhất; sắp ổn định nên các bản cùng modified giữ thứ tự gốc.
+	// Kết quả xếp mới trước; sắp ổn định nên các bản cùng modified giữ thứ tự gốc.
 	order := make([]int, len(heads))
 	for i := range order {
 		order[i] = i
@@ -65,8 +58,7 @@ func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (ou
 	slices.SortStableFunc(order, func(a, b int) int { return heads[b].modified.Compare(heads[a].modified) })
 
 	index := map[string]int{} // id → vị trí trong out.
-	total := 0                // Số giá trị đã xét, gồm cả phần vượt trần.
-	carried := retention{keep: keep, spare: maxValues, carried: map[string]bool{}}
+	total := 0                // Số giá trị các mục đang giữ.
 	for _, i := range order {
 		h := &heads[i]
 		var one Object
@@ -100,65 +92,11 @@ func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (ou
 			index[one.ID] = at
 			out = append(out, one)
 		}
-		entry := &out[at]
-		total += len(entry.Values) - before
-		if n := len(entry.Values); n > before && total > maxValues {
-			// Chỉ lọc phần vừa thêm: phần mục đã mang từ bản trước cùng id ở lại.
-			entry.Values = append(slices.Clip(entry.Values[:before]), carried.pick(entry.Values[before:])...)
-			entry.Over += n - len(entry.Values)
-			if len(entry.Values) == 0 {
-				entry.Values = nil // Bỏ tham chiếu ngay: đây là chỗ chặn bộ nhớ.
-			}
-		} else {
-			carried.note(entry.Values)
+		if total += len(out[at].Values) - before; total > maxValues {
+			return nil, 0, false // Dừng ngay: đây là chỗ chặn bộ nhớ.
 		}
 	}
-	return out, unreadable
-}
-
-// retention nhớ giá trị đang giữ nào đã có mục mang, để giới hạn phần lặp giữ ngoài trần.
-type retention struct {
-	keep    map[string]bool // Giá trị bên gọi xin giữ.
-	carried map[string]bool // Giá trị xin giữ đã có ít nhất một mục mang.
-	spare   int             // Số bản lặp còn được giữ ngoài trần.
-}
-
-// note ghi rằng một mục đang mang values.
-func (r *retention) note(values []Value) {
-	for _, v := range values {
-		if r.keep[v.Value] {
-			r.carried[v.Value] = true
-		}
-	}
-}
-
-// pick trả những giá trị của values mà mục vượt trần còn phải mang: được xin giữ, và là lần đầu hoặc còn chỗ cho bản lặp.
-func (r *retention) pick(values []Value) []Value {
-	var out []Value
-	for _, v := range values {
-		if !r.keep[v.Value] {
-			continue
-		}
-		if r.carried[v.Value] {
-			if r.spare == 0 {
-				continue
-			}
-			r.spare--
-		}
-		r.carried[v.Value] = true
-		out = append(out, v)
-	}
-	return out
-}
-
-// Mentions cho biết data có phải một chỉ dấu mang ít nhất một giá trị trong values. Chỉ dấu đã thu hồi, hỏng hay có mẫu
-// không nhận thì không mang giá trị nào.
-func Mentions(data json.RawMessage, values map[string]bool) bool {
-	if len(values) == 0 {
-		return false
-	}
-	objects, _ := Objects([]json.RawMessage{data}, maxObjectValues, nil)
-	return len(objects) == 1 && slices.ContainsFunc(objects[0].Values, func(v Value) bool { return values[v.Value] })
+	return out, unreadable, true
 }
 
 // readObject xét một phiên bản đã chọn bằng readIndicator, với bộ đếm riêng để biết lý do bỏ của đúng đối tượng này.

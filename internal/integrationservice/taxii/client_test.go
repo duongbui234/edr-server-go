@@ -577,28 +577,35 @@ func TestReadKeepsWholePagesWhenALaterOneFails(t *testing.T) {
 	require.Equal(t, []string{"indicator--1"}, ids(t, result.Objects))
 }
 
-func TestReadKeepsTheNewestObjectsAndCountsTheRest(t *testing.T) {
-	const total = 25
-	// Đối tượng càng về sau càng cũ, để thấy phần giữ lại theo modified chứ không theo thứ tự đến. Mỗi yêu cầu một đối tượng,
-	// đếm lại từ đầu sau total yêu cầu để đọc được lần hai.
-	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, n int) {
-		n = (n-1)%total + 1
-		modified := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC).Add(-time.Duration(n) * time.Hour)
-		answer(w, envelope(n < total, strconv.Itoa(n), indicator(n, modified.Format(time.RFC3339Nano))))
-	}})
-	result, err := h.read(t, taxii.Limits{Objects: 4}, taxii.Query{})
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"indicator--1", "indicator--2", "indicator--3", "indicator--4"}, ids(t, result.Objects))
-	require.Equal(t, total-4, result.Dropped)
+// Quá trần số chỉ dấu thì cả lượt hỏng, không trả phần đã cắt: bên gọi coi đối tượng vắng mặt là nguồn đã gỡ.
+func TestReadRefusesMoreIndicatorsThanTheLimit(t *testing.T) {
+	deep := `{"type":"indicator","id":"indicator--sau","x":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + `}`
+	for name, objects := range map[string][]string{
+		"chỉ dấu đọc được":     {indicator(1, day), indicator(2, day), indicator(3, day)},
+		"chỉ dấu lồng quá sâu": {deep, deep, deep},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, _ int) {
+				answer(w, envelope(false, "", objects...))
+			}})
+			_, err := h.read(t, taxii.Limits{Objects: 2}, taxii.Query{})
+			require.Equal(t, contract.CodeTAXIITooLarge, code(err))
 
-	// Đối tượng bên gọi còn cần được trả về dù nằm ngoài trần, và không đếm là bị bỏ.
-	result, err = h.read(t, taxii.Limits{Objects: 4}, taxii.Query{Keep: func(id string, object json.RawMessage) bool {
-		return id == "indicator--25" && len(object) > 0
+			// Đúng trần thì đọc đủ.
+			_, err = h.read(t, taxii.Limits{Objects: 3}, taxii.Query{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+// Đối tượng loại khác không tính vào trần: server bỏ qua bộ lọc loại không làm nguồn hỏng oan.
+func TestReadDoesNotCountOtherTypesTowardsTheLimit(t *testing.T) {
+	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, _ int) {
+		answer(w, envelope(false, "", `{"type":"identity","id":"identity--1"}`, `{"type":"malware","id":"malware--1"}`, indicator(1, day)))
 	}})
+	result, err := h.read(t, taxii.Limits{Objects: 1}, taxii.Query{})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"indicator--1", "indicator--2", "indicator--3", "indicator--4", "indicator--25"},
-		ids(t, result.Objects))
-	require.Equal(t, total-5, result.Dropped)
+	require.Equal(t, []string{"indicator--1"}, ids(t, result.Objects))
 }
 
 func TestReadCountsDeepObjectsAsBad(t *testing.T) {

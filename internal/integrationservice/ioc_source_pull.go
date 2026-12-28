@@ -79,7 +79,7 @@ func (s iocSourceAdmin) TestIocSource(ctx context.Context, req *integrationv1.Te
 	if passed {
 		outcome = pullOK
 		summarizeIocPull(response, result, source.ValidityDays, now)
-		response.Partial = response.Partial || result.Partial || pullErr != nil || result.Dropped > 0
+		response.Partial = response.Partial || result.Partial || pullErr != nil
 		details["pages"], details["indicators"] = result.Pages, response.Indicators
 		details["accepted"], details["partial"] = response.Accepted, response.Partial
 		if pullErr != nil {

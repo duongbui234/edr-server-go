@@ -210,7 +210,7 @@ const (
 	CodeTAXIIRedirect           = "TAXII_REDIRECT"             // 3xx: không theo chuyển hướng nào (Đ41).
 	CodeTAXIIRateLimited        = "TAXII_RATE_LIMITED"         // 429: server yêu cầu giãn.
 	CodeTAXIIServerError        = "TAXII_SERVER_ERROR"         // 5xx và các mã 4xx khác.
-	CodeTAXIITooLarge           = "TAXII_TOO_LARGE"            // Một trang hay cả lượt vượt trần byte.
+	CodeTAXIITooLarge           = "TAXII_TOO_LARGE"            // Vượt trần byte hay trần số chỉ dấu, giá trị (mục 37.4).
 	CodeTAXIIPagination         = "TAXII_PAGINATION"           // Phân trang không kết thúc hay không tiến.
 	CodeTAXIITimeout            = "TAXII_TIMEOUT"              // Một yêu cầu hay cả lượt quá hạn.
 	// Mã của bước giao cho Detection engine, chỉ vòng kéo ghi.

@@ -1,7 +1,7 @@
 package integrationservice_test
 
-// Các đường sai mà lượt review độc lập của ticket 22 chỉ ra: lời lưu chen vào lượt kéo đang chạy, trần giá trị của bản
-// chép, bản chép sau khi đổi URL và việc giao lại.
+// Các đường sai mà lượt review độc lập của ticket 22 chỉ ra: lời lưu chen vào lượt kéo đang chạy, trần của danh sách,
+// bản chép sau khi đổi URL và việc giao lại.
 
 import (
 	"encoding/json"
@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/duongbui234/edr-server-go/internal/integrationservice"
 	"github.com/duongbui234/edr-server-go/internal/taxiisim"
 )
 
@@ -88,55 +87,9 @@ func TestSavingASourceForgetsTheBackoff(t *testing.T) {
 	require.Zero(t, p.state().failures)
 }
 
-// Bản chép giữ các đối tượng mới nhất tới trần số giá trị, phần cũ đếm vào dropped. Riêng giá trị danh sách đang giữ
-// thì ở lại dù vượt trần, tới khi không còn trong danh sách (06.22 mục 37.4, 39.4).
-func TestIocLoopCapsTheValuesItKeeps(t *testing.T) {
-	t.Parallel()
-	object := func(id int, age time.Duration, numbers ...int) json.RawMessage {
-		values := make([]string, len(numbers))
-		for i, n := range numbers {
-			values[i] = "'" + sha(n) + "'"
-		}
-		return taxiisim.Indicator(id, "[file:hashes.'SHA-256' IN ("+strings.Join(values, ",")+")]", time.Now().Add(-age))
-	}
-	scenario := taxiisim.Scenario{}
-	scenario.Objects = append(scenario.Objects, object(1, 3*time.Hour, 1, 2), object(2, 2*time.Hour, 3, 4), object(3, time.Hour, 5, 6))
-	p := newPullLab(t, scenario, func(o *integrationservice.IocLoopOptions) { o.MaxMirrorValues = 4 })
-	p.run()
-
-	s := p.state()
-	require.Empty(t, s.code)
-	require.Equal(t, shas(3, 4, 5, 6), p.engine.values(sourceName))
-	require.Equal(t, 2, s.dropped)
-	var kept int
-	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
-	require.Equal(t, 4, kept)
-
-	// Lượt kéo phần mới thêm một đối tượng mới hơn. 3 và 4 vượt trần nhưng đang ở danh sách và nguồn vẫn phát hành,
-	// nên ở lại cả bản chép lẫn danh sách.
-	later := taxiisim.Scenario{}
-	later.Objects = append(later.Objects, object(4, time.Minute, 7, 8))
-	p.sim.Set(later)
-	p.due()
-	p.run()
-	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
-	require.Equal(t, 6, kept)
-	require.Equal(t, shas(3, 4, 5, 6, 7, 8), p.engine.values(sourceName))
-
-	// Trần của nguồn hạ còn 2: danh sách chỉ còn 7, 8, không bị giữ, và lượt sau bản chép về đúng trần của nó.
-	p.setCap(p.source, 2)
-	p.run()
-	require.Equal(t, shas(7, 8), p.engine.values(sourceName))
-	p.due()
-	p.run()
-	p.scan(`SELECT coalesce(sum(cardinality(vals)), 0) FROM ioc_source_object WHERE source_id = $1`, &kept)
-	require.Equal(t, 4, kept)
-	require.False(t, p.state().held.Valid)
-}
-
-// Trần của bản chép không được làm mờ ranh giới giữa "bị cắt" và "nguồn đã gỡ". Nguồn chỉ thêm thì không bị giữ;
-// nguồn gỡ hay thay hết giá trị đang ở danh sách thì bị giữ, dù bản chép lúc nào cũng đầy (06.17 mục 21.3).
-func TestIocLoopTellsAFullCopyFromARemoval(t *testing.T) {
+// Trần của danh sách không được làm mờ ranh giới giữa "bị cắt" và "nguồn đã gỡ". Nguồn chỉ thêm thì không bị giữ;
+// nguồn gỡ hay thay hết giá trị đang ở danh sách thì bị giữ, dù danh sách lúc nào cũng đầy (06.17 mục 21.3).
+func TestIocLoopTellsACapTrimFromARemoval(t *testing.T) {
 	t.Parallel()
 	start := time.Now().Add(-10 * time.Hour) // Mốc modified; khối sau mới hơn khối trước.
 	// block dựng các chỉ dấu từ from tới to (không kể to) cùng một modified, như một feed đóng dấu cả lô.
@@ -158,7 +111,7 @@ func TestIocLoopTellsAFullCopyFromARemoval(t *testing.T) {
 		return out
 	}
 	setup := func(t *testing.T) *pullLab {
-		p := newPullLab(t, feed(block(0, 0, 400)), func(o *integrationservice.IocLoopOptions) { o.MaxMirrorValues = 300 })
+		p := newPullLab(t, feed(block(0, 0, 400)))
 		p.setCap(p.source, 100)
 		p.run()
 		require.Equal(t, values(0, 100), p.engine.values(sourceName))
@@ -178,7 +131,7 @@ func TestIocLoopTellsAFullCopyFromARemoval(t *testing.T) {
 	t.Run("chỉ thêm thì không bị giữ, thay hết thì bị giữ", func(t *testing.T) {
 		t.Parallel()
 		p := setup(t)
-		// 500 giá trị mới hơn đẩy cả danh sách cũ ra ngoài trần của bản chép, ở một lượt phần mới.
+		// 500 giá trị mới hơn đẩy cả danh sách cũ ra ngoài trần của danh sách, ở một lượt phần mới.
 		p.sim.Set(feed(block(0, 0, 400), block(time.Hour, 1000, 1500)))
 		p.due()
 		p.run()
