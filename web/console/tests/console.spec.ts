@@ -221,6 +221,9 @@ test("mở liên kết khi chưa có phiên thì đăng nhập xong, kể cả s
 test("đăng xuất và hết phiên giữa chừng không lưu đường quay lại", async ({ page }) => {
   let loggedIn = true;
   let expired = false;
+  // Phiên hết hạn từ lúc trình duyệt đã sang trang Máy. Hết hạn ngay khi đặt thì yêu cầu còn đang bay của
+  // trang Cảnh báo gặp 401 trước, đưa về đăng nhập và cú bấm không còn liên kết để bấm.
+  let expireOnMachines = false;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/session")) {
@@ -229,12 +232,14 @@ test("đăng xuất và hết phiên giữa chừng không lưu đường quay l
     if (path.endsWith("/login")) {
       loggedIn = true;
       expired = false;
+      expireOnMachines = false;
       return route.fulfill({ json: session(token) });
     }
     if (path.endsWith("/logout")) {
       loggedIn = false;
       return route.fulfill({ status: 204 });
     }
+    if (expireOnMachines && new URL(page.url()).pathname === "/machines") expired = true;
     if (expired) return route.fulfill({ status: 401, json: problem("SESSION_INVALID") });
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
     if (path === "/api/v1/agent-groups/tree") return route.fulfill({ json: emptyTree });
@@ -251,7 +256,7 @@ test("đăng xuất và hết phiên giữa chừng không lưu đường quay l
   await expect(page).toHaveURL("/alerts");
 
   // Phiên hết hạn khi trang đang chạy: người đăng nhập sau đó vào trang Cảnh báo, không phải trang đang xem.
-  expired = true;
+  expireOnMachines = true;
   await page.getByRole("link", { name: "Máy", exact: true }).click();
   await expect(page).toHaveURL("/login");
   expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
