@@ -6,9 +6,49 @@
 
 **Status:** ready-for-agent
 
-- [ ] Nguồn 37.000 IoC và danh sách tay 9.000: giữ 20.000 IoC có `modified` mới nhất, Console ghi đã bỏ 17.000. Nhập tay vẫn được.
-- [ ] Nhiều nguồn cộng lại không quá 40.000 IoC. Phần bị bỏ hiện ở đúng nguồn.
-- [ ] Sửa được trần của từng nguồn. Hạ trần thì lần kéo sau áp dụng.
-- [ ] Trần làm danh sách ngắn đi không bị hiểu nhầm là nguồn đã gỡ IoC.
-- [ ] Nguồn 20.000 IoC có hiệu lực trong 5 phút, tính từ lúc bắt đầu kéo, có số đo. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
+- [x] Nguồn 37.000 IoC và danh sách tay 9.000: giữ 20.000 IoC có `modified` mới nhất, Console ghi đã bỏ 17.000. Nhập tay vẫn được.
+- [x] Nhiều nguồn cộng lại không quá 40.000 IoC. Phần bị bỏ hiện ở đúng nguồn.
+- [x] Sửa được trần của từng nguồn. Hạ trần thì lần kéo sau áp dụng.
+- [x] Trần làm danh sách ngắn đi không bị hiểu nhầm là nguồn đã gỡ IoC.
+- [x] Nguồn 20.000 IoC có hiệu lực trong 5 phút, tính từ lúc bắt đầu kéo, có số đo. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
 - [ ] Trong lúc nạp 20.000 IoC, việc phát hiện trên sự kiện mới không chậm quá ngưỡng đang có.
+
+## Comments
+
+29/12/2026. Trần đã có từ ticket 22; ticket này thêm test và số đo cho từng ô, và sửa một lỗi ở ô 4. Thiết kế đổi ghi ở dòng **Thay đổi 29/12/2026** của 06.17 và 06.22; việc chờ người dùng quyết là việc mở 6 của 06.17.
+
+**Lỗi đã sửa (ô 4).** Một lần giao mang tối đa 100.000 giá trị, bản chép và bộ nhớ lượt đọc tối đa 100.000 đối tượng. Phần bị cắt bị Detection engine tính là nguồn đã gỡ. Tái hiện trước khi sửa: nguồn 101.000 giá trị, trần 40.000, chỉ **thêm** 90.000 giá trị thì trang giữ lại với `held_removing = 30000`, và IoC mới không vào. Header của lần giao thêm `truncated`.
+
+**Cách kiểm từng ô.**
+
+- Ô 1: `TestSourceListsShareTheCaps` (Detection engine: 9.000 nhập tay, nguồn 37.000, giữ 20.000 mới nhất, bỏ 17.000, nhập tay vẫn được); `TestIocLoopCapsEverySourceAndFollowsANewCap` (vòng kéo từ server TAXII giả: 20.000 và 17.000 ở đúng RPC trang dùng); Playwright "số bỏ vì trần hiện ở đúng nguồn, sửa được trần" (Console với API giả). Chưa chạy liền một đường từ TAXII tới màn hình cùng danh sách tay; ticket 27 làm trên lab.
+- Ô 2: cùng test vòng kéo, ba nguồn 37.000, 25.000, 1.000: trong danh sách 20.000, 20.000, 0; bỏ 17.000, 5.000, 1.000; tổng 40.000.
+- Ô 3: cùng test (hạ xuống 5.000 thì lượt kéo kế áp ngay và không bị giữ, chỗ trống sang nguồn khác, nâng lại thì lấy từ bản chép) và Playwright (ô "Số IoC tối đa" gửi 5000).
+- Ô 4: `TestIocLoopDoesNotHoldTheListWhenACapCutsItsValues` (kéo toàn bộ và lượt giao lại), bốn ca của `planSourceApply`.
+- Ô 5: `TestIocLoopTakesTwentyThousandIndicatorsInTime`, số đo `edr_ioc_source_effective_seconds`: 20.000 chỉ dấu, 20 trang, TAXII giả qua TLS, PostgreSQL và Detection engine thật, từ lúc bắt đầu kéo tới lúc Detection engine đã nhận: 2,34 / 2,36 / 2,42 giây (không `-race`, tải 13 tới 15), 7,16 giây (`-race`), 10,48 giây (tải 35). Ngưỡng 300 giây. Bộ đối chiếu đọc danh sách ở vòng kế, thêm khoảng 1 giây.
+
+**Ô 6 chưa đánh dấu: đạt khi máy vừa phải, có lượt trượt khi máy quá tải.** `TestLargeSourceDeliveryDoesNotDelayNewEvents` ghi sự kiện mới mỗi 200 ms từ trước lần giao 20.000 giá trị tới sau khi đối chiếu lùi xong; trễ tính tới lúc test thấy sự kiện trong sổ khớp. Máy 20 nhân dùng chung, các agent khác đang chạy test; tải là load average 1 phút. Trễ lớn nhất, giây:
+
+| Lượt | `-race` | Tải đầu → cuối | Giao | Luật SOC | IoC nhập tay | IoC vừa giao | Ngưỡng 10 giây |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | không | 9 → 29 | 1,3 | 3,7 | 3,7 | 3,7 | đạt |
+| 2 | không | 29 → 42 | 2,1 | 4,9 | 5,0 | 5,0 | đạt |
+| 3 | không | 42 → 41 | 9,7 | 5,4 | 10,6 | không in | **trượt** |
+| 4 | không | 41 → 38 | 7,4 | 6,4 | 8,4 | 1,5 | đạt |
+| 5 | có | 22 → 21 | 2,4 | 1,3 | 2,7 | 1,3 | đạt |
+| 6 | có | 21 → 17 | 2,2 | 1,3 | 3,1 | 1,5 | đạt |
+| đầu, chưa có số theo đoạn | không | 29 → 82 | 2,4 | 12,1 | không in | không in | **trượt** |
+| đầu, có số theo đoạn | không | 73 → 73 | 4,9 | 10,9 | 12,3 | 12,1 | **trượt** |
+
+Sự kiện tới trước khi giá trị của nguồn có hiệu lực do đối chiếu lùi tìm (xong sau 9 tới 40 giây kể từ lúc bắt đầu giao), không sót sự kiện nào ở mọi lượt. Ngưỡng không đổi. Đo lại trên lab là việc của ticket 27.
+
+**Giới hạn còn lại.**
+
+- Bản chép đầy chỉ dấu không dùng được (hơn 100.000 đối tượng, ít hơn trần giá trị nhận được) vẫn làm danh sách bị giữ, có chủ ý (06.17 mục 21.3).
+- Lượt đọc bỏ đối tượng vì trần bộ nhớ mà lần giao hỏng, và bản chép còn dưới 100.000 vì có đối tượng hỏng: lần giao sau không mang `truncated`. Chưa có test.
+- "Bỏ vì trần" chỉ tính phần bản chép cắt ở chính lượt đó (có từ ticket 22).
+- Nguồn đẩy nhiều giá trị mới hơn vẫn thay được cả danh sách mà không qua chốt (06.17 mục 21.3, có từ trước).
+
+**Đã chạy.** `make check-fast` đạt. `go test -race -count=1 -p 1 -parallel 4` cho `test/integration/integrationservice` và `test/integration/detectionengine`: đạt; cho `test/integration`: trượt đúng một bài, `TestQuarantineStorm` (`Unavailable`), chạy riêng 10 lượt trượt 2. Bài đó thuộc Agent Management, không phụ thuộc gói nào ticket sửa; chưa chạy trên commit gốc. `make console-check`: 400 test đơn vị đạt, 360 test trình duyệt đạt, `machines.spec.ts:417` trượt một lượt lúc máy tải nặng rồi đạt khi chạy riêng. Không có migration mới. **Chưa chạy:** `make check`, lab Compose.
+
+**Thứ tự nâng cấp:** bên nào trước cũng được; bên bản cũ không gửi hay bỏ qua `truncated` thì xử như trước.
