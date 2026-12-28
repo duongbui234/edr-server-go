@@ -94,14 +94,15 @@ service DetectionEngineService {
   // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
   // kho, hoặc không ghi được.
   rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
-  // ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
-  // danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
-  // phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+  // ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX 2.1 thành nội dung mới
+  // của một danh sách IoC (06.17 mục 3, 7, 19). Chỉ Administrator và SOC Analyst. Tệp sai
+  // không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
   // PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
-  // danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
-  // khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
-  // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
-  // được. Lỗi nào thì danh sách cũ còn nguyên.
+  // danh sách, tên hay revision sai khuôn, format lạ; RESOURCE_EXHAUSTED (IOC_IMPORT_BUSY)
+  // khi bản này đang đọc một tệp STIX khác; ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+  // nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực; UNAVAILABLE
+  // (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi được. Lỗi nào thì danh
+  // sách cũ còn nguyên.
   rpc ImportIocList(ImportIocListRequest) returns (ImportIocListResponse);
   // ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
   // ListRules.
@@ -402,15 +403,22 @@ message StartRescanResponse {
   Scan scan = 1; // Khoảng trống với lý do manual.
 }
 
+// Định dạng tệp nhập. Bản cũ không gửi trường này, tức CSV.
+enum IocFileFormat {
+  IOC_FILE_FORMAT_UNSPECIFIED = 0; // CSV.
+  IOC_FILE_FORMAT_STIX = 1; // Bundle STIX 2.1.
+}
+
 // Một lần kiểm hoặc nhập tệp IoC.
 message ImportIocListRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người nhập, ghi vào danh sách và kiểm toán.
   string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
   string list_name = 3; // 1 đến 100 ký tự; không phân biệt hoa thường.
   string file_name = 4; // Tối đa 255 ký tự.
-  bytes content = 5; // Nguyên tệp CSV, tối đa 3 MiB: vừa giới hạn 4 MiB mặc định của gRPC.
+  bytes content = 5; // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
   int32 expected_revision = 6; // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
   bool dry_run = 7; // true: chỉ kiểm, không ghi gì.
+  IocFileFormat format = 8; // Cách đọc content.
 }
 
 // Tệp sai không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false.
@@ -421,11 +429,14 @@ message ImportIocListResponse {
   IocImportSummary summary = 4; // Vắng khi tệp có lỗi.
   string list_id = 5; // Rỗng khi kiểm một danh sách chưa có.
   string scan_id = 6; // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
+  // Tối đa 100 chỗ bị bỏ đầu tiên của tệp STIX: line là thứ tự đối tượng trong objects (từ
+  // 1), value là pattern cắt 64 ký tự, column rỗng. CSV không bỏ qua gì.
+  repeated IocFileError skipped_examples = 7;
 }
 
 // Một chỗ sai của tệp.
 message IocFileError {
-  int32 line = 1; // Số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
+  int32 line = 1; // CSV: số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
   string column = 2; // Tên cột; rỗng khi lỗi không thuộc cột nào.
   string code = 3; // Mã cố định, console đổi ra câu.
   string value = 4; // Ô sai, cắt ở 64 ký tự.
@@ -437,11 +448,20 @@ message IocImportSummary {
   int32 kept = 2; // Giá trị có ở cả hai bản.
   int32 removed = 3; // Giá trị tệp không còn.
   int32 revived = 4; // Đã thu hồi, sẽ có hiệu lực lại.
-  int32 duplicated = 5; // Dòng trùng đã gộp.
+  int32 duplicated = 5; // Dòng (CSV) hay giá trị (STIX) trùng đã gộp.
   int32 expired = 6; // Giá trị đã hết hạn, không có hiệu lực.
   int32 excluded = 7; // Giá trị đang bị loại trừ.
   int32 active_total = 8; // Số giá trị đang hiệu lực trên mọi danh sách sau khi nhập.
   repeated string ignored_columns = 9; // Cột lạ đã bỏ qua.
+  int32 indicators = 10; // Tệp STIX: số chỉ dấu đã xét. 0 với CSV.
+  int32 other_objects = 11; // Tệp STIX: số đối tượng không phải chỉ dấu.
+  repeated IocSkipCount skipped = 12; // Tệp STIX: số bỏ qua theo từng lý do.
+}
+
+// Số bỏ qua của một lý do ở 06.17 mục 18.2.
+message IocSkipCount {
+  string code = 1; // Mã lý do.
+  uint32 count = 2; // Số chỉ dấu hay giá trị bị bỏ vì lý do đó.
 }
 
 // Đọc mọi danh sách IoC.

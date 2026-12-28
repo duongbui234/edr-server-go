@@ -169,7 +169,8 @@ func TestIocImportRoute(t *testing.T) {
 	w := iocDo(t, client, http.MethodPost, "ioc.write", importPath, "text/csv; charset=utf-8", csv)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"committed":false,"list_id":"","scan_id":"","summary":{"added":1,"kept":0,"removed":0,"revived":0,
-		"duplicated":0,"expired":0,"excluded":0,"active_total":1,"ignored_columns":[]}}`, w.Body.String())
+		"duplicated":0,"expired":0,"excluded":0,"active_total":1,"ignored_columns":[],"indicators":0,"other_objects":0,"skipped":[]},
+		"skipped_examples":[]}`, w.Body.String())
 	require.Equal(t, "Nguồn A", client.imported.GetListName())
 	require.Equal(t, "a.csv", client.imported.GetFileName())
 	require.Equal(t, []byte(csv), client.imported.GetContent())
@@ -208,6 +209,52 @@ func TestIocImportRoute(t *testing.T) {
 	}
 }
 
+// Tệp STIX đi cùng tuyến với format=stix và thân là JSON; kết quả kèm số bỏ qua và ví dụ.
+func TestIocImportRouteSendsStixFiles(t *testing.T) {
+	const bundle = `{"type":"bundle","objects":[]}`
+	stixPath := strings.Replace(importPath, "a.csv", "a.json", 1) + "&format=stix"
+	client := &iocClient{result: &dev1.ImportIocListResponse{
+		Summary: &dev1.IocImportSummary{
+			Added: 1, ActiveTotal: 1, Indicators: 3, OtherObjects: 2,
+			Skipped: []*dev1.IocSkipCount{{Code: "PATTERN_CONDITION", Count: 2}},
+		},
+		SkippedExamples: []*dev1.IocFileError{{Line: 4, Code: "PATTERN_CONDITION", Value: "[a AND b]"}},
+	}}
+
+	w := iocDo(t, client, http.MethodPost, "ioc.write", stixPath, "application/json", bundle)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"committed":false,"list_id":"","scan_id":"","summary":{"added":1,"kept":0,"removed":0,"revived":0,
+		"duplicated":0,"expired":0,"excluded":0,"active_total":1,"ignored_columns":[],"indicators":3,"other_objects":2,
+		"skipped":[{"code":"PATTERN_CONDITION","count":2}]},
+		"skipped_examples":[{"line":4,"column":"","code":"PATTERN_CONDITION","value":"[a AND b]"}]}`, w.Body.String())
+	require.Equal(t, dev1.IocFileFormat_IOC_FILE_FORMAT_STIX, client.imported.GetFormat())
+	require.Equal(t, []byte(bundle), client.imported.GetContent())
+
+	// format=csv viết rõ thì giống không viết.
+	w = iocDo(t, client, http.MethodPost, "ioc.write", importPath+"&format=csv", "text/csv", "value\n")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, dev1.IocFileFormat_IOC_FILE_FORMAT_UNSPECIFIED, client.imported.GetFormat())
+
+	// Tệp STIX được lớn hơn trần của CSV.
+	w = iocDo(t, client, http.MethodPost, "ioc.write", stixPath, "application/json", strings.Repeat(" ", 16<<20))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Len(t, client.imported.GetContent(), 16<<20)
+
+	// Tệp STIX không dùng được: 422 như CSV, câu không nói về dòng.
+	client.result = &dev1.ImportIocListResponse{ErrorCount: 1, Errors: []*dev1.IocFileError{{Code: "STIX_NO_VALUES"}}}
+	w = iocDo(t, client, http.MethodPost, "ioc.write", stixPath, "application/json", bundle)
+	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"message":"Tệp STIX không dùng được nên không nhập gì."`)
+	require.Contains(t, w.Body.String(), `"code":"STIX_NO_VALUES"`)
+
+	// Detection engine đang đọc một tệp STIX khác.
+	client.err = rpcerr.New(codes.ResourceExhausted, "detection-engine.edr", "IOC_IMPORT_BUSY", "nội bộ")
+	w = iocDo(t, client, http.MethodPost, "ioc.write", stixPath, "application/json", bundle)
+	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"IOC_IMPORT_BUSY"`)
+}
+
 // Yêu cầu sai dạng dừng ở Gateway: Detection engine không được gọi.
 func TestIocImportRouteRejectsMalformedRequests(t *testing.T) {
 	client := &iocClient{}
@@ -223,6 +270,11 @@ func TestIocImportRouteRejectsMalformedRequests(t *testing.T) {
 		"tên danh sách rỗng":   {"/api/v1/ioc/imports?list=&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
 		"tên không phải UTF-8": {"/api/v1/ioc/imports?list=%ff&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
 		"tệp quá 3 MiB":        {importPath, "text/csv", strings.Repeat("a", 3<<20+1), http.StatusRequestEntityTooLarge},
+		"định dạng lạ":         {importPath + "&format=xml", "text/csv", "value\n", http.StatusBadRequest},
+		"định dạng rỗng":       {importPath + "&format=", "text/csv", "value\n", http.StatusBadRequest},
+		"hai định dạng":        {importPath + "&format=csv&format=stix", "text/csv", "value\n", http.StatusBadRequest},
+		"STIX gửi là CSV":      {importPath + "&format=stix", "text/csv", "{}", http.StatusBadRequest},
+		"STIX quá 16 MiB":      {importPath + "&format=stix", "application/json", strings.Repeat("a", 16<<20+1), http.StatusRequestEntityTooLarge},
 	} {
 		w := iocDo(t, client, http.MethodPost, "ioc.write", tt.path, tt.contentType, tt.body)
 		require.Equal(t, tt.code, w.Code, "%s: %s", name, w.Body.String())

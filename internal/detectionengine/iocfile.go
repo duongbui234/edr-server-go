@@ -7,16 +7,15 @@ package detectionengine
 import (
 	"bytes"
 	"encoding/csv"
-	"encoding/hex"
 	"errors"
 	"io"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	"github.com/duongbui234/edr-server-go/internal/iocread"
 )
 
 const (
@@ -35,14 +34,6 @@ const (
 // vietnam là múi giờ của ngày viết trơn trong expires_at. Việt Nam không đổi giờ theo
 // mùa nên một độ lệch cố định là đủ, và không cần dữ liệu múi giờ trong image.
 var vietnam = time.FixedZone("ICT", 7*60*60)
-
-// emptyFileHashes là SHA-256, SHA-1 và MD5 của tệp rỗng. Một dòng như vậy khớp mọi tệp
-// rỗng trên mọi Máy, nên bị coi là dòng sai (Đ4).
-var emptyFileHashes = []string{
-	"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-	"da39a3ee5e6b4b0d3255bfef95601890afd80709",
-	"d41d8cd98f00b204e9800998ecf8427e",
-}
 
 // iocSeverities đổi chữ ở cột severity thành mức OCSF của cảnh báo.
 var iocSeverities = map[string]int{"low": 2, "medium": 3, "high": 4, "critical": 5}
@@ -236,14 +227,11 @@ func parseIocRow(line int, record, header []string, columns map[string]int, now 
 	}
 
 	raw := cell("value")
-	value, kind, code := normalizeIoc(raw)
+	value, kind, code := iocread.Normalize(raw)
 	if code != "" {
 		return bad("value", code, raw)
 	}
-	row := iocRow{Value: value, Kind: kind, Severity: iocSeverities["high"], ExpiresAt: now.Add(iocDefaultTTL)}
-	if kind == "ip" {
-		row.Severity = iocSeverities["medium"] // Q36: IP hay bị dùng chung nên mặc định thấp hơn mã băm.
-	}
+	row := iocRow{Value: value, Kind: kind, Severity: iocread.DefaultSeverity(kind), ExpiresAt: now.Add(iocDefaultTTL)}
 
 	switch declared := strings.ToLower(cell("type")); declared {
 	case "", kind:
@@ -285,51 +273,3 @@ func parseIocExpiry(text string) (time.Time, bool) {
 	at, err := time.Parse(time.RFC3339, text)
 	return at, err == nil && at.Year() >= 1970
 }
-
-// normalizeIoc đổi một ô value thành giá trị chuẩn và loại của nó, đúng dạng cột đối
-// chiếu của kho (mục 4). Trả code khác rỗng khi giá trị không dùng được.
-func normalizeIoc(raw string) (value, kind, code string) {
-	if raw == "" {
-		return "", "", "VALUE_REQUIRED"
-	}
-	lower := strings.ToLower(raw)
-	if _, err := hex.DecodeString(lower); err == nil {
-		switch len(lower) {
-		case 64:
-			kind = "sha256"
-		case 40:
-			kind = "sha1"
-		case 32:
-			kind = "md5"
-		}
-		if kind != "" {
-			if slices.Contains(emptyFileHashes, lower) {
-				return "", "", "HASH_EMPTY_FILE"
-			}
-			return lower, kind, ""
-		}
-	}
-	addr, err := netip.ParseAddr(raw)
-	if err != nil {
-		// Tên miền, URL và dải IP là thứ người ta hay có trong tệp: nói rõ là chưa nhận (Q33).
-		if strings.ContainsRune(raw, '/') || (strings.ContainsRune(raw, '.') && !strings.ContainsAny(raw, " :[")) {
-			return "", "", "VALUE_UNSUPPORTED"
-		}
-		return "", "", "VALUE_UNKNOWN"
-	}
-	if addr.Zone() != "" {
-		return "", "", "IP_UNMATCHABLE" // Không sự kiện nào ghi zone.
-	}
-	addr = addr.Unmap() // ::ffff:a.b.c.d và a.b.c.d là một máy; kho lưu dạng IPv4.
-	switch {
-	case addr.IsPrivate(), addr.IsLoopback(), addr.IsLinkLocalUnicast(), addr.IsMulticast(), addr.IsUnspecified():
-		return "", "", "IP_INTERNAL"
-	case addr.Is6() && ipv4Compatible.Contains(addr):
-		return "", "", "IP_UNMATCHABLE"
-	}
-	return addr.String(), "ip", ""
-}
-
-// ipv4Compatible là khối ::/96 đã bỏ dùng. Kho đổi địa chỉ trong khối này sang dạng khác
-// với chữ người dùng gõ, nên IoC ở đây không bao giờ khớp.
-var ipv4Compatible = netip.MustParsePrefix("::/96")

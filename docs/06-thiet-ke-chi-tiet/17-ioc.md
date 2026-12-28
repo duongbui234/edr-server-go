@@ -42,6 +42,8 @@
 
 **Thay đổi 28/12/2026** Sau chín vòng review độc lập, **Đã chốt** (tự duyệt, 28/12/2026) Đ40, Đ52, Đ54 và mục 16–32, trừ Đ53 và mục 23 đang chờ người dùng. Sửa theo: Trạng thái, mục 16.2, 21.2, 31. Chưa sửa theo: các tài liệu ở mục 30, sửa cùng ticket viết mã của phần đó; mục 3.4, 7, 8.
 
+**Thay đổi 28/12/2026** Ticket 20 của Phase 5 (tự duyệt, 28/12/2026): mã của phần tệp STIX. Viết rõ thêm những điểm thiết kế chưa nói: (1) `format=stix` đòi `Content-Type: application/json`, CSV vẫn đòi `text/csv`. (2) Đường dẫn có chỉ số mảng và vế phải không phải chuỗi vẫn đọc được, rồi đếm theo giá trị (`VALUE_TYPE_UNSUPPORTED` hay `VALUE_INVALID`), không làm cả mẫu thành `PATTERN_SYNTAX`. (3) Tệp bị từ chối cả tệp, kể cả `STIX_NO_VALUES`, không kèm số bỏ qua hay ví dụ. (4) Kiểm toán `ioc.import` ghi `format` và `skipped` theo mã. Sửa theo: mục 7, 8, 18.3, 19, 25.2; [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán), [06.23](23-danh-tinh-va-quan-tri.md) (danh sách tuyến IoC), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md), [04.3 mục 9.11](../03-kien-truc-backend.md#911-nhập-ioc). Chưa sửa theo: không; phần danh sách của nguồn chưa có mã.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -378,7 +380,7 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 | --- | --- | --- |
 | `GET /ioc/lists` | `ioc.read` | Tên, số IoC theo tình trạng, người và giờ nhập, tiến độ đối chiếu lùi |
 | `GET /ioc/entries` | `ioc.read` | Lọc `list_id`, `kind`, `state`, `q` (đúng giá trị hoặc phần đầu), `value` (đúng giá trị, dùng khi đi từ cảnh báo). Trang 50, tối đa 200. Kèm lần khớp gần nhất còn trong sổ (`last_match_at`) |
-| `POST /ioc/imports?list=&file=&revision=&dry_run=` | `ioc.write`, có CSRF | Thân là tệp `text/csv`. `revision` là số đang thấy, 0 khi tạo danh sách mới; lệch thì 409 `IOC_LIST_CHANGED`. Tệp sai thì 422 `IOC_FILE_INVALID` kèm danh sách lỗi |
+| `POST /ioc/imports?list=&file=&revision=&dry_run=&format=` | `ioc.write`, có CSRF | Thân là tệp `text/csv`; từ Phase 5 thêm tệp STIX ([mục 19](#19-nhập-tệp-stix), [25.2](#252-rest)). `revision` là số đang thấy, 0 khi tạo danh sách mới; lệch thì 409 `IOC_LIST_CHANGED`. Tệp sai thì 422 `IOC_FILE_INVALID` kèm danh sách lỗi |
 | `POST /ioc/revoke` | `ioc.write`, có CSRF | `value`, `reason` |
 | `GET /ioc/exclusions` | `ioc.read` | Theo giá trị. Trang 50, tối đa 200 |
 | `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}` | `ioc.write`, có CSRF | Cả hai kèm `reason` trong thân JSON. Tối đa 10.000 |
@@ -393,7 +395,9 @@ IoC áp cho mọi nhóm Máy như luật, nên danh sách không lọc theo nhó
 
 "Lần khớp gần nhất" là giờ phát sinh muộn nhất của các dòng sổ khớp (`rule_match`, `scope = 'alert:<giá trị>'`) còn giữ, không phải giờ EDR Server tìm ra: đối chiếu lùi tìm thấy sự kiện 6 ngày trước thì ô ghi 6 ngày trước (**đã chốt**: người dùng, 25/12/2026). Sổ khớp dọn theo hạn lưu của sự kiện, và dừng ghi phần vượt trần của mục 5.4, nên với IoC quá ồn giá trị này có thể cũ hơn lần khớp thật.
 
-Kiểm toán: `ioc.import` (tên danh sách, tên và SHA-256 của tệp, số thêm, giữ, bỏ), `ioc.revoke`, `ioc.exclude`, `ioc.unexclude`, `ioc.delete_list`. Lần kiểm không ghi.
+Kiểm toán: `ioc.import` (tên danh sách, tên và SHA-256 của tệp, số thêm, giữ, bỏ; từ Phase 5 thêm định dạng và số bỏ qua), `ioc.revoke`, `ioc.exclude`, `ioc.unexclude`, `ioc.delete_list`. Lần kiểm không ghi.
+
+Khối dưới là hợp đồng của Phase 3; trường Phase 5 thêm vào nằm ở [mục 25.1](#251-phần-thêm-vào-detection_engineproto).
 
 ```text
 // Thêm vào DetectionEngineService (detection_engine.proto).
@@ -442,7 +446,7 @@ message IocImportSummary {
 
 Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only thấy cả ba, không có nút sửa.
 
-- **Nhập tệp**: chọn danh sách có sẵn hoặc đặt tên mới, chọn tệp, bấm **Kiểm tệp**. Tệp sai thì hiện bảng lỗi theo số dòng của tệp. Tệp đúng thì hiện số thêm, giữ, bỏ và bấm **Nhập**. Bỏ quá nửa danh sách đang có thì phải gõ lại tên danh sách.
+- **Nhập tệp**: chọn danh sách có sẵn hoặc đặt tên mới, chọn tệp, bấm **Kiểm tệp**. Tệp sai thì hiện bảng lỗi theo số dòng của tệp. Tệp đúng thì hiện số thêm, giữ, bỏ và bấm **Nhập**. Bỏ quá nửa danh sách đang có thì phải gõ lại tên danh sách. Từ Phase 5 chọn được cả tệp STIX, thêm số bỏ qua ([mục 26](#26-trang-ioc)).
 - **Đối chiếu lùi** hiện ngay ở danh sách: "Đang tìm trong 7 ngày qua: đã xong 3 ngày", xong thì "Đã tìm hết 7 ngày qua" kèm liên kết tới cảnh báo nguồn IoC. Còn đoạn đang chờ người quyết (thường là `overflow`) thì danh sách ghi "Có đoạn chờ quyết", dẫn sang trang luật, thay vì báo đã xong. `GET /ioc/lists` trả `retro_remaining_seconds` (phần còn lại của việc dài nhất còn phải tìm giá trị của danh sách) và `retro_incomplete`; trang đọc lại mỗi 5 giây khi còn việc đang làm. Đoạn đã bỏ qua là quyết định của người, không nhắc lại.
 - Chi tiết cảnh báo nguồn IoC có phần **IoC đã khớp**: loại, giá trị, tên các danh sách có nó lúc khớp, lấy từ hồ sơ cảnh báo nên vẫn còn khi IoC đã bị xoá.
 - Từ cảnh báo nguồn IoC mở được IoC tương ứng, và có nút **Thu hồi hoặc loại trừ** với hai lựa chọn của mục 3.4. Read-only không thấy nút. **Mở IoC** dẫn tới `/ioc?value=<giá trị>`, phần IoC lên đầu trang và chỉ hiện đúng giá trị đó; không còn dòng nào thì trang nói IoC không còn trong danh sách nào và vì sao có thể như vậy.
@@ -689,7 +693,7 @@ mục        = đường-dẫn "=" chuỗi
 | `file:hashes.'SHA-256'`, `file:hashes.'SHA-1'`, `file:hashes.MD5` | 64, 40, 32 ký tự hex đúng với khoá. Khoá so không phân biệt hoa thường, bỏ dấu gạch, có nháy hay không (Đ50) |
 | `ipv4-addr:value`, `ipv6-addr:value` | Một IP đúng họ; đuôi `/32` (IPv4) và `/128` (IPv6) được cắt (Đ50) |
 
-Chuỗi nằm trong nháy đơn, `\'` và `\\` là ký tự thoát. Từ khoá viết hoa theo STIX. "Hoặc" nghĩa là mỗi nhánh tự nó đã là dấu hiệu, nên nhận riêng từng nhánh được; "và" nghĩa là một mình nhánh đó chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Bộ phân tích đệ quy có giới hạn tầng, không cấp bộ nhớ theo độ sâu của dữ liệu vào, và có fuzz.
+Đường dẫn có chỉ số mảng (`to_refs[0].value`) và vế phải không phải chuỗi (số, `true`, `h'…'`) vẫn đúng cú pháp: chúng được đọc rồi đếm theo giá trị ở bước 10 và 11, không làm cả mẫu thành sai cú pháp. Chuỗi nằm trong nháy đơn, `\'` và `\\` là ký tự thoát. Từ khoá viết hoa theo STIX. "Hoặc" nghĩa là mỗi nhánh tự nó đã là dấu hiệu, nên nhận riêng từng nhánh được; "và" nghĩa là một mình nhánh đó chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Bộ phân tích đệ quy có giới hạn tầng, không cấp bộ nhớ theo độ sâu của dữ liệu vào, và có fuzz.
 
 ### 18.4 Mức độ, hạn và mô tả
 
@@ -728,7 +732,7 @@ API Gateway đặt hạn 5 giây cho mọi RPC tới Detection engine (`ruleRPCT
 | `STIX_TOO_DEEP`, `STIX_TOO_MANY_OBJECTS`, `STIX_TOO_MANY_VALUES` | Vượt trần ở trên |
 | `STIX_NO_VALUES` | Không còn giá trị nào được nhận. Nhập một danh sách rỗng là xoá nó mà không nói |
 
-Tệp quá kích thước thì API Gateway trả 413 như CSV. Các mã còn lại đi trong `IocFileError` với `line = 0`, giống lỗi "cả tệp" của CSV.
+Tệp quá kích thước thì API Gateway trả 413 như CSV. Các mã còn lại đi trong `IocFileError` với `line = 0`, giống lỗi "cả tệp" của CSV. Tệp bị từ chối cả tệp, kể cả `STIX_NO_VALUES`, không kèm số bỏ qua hay ví dụ.
 
 **Kết quả kiểm** thêm vào `IocImportSummary`: số chỉ dấu, số đối tượng khác, số bỏ qua theo từng mã, và 100 ví dụ đầu (`line` là thứ tự đối tượng trong `objects`, `value` là `pattern` cắt 64 ký tự).
 
@@ -1210,7 +1214,7 @@ message IocSkipCount {
 
 | Tuyến | Thay đổi |
 | --- | --- |
-| `POST /ioc/imports?list=&file=&revision=&dry_run=&format=` | `format` là `csv` (mặc định) hoặc `stix`. Thân là tệp. Phản hồi thêm `indicators`, `other_objects`, `skipped`, `skipped_examples` |
+| `POST /ioc/imports?list=&file=&revision=&dry_run=&format=` | `format` là `csv` (mặc định) hoặc `stix`. Thân là tệp, `Content-Type` là `text/csv` với CSV và `application/json` với STIX; lệch thì 400. Phản hồi thêm `indicators`, `other_objects`, `skipped`, `skipped_examples` |
 | `POST /ioc/revoke` | Thân thêm `list_id` (tuỳ chọn) |
 | `GET /ioc/lists` | Mỗi danh sách thêm `source_id` (rỗng với danh sách tệp) |
 

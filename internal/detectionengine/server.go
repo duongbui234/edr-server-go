@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,9 @@ type server struct {
 	horizon func(context.Context) (eventread.Horizon, error) // Đồng hồ kho, để biết luật có chậm lịch không.
 	now     func() time.Time                                 // Đồng hồ của tiến trình, chỉ dùng khi kho không trả lời.
 	log     *slog.Logger                                     // Ghi chi tiết lỗi kho, vì phản hồi gRPC chỉ mang câu chung.
+	// stixReading đúng khi đang có một lượt kiểm hay nhập tệp STIX. Mỗi lượt giữ cả tệp 16 MiB
+	// cùng mọi đối tượng của nó, nên chỉ cho một lượt một lúc để bộ nhớ có trần (Đ49).
+	stixReading atomic.Bool
 }
 
 // rpcPolicy là bảng quyền gọi của cổng gRPC: chỉ API Gateway, ở mọi RPC. RPC
@@ -90,6 +94,9 @@ func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+		// Mặc định 4 MiB không chứa được tệp STIX 16 MiB; 1 MiB thêm cho các trường còn lại của
+		// ImportIocList. Chỉ API Gateway gọi được cổng này.
+		grpc.MaxRecvMsgSize(contract.MaxStixFile+1<<20),
 	)
 	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, now: now, log: log})
 	return srv
