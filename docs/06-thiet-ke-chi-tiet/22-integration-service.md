@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); chưa có hàng gửi.** |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Chưa có lịch sử, `rule-health`, dọn 30 ngày (ticket 17) và bài lab (ticket 18).** |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email) |
@@ -51,6 +51,8 @@
 **Thay đổi 28/12/2026** Ticket 12: hợp đồng email của 06.22 và 06.19 vào `proto/` (tự duyệt, 28/12/2026). (1) Trường `smtp` và `SmtpStatus` chuyển từ khối mục 25.1 sang khối mục 9.1, không đổi nội dung. Sửa theo: mục 9.1, 25.1, `scripts/proto-sync.sh`, `gen/`. Chưa sửa theo: `.golangci.yml`, sửa cùng mã nếu cần luật mới.
 
 **Thay đổi 28/12/2026** Theo ticket 12, khai máy chủ email và gửi thư thử (tự duyệt, 28/12/2026). Đã làm mục 20 (migration `00002`), 21, 24, phần mục 26 về cấu hình, thư thử và thẻ "Email", cùng gói mới `email`. Hàng gửi, `DeliverEmailMatches`, lịch sử và số đo `edr_integration_email_*` chưa có mã. Khác bản đã duyệt: (1) Thư thử dùng hạn riêng: 25 giây cả phiên và 8 giây chờ trả lời sau dấu chấm, không phải 2 phút và 10 phút của mục 21.1, vì API Gateway chỉ chờ 45 giây; máy chủ trả lời chậm hơn thì thư thử báo `CONNECTION_LOST` dù thư có thể vẫn tới. Sửa theo: mục 21.1. (2) Chưa khai máy chủ thì `stale` luôn sai và không có giờ của số liệu. Sửa theo: mục 9.1. (3) `SmtpStatus` thêm `updated_at` (trường 10): mục 26 đòi "giờ cập nhật cuối" khi số liệu cũ mà hợp đồng không có trường nào mang nó. Sửa theo: mục 9.1, `proto/`, `gen/`. (4) Kết quả thăm dò chỉ được ghi khi cấu hình còn đúng bản đã thăm dò (`probe_ok`, `probe_failed` thêm điều kiện theo `smtp_config.version`): không thì lượt thăm dò máy chủ cũ, xong sau khi Administrator lưu máy chủ mới, ghi đè tình trạng của máy chủ mới. Hai câu đã sửa chạy bằng test tích hợp với role runtime. Sửa theo: mục 24. (5) Lab có hai máy chủ thư giả vì một Mailpit chỉ nghe một chế độ: `mail.lab:587` (STARTTLS) và `smtps.lab:465` (TLS ngay). Mailpit v1.35.1 đã thử, giải quyết việc mở 4. Sửa theo: mục 28, 31. Chưa sửa theo: sơ đồ của 04.3 mục 1 và 9.12, vẽ liền khi email cảnh báo gửi được; bài lab khai máy chủ và gửi thử trên `lab-console`, `lab-smoke` thêm cùng hàng gửi (mục 29); số đo của mục 28.
+
+**Thay đổi 28/12/2026** Theo ticket 13, Integration Service nhận cảnh báo và gửi thư (tự duyệt, 28/12/2026). Đã làm mục 22, 23, phần gửi của mục 27 và 28, trừ việc dọn lịch sử. (1) Mục 22.2: `close_closed` thêm `$7` (notice). Câu cũ cho lượt của cặp thư báo đóng luôn mục cảnh báo đã đóng của cùng quy tắc và người nhận, mà lượt đó không khoá cặp cảnh báo. (2) Mục 23: luật IPv4 ẩn bốn nhóm chữ số dài bao nhiêu cũng được; giới hạn "1–3 chữ số" mâu thuẫn với câu ẩn cả `10.0.19045.3803`. (3) Ghi rõ ba điều mã cần: tên quy tắc rỗng thành "(không tên)" (mục 22.1); `pick_pair` trả thêm tên quy tắc để dựng thư (mục 22.2); lần ghi kết quả đầu tiên không theo việc huỷ phiên (mục 22.3). Sửa theo: mục 22.1, 22.2, 22.3, 23, 32, 04.3 v1.31, danh mục LLD. Chưa sửa theo: `scripts/lab-restore.sh` chưa chạy `mark_restored` cho database của Integration Service (ticket 16, làm cùng bài lab của ticket 18).
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -1314,7 +1316,7 @@ Hai việc đụng khoá dòng nhau thì PostgreSQL huỷ một bên (`40P01`), 
 
 `DeliverEmailMatches` là **một** giao dịch, chỉ gồm câu theo tập hợp: số câu không tăng theo số cảnh báo, để lô nằm gọn trong hạn 10 giây của bên gọi. Chỉ khi commit xong mới trả thành công.
 
-Trước giao dịch, service kiểm khuôn (`INVALID_ARGUMENT`): UUID, `alert_id` 32 byte, mức 2–5, quy tắc 1–20 địa chỉ và cửa sổ 1–5, không quy tắc nào lặp, quy tắc của mọi cảnh báo và thư báo có trong `rules`, và các trần số phần tử. Chuỗi thì không bao giờ làm hỏng lô: tên nào cũng được bỏ ký tự điều khiển và cắt theo trần của cột.
+Trước giao dịch, service kiểm khuôn (`INVALID_ARGUMENT`): UUID, `alert_id` 32 byte, mức 2–5, quy tắc 1–20 địa chỉ và cửa sổ 1–5, không quy tắc nào lặp, quy tắc của mọi cảnh báo và thư báo có trong `rules`, và các trần số phần tử. Chuỗi thì không bao giờ làm hỏng lô: tên nào cũng được bỏ ký tự điều khiển và cắt theo trần của cột; tên quy tắc rỗng sau đó thành "(không tên)", vì cột đòi ít nhất 1 ký tự.
 
 Các bước, theo thứ tự:
 
@@ -1485,7 +1487,7 @@ WHERE rule_id = $1 AND address = $2 AND notice = $3 AND send_id = $4;
 -- $1: bây giờ; $2: bây giờ cộng 10 phút; $3: true ở worker ưu tiên cặp đang thử lại;
 -- $4: khoá "quy_tắc địa_chỉ notice" của các cặp tiến trình này đang cho nghỉ (Đ36); slice nil cũng là tập rỗng.
 -- free: cặp còn được lấy mục trước hạn; claim_items dùng tiếp.
-SELECT p.rule_id, p.address, p.notice, p.attempts, q.free
+SELECT p.rule_id, p.address, p.notice, p.attempts, q.free, r.name -- Tên để dựng thư.
 FROM email_pair p
 JOIN email_rule r ON r.rule_id = p.rule_id AND p.address = ANY (r.recipients) -- Người đã gỡ thì không gửi.
 CROSS JOIN LATERAL ( -- Trần Q7 của cặp.
@@ -1513,10 +1515,11 @@ Cảnh báo đã đóng bị bỏ lúc giành khi nó đã đến hạn (Q36). C
 
 ```sql
 -- name: close_closed
--- $1: quy tắc; $2: địa chỉ; $3: bây giờ; $4: bây giờ cộng 10 phút; $5: cặp đã hỏng một lượt; $6: send_id của đợt bỏ.
+-- $1: quy tắc; $2: địa chỉ; $3: bây giờ; $4: bây giờ cộng 10 phút; $5: cặp đã hỏng một lượt; $6: send_id của đợt bỏ;
+-- $7: notice của cặp đang giành. Lượt thư báo không đụng mục cảnh báo: nó không khoá cặp cảnh báo.
 UPDATE email_item SET state = 'closed', error_code = 'ALERT_CLOSED', send_id = $6, finished_at = $3
 WHERE rule_id = $1 AND address = $2 AND state = 'pending' AND notice_group IS NULL AND closed
-  AND (due_at <= $3 OR due_at > $4 OR $5);
+  AND (due_at <= $3 OR due_at > $4 OR $5) AND NOT $7;
 ```
 
 ```sql
@@ -1628,7 +1631,7 @@ UPDATE smtp_status SET
 WHERE id = 1;
 ```
 
-**Lỗi kho** (Đ36):
+**Lỗi kho** (Đ36). Lần ghi kết quả đầu tiên không theo việc huỷ phiên, có hạn riêng: máy chủ vừa nhận thư mà dịch vụ đang dừng thì vẫn ghi "đã gửi".
 
 - **Tạm** (mất kết nối, hết giờ, tranh chấp, hết chỗ) khi ghi kết quả: worker giữ kết quả trong bộ nhớ và ghi lại, giãn 1 tới 30 giây, tới khi được hay tới khi phiên gửi bị huỷ. Khi giành hay trước dấu chấm: bỏ lượt, giãn rồi làm lại; cặp còn mang `send_id` thì bước nhả lượt (mục 22.2) trả nó về rảnh sau 30 giây.
 - **Vĩnh viễn** (SQLSTATE khác, lỗi quét kết quả) ở việc giành, `mark_committing` hay ghi kết quả của một cặp: giao dịch đó đã huỷ; chạy `release_pair` ở giao dịch riêng với `attempts` cộng 1, hẹn 5 phút, mã `STORE_REJECTED` và `$7`; ghi log, tăng số đo, và tiến trình nhớ cặp đó 5 phút để `pick_pair` bỏ qua kể cả khi câu này cũng hỏng. Mục vẫn `pending`: đã qua dấu chấm thì đã được đếm, chưa qua thì hết hạn không chặn cảnh báo sinh lại. `release_pair` cũng hỏng thì bước nhả lượt thử lại từng cặp, nên cặp hỏng không giữ cặp khác.
@@ -1779,7 +1782,7 @@ Thứ tự liệt kê: mức cao trước, rồi mới khớp trước; tối đ
 | Đường dẫn Windows, UNC, `MIỀN\tài khoản` | Đoạn không trắng có `\` | `C:\Users\an\x.exe`, `CORP\an` |
 | Đường dẫn Unix | `/` đứng đầu đoạn (hay sau `"`, `'`, `(`, `=`, `:`), theo sau là ít nhất một `/` nữa | `/home/an/.ssh` |
 | Địa chỉ email | Đoạn không trắng có `@` và ký tự ở cả hai bên | `an@corp.test` |
-| IPv4 | Bốn nhóm 1–3 chữ số cách bằng dấu chấm, **ở bất kỳ đâu** trong chuỗi | `203.0.113.9:443` thành `[đã ẩn]:443` |
+| IPv4 | Bốn nhóm chữ số cách bằng dấu chấm, **ở bất kỳ đâu** trong chuỗi | `203.0.113.9:443` thành `[đã ẩn]:443` |
 | IPv6 | Chuỗi liền các ký tự hex, `:`, `.`, `%` và tên giao diện, đứng tách khỏi chữ và số khác, có `::` hoặc ít nhất 4 dấu `:` và ít nhất một chữ số hex | `[2001:db8::1]:443`, `fe80::1%eth0` |
 | Mã băm | Từ 32 ký tự hex liền | SHA-256 |
 
@@ -2428,3 +2431,5 @@ Ngày 28/12/2026, sau lượt sửa theo review thứ tư. Các khối được 
 - **Đã xem trong mã thư viện chuẩn Go:** `net/smtp` đọc bằng bộ đệm mới sau `StartTLS`, và dấu chấm kết thúc được ghi khi đóng luồng `DATA`; `textproto.Writer.PrintfLine` tự đóng luồng đó trước khi ghi lệnh.
 - **Chưa chạy:** mã Go (chưa có), gồm khoá gửi và bốn worker, tập lượt đang giữ, việc giữ kết quả khi kho lỗi, lệnh `AUTH` tự viết, phân loại mã lỗi SMTP; hội thoại SMTP (STARTTLS, đăng nhập, mã lỗi, chờ 10 phút) với bất kỳ máy chủ nào; Mailpit; bảng 22.4 khi giết tiến trình thật; khôi phục bằng `scripts/lab-restore.sh` kèm `mark_restored`; bộ lọc nội dung thư. Về đồng thời mới chạy hai lần nhận chồng nhau (lượt trước); quét, nhận, nhả lượt và gửi chạy chồng nhau mới xét trên giấy.
 - **Review độc lập:** bốn lượt, mỗi lượt một agent mới. Số lỗi mức chặn: 3, 1, 2 rồi 0. Lượt 4 thêm ba điểm nên sửa và hai điểm nhỏ, đều đã sửa, mỗi điểm một ca ở mục 29; lượt đó cũng chạy 60 giây bốn worker, một luồng nhận, quét và nhả lượt chồng nhau trên PostgreSQL 16.16: không lỗi SQL, không deadlock, không cặp nào kẹt. Chỗ sửa sau lượt 4 chỉ được người viết chạy kịch bản.
+
+**Ticket 13 (28/12/2026).** Mã Go của việc nhận và gửi đã có. Các ca seam 2 của mục 29 cho hai việc đó chạy với PostgreSQL thật và máy chủ SMTP giả ở `test/integration/integrationservice/email_*_test.go`, gồm giết tiến trình ở dòng 5–9 của bảng 22.4 và hai bản cùng chạy; một ca đi từ bản tin ở Alert Management tới hộp thư ở `test/integration/alertmanagement/email_end_to_end_test.go`. Chưa chạy: chờ thật 5 và 11 phút sau dấu chấm (test rút `ReplyTimeout`), bài lab (seam 1), khôi phục bằng `scripts/lab-restore.sh`, lịch sử và `rule-health` (ticket 17).

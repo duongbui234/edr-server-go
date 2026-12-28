@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.30 |
+| Phiên bản | 1.31 |
 | Ngày | 28/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -73,6 +73,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 28/12/2026 (v1.30).** Theo ticket 12 của Phase 5: Integration Service đã khai được máy chủ email, gửi thư thử và báo cảnh báo hệ thống khi máy chủ hỏng. Không thêm container, topic hay kho. Sửa theo: mục 8.1. Chưa sửa theo: sơ đồ như v1.28; gửi email cảnh báo chưa có.
 
+**Thay đổi 28/12/2026 (v1.31).** Theo ticket 13 của Phase 5, phần Integration Service: (1) Nhận cảnh báo cần email từ Alert Management, giữ hàng chờ và gửi thư (gửi ngay, gom, thư báo, thử lại, hạn 24 giờ). Không thêm container, topic hay kho. Sửa theo: mục 1, 8.1, 9.12, 11.7. Sơ đồ giữ nguyên: không hình nào vẽ đường Alert Management → Integration Service (câu dưới sơ đồ container ghi đường này không vẽ), nên phần "nét đứt" ghi ở v1.28 không còn việc gì. Chưa sửa theo: không; lịch sử gửi trên Console và kéo IoC vẫn là thiết kế.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -86,7 +88,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
-| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp: tình trạng SIEM, khai đích, gửi bản thử, gửi cảnh báo tới SIEM, gửi lại khi đứt, gửi lại một khoảng theo yêu cầu và cảnh báo hệ thống khi SIEM hỏng. Quy tắc email và hàng chờ đã có ở Alert Management; việc gửi email và kéo IoC ở Phase 5, báo cáo ở Phase 6 |
+| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp: tình trạng SIEM, khai đích, gửi bản thử, gửi cảnh báo tới SIEM, gửi lại khi đứt, gửi lại một khoảng theo yêu cầu và cảnh báo hệ thống khi SIEM hỏng. Quy tắc email và hàng chờ đã có ở Alert Management, việc gửi email ở Integration Service; lịch sử gửi và kéo IoC ở Phase 5, báo cáo ở Phase 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
 | S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, Tích hợp (SIEM: tình trạng, khai đích, bản thử, khoảng chưa gửi và gửi lại), Quy tắc email, quản trị |
 
@@ -179,7 +181,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất; quy tắc email cho mọi nhóm hay một nhóm (xét trên bản chép cây nhóm) và hàng chờ giao |
-| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email: đã khai được máy chủ, gửi thư thử và cảnh báo khi máy chủ hỏng; gửi email cảnh báo và kéo IoC còn ở Phase 5 |
+| Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email: khai máy chủ, gửi thư thử, cảnh báo khi máy chủ hỏng, hàng chờ và gửi thư cảnh báo đã có; lịch sử gửi và kéo IoC còn ở Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -474,7 +476,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1, dòng CEF có số Máy, tên Máy và giá trị IoC, dựng bằng hàm dùng chung với phần gửi SIEM sau này (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8 đã có: chọn mọi nhóm hay một nhóm (gồm cả nhóm con) và chọn nguồn; Agent Management trả cây nhóm cho Alert Management. Bước 9 đã có phần của Alert Management (đồng bộ cây nhóm, xếp hàng trong giao dịch nhận, xét lại theo cây mới, giao, đối soát, thư báo nhóm không còn, cảnh báo hệ thống); Integration Service chưa nhận và chưa gửi thư nào. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1, dòng CEF có số Máy, tên Máy và giá trị IoC, dựng bằng hàm dùng chung với phần gửi SIEM sau này (bước 7). Chưa có: người dùng của bước 3. Bước 6 đã có quét và khôi phục tệp bị cách ly. Bước 8 đã có: chọn mọi nhóm hay một nhóm (gồm cả nhóm con) và chọn nguồn; Agent Management trả cây nhóm cho Alert Management. Bước 9 đã có phần của Alert Management (đồng bộ cây nhóm, xếp hàng trong giao dịch nhận, xét lại theo cây mới, giao, đối soát, thư báo nhóm không còn, cảnh báo hệ thống); Integration Service đã nhận và gửi thư: Nghiêm trọng gửi ngay trong trần, còn lại gom, thử lại tới 24 giờ, thư báo nhóm không còn. Chưa có trang lịch sử gửi và tình trạng theo quy tắc, và cả đường chưa kiểm trên lab. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md), [06.22 mục 19–32](06-thiet-ke-chi-tiet/22-integration-service.md#19-email-đợt-2-mục-tiêu-và-ranh-giới).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -621,7 +623,7 @@ Phase 6. Giữ ba loại gói: bản cài Agent, chữ ký, gói luật. Mỗi g
 
 ### 11.7 Integration Service
 
-**Hiện trạng:** đã có service, trang Tích hợp và phần Alert sink (Phase 5, Đợt 1): Administrator khai đích SIEM kèm CA của tổ chức và chứng chỉ phía EDR, gửi bản thử, bật và tắt; service chỉ nối bằng TLS tới đích hợp lệ, gửi cảnh báo, gửi lại phần chưa được xác nhận sau khi kết nối đứt, ghi khoảng chưa gửi để gửi lại bằng tay và báo khi SIEM hỏng. Của email (Đợt 2) mới có máy chủ thư: Administrator khai SMTP và gửi thư thử, trang Tích hợp hiện tình trạng, máy chủ hỏng quá 15 phút thì có cảnh báo hệ thống. Chưa gửi email cảnh báo (hàng chờ, thư gộp, lịch sử) và chưa kéo IoC từ nguồn ngoài (Đợt 3), nên phần đó của gạch đầu dòng đầu tiên dưới đây còn là thiết kế.
+**Hiện trạng:** đã có service, trang Tích hợp và phần Alert sink (Phase 5, Đợt 1): Administrator khai đích SIEM kèm CA của tổ chức và chứng chỉ phía EDR, gửi bản thử, bật và tắt; service chỉ nối bằng TLS tới đích hợp lệ, gửi cảnh báo, gửi lại phần chưa được xác nhận sau khi kết nối đứt, ghi khoảng chưa gửi để gửi lại bằng tay và báo khi SIEM hỏng. Của email (Đợt 2) đã có: Administrator khai SMTP và gửi thư thử, trang Tích hợp hiện tình trạng, máy chủ hỏng quá 15 phút thì có cảnh báo hệ thống; service nhận cảnh báo đã khớp quy tắc từ Alert Management, xếp hàng và gửi thư ngay hoặc gộp, thử lại khi máy chủ hỏng. Chưa có lịch sử gửi trên Console và chưa kéo IoC từ nguồn ngoài (Đợt 3), nên hai phần đó của các gạch đầu dòng dưới đây còn là thiết kế.
 
 Phase 5. Ba việc: gửi cảnh báo sang SIEM (phần Alert sink, 9.10 bước 14), gửi email theo yêu cầu của Alert Management (9.12 bước 9) và kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5). Service này là nơi duy nhất chủ động gọi ra ngoài, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Lý do gửi SIEM cũng nằm ở đây: [ADR 0017](adr/0017-gui-siem-bang-go-trong-integration-service.md).
 

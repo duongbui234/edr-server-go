@@ -5,7 +5,8 @@
 // Bản này khai, bật và gửi thử được đích SIEM, gửi mọi cảnh báo tới đó, và gửi lại phần
 // SIEM chưa xác nhận sau khi kết nối đứt, ghi khoảng SIEM tắt và gửi lại bằng tay một
 // khoảng. Khi việc gửi hỏng quá lâu hay bản tin chờ sắp mất, nó phát cảnh báo hệ thống.
-// Với email, bản này khai, bật, gửi thử và thăm dò máy chủ; hàng chờ và việc gửi chưa làm.
+// Với email, bản này khai, bật, gửi thử và thăm dò máy chủ, nhận cảnh báo đã khớp quy tắc từ
+// Alert Management và gửi thư cho người nhận. Lịch sử gửi trên Console chưa làm.
 package integrationservice
 
 import (
@@ -62,7 +63,8 @@ type Config struct {
 	// từ các biến EDR_KAFKA_* chung. Luồng gửi SIEM đọc topic alert qua đây; bản sao
 	// kiểm toán gửi lên topic audit.
 	KafkaBrokers []string `env:"EDR_INTEGRATION_SERVICE_KAFKA_BROKERS,required" envSeparator:","`
-	// GRPCAddr: cổng gRPC nội bộ, chỉ API Gateway được gọi.
+	// GRPCAddr: cổng gRPC nội bộ. API Gateway gọi các RPC cấu hình và tình trạng; Alert
+	// Management giao cảnh báo cần gửi email.
 	GRPCAddr string `env:"EDR_INTEGRATION_SERVICE_GRPC_ADDR" envDefault:":8080"`
 	// InternalCAFile, InternalCertFile, InternalKeyFile: CA nội bộ và chứng chỉ server
 	// của dịch vụ, lấy từ volume danh tính riêng.
@@ -197,6 +199,22 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return err
 	}
 	store := NewStore(db, audit.New(Name, rt.Log, rt.Metrics))
+	// Múi giờ đã được validate kiểm; lỗi ở đây chỉ là lỗi lập trình.
+	zone, err := time.LoadLocation(cfg.Timezone)
+	if err != nil {
+		return fmt.Errorf("nạp múi giờ của thư email: %w", err)
+	}
+	// Luồng gửi email (06.22 mục 22), tách hẳn luồng SIEM.
+	emailSender := NewEmailSender(db, EmailSenderOptions{
+		Log:           rt.Log,             // Logger đã gắn tên dịch vụ.
+		Now:           time.Now,           // Đồng hồ thật.
+		Policy:        policy,             // Chung với SIEM.
+		SecretKeyDir:  cfg.SecretKeyDir,   // Volume khoá bí mật.
+		ConsoleOrigin: cfg.ConsoleOrigin,  // Tên EHLO, Message-ID và liên kết.
+		Location:      zone,               // Giờ ghi trong thư (Đ29).
+		Metrics:       rt.Metrics,         // Số đo edr_integration_email_*.
+		StopTimeout:   cfg.DrainTimeout(), // Dừng cùng lúc với cổng gRPC.
+	})
 	// Thăm dò máy chủ email và theo dõi việc gửi email (06.22 mục 24).
 	emailHealth := NewEmailHealth(store, EmailHealthOptions{
 		Log:           rt.Log,            // Logger đã gắn tên dịch vụ.
@@ -221,6 +239,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		SiemChanged:   sendLoop.Notify,    // Lưu xong thì luồng đọc lại ngay.
 		ConsoleOrigin: cfg.ConsoleOrigin,  // Điều kiện để bật email.
 		SmtpChanged:   emailHealth.Notify, // Lưu xong thì thăm dò ngay.
+		EmailQueued:   emailSender.Queued, // Nhận xong thì gửi ngay.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
@@ -239,6 +258,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { sendLoop.Run(ctx) })
 	// Máy chủ thư hỏng cũng vậy: kết quả chỉ ghi vào tình trạng.
 	workers.Go(func() { emailHealth.Run(ctx) })
+	// Khi dừng, luồng gửi email chờ lượt đang dở trong phần drain của ngân sách dừng.
+	workers.Go(func() { emailSender.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -270,9 +291,11 @@ func checkBus(ctx context.Context, bus *kgo.Client, log *slog.Logger) {
 	}
 }
 
-// rpcPolicy là bảng RPC nào được dịch vụ nội bộ nào gọi. Chỉ API Gateway được gọi:
-// nó là nơi duy nhất kiểm phiên và quyền của người dùng. RPC mới phải thêm vào bảng
-// này, nếu không sẽ bị từ chối; test đơn vị của gói này báo khi thiếu.
+// rpcPolicy là bảng RPC nào được dịch vụ nội bộ nào gọi. RPC đụng cấu hình và tình trạng chỉ
+// API Gateway được gọi: nó là nơi duy nhất kiểm phiên và quyền của người dùng. Hai RPC giao
+// cảnh báo chỉ Alert Management được gọi, vì ai giao được cảnh báo thì gửi được thư cho địa
+// chỉ tuỳ ý. RPC mới phải thêm vào bảng này, nếu không sẽ bị từ chối; test đơn vị của gói
+// này báo khi thiếu.
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
 		integrationv1.IntegrationService_GetOverview_FullMethodName:      {mtls.APIGateway}, // Thẻ tình trạng.
@@ -289,6 +312,9 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.EmailAdminService_SearchEmailHistory_FullMethodName:  {mtls.APIGateway}, // Trang lịch sử.
 		integrationv1.EmailAdminService_GetEmailHistoryItem_FullMethodName: {mtls.APIGateway}, // Một dòng lịch sử.
 		integrationv1.EmailAdminService_GetEmailRuleHealth_FullMethodName:  {mtls.APIGateway}, // Tình trạng theo quy tắc.
+
+		integrationv1.EmailDeliveryService_DeliverEmailMatches_FullMethodName:   {mtls.AlertManagement}, // Giao cảnh báo.
+		integrationv1.EmailDeliveryService_ReconcileEmailMatches_FullMethodName: {mtls.AlertManagement}, // Đối soát.
 	}
 }
 
@@ -304,13 +330,15 @@ func rpcPolicy() mtls.RPCPolicy {
 func NewGRPCServer(store *Store, identity *mtls.Identity, options ServerOptions) *grpc.Server {
 	policy := rpcPolicy()
 	server := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
-		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
-		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+		// Từ chối danh tính khác ngay ở bước bắt tay.
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway, mtls.AlertManagement))),
+		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm từng RPC đơn.
+		grpc.StreamInterceptor(policy.Stream()), // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
 	)
 	handlers := NewServer(store, options)
 	integrationv1.RegisterIntegrationServiceServer(server, handlers)
-	integrationv1.RegisterEmailAdminServiceServer(server, emailAdmin{Server: handlers}) // Cấu hình máy chủ email.
+	integrationv1.RegisterEmailAdminServiceServer(server, emailAdmin{Server: handlers})       // Cấu hình máy chủ email.
+	integrationv1.RegisterEmailDeliveryServiceServer(server, emailDelivery{Server: handlers}) // Cảnh báo cần gửi.
 	return server
 }
 

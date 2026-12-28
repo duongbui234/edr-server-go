@@ -73,6 +73,9 @@ func TestMain(m *testing.M) {
 	if config := os.Getenv(senderEnv); config != "" {
 		os.Exit(runSender(config)) // Tiến trình gửi của một test: không dựng container, không chạy test.
 	}
+	if config := os.Getenv(emailSenderEnv); config != "" {
+		os.Exit(runEmailSender(config)) // Như trên, cho luồng gửi email.
+	}
 	os.Exit(run(m))
 }
 
@@ -313,7 +316,7 @@ func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationserv
 // DNS khác hay nối luồng gửi vào.
 func (l *lab) conn(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) *grpc.ClientConn {
 	t.Helper()
-	_, load := internalIdentities(t)
+	dir, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
 	// Log đi cả vào đầu ra của test lẫn vào l.logs.
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &l.logs), nil))
@@ -333,9 +336,16 @@ func (l *lab) conn(t *testing.T, caller string, edits ...func(*integrationservic
 	server := integrationservice.NewGRPCServer(store, load(mtls.IntegrationService), options)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
+	// Alert Management vừa nhận vừa gọi: chứng chỉ để gọi nằm ở thư mục con riêng.
+	pair := filepath.Join(dir, caller)
+	if caller == mtls.AlertManagement {
+		pair = filepath.Join(pair, mtls.ClientPairDir)
+	}
+	identity, err := mtls.Load(filepath.Join(pair, "ca.crt"), filepath.Join(pair, "tls.crt"), filepath.Join(pair, "tls.key"), caller)
+	require.NoError(t, err)
 	conn, err := grpc.NewClient("passthrough:///integration-service",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(credentials.NewTLS(load(caller).ClientTLS(mtls.IntegrationService))))
+		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.IntegrationService))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn

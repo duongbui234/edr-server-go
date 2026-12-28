@@ -139,6 +139,16 @@ const (
 	CodeMessageRejected     = "MESSAGE_REJECTED"     // Nội dung thư bị từ chối hẳn.
 )
 
+// Mã ngoài phiên SMTP (06.22 mục 21.2): vì sao một mục email kết thúc mà không được gửi, hay
+// (STORE_REJECTED) vì sao một cặp quy tắc và người nhận đang nghỉ. Đi trong lịch sử gửi.
+const (
+	CodeExpired          = "EXPIRED"           // Chờ quá 24 giờ.
+	CodeDeliveryUnknown  = "DELIVERY_UNKNOWN"  // Ba lượt không rõ máy chủ đã nhận chưa.
+	CodeAlertClosed      = "ALERT_CLOSED"      // Cảnh báo đã đóng trước khi thư gom đi.
+	CodeRecipientRemoved = "RECIPIENT_REMOVED" // Người nhận đã bị gỡ khỏi quy tắc.
+	CodeStoreRejected    = "STORE_REJECTED"    // Kho từ chối ghi cặp này.
+)
+
 // Cách lên TLS của máy chủ email ở REST và trong kho (cột smtp_config.tls_mode). Không có
 // lựa chọn gửi không mã hoá.
 const (
