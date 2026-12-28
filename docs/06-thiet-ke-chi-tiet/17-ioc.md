@@ -30,6 +30,8 @@
 
 **Thay đổi 28/12/2026** Theo review độc lập vòng 3, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) bỏ nền chụp và cột `held_base` của dòng trên; cờ `ioc_list.held`: đã giữ thì chỉ tự thả khi bản giao không gỡ giá trị nào đang đối chiếu; (2) lượt giao lại mang `restore_only`, chỉ thêm và gia hạn. Sửa theo: mục 16.2, 20, 21, 24, 25.1, 29. Chưa sửa theo: như các dòng trên.
 
+**Thay đổi 28/12/2026** Theo review độc lập vòng 4, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) lượt `restore_only` đặt được cờ giữ (không thả) và không hồi sinh dòng hết hạn mang phiên bản mới hơn; (2) "dòng khác" gồm cả dấu thu hồi; (3) nêu đủ ba loại lượt giao. Sửa theo: mục 21.1, 21.2, 21.3, 21.4, 21.5, 25.1, 29. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -786,7 +788,7 @@ Ai xoá: dòng hết hạn quá 30 ngày do lượt dọn sẵn có (mục 9); `
 
 ### 21.1 Một lần giao
 
-Integration Service giao **trọn nội dung** nguồn đang có, không giao phần thay đổi (Đ38). Giao lại cùng nội dung không đổi gì, kể cả khi bản trước bị giữ lại (mục 21.3), nên mất phản hồi, gửi lại, hay Detection engine khôi phục về bản cũ đều tự lành ở lần giao kế.
+Integration Service giao **trọn nội dung** nguồn đang có, không giao phần thay đổi (Đ38). Giao lại cùng nội dung không đổi gì, kể cả khi bản trước bị giữ lại (mục 21.3), nên mất phản hồi hay gửi lại là vô hại. Detection engine khôi phục về bản cũ thì lấy lại phần thêm ở lần giao kế; phần gỡ chỉ áp ở lần giao sau một lượt kéo hay lượt xác nhận.
 
 `ApplySourceIocList` là stream từ client (mục 25.1): một thông điệp đầu (ID, tên, trần, số giá trị), rồi các khối tối đa 2.000 giá trị, tổng tối đa 100.000. Detection engine nhận đủ, kiểm số đếm khớp đầu stream và kiểm lại từng giá trị bằng `iocread`, **trước khi** mở giao dịch. Sai số đếm hay một giá trị không đúng dạng chuẩn thì từ chối cả lần giao: đó là lỗi phần mềm, phải thấy được.
 
@@ -818,9 +820,11 @@ lost = {v ∈ M : v ∉ I, hoặc hạn mới sớm hơn hạn đang giữ và c
 giữ  = |lost| > accept_removal_up_to  và  (held  hoặc  2·|lost| > |M|)
 
 nếu restore_only:                             # lượt giao lại, không đi sau một lượt kéo
-    thêm  = fill(I⁺ − E⁺, max(0, cap − |E⁺|), max(0, 50.000 − |O ∪ M|))
-    gia hạn = dòng của I⁺ ∩ E⁺ có hạn mới muộn hơn và phiên bản không cũ hơn
-    không xoá, không rút hạn, không đổi held, không xoá trí nhớ thu hồi
+    held  = held hoặc giữ                     # tính trên M trước khi thêm; chỉ bật, không thả
+    cũ    = {v ∈ I⁺ : danh sách có dòng v, kể cả đã hết hạn, mang phiên bản mới hơn bản được giao}
+    thêm  = fill(I⁺ − E⁺ − cũ, max(0, cap − |E⁺|), max(0, 50.000 − |O ∪ M|))
+    gia hạn = dòng của (I⁺ ∩ E⁺) − cũ có hạn mới muộn hơn
+    không xoá, không rút hạn, không xoá trí nhớ thu hồi
 ngược lại, nếu giữ:
     held = đúng
     K = (I⁺ ∩ E⁺) − lost                      # có ở cả hai: cập nhật
@@ -838,7 +842,15 @@ ngược lại:
 dropped = |I⁺| − |I⁺ ∩ đích|                  # số bị bỏ vì trần, hiện ở trang Tích hợp
 ```
 
-`restore_only` tồn tại vì bản chép được giao lại có thể cũ hơn danh sách (Integration Service vừa khôi phục) hay chứa phần gỡ chưa từng được giao (một lượt kéo giao hỏng rồi nguồn bị tắt). Chỉ lần giao đi sau một lượt kéo thành công mới được gỡ.
+**Khác** là lệch một trong loại, mức, mô tả, hạn, phiên bản, hay dấu thu hồi của dòng so với trí nhớ thu hồi sau bước 5. Bỏ dấu thu hồi ra khỏi phép so thì giá trị nguồn đã phát hành lại vẫn bị thu hồi (trái Q10): một lượt `restore_only` có thể đã ghi phiên bản mới mà giữ dấu cũ.
+
+| Lượt giao | `restore_only` | `accept_removal_up_to` | Được gỡ | Integration Service đụng `held_*` |
+| --- | --- | --- | --- | --- |
+| Sau một lượt kéo | sai | 0 | Khi không bị giữ | Có |
+| Xác nhận | sai | Số người bấm đã thấy | Khi số mất không lớn hơn số đó | Có |
+| Giao lại lúc khởi động và hằng ngày | đúng | 0 | Không bao giờ | Không |
+
+`restore_only` tồn tại vì bản chép được giao lại có thể cũ hơn danh sách (Integration Service vừa khôi phục) hay chứa phần gỡ chưa từng được giao (một lượt kéo giao hỏng rồi nguồn bị tắt). Nó vẫn đặt `held` khi bản chép làm mất quá nửa: nếu chỉ thêm mà không đặt, phần thêm làm mẫu số lớn lên và lần giao kế gỡ sạch giá trị cũ mà không ai xác nhận. Đặt cờ không gây kẹt, vì khi không còn gì để mất thì lần giao thường tự thả.
 
 ### 21.3 Chốt "mất quá nửa" (Đ40)
 
@@ -847,7 +859,7 @@ dropped = |I⁺| − |I⁺ ∩ đích|                  # số bị bỏ vì tr�
 - Bị trần cắt **không** phải là mất: `lost` tính trên mọi giá trị được giao, kể cả phần không vào được danh sách.
 - Nguồn sửa hạn về quá khứ, hay rút xuống còn dưới 7 ngày, cũng là mất: một server ghi sai `valid_until` không được tắt cả danh sách mà không ai biết. Hạ số ngày hiệu lực của nguồn vì vậy cũng có thể bị giữ lại, và Administrator xác nhận.
 - Chốt này không chặn được mọi lỗi về hạn: server đặt `valid_until` còn hơn 7 ngày thì vẫn được áp, và danh sách hết hạn sau đó. Lưới cuối là cảnh báo khi nguồn không còn IoC nào còn hạn ([06.22 mục 40](22-integration-service.md#40-nguồn-ioc-cảnh-báo-hệ-thống)).
-- **Đã giữ thì chỉ tự thả khi không mất gì:** bản giao chứa đủ mọi giá trị đang được đối chiếu và không rút hạn giá trị nào, hoặc Administrator xác nhận. Không tính lại tỉ lệ trong lúc giữ, vì tỉ lệ tính lại nào cũng tự mở được: giá trị thêm trong lúc giữ làm mẫu số lớn lên, giá trị đã mất hết hạn dần làm cả tử lẫn mẫu nhỏ đi, một lượt loại trừ của SOC cũng vậy. Đổi lại, sau một lần giữ, nguồn bỏ dù một giá trị còn hạn cũng cần Administrator bấm Áp.
+- **Đã giữ thì chỉ tự thả khi không mất gì:** bản giao chứa đủ mọi giá trị đang được đối chiếu và không rút hạn giá trị nào, hoặc Administrator xác nhận. Không tính lại tỉ lệ trong lúc giữ, vì tỉ lệ tính lại nào cũng tự mở được: giá trị thêm trong lúc giữ làm mẫu số lớn lên, giá trị đã mất hết hạn dần làm cả tử lẫn mẫu nhỏ đi, một lượt loại trừ của SOC cũng vậy. Đổi lại, sau một lần giữ, nguồn bỏ dù một giá trị còn hạn cũng cần Administrator bấm Áp. Q25 chốt lúc nào bắt đầu chờ (mất quá nửa) và danh sách cũ vẫn được đối chiếu trong lúc chờ; lúc nào hết chờ thì Q25 chưa nói, luật này trả lời.
 - Không kẹt: giá trị đã mất hết hạn tự nhiên thì rời `M`, nên khi không còn gì để mất, bản giao kế tự áp.
 - Administrator bấm "Bỏ" không đổi `held`: các lần giao sau vẫn không gỡ gì.
 - Dòng để nguyên mà bản giao vẫn nhắc tới được ghi phiên bản mới, chỉ không ghi hạn. Nếu không, SOC thu hồi trong lúc giữ sẽ ghi nhớ phiên bản cũ, lần giao kế thấy "phiên bản mới hơn" và làm IoC đó sống lại (trái Q10).
@@ -870,7 +882,7 @@ Trần chung 50.000 tính theo **giá trị khác nhau**, nên giá trị đã �
 
 Ví dụ: nguồn đưa 37.000 giá trị, trần 20.000, danh sách nhập tay đang có 9.000 giá trị khác. `cap = 20.000`, ngân sách 41.000: giữ 20.000 mới nhất, bỏ 17.000. Danh sách nhập tay vẫn nhập thêm được vì tổng các nguồn không quá 40.000. Nhập tệp vẫn kiểm trần 50.000 như mục 3.4.
 
-Hạ trần của nguồn thì lần giao kế cắt bớt, không qua chốt: đó là ý của Administrator. Đang chờ xác nhận mà danh sách đã đầy thì giá trị mới không vào được (đếm vào `dropped`): trần của Q24 vẫn giữ, xem việc còn mở 2 ở mục 31.
+Hạ trần của nguồn thì lần giao thường kế tiếp cắt bớt, không qua chốt: đó là ý của Administrator. Danh sách đang bị giữ thì chưa cắt, vì lúc giữ không gỡ gì. Đang chờ xác nhận mà danh sách đã đầy thì giá trị mới không vào được (đếm vào `dropped`): trần của Q24 vẫn giữ, xem việc còn mở 2 ở mục 31.
 
 ### 21.5 Câu lệnh
 
@@ -937,7 +949,8 @@ RETURNING e.value,
   e.revoked_at IS NULL AND e.expires_at > now()
     AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value) AS active;
 
--- Ghi trạng thái giữ sau mỗi lần giao, trừ lượt restore_only. Không đổi thứ được đối chiếu.
+-- Ghi trạng thái giữ sau mỗi lần giao; lượt restore_only chỉ bật, không tắt (mục 21.2). Không đổi
+-- thứ được đối chiếu.
 UPDATE ioc_list SET held = $2 WHERE list_id = $1 AND held IS DISTINCT FROM $2;
 
 -- DeleteSourceIocList, cùng khoá luật, change_seq và kiểm toán như mọi thao tác danh sách.
@@ -1083,7 +1096,7 @@ Thêm vào khối Protobuf của [06.16 mục 10](16-detection-engine-va-luat.md
   // (06.17 mục 21). Lỗi: INVALID_ARGUMENT (thiếu đầu stream, số giá trị không khớp, giá trị sai
   // dạng, quá 100.000); FAILED_PRECONDITION (IOC_SOURCE_DELETED, IOC_LIST_NAME_TAKEN);
   // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được. Lỗi nào thì
-  // danh sách giữ nguyên. Bản giữ lại vì mất quá nửa không phải lỗi: OK với held = true.
+  // danh sách giữ nguyên. Bản bị chốt giữ (mục 21.3) không phải lỗi: OK với held = true.
   rpc ApplySourceIocList(stream ApplySourceIocListRequest) returns (ApplySourceIocListResponse);
   // DeleteSourceIocList xoá danh sách của một nguồn và không cho tạo lại. Gọi lại vẫn OK; không
   // còn gì để xoá thì không ghi kiểm toán, không đổi change_seq.
@@ -1109,7 +1122,8 @@ message SourceIocHeader {
   // actor: Administrator đã xác nhận, ghi vào kiểm toán; vắng với lần giao tự động.
   edr.internal.agentmanagement.v1.AdminActor actor = 6;
   string request_id = 7; // Nối kiểm toán với lượt HTTP; ID của lượt kéo khi tự động.
-  // restore_only: lượt giao lại không đi sau một lượt kéo. Chỉ thêm và gia hạn, không gỡ (mục 21.2).
+  // restore_only: lượt giao lại lúc khởi động và hằng ngày. Chỉ thêm và gia hạn, không gỡ, không
+  // thả cờ giữ (mục 21.2). Sai ở lượt giao sau một lượt kéo và ở lượt xác nhận.
   bool restore_only = 8;
 }
 
@@ -1130,7 +1144,7 @@ message SourceIoc {
 
 // Kết quả một lần giao; bản giữ lại cũng trả ở đây.
 message ApplySourceIocListResponse {
-  bool held = 1; // true: mất quá nửa, chỉ thêm và sửa, không gỡ.
+  bool held = 1; // true: danh sách đang bị chốt giữ (mục 21.3), lần giao này không gỡ gì.
   uint32 current = 2; // Số giá trị đang được đối chiếu trước lần giao.
   uint32 would_remove = 3; // Trong số đó, số mà bản được giao bỏ hay rút hạn (mục 21.3).
   uint32 in_list = 4; // Số dòng chưa hết hạn của danh sách sau lần giao.
@@ -1227,7 +1241,7 @@ Không biến môi trường mới ở Detection engine. Số đo thêm: `edr_io
 | Seam | Kịch bản | Dấu hiệu đúng |
 | --- | --- | --- |
 | Unit + fuzz `internal/iocread` | Mỗi lý do ở mục 18.2; NUL trong `id`, năm 0000 và 10000; hai phiên bản cùng `id` mà bản mới đã thu hồi; bản thu hồi không có `pattern`; mẫu "và", "hoặc" hai tầng, `IN`, `/32`, khoá `sha256`; mẫu 65 KB, ngoặc 1.000 tầng (Đ39, Đ50, Đ51) | Đúng mã; không panic, không quá trần bộ nhớ |
-| Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất; giao hai lần cùng một nội dung khác hẳn, rồi "Bỏ" và thêm dần: vẫn giữ; cả danh sách rút hạn còn 25 giờ: giữ; đang giữ: thêm dần rồi nguồn trả rỗng hay trả lại bản cũ, hạn hết dần, SOC loại trừ hay thu hồi: không gỡ giá trị đang đối chiếu nào khi chưa xác nhận; `restore_only` với bản chép cũ hơn: không gỡ, không rút hạn; thu hồi trong lúc giữ không sống lại ở lần giao cùng phiên bản; A 20.000, B trùng A 15.000, tay 15.000: A giữ đủ (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
+| Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất; giao hai lần cùng một nội dung khác hẳn, rồi "Bỏ" và thêm dần: vẫn giữ; cả danh sách rút hạn còn 25 giờ: giữ; đang giữ: thêm dần rồi nguồn trả rỗng hay trả lại bản cũ, hạn hết dần, SOC loại trừ hay thu hồi: không gỡ giá trị đang đối chiếu nào khi chưa xác nhận; `restore_only` với bản chép cũ hơn: không gỡ, không rút hạn; thu hồi trong lúc giữ không sống lại ở lần giao cùng phiên bản; `restore_only` với bản chép bỏ quá nửa: đặt cờ giữ, lần giao thường kế tiếp không gỡ gì; thu hồi rồi phiên bản mới chỉ tới bằng `restore_only`: lần giao thường bỏ dấu thu hồi; nguồn đã cho hết hạn rồi giao lại bản chép cũ: không sống lại; A 20.000, B trùng A 15.000, tay 15.000: A giữ đủ (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
 | Tích hợp Detection engine | Nhập tệp STIX: tệp 2.0, JSON hỏng, quá trần, không còn giá trị (Đ49) | Từ chối cả tệp đúng mã; CSV cũ không đổi |
 | Tích hợp Detection engine | 37.000 giá trị giao, 9.000 nhập tay; thêm nguồn thứ hai và thứ ba | Giữ 20.000 mới nhất, `dropped` = 17.000; nhập tay vẫn được; tổng nguồn ≤ 40.000 |
 | Tích hợp Detection engine | Thu hồi, giao lại cùng phiên bản, phiên bản cũ, bỏ rồi đưa lại, phiên bản mới; hai đối tượng cùng giá trị; thu hồi song song lần giao (Đ53) | Theo mục 23 |
