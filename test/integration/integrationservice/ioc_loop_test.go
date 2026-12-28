@@ -874,3 +874,48 @@ func TestRunningServiceDeliversToTheDetectionEngine(t *testing.T) {
 
 	require.Eventually(t, func() bool { return len(p.engine.values(sourceName)) == 2 }, waitLimit, 100*time.Millisecond)
 }
+
+// Nguồn treo chỉ giữ chỗ của vòng kéo: nhiều nhất hai lượt cùng lúc, nên nó không chiếm hết kết nối kho mà việc gửi SIEM
+// và email cũng dùng. Dừng dịch vụ thì lượt đang treo bị cắt và nhả việc, không tính là nguồn hỏng.
+func TestIocLoopRunsAtMostTwoPullsAndReleasesThemOnShutdown(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1), func(o *integrationservice.IocLoopOptions) {
+		o.Tick = 20 * time.Millisecond // Nhịp ngắn để bài không chờ 5 giây của dịch vụ thật.
+	})
+	for _, name := range []string{"Nguồn hai", "Nguồn ba"} {
+		req := p.request()
+		req.Settings.Name = name
+		p.enabled(req)
+	}
+	var inFlight, peak atomic.Int32
+	hang := func(_ http.ResponseWriter, r *http.Request) bool {
+		now := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+		}
+		<-r.Context().Done() // Không trả lời tới khi Integration Service bỏ cuộc.
+		return true
+	}
+	p.fault.Store(&hang)
+
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.loop.Run(ctx)
+	}()
+	require.Eventually(t, func() bool { return inFlight.Load() == 2 }, waitLimit, 10*time.Millisecond)
+	require.Never(t, func() bool { return peak.Load() > 2 }, 500*time.Millisecond, 20*time.Millisecond, "nguồn thứ ba phải chờ")
+	stop()
+	select {
+	case <-done:
+	case <-time.After(waitLimit):
+		t.Fatal("vòng kéo không dừng")
+	}
+
+	var claimed, failed int
+	require.NoError(t, p.admin.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE claim_id IS NOT NULL),
+		count(*) FILTER (WHERE failures > 0 OR last_error_code <> '') FROM ioc_source_state`).Scan(&claimed, &failed))
+	require.Zero(t, claimed, "lượt bị cắt phải nhả việc")
+	require.Zero(t, failed, "dừng dịch vụ không phải lỗi của nguồn")
+}
