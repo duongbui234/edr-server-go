@@ -39,8 +39,11 @@ func (allowIocWrite) Check(_ context.Context, in *iam.CheckRequest, _ ...grpc.Ca
 }
 
 // Tệp gần 16 MiB mang 10.000 IoC nhập được qua HTTPS mà không quá hạn gọi nào.
+//
+// Test này cố ý không gọi t.Parallel(): hạn 20 giây của cổng là hạn thật của sản phẩm, test
+// không nới được. Chạy chung lúc với các test khác dưới -race trên máy CI 4 nhân, lượt nhập
+// từng vượt hạn và trả 503; chạy riêng thì chỉ vài giây.
 func TestLargestStixFileImportsThroughTheGateway(t *testing.T) {
-	t.Parallel()
 	l, api := iocLab(t)
 	conn, err := apigateway.DialDetectionEngine(api.address, api.load(t, mtls.APIGateway))
 	require.NoError(t, err)
