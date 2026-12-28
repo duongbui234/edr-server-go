@@ -54,6 +54,14 @@ func TestJudge(t *testing.T) {
 			want:   func(t *testing.T, v Verdict) { require.Equal(t, now, v.DownSince) },
 		},
 		{
+			// Lượt xem lấy giờ rồi mới hỏi topic; luồng gửi ghi mốc hỏng trong lúc đó. Mốc ấy sau At
+			// nhưng trước lúc đọc dòng tình trạng, nên không phải mốc tương lai.
+			name:   "mốc luồng gửi vừa ghi trong lúc lượt còn hỏi topic thì giữ nguyên",
+			health: Health{Enabled: true, DownSince: now.Add(5 * time.Millisecond)},
+			seen:   Observation{Read: now.Add(10 * time.Millisecond)},
+			want:   func(t *testing.T, v Verdict) { require.Equal(t, now.Add(5*time.Millisecond), v.DownSince) },
+		},
+		{
 			name:   "không còn bản chờ quá một ngày thì đợt tồn sau được báo lại",
 			health: healthy(func(h *Health) { h.AlertedBacklog = true }),
 			seen:   Observation{Counted: true, Pending: 1, Oldest: ago(23 * time.Hour)},

@@ -54,6 +54,7 @@ type Backlog struct {
 // Observation là điều vòng theo dõi thấy ở một lượt.
 type Observation struct {
 	At      time.Time // Giờ của lượt này theo đồng hồ tiêm vào.
+	Read    time.Time // Giờ lúc dòng tình trạng đã khoá; zero thì dùng At. Chỉ để nhận ra mốc ở tương lai.
 	Counted bool      // Đã đếm được phần chờ; false thì giữ số cũ.
 	Pending int64     // Số bản tin trên topic chưa xử lý.
 	Oldest  time.Time // Giờ của phần chờ cũ nhất đọc được; zero khi không có gì chờ.
@@ -110,8 +111,10 @@ func judge(h Health, o Observation) Verdict {
 		Pending: h.Pending, Oldest: h.Oldest, Fault: h.Fault}
 	// Mốc do bản khác (đồng hồ máy khác) ghi, hay ghi trước khi đồng hồ bị chỉnh lùi, có thể nằm ở
 	// tương lai. Kéo về giờ này: để nguyên thì cảnh báo 15 phút chờ tới khi đồng hồ đuổi kịp.
-	if v.DownSince.After(o.At) {
-		v.DownSince = o.At
+	// "Giờ này" là lúc đã khoá dòng tình trạng, không phải lúc lượt bắt đầu: luồng gửi có thể ghi
+	// mốc trong lúc lượt còn hỏi topic, và mốc đó không hề ở tương lai.
+	if now := latest(o.At, o.Read); v.DownSince.After(now) {
+		v.DownSince = now
 	}
 	if !h.Enabled { // SIEM đang tắt không bị coi là hỏng; không có gì đang chờ nó.
 		v.Pending, v.Oldest, v.Fault = 0, time.Time{}, ""
@@ -246,7 +249,10 @@ func (w *watcher) tick(ctx context.Context) error {
 	seen := w.observe(ctx, backlog)
 	call, cancel = context.WithTimeout(ctx, watchCallTimeout)
 	defer cancel()
-	verdict, err := w.store.Health().Judge(call, seen.At, func(h Health) Verdict { return judge(h, seen) })
+	verdict, err := w.store.Health().Judge(call, seen.At, func(h Health) Verdict {
+		seen.Read = w.options.Now() // Kho gọi hàm này khi đã khoá dòng tình trạng.
+		return judge(h, seen)
+	})
 	if err != nil {
 		return err
 	}
