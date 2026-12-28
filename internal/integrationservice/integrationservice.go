@@ -364,7 +364,7 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.IocSourceService_SaveIocSource_FullMethodName:       {mtls.APIGateway}, // Khai và sửa.
 		integrationv1.IocSourceService_TestIocSource_FullMethodName:       {mtls.APIGateway}, // Kéo thử.
 		integrationv1.IocSourceService_SetIocSourceEnabled_FullMethodName: {mtls.APIGateway}, // Bật, tắt.
-		integrationv1.IocSourceService_DeleteIocSource_FullMethodName:     {mtls.APIGateway}, // Xoá; chưa làm.
+		integrationv1.IocSourceService_DeleteIocSource_FullMethodName:     {mtls.APIGateway}, // Xoá.
 		integrationv1.IocSourceService_DecideIocPull_FullMethodName:       {mtls.APIGateway}, // Áp hoặc bỏ bản kéo chờ.
 
 		integrationv1.EmailDeliveryService_DeliverEmailMatches_FullMethodName:   {mtls.AlertManagement}, // Giao cảnh báo.

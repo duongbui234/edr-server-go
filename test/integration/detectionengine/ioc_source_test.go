@@ -412,10 +412,8 @@ func TestDeletedSourceStaysDeleted(t *testing.T) {
 		return l.client.DeleteSourceIocList(t.Context(), &dev1.DeleteSourceIocListRequest{SourceId: id.String(), Actor: who, RequestId: uuid.NewString()})
 	}
 
-	_, err = remove(source, nil)
-	require.Equal(t, codes.PermissionDenied, status.Code(err), "xoá luôn do người bấm: %v", err)
 	_, err = remove(source, actor())
-	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "có người bấm thì vai trò phải được đổi danh sách: %v", err)
 
 	seq := l.ruleSeq(t)
 	resp, err := remove(source, analyst())
@@ -442,6 +440,35 @@ func TestDeletedSourceStaysDeleted(t *testing.T) {
 	require.NoError(t, err)
 	_, err = stream(t, l.client, sourceHeader(early, "Nguồn sớm", 2), values)
 	require.Equal(t, contract.IocSourceDeletedReason, rpcerr.Reason(err))
+
+	// Lượt gọi lại của Integration Service không mang tên ai: vẫn gỡ được, kiểm toán ghi là hệ thống.
+	late := uuid.New()
+	l.deliver(t, late, "Nguồn muộn", values)
+	resp, err = remove(late, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, resp.GetRemoved())
+	require.Equal(t, 1, l.number(t,
+		`SELECT count(*) FROM audit_events WHERE action = 'ioc.source_delete' AND actor_type = 'system'`))
+}
+
+// Gỡ danh sách của nguồn không đụng cảnh báo đã sinh ra từ IoC của nó.
+func TestAlertsSurviveTheDeletionOfTheirSourceList(t *testing.T) {
+	t.Parallel()
+	l := newSourceLab(t)
+	source := uuid.New()
+	l.deliver(t, source, "Nguồn thử", sourceIocs(versionOne, ipOne))
+	iocStep(t, l.lab, iocHit(ipOne, 10))
+	before := l.messages(t, ledger.IocRuleID)
+	require.Len(t, before, 1, "một cảnh báo từ IoC của nguồn")
+
+	_, err := l.client.DeleteSourceIocList(t.Context(), &dev1.DeleteSourceIocListRequest{
+		SourceId: source.String(), Actor: analyst(), RequestId: uuid.NewString(),
+	})
+	require.NoError(t, err)
+
+	require.Empty(t, l.api.iocLists(t))
+	require.Equal(t, before, l.messages(t, ledger.IocRuleID))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM alert_group WHERE rule_id = $1`, ledger.IocRuleID))
 }
 
 // Trần của nguồn giữ giá trị mới nhất, và các nguồn cộng lại không quá 40.000 để tệp nhập tay còn chỗ.

@@ -219,15 +219,13 @@ func (s *server) DeleteSourceIocList(ctx context.Context, req *dev1.DeleteSource
 	if err != nil || source == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "ID nguồn không hợp lệ")
 	}
-	id, err := uuid.Parse(req.GetRequestId())
-	if err != nil || id == uuid.Nil {
-		id = requestID(ctx)
-	}
-	by, err := userSourceActor(req.GetActor(), id) // Xoá nguồn luôn do người bấm.
+	// Người bấm Xoá ở lần đầu; vắng ở lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là hệ thống.
+	// Đòi người ở đây thì lượt gọi lại không bao giờ gỡ được danh sách.
+	by, err := sourceActor(ctx, req.GetActor(), req.GetRequestId())
 	if err != nil {
 		return nil, err
 	}
-	removed, err := s.book.DeleteSourceIocList(ctx, s.audit, ledger.UserSourceActor(by), source)
+	removed, err := s.book.DeleteSourceIocList(ctx, s.audit, by, source)
 	if err != nil {
 		return nil, s.sourceFailure(ctx, source, err)
 	}

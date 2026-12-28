@@ -130,6 +130,7 @@ var routeActions = map[string]string{
 	"GET " + integrations.IocSourcesPath:        integrations.IntegrationsWrite, // Cấu hình các nguồn.
 	"POST " + integrations.IocSourcesPath:       integrations.IntegrationsWrite, // Khai nguồn.
 	"PUT " + integrations.IocSourcePath:         integrations.IntegrationsWrite, // Sửa nguồn.
+	"DELETE " + integrations.IocSourcePath:      integrations.IntegrationsWrite, // Xoá nguồn và danh sách của nó.
 	"POST " + integrations.IocSourceTestPath:    integrations.IntegrationsWrite, // Kéo thử: mở kết nối ra ngoài.
 	"POST " + integrations.IocSourceEnablePath:  integrations.IntegrationsWrite, // Bật.
 	"POST " + integrations.IocSourceDisablePath: integrations.IntegrationsWrite, // Tắt.

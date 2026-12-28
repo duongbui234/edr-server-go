@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
-// Mục "Nguồn IoC" của trang Tích hợp (ticket 21 và 23 của Phase 5, 06.22 mục 42). API giả trả đúng khuôn của API Gateway
+// Mục "Nguồn IoC" của trang Tích hợp (ticket 21, 23 và 26 của Phase 5, 06.22 mục 42). API giả trả đúng khuôn của API Gateway
 // (internal/apigateway/integrations_ioc.go).
 
 const collection = "https://taxii.lab/api/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/";
@@ -41,12 +41,14 @@ type Server = {
   calls: string[]; // "METHOD đường dẫn" của mọi lượt gọi tới /integrations/ioc-sources.
   test: object; // Phản hồi của …/test.
   refusal: { status: number; body: object } | null; // Phản hồi cho lượt ghi kế tiếp.
+  deleted: { removed_values: number; list_removal_pending: boolean }; // Phản hồi của DELETE.
 };
 
 // Dựng API giả cho một phiên của role.
 async function mockAPI(page: Page, role: string, initial: Partial<Server> = {}) {
   const server: Server = {
     statuses: [], configs: [], bodies: [], calls: [], refusal: null,
+    deleted: { removed_values: 1191, list_removal_pending: false },
     test: {
       error_code: "", indicators: 7, accepted: 5, partial: false,
       skipped: [{ code: "IP_INTERNAL", count: 1 }, { code: "VALUE_TYPE_UNSUPPORTED", count: 1 }],
@@ -77,7 +79,8 @@ async function mockAPI(page: Page, role: string, initial: Partial<Server> = {}) 
       await route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
       return;
     }
-    server.calls.push(`${method} ${path}`);
+    // DELETE mang version trên query, nên ghi cả query để test đối chiếu.
+    server.calls.push(`${method} ${path}${new URL(request.url()).search}`);
     if (method === "GET") {
       await route.fulfill({ json: { sources: server.configs } });
       return;
@@ -86,6 +89,13 @@ async function mockAPI(page: Page, role: string, initial: Partial<Server> = {}) 
       const { status: code, body } = server.refusal;
       server.refusal = null;
       await route.fulfill({ status: code, json: body });
+      return;
+    }
+    if (method === "DELETE") {
+      await new Promise((done) => setTimeout(done, 200)); // Đủ lâu để lượt bấm thứ hai tới khi lượt đầu còn đang chạy.
+      server.statuses = [];
+      server.configs = [];
+      await route.fulfill({ json: server.deleted });
       return;
     }
     if (path.endsWith("/test")) {
@@ -295,6 +305,68 @@ test("bản kéo chờ đã đổi: hiện số mới, bấm lại mới áp đ�
   expect(server.bodies).toEqual([{ pull_id: pullID, would_remove: 1190, accept: true }]);
 });
 
+// Xoá là gỡ IoC nên phải hỏi lại, nêu số IoC sẽ mất (ticket 26 của Phase 5).
+test("xoá nguồn: hỏi lại với số IoC sẽ mất, bấm hai lần chỉ gửi một lượt", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", {
+    statuses: [status({ state: "enabled", in_list: 1191 })], configs: [config({ version: 3 })],
+  });
+  await page.goto("/integrations");
+  const open = item(page).getByRole("button", { name: "Xoá" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Xoá nguồn Nguồn thử?" });
+  await expect(dialog).toHaveAccessibleDescription(/^1\.191 IoC .*không còn được đối chiếu.*Cảnh báo đã tạo vẫn còn\.$/);
+  // Huỷ không gửi gì và trả tiêu điểm về nút.
+  await expect(dialog.getByRole("button", { name: "Huỷ" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(open).toBeFocused();
+  expect(server.calls.filter((call) => call.startsWith("DELETE"))).toEqual([]);
+
+  await open.click();
+  await dialog.getByRole("button", { name: "Xoá nguồn" }).dblclick();
+  const notice = section(page).getByText("Đã xoá nguồn Nguồn thử: gỡ 1.191 IoC.");
+  await expect(notice).toBeVisible();
+  await expect(notice.locator("..")).toBeFocused(); // Nguồn biến mất nên focus về câu báo.
+  await expect(section(page).getByText("Chưa có nguồn IoC.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(server.calls.filter((call) => call.startsWith("DELETE"))).toEqual([
+    `DELETE /integrations/ioc-sources/${sourceID}?version=3`,
+  ]);
+});
+
+test("xoá nguồn lúc bộ phát hiện chưa trả lời: báo danh sách sẽ được gỡ sau", async ({ page }) => {
+  await mockAPI(page, "administrator", {
+    statuses: [status({ state: "disabled", in_list: 5 })], configs: [config()],
+    deleted: { removed_values: 0, list_removal_pending: true },
+  });
+  await page.goto("/integrations");
+  await item(page).getByRole("button", { name: "Xoá" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Xoá nguồn" }).click();
+  await expect(section(page).getByText(
+    "Đã xoá nguồn Nguồn thử. Danh sách IoC sẽ được gỡ khi bộ phát hiện trả lời.")).toBeVisible();
+});
+
+test("xoá nguồn bị từ chối: nguồn còn nguyên, lượt sau gửi đúng bản mới", async ({ page }) => {
+  const server = await mockAPI(page, "administrator", {
+    statuses: [status({ state: "enabled" })], configs: [config()],
+  });
+  await page.goto("/integrations");
+  await item(page).getByRole("button", { name: "Xoá" }).click();
+
+  // Administrator thứ hai lưu trong lúc hộp đang mở.
+  server.configs = [config({ version: 2 })];
+  server.refusal = { status: 409, body: { code: "INTEGRATION_VERSION_CONFLICT" } };
+  await page.getByRole("dialog").getByRole("button", { name: "Xoá nguồn" }).click();
+  await expect(item(page).getByRole("alert")).toHaveText(
+    "Nguồn đã được người khác lưu. Đã tải lại bản mới, hãy làm lại.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await item(page).getByRole("button", { name: "Xoá" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Xoá nguồn" }).click();
+  await expect(section(page).getByText("Đã xoá nguồn Nguồn thử", { exact: false })).toBeVisible();
+  expect(server.calls.filter((call) => call.startsWith("DELETE")).at(-1)).toBe(
+    `DELETE /integrations/ioc-sources/${sourceID}?version=2`);
+});
+
 // Số bỏ vì trần nằm ở đúng nguồn, và Administrator sửa được trần của từng nguồn (ticket 25 của Phase 5).
 test("số bỏ vì trần hiện ở đúng nguồn, sửa được trần", async ({ page }) => {
   const other = "bbf55c44-85fa-4e20-9ab0-69b04c48350b";
@@ -358,13 +430,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     await form.getByRole("button", { name: "Lưu nguồn" }).click(); // Lỗi của các ô còn trống.
     await expect(form.getByLabel("Tên nguồn")).toHaveAttribute("aria-invalid", "true");
     await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
-    const violations = await page.evaluate(async () => {
+    const scan = () => page.evaluate(async () => {
       const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
       const result = await axe.run("#main-content", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
       return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
     });
-    expect(violations).toEqual([]);
+    expect(await scan()).toEqual([]);
     // Không có gì tràn ngang trên màn hình 390 px.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Hộp hỏi lại trước khi xoá cũng phải đạt. Mở sau cùng: mở hộp thì trang phía sau không bấm được nữa.
+    await item(page).getByRole("button", { name: "Xoá" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await scan()).toEqual([]);
   });
 }

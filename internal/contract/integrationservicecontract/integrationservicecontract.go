@@ -75,7 +75,7 @@ const (
 	IocSourcesPath = IntegrationsPath + "/ioc-sources"
 	// IocSourceID là tên biến đường dẫn mang ID nguồn.
 	IocSourceID = "source_id"
-	// IocSourcePath: tuyến REST sửa (PUT) một nguồn.
+	// IocSourcePath: tuyến REST sửa (PUT) và xoá (DELETE) một nguồn.
 	IocSourcePath = IocSourcesPath + "/{" + IocSourceID + "}"
 	// IocSourceTestPath: tuyến REST kéo thử (POST) bằng cấu hình đã lưu.
 	IocSourceTestPath = IocSourcePath + "/test"
@@ -248,6 +248,7 @@ const (
 	ActionIocSourceTest    = "ioc_source.test"    // Kéo thử.
 	ActionIocSourceEnable  = "ioc_source.enable"  // Bật.
 	ActionIocSourceDisable = "ioc_source.disable" // Tắt.
+	ActionIocSourceDelete  = "ioc_source.delete"  // Xoá nguồn cùng danh sách của nó.
 	// Quyết định về bản kéo đang chờ xác nhận (06.22 mục 39.5).
 	ActionIocSourcePullAccept  = "ioc_source.pull_accept"  // Áp bản kéo: gỡ những IoC nguồn không còn.
 	ActionIocSourcePullDiscard = "ioc_source.pull_discard" // Bỏ bản kéo: giữ danh sách cũ.

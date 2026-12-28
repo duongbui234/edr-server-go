@@ -72,6 +72,10 @@ type engine struct {
 	lose    bool                    // true: server nhận xong nhưng phản hồi bị mất.
 	stalled chan struct{}           // Khác nil: lời gọi báo vào đây rồi treo tới khi bị huỷ.
 	headers []*dev1.SourceIocHeader // Phần đầu của mọi lần giao.
+
+	entered  chan struct{}                      // Khác nil: lần giao báo vào đây rồi đợi released.
+	released chan struct{}                      // Đóng lại để lần giao đang giữ đi tiếp.
+	removals []*dev1.DeleteSourceIocListRequest // Mọi lời gỡ danh sách đã gửi.
 }
 
 // newEngine dựng Detection engine: database mới, luật IoC đã seed, cổng gRPC mTLS.
@@ -122,13 +126,57 @@ func newEngine(t *testing.T) *engine {
 	return e
 }
 
-// ApplySourceIocList gọi server thật, ghi lại phần đầu và giả lỗi theo cài đặt của test.
-func (e *engine) ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[dev1.ApplySourceIocListRequest, dev1.ApplySourceIocListResponse], error) {
+// hold làm lần giao sau đứng lại trước khi tới server, như một lần giao đang chạy. Trả kênh báo đã có lần giao đứng
+// đó, và hàm cho nó đi tiếp.
+func (e *engine) hold() (<-chan struct{}, func()) {
 	e.mu.Lock()
-	fail, lose, stalled := e.fail, e.lose, e.stalled
+	defer e.mu.Unlock()
+	e.entered, e.released = make(chan struct{}, 1), make(chan struct{})
+	released := e.released
+	return e.entered, sync.OnceFunc(func() { close(released) })
+}
+
+// DeleteSourceIocList gọi server thật, ghi lại yêu cầu và giả lỗi như lời giao.
+func (e *engine) DeleteSourceIocList(ctx context.Context, in *dev1.DeleteSourceIocListRequest, opts ...grpc.CallOption) (*dev1.DeleteSourceIocListResponse, error) {
+	e.mu.Lock()
+	e.removals = append(e.removals, in)
+	fail, lose := e.fail, e.lose
 	e.mu.Unlock()
 	if fail != nil {
 		return nil, fail
+	}
+	resp, err := e.client.DeleteSourceIocList(ctx, in, opts...)
+	if lose && err == nil {
+		return nil, status.Error(codes.Unavailable, "mất phản hồi")
+	}
+	return resp, err
+}
+
+// removed trả các lời gỡ danh sách đã gửi.
+func (e *engine) removed() []*dev1.DeleteSourceIocListRequest {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]*dev1.DeleteSourceIocListRequest(nil), e.removals...)
+}
+
+// ApplySourceIocList gọi server thật, ghi lại phần đầu và giả lỗi theo cài đặt của test.
+func (e *engine) ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[dev1.ApplySourceIocListRequest, dev1.ApplySourceIocListResponse], error) {
+	e.mu.Lock()
+	fail, lose, stalled, entered, released := e.fail, e.lose, e.stalled, e.entered, e.released
+	e.mu.Unlock()
+	if fail != nil {
+		return nil, fail
+	}
+	if entered != nil {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-released:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	if stalled != nil {
 		select {
@@ -197,6 +245,13 @@ func (e *engine) values(name string) []string {
 	e.t.Helper()
 	return e.column(`SELECT v.value FROM ioc_entry v JOIN ioc_list l USING (list_id)
 		WHERE l.name = $1 AND v.revoked_at IS NULL AND v.expires_at > now() ORDER BY v.value`, name)
+}
+
+// exec chạy một câu trên database Detection engine bằng superuser.
+func (e *engine) exec(query string, args ...any) {
+	e.t.Helper()
+	_, err := e.admin.ExecContext(e.t.Context(), query, args...)
+	require.NoError(e.t, err)
 }
 
 // column đọc một cột chữ.

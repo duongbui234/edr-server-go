@@ -4393,9 +4393,9 @@ func (x *ApplySourceIocListResponse) GetScanId() string {
 // Xoá danh sách của một nguồn.
 type DeleteSourceIocListRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"` // UUID nguồn.
-	Actor         *v1.AdminActor         `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`                       // Người xoá nguồn.
-	RequestId     string                 `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`    // UUID nguồn.
+	Actor         *v1.AdminActor         `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người xoá nguồn; vắng ở lượt gọi lại.
+	RequestId     string                 `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối kiểm toán của hai service; rỗng thì Detection engine tự sinh.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

@@ -34,6 +34,9 @@ const (
 	KindGroupSyncFailed = "integration.group_sync_failed" // Đồng bộ hỏng liền 15 phút khi có quy tắc theo nhóm.
 	// Một nguồn IoC của Integration Service (06.22 mục 40); connection là "ioc:<tên nguồn>".
 	KindIocPullHeld = "integration.ioc_pull_held" // Lần kéo làm mất quá nhiều IoC, đang chờ Administrator.
+	// KindIocSourceFailing: nguồn đang bật mà quá một ngày không kéo được, hay đã kéo được nhưng không cho IoC nào
+	// (ticket 26 của Phase 5).
+	KindIocSourceFailing = "integration.ioc_source_failing"
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -52,6 +55,7 @@ const (
 	smtpUnreachableRuleID        = "96b9bfe6-3519-4daf-b932-67735ae9d157"
 	groupSyncFailedRuleID        = "e93559b6-d345-4e92-86d8-295be8501cc7"
 	iocPullHeldRuleID            = "e9dfecf3-5680-4874-b00d-5572d16deb33"
+	iocSourceFailingRuleID       = "7cb91f4e-b4ed-48e9-be10-e9efb18cb49a"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
@@ -59,7 +63,7 @@ const (
 // kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
 func GlobalRuleIDs() []string {
 	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID,
-		emailRejectedRuleID, smtpUnreachableRuleID, groupSyncFailedRuleID, iocPullHeldRuleID}
+		emailRejectedRuleID, smtpUnreachableRuleID, groupSyncFailedRuleID, iocPullHeldRuleID, iocSourceFailingRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -194,6 +198,15 @@ var systemRules = map[string]systemRule{
 			"xem sẽ bỏ bao nhiêu IoC rồi áp hoặc bỏ bản kéo đó.",
 		severity: SeverityMedium, riskScore: 50,
 	},
+	// Theo bảng ở 06.22 mục 40. Một loại cho mọi kiểu hỏng nên mô tả nêu đủ các kiểu; không nêu URL của nguồn.
+	KindIocSourceFailing: {
+		id:    uuid.MustParse(iocSourceFailingRuleID),
+		title: "Nguồn IoC đang hỏng",
+		description: "Một nguồn IoC đang bật đã quá một ngày không kéo được trọn vẹn, hoặc kéo được nhưng danh sách của nó " +
+			"không có IoC nào. IoC đã nhận vẫn được đối chiếu tới hạn rồi tự hết, nên phát hiện từ nguồn này đang thiếu dần. " +
+			"Administrator mở trang Tích hợp để xem lỗi.",
+		severity: SeverityMedium, riskScore: 50,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
@@ -243,7 +256,7 @@ func (a SystemAlert) Message() (Message, error) {
 	var entity string // Giá trị của trường gộp; một phần của AlertID.
 	switch a.Kind {
 	case KindSIEMUnreachable, KindSIEMBacklog, KindIntegrationUnreachable, KindEmailRejected, KindSMTPUnreachable, KindGroupSyncFailed,
-		KindIocPullHeld:
+		KindIocPullHeld, KindIocSourceFailing:
 		if a.Connection == "" {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
 		}

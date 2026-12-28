@@ -1,13 +1,15 @@
 package apigateway
 
 // Các tuyến nguồn IoC của trang Tích hợp (06.22 mục 41.3): liệt kê, khai, sửa, kéo thử, bật,
-// tắt, áp hoặc bỏ bản kéo chờ, cùng thẻ tình trạng trong GET /api/v1/integrations.
+// tắt, xoá, áp hoặc bỏ bản kéo chờ, cùng thẻ tình trạng trong GET /api/v1/integrations.
 
 import (
 	"context"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -17,8 +19,9 @@ import (
 	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 )
 
-// iocSourceRPCTimeout là hạn của kéo thử, bật, tắt và quyết bản kéo chờ: kéo thử và việc áp chạy tới 40 giây ở dịch vụ,
-// tắt đợi lượt giao đang chạy tới 30 giây. Ngắn hơn WriteTimeout 60 giây của cổng HTTPS.
+// iocSourceRPCTimeout là hạn của kéo thử, bật, tắt, xoá và quyết bản kéo chờ: kéo thử và việc áp chạy tới 40 giây ở
+// dịch vụ, tắt đợi lượt giao đang chạy tới 30 giây, xoá thêm tối đa 10 giây gọi Detection engine. Ngắn hơn
+// WriteTimeout 60 giây của cổng HTTPS.
 const iocSourceRPCTimeout = 45 * time.Second
 
 // iocRefusals đổi reason của lời bị từ chối vì tình trạng nguồn thành mã 409 và câu cho người
@@ -44,6 +47,7 @@ func (g *gateway) registerIocSources() {
 	g.protected(http.MethodGet, integrations.IocSourcesPath, integrations.IntegrationsWrite, g.listIocSources)
 	g.protected(http.MethodPost, integrations.IocSourcesPath, integrations.IntegrationsWrite, g.createIocSource)
 	g.protected(http.MethodPut, integrations.IocSourcePath, integrations.IntegrationsWrite, g.updateIocSource)
+	g.protected(http.MethodDelete, integrations.IocSourcePath, integrations.IntegrationsWrite, g.deleteIocSource)
 	g.protected(http.MethodPost, integrations.IocSourceTestPath, integrations.IntegrationsWrite, g.testIocSource)
 	g.protected(http.MethodPost, integrations.IocSourceEnablePath, integrations.IntegrationsWrite, g.enableIocSource)
 	g.protected(http.MethodPost, integrations.IocSourceDisablePath, integrations.IntegrationsWrite, g.disableIocSource)
@@ -422,6 +426,46 @@ func (g *gateway) setIocSourceEnabled(w http.ResponseWriter, r *http.Request, se
 	}
 	version := out.GetVersion()
 	writeJSON(w, http.StatusOK, iocToggleJSON{Version: &version})
+}
+
+// iocDeletedJSON là thân trả về của DELETE.
+type iocDeletedJSON struct {
+	RemovedValues      uint32 `json:"removed_values"`       // Số IoC đã xoá ở bộ phát hiện; 0 khi chưa gỡ được.
+	ListRemovalPending bool   `json:"list_removal_pending"` // true: nguồn đã xoá, danh sách được gỡ khi bộ phát hiện trả lời.
+}
+
+// deleteIocSource xoá một nguồn và danh sách IoC của nó. Bắt buộc đúng một tham số ?version=, là bản người bấm đang
+// thấy; thiếu, sai dạng hay có tham số khác là 400. Bản đã cũ là 409 INTEGRATION_VERSION_CONFLICT, nguồn đang bận là
+// 409 IOC_SOURCE_BUSY. Bộ phát hiện không trả lời vẫn là 200 với list_removal_pending.
+//
+// Tham số: như listIocSources. Không dùng iocRequest vì hàm đó từ chối mọi tham số truy vấn.
+func (g *gateway) deleteIocSource(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id, ok := g.iocSourceID(w, r, session)
+	if !ok {
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	version, versionErr := strconv.ParseUint(query.Get("version"), 10, 64)
+	if err != nil || len(query) != 1 || len(query["version"]) != 1 || versionErr != nil || version == 0 {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	if g.iocSources == nil {
+		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), iocSourceRPCTimeout)
+	defer cancel()
+	out, err := g.iocSources.DeleteIocSource(ctx, &integrationv1.DeleteIocSourceRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(), SourceId: id, Version: version,
+	})
+	if err != nil {
+		writeIntegrationError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, iocDeletedJSON{
+		RemovedValues: out.GetRemovedValues(), ListRemovalPending: out.GetListRemovalPending(),
+	})
 }
 
 // iocPullDecisionJSON là thân của POST …/pull. Cả ba ô bắt buộc, nên dùng con trỏ để thiếu là lỗi.

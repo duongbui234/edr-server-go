@@ -88,6 +88,8 @@
 
 **Thay đổi 29/12/2026** Ticket 23 của Phase 5 (tự duyệt, 29/12/2026). (1) Thêm luật cảnh báo hệ thống `integration.ioc_pull_held`, ai có `alerts.read` cũng xem được như cảnh báo SIEM. Sửa theo: mục 3.2, 6.1. Chưa sửa theo: luật `integration.ioc_source_failing` (ticket 26).
 
+**Thay đổi 29/12/2026** Ticket 26 của Phase 5 (tự duyệt, 29/12/2026). (1) Thêm luật cảnh báo hệ thống `integration.ioc_source_failing`, ai có `alerts.read` cũng xem được như các cảnh báo của Integration Service. Sửa theo: mục 3.2, 6.1; giải quyết phần Chưa sửa theo của dòng ticket 23. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -259,12 +261,13 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 | `integration.siem_unreachable` | Không gửi được cảnh báo tới SIEM | Trung bình, 50 | Kết nối (`edr.integration` = `siem`) | `7ecaae7f-df4a-43cb-a468-6777ddcd695b` |
 | `integration.siem_backlog` | Bản tin chờ gửi SIEM sắp mất hoặc đã mất | Cao, 70 | Kết nối (`edr.integration` = `siem`) | `14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a` |
 | `integration.ioc_pull_held` | Nguồn IoC có bản kéo chờ xác nhận | Trung bình, 50 | Nguồn IoC (`edr.integration` = `ioc:<tên nguồn>`) | `e9dfecf3-5680-4874-b00d-5572d16deb33` |
+| `integration.ioc_source_failing` | Nguồn IoC đang hỏng | Trung bình, 50 | Nguồn IoC (`edr.integration` = `ioc:<tên nguồn>`) | `7cb91f4e-b4ed-48e9-be10-e9efb18cb49a` |
 
 "Agent mới đăng ký" gộp theo nhóm vì triển khai 1.000 Máy trong một ngày sẽ sinh 1.000 cảnh báo nếu gộp theo Máy, và che mất cảnh báo thật. Gộp theo nhóm thì mỗi nhóm một dòng mỗi ngày, mở ra có danh sách Máy.
 
 Hai loại `integration.siem_*` do Integration Service gửi, cùng khuôn và cùng cách tính `alert_id`; điều kiện sinh ra chúng ở [06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống). Chúng không gắn Máy hay nhóm và không nêu địa chỉ SIEM.
 
-`integration.ioc_pull_held` cũng do Integration Service gửi, cùng khuôn, một cảnh báo cho mỗi nguồn; điều kiện ở [06.22 mục 40](22-integration-service.md#40-nguồn-ioc-cảnh-báo-hệ-thống). Mô tả không nêu URL của nguồn.
+`integration.ioc_pull_held` và `integration.ioc_source_failing` cũng do Integration Service gửi, cùng khuôn, mỗi loại một cảnh báo cho mỗi nguồn; điều kiện ở [06.22 mục 40](22-integration-service.md#40-nguồn-ioc-cảnh-báo-hệ-thống). Mô tả không nêu URL của nguồn.
 
 Bốn loại về huỷ đăng ký và gỡ Agent (`agent.unenrolled`, `agent.uninstalled…`) có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
 
@@ -603,7 +606,7 @@ Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách 
 
 **Ngoại lệ: cảnh báo tình trạng phát hiện** (**đã chốt**, người dùng, 24/12/2026). Cảnh báo nguồn `system`, không gắn bản cài và có `rule_id` là luật "Tình trạng phát hiện" ([06.16 mục 8.3](16-detection-engine-va-luat.md)) thì ai có `alerts.read` đều thấy, trong danh sách, số đếm và chi tiết: chúng không mang dữ liệu của Máy nào, và người trực cần biết luật đang lỗi hay chậm. Người bị giới hạn nhóm chỉ xem; đổi trạng thái thì trả `ALERT_VIEW_ONLY` và cả yêu cầu không đổi gì, vì trạng thái là chung cho mọi nhóm.
 
-**Cùng ngoại lệ cho cảnh báo kết nối SIEM** ([06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống), tự duyệt, 28/12/2026): hai luật `integration.siem_*` và luật `integration.ioc_pull_held` ở mục 3.2 ai có `alerts.read` cũng thấy, và người giới hạn nhóm chỉ xem. Chúng nói về đường ra của cả hệ thống, không về Máy nào. Danh sách `rule_id` được xem chung là `alertcontract.GlobalRuleIDs()`.
+**Cùng ngoại lệ cho cảnh báo kết nối SIEM** ([06.22 mục 8](22-integration-service.md#8-cảnh-báo-hệ-thống), tự duyệt, 28/12/2026): hai luật `integration.siem_*` và hai luật `integration.ioc_*` ở mục 3.2 ai có `alerts.read` cũng thấy, và người giới hạn nhóm chỉ xem. Chúng nói về đường ra của cả hệ thống, không về Máy nào. Danh sách `rule_id` được xem chung là `alertcontract.GlobalRuleIDs()`.
 
 Trong chi tiết, danh sách Máy và sự kiện chỉ gồm phần thuộc phạm vi, kèm câu "còn Máy ngoài phạm vi của bạn" khi có bản cài mà người xem không thấy dòng nào. Số lần và đối tượng là của cả cảnh báo. Ở bản 01/04 mọi tài khoản có toàn bộ nhóm (04.3 mục 15), nên chỗ này mới là khung; phần còn để ngỏ ở việc mở 3.
 

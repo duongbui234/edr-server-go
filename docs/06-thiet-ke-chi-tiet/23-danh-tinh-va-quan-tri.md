@@ -130,6 +130,8 @@
 
 **Thay đổi 29/12/2026** Ticket 23 của Phase 5 (tự duyệt, 29/12/2026, [06.22 mục 39.5](22-integration-service.md#395-bản-kéo-chờ-xác-nhận)). (1) Thêm tuyến `POST /integrations/ioc-sources/{source_id}/pull` với `integrations.write`, để áp hoặc bỏ bản kéo chờ xác nhận. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Ticket 26 của Phase 5 (tự duyệt, 29/12/2026, [06.22 mục 39.6](22-integration-service.md#396-tắt-xoá-và-xoá-lại)). (1) Thêm tuyến `DELETE /integrations/ioc-sources/{source_id}` với `integrations.write`, để xoá nguồn và danh sách của nó. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1093,6 +1095,7 @@ Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223
 | `POST /integrations/smtp/test` | `integrations.write` | Gửi một thư thử bằng cấu hình đã lưu. |
 | `GET`, `POST /integrations/ioc-sources` | `integrations.write` | Cấu hình các nguồn IoC; khai nguồn (201). Đọc cũng đòi quyền ghi vì có URL và tài khoản; không trả mật khẩu hay token. |
 | `PUT /integrations/ioc-sources/{source_id}` | `integrations.write` | Sửa mang `version`; vắng `secret` hay `ca_pem` là giữ giá trị cũ. Thân tối đa 128 KiB. |
+| `DELETE /integrations/ioc-sources/{source_id}` | `integrations.write` | Xoá nguồn và danh sách của nó; `?version=` là bản đang thấy. Trả `{removed_values, list_removal_pending}` ([06.22 mục 39.6](22-integration-service.md#396-tắt-xoá-và-xoá-lại)). |
 | `POST /integrations/ioc-sources/{source_id}/test`, `…/enable`, `…/disable` | `integrations.write` | Kéo thử bằng cấu hình đã lưu; bật và tắt mang `version` ([06.22 mục 41.3](22-integration-service.md#413-rest)). |
 | `POST /integrations/ioc-sources/{source_id}/pull` | `integrations.write` | Áp hoặc bỏ bản kéo chờ xác nhận; thân `{"pull_id","would_remove","accept"}`, trả `{removed_values}`; 409 `IOC_PULL_CHANGED` hay `IOC_SOURCE_BUSY`. |
 | `GET`, `POST /email-rules` | `email_rules.write` | Mọi quy tắc và tình trạng phần chờ giao; tạo quy tắc (201). Đọc cũng đòi quyền ghi vì có địa chỉ người nhận. |
