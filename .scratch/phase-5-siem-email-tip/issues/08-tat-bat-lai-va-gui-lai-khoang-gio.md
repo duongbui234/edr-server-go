@@ -4,7 +4,7 @@
 
 **Blocked by:** [06 · Cảnh báo của KT-05 hiện ở SIEM](06-canh-bao-hien-o-siem.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tắt thì bản tin mới không được gửi. Bật lại thì không tự gửi bù, Console nêu đúng khoảng chưa gửi, gồm cả dòng đã ghi mà SIEM chưa xác nhận. Nút Gửi lại gửi đúng khoảng đó theo offset (06.22 mục 6.1, 6.4).
 - [x] Gửi lại được một khoảng giờ bất kỳ trong 7 ngày gần nhất, tính theo giờ bản tin lên topic. Khoảng cũ hơn thì bị từ chối kèm lý do.

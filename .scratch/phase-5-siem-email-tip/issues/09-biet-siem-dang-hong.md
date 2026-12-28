@@ -4,7 +4,7 @@
 
 **Blocked by:** [07 · SIEM hỏng rồi chạy lại thì không sót](07-siem-hong-roi-chay-lai-khong-sot.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Trang Tích hợp có trạng thái, giờ gửi được gần nhất, lỗi gần nhất, số bản tin chờ và bản tin chờ cũ nhất. Cả ba vai trò xem được.
 - [x] Hỏng dưới 15 phút thì không có cảnh báo. Quá 15 phút thì có đúng một cảnh báo mức Trung bình. Bản tin chờ cũ quá 5 ngày thì có cảnh báo mức Cao.
