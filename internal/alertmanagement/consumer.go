@@ -341,7 +341,9 @@ func chooseStart(group, stored int64) int64 {
 // Trả ErrPositionMoved khi phải vào lại group, hoặc ctx.Err() khi dịch vụ dừng.
 // Không có trường hợp nào bản ghi bị bỏ mà hàm trả nil.
 func (c *Consumer) handle(ctx context.Context, record *kgo.Record) error {
-	at := Position{Topic: record.Topic, Partition: record.Partition, Offset: record.Offset, Held: c.position(ctx, record)}
+	// BrokerTime đi theo dòng khớp quy tắc email sang bên gửi, để đo độ trễ từ topic tới hộp thư.
+	at := Position{Topic: record.Topic, Partition: record.Partition, Offset: record.Offset, Held: c.position(ctx, record),
+		BrokerTime: record.Timestamp}
 	m, err := alertcontract.Decode(record)
 	code := "" // Khác rỗng nghĩa là bản ghi phải vào alert_reject.
 	if err != nil {

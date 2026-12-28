@@ -336,10 +336,16 @@ func (s *Store) inSnapshot(ctx context.Context, work func(tx *sql.Tx) error) err
 	return err
 }
 
-// eachRow chạy query trong tx và gọi scan cho từng dòng. Dừng ở lỗi đầu tiên của
+// querier là thứ chạy được một câu đọc: giao dịch (*sql.Tx) hay kết nối riêng
+// (*sql.Conn) của vòng giao email.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// eachRow chạy query trên q và gọi scan cho từng dòng. Dừng ở lỗi đầu tiên của
 // scan hoặc của kết nối.
-func eachRow(ctx context.Context, tx *sql.Tx, query string, args []any, scan func(*sql.Rows) error) error {
-	rows, err := tx.QueryContext(ctx, query, args...)
+func eachRow(ctx context.Context, q querier, query string, args []any, scan func(*sql.Rows) error) error {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

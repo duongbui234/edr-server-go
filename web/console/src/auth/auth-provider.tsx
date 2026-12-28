@@ -4,6 +4,7 @@ import { ApiError, apiDownload, apiRequest } from "../api";
 import type { ApiDownload, ApiOptions, ApiRequest } from "../api";
 import { sessionSchema } from "./contracts";
 import type { ChangePasswordInput, LoginInput, Session } from "./contracts";
+import { forgetReturnPath, saveReturnPath, tabStorage, takeReturnPath } from "./return-path";
 
 type SessionResponse = ReturnType<typeof sessionSchema.parse>;
 
@@ -11,12 +12,14 @@ type AuthState =
   | { status: "loading" }
   | { status: "error"; error: unknown }
   | { status: "anonymous"; notice?: string }
-  | { status: "authenticated"; session: SessionResponse };
+  // returnTo: trang phải mở ngay sau lần đăng nhập này, chỉ có khi Console được mở từ ngoài lúc chưa có phiên.
+  | { status: "authenticated"; session: SessionResponse; returnTo?: string };
 
 type AuthContextValue = {
   status: AuthState["status"];
   session: Session | null;
   notice?: string;
+  returnTo?: string; // Trang phải mở thay cho trang Cảnh báo ngay sau khi đăng nhập.
   error?: unknown;
   retryBootstrap: () => void;
   request: ApiRequest;
@@ -35,10 +38,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Khôi phục phiên đầy đủ từ cookie HttpOnly qua API. Phiên đổi mật khẩu chỉ tồn tại từ lần Login.
   useEffect(() => {
     const controller = new AbortController();
+    // Chỉ ở lượt hỏi phiên của lần tải trang mới lưu đường đang xin: hết phiên giữa chừng và đăng xuất không lưu.
+    const remember = () => saveReturnPath(tabStorage(), window.location, Date.now());
     void apiRequest<unknown>("/auth/session", { signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
         const session = sessionSchema.parse(response);
+        if (session.password_change_required) remember();
         setState(session.password_change_required
           ? { status: "anonymous", notice: "Đăng nhập lại để đổi mật khẩu." }
           : { status: "authenticated", session });
@@ -46,8 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) {
+          remember();
           setState({ status: "anonymous" });
         } else if (error instanceof ApiError && error.code === "PASSWORD_CHANGE_REQUIRED") {
+          remember();
           setState({ status: "anonymous", notice: "Đăng nhập lại để đổi mật khẩu." });
         } else {
           setState({ status: "error", error });
@@ -102,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       absolute_expires_at: session.absolute_expires_at,
     },
     notice: state.status === "anonymous" ? state.notice : undefined,
+    returnTo: state.status === "authenticated" ? state.returnTo : undefined,
     error: state.status === "error" ? state.error : undefined,
     retryBootstrap() {
       setState({ status: "loading" });
@@ -111,10 +120,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     download,
     async login(input) {
       const response = await apiRequest<unknown>("/auth/login", { method: "POST", body: input });
-      setState({ status: "authenticated", session: sessionSchema.parse(response) });
+      const next = sessionSchema.parse(response);
+      // Phải đổi mật khẩu thì giữ đường lại cho lần đăng nhập sau đó.
+      const returnTo = next.password_change_required
+        ? undefined
+        : takeReturnPath(tabStorage(), window.location.origin, Date.now()) ?? undefined;
+      setState({ status: "authenticated", session: next, returnTo });
     },
     async logout() {
       await request<void>("/auth/logout", { method: "POST" });
+      forgetReturnPath(tabStorage());
       endSession();
     },
     async changePassword(input) {

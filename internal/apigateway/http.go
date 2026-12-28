@@ -67,6 +67,9 @@ type gateway struct {
 	// exportSlots giữ chỗ chạy của lượt xuất kiểm toán (maxParallelExports);
 	// gửi vào là lấy một chỗ, nhận ra là trả.
 	exportSlots chan struct{}
+
+	// emailRules là quy tắc email trên cùng kết nối Alert Management, vắng khi chưa cấu hình.
+	emailRules alertsv1.EmailRuleServiceClient
 }
 
 const (
@@ -138,6 +141,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerIoc()
 	g.registerAudit()
 	g.registerIntegrations()
+	g.registerEmailRules()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

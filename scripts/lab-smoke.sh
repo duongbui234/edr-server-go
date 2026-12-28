@@ -461,6 +461,9 @@ check "detection-engine có cặp khoá nhận lời gọi riêng trong volume c
 # Agent Management lấy phạm vi bị chặn bằng cặp client/ (LLD 9.9 mục 8.1).
 check "event-search có cặp khoá gọi Agent Management riêng trong volume của nó" \
   docker cp "$(container_id event-search):/etc/edr/internal-tls/client/tls.crt" -
+# Alert Management cũng vậy: giao cảnh báo khớp quy tắc email sang Integration Service (LLD 06.19 mục 23).
+check "alert-management có cặp khoá gọi Integration Service riêng trong volume của nó" \
+  docker cp "$(container_id alert-management):/etc/edr/internal-tls/client/tls.crt" -
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".

@@ -113,6 +113,11 @@ var routeActions = map[string]string{
 	// Gửi lại đưa cảnh báo ra ngoài lần nữa, nên cũng đòi quyền ghi. Dòng trống ở trên để gofmt canh cột riêng.
 	"POST " + integrations.SIEMResendsPath:      integrations.IntegrationsWrite, // Gửi lại cảnh báo của một khoảng.
 	"POST " + integrations.SIEMResendCancelPath: integrations.IntegrationsWrite, // Huỷ lần gửi lại đang chạy.
+	// Quy tắc email (06.19 mục 22.3). Đọc cũng đòi quyền ghi: danh sách mang địa chỉ người nhận.
+	"GET " + alerts.EmailRulesPath:   integrations.EmailRulesWrite, // Danh sách quy tắc và tình trạng phần chờ giao.
+	"POST " + alerts.EmailRulesPath:  integrations.EmailRulesWrite, // Tạo; tuyến ghi nên Check đòi Origin và CSRF.
+	"PUT " + alerts.EmailRulePath:    integrations.EmailRulesWrite, // Sửa, bật, tắt.
+	"DELETE " + alerts.EmailRulePath: integrations.EmailRulesWrite, // Xoá.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

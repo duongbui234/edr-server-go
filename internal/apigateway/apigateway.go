@@ -142,6 +142,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		events = es.NewEventSearchServiceClient(searchConn)
 	}
 	var alerts alertsv1.AlertManagementServiceClient
+	var emailRules alertsv1.EmailRuleServiceClient // Cùng cổng và danh tính với cảnh báo.
 	if cfg.AlertManagementAddr != "" {
 		// Alert Management áp hạn QueryTimeout cho mỗi câu đọc; xem alertRPCTimeout.
 		alertConn, err := dialInternal(cfg.AlertManagementAddr, identity, mtls.AlertManagement, alertRPCTimeout)
@@ -150,6 +151,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 		defer func() { _ = alertConn.Close() }()
 		alerts = alertsv1.NewAlertManagementServiceClient(alertConn)
+		emailRules = alertsv1.NewEmailRuleServiceClient(alertConn)
 	}
 	var detection dev1.DetectionEngineServiceClient
 	if cfg.DetectionEngineAddr != "" {
@@ -178,7 +180,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection),
-		WithIntegrationService(integrationClient))
+		WithIntegrationService(integrationClient), WithEmailRules(emailRules))
 	if err != nil {
 		return err
 	}

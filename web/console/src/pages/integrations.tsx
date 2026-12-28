@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { connectionErrorMessages, integrationsSchema, siemHeadline, type SiemStatus } from "../integrations/contracts";
 import { dateTime, SiemResend } from "../integrations/siem-resend";
 import { SiemSettings } from "../integrations/siem-settings";
@@ -52,7 +53,13 @@ function IntegrationsStatus() {
   }
 
   return <>
-    <h1 id="page-heading" tabIndex={-1} className="page-title mb-5">Tích hợp</h1>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <h1 id="page-heading" tabIndex={-1} className="page-title">Tích hợp</h1>
+      {/* Lối vào trang Quy tắc email: thanh điều hướng đã đầy. Chỉ Administrator, vì trang đó mang địa chỉ người nhận. */}
+      {session?.role === "administrator" && <Link to="/email-rules" className={buttonVariants({ variant: "outline" })}>
+        Quy tắc email
+      </Link>}
+    </div>
     {overview.isPending && !failed && <p role="status">Đang tải tình trạng tích hợp…</p>}
     {failed && <div className="grid max-w-xl justify-items-start gap-3">
       <FormAlert>Không lấy được tình trạng tích hợp.</FormAlert>

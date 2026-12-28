@@ -862,6 +862,9 @@ services:
       # vụ từ chối giá trị dưới 240h: phải dài hơn đời bản ghi trên topic, nếu
       # không đọc lại topic sẽ dựng lại cảnh báo đã xoá (LLD 06.19 mục 12).
       EDR_ALERT_MANAGEMENT_RETENTION: ${EDR_ALERT_MANAGEMENT_RETENTION:-8760h}
+      # Nơi nhận cảnh báo khớp quy tắc email (LLD 06.19 mục 25). Cặp khoá để gọi đi
+      # nằm ở client/ của volume danh tính bên dưới, do internal-ca-init cấp.
+      EDR_ALERT_MANAGEMENT_INTEGRATION_SERVICE_ADDR: integration-service:8080
       # Danh tính SCRAM đọc topic alert bằng group của chính nó và ghi topic
       # audit (bản sao kiểm toán).
       EDR_KAFKA_USER: alert-management
