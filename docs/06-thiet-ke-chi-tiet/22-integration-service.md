@@ -74,6 +74,8 @@
 
 **Thay đổi 28/12/2026** Theo review độc lập vòng 5, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) cột `mirror_at`, `held_mirror_at` thay cho `held_stale` của dòng trên; (2) thời hạn giữ việc và việc nhả việc của hai lượt không kéo. Sửa theo: mục 36, 38.2, 39.4, 39.5, 44.3, 45. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
 
+**Thay đổi 28/12/2026** Theo review độc lập vòng 6, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) `mirror_seq`, `acked_seq`, `held_seq` thay cho `mirror_at`, `held_mirror_at` của dòng trên; (2) xử lý `outdated` bằng một lượt kéo toàn bộ. Sửa theo: mục 36, 38.2, 39.3, 39.4, 39.5, 44.3, 45. Chưa sửa theo: các mục đã nêu ở dòng Ticket 19.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -2621,8 +2623,9 @@ CREATE TABLE ioc_source_state (
   held_current      integer,                            -- Số đang được đối chiếu lúc bị giữ.
   held_removing     integer,                            -- Số sẽ mất nếu xác nhận.
   held_full_id      uuid,                               -- full_id lúc bị giữ.
-  mirror_at         timestamptz,                        -- Lúc bản chép được áp lần cuối; đi cùng mọi lần giao (06.17 mục 21.2).
-  held_mirror_at    timestamptz,                        -- mirror_at của lần giao đã sinh ra held_*.
+  mirror_seq        bigint NOT NULL DEFAULT 0,          -- Tăng mỗi lần áp một lượt kéo vào bản chép.
+  acked_seq         bigint NOT NULL DEFAULT 0,          -- mirror_seq lớn nhất biết là Detection engine đã nhận (06.17 mục 21.2).
+  held_seq          bigint,                             -- mirror_seq của lần giao đã sinh ra held_*.
   discarded_full_id uuid,                               -- Administrator đã bỏ bản của lần kéo toàn bộ này.
   alerted_failing   boolean NOT NULL DEFAULT false,
   alerted_held      boolean NOT NULL DEFAULT false,
@@ -2769,9 +2772,9 @@ Bốn trạng thái suy từ `enabled`, `tested_version`, `content_version`, `en
 | --- | --- | --- | --- |
 | 1. Nhận việc (giao dịch ngắn) | `claim_id`, `claimed_until`, `last_attempt_at` | Hết 15 phút bản khác nhận lại | Nguyên |
 | 2. Đọc các trang | Không gì; giữ trong bộ nhớ | Như trên; lượt sau đọc lại từ mốc cũ | Nguyên |
-| 3. Áp vào bản chép (một giao dịch) | Đối tượng, số bỏ qua, `full_id`, `mirror_at` | Trước commit: không gì. Sau commit: lượt sau đọc lại từ mốc cũ, áp lại không đổi gì | Nguyên; bản chép đi trước |
+| 3. Áp vào bản chép (một giao dịch) | Đối tượng, số bỏ qua, `full_id`, `mirror_seq` | Trước commit: không gì. Sau commit: lượt sau đọc lại từ mốc cũ, áp lại không đổi gì | Nguyên; bản chép đi trước |
 | 4. Giao cho Detection engine | Phía kia: trọn một giao dịch | Trước commit: danh sách cũ. Sau commit mà chưa ghi bước 5: lần sau giao lại, không đổi gì | Cũ hoặc mới trọn vẹn; mốc nguyên |
-| 5. Ghi kết quả (một giao dịch) | `added_mark`, `last_ok_at`, số liệu, `next_*`, nhả việc | — | Mới; mốc dời |
+| 5. Ghi kết quả (một giao dịch) | `added_mark`, `acked_seq`, `last_ok_at`, số liệu, `next_*`, nhả việc | — | Mới; mốc dời |
 
 Mọi lượt hỏng ở bước 2–4 ghi mã lỗi, `failing_since` (nếu đang trống), `failures + 1`, `next_pull_at = now() + min(5 phút × 2^(failures−1), chu kỳ)`, và nhả việc. Lượt kéo **toàn bộ** hỏng còn đặt `next_full_at = now() + 1 giờ`, để trong một giờ đó kéo phần mới vẫn chạy: một lần kéo đêm luôn hỏng không được chặn IoC mới. Server trả 429 có `Retry-After` thì `next_pull_at = now() + max(giãn dần, min(Retry-After, 1 giờ))` và `next_full_at` không sớm hơn mốc đó; `Retry-After: 0` hay một ngày đã qua vì vậy không làm gọi dồn.
 
@@ -2807,7 +2810,7 @@ Hạn giữ 15 phút dài hơn hạn lượt kéo (10 phút) cộng hạn giao (
 
 ### 39.3 Kéo toàn bộ
 
-Dùng khi `added_mark` rỗng (lần đầu), sau khi bật (Đ55) và mỗi đêm. `added_after = now() − validity_days − 1 giờ` (Q23; một giờ dư cho đồng hồ hai máy lệch nhau). Khác kéo phần mới ở một chỗ: đối tượng có trong bản chép mà lượt này không thấy thì **bị xoá khỏi bản chép**, rồi khỏi danh sách ở lần giao. "Thấy" gồm cả đối tượng đọc được `id` nhưng hỏng (`BAD_OBJECT`): bản tốt đang giữ được để nguyên. Đối tượng nguồn thêm trước cửa sổ đó cũng rơi theo, kể cả khi `valid_until` còn xa: xem việc còn mở 1.
+Dùng khi `added_mark` rỗng (lần đầu, hay sau `outdated`), sau khi bật (Đ55) và mỗi đêm. `added_after = now() − validity_days − 1 giờ` (Q23; một giờ dư cho đồng hồ hai máy lệch nhau). Khác kéo phần mới ở một chỗ: đối tượng có trong bản chép mà lượt này không thấy thì **bị xoá khỏi bản chép**, rồi khỏi danh sách ở lần giao. "Thấy" gồm cả đối tượng đọc được `id` nhưng hỏng (`BAD_OBJECT`): bản tốt đang giữ được để nguyên. Đối tượng nguồn thêm trước cửa sổ đó cũng rơi theo, kể cả khi `valid_until` còn xa: xem việc còn mở 1.
 
 Xong thì `next_full_at` là 01:00 đêm kế theo giờ `EDR_INTEGRATION_SERVICE_TIMEZONE`, cộng một đoạn cố định của nguồn dưới 60 phút, tính từ `source_id` (Đ55).
 
@@ -2838,9 +2841,9 @@ DELETE FROM ioc_source_object AS o WHERE o.source_id = $1
 DELETE FROM ioc_source_object WHERE source_id = $1 AND object_id IN (
   SELECT object_id FROM ioc_source_object WHERE source_id = $1 ORDER BY modified DESC, object_id OFFSET 100000);
 
--- Cùng giao dịch: ghi lúc bản chép đổi. Giá trị này đi cùng mọi lần giao, để Detection engine biết
--- bản nào cũ hơn, và để lượt xác nhận biết số đã hiện còn đúng với bản chép không.
-UPDATE ioc_source_state SET mirror_at = clock_timestamp() WHERE source_id = $1;
+-- Cùng giao dịch: đánh số bản chép mới. Số này đi cùng mọi lần giao, và cho lượt xác nhận biết số
+-- đã hiện cho Administrator còn đúng với bản chép không.
+UPDATE ioc_source_state SET mirror_seq = mirror_seq + 1 WHERE source_id = $1;
 ```
 
 Nội dung giao đọc từ bản chép, không từ lượt kéo, nên một lần giao luôn trọn:
@@ -2853,6 +2856,8 @@ Nội dung giao đọc từ bản chép, không từ lượt kéo, nên một l�
 SELECT v.value,
        max(coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $2))) AS expires_at,
        max(o.modified) AS version,
+       -- Như version nhưng chỉ của đối tượng còn hạn; NULL khi giá trị đã hết hạn (06.17 mục 21.1).
+       max(o.modified) FILTER (WHERE coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $2)) > now()) AS live_version,
        (array_agg(o.description ORDER BY o.modified DESC, o.object_id))[1] AS description,
        count(*) OVER () AS total
 FROM ioc_source_object AS o CROSS JOIN LATERAL unnest(o.vals) AS v(value)
@@ -2875,20 +2880,29 @@ Sau **mỗi** lượt kéo thành công đều giao, kể cả khi bản chép k
 UPDATE ioc_source_state SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
 WHERE source_id = $3 AND (claimed_until IS NULL
   OR NOT claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
-RETURNING source_id, mirror_at;
+RETURNING source_id, mirror_seq, acked_seq;
 ```
 
-Lượt giao lại và lượt xác nhận nhả việc (`claim_id`, `claimed_until` về NULL) khi xong, kể cả khi hỏng; không nhả thì nguồn bị chiếm tới 15 phút. Detection engine trả `outdated` cho lượt giao lại thì bỏ qua: bản chép ở đây cũ hơn danh sách.
+Lượt giao lại và lượt xác nhận nhả việc (`claim_id`, `claimed_until` về NULL) khi xong, kể cả khi hỏng; không nhả thì nguồn bị chiếm tới 15 phút. Lần giao nào được nhận, trừ lượt giao lại, thì ghi `acked_seq` bằng `mirror_seq` đã giao.
+
+**Khi Detection engine trả `outdated`.** Bản chép ở đây xây trên một trạng thái cũ hơn danh sách: service vừa khôi phục, hay phản hồi của một lần giao trước bị mất. Chạy câu dưới, không đổi `last_ok_at`, không tính là hỏng. `added_mark` rỗng buộc mọi lượt sau là kéo toàn bộ cho tới khi được một lần, và chỉ lần giao sau lượt đó mang `full_pull`.
+
+```sql
+-- outdated. $1 nguồn, $2 claim của lượt đang chạy.
+UPDATE ioc_source_state SET added_mark = '', next_pull_at = clock_timestamp(),
+  held_since = NULL, held_current = NULL, held_removing = NULL, held_full_id = NULL, held_seq = NULL
+WHERE source_id = $1 AND claim_id = $2;
+```
 
 ### 39.5 Bản kéo chờ xác nhận
 
-Detection engine trả `held = true` khi lần giao bị chốt giữ (06.17 mục 21.3): lần đầu là mất quá nửa, sau đó là còn mất bất cứ giá trị nào. Integration Service ghi `held_*` (giữ `held_since` cũ nếu đang chờ; `held_mirror_at` là `mirror_at` đã giao), trừ khi `full_id` bằng `discarded_full_id`. Phần mới đã vào danh sách nên mốc vẫn dời và lượt này tính là thành công. Lần giao có `restore_only = false` (sau một lượt kéo, hay xác nhận) trả `held = false` thì xoá `held_*`, kể cả khi phản hồi của lần áp trước bị mất.
+Detection engine trả `held = true` khi lần giao bị chốt giữ (06.17 mục 21.3): lần đầu là mất quá nửa, sau đó là còn mất bất cứ giá trị nào. Integration Service ghi `held_*` (giữ `held_since` cũ nếu đang chờ; `held_seq` là `mirror_seq` đã giao), trừ khi `full_id` bằng `discarded_full_id`. Phần mới đã vào danh sách nên mốc vẫn dời và lượt này tính là thành công. Lần giao có `restore_only = false` (sau một lượt kéo, hay xác nhận) trả `held = false` thì xoá `held_*`, kể cả khi phản hồi của lần áp trước bị mất.
 
 | Trong lúc chờ | Xảy ra |
 | --- | --- |
 | Kéo giờ | Vẫn chạy và giao; phần thêm có hiệu lực, không gỡ gì |
 | Kéo đêm kế | Thay bản chép bằng kết quả mới. Không còn gỡ giá trị nào đang được đối chiếu thì áp và hết chờ; còn thì số được cập nhật. Không bao giờ áp bản của đêm cũ |
-| Xác nhận | Administrator gửi `full_id` và số sẽ mất đã thấy. Nhận việc bằng câu dưới. `stale` đúng thì giao với `accept_removal_up_to = 0` để tính lại trên bản chép hiện có, ghi `held_*` rồi trả `PULL_CHANGED`. Detection engine trả `outdated` (bản chép lùi sau khi khôi phục) thì xoá `held_*` và trả `PULL_CHANGED`. Còn lại thì giao với số đó (hạn 40 giây); Detection engine tính ra số lớn hơn thì vẫn giữ và trả `PULL_CHANGED` |
+| Xác nhận | Administrator gửi `full_id` và số sẽ mất đã thấy. Nhận việc bằng câu dưới. `stale` đúng thì giao với `accept_removal_up_to = 0` để tính lại trên bản chép hiện có, ghi `held_*` rồi trả `PULL_CHANGED`. Detection engine trả `outdated` thì xử như mục 39.4 và trả `PULL_CHANGED`. Còn lại thì giao với số đó (hạn 40 giây); Detection engine tính ra số lớn hơn thì vẫn giữ và trả `PULL_CHANGED` |
 | Bỏ | `discarded_full_id = held_full_id`, xoá `held_*`. Detection engine vẫn giữ các lần giao sau (06.17 mục 21.3) nên danh sách không mất gì; không hỏi lại cho tới lần kéo toàn bộ kế. Kéo toàn bộ cứ hỏng sau đó thì danh sách giữ mà chưa có nút xác nhận; cảnh báo "đang hỏng" sau 48 giờ là lối báo, sửa nguồn là lối ra |
 
 Nguồn đang bị vòng kéo giữ thì xác nhận trả `SOURCE_BUSY`; thử lại sau.
@@ -2903,7 +2917,7 @@ WHERE s.source_id = $3 AND c.source_id = s.source_id AND c.enabled
   AND s.held_full_id = $4 AND s.held_removing = $5
   AND (s.claimed_until IS NULL
     OR NOT s.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
-RETURNING s.full_id, s.mirror_at, s.mirror_at IS DISTINCT FROM s.held_mirror_at AS stale;
+RETURNING s.full_id, s.mirror_seq, s.acked_seq, s.mirror_seq IS DISTINCT FROM s.held_seq AS stale;
 ```
 
 `stale` chặn một trường hợp mà hai số người bấm thấy vẫn khớp: một lượt kéo đã thay bản chép rồi giao hỏng, nên bản sắp giao là bản khác và có thể bỏ một tập giá trị chưa ai thấy. Server TAXII chết cũng không kẹt: chính lần bấm tính lại số, lần bấm sau áp được.
@@ -3243,7 +3257,7 @@ Alert Management (hai Rule ID toàn cục) → Detection engine (migration `0000
 
 | Khôi phục | Chuyện gì xảy ra |
 | --- | --- |
-| Integration Service về bản cũ | Mốc và bản chép lùi theo. Lượt giao lại lúc khởi động mang `mirror_at` cũ nên Detection engine trả `outdated` và không đổi gì: không IoC nào nguồn đã gỡ hay thu hồi quay lại, và nguồn tắt giữ nguyên danh sách đang có. Bấm Áp trên bản chờ lấy từ bản sao lưu cũng vậy, và bản chờ đó bị xoá. Lượt kế đọc lại từ mốc cũ nên phần mới quay lại; kéo đêm gỡ đối tượng server đã xoá. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn: người vận hành gỡ bằng `edr-detection-engine ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) trước khi khai lại cùng tên. Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
+| Integration Service về bản cũ | Mốc, bản chép và `acked_seq` lùi theo. Mọi lần giao không phải kéo toàn bộ (giao lại lúc khởi động, kéo phần mới, nút Áp) mang `base_seq` cũ nên Detection engine trả `outdated`, và service đặt lại `added_mark`: danh sách chỉ đổi khi một lượt kéo toàn bộ đọc lại từ server, nên IoC nguồn đã gỡ hay thu hồi không quay lại. Trong lúc kéo toàn bộ còn hỏng, nguồn đó chưa nhận IoC mới; cảnh báo "Nguồn IoC đang hỏng" báo. Nguồn tắt giữ nguyên danh sách đang có. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn: người vận hành gỡ bằng `edr-detection-engine ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) trước khi khai lại cùng tên. Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
 | Detection engine về bản cũ | Nguồn đang chạy: lần giao kế (tối đa một chu kỳ) nạp lại. Nguồn tắt hay đang hỏng: lượt giao lại hằng ngày. Nguồn xoá sau bản sao lưu được xoá lại trong một ngày. Lần thu hồi sau bản sao lưu bị mất như mọi thao tác khác |
 
 Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: nguồn đã tắt sau bản sao lưu đang bật lại.
@@ -3270,7 +3284,8 @@ Sau khi khôi phục Integration Service, Administrator xem trang Tích hợp: n
 | Cùng seam | Mọi chỉ dấu hết hạn hoặc chỉ toàn tên miền | Cảnh báo "Nguồn IoC đang hỏng" một lần |
 | Cùng seam | 429 với `Retry-After: 0` và một ngày đã qua | Giãn dần như lỗi thường |
 | Cùng seam | Header mốc ghi năm 2100, header dài 100 ký tự, một đối tượng lồng 40 tầng, một đối tượng lồng 20.000 tầng | Mốc không nhảy tới tương lai, lượt vẫn xong |
-| Cùng seam | Khôi phục Integration Service về bản chép cũ khi server TAXII đang chết; tắt nguồn sau một lượt kéo đêm giao hỏng | Lượt giao lại không gỡ IoC nào; sau khôi phục thì `outdated`, IoC nguồn đã thu hồi không quay lại |
+| Cùng seam | Khôi phục Integration Service về bản chép cũ khi server TAXII đang chết; tắt nguồn sau một lượt kéo đêm giao hỏng | Lượt giao lại không gỡ IoC nào; sau khôi phục thì lượt giao lại, kéo phần mới và nút Áp đều `outdated`, lượt kế là kéo toàn bộ, IoC nguồn đã gỡ hay thu hồi không quay lại, kể cả khi lượt kéo toàn bộ đầu hỏng |
+| Cùng seam | Mất phản hồi của một lần giao sau lượt kéo | Lần kế `outdated`, rồi một lượt kéo toàn bộ đưa nguồn chạy lại |
 | Cùng seam | Khôi phục Detection engine khi nguồn đang tắt và khi server TAXII đang chết | IoC trở lại sau lượt giao lại |
 | Cùng seam, các dòng còn lại của mục 43 | CA sai, sai tên, hết hạn; dừng PostgreSQL của Integration Service, Detection engine, Redpanda, Identity & Access; mất tệp khoá; giờ hẹn xa vì đồng hồ lùi; Integration Service dừng hẳn | Đúng mã và đúng hành vi ở mục 43; IoC đang có vẫn ra cảnh báo |
 | Biên lab | Server TAXII giả lập: khai, kéo thử, bật, sự kiện 6 ngày trước, thêm IoC ở lượt kế, gỡ ở lượt đêm, xác nhận, tắt, xoá; ba vai trò | Cảnh báo KT-05; Read-only và SOC bị từ chối, có kiểm toán |
@@ -3323,6 +3338,7 @@ Chạy ngày 28/12/2026, chung cho mục 33–48 và [06.17 mục 16–32](17-io
 | Mã giả `planSourceApply` (06.17 mục 21.2) | Mô phỏng bằng Python, chỉ phần chốt, trần và `restore_only` | Đang giữ: thêm dần, trả rỗng, trả bản cũ, hạn hết dần, loại trừ đều không gỡ giá trị đang đối chiếu; 240.000 lần giao ngẫu nhiên không lần nào mất giá trị khi đang giữ, và giao lại không đổi trạng thái; `restore_only` không gỡ, không rút hạn, đặt được cờ giữ mà không thả; 240.000 lần giao ngẫu nhiên có xen `restore_only` không gỡ gì ở lượt đó, không lùi phiên bản, không làm hỏng chốt của lần giao kế; nguồn trùng nhau không mất giá trị vì trần |
 | Sau review vòng 4: câu mới ở mục 36, 39.4, 39.5 | PostgreSQL 16.16, container tạm không mạng, role runtime; migration Up, Down, Up | Đạt: lượt xác nhận chỉ nhận được việc khi `full_id` và số khớp; `held_stale` bật khi bản chép đổi lúc đang chờ; nguồn tắt không xác nhận được |
 | Sau review vòng 5: câu mới ở mục 36, 39.4, 39.5 và 06.17 mục 20, 21.5; khối Protobuf 06.17 mục 25.1 | PostgreSQL 16.16 như trên; mô phỏng Python; buf trên bản chép `proto/` | Đạt: `mirror_at` thay `held_stale`; đang giữ thì phiên bản mới đã hết hạn không gỡ dấu thu hồi; bản chép cũ bị từ chối; 280.000 lần giao ngẫu nhiên có thu hồi không lần nào làm giá trị đã thu hồi sống lại (bỏ bản sửa thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
+| Sau review vòng 6: `mirror_seq`, `acked_seq`, `full_pull`, `live_version`, câu `outdated` | PostgreSQL 16.16 như trên; mô phỏng cả giao thức hai service; buf trên bản chép `proto/` | Đạt: xử lý `outdated` chỉ của lượt đang giữ việc; 20.000 chuỗi 60 bước gồm lần giao hỏng, mất phản hồi, khôi phục từng database: IoC nguồn đã gỡ hay kết thúc không quay lại (bỏ rào thì bài này đỏ); `buf lint`, `build`, `breaking` đạt |
 
 **Chưa chạy:**
 
