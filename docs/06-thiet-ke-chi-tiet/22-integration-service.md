@@ -102,6 +102,8 @@
 
 **Thay đổi 29/12/2026** Đo lại điều lượt review trên ghi nhận (tự duyệt, 29/12/2026): truy vấn bản chép chạy nhiều phút khi thống kê của PostgreSQL chưa biết nguồn vừa ghi, kể cả khi autovacuum bật. Sửa theo: mục 39.4. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo lượt review độc lập thứ ba của ticket 25 (tự duyệt, 29/12/2026): bản sửa của lượt hai còn năm đường làm danh sách sai mà không báo. (1) Lần giao bị giữ và lượt giao lại quên giá trị Detection engine còn giữ, vì `listed_values` bị lấy giao với nội dung vừa giao. (2) Phiên bản thu hồi nằm ngoài trần đọc thì phiên bản cũ bị ghim. (3) Trần đọc vẫn cắt giá trị được phát lại bằng `id` mới. (4) Mỗi giá trị chỉ một đối tượng giữ, nên thu hồi đối tượng đó ở lượt kéo giờ làm mất giá trị. (5) Gộp hai bản cùng `id` làm rơi giá trị. Sửa theo: mục 37.4, 39.4. Chưa sửa theo: không có.
+
 **Thay đổi 29/12/2026** Theo ticket 26 của Phase 5: tắt, xoá, xoá lại và cảnh báo nguồn đang hỏng (tự duyệt, 29/12/2026). Tắt và bật đã có từ ticket 21, 22. Đã có mã: RPC `DeleteIocSource` và tuyến `DELETE …/{id}`, hai nhịp xoá lại (mục 39.6), nút Xoá và hộp hỏi lại (mục 42), cảnh báo `integration.ioc_source_failing` (mục 40); phần "xoá thuộc các ticket sau" và "chưa có cảnh báo" của các dòng trước đã xong. Khác bản trước hoặc chốt thêm: (1) Nhánh "danh sách không còn IoC" đòi đã giao được từ lần bật này (`last_ok_at` không cũ hơn `enabled_at`), để nguồn vừa bật lại không bị báo vì danh sách của đợt trước; lượt báo khoá `FOR SHARE` dòng cấu hình, nên nguồn đang được tắt hay xoá không bị báo. Sửa theo: mục 40. (2) `mark_ioc_restored` đặt `enabled_at` về lúc khôi phục và xoá `failing_since`, nếu không mọi nguồn đang bật bị báo hỏng ngay sau khôi phục. Sửa theo: mục 44.3, `scripts/lab-restore.sh`, chú thích cột trong `00003`. (3) Lượt xoá lại không mang `actor` như 06.17 đã ghi, nhưng Detection engine từ chối lời gọi đó; nay nó nhận và kiểm toán là `system`. Sửa theo: mục 39.6, `detection_engine.proto`. (4) Lúc khởi động và mỗi ngày, gỡ lại chạy trước giao lại, còn việc chưa xong thì làm lại sau 5 phút. Sửa theo: mục 39.6. (5) Kiểm toán `ioc_source.delete` ghi thêm số IoC trong danh sách lúc xoá. Sửa theo: mục 42. Sửa theo cho phần đã có mã ở mục 46: [06.19 mục 3.2 và 6.1](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md) (bảng tuyến), 04.3 mục 9.11; giải quyết phần Chưa sửa theo của dòng ticket 23. Chưa sửa theo: không có.
 
 **Thay đổi 29/12/2026** Theo review độc lập ticket 26 (tự duyệt, 29/12/2026): (1) Vòng xoá lại chừa nguồn xoá chưa quá 15 giây, và `deleted_at` lấy giờ ghi dòng. (2) Thêm số đo `edr_ioc_source_pending_removals`. Sửa theo: mục 36, 39.6, 44.1. Chưa sửa theo: không có.
@@ -2792,14 +2794,14 @@ Authorization: Basic … | Bearer …
 | Tổng byte một lượt | 512 MiB | `TAXII_TOO_LARGE` |
 | `next` lặp lại; không `next` mà mốc không tiến; 3 trang liền không có đối tượng mới mà vẫn `more` | — | `TAXII_PAGINATION` |
 | Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng. Đọc được `id` thì đối tượng vẫn tính là đã thấy, nên lượt kéo toàn bộ không gỡ bản tốt đang giữ |
-| Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất; giá trị danh sách đang giữ ở lại dù vượt trần giá trị | Phần cũ hơn đếm vào `dropped`, lượt không hỏng. `id` của đối tượng bị bỏ (tối đa 1.000.000) vẫn tính là đã thấy, nên bản chép giữ bản đang có |
+| Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất; thêm tối đa 200.000 đối tượng mà bản chép đang có hay mang giá trị danh sách đang giữ, và các giá trị đang giữ đó | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
 | Giá trị giữ trong bản chép một nguồn | 100.000, từ đối tượng mới nhất theo `modified`; đối tượng không có giá trị không bị trần này cắt; giá trị danh sách đang giữ ở lại dù vượt trần | Phần cũ hơn không được giữ, đếm vào `dropped` |
 | Giá trị trong một lần giao | 100.000: còn hạn, rồi giá trị danh sách đang giữ, rồi mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
 
 Ba trần cuối (bộ nhớ, bản chép, lần giao) cắt trước khi tới Detection engine. Không trần nào được biến giá trị danh sách đang giữ (`listed_values`, mục 39.4) thành "nguồn đã gỡ", để vắng mặt ở bản giao chỉ còn một nghĩa ([06.17 mục 21.3](17-ioc.md#213-chốt-mất-quá-nửa-đ40)):
 
-- Đối tượng ngoài trần của lượt đọc không được ghi mới, nhưng `id` của nó nằm trong tập đã thấy: bản trong bản chép ở lại.
-- Trần giá trị của lượt đọc chừa giá trị danh sách đang giữ (mỗi giá trị một đối tượng mang, thêm khi đối tượng sau đặt hạn muộn hơn). Đối tượng bị cắt như vậy đã có trong bản chép thì luôn được ghi đè, kể cả khi không còn mang giá trị nào: phiên bản cũ không được ở lại thay phiên bản nguồn đã sửa.
+- Trần đối tượng của lượt đọc chừa đối tượng mà bản chép đang có và đối tượng mang giá trị đang giữ. Vì đối tượng đang có luôn được đọc, phiên bản mới của nó (kể cả thu hồi hay sửa hạn) được áp; vì đối tượng mang giá trị đang giữ luôn được đọc, nguồn phát lại giá trị bằng `id` mới không làm mất nó.
+- Trần giá trị của lượt đọc chừa giá trị đang giữ: mỗi giá trị ít nhất một đối tượng mang, các đối tượng khác cũng mang cho tới khi phần lặp tới trần giá trị. Đối tượng bị cắt như vậy đã có trong bản chép thì luôn được ghi đè, kể cả khi không còn mang giá trị nào: phiên bản cũ không được ở lại thay phiên bản nguồn đã sửa.
 - Trần của bản chép và của lần giao xếp giá trị đang giữ trước (mục 39.4).
 
 Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
@@ -2929,22 +2931,28 @@ ON CONFLICT (source_id, object_id) DO UPDATE SET
 WHERE $3::boolean OR EXCLUDED.modified >= o.modified;
 
 -- Chỉ ở lần kéo toàn bộ: bỏ đối tượng không còn thấy. $2 = mọi object_id đọc được của lượt
--- này, gồm cả đối tượng hỏng và đối tượng bị bỏ vì lồng quá sâu hay vì trần của lượt đọc.
+-- này, gồm cả đối tượng hỏng và đối tượng bị bỏ vì lồng quá sâu.
 DELETE FROM ioc_source_object AS o WHERE o.source_id = $1
   AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS seen(id) WHERE seen.id = o.object_id);
 
 -- Trần bản chép, từ đối tượng mới nhất: $2 = 100.000 đối tượng, $3 = 100.000 giá trị, $4 = validity_days.
 -- Đối tượng không có giá trị (đã thu hồi, mẫu không nhận) không bị trần giá trị cắt. Giá trị danh sách
--- đang giữ (listed_values) cũng không: mỗi giá trị có một đối tượng giữ (hạn muộn nhất), đối tượng đó
--- nằm ngoài trần thì ở lại nhưng chỉ mang các giá trị nó giữ. Kết quả là số bị bỏ, đếm vào dropped.
+-- đang giữ (listed_values) cũng không: mỗi giá trị có ít nhất một đối tượng giữ (hạn muộn nhất trước), các
+-- đối tượng khác cũng mang nó được giữ cho tới khi phần giữ tới trần giá trị, để một đối tượng bị thu hồi
+-- ở lượt kéo giờ không lấy giá trị đi trong khi đối tượng khác vẫn phát hành. Đối tượng giữ nằm ngoài trần
+-- thì ở lại nhưng chỉ mang các giá trị nó giữ. Kết quả là số bị bỏ, đếm vào dropped.
 WITH listed AS (
   SELECT unnest(listed_values) AS value FROM ioc_source_state WHERE source_id = $1
-), holder AS (
-  SELECT DISTINCT ON (v.value) v.value, o.object_id
+), carrier AS (
+  SELECT v.value, o.object_id, row_number() OVER (PARTITION BY v.value
+           ORDER BY coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $4)) DESC,
+                    o.modified DESC, o.object_id) AS nth
   FROM ioc_source_object AS o CROSS JOIN LATERAL unnest(o.vals) AS v(value) JOIN listed AS l ON l.value = v.value
   WHERE o.source_id = $1
-  ORDER BY v.value, coalesce(o.valid_until, least(o.modified, o.first_seen_at) + make_interval(days => $4)) DESC,
-           o.modified DESC, o.object_id
+), holder AS (
+  SELECT value, object_id FROM (
+    SELECT value, object_id, nth, row_number() OVER (ORDER BY nth, value, object_id) AS place FROM carrier
+  ) AS c WHERE nth = 1 OR place <= $3
 ), kept AS (
   SELECT object_id, array_agg(value ORDER BY value) AS vals FROM holder GROUP BY object_id
 ), ranked AS (
@@ -3001,14 +3009,14 @@ Mỗi lần giao ghi `listed_values`, là giá trị danh sách **có thể** đ
 | Lần giao | `listed_values` mới |
 | --- | --- |
 | Sau lượt kéo hay xác nhận, không bị giữ | Đúng giá trị chọn được |
-| Sau lượt kéo hay xác nhận, bị giữ (phần gỡ giữ lại, phần thêm vẫn áp) | Giá trị đang ghi mà lần giao còn mang, cộng giá trị chọn được |
+| Sau lượt kéo hay xác nhận, bị giữ (phần gỡ giữ lại, phần thêm vẫn áp) | Mọi giá trị đang ghi, cộng giá trị chọn được; tối đa 80.000, phần cũ ở lại trước |
 | Giao lại `restore_only` (chỉ thêm) | Như dòng bị giữ |
 
 ```sql
--- Dòng "bị giữ" và "giao lại". $2 = mọi giá trị của lần giao, $3 = giá trị chọn được.
-UPDATE ioc_source_state SET listed_values = ARRAY(
-    SELECT o.v FROM unnest(listed_values) AS o(v) JOIN unnest($2::text[]) AS d(v) ON d.v = o.v
-    UNION SELECT unnest($3::text[]))
+-- Dòng "bị giữ" và "giao lại". $2 = giá trị chọn được, $3 = 80.000 (gấp đôi trần danh sách).
+-- Không bỏ giá trị nào chỉ vì lần giao không mang: hai loại lượt này không gỡ gì, nên nó vẫn ở danh sách.
+UPDATE ioc_source_state SET listed_values =
+    (listed_values || ARRAY(SELECT unnest($2::text[]) EXCEPT SELECT unnest(listed_values)))[1:$3::int]
   WHERE source_id = $1;
 ```
 

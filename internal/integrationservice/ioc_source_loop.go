@@ -9,6 +9,7 @@ package integrationservice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -339,7 +340,20 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	}
 	report.interval = time.Duration(source.IntervalSeconds) * time.Second
 	report.version = source.Version
-	result, err := l.read(ctx, source, job, start)
+	// Claim đang giữ nên không việc nào khác đổi bản chép hay listed_values cho tới bước ghi bản chép.
+	listed, err := l.store.iocListed(ctx, job.id)
+	if err != nil {
+		return report, err
+	}
+	mirrored, err := l.store.iocMirrored(ctx, job.id)
+	if err != nil {
+		return report, err
+	}
+	// Trần của lượt đọc không được bỏ đối tượng bản chép đang có (phiên bản mới, kể cả thu hồi, phải được đọc; bỏ nó thì
+	// bản cũ ở lại hay trông như bị gỡ) hay đối tượng mang giá trị danh sách đang giữ (nguồn phát lại bằng id mới).
+	result, err := l.read(ctx, source, job, start, func(id string, object json.RawMessage) bool {
+		return mirrored[id] || iocread.Mentions(object, listed)
+	})
 	report.pages, report.objects = result.Pages, len(result.Objects)
 	kind := pullKindIncremental
 	if job.full {
@@ -349,11 +363,6 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	if err != nil {
 		return report, err // Lượt đọc hỏng thì không áp gì, kể cả các trang đã đọc.
 	}
-	// Claim đang giữ nên không việc xác nhận nào đổi listed_values giữa lúc đọc nó và lúc ghi bản chép.
-	listed, err := l.store.iocListed(ctx, job.id)
-	if err != nil {
-		return report, err
-	}
 	cut, err := l.store.applyIocMirror(ctx, job, source.ContentVersion, readMirror(result, l.maxValues, listed), l.maxValues)
 	if err != nil {
 		return report, err
@@ -362,8 +371,10 @@ func (l *IocLoop) run(ctx context.Context, job iocJob, start time.Time) (pullRep
 	return report, err
 }
 
-// read đọc nguồn từ cửa sổ của loại lượt kéo.
-func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start time.Time) (taxii.Result, error) {
+// read đọc nguồn từ cửa sổ của loại lượt kéo. keep là taxii.Query.Keep.
+func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start time.Time,
+	keep func(string, json.RawMessage) bool,
+) (taxii.Result, error) {
 	authorization, err := iocAuthorization(l.keyDir, source)
 	if err != nil {
 		return taxii.Result{}, err
@@ -379,18 +390,14 @@ func (l *IocLoop) read(ctx context.Context, source iocSource, job iocJob, start 
 	}
 	return l.taxii.Read(ctx,
 		taxii.Endpoint{URL: source.URL, Authorization: authorization, RootCAs: roots},
-		taxii.Query{AddedAfter: added})
+		taxii.Query{AddedAfter: added, Keep: keep})
 }
 
 // readMirror đổi những gì client TAXII đọc được sang phần ghi vào bản chép (mục 39.4). Giá trị vượt maxValues, tính từ
 // đối tượng mới nhất, không được giữ, trừ giá trị danh sách đang giữ (listed): cắt chúng thì ở lần giao chúng trông
 // như bị nguồn gỡ, hoặc bản chép còn giữ mãi phiên bản cũ mà nguồn đã thay.
-func readMirror(result taxii.Result, maxValues int, listed []string) mirrorPull {
-	keep := make(map[string]bool, len(listed))
-	for _, value := range listed {
-		keep[value] = true
-	}
-	objects, unreadable := iocread.Objects(result.Objects, maxValues, keep)
+func readMirror(result taxii.Result, maxValues int, listed map[string]bool) mirrorPull {
+	objects, unreadable := iocread.Objects(result.Objects, maxValues, listed)
 	out := mirrorPull{bad: result.Bad + unreadable, seen: []string{}}
 	for _, object := range objects {
 		out.seen = append(out.seen, object.ID)
@@ -415,9 +422,8 @@ func readMirror(result taxii.Result, maxValues int, listed []string) mirrorPull 
 		}
 		out.rows = append(out.rows, row)
 	}
-	// Đối tượng bị bỏ vì lồng quá sâu (đã tính trong result.Bad) hay vì trần của lượt đọc (result.Dropped): server vẫn
-	// phát hành chúng, nên id của chúng vẫn là "còn thấy" và bản đang giữ ở lại.
-	for _, id := range slices.Concat(result.DeepIDs, result.DroppedIDs) {
+	// Đối tượng bị bỏ vì lồng quá sâu (đã tính trong result.Bad) vẫn là "còn thấy": bản đang giữ ở lại.
+	for _, id := range result.DeepIDs {
 		if iocread.ValidID(id) {
 			out.seen = append(out.seen, id)
 		}
@@ -461,13 +467,12 @@ func (l *IocLoop) deliver(ctx context.Context, job iocJob, read iocSource, resul
 	}
 	now := l.now()
 	return resp.GetHeld(), finishIocPull(txCtx, tx, job, source, iocSuccess{
-		delivered: deliveredValues(values),
-		mark:      nextMark(job.mark, result.Mark, now, job.full),
-		full:      job.full,
-		nextFull:  nextFullAt(now, l.location, job.id).Sub(now),
-		accepted:  accepted,
-		inList:    int(resp.GetInList()),
-		listed:    listedValues(values, source.MaxIocs),
+		mark:     nextMark(job.mark, result.Mark, now, job.full),
+		full:     job.full,
+		nextFull: nextFullAt(now, l.location, job.id).Sub(now),
+		accepted: accepted,
+		inList:   int(resp.GetInList()),
+		listed:   listedValues(values, source.MaxIocs),
 		// Vượt trần một lần giao, trần danh sách, trần bộ nhớ của lượt đọc và trần bản chép.
 		dropped: total - len(values) + int(resp.GetDropped()) + result.Dropped + cut,
 		skipped: skipped,
@@ -505,15 +510,6 @@ func listedValues(values []iocValue, limit int) []string {
 	out := make([]string, min(len(live), limit, detection.MaxSourceIocs))
 	for i := range out {
 		out[i] = live[i].value
-	}
-	return out
-}
-
-// deliveredValues trả mọi giá trị của một lần giao.
-func deliveredValues(values []iocValue) []string {
-	out := make([]string, len(values))
-	for i, v := range values {
-		out[i] = v.value
 	}
 	return out
 }
@@ -659,7 +655,7 @@ func (l *IocLoop) restore(ctx context.Context, id, claim uuid.UUID) error {
 	}
 	// Lượt này có thể vừa thêm giá trị vào danh sách (bản giao của lượt kéo hỏng), nên nhớ chúng để trần không làm chúng
 	// trông như bị nguồn gỡ. Đây là thứ duy nhất lượt giao lại ghi.
-	if err := addListedValues(txCtx, tx, id, deliveredValues(values), listedValues(values, source.MaxIocs)); err != nil {
+	if err := addListedValues(txCtx, tx, id, listedValues(values, source.MaxIocs)); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

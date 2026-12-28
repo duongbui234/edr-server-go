@@ -39,8 +39,9 @@ type Object struct {
 // hơn có giá trị chỉ còn số đếm ở Over. Không có trần thì một server trả nhiều đối tượng, mỗi cái 1.000 giá trị, làm
 // hết bộ nhớ của tiến trình (06.22 mục 37.4).
 //
-// keep là những giá trị mà mục vượt trần vẫn phải mang theo: danh sách của nguồn đang giữ chúng (nil: không có). Một
-// giá trị được giữ ngoài trần một lần cho mỗi hạn muộn hơn lần trước, và cả phần giữ thêm không quá maxValues.
+// keep là những giá trị mà mục vượt trần vẫn phải mang theo: danh sách của nguồn đang giữ chúng (nil: không có). Mỗi giá
+// trị đó luôn có ít nhất một mục mang; các mục khác cũng mang nó cho tới khi phần lặp tới maxValues, để một mục bị thu
+// hồi ở lượt sau không lấy giá trị đi khỏi danh sách trong khi mục khác vẫn phát hành.
 func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (out []Object, unreadable int) {
 	heads := make([]head, len(objects))
 	latest := map[string]int{} // id → vị trí của phiên bản được xét, cùng luật với Read.
@@ -65,8 +66,7 @@ func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (ou
 
 	index := map[string]int{} // id → vị trí trong out.
 	total := 0                // Số giá trị đã xét, gồm cả phần vượt trần.
-	capped := map[int]bool{}  // Vị trí trong out đã bị lọc vì trần: phần còn lại của nó không lọc lại.
-	carried := retention{keep: keep, spare: maxValues, expiry: map[string]time.Time{}, implicit: map[string]bool{}}
+	carried := retention{keep: keep, spare: maxValues, carried: map[string]bool{}}
 	for _, i := range order {
 		h := &heads[i]
 		var one Object
@@ -102,64 +102,63 @@ func Objects(objects []json.RawMessage, maxValues int, keep map[string]bool) (ou
 		}
 		entry := &out[at]
 		total += len(entry.Values) - before
-		if n := len(entry.Values); n > 0 && total > maxValues {
-			from := 0 // Giá trị đã qua lần lọc trước của chính mục này thì ở lại.
-			if capped[at] {
-				from = before
-			}
-			capped[at] = true
-			fresh := entry.Values[from:]
-			entry.Values = append(slices.Clip(entry.Values[:from]), carried.pick(fresh, entry.ValidUntil)...)
+		if n := len(entry.Values); n > before && total > maxValues {
+			// Chỉ lọc phần vừa thêm: phần mục đã mang từ bản trước cùng id ở lại.
+			entry.Values = append(slices.Clip(entry.Values[:before]), carried.pick(entry.Values[before:])...)
 			entry.Over += n - len(entry.Values)
 			if len(entry.Values) == 0 {
 				entry.Values = nil // Bỏ tham chiếu ngay: đây là chỗ chặn bộ nhớ.
 			}
 		} else {
-			carried.note(entry.Values, entry.ValidUntil)
+			carried.note(entry.Values)
 		}
 	}
 	return out, unreadable
 }
 
-// retention nhớ giá trị đang giữ nào đã có mục mang theo, để phần giữ ngoài trần không phình vì những bản lặp.
+// retention nhớ giá trị đang giữ nào đã có mục mang, để giới hạn phần lặp giữ ngoài trần.
 type retention struct {
-	keep     map[string]bool      // Giá trị bên gọi xin giữ.
-	spare    int                  // Số giá trị còn được giữ ngoài trần.
-	expiry   map[string]time.Time // Hạn muộn nhất do nguồn đặt đã có mục mang, theo giá trị.
-	implicit map[string]bool      // Đã có mục không đặt hạn mang giá trị; mục mới nhất cho hạn suy ra muộn nhất.
+	keep    map[string]bool // Giá trị bên gọi xin giữ.
+	carried map[string]bool // Giá trị xin giữ đã có ít nhất một mục mang.
+	spare   int             // Số bản lặp còn được giữ ngoài trần.
 }
 
-// note ghi rằng một mục có hạn until (zero: nguồn không đặt) đang mang values.
-func (r *retention) note(values []Value, until time.Time) {
+// note ghi rằng một mục đang mang values.
+func (r *retention) note(values []Value) {
+	for _, v := range values {
+		if r.keep[v.Value] {
+			r.carried[v.Value] = true
+		}
+	}
+}
+
+// pick trả những giá trị của values mà mục vượt trần còn phải mang: được xin giữ, và là lần đầu hoặc còn chỗ cho bản lặp.
+func (r *retention) pick(values []Value) []Value {
+	var out []Value
 	for _, v := range values {
 		if !r.keep[v.Value] {
 			continue
 		}
-		if until.IsZero() {
-			r.implicit[v.Value] = true
-		} else if until.After(r.expiry[v.Value]) {
-			r.expiry[v.Value] = until
+		if r.carried[v.Value] {
+			if r.spare == 0 {
+				continue
+			}
+			r.spare--
 		}
-	}
-}
-
-// pick trả những giá trị của values mà mục vượt trần còn phải mang: được xin giữ, và chưa có mục nào mang nó với hạn
-// không kém. until là hạn của mục (zero: nguồn không đặt).
-func (r *retention) pick(values []Value, until time.Time) []Value {
-	var out []Value
-	for _, v := range values {
-		later := !r.implicit[v.Value]
-		if !until.IsZero() {
-			later = until.After(r.expiry[v.Value])
-		}
-		if r.spare == 0 || !r.keep[v.Value] || !later {
-			continue
-		}
-		r.spare--
+		r.carried[v.Value] = true
 		out = append(out, v)
-		r.note([]Value{v}, until)
 	}
 	return out
+}
+
+// Mentions cho biết data có phải một chỉ dấu mang ít nhất một giá trị trong values. Chỉ dấu đã thu hồi, hỏng hay có mẫu
+// không nhận thì không mang giá trị nào.
+func Mentions(data json.RawMessage, values map[string]bool) bool {
+	if len(values) == 0 {
+		return false
+	}
+	objects, _ := Objects([]json.RawMessage{data}, maxObjectValues, nil)
+	return len(objects) == 1 && slices.ContainsFunc(objects[0].Values, func(v Value) bool { return values[v.Value] })
 }
 
 // readObject xét một phiên bản đã chọn bằng readIndicator, với bộ đếm riêng để biết lý do bỏ của đúng đối tượng này.

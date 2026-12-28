@@ -579,8 +579,10 @@ func TestReadKeepsWholePagesWhenALaterOneFails(t *testing.T) {
 
 func TestReadKeepsTheNewestObjectsAndCountsTheRest(t *testing.T) {
 	const total = 25
+	// Đối tượng càng về sau càng cũ, để thấy phần giữ lại theo modified chứ không theo thứ tự đến. Mỗi yêu cầu một đối tượng,
+	// đếm lại từ đầu sau total yêu cầu để đọc được lần hai.
 	h := newHarness(t, &fake{page: func(w http.ResponseWriter, _ *http.Request, n int) {
-		// Đối tượng càng về sau càng cũ, để thấy phần giữ lại theo modified chứ không theo thứ tự đến.
+		n = (n-1)%total + 1
 		modified := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC).Add(-time.Duration(n) * time.Hour)
 		answer(w, envelope(n < total, strconv.Itoa(n), indicator(n, modified.Format(time.RFC3339Nano))))
 	}})
@@ -588,10 +590,15 @@ func TestReadKeepsTheNewestObjectsAndCountsTheRest(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"indicator--1", "indicator--2", "indicator--3", "indicator--4"}, ids(t, result.Objects))
 	require.Equal(t, total-4, result.Dropped)
-	// id của phần bị bỏ được báo lại, để bên gọi không coi chúng là đã gỡ.
-	require.Len(t, result.DroppedIDs, total-4)
-	require.Contains(t, result.DroppedIDs, "indicator--25")
-	require.NotContains(t, result.DroppedIDs, "indicator--1")
+
+	// Đối tượng bên gọi còn cần được trả về dù nằm ngoài trần, và không đếm là bị bỏ.
+	result, err = h.read(t, taxii.Limits{Objects: 4}, taxii.Query{Keep: func(id string, object json.RawMessage) bool {
+		return id == "indicator--25" && len(object) > 0
+	}})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"indicator--1", "indicator--2", "indicator--3", "indicator--4", "indicator--25"},
+		ids(t, result.Objects))
+	require.Equal(t, total-5, result.Dropped)
 }
 
 func TestReadCountsDeepObjectsAsBad(t *testing.T) {

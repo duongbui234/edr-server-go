@@ -54,4 +54,6 @@ Sự kiện tới trước khi giá trị của nguồn có hiệu lực do đ�
 
 **Truy vấn bản chép khi thống kê cũ (đã sửa).** Reviewer thấy câu cắt chạy trên 10 phút khi autovacuum tắt. Đo lại: xảy ra cả khi autovacuum bật, trong khoảng nó chưa phân tích nguồn vừa ghi; câu cắt và câu đọc nội dung giao đều quá 150 giây ở 100.000 đối tượng. Sửa bằng `SET LOCAL enable_nestloop = off` trong hai giao dịch đó (1,2 và 0,7 giây). Test `TestIocLoopStaysFastBeforeStatisticsCatchUp`: 39 giây trước khi sửa, 5,6 giây sau. Câu cập nhật phiên bản của Detection engine đo cùng cách: 0,2 giây, không sửa.
 
+**Review lại lần ba (29/12/2026), đã sửa.** (1) Lần giao bị giữ và lượt giao lại quên giá trị Detection engine còn giữ. (2) Bản thu hồi nằm ngoài trần đọc bị bỏ, bản cũ ở lại. (3) Trần đọc cắt giá trị phát lại bằng `id` mới. (4) Thu hồi một trong hai đối tượng cùng mang giá trị làm mất giá trị. (5) Gộp hai bản cùng `id` rơi giá trị. Sáu test tái hiện, đỏ trước khi sửa.
+
 **Thứ tự nâng cấp:** như của đợt 3; hợp đồng giữa hai service không đổi.
