@@ -44,6 +44,8 @@
 
 **Thay đổi 28/12/2026** Ticket 20 của Phase 5 (tự duyệt, 28/12/2026): mã của phần tệp STIX. Viết rõ thêm những điểm thiết kế chưa nói: (1) `format=stix` đòi `Content-Type: application/json`, CSV vẫn đòi `text/csv`. (2) Đường dẫn có chỉ số mảng và vế phải không phải chuỗi vẫn đọc được, rồi đếm theo giá trị (`VALUE_TYPE_UNSUPPORTED` hay `VALUE_INVALID`), không làm cả mẫu thành `PATTERN_SYNTAX`. (3) Tệp bị từ chối cả tệp, kể cả `STIX_NO_VALUES`, không kèm số bỏ qua hay ví dụ. (4) Kiểm toán `ioc.import` ghi `format` và `skipped` theo mã. Sửa theo: mục 7, 8, 18.3, 19, 25.2; [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán), [06.23](23-danh-tinh-va-quan-tri.md) (danh sách tuyến IoC), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md), [04.3 mục 9.11](../03-kien-truc-backend.md#911-nhập-ioc). Chưa sửa theo: không; phần danh sách của nguồn chưa có mã.
 
+**Thay đổi 28/12/2026** Theo review mã của ticket 20 (tự duyệt, 28/12/2026): (1) hai chỉ dấu chung `id` và `modified` mà khác mẫu đều được xét; (2) chú thích trong mẫu được bỏ qua; (3) `STIX_NO_VALUES` kèm các chỗ bị bỏ; (4) API Gateway giữ thân một tệp STIX một lúc; (5) thêm việc mở 5 về mẫu IP của MISP. Sửa theo: mục 18.2, 18.3, 19, 29, 31. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -652,7 +654,7 @@ Một quy tắc dùng chung cho tệp nhập tay và cho nguồn (Q26). Nguồn 
 
 **STIX** là khuôn JSON để trao đổi tin tình báo về mối đe doạ. Một **chỉ dấu** (`indicator`) mang một `pattern`, tức câu điều kiện mô tả thứ cần tìm. Đối tượng loại khác (`identity`, `marking-definition`, `relationship`…) không phải IoC: đếm vào "đối tượng khác", không đếm là bỏ qua.
 
-**Nhiều phiên bản.** Trong một tệp, cũng như trong một lượt kéo, các đối tượng cùng `id` gom lại và chỉ bản có `modified` lớn nhất được xét; cùng `modified` thì bản `revoked` thắng. Bản cũ hơn bỏ, không đếm. Nếu không, tệp mang cả bản mới đã thu hồi lẫn bản cũ sẽ nạp lại chính IoC đã thu hồi.
+**Nhiều phiên bản.** Trong một tệp, cũng như trong một lượt kéo, các đối tượng cùng `id` gom lại và chỉ bản có `modified` lớn nhất được xét; cùng `modified` thì bản `revoked` thắng. Bản cũ hơn bỏ, không đếm. Cùng `modified`, cùng trạng thái thu hồi mà khác mẫu (tệp chép khối quên đổi `id`) thì xét cả hai, không lặng lẽ bỏ một; bản giống hệt tính một. Nếu không, tệp mang cả bản mới đã thu hồi lẫn bản cũ sẽ nạp lại chính IoC đã thu hồi.
 
 Xét theo đúng thứ tự dưới đây; gặp lý do đầu tiên thì dừng với đối tượng đó.
 
@@ -693,7 +695,7 @@ mục        = đường-dẫn "=" chuỗi
 | `file:hashes.'SHA-256'`, `file:hashes.'SHA-1'`, `file:hashes.MD5` | 64, 40, 32 ký tự hex đúng với khoá. Khoá so không phân biệt hoa thường, bỏ dấu gạch, có nháy hay không (Đ50) |
 | `ipv4-addr:value`, `ipv6-addr:value` | Một IP đúng họ; đuôi `/32` (IPv4) và `/128` (IPv6) được cắt (Đ50) |
 
-Đường dẫn có chỉ số mảng (`to_refs[0].value`) và vế phải không phải chuỗi (số, `true`, `h'…'`) vẫn đúng cú pháp: chúng được đọc rồi đếm theo giá trị ở bước 10 và 11, không làm cả mẫu thành sai cú pháp. Chuỗi nằm trong nháy đơn, `\'` và `\\` là ký tự thoát. Từ khoá viết hoa theo STIX. "Hoặc" nghĩa là mỗi nhánh tự nó đã là dấu hiệu, nên nhận riêng từng nhánh được; "và" nghĩa là một mình nhánh đó chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Bộ phân tích đệ quy có giới hạn tầng, không cấp bộ nhớ theo độ sâu của dữ liệu vào, và có fuzz.
+Đường dẫn có chỉ số mảng (`to_refs[0].value`) và vế phải không phải chuỗi (số, `true`, `h'…'`) vẫn đúng cú pháp: chúng được đọc rồi đếm theo giá trị ở bước 10 và 11, không làm cả mẫu thành sai cú pháp. Chuỗi nằm trong nháy đơn, `\'` và `\\` là ký tự thoát. Từ khoá viết hoa theo STIX. Chú thích `/* … */` và `// …` ngoài chuỗi được bỏ qua như ngữ pháp mẫu của STIX cho phép; `/*` không đóng là sai cú pháp. "Hoặc" nghĩa là mỗi nhánh tự nó đã là dấu hiệu, nên nhận riêng từng nhánh được; "và" nghĩa là một mình nhánh đó chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Bộ phân tích đệ quy có giới hạn tầng, không cấp bộ nhớ theo độ sâu của dữ liệu vào, và có fuzz.
 
 ### 18.4 Mức độ, hạn và mô tả
 
@@ -718,6 +720,8 @@ mục        = đường-dẫn "=" chuỗi
 | JSON lồng nhau | 32 tầng | Chặn tệp dựng để ăn bộ nhớ; STIX thật rất nông |
 | Số tệp đang đọc | 1 mỗi bản Detection engine | Giữ bộ nhớ có trần; lượt thứ hai nhận `IOC_IMPORT_BUSY` |
 
+API Gateway cũng chỉ giữ thân một tệp STIX một lúc: lượt thứ hai nhận 429 `IOC_IMPORT_BUSY` trước khi thân được đọc, vì Detection engine chỉ từ chối được sau khi đã nhận trọn thông điệp.
+
 Server gRPC của Detection engine nâng `MaxRecvMsgSize` lên 17 MiB (mặc định 4 MiB). API Gateway giới hạn thân yêu cầu theo `format`: 3 MiB cho CSV, 16 MiB cho STIX. `ReadTimeout` 30 giây của cổng HTTPS giữ nguyên, nên tải 16 MiB cần đường ≥ 4,3 Mbit/s.
 
 API Gateway đặt hạn 5 giây cho mọi RPC tới Detection engine (`ruleRPCTimeout`), và context con không nới được hạn đó. Riêng `ImportIocList` được **20 giây**, chọn theo tên method trong interceptor của kết nối. Lỗi 413 nêu trần theo `format`.
@@ -732,7 +736,7 @@ API Gateway đặt hạn 5 giây cho mọi RPC tới Detection engine (`ruleRPCT
 | `STIX_TOO_DEEP`, `STIX_TOO_MANY_OBJECTS`, `STIX_TOO_MANY_VALUES` | Vượt trần ở trên |
 | `STIX_NO_VALUES` | Không còn giá trị nào được nhận. Nhập một danh sách rỗng là xoá nó mà không nói |
 
-Tệp quá kích thước thì API Gateway trả 413 như CSV. Các mã còn lại đi trong `IocFileError` với `line = 0`, giống lỗi "cả tệp" của CSV. Tệp bị từ chối cả tệp, kể cả `STIX_NO_VALUES`, không kèm số bỏ qua hay ví dụ.
+Tệp quá kích thước thì API Gateway trả 413 như CSV. Các mã còn lại đi trong `IocFileError` với `line = 0`, giống lỗi "cả tệp" của CSV. Tệp bị từ chối cả tệp không kèm số bỏ qua. Riêng `STIX_NO_VALUES` kèm tối đa 99 chỗ bị bỏ đầu tiên (thứ tự đối tượng, mã lý do, mẫu) sau lỗi của cả tệp, để người nhập biết vì sao không còn gì.
 
 **Kết quả kiểm** thêm vào `IocImportSummary`: số chỉ dấu, số đối tượng khác, số bỏ qua theo từng mã, và 100 ví dụ đầu (`line` là thứ tự đối tượng trong `objects`, `value` là `pattern` cắt 64 ký tự).
 
@@ -1259,7 +1263,7 @@ Không biến môi trường mới ở Detection engine. Số đo thêm: `edr_io
 
 | Seam | Kịch bản | Dấu hiệu đúng |
 | --- | --- | --- |
-| Unit + fuzz `internal/iocread` | Mỗi lý do ở mục 18.2; NUL trong `id`, năm 0000 và 10000; hai phiên bản cùng `id` mà bản mới đã thu hồi; bản thu hồi không có `pattern`; mẫu "và", "hoặc" hai tầng, `IN`, `/32`, khoá `sha256`; mẫu 65 KB, ngoặc 1.000 tầng (Đ39, Đ50, Đ51) | Đúng mã; không panic, không quá trần bộ nhớ |
+| Unit + fuzz `internal/iocread` | Mỗi lý do ở mục 18.2; NUL trong `id`, năm 0000 và 10000; hai phiên bản cùng `id` mà bản mới đã thu hồi; bản thu hồi không có `pattern`; mẫu "và", "hoặc" hai tầng, `IN`, `/32`, khoá `sha256`; mẫu 65 KB, ngoặc 1.000 tầng; hai chỉ dấu chung `id` và `modified` mà khác mẫu; chú thích trong mẫu (Đ39, Đ50, Đ51) | Đúng mã; không panic, không quá trần bộ nhớ |
 | Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất; giao hai lần cùng một nội dung khác hẳn, rồi "Bỏ" và thêm dần: vẫn giữ; cả danh sách rút hạn còn 25 giờ: giữ; đang giữ: thêm dần rồi nguồn trả rỗng hay trả lại bản cũ, hạn hết dần, SOC loại trừ hay thu hồi: không gỡ giá trị đang đối chiếu nào khi chưa xác nhận; `restore_only` với bản chép cũ hơn: không gỡ, không rút hạn; thu hồi trong lúc giữ không sống lại ở lần giao cùng phiên bản; `restore_only` với bản chép bỏ quá nửa: đặt cờ giữ, lần giao thường kế tiếp không gỡ gì; thu hồi rồi phiên bản mới chỉ tới bằng `restore_only`: lần giao thường bỏ dấu thu hồi; nguồn đã cho hết hạn rồi giao lại bản chép cũ: không sống lại; đang giữ: thu hồi rồi nguồn phát hành bản mới đã hết hạn: vẫn thu hồi; `restore_only` không mang giá trị nào: không đổi gì, không bật cờ giữ; hai chỉ dấu cùng giá trị, chỉ dấu mới hơn được kết thúc, chỉ dấu cũ còn hạn: vẫn thu hồi; A 20.000, B trùng A 15.000, tay 15.000: A giữ đủ (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
 | Tích hợp Detection engine | Nhập tệp STIX: tệp 2.0, JSON hỏng, quá trần, không còn giá trị (Đ49) | Từ chối cả tệp đúng mã; CSV cũ không đổi |
 | Tích hợp Detection engine | 37.000 giá trị giao, 9.000 nhập tay; thêm nguồn thứ hai và thứ ba | Giữ 20.000 mới nhất, `dropped` = 17.000; nhập tay vẫn được; tổng nguồn ≤ 40.000 |
@@ -1290,6 +1294,7 @@ Thứ tự làm: ticket 20 (mục 18, 19, phần tệp của 25), ticket 22 (m�
 | 2 | **Danh sách đầy và đang chờ xác nhận thì IoC mới không vào.** Cho tạm vượt trần của nguồn (vẫn dưới tổng 40.000) thì không mất, nhưng khác Q24. **Đã đưa vào bản nháp, chưa chốt**: giữ trần. | Q24, Q25 | Người dùng | Khi duyệt LLD |
 | 3 | **Đ53 đổi một phần Đ5 đã chốt** (thu hồi mọi danh sách) theo tiêu chí của ticket 24. **Đã đưa vào bản nháp, chưa chốt.** | Đ5, ticket 24 | Người dùng | Trước ticket 24 |
 | 4 | Tổng trần hết thì nguồn mới không nhận được giá trị nào; chỉ trang Tích hợp nói, không có cảnh báo hệ thống | Mục 21.4 | Người dùng | Khi có nguồn thật |
+| 5 | **IP từ MISP bị bỏ hết.** `misp-stix` xuất `ip-src`, `ip-dst` thành `[network-traffic:dst_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '…']` (đọc `misp_to_stix2.py`, 28/12/2026), và mẫu này bị bỏ vì có thêm điều kiện. Đề xuất: nhận riêng đúng khuôn hai vế này là một IP; kèm cổng hay điều kiện khác vẫn bỏ. **Đề xuất của người viết, chưa chốt**: đổi Q26. | Q26 | Người dùng | Trước ticket 27 |
 
 ## 32. Kiểm tra bản nháp
 

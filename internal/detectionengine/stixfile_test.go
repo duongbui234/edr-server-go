@@ -114,10 +114,28 @@ func TestParseStixFileRejectsWholeFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			file, problems := parseStixFile(tc.content, iocNow)
 
-			require.Equal(t, []iocFileError{{Code: tc.code}}, problems)
+			require.NotEmpty(t, problems)
+			require.Equal(t, iocFileError{Code: tc.code}, problems[0])
+			if tc.code != "STIX_NO_VALUES" {
+				require.Len(t, problems, 1)
+			}
 			require.Empty(t, file.Rows)
 		})
 	}
+	t.Run("không còn giá trị nào thì kèm chỗ bị bỏ để biết vì sao", func(t *testing.T) {
+		_, problems := parseStixFile(stixBundle(stixIndicator(1, "[domain-name:value = 'a.example.com']")), iocNow)
+
+		require.Equal(t, []iocFileError{
+			{Code: "STIX_NO_VALUES"},
+			{Line: 1, Code: "VALUE_TYPE_UNSUPPORTED", Value: "[domain-name:value = 'a.example.com']"},
+		}, problems)
+
+		many := strings.Split(strings.Repeat("1\n", 150)[:2*150-1], "\n") // 150 đối tượng hỏng.
+		_, problems = parseStixFile(stixBundle(many...), iocNow)
+
+		require.Len(t, problems, maxIocErrors) // Một lỗi của cả tệp cộng các chỗ bỏ, không quá trần.
+		require.Equal(t, iocFileError{Line: 99, Code: "BAD_OBJECT"}, problems[maxIocErrors-1])
+	})
 	t.Run("đúng 32 tầng, 20.000 đối tượng và 10.000 giá trị thì nhận", func(t *testing.T) {
 		_, problems := parseStixFile([]byte(nested(32)), iocNow)
 		require.Equal(t, []iocFileError{{Code: "STIX_NO_VALUES"}}, problems) // Qua được trần, chỉ không có IoC.
@@ -141,9 +159,13 @@ func FuzzParseStixFile(f *testing.F) {
 	f.Fuzz(func(t *testing.T, content []byte) {
 		file, problems := parseStixFile(content, iocNow)
 
-		require.LessOrEqual(t, len(problems), 1)
-		if len(problems) == 1 {
+		require.LessOrEqual(t, len(problems), maxIocErrors)
+		if len(problems) > 0 {
 			require.Empty(t, file.Rows)
+			require.Zero(t, problems[0].Line) // Lỗi đầu luôn là lỗi của cả tệp.
+			if problems[0].Code != "STIX_NO_VALUES" {
+				require.Len(t, problems, 1)
+			}
 			return
 		}
 		require.NotEmpty(t, file.Rows)

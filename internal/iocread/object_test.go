@@ -253,6 +253,25 @@ func TestReadKeepsOnlyTheLatestVersion(t *testing.T) {
 	})
 }
 
+// Cùng id, cùng modified, cùng trạng thái thu hồi mà khác mẫu: không biết bản nào đúng nên xét
+// cả hai. Tệp viết tay chép khối mà quên đổi id không được lặng lẽ mất chỉ dấu thứ hai.
+func TestReadKeepsBothIndicatorsThatShareAVersion(t *testing.T) {
+	first := indicator("[ipv4-addr:value = '203.0.113.1']")
+	second := indicator("[ipv4-addr:value = '203.0.113.2']")
+
+	got, report := readAll(first, second)
+
+	require.Equal(t, 2, report.Indicators)
+	require.Len(t, got, 2)
+	require.Equal(t, "203.0.113.2", got[1].Values[0].Value)
+
+	// Bản giống hệt chỉ tính một.
+	got, report = readAll(first, first)
+
+	require.Equal(t, 1, report.Indicators)
+	require.Len(t, got, 1)
+}
+
 // Đối tượng loại khác đếm riêng, không tính là bỏ. Mỗi đối tượng mỗi lý do một ví dụ, mẫu cắt
 // 64 ký tự. Số bỏ qua xếp theo thứ tự của bảng 18.2.
 func TestReadTalliesOtherObjectsAndExamples(t *testing.T) {
@@ -357,4 +376,36 @@ func FuzzRead(f *testing.F) {
 			return true
 		})
 	})
+}
+
+// Ngữ pháp mẫu STIX cho chú thích /* … */ và // … ở ngoài chuỗi. Trong chuỗi thì là chữ thường.
+func TestReadSkipsPatternComments(t *testing.T) {
+	for name, pattern := range map[string]string{
+		"khối giữa mẫu":               "[ipv4-addr:value = /* c2 */ '203.0.113.1']",
+		"khối sau mẫu":                "[ipv4-addr:value = '203.0.113.1'] /* c2 */",
+		"tới hết dòng":                "// c2\n[ipv4-addr:value = '203.0.113.1'] // hết",
+		"khối chứa dấu nháy":          "[ipv4-addr:value = '203.0.113.1' /* máy 'c2' ] */ ]",
+		"nhiều chú thích kề":          "/**//**/[ipv4-addr:value = '203.0.113.1']/**/",
+		"dấu // trong chú thích khối": "[ipv4-addr:value = '203.0.113.1' /* http://a */]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, report := readAll(indicator(pattern))
+
+			require.Empty(t, report.Skipped)
+			require.Len(t, got, 1)
+			require.Equal(t, "203.0.113.1", got[0].Values[0].Value)
+		})
+	}
+	for name, pattern := range map[string]string{
+		"khối không đóng":   "[ipv4-addr:value = '203.0.113.1'] /* c2",
+		"một dấu gạch chéo": "[ipv4-addr:value = '203.0.113.1'] / c2",
+		"chú thích che hết": "// [ipv4-addr:value = '203.0.113.1']",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, report := readAll(indicator(pattern))
+
+			require.Empty(t, got)
+			require.Equal(t, []iocread.Count{{Code: "PATTERN_SYNTAX", N: 1}}, report.Skipped)
+		})
+	}
 }

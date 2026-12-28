@@ -87,6 +87,18 @@ func lexPattern(pattern string) ([]token, string) {
 		switch {
 		case unicode.IsSpace(r):
 			i += size
+		case strings.HasPrefix(pattern[i:], "//"): // Chú thích tới hết dòng, ngữ pháp mẫu STIX cho phép.
+			if end := strings.IndexAny(pattern[i:], "\r\n"); end >= 0 {
+				i += end
+			} else {
+				i = len(pattern)
+			}
+		case strings.HasPrefix(pattern[i:], "/*"): // Chú thích khối; không đóng là sai cú pháp.
+			end := strings.Index(pattern[i+2:], "*/")
+			if end < 0 {
+				return nil, PatternSyntax
+			}
+			i += 2 + end + 2 // Qua cả hai dấu mở và đóng.
 		case r == '\'':
 			text, next, ok := lexString(pattern, i+1)
 			if !ok {

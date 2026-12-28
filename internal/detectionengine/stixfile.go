@@ -41,9 +41,10 @@ type stixFile struct {
 //   - content: nguyên tệp người dùng tải lên.
 //   - now:     giờ của tiến trình lúc nhập, để tính hạn mặc định và đếm giá trị đã hết hạn.
 //
-// Trả nội dung tệp và danh sách lỗi rỗng. Tệp không dùng được thì nội dung rỗng kèm đúng một
+// Trả nội dung tệp và danh sách lỗi rỗng. Tệp không dùng được thì nội dung rỗng, lỗi đầu là
 // lỗi của cả tệp (Line = 0): FILE_TOO_LARGE, STIX_NOT_JSON, STIX_NOT_BUNDLE, STIX_VERSION,
-// STIX_TOO_DEEP, STIX_TOO_MANY_OBJECTS, STIX_TOO_MANY_VALUES hoặc STIX_NO_VALUES.
+// STIX_TOO_DEEP, STIX_TOO_MANY_OBJECTS, STIX_TOO_MANY_VALUES hoặc STIX_NO_VALUES. Riêng
+// STIX_NO_VALUES có thêm tối đa 99 chỗ bị bỏ, để người nhập biết vì sao.
 func parseStixFile(content []byte, now time.Time) (stixFile, []iocFileError) {
 	fail := func(code string) (stixFile, []iocFileError) { // Từ chối cả tệp.
 		return stixFile{}, []iocFileError{{Code: code}}
@@ -112,7 +113,14 @@ func parseStixFile(content []byte, now time.Time) (stixFile, []iocFileError) {
 		return fail("STIX_TOO_MANY_VALUES")
 	}
 	if len(out.Rows) == 0 {
-		return fail("STIX_NO_VALUES") // Nhập danh sách rỗng là xoá nó mà không nói.
+		// Nhập danh sách rỗng là xoá nó mà không nói. Sau lỗi của cả tệp kèm các chỗ bị bỏ đầu
+		// tiên (Line là thứ tự đối tượng): không có chúng thì người nhập không biết vì sao, ví dụ
+		// tệp chỉ có tên miền hay mẫu có thêm điều kiện.
+		_, problems := fail("STIX_NO_VALUES")
+		for _, x := range report.Examples[:min(len(report.Examples), maxIocErrors-1)] {
+			problems = append(problems, iocFileError{Line: x.Position, Code: x.Code, Value: x.Pattern})
+		}
+		return stixFile{}, problems
 	}
 	for _, row := range out.Rows {
 		if !row.ExpiresAt.After(now) {

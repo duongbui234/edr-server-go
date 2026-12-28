@@ -2,9 +2,11 @@ package apigateway_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,11 +100,7 @@ func (c *iocClient) ListIocEntries(_ context.Context, in *dev1.ListIocEntriesReq
 // iocDo gửi một yêu cầu qua Gateway cho phép action. body rỗng là không có thân.
 func iocDo(t *testing.T, client *iocClient, method, action, path, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	dist := t.TempDir()
-	writeConsoleIndex(t, dist)
-	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "soc_analyst", action: action}
-	handler, err := apigateway.NewHandler(auth, nil, "https://console.test", dist, apigateway.WithDetectionEngine(client))
-	require.NoError(t, err)
+	handler := iocGateway(t, client, action)
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -110,6 +108,43 @@ func iocDo(t *testing.T, client *iocClient, method, action, path, contentType, b
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	return w
+}
+
+// iocGateway dựng Gateway với một phiên được phép làm action, gọi vào client. Dùng khi một bài cần
+// nhiều yêu cầu cùng lúc trên cùng một tiến trình.
+func iocGateway(t *testing.T, client *iocClient, action string) http.Handler {
+	t.Helper()
+	dist := t.TempDir()
+	writeConsoleIndex(t, dist)
+	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "soc_analyst", action: action}
+	handler, err := apigateway.NewHandler(auth, nil, "https://console.test", dist, apigateway.WithDetectionEngine(client))
+	require.NoError(t, err)
+	return handler
+}
+
+// serveIoc gửi một lượt nhập POST với thân body và trả phản hồi. Không dùng t nên gọi được từ
+// goroutine khác.
+func serveIoc(handler http.Handler, path, contentType string, body io.Reader) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, body)
+	req.Header.Set("Content-Type", contentType)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+// gatedBody là thân yêu cầu gửi chậm: lần đọc đầu báo entered rồi chờ release.
+type gatedBody struct {
+	entered chan struct{}   // Đóng ở lần đọc đầu.
+	release chan struct{}   // Bài đóng kênh này để thân chảy tiếp.
+	once    sync.Once       // Chỉ báo entered một lần.
+	rest    *strings.Reader // Nội dung thân.
+}
+
+// Read hiện thực io.Reader.
+func (b *gatedBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.entered) })
+	<-b.release
+	return b.rest.Read(p)
 }
 
 const importPath = "/api/v1/ioc/imports?list=Ngu%E1%BB%93n+A&file=a.csv&revision=2&dry_run=true"
@@ -253,6 +288,31 @@ func TestIocImportRouteSendsStixFiles(t *testing.T) {
 	w = iocDo(t, client, http.MethodPost, "ioc.write", stixPath, "application/json", bundle)
 	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"code":"IOC_IMPORT_BUSY"`)
+}
+
+// Gateway chỉ nhận thân một tệp STIX một lúc: lượt thứ hai bị từ chối trước khi thân được đọc.
+func TestIocImportRouteReadsOneStixBodyAtATime(t *testing.T) {
+	stixPath := strings.Replace(importPath, "a.csv", "a.json", 1) + "&format=stix"
+	const bundle = `{"type":"bundle","objects":[]}`
+	client := &iocClient{result: &dev1.ImportIocListResponse{Summary: &dev1.IocImportSummary{}}}
+	g := iocGateway(t, client, "ioc.write")
+	slow := &gatedBody{entered: make(chan struct{}), release: make(chan struct{}), rest: strings.NewReader(bundle)}
+	first := make(chan int)
+	go func() { first <- serveIoc(g, stixPath, "application/json", slow).Code }()
+	<-slow.entered // Lượt đầu đang đọc thân, tức đang giữ chỗ.
+
+	body := strings.NewReader(bundle)
+	w := serveIoc(g, stixPath, "application/json", body)
+
+	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"IOC_IMPORT_BUSY"`)
+	require.Equal(t, len(bundle), body.Len(), "thân không được đọc")
+	// Tệp CSV không chờ chỗ của STIX.
+	require.Equal(t, http.StatusOK, serveIoc(g, importPath, "text/csv", strings.NewReader("value\n")).Code)
+
+	close(slow.release)
+	require.Equal(t, http.StatusOK, <-first)
+	require.Equal(t, http.StatusOK, serveIoc(g, stixPath, "application/json", strings.NewReader(bundle)).Code, "chỗ đã được nhả")
 }
 
 // Yêu cầu sai dạng dừng ở Gateway: Detection engine không được gọi.

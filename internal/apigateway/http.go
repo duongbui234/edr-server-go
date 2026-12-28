@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -72,6 +73,9 @@ type gateway struct {
 
 	// emailRules là quy tắc email trên cùng kết nối Alert Management, vắng khi chưa cấu hình.
 	emailRules alertsv1.EmailRuleServiceClient
+
+	// stixUpload bật khi một yêu cầu đang giữ thân tệp STIX (tối đa 16 MiB); lượt khác nhận 429.
+	stixUpload atomic.Bool
 }
 
 const (

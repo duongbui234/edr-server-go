@@ -5,6 +5,7 @@ package iocread
 // một đối tượng hỏng chỉ bị đếm, không làm hỏng cả lượt đọc.
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"time"
@@ -151,8 +152,12 @@ func Read(objects []json.RawMessage, accept func(Indicator) bool) Report {
 			tally.skip(i+1, BadObject, "")
 			continue
 		}
-		if latest[h.id] != i {
-			continue // Bản cũ hơn: bỏ, không đếm.
+		// Bản cũ hơn, bản thua vì bên kia đã thu hồi, và bản chép giống hệt: bỏ, không đếm. Cùng
+		// phiên bản mà khác mẫu thì không biết bản nào đúng, nên xét cả hai: tệp viết tay chép khối
+		// mà quên đổi id không được lặng lẽ mất chỉ dấu.
+		if w := &heads[latest[h.id]]; w != h &&
+			(!h.modified.Equal(w.modified) || h.revoked != w.revoked || bytes.Equal(h.fields.Pattern, w.fields.Pattern)) {
+			continue
 		}
 		report.Indicators++
 		if !readIndicator(i+1, h, &tally, accept) {

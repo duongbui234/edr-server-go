@@ -389,6 +389,9 @@ type iocFileErrorJSON struct {
 	Errors     []iocFileProblemJSON `json:"errors"`      // Tối đa 100 lỗi đầu.
 }
 
+// iocImportBusyMessage là câu của lỗi IOC_IMPORT_BUSY, dù Gateway hay Detection engine từ chối.
+const iocImportBusyMessage = "Đang đọc một tệp STIX khác. Thử lại sau ít phút."
+
 // iocUpload là điều API Gateway đòi ở thân của một định dạng tệp.
 type iocUpload struct {
 	format      dev1.IocFileFormat // Giá trị chuyển cho Detection engine.
@@ -435,6 +438,17 @@ func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session 
 	if err != nil || revision < 0 || (dryRun != "true" && dryRun != "false") {
 		invalid()
 		return
+	}
+	if upload.format == dev1.IocFileFormat_IOC_FILE_FORMAT_STIX {
+		// Detection engine chỉ đọc một tệp STIX một lúc (06.17 mục 19) nhưng từ chối sau khi đã
+		// nhận trọn thông điệp. Chặn từ đây, trước khi đọc thân, để nhiều lượt gửi cùng lúc không
+		// giữ mỗi lượt 16 MiB. Chỗ được giữ tới khi Detection engine trả lời; ReadTimeout của cổng
+		// HTTPS chặn thân gửi chậm giữ chỗ mãi.
+		if !g.stixUpload.CompareAndSwap(false, true) {
+			writeError(w, session.GetRequestId(), http.StatusTooManyRequests, rules.IocImportBusyReason, iocImportBusyMessage)
+			return
+		}
+		defer g.stixUpload.Store(false)
 	}
 	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, upload.limit))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
@@ -500,7 +514,7 @@ func writeIocError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
 	case code == codes.ResourceExhausted && reason == rules.IocImportBusyReason:
-		writeError(w, id, http.StatusTooManyRequests, reason, "Đang đọc một tệp STIX khác. Thử lại sau ít phút.")
+		writeError(w, id, http.StatusTooManyRequests, reason, iocImportBusyMessage)
 	case code == codes.Aborted && reason == rules.IocListChangedReason:
 		writeError(w, id, http.StatusConflict, reason, "Người khác vừa đổi danh sách này, hoặc tên này đã có. Tải lại để xem bản mới.")
 	case code == codes.NotFound && reason == rules.IocNotFoundReason:

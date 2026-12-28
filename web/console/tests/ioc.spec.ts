@@ -553,3 +553,25 @@ test("trang IoC hiện lần khớp gần nhất của từng IoC", async ({ pag
   await expect(entries.getByRole("row", { name: /198\.51\.100\.20/ })).toContainText("Chưa thấy");
   await expect(page.getByText(/chỉ tính các Máy trong phạm vi/)).toBeVisible();
 });
+
+test("tệp STIX không còn giá trị nào thì cho thấy chỗ bị bỏ và lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  await serveImports(page, (route) => route.fulfill({ status: 422, json: {
+    code: "IOC_FILE_INVALID", message: "", request_id: "r1", error_count: 2,
+    errors: [
+      { line: 0, column: "", code: "STIX_NO_VALUES", value: "" },
+      { line: 4, column: "", code: "PATTERN_CONDITION", value: "[network-traffic:dst_ref.type = 'ipv4-addr' AND …" },
+    ],
+  } }));
+  await page.goto("/ioc");
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+
+  const problems = page.getByRole("region", { name: "Lỗi của tệp" });
+  await expect(problems.getByRole("columnheader")).toHaveText(["Đối tượng", "Lý do", "Mẫu"]);
+  await expect(problems.getByRole("row", { name: /Cả tệp/ })).toContainText("Không có IoC nào dùng được");
+  await expect(problems.getByRole("row", { name: /^4 / })).toContainText("có thêm điều kiện");
+  await expect(problems.getByRole("row", { name: /^4 / })).toContainText("network-traffic:dst_ref.type");
+});

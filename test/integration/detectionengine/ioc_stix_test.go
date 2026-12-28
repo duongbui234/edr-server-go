@@ -155,7 +155,7 @@ func TestStixImportRejectsAnUnusableFile(t *testing.T) {
 
 		require.NoError(t, err, tc.name)
 		require.False(t, resp.GetCommitted(), tc.name)
-		require.Len(t, resp.GetErrors(), 1, tc.name)
+		require.NotEmpty(t, resp.GetErrors(), tc.name)
 		require.Equal(t, tc.code, resp.GetErrors()[0].GetCode(), tc.name)
 	}
 	require.Equal(t, []string{ipOne + " ACTIVE"}, values(api.iocEntries(t, &dev1.ListIocEntriesRequest{})))

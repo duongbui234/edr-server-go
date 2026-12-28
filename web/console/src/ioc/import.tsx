@@ -69,8 +69,10 @@ function Summary({ summary, stix }: { summary: IocImport["summary"]; stix: boole
   </div>;
 }
 
-// Bảng lỗi của một tệp bị từ chối, theo số dòng của tệp.
+// Bảng lỗi của một tệp bị từ chối. Tệp CSV theo số dòng và cột. Tệp STIX: dòng đầu là lý do cả tệp
+// bị từ chối, các dòng sau (nếu có) là chỉ dấu hay giá trị bị bỏ, theo thứ tự đối tượng.
 function FileProblems({ error }: { error: ApiError }) {
+  const stix = error.fileProblems.some((problem) => problem.code.startsWith("STIX_"));
   return <div className="space-y-2">
     <p className="text-sm font-semibold">
       {number.format(error.fileProblemCount)} lỗi{error.fileProblemCount > error.fileProblems.length
@@ -78,15 +80,15 @@ function FileProblems({ error }: { error: ApiError }) {
     </p>
     <div role="region" aria-label="Lỗi của tệp" tabIndex={0} className="max-h-96 overflow-auto rounded-lg border border-border">
       <table className="w-full text-left text-sm">
-        <caption className="sr-only">Lỗi của tệp theo số dòng</caption>
+        <caption className="sr-only">{stix ? "Lý do tệp bị từ chối và các chỗ bị bỏ" : "Lỗi của tệp theo số dòng"}</caption>
         <thead className="bg-muted text-muted-foreground">
-          <tr>{["Dòng", "Cột", "Lý do", "Giá trị"].map((column) => <th key={column} scope="col" className="px-3 py-2 text-xs font-semibold">{column}</th>)}</tr>
+          <tr>{(stix ? ["Đối tượng", "Lý do", "Mẫu"] : ["Dòng", "Cột", "Lý do", "Giá trị"]).map((column) => <th key={column} scope="col" className="px-3 py-2 text-xs font-semibold">{column}</th>)}</tr>
         </thead>
         <tbody>
           {error.fileProblems.map((problem, index) => <tr key={index} className="border-t border-border align-top">
             <td className="px-3 py-2">{problem.line || "Cả tệp"}</td>
-            <td className="px-3 py-2">{problem.line ? columnName(problem.column) : "—"}</td>
-            <td className="px-3 py-2">{fileProblemText(problem.code)}</td>
+            {!stix && <td className="px-3 py-2">{problem.line ? columnName(problem.column) : "—"}</td>}
+            <td className="px-3 py-2 first-letter:uppercase">{fileProblemText(problem.code)}</td>
             <td className="max-w-80 px-3 py-2 wrap-anywhere"><code className="text-xs">{problem.value}</code></td>
           </tr>)}
         </tbody>

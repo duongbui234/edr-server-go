@@ -157,7 +157,9 @@ const fileProblems: Readonly<Record<string, string>> = {
   STIX_TOO_MANY_VALUES: "Tệp có hơn 10.000 IoC. Hãy chia thành nhiều danh sách.",
   STIX_NO_VALUES: "Không có IoC nào dùng được: chỉ nhận mã băm tệp và địa chỉ IP công cộng, không kèm điều kiện. Muốn bỏ cả danh sách thì xoá danh sách.",
 };
-export const fileProblemText = (code: string) => fileProblems[code] ?? code;
+// Lỗi của một tệp STIX bị từ chối vì không còn giá trị nào còn kèm các chỗ bị bỏ, mang mã của bảng
+// skipReasons bên dưới.
+export const fileProblemText = (code: string) => fileProblems[code] ?? skipReasons[code] ?? code;
 
 // Lý do bỏ qua của tệp STIX (06.17 mục 18.2), viết để đứng sau một con số. Mã bắt đầu từ chỉ dấu hay
 // giá trị quyết định câu đếm nó.
