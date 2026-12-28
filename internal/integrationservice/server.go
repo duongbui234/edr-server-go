@@ -57,6 +57,9 @@ type ServerOptions struct {
 	TestPullTimeout time.Duration
 	// IocMetrics đếm lượt kéo thử, chung với vòng kéo; nil thì không đăng ký số đo nào.
 	IocMetrics *IocMetrics
+	// Detection là Detection engine nhận danh sách khi Administrator áp bản kéo chờ, cùng client với vòng kéo; nil thì
+	// việc áp trả UNAVAILABLE.
+	Detection SourceListReceiver
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -89,6 +92,8 @@ type Server struct {
 	testSlots  chan struct{} // Chỗ của các lần kéo thử đang chạy.
 	testPull   time.Duration // Hạn đọc nguồn của một lần kéo thử.
 	iocMetrics *IocMetrics   // Số đo edr_ioc_source_*.
+
+	detection SourceListReceiver // Detection engine, cho việc áp bản kéo chờ; nil là chưa khai.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -135,6 +140,7 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		testSlots:  make(chan struct{}, iocTestSlots),       // Kéo thử chạy cùng lúc có giới hạn.
 		testPull:   testPull,
 		iocMetrics: iocMetrics,
+		detection:  options.Detection, // Chỉ dùng khi áp bản kéo chờ.
 	}
 }
 

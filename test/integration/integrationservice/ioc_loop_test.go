@@ -238,7 +238,10 @@ const sourceName = "CERT nội bộ" // Tên nguồn của iocLab.request.
 // newPullLab khai, kéo thử, bật một nguồn trên server giả chạy scenario, và dựng vòng kéo. Chưa kéo lượt nào.
 func newPullLab(t *testing.T, scenario taxiisim.Scenario, edits ...func(*integrationservice.IocLoopOptions)) *pullLab {
 	t.Helper()
-	p := &pullLab{iocLab: newIOCLab(t, scenario), engine: newEngine(t), registry: prometheus.NewRegistry()}
+	// Detection engine dựng trước: cổng gRPC của Integration Service cũng gọi nó khi Administrator xác nhận bản chờ.
+	engine := newEngine(t)
+	lab := newIOCLab(t, scenario, func(o *integrationservice.ServerOptions) { o.Detection = engine })
+	p := &pullLab{iocLab: lab, engine: engine, registry: prometheus.NewRegistry()}
 	options := integrationservice.IocLoopOptions{
 		Log:          slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &p.logs), nil)),
 		SecretKeyDir: p.keyDir,

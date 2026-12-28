@@ -133,6 +133,7 @@ var routeActions = map[string]string{
 	"POST " + integrations.IocSourceTestPath:    integrations.IntegrationsWrite, // Kéo thử: mở kết nối ra ngoài.
 	"POST " + integrations.IocSourceEnablePath:  integrations.IntegrationsWrite, // Bật.
 	"POST " + integrations.IocSourceDisablePath: integrations.IntegrationsWrite, // Tắt.
+	"POST " + integrations.IocSourcePullPath:    integrations.IntegrationsWrite, // Áp hoặc bỏ bản kéo chờ xác nhận.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
