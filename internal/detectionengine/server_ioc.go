@@ -186,6 +186,8 @@ func (s *server) iocFailure(ctx context.Context, by ledger.Author, action string
 		return refused("not_found", codes.NotFound, contract.IocNotFoundReason, "không còn gì để làm với giá trị này")
 	case errors.Is(err, ledger.ErrIocListNotFound):
 		return refused("not_found", codes.NotFound, contract.IocListNotFoundReason, "không có danh sách này")
+	case errors.Is(err, ledger.ErrIocListFromSource):
+		return refused("list_from_source", codes.FailedPrecondition, contract.IocListFromSourceReason, "danh sách do một nguồn tin giao")
 	case errors.Is(err, ledger.ErrIocExcluded):
 		return refused("already_excluded", codes.AlreadyExists, contract.IocAlreadyExcludedReason, "giá trị đã được loại trừ")
 	case errors.Is(err, ledger.ErrIocExclusionLimit):

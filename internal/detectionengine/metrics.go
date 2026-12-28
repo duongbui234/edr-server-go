@@ -61,6 +61,19 @@ func newRejectedCounter() *prometheus.CounterVec {
 	return counter
 }
 
+// newSourceApplyDuration tạo edr_ioc_source_apply_seconds: thời gian từ lúc mở tới lúc commit giao dịch nhận danh sách
+// của một nguồn IoC (06.17 mục 28). Giao dịch giữ khoá dòng luật "Đối chiếu IoC" nên lượt ghi kết quả đối chiếu chờ
+// đúng ngần ấy; khoang cuối 30 giây, quá đó thì Integration Service đã gần hết hạn 60 giây của lời gọi.
+//
+// Truy vấn: histogram_quantile(0.95, sum by (le) (rate(edr_ioc_source_apply_seconds_bucket[1h]))).
+func newSourceApplyDuration() prometheus.Histogram {
+	return prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "edr_ioc_source_apply_seconds",
+		Help:    "Time to apply one delivery of an indicator source list.",
+		Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+	})
+}
+
 // stateCollector xuất các số đo tính lúc scrape (LLD 06.16 mục 12): độ chậm của mốc
 // an toàn và của luật, khoảng trống phát hiện, outbox. Hỏi kho và sổ khớp mỗi lần
 // scrape thay vì lấy số của vòng quét, vì các số này phải có cả khi vòng quét đứng.
@@ -76,7 +89,7 @@ type stateCollector struct {
 	backlog func(context.Context) (ledger.Backlog, error)    // Ledger.Backlog.
 	log     *slog.Logger                                     // Báo lỗi đọc.
 
-	horizonLag, scanLag, gaps, waiting, oldest, iocs, retro *prometheus.Desc // Mô tả từng số đo.
+	horizonLag, scanLag, gaps, waiting, oldest, iocs, retro, retroTasks *prometheus.Desc // Mô tả từng số đo.
 }
 
 // newStateCollector tạo collector hỏi kho bằng horizon, hỏi sổ khớp bằng backlog và
@@ -96,12 +109,14 @@ func newStateCollector(horizon func(context.Context) (eventread.Horizon, error),
 		iocs: prometheus.NewDesc("edr_ioc_active", "Indicator values currently in effect, by kind.", []string{"kind"}, nil),
 		retro: prometheus.NewDesc("edr_ioc_retro_remaining_seconds",
 			"Stored time span still to be searched for newly imported indicators.", nil, nil),
+		retroTasks: prometheus.NewDesc("edr_ioc_retro_tasks",
+			"Indicator retro matching tasks waiting or running.", nil, nil),
 	}
 }
 
 // Describe gửi mô tả các số đo cho registry.
 func (c *stateCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs, c.retro} {
+	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs, c.retro, c.retroTasks} {
 		ch <- d
 	}
 }
@@ -133,6 +148,7 @@ func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
 		gauge(c.iocs, float64(b.Iocs[kind]), kind)
 	}
 	gauge(c.retro, b.Retro.Seconds())
+	gauge(c.retroTasks, float64(b.RetroTasks))
 	gauge(c.waiting, float64(b.Waiting))
 	gauge(c.oldest, b.Oldest.Seconds())
 	if storeErr == nil && !b.Due.IsZero() {

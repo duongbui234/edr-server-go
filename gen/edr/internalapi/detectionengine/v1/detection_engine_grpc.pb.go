@@ -28,26 +28,28 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DetectionEngineService_ListRules_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ListRules"
-	DetectionEngineService_GetRule_FullMethodName            = "/edr.internal.detectionengine.v1.DetectionEngineService/GetRule"
-	DetectionEngineService_CreateRule_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/CreateRule"
-	DetectionEngineService_AddRuleVersion_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/AddRuleVersion"
-	DetectionEngineService_CheckQuery_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/CheckQuery"
-	DetectionEngineService_SetRuleMode_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/SetRuleMode"
-	DetectionEngineService_StartPreview_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/StartPreview"
-	DetectionEngineService_ListScans_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ListScans"
-	DetectionEngineService_ListMatches_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/ListMatches"
-	DetectionEngineService_CancelPreview_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/CancelPreview"
-	DetectionEngineService_ResolveGap_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/ResolveGap"
-	DetectionEngineService_StartRescan_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/StartRescan"
-	DetectionEngineService_ImportIocList_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/ImportIocList"
-	DetectionEngineService_ListIocLists_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocLists"
-	DetectionEngineService_ListIocEntries_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocEntries"
-	DetectionEngineService_RevokeIoc_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/RevokeIoc"
-	DetectionEngineService_ListIocExclusions_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocExclusions"
-	DetectionEngineService_AddIocExclusion_FullMethodName    = "/edr.internal.detectionengine.v1.DetectionEngineService/AddIocExclusion"
-	DetectionEngineService_RemoveIocExclusion_FullMethodName = "/edr.internal.detectionengine.v1.DetectionEngineService/RemoveIocExclusion"
-	DetectionEngineService_DeleteIocList_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteIocList"
+	DetectionEngineService_ListRules_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/ListRules"
+	DetectionEngineService_GetRule_FullMethodName             = "/edr.internal.detectionengine.v1.DetectionEngineService/GetRule"
+	DetectionEngineService_CreateRule_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/CreateRule"
+	DetectionEngineService_AddRuleVersion_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/AddRuleVersion"
+	DetectionEngineService_CheckQuery_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/CheckQuery"
+	DetectionEngineService_SetRuleMode_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/SetRuleMode"
+	DetectionEngineService_StartPreview_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/StartPreview"
+	DetectionEngineService_ListScans_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/ListScans"
+	DetectionEngineService_ListMatches_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/ListMatches"
+	DetectionEngineService_CancelPreview_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/CancelPreview"
+	DetectionEngineService_ResolveGap_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ResolveGap"
+	DetectionEngineService_StartRescan_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/StartRescan"
+	DetectionEngineService_ImportIocList_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/ImportIocList"
+	DetectionEngineService_ListIocLists_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocLists"
+	DetectionEngineService_ListIocEntries_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocEntries"
+	DetectionEngineService_RevokeIoc_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/RevokeIoc"
+	DetectionEngineService_ListIocExclusions_FullMethodName   = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocExclusions"
+	DetectionEngineService_AddIocExclusion_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/AddIocExclusion"
+	DetectionEngineService_RemoveIocExclusion_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/RemoveIocExclusion"
+	DetectionEngineService_DeleteIocList_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteIocList"
+	DetectionEngineService_ApplySourceIocList_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/ApplySourceIocList"
+	DetectionEngineService_DeleteSourceIocList_FullMethodName = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteSourceIocList"
 )
 
 // DetectionEngineServiceClient is the client API for DetectionEngineService service.
@@ -178,6 +180,18 @@ type DetectionEngineServiceClient interface {
 	// nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
 	// IoC, hoặc không ghi được.
 	DeleteIocList(ctx context.Context, in *DeleteIocListRequest, opts ...grpc.CallOption) (*DeleteIocListResponse, error)
+	// ApplySourceIocList nhận cả danh sách IoC của một nguồn tin, do Integration Service giao (06.17 mục 21, Đ38). Luồng
+	// gồm một tin header đứng đầu rồi các tin chunk; tổng số giá trị phải đúng header.value_count. Detection engine so với
+	// danh sách của nguồn trong một giao dịch, giữ lại khi một nửa giá trị đang đối chiếu sẽ mất, rồi giao việc đối chiếu
+	// lùi cho giá trị mới có hiệu lực. Chỉ danh tính mTLS integration-service được gọi. Lỗi: INVALID_ARGUMENT khi header
+	// thiếu hay sai, thiếu hay thừa giá trị, hoặc một giá trị sai khuôn (cả lần giao bị từ chối, không ghi gì);
+	// FAILED_PRECONDITION (IOC_SOURCE_DELETED) khi nguồn đã bị xoá; ALREADY_EXISTS (IOC_LIST_NAME_TAKEN) khi một danh sách
+	// khác đã mang tên nguồn; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được.
+	ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse], error)
+	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
+	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+	DeleteSourceIocList(ctx context.Context, in *DeleteSourceIocListRequest, opts ...grpc.CallOption) (*DeleteSourceIocListResponse, error)
 }
 
 type detectionEngineServiceClient struct {
@@ -388,6 +402,29 @@ func (c *detectionEngineServiceClient) DeleteIocList(ctx context.Context, in *De
 	return out, nil
 }
 
+func (c *detectionEngineServiceClient) ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DetectionEngineService_ServiceDesc.Streams[0], DetectionEngineService_ApplySourceIocList_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ApplySourceIocListRequest, ApplySourceIocListResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionEngineService_ApplySourceIocListClient = grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse]
+
+func (c *detectionEngineServiceClient) DeleteSourceIocList(ctx context.Context, in *DeleteSourceIocListRequest, opts ...grpc.CallOption) (*DeleteSourceIocListResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSourceIocListResponse)
+	err := c.cc.Invoke(ctx, DetectionEngineService_DeleteSourceIocList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DetectionEngineServiceServer is the server API for DetectionEngineService service.
 // All implementations must embed UnimplementedDetectionEngineServiceServer
 // for forward compatibility.
@@ -516,6 +553,18 @@ type DetectionEngineServiceServer interface {
 	// nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
 	// IoC, hoặc không ghi được.
 	DeleteIocList(context.Context, *DeleteIocListRequest) (*DeleteIocListResponse, error)
+	// ApplySourceIocList nhận cả danh sách IoC của một nguồn tin, do Integration Service giao (06.17 mục 21, Đ38). Luồng
+	// gồm một tin header đứng đầu rồi các tin chunk; tổng số giá trị phải đúng header.value_count. Detection engine so với
+	// danh sách của nguồn trong một giao dịch, giữ lại khi một nửa giá trị đang đối chiếu sẽ mất, rồi giao việc đối chiếu
+	// lùi cho giá trị mới có hiệu lực. Chỉ danh tính mTLS integration-service được gọi. Lỗi: INVALID_ARGUMENT khi header
+	// thiếu hay sai, thiếu hay thừa giá trị, hoặc một giá trị sai khuôn (cả lần giao bị từ chối, không ghi gì);
+	// FAILED_PRECONDITION (IOC_SOURCE_DELETED) khi nguồn đã bị xoá; ALREADY_EXISTS (IOC_LIST_NAME_TAKEN) khi một danh sách
+	// khác đã mang tên nguồn; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được.
+	ApplySourceIocList(grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]) error
+	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
+	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+	DeleteSourceIocList(context.Context, *DeleteSourceIocListRequest) (*DeleteSourceIocListResponse, error)
 	mustEmbedUnimplementedDetectionEngineServiceServer()
 }
 
@@ -585,6 +634,12 @@ func (UnimplementedDetectionEngineServiceServer) RemoveIocExclusion(context.Cont
 }
 func (UnimplementedDetectionEngineServiceServer) DeleteIocList(context.Context, *DeleteIocListRequest) (*DeleteIocListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteIocList not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) ApplySourceIocList(grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]) error {
+	return status.Error(codes.Unimplemented, "method ApplySourceIocList not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) DeleteSourceIocList(context.Context, *DeleteSourceIocListRequest) (*DeleteSourceIocListResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSourceIocList not implemented")
 }
 func (UnimplementedDetectionEngineServiceServer) mustEmbedUnimplementedDetectionEngineServiceServer() {
 }
@@ -968,6 +1023,31 @@ func _DetectionEngineService_DeleteIocList_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DetectionEngineService_ApplySourceIocList_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(DetectionEngineServiceServer).ApplySourceIocList(&grpc.GenericServerStream[ApplySourceIocListRequest, ApplySourceIocListResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionEngineService_ApplySourceIocListServer = grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]
+
+func _DetectionEngineService_DeleteSourceIocList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSourceIocListRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DetectionEngineServiceServer).DeleteSourceIocList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DetectionEngineService_DeleteSourceIocList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DetectionEngineServiceServer).DeleteSourceIocList(ctx, req.(*DeleteSourceIocListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DetectionEngineService_ServiceDesc is the grpc.ServiceDesc for DetectionEngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1055,7 +1135,17 @@ var DetectionEngineService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "DeleteIocList",
 			Handler:    _DetectionEngineService_DeleteIocList_Handler,
 		},
+		{
+			MethodName: "DeleteSourceIocList",
+			Handler:    _DetectionEngineService_DeleteSourceIocList_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ApplySourceIocList",
+			Handler:       _DetectionEngineService_ApplySourceIocList_Handler,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "edr/internal/detectionengine/v1/detection_engine.proto",
 }

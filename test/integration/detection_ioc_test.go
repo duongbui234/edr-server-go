@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
@@ -468,4 +470,78 @@ func TestRetroContinuesAfterTheEngineRestarts(t *testing.T) {
 
 	lab.retroDone(t)
 	lab.waitIoc(t, 2, agent) // Hai ngày phát sinh khác nhau nên hai cảnh báo, mỗi cảnh báo một lần.
+}
+
+// deliverSource giao trọn danh sách của nguồn source cho engine đang chạy, bằng đúng RPC và cặp chứng chỉ client mà
+// Integration Service dùng (06.17 mục 21.1). Mỗi giá trị là một địa chỉ IP mức Trung bình, còn hạn 30 ngày.
+func (l *engineLab) deliverSource(t *testing.T, source uuid.UUID, name string, addresses ...string) *dev1.ApplySourceIocListResponse {
+	t.Helper()
+	dir := filepath.Join(l.identities, mtls.IntegrationService, mtls.ClientPairDir)
+	identity, err := mtls.Load(filepath.Join(dir, "ca.crt"), filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"), mtls.IntegrationService)
+	require.NoError(t, err)
+	conn, err := identity.Dial(l.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, conn.Close()) }()
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	version := timestamppb.New(time.Now().Add(-time.Hour))
+	chunk := &dev1.SourceIocChunk{}
+	for _, address := range addresses {
+		chunk.Values = append(chunk.Values, &dev1.SourceIoc{
+			Value: address, Kind: "ip", SeverityId: 3, ExpiresAt: timestamppb.New(time.Now().Add(30 * day)),
+			SourceVersion: version, LiveVersion: version,
+		})
+	}
+	header := &dev1.SourceIocHeader{SourceId: source.String(), SourceName: name, MaxIocs: 20_000, ValueCount: uint32(len(addresses))}
+	var out *dev1.ApplySourceIocListResponse
+	// Lời gọi đầu có thể tới trước khi engine mở xong cổng. Giao lại cùng nội dung là vô hại (Đ38).
+	require.Eventually(t, func() bool {
+		stream, err := client.ApplySourceIocList(t.Context())
+		if err == nil {
+			err = stream.Send(&dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Header{Header: header}})
+		}
+		if err == nil {
+			err = stream.Send(&dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Chunk{Chunk: chunk}})
+		}
+		if err == nil {
+			out, err = stream.CloseAndRecv()
+		}
+		if err != nil {
+			t.Log(err)
+		}
+		return err == nil
+	}, 30*time.Second, 200*time.Millisecond)
+	return out
+}
+
+// Danh sách của một nguồn tin được đối chiếu lùi như tệp nhập tay: sự kiện 6 ngày trước khớp thì ra cảnh báo mang tên
+// nguồn, sự kiện 8 ngày trước thì không. Lần giao sau thêm giá trị thì giá trị đó cũng được tìm lùi, còn giao lại cùng
+// nội dung không tạo thêm việc (ticket 22 của Phase 5; 06.17 mục 22).
+func TestSourceDeliveryIsSearchedSevenDaysBack(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.pauseForwardRules(t) // Trước khi tạo luật IoC: chỉ luật chuyển thẳng bị tạm dừng.
+	lab.seedIocRule(t)
+	first, second, agent := randomIP(t), randomIP(t), uuid.NewString()
+	(&scanLab{eventStore: store}).put(t, oldRow(agent, 1, first, 6*day), oldRow(agent, 2, second, 6*day), oldRow(agent, 3, first, 8*day))
+	lab.start(t)
+	source := uuid.New()
+
+	applied := lab.deliverSource(t, source, "Nguồn thử", first)
+	require.EqualValues(t, 1, applied.GetAdded())
+	require.NotEmpty(t, applied.GetScanId())
+	messages := lab.waitIoc(t, 1, agent)
+	require.Equal(t, first, messages[0].IoC.Value)
+	require.Equal(t, []string{"Nguồn thử"}, messages[0].IoC.Lists)
+	require.Equal(t, alertcontract.SeverityMedium, messages[0].Severity)
+	lab.retroDone(t)
+
+	applied = lab.deliverSource(t, source, "Nguồn thử", first, second)
+	require.EqualValues(t, 1, applied.GetAdded())
+	lab.waitIoc(t, 2, agent)
+	lab.retroDone(t)
+
+	applied = lab.deliverSource(t, source, "Nguồn thử", first, second)
+	require.Zero(t, applied.GetAdded())
+	require.Empty(t, applied.GetScanId(), "giao lại cùng nội dung không tạo việc đối chiếu lùi")
 }
