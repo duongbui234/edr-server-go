@@ -114,6 +114,40 @@ func (t Target) TLSConfig() *tls.Config {
 	}
 }
 
+// Blocked cho biết chắc chắn không nối được tới host vì chính sách địa chỉ: host là IP bị
+// chặn, hay là tên mà mọi địa chỉ phân giải ra đều bị chặn. Dùng lúc lưu cấu hình, để người
+// khai thấy sớm; chốt thật vẫn là lúc nối, trên địa chỉ của lần đó.
+//
+// Tham số: ctx giới hạn lần phân giải tên; host là tên hoặc IP đã chuẩn hoá.
+//
+// Trả false khi không biết chắc: tên không phân giải được, hoặc chính sách chưa nhận ra mạng.
+func (d *Dialer) Blocked(ctx context.Context, host string) bool {
+	if policy, ok := d.policy.(preparer); ok && policy.Prepare(ctx) != nil {
+		return false
+	}
+	var addresses []netip.Addr
+	if ip, err := netip.ParseAddr(host); err == nil {
+		addresses = []netip.Addr{ip}
+	} else {
+		resolver := d.Resolver
+		if resolver == nil {
+			resolver = net.DefaultResolver
+		}
+		if addresses, err = resolver.LookupNetIP(ctx, "ip", host); err != nil {
+			return false
+		}
+	}
+	for _, address := range addresses {
+		// Cổng bất kỳ: chính sách chỉ xét địa chỉ.
+		err := d.check(netip.AddrPortFrom(address.Unmap(), 1).String())
+		var coded *Error
+		if err == nil || errors.As(err, &coded) && coded.Code != contract.CodeAddressBlocked {
+			return false
+		}
+	}
+	return len(addresses) > 0
+}
+
 // connect phân giải tên và nối TCP tới một địa chỉ mà chính sách cho phép. ctx mang hạn
 // chung của lần nối. Trả lỗi *Error.
 func (d *Dialer) connect(ctx context.Context, target Target) (net.Conn, error) {

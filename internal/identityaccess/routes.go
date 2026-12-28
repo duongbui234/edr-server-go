@@ -126,6 +126,13 @@ var routeActions = map[string]string{
 	"POST " + integrations.EmailHistorySearchPath: integrations.EmailRulesWrite, // Tìm lịch sử; POST để địa chỉ không nằm trong URL.
 	"GET " + integrations.EmailHistoryItemPath:    integrations.EmailRulesWrite, // Một dòng kèm cảnh báo.
 	"GET " + integrations.EmailRuleHealthPath:     integrations.EmailRulesWrite, // Tình trạng gửi theo quy tắc.
+	// Nguồn IoC (06.22 mục 41.3): cả lượt liệt kê cũng cần quyền ghi, vì có URL và tài khoản.
+	"GET " + integrations.IocSourcesPath:        integrations.IntegrationsWrite, // Cấu hình các nguồn.
+	"POST " + integrations.IocSourcesPath:       integrations.IntegrationsWrite, // Khai nguồn.
+	"PUT " + integrations.IocSourcePath:         integrations.IntegrationsWrite, // Sửa nguồn.
+	"POST " + integrations.IocSourceTestPath:    integrations.IntegrationsWrite, // Kéo thử: mở kết nối ra ngoài.
+	"POST " + integrations.IocSourceEnablePath:  integrations.IntegrationsWrite, // Bật.
+	"POST " + integrations.IocSourceDisablePath: integrations.IntegrationsWrite, // Tắt.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

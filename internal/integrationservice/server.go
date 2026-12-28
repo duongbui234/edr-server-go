@@ -19,6 +19,7 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/taxii"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
@@ -52,6 +53,8 @@ type ServerOptions struct {
 	// EmailQueued báo luồng gửi email rằng vừa nhận một lô, kèm số mục đóng ngay theo trạng
 	// thái; nil thì luồng tự thấy ở nhịp kế.
 	EmailQueued func(closedByState map[string]int)
+	// TestPullTimeout là hạn đọc nguồn của một lần kéo thử nguồn IoC; 0 là 30 giây. Test đặt ngắn.
+	TestPullTimeout time.Duration
 }
 
 // headTimeout là hạn hỏi broker lúc bật SIEM: broker không trả lời thì trả 503 thay vì
@@ -79,6 +82,10 @@ type Server struct {
 	consoleOrigin string               // Địa chỉ Web Console; rỗng là chưa khai.
 	smtpChanged   func()               // Báo vòng thăm dò.
 	emailQueued   func(map[string]int) // Báo luồng gửi email.
+
+	taxii     *taxii.Client // Đường đọc nguồn IoC, cho kéo thử.
+	testSlots chan struct{} // Chỗ của các lần kéo thử đang chạy.
+	testPull  time.Duration // Hạn đọc nguồn của một lần kéo thử.
 }
 
 // NewServer dựng cổng gRPC trên store với options.
@@ -92,6 +99,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 	smtpChanged := options.SmtpChanged
 	if smtpChanged == nil {
 		smtpChanged = func() {}
+	}
+	testPull := options.TestPullTimeout
+	if testPull == 0 {
+		testPull = iocTestPull
 	}
 	return &Server{
 		store:      store,                    // Kho PostgreSQL của service.
@@ -112,6 +123,10 @@ func NewServer(store *Store, options ServerOptions) *Server {
 		consoleOrigin: options.ConsoleOrigin, // Tên EHLO; điều kiện để bật email.
 		smtpChanged:   smtpChanged,           // Thăm dò ngay sau khi lưu.
 		emailQueued:   options.EmailQueued,   // nil: luồng gửi tự thấy ở nhịp kế.
+
+		taxii:     taxii.NewClient(dialer, taxii.Limits{}), // Trần mặc định của mục 37.4.
+		testSlots: make(chan struct{}, iocTestSlots),       // Kéo thử chạy cùng lúc có giới hạn.
+		testPull:  testPull,
 	}
 }
 
@@ -141,7 +156,12 @@ func (s *Server) GetOverview(ctx context.Context, req *integrationv1.GetOverview
 		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
 		return nil, unavailable("chưa đọc được tình trạng tích hợp")
 	}
-	return &integrationv1.GetOverviewResponse{Siem: siemView, Smtp: smtpView}, nil
+	sources, err := s.iocOverview(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc tình trạng tích hợp", "err", err)
+		return nil, unavailable("chưa đọc được tình trạng tích hợp")
+	}
+	return &integrationv1.GetOverviewResponse{Siem: siemView, Smtp: smtpView, IocSources: sources}, nil
 }
 
 // siemOverview dựng tình trạng kết nối SIEM. Trả lỗi của kho.

@@ -110,6 +110,16 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        taxiisim:
+          # Server TAXII giả lập của lab là công cụ test đóng vai server tin tình báo của tổ chức: chỉ biết
+          # giao thức TAXII, không import gì của EDR Server, kể cả hợp đồng (LLD 06.22 mục 44.1).
+          files: ["**/internal/taxiisim/**", "**/cmd/edr-taxii-sim/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go
+              desc: server TAXII giả lập không dùng mã nào của EDR Server
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/taxiisim
         eventread:
           # Thư viện đọc kho sự kiện dùng chung, không phải container (ADR 0001,
           # mục "Thư viện chỉ đọc dùng chung"): không biết container nào.

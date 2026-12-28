@@ -184,6 +184,10 @@ func writeIntegrationError(w http.ResponseWriter, id string, err error) {
 		writeAuthError(w, id, auth.Forbidden) // Administrator bị giới hạn nhóm (06.22 Đ30).
 	case code == codes.Aborted && reason == integrations.ReasonVersionConflict:
 		writeError(w, id, http.StatusConflict, codeIntegrationConflict, "Cấu hình đã được người khác lưu. Hãy tải lại rồi sửa tiếp.")
+	case code == codes.NotFound && reason == integrations.ReasonIocSourceNotFound:
+		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không tìm thấy nguồn IoC.")
+	case iocRefusals[reason].code != "" && (code == codes.AlreadyExists || code == codes.FailedPrecondition || code == codes.Aborted):
+		writeError(w, id, http.StatusConflict, iocRefusals[reason].code, iocRefusals[reason].message)
 	case code == codes.FailedPrecondition && resendRefusals[reason] != "":
 		writeError(w, id, http.StatusConflict, reason, resendRefusals[reason])
 	case code == codes.NotFound && reason == integrations.ReasonResendNotFound:

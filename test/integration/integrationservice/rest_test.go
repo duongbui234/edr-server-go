@@ -165,7 +165,7 @@ func (c console) createUser(t *testing.T, admin account, username, role string) 
 const notConfigured = `{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,` +
 	`"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null},` +
 	`"smtp":{"state":"not_configured","last_success_at":null,"last_error_code":"","last_error_at":null,"failing_since":null,` +
-	`"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null}}`
+	`"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null},"ioc_sources":[]}`
 
 // TestEveryRoleSeesSIEMNotConfigured đi hết đường của trang Tích hợp: HTTPS → Check ở
 // Identity & Access → mTLS tới Integration Service → PostgreSQL. Chưa đăng nhập thì 401.

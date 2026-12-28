@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** Phần nguồn IoC (mục 33–48, Đợt 3): đã duyệt (tự duyệt, 28/12/2026) sau chín vòng review độc lập, chưa có mã. |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Đã kiểm trên lab (ticket 18, mục 32).** Phần nguồn IoC (mục 33–48, Đợt 3): đã duyệt (tự duyệt, 28/12/2026) sau chín vòng review độc lập. Đã có mã: khai và sửa nguồn, client TAXII 2.1, kéo thử, bật, tắt, mục trên trang Tích hợp và server TAXII giả lập (ticket 21). Vòng kéo, bản chép, giao sang Detection engine, xác nhận, cảnh báo, số đo và xoá chưa có mã. |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email), [19–27](../../.scratch/phase-5-siem-email-tip/issues/19-lld-nguon-ioc-va-tep-stix.md) (nguồn IoC) |
@@ -81,6 +81,7 @@
 **Thay đổi 28/12/2026** Theo review độc lập vòng 8, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) `mark_ioc_restored` không xoá bản chép mà bỏ `full_id`, và lượt giao lại đòi `full_id`; (2) nói đúng điều xảy ra khi quên câu khôi phục. Sửa theo: mục 39.4, 44.3, 45.
 
 **Thay đổi 28/12/2026** Review độc lập vòng 9 không còn lỗi chặn; **Đã chốt** (tự duyệt, 28/12/2026) Đ38, Đ41–Đ48, Đ55 và phần nguồn IoC (mục 33–48). (1) Giới hạn của bản tốt khi khôi phục, số ngày hiệu lực lùi theo bản sao, câu khôi phục là bước bắt buộc của thủ tục. Sửa theo: Trạng thái, mục 33.2, 44.3, 45, 47, 48, [06.17 mục 21.2](17-ioc.md#212-kế-hoạch-ghi). Chưa sửa theo: các tài liệu ở mục 46, sửa cùng ticket viết mã của phần đó. Còn chờ người dùng: việc mở 1.
+**Thay đổi 28/12/2026** Theo ticket 21, khai nguồn TAXII 2.1 và kéo thử (tự duyệt, 28/12/2026). Đã có mã: migration `00003` (mục 36), client TAXII (mục 37), RPC và tuyến liệt kê, khai, sửa, kéo thử, bật, tắt, mục "Nguồn IoC" của trang (mục 42, trừ chờ xác nhận và xoá), `cmd/edr-taxii-sim` cho lab. Vòng kéo, bản chép, giao sang Detection engine, hai cảnh báo, số đo, xác nhận và xoá thuộc các ticket sau. Khác bản trước hoặc chốt thêm: (1) `secret_key_version` là `text`, tên phiên bản của tệp khoá, không phải số. Sửa theo: mục 36. (2) Lúc lưu chỉ từ chối `ADDRESS_BLOCKED` khi mọi địa chỉ phân giải được đều bị chặn; phân giải hỏng hay quá 2 giây thì vẫn lưu, kéo thử sẽ báo. Sửa theo: mục 37.1. (3) Mật khẩu hay token tối đa 4.096 byte, token chỉ gồm ký tự ASCII in được, tên đăng nhập không chứa `:`, tên nguồn theo luật tên danh sách IoC. Sửa theo: mục 37.2. (4) Client có thêm hai trần: `next` dài quá 8 KiB là `TAXII_PAGINATION`; bộ dấu "đối tượng đã gặp" được xoá khi quá hai lần trần đối tượng. Sửa theo: mục 37.4. (5) Kéo thử đọc được trang đầu rồi hỏng ở trang sau thì vẫn tính là được, `partial = true`, mã lỗi vào kiểm toán; một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc. Sửa theo: mục 39.7. (6) Bật nguồn đang bật hay tắt nguồn đang tắt không đổi gì và không ghi kiểm toán. Sửa theo: mục 38.1. (7) Thân REST của một nguồn phẳng, không lồng `settings`; tạo trả 201. Sửa theo: mục 41.3. (8) Thứ tự nâng cấp có thêm Identity & Access trước API Gateway, vì bảng tuyến của nó nhận sáu tuyến mới. Sửa theo: mục 44.2. Sửa theo cho phần đã có mã ở mục 46: mục 3, 9.1, 9.2, 44.1, 04.3 mục 9.11, [06.23 mục 7](23-danh-tinh-va-quan-tri.md), `.golangci.yml`, `scripts/proto-sync.sh`. Chưa sửa theo: hình container của 04.3 (mục 9.11, 11.7) và mục "Bản chép nguồn" của `GLOSSARY.md`, sửa cùng vòng kéo.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -159,6 +160,8 @@ Container mới `integration-service`, một binary `edr-integration-service`, d
 | `internal/integrationservice/siem` | Đóng khung syslog, luồng gửi, gửi lại, theo dõi sức khoẻ |
 | `internal/integrationservice/email` | Phiên SMTP (TLS, `AUTH`, mã lỗi) và dựng thư (mục 21, 23). Máy chủ thư giả cho test ở `email/smtptest` |
 | `internal/platform/secretbox` | Mã hoá bằng tệp khoá, chuyển ra từ `internal/agentmanagement` (mục 4.4) |
+| `internal/integrationservice/taxii`, `internal/iocread` | Client TAXII 2.1 và bộ đọc đối tượng STIX của nguồn IoC (mục 35, 37) |
+| `cmd/edr-taxii-sim`, `internal/taxiisim` | Server TAXII giả lập của lab, không phải thành phần của EDR (mục 44.1) |
 | `internal/contract/alertcontract` | Thêm hàm dựng CEF (mục 7), chuyển ra từ `internal/alertmanagement`. Giải điểm (a) của spec: cả hai container được import `internal/contract` |
 | `internal/contract/integrationservicecontract` | Đường dẫn REST, tên quyền, reason lỗi |
 
@@ -713,8 +716,9 @@ message GetOverviewRequest {
 }
 
 message GetOverviewResponse {
-  SiemStatus siem = 1; // Tình trạng kết nối SIEM. Đợt 3 thêm nguồn IoC.
+  SiemStatus siem = 1; // Tình trạng kết nối SIEM.
   SmtpStatus smtp = 2; // Tình trạng máy chủ email.
+  repeated IocSourceStatus ioc_sources = 3; // Mọi nguồn IoC, theo tên; không có URL hay tài khoản.
 }
 
 // Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
@@ -852,6 +856,46 @@ message SmtpStatus {
   bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
   optional google.protobuf.Timestamp updated_at = 10; // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
 }
+
+// Trạng thái của một nguồn (mục 38.1).
+enum IocSourceState {
+  IOC_SOURCE_STATE_UNSPECIFIED = 0; // Không có trong phản hồi.
+  IOC_SOURCE_STATE_DECLARED = 1; // Vừa khai, chưa kéo thử.
+  IOC_SOURCE_STATE_TESTED = 2; // Đã kéo thử, chưa bật lần nào.
+  IOC_SOURCE_STATE_ENABLED = 3; // Đang bật.
+  IOC_SOURCE_STATE_DISABLED = 4; // Đang tắt; IoC đã có còn hiệu lực tới hạn.
+}
+
+message IocSourceStatus {
+  string source_id = 1; // Để mở cấu hình và nối với danh sách ở trang IoC.
+  string name = 2;
+  IocSourceState state = 3;
+  optional google.protobuf.Timestamp last_ok_at = 4; // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
+  optional google.protobuf.Timestamp last_attempt_at = 5;
+  string last_error_code = 6; // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
+  optional google.protobuf.Timestamp last_error_at = 7;
+  optional google.protobuf.Timestamp failing_since = 8; // Vắng khi đang khoẻ.
+  uint32 indicators = 9; // Số chỉ dấu nguồn đang có.
+  uint32 accepted = 10; // Số giá trị chưa hết hạn đã nhận.
+  uint32 in_list = 11; // Số đang nằm trong danh sách.
+  uint32 dropped = 12; // Bị bỏ vì trần.
+  repeated IocSkipped skipped = 13; // Số bỏ qua theo lý do (06.17 mục 18.2).
+  optional IocHeldPull held = 14; // Vắng khi không có bản chờ.
+}
+
+// Số bỏ qua của một lý do.
+message IocSkipped {
+  string code = 1; // Mã lý do ở 06.17 mục 18.2, hoặc EXPIRED.
+  uint32 count = 2; // Số chỉ dấu hay giá trị bị bỏ.
+}
+
+// Bản kéo đang chờ xác nhận (mục 39.5).
+message IocHeldPull {
+  string pull_id = 1; // Gửi lại khi xác nhận hay bỏ.
+  uint32 current = 2; // Số đang được đối chiếu lúc bị giữ.
+  uint32 would_remove = 3; // Số sẽ mất nếu xác nhận.
+  google.protobuf.Timestamp since = 4; // Lúc bắt đầu chờ.
+}
 ```
 
 Trần: CA và chứng chỉ PEM tối đa 64 KiB mỗi trường; `gaps` tối đa 20; yêu cầu gRPC trong trần mặc định 4 MiB.
@@ -872,6 +916,8 @@ Yêu cầu gửi lại (mục 6.4) có ba ô. `from`, `to`: `REQUIRED` khi vắn
 | `POST /api/v1/integrations/siem/test` | `integrations.write` | `{written, code, error_code}` | 409 `SIEM_NOT_CONFIGURED` |
 | `POST /api/v1/integrations/siem/resends` (`{from, to}` hoặc `{gap_id}`) | `integrations.write` | 202 `{id}` | 422 (`from`, `to`, `gap_id`), 409 `SIEM_DISABLED`, `SIEM_RESEND_RUNNING` |
 | `POST /api/v1/integrations/siem/resends/{resend_id}/cancel` | `integrations.write` | 200 | 404, 409 `SIEM_RESEND_NOT_RUNNING` |
+
+`GET /api/v1/integrations` trả `{siem, smtp, ioc_sources}`; các tuyến của nguồn IoC ở mục 41.3.
 
 Thân của `PUT …/siem` có ba PEM nên tuyến này đặt trần riêng 256 KiB (trần chung 8 KiB). `version`, `host`, `port`, `min_severity`, `enabled` bắt buộc; `ca_pem` và `client_certificate` (`{remove, cert_pem, key_pem}`) được vắng, nghĩa là giữ giá trị đang lưu; trường lạ là 400. API Gateway đọc thân vào một bộ đệm cấp sẵn, giải `key_pem` thẳng thành `[]byte` không qua `string` (chuỗi thoát `\uXXXX` trong ô này bị từ chối) và xoá mọi bản chép của thân. Bản đã đưa vào message gRPC gửi đi thì không sửa nữa (`CODING_STANDARDS.md`, "Bí mật trong bộ nhớ"); Integration Service xoá bản nó nhận.
 
@@ -2581,7 +2627,7 @@ CREATE TABLE ioc_source (
   auth_kind          text NOT NULL CHECK (auth_kind IN ('none', 'basic', 'bearer')),
   username           text NOT NULL DEFAULT '' CHECK (length(username) <= 256),-- Chỉ với basic.
   secret_sealed      bytea,                                                   -- Mật khẩu hoặc token, AES-256-GCM (mục 37.2).
-  secret_key_version integer,                                                 -- Phiên bản khoá đã mã hoá.
+  secret_key_version text,                                                    -- Tệp khoá đã mã hoá, ví dụ "v1".
   ca_pem             text NOT NULL DEFAULT '',                                -- Rỗng: CA của hệ điều hành.
   interval_seconds   integer NOT NULL DEFAULT 3600 CHECK (interval_seconds BETWEEN 900 AND 86400),
   validity_days      integer NOT NULL DEFAULT 90 CHECK (validity_days BETWEEN 1 AND 365),
@@ -2680,11 +2726,11 @@ Dữ liệu sẵn có: bốn bảng mới, không backfill. Ai xoá: bản chép
 - URL của collection phải là `https://`, không có tên đăng nhập, chuỗi truy vấn hay `#`; thiếu `/` cuối thì thêm.
 - `http.Transport` dùng `DialTLSContext` gọi `outbound.Dialer.DialTLS` (mục 4): kiểm chính sách địa chỉ trên **IP thật lúc nối**, TLS 1.2 trở lên, kiểm chuỗi và tên bằng CA đã nạp hoặc CA hệ điều hành. `Proxy` là `nil`, nên biến `HTTP_PROXY` không có tác dụng (Q38). HTTP/1.1.
 - `CheckRedirect` trả `http.ErrUseLastResponse` (Đ41): phản hồi 3xx là lỗi `TAXII_REDIRECT`. Chuyển hướng tới địa chỉ bị chặn vì vậy không bao giờ được nối, và mật khẩu không đi theo sang máy khác.
-- Lúc lưu, service phân giải tên và từ chối `ADDRESS_BLOCKED` như đích SIEM, để người khai thấy sớm. Chốt thật vẫn là lúc nối.
+- Lúc lưu, service phân giải tên (hạn 2 giây) và từ chối `ADDRESS_BLOCKED` ở ô `url` khi **mọi** địa chỉ đều bị chặn, để người khai thấy sớm. Không phân giải được thì vẫn lưu. Chốt thật vẫn là lúc nối.
 
 ### 37.2 Đăng nhập và bí mật
 
-`auth_kind` là `none`, `basic` (header `Authorization: Basic`) hoặc `bearer`. Bí mật mã hoá bằng `secretbox` với dữ liệu kèm (AAD):
+`auth_kind` là `none`, `basic` (header `Authorization: Basic`) hoặc `bearer`. Mật khẩu hay token tối đa 4.096 byte và không chứa ký tự điều khiển; token chỉ gồm ký tự ASCII in được vì nằm trần trong header; tên đăng nhập không chứa `:`. Tên nguồn bỏ khoảng trắng hai đầu và theo luật tên danh sách IoC, vì nó thành tên danh sách. Bí mật mã hoá bằng `secretbox` với dữ liệu kèm (AAD):
 
 ```text
 edr:integration:ioc-source:<source_id>:<auth_kind>:<host>:<port>:<sha256 của CA>:<username>
@@ -2721,6 +2767,8 @@ Authorization: Basic … | Bearer …
 | Một đối tượng lồng JSON quá 32 tầng | — | Đối tượng đó đếm `BAD_OBJECT`, lượt không hỏng. Trang được đọc theo token (`json.Decoder`) và đo độ sâu từng đối tượng trước khi giải mã: giải mã cả trang thì `encoding/json` từ chối luôn trang khi một đối tượng lồng quá 10.000 tầng |
 | Đối tượng và giá trị giữ trong bộ nhớ | 100.000 mỗi loại, giữ `modified` mới nhất | Phần cũ hơn đếm vào `dropped`, lượt không hỏng |
 | Giá trị trong một lần giao | 100.000, phần còn hạn và mới nhất (mục 39.4) | Phần còn lại đếm vào `dropped`, lần giao vẫn chạy |
+
+Client còn coi `next` dài quá 8 KiB là `TAXII_PAGINATION`, và xoá bộ dấu "đối tượng đã gặp" khi nó quá hai lần trần đối tượng, để server trả vô số đối tượng nhỏ không làm bộ nhớ lớn mãi.
 
 Lượt hỏng vì trần thì không áp gì: bản chép, danh sách và mốc giữ nguyên. Body đọc qua bộ đếm byte nên bom gzip bị cắt ở trần trang.
 
@@ -2767,6 +2815,8 @@ Bốn trạng thái suy từ `enabled`, `tested_version`, `content_version`, `en
 | Bất kỳ | Không còn | Administrator xoá (mục 39.6) | Danh sách IoC bị xoá |
 
 Đổi cấu hình khác thì có tác dụng ở lượt kéo kế; lưu xong đặt `next_pull_at = now()`. Lưu cấu hình chỉ có 5 giây ở API Gateway, nên chờ khoá dòng nguồn tối đa 3 giây rồi trả `SOURCE_BUSY`.
+
+Bật nguồn đang bật hay tắt nguồn đang tắt trả bản hiện có, không đổi gì và không ghi kiểm toán.
 
 `SECRET_REQUIRED`, chờ xác nhận và hỏng là **tình trạng kèm theo**, không phải trạng thái riêng.
 
@@ -2936,6 +2986,8 @@ Ghi việc xoá trước để trạng thái trên trang không nói dối: nế
 Đồng bộ trong RPC, hạn 40 giây (ngắn hơn 45 giây của API Gateway). Kiểm collection, rồi đọc tối đa 10 trang trong 30 giây với cùng cửa sổ, bộ lọc, trần và `iocread` như kéo thật. Không ghi bản chép, không gọi Detection engine. Trả: số chỉ dấu, số giá trị nhận, số bỏ qua theo lý do, 20 ví dụ (ID đối tượng và mã), và `partial = true` khi còn trang chưa đọc (Đ47).
 
 Thành công (nối được, đăng nhập được, đúng TAXII 2.1, đọc được trang đầu) thì ghi `tested_version` và kiểm toán. Nguồn đang được vòng kéo giữ thì trả `SOURCE_BUSY`, nên mỗi nguồn chỉ có một kết nối đang chạy.
+
+Đọc được trang đầu rồi hỏng ở trang sau (kể cả hết 30 giây hay phân trang lỗi) vẫn là thành công với `partial = true`; mã lỗi vào kiểm toán. Một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc, lượt nữa nhận `SOURCE_BUSY`: mỗi lượt giữ cả trăm nghìn giá trị trong bộ nhớ.
 
 ## 40. Nguồn IoC: cảnh báo hệ thống
 
@@ -3190,6 +3242,8 @@ message DecideIocPullResponse {
 
 Mọi tuyến ghi đòi Origin và CSRF như các tuyến tích hợp đang có. Hạn gọi của API Gateway: kéo thử, bật, tắt, xoá, quyết bản kéo 45 giây; còn lại 5 giây.
 
+Thân của một nguồn là `{name, url, auth_kind, username, interval_seconds, validity_days, severity_sha256, severity_sha1, severity_md5, severity_ip, max_iocs}`, phẳng. `POST` và `PUT` kèm `secret`, `ca_pem` (vắng là giữ; `ca_pem` rỗng là về CA hệ thống), `PUT` kèm `version`; trả `{source_id, version, disabled_by_change}`, `POST` trả 201. `GET` trả `{sources: [...]}`, mỗi nguồn thêm `source_id`, `version`, `ca`, `has_secret`, `secret_readable`; không trả bí mật hay PEM. Trần thân 128 KiB. `…/test` không nhận thân và trả `{error_code, indicators, accepted, skipped, partial, examples}`; kéo thử hỏng là 200 kèm `error_code`. `…/enable` và `…/disable` nhận và trả `{version}`. 409 còn gồm `IOC_SOURCE_NAME_TAKEN`, `IOC_SOURCE_LIMIT` và `SECRET_REQUIRED`.
+
 ## 42. Nguồn IoC: quyền, kiểm toán và trang
 
 Không có hành động mới ở 06.23: `integrations.read` cho cả ba vai trò, `integrations.write` cho Administrator có phạm vi mọi nhóm. `rpcPolicy` của Integration Service thêm sáu RPC của `IocSourceService`, chỉ cho API Gateway. Kiểm toán cùng giao dịch: `ioc_source.create`, `.update`, `.test`, `.enable`, `.disable`, `.delete`, `.pull_accept`, `.pull_discard`; chi tiết có tên, host, cổng, các số, không có bí mật hay URL đầy đủ.
@@ -3233,7 +3287,9 @@ Không có hành động mới ở 06.23: `integrations.read` cho cả ba vai tr
 | `EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR` | Địa chỉ gRPC của Detection engine |
 | `EDR_INTEGRATION_SERVICE_INTERNAL_CLIENT_CERT_FILE`, `…_KEY_FILE` | Cặp chứng chỉ **client** của integration-service do Internal CA cấp. Cặp đang có chỉ mang mục đích server, nên job cấp khoá phải cấp thêm |
 
-Detection engine cho phép danh tính `integration-service` bắt tay, và chỉ hai RPC của nguồn. Lab: server TAXII giả lập nằm trên mạng `external`.
+Detection engine cho phép danh tính `integration-service` bắt tay, và chỉ hai RPC của nguồn.
+
+Lab: service `taxii-server` (`cmd/edr-taxii-sim`) nằm trên mạng `external`, tên `taxii.lab:443`, chứng chỉ do `make lab-env` sinh ở `deploy/compose/taxii-tls/`. Lúc khởi động nó phục vụ collection `https://taxii.lab/api/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/` không đòi đăng nhập. Đổi nội dung, phân trang, tài khoản và lỗi khi đang chạy: `scripts/compose.sh exec -T taxii-server /app/edr-taxii-sim set < kich-ban.json` (khuôn ở `internal/taxiisim.Scenario`).
 
 | Số đo | Nhãn |
 | --- | --- |
@@ -3245,7 +3301,7 @@ Log của một lượt ghi ID nguồn, loại, số trang, số đối tượng
 
 ### 44.2 Thứ tự nâng cấp và đường lùi
 
-Alert Management (hai Rule ID toàn cục) → Detection engine (migration `00007`, hai RPC) → job cấp chứng chỉ client → Integration Service (migration `00003`) → API Gateway cùng Console. Sai thứ tự thì lỗi thấy được: Integration Service mới gặp Detection engine cũ nhận `UNIMPLEMENTED`; API Gateway mới gặp Detection engine cũ: tệp STIX bị đọc như CSV và bị từ chối; `list_id` của thu hồi bị bỏ qua nên thu hồi ở mọi danh sách, vì vậy Detection engine phải lên trước.
+Alert Management (hai Rule ID toàn cục) → Detection engine (migration `00007`, hai RPC) → job cấp chứng chỉ client → Integration Service (migration `00003`) → Identity & Access (bảng tuyến nhận các tuyến nguồn IoC) → API Gateway cùng Console. Sai thứ tự thì lỗi thấy được: API Gateway mới gặp Identity & Access cũ thì các tuyến nguồn IoC bị từ chối; Integration Service mới gặp Detection engine cũ nhận `UNIMPLEMENTED`; API Gateway mới gặp Detection engine cũ: tệp STIX bị đọc như CSV và bị từ chối; `list_id` của thu hồi bị bỏ qua nên thu hồi ở mọi danh sách, vì vậy Detection engine phải lên trước.
 
 **Đường lùi.** Tắt mọi nguồn trước. Lùi Integration Service: bảng mới để lại, không kéo nữa, IoC dùng tới hạn. Lùi Detection engine: **không** chạy migration Down; bản cũ coi danh sách nguồn là danh sách thường, nên cho nhập đè và xoá, và thu hồi của nó không ghi trí nhớ, tức IoC thu hồi trong lúc lùi sống lại ở lần giao sau khi nâng cấp lại. Báo SOC không thu hồi IoC của nguồn trong lúc đó.
 

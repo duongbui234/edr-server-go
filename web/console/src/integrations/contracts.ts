@@ -53,7 +53,28 @@ const smtpStatusSchema = z.object({
   updated_at: time, // Giờ của các số trên; null khi chưa khai.
 });
 
-// Toàn bộ phản hồi: mỗi kết nối ra ngoài một khoá. Không có địa chỉ hay cấu hình nào, vì cả ba vai trò đọc được.
+// Số bị bỏ vì một lý do (06.17 mục 18.2, hoặc EXPIRED).
+export const iocSkippedSchema = z.object({ code: z.string(), count: z.number().int().nonnegative() });
+
+// Tình trạng một nguồn IoC (06.22 mục 42). API Gateway dựng ở internal/apigateway/integrations_ioc.go.
+const iocSourceStatusSchema = z.object({
+  source_id: z.uuid(), // Nối với cấu hình của nguồn.
+  name: z.string(),
+  state: z.enum(["declared", "tested", "enabled", "disabled"]),
+  last_ok_at: time, // Lần gần nhất bộ phát hiện đã nhận.
+  last_attempt_at: time, // Lần kéo gần nhất.
+  last_error_code: z.string(), // Mã ở 06.22 mục 37.5; rỗng khi lượt gần nhất ổn.
+  last_error_at: time,
+  failing_since: time, // null khi đang khoẻ.
+  indicators: z.number().int().nonnegative(), // Chỉ dấu nguồn đang có.
+  accepted: z.number().int().nonnegative(), // Giá trị còn hạn đã nhận.
+  in_list: z.number().int().nonnegative(), // Đang trong danh sách.
+  dropped: z.number().int().nonnegative(), // Bỏ vì trần.
+  skipped: z.array(iocSkippedSchema), // Bỏ qua theo lý do.
+});
+export type IocSourceStatus = z.infer<typeof iocSourceStatusSchema>;
+
+// Toàn bộ phản hồi: mỗi loại kết nối ra ngoài một khoá. Không có địa chỉ hay cấu hình nào, vì cả ba vai trò đọc được.
 export const integrationsSchema = z.object({
   siem: z.object({
     state: z.enum(siemStates), // Tình trạng kết nối; giá trị lạ làm cả phản hồi thành lỗi.
@@ -69,6 +90,7 @@ export const integrationsSchema = z.object({
     resend: resendSchema.nullable(), // null khi chưa gửi lại lần nào.
   }),
   smtp: smtpStatusSchema.nullable(), // null: Integration Service bản cũ hơn, chưa có gửi email.
+  ioc_sources: z.array(iocSourceStatusSchema), // Theo tên; [] khi chưa khai nguồn nào.
 });
 export type SiemStatus = z.infer<typeof integrationsSchema>["siem"]; // Thứ thẻ tình trạng vẽ.
 export type SmtpStatus = z.infer<typeof smtpStatusSchema>; // Thứ thẻ Email vẽ.
