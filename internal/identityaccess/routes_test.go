@@ -192,6 +192,9 @@ func TestIntegrationPermissions(t *testing.T) {
 		{"POST", "/api/v1/integrations/siem/test"},
 		{"POST", "/api/v1/integrations/siem/resends"},
 		{"POST", "/api/v1/integrations/siem/resends/{resend_id}/cancel"},
+		{"GET", "/api/v1/integrations/smtp"},
+		{"PUT", "/api/v1/integrations/smtp"},
+		{"POST", "/api/v1/integrations/smtp/test"},
 	} {
 		action, ok := routeAction(route.method, route.template)
 		require.True(t, ok, "%s %s", route.method, route.template)

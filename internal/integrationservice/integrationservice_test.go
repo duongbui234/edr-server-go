@@ -9,6 +9,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -39,6 +40,7 @@ func TestConfigValidatesSecretKeyAndHostname(t *testing.T) {
 	}}))
 	require.NoError(t, defaults.validate())
 	require.Equal(t, "edr-server", defaults.SyslogHostname)
+	require.Equal(t, "Asia/Ho_Chi_Minh", defaults.Timezone)
 	tests := []struct {
 		name     string               // Tên ca.
 		edit     func(config *Config) // Làm hỏng một biến.
@@ -51,6 +53,8 @@ func TestConfigValidatesSecretKeyAndHostname(t *testing.T) {
 		{"tên máy có dấu tiếng Việt", func(c *Config) { c.SyslogHostname = "máy-chủ" }, "SYSLOG_HOSTNAME"},
 		{"tên máy xuống dòng", func(c *Config) { c.SyslogHostname = "a\nb" }, "SYSLOG_HOSTNAME"},
 		{"tên máy quá dài", func(c *Config) { c.SyslogHostname = strings.Repeat("a", 256) }, "SYSLOG_HOSTNAME"},
+		{"múi giờ không có", func(c *Config) { c.Timezone = "Asia/Saigon-2" }, "TIMEZONE"},
+		{"múi giờ của máy chạy", func(c *Config) { c.Timezone = "Local" }, "TIMEZONE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,23 +165,24 @@ func TestCommandNeedsDatabaseURL(t *testing.T) {
 	require.ErrorContains(t, Command(t.Context(), []string{"migrate"}), DatabaseEnv)
 }
 
-// TestRPCPolicyAllowsAPIGatewayOnEveryMethod đi qua mọi RPC khai trong hợp đồng. Bảng
-// quyền từ chối RPC không có tên, nên RPC thêm vào proto mà quên khai ở bảng sẽ luôn
-// trả PERMISSION_DENIED khi chạy thật dù handler đúng.
+// TestRPCPolicyAllowsAPIGatewayOnEveryMethod đi qua mọi RPC khai trong hợp đồng của các
+// service mà cổng gRPC đăng ký. Bảng quyền từ chối RPC không có tên, nên RPC thêm vào proto
+// mà quên khai ở bảng sẽ luôn trả PERMISSION_DENIED khi chạy thật dù handler đúng.
 func TestRPCPolicyAllowsAPIGatewayOnEveryMethod(t *testing.T) {
-	desc := integrationv1.IntegrationService_ServiceDesc
-	var methods []string
-	for _, method := range desc.Methods {
-		methods = append(methods, method.MethodName)
+	var methods []string // Tên đầy đủ "/gói.Service/Method".
+	for _, desc := range []grpc.ServiceDesc{integrationv1.IntegrationService_ServiceDesc, integrationv1.EmailAdminService_ServiceDesc} {
+		require.NotEmpty(t, desc.Methods, desc.ServiceName)
+		for _, method := range desc.Methods {
+			methods = append(methods, "/"+desc.ServiceName+"/"+method.MethodName)
+		}
+		for _, stream := range desc.Streams {
+			methods = append(methods, "/"+desc.ServiceName+"/"+stream.StreamName)
+		}
 	}
-	for _, stream := range desc.Streams {
-		methods = append(methods, stream.StreamName)
-	}
-	require.NotEmpty(t, methods)
 
 	policy := rpcPolicy()
 	for _, method := range methods {
-		require.Equal(t, []string{mtls.APIGateway}, policy["/"+desc.ServiceName+"/"+method], method)
+		require.Equal(t, []string{mtls.APIGateway}, policy[method], method)
 	}
 	require.Len(t, policy, len(methods), "bảng quyền không giữ tên RPC đã bỏ khỏi hợp đồng")
 }

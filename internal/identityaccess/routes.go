@@ -113,6 +113,10 @@ var routeActions = map[string]string{
 	// Gửi lại đưa cảnh báo ra ngoài lần nữa, nên cũng đòi quyền ghi. Dòng trống ở trên để gofmt canh cột riêng.
 	"POST " + integrations.SIEMResendsPath:      integrations.IntegrationsWrite, // Gửi lại cảnh báo của một khoảng.
 	"POST " + integrations.SIEMResendCancelPath: integrations.IntegrationsWrite, // Huỷ lần gửi lại đang chạy.
+	// Máy chủ email (06.22 mục 25): cấu hình và thư thử chỉ cho Administrator, kể cả lượt đọc.
+	"GET " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Cấu hình máy chủ thư.
+	"PUT " + integrations.SMTPPath:      integrations.IntegrationsWrite, // Lưu, bật, tắt.
+	"POST " + integrations.SMTPTestPath: integrations.IntegrationsWrite, // Gửi thư thử.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

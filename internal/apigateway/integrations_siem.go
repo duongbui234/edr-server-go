@@ -20,7 +20,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// siemTestRPCTimeout là hạn của RPC gửi bản thử. Dịch vụ có thể mất 10 giây nối và bắt
+// siemTestRPCTimeout là hạn của RPC gửi bản thử, cả SIEM lẫn thư thử (06.22 mục 21.1, hạn
+// của thư thử ngắn hơn ở Integration Service). Dịch vụ có thể mất 10 giây nối và bắt
 // tay, 1 giây đọc thử, 10 giây ghi và 10 giây chờ SIEM đóng (06.22 mục 4 và 7.4), cộng
 // hai lần ghi kiểm toán. Ngắn hơn WriteTimeout 60 giây của cổng HTTPS để còn trả lời.
 const siemTestRPCTimeout = 45 * time.Second
@@ -29,6 +30,8 @@ const siemTestRPCTimeout = 45 * time.Second
 const (
 	codeIntegrationConflict = "INTEGRATION_VERSION_CONFLICT" // Người khác đã lưu sau bản đang sửa.
 	codeSIEMNotConfigured   = "SIEM_NOT_CONFIGURED"          // Gửi thử khi chưa khai SIEM.
+	codeSMTPNotConfigured   = "SMTP_NOT_CONFIGURED"          // Gửi thử khi chưa khai máy chủ email.
+	codeConsoleOrigin       = "CONSOLE_ORIGIN_REQUIRED"      // Bật email khi chưa khai EDR_API_GATEWAY_ORIGIN.
 )
 
 // siemConfigJSON là thân GET /api/v1/integrations/siem. Không có trường nào mang khoá
@@ -185,6 +188,11 @@ func writeIntegrationError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không tìm thấy lần gửi lại.")
 	case code == codes.FailedPrecondition && reason == integrations.ReasonSIEMNotConfigured:
 		writeError(w, id, http.StatusConflict, codeSIEMNotConfigured, "Chưa khai SIEM. Hãy lưu cấu hình trước khi gửi thử.")
+	case code == codes.FailedPrecondition && reason == integrations.ReasonSMTPNotConfigured:
+		writeError(w, id, http.StatusConflict, codeSMTPNotConfigured, "Chưa khai máy chủ email. Hãy lưu cấu hình trước khi gửi thử.")
+	case code == codes.FailedPrecondition && reason == integrations.ReasonConsoleOriginRequired:
+		writeError(w, id, http.StatusConflict, codeConsoleOrigin,
+			"Chưa khai địa chỉ Web Console (EDR_API_GATEWAY_ORIGIN) nên chưa bật được gửi email.")
 	case code == codes.InvalidArgument && reason == integrations.ReasonValidationFailed:
 		fields := map[string]string{}
 		for _, detail := range status.Convert(err).Details() {

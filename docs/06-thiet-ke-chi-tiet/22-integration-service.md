@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập, chưa có mã.** |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); chưa có hàng gửi.** |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email) |
@@ -49,6 +49,8 @@
 **Thay đổi 28/12/2026** Theo lượt review độc lập thứ tư của phần email (không còn lỗi mức chặn) rồi tự duyệt; mục 1–18 không đổi. (1) **Đã chốt** (tự duyệt, 28/12/2026): `failing_since` tính cả cặp đang thử lại mà quá giờ không ai thử; quy tắc đổi sang "Mọi nhóm" thì người mới nhận mọi mục đang chờ; `insert_pairs` không so trước sau giữa giờ của hai bản; tham số mảng NULL được coi là rỗng; lượt có mốc quá 1 phút trong tương lai được nhả. Sửa theo: mục 20, 22.1, 22.2, 24, 29, 31, 32. (2) Duyệt mục 19–32: mọi điểm Đ có nhãn. Sửa theo: đầu trang, mục 19, [README](README.md), 04.3 v1.27, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, GLOSSARY, ticket 11–18. Chưa sửa theo: `scripts/proto-sync.sh`, `.golangci.yml`, sửa cùng mã.
 
 **Thay đổi 28/12/2026** Ticket 12: hợp đồng email của 06.22 và 06.19 vào `proto/` (tự duyệt, 28/12/2026). (1) Trường `smtp` và `SmtpStatus` chuyển từ khối mục 25.1 sang khối mục 9.1, không đổi nội dung. Sửa theo: mục 9.1, 25.1, `scripts/proto-sync.sh`, `gen/`. Chưa sửa theo: `.golangci.yml`, sửa cùng mã nếu cần luật mới.
+
+**Thay đổi 28/12/2026** Theo ticket 12, khai máy chủ email và gửi thư thử (tự duyệt, 28/12/2026). Đã làm mục 20 (migration `00002`), 21, 24, phần mục 26 về cấu hình, thư thử và thẻ "Email", cùng gói mới `email`. Hàng gửi, `DeliverEmailMatches`, lịch sử và số đo `edr_integration_email_*` chưa có mã. Khác bản đã duyệt: (1) Thư thử dùng hạn riêng: 25 giây cả phiên và 8 giây chờ trả lời sau dấu chấm, không phải 2 phút và 10 phút của mục 21.1, vì API Gateway chỉ chờ 45 giây; máy chủ trả lời chậm hơn thì thư thử báo `CONNECTION_LOST` dù thư có thể vẫn tới. Sửa theo: mục 21.1. (2) Chưa khai máy chủ thì `stale` luôn sai và không có giờ của số liệu. Sửa theo: mục 9.1. (3) `SmtpStatus` thêm `updated_at` (trường 10): mục 26 đòi "giờ cập nhật cuối" khi số liệu cũ mà hợp đồng không có trường nào mang nó. Sửa theo: mục 9.1, `proto/`, `gen/`. (4) Kết quả thăm dò chỉ được ghi khi cấu hình còn đúng bản đã thăm dò (`probe_ok`, `probe_failed` thêm điều kiện theo `smtp_config.version`): không thì lượt thăm dò máy chủ cũ, xong sau khi Administrator lưu máy chủ mới, ghi đè tình trạng của máy chủ mới. Hai câu đã sửa chạy bằng test tích hợp với role runtime. Sửa theo: mục 24. (5) Lab có hai máy chủ thư giả vì một Mailpit chỉ nghe một chế độ: `mail.lab:587` (STARTTLS) và `smtps.lab:465` (TLS ngay). Mailpit v1.35.1 đã thử, giải quyết việc mở 4. Sửa theo: mục 28, 31. Chưa sửa theo: sơ đồ của 04.3 mục 1 và 9.12, vẽ liền khi email cảnh báo gửi được; bài lab khai máy chủ và gửi thử trên `lab-console`, `lab-smoke` thêm cùng hàng gửi (mục 29); số đo của mục 28.
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -125,6 +127,7 @@ Container mới `integration-service`, một binary `edr-integration-service`, d
 | `internal/integrationservice` | gRPC, kho PostgreSQL, ghép các phần |
 | `internal/integrationservice/outbound` | Nối TLS ra ngoài, chặn địa chỉ, mã lỗi (mục 4). Đợt 2, 3 dùng lại |
 | `internal/integrationservice/siem` | Đóng khung syslog, luồng gửi, gửi lại, theo dõi sức khoẻ |
+| `internal/integrationservice/email` | Phiên SMTP (TLS, `AUTH`, mã lỗi) và dựng thư (mục 21, 23). Máy chủ thư giả cho test ở `email/smtptest` |
 | `internal/platform/secretbox` | Mã hoá bằng tệp khoá, chuyển ra từ `internal/agentmanagement` (mục 4.4) |
 | `internal/contract/alertcontract` | Thêm hàm dựng CEF (mục 7), chuyển ra từ `internal/alertmanagement`. Giải điểm (a) của spec: cả hai container được import `internal/contract` |
 | `internal/contract/integrationservicecontract` | Đường dẫn REST, tên quyền, reason lỗi |
@@ -816,7 +819,8 @@ message SmtpStatus {
   uint64 waiting_emails = 6; // Số thư đang chờ: số cặp còn mục pending.
   optional google.protobuf.Timestamp oldest_waiting_at = 7; // Mục pending cũ nhất.
   uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
-  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ.
+  bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
+  optional google.protobuf.Timestamp updated_at = 10; // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
 }
 ```
 
@@ -1265,6 +1269,8 @@ Dùng `net/smtp` của thư viện chuẩn:
 4. Có `username` thì chỉ đăng nhập **sau** TLS, bằng `PLAIN`, không có thì `LOGIN`; máy chủ không nêu cơ chế nào trong hai thì `AUTH_UNSUPPORTED`, không gửi tiếp mà không đăng nhập. Lệnh `AUTH` tự viết qua `c.Text` từ `[]byte` rồi `clear` (`CODING_STANDARDS.md`, "Bí mật trong bộ nhớ"). Không dùng `smtp.PlainAuth` (đòi `string`) hay `smtp.Client.Auth` (ghép mật khẩu đã mã base64 vào một `string` không xoá được). Bản sao còn trong bộ đệm của `bufio` và TLS thì chấp nhận.
 
 Nối có hạn 10 giây; từ lúc nối tới lúc ghi xong dấu chấm kết thúc có hạn 2 phút đặt trên kết nối. Sau dấu chấm, hạn đặt lại **10 phút** chờ trả lời (Đ34): RFC 5321 mục 4.5.3.2.6 nêu mức đó vì hết giờ sớm ở bước này thường sinh nhiều bản. Huỷ ngữ cảnh thì đóng kết nối. Một phiên dài nhất khoảng 12 phút.
+
+Thư thử (mục 26) là ngoại lệ vì có người đang chờ và API Gateway chỉ chờ 45 giây: cả phiên 25 giây, chờ trả lời sau dấu chấm 8 giây.
 
 ### 21.2 Mã lỗi
 
@@ -1805,20 +1811,21 @@ WHERE id = 1 AND (last_probe_at IS NULL OR last_probe_at <= $1::timestamptz - in
 
 ```sql
 -- name: probe_ok
+-- $1: bản cấu hình đã thăm dò; đã lưu bản khác thì kết quả này nói về đích cũ nên không ghi.
 -- Đã báo mà không còn gì chờ thì lượt thăm dò tốt cũng xoá dấu "không tới ai", để đợt sau báo lại được.
 UPDATE smtp_status SET link_failing_since = NULL,
   delivery_failing_since = CASE WHEN alerted AND NOT EXISTS (SELECT FROM email_item WHERE state = 'pending')
     THEN NULL ELSE delivery_failing_since END
-WHERE id = 1;
+WHERE id = 1 AND EXISTS (SELECT FROM smtp_config WHERE id = 1 AND version = $1);
 ```
 
 Thăm dò hỏng chỉ đặt `link_failing_since`, không đặt `delivery_failing_since`: chưa thư nào hỏng.
 
 ```sql
 -- name: probe_failed
--- $1: mã; $2: bây giờ.
-UPDATE smtp_status SET link_failing_since = coalesce(link_failing_since, $2), last_error_code = $1, last_error_at = $2
-WHERE id = 1;
+-- $1: bản cấu hình đã thăm dò, như probe_ok; $2: mã; $3: bây giờ.
+UPDATE smtp_status SET link_failing_since = coalesce(link_failing_since, $3), last_error_code = $2, last_error_at = $3
+WHERE id = 1 AND EXISTS (SELECT FROM smtp_config WHERE id = 1 AND version = $1);
 ```
 
 **Theo dõi.** Mỗi 10 giây, ở mọi bản, không cần khoá gửi, tính "gửi đang hỏng" từ lúc nào:
@@ -1858,7 +1865,8 @@ UPDATE smtp_status SET
   link_failing_since = CASE WHEN link_failing_since > $2 THEN $2 ELSE link_failing_since END, -- Đồng hồ lùi: kéo về bây giờ.
   delivery_failing_since = CASE WHEN delivery_failing_since > $2 THEN $2 ELSE delivery_failing_since END,
   updated_at = $2
-WHERE id = 1;
+WHERE id = 1
+RETURNING alerted; -- Đã báo rồi thì không giành claim_alert nữa.
 ```
 
 `failing_since` cách đây từ 15 phút và chưa báo thì, trong một giao dịch:
@@ -2301,7 +2309,7 @@ Là hằng trong mã: bốn worker (một ưu tiên cặp đang thử lại), h�
 
 Số đo: `edr_integration_email_total{result}` (lượt gửi), `edr_integration_email_items_total{state}` (mục kết thúc), `edr_integration_email_waiting`, `edr_integration_email_oldest_waiting_seconds`, `edr_integration_email_sender_restarts_total` (mất khoá gửi), `edr_integration_email_store_rejected_total`, histogram `edr_integration_email_latency_seconds` (mỗi mục được gửi một lần: từ `topic_at`, giờ broker nhận bản tin, tới lúc máy chủ thư nhận; âm do lệch đồng hồ thì ghi 0; mục không qua topic không tính).
 
-**Lab.** Máy chủ thư giả `mail.lab` chỉ ở mạng `external`, có STARTTLS, TLS ngay và đăng nhập, chứng chỉ do `scripts/lab-env.sh` sinh; đề xuất Mailpit ghim digest (chưa kiểm, mục 31). Test đọc thư qua API của nó từ trong mạng `external`.
+**Lab.** Hai máy chủ thư giả chỉ ở mạng `external`, đều đòi đăng nhập: `mail.lab:587` bắt STARTTLS, `smtps.lab:465` TLS ngay. Cả hai là Mailpit ghim digest; `scripts/lab-env.sh` sinh chứng chỉ và tài khoản vào `deploy/compose/mail-tls/`. `test/integration/integrationservice/smtp_mailpit_test.go` chạy đúng image và các cờ đó rồi gửi thư thử qua. Trên lab, test đọc thư qua API cổng 8025 từ trong mạng `external`.
 
 **Nâng cấp và đường lùi**: thứ tự ở [06.19 mục 25](19-alert-management.md#25-email-cấu-hình-số-đo-triển-khai). Integration Service mới nhận thêm chứng chỉ client `alert-management`, chính sách mTLS theo từng RPC. Lùi Integration Service: mục chờ nằm lại trong database, gửi khi nâng lại nếu còn trong hạn; dòng khớp mới chờ ở Alert Management. Không chạy `goose down`.
 
@@ -2389,7 +2397,7 @@ Seam: biên Integration Service. Một đầu là `DeliverEmailMatches`; đầu 
 | 1 | Không đọc thư trả lại: "đã gửi" chỉ nghĩa là máy chủ nhận. Đề xuất `from_address` là hộp thư có người xem | Mục 22 | Người triển khai |
 | 2 | Cả Integration Service lẫn PostgreSQL của nó ngừng: chỉ còn cảnh báo trên Console, không email, không SIEM. Cần giám sát từ ngoài | Mục 27, [việc mở 6](#17-việc-còn-mở) | Người dùng, khi thêm cảnh báo Prometheus |
 | 3 | Lưu cấu hình SIEM (Đợt 1) chưa đòi `all_groups`; sẽ theo cùng luật với Đ30, sửa ở nhánh khác | Mục 10 | Nhánh sửa SIEM |
-| 4 | Mailpit làm máy chủ thư giả chưa được kiểm (STARTTLS bắt buộc, đăng nhập, API đọc thư) | Mục 28 | Người làm ticket 12 |
+| 4 | Mailpit làm máy chủ thư giả chưa được kiểm (STARTTLS bắt buộc, đăng nhập, API đọc thư). **Đã chốt** (tự duyệt, 28/12/2026): dùng được; v1.35.1 trả 5xx cho `AUTH` và `MAIL` trước STARTTLS, nhận TLS ngay ở chế độ riêng và cho đọc thư qua API (`smtp_mailpit_test.go`) | Mục 28 | |
 | 5 | Cảnh báo "Không gửi được email" gộp theo ngày: đợt hỏng thứ hai trong ngày không sinh cảnh báo mới. **Đã chốt** (tự duyệt, 28/12/2026): giữ giống cảnh báo SIEM đang chạy; người dùng chốt việc mở 12 thì đổi cả hai cùng lúc | Mục 24, [việc mở 12](#17-việc-còn-mở) | |
 | 6 | Người nhận của một quy tắc thấy địa chỉ của nhau ở `To`. **Đã chốt** (tự duyệt, 28/12/2026): mỗi thư một người nhận (Đ24) | Mục 23 | |
 | 7 | Tên tài khoản đứng một mình (không kèm miền, không nằm trong đường dẫn) do người đặt gõ vào tên luật, tên nhóm hay tên quy tắc lọt qua bộ lọc. **Đã chốt** (tự duyệt, 28/12/2026): giữ; không danh sách nào cho biết từ nào là tên tài khoản, và chữ đó do người có quyền đặt tên gõ | Mục 23, Q9 | |

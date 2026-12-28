@@ -104,3 +104,28 @@ if [[ ! -d "$dir/receiver-tls" ]]; then
   mv -T "$tls_stage" "$dir/receiver-tls"
   echo "đã cấp chứng chỉ TLS của bộ nhận SIEM trong $dir/receiver-tls"
 fi
+
+# Chứng chỉ và tài khoản của máy chủ thư giả (LLD 06.22 mục 28): một CA riêng của "tổ chức" và một chứng chỉ
+# tên mail.lab (cổng STARTTLS) và smtps.lab (cổng TLS ngay). EDR chỉ tin CA này khi Administrator nạp nó trên
+# trang Tích hợp. Tệp auth là một dòng "tên:mật khẩu" mà máy chủ thư đọc; mật khẩu sinh ngẫu nhiên, để test
+# đọc từ đúng tệp này. Thư mục riêng, không gộp vào receiver-tls: lab đã có receiver-tls vẫn được cấp thêm.
+if [[ ! -d "$dir/mail-tls" ]]; then
+  tls_stage="$(mktemp -d "$dir/.mail-tls.XXXXXX")"
+  # Lần chạy lỗi không để lại bộ chứng chỉ dở; chạy trọn thì thư mục tạm đã đổi tên, không còn gì xoá.
+  trap 'rm -f "$tls_stage"/* 2>/dev/null; rmdir "$tls_stage" 2>/dev/null || true' EXIT
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+    -subj '/CN=EDR Lab Mail CA' -addext 'basicConstraints=critical,CA:true,pathlen:0' \
+    -addext 'keyUsage=critical,keyCertSign' -keyout "$tls_stage/ca.key" -out "$tls_stage/ca.crt" 2>/dev/null
+  printf 'subjectAltName=DNS:mail.lab,DNS:smtps.lab\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\n' >"$tls_stage/server.ext"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -subj /CN=mail.lab -keyout "$tls_stage/server.key" -out "$tls_stage/server.csr" 2>/dev/null
+  openssl x509 -req -in "$tls_stage/server.csr" -CA "$tls_stage/ca.crt" -CAkey "$tls_stage/ca.key" \
+    -CAcreateserial -days 365 -extfile "$tls_stage/server.ext" -out "$tls_stage/server.crt" 2>/dev/null
+  openssl verify -CAfile "$tls_stage/ca.crt" -verify_hostname mail.lab -purpose sslserver "$tls_stage/server.crt" >/dev/null
+  openssl verify -CAfile "$tls_stage/ca.crt" -verify_hostname smtps.lab -purpose sslserver "$tls_stage/server.crt" >/dev/null
+  printf 'edr-lab:%s\n' "$(rand)" >"$tls_stage/auth"
+  rm "$tls_stage"/{ca.key,ca.srl,server.ext,server.csr}
+  chmod 0444 "$tls_stage"/* # User trong container của máy chủ thư chỉ cần đọc.
+  mv -T "$tls_stage" "$dir/mail-tls"
+  echo "đã cấp chứng chỉ TLS của máy chủ thư giả trong $dir/mail-tls"
+fi

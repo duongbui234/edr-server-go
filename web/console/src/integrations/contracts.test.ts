@@ -8,7 +8,9 @@ import {
 // Thân GET /api/v1/integrations khi chưa ai khai SIEM, đúng như test tích hợp của API Gateway đòi
 // (test/integration/integrationservice/rest_test.go). Hai bên chép cùng một chuỗi để lệch hợp đồng thì đỏ.
 const notConfigured = JSON.parse('{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,'
-  + '"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null}}') as { siem: object };
+  + '"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null},'
+  + '"smtp":{"state":"not_configured","last_success_at":null,"last_error_code":"","last_error_at":null,"failing_since":null,'
+  + '"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null}}') as { siem: object; smtp: object };
 
 describe("hợp đồng tình trạng tích hợp", () => {
   it("đọc được thân khi chưa khai SIEM và gọi đúng tên", () => {
@@ -19,7 +21,7 @@ describe("hợp đồng tình trạng tích hợp", () => {
 
   // Thân thiếu tình trạng hoặc có tình trạng lạ là lỗi, không được vẽ thành một thẻ trống.
   it("từ chối tình trạng không biết", () => {
-    expect(integrationsSchema.safeParse({ siem: { ...notConfigured.siem, state: "unspecified" } }).success).toBe(false);
+    expect(integrationsSchema.safeParse({ ...notConfigured, siem: { ...notConfigured.siem, state: "unspecified" } }).success).toBe(false);
     expect(integrationsSchema.safeParse({}).success).toBe(false);
   });
 });
@@ -27,7 +29,7 @@ describe("hợp đồng tình trạng tích hợp", () => {
 // Dòng đầu thẻ (phiếu 09): không được đọc là đang gửi bình thường khi cảnh báo có thể không tới SIEM.
 describe("dòng đầu của thẻ SIEM", () => {
   // Một SIEM đang gửi và khoẻ; change ghi đè phần cần thử.
-  const card = (change: object) => integrationsSchema.parse({ siem: {
+  const card = (change: object) => integrationsSchema.parse({ ...notConfigured, siem: {
     ...notConfigured.siem, state: "connected", updated_at: "2026-12-28T03:04:06Z", ...change,
   } }).siem;
   const since = "2026-12-28T03:00:00Z";

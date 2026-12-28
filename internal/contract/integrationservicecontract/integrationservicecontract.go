@@ -40,6 +40,18 @@ const (
 	// MaxSIEMBody: trần thân PUT SIEMPath ở API Gateway, đủ cho ba ô PEM sau khi mã
 	// hoá JSON. Trần chung của Gateway (8 KiB) quá nhỏ cho một chuỗi chứng chỉ.
 	MaxSIEMBody = 256 << 10
+
+	// SMTPPath: tuyến REST đọc (GET) và lưu (PUT) cấu hình máy chủ email. Chỉ Administrator
+	// có phạm vi toàn bộ nhóm (06.22 mục 26).
+	SMTPPath = IntegrationsPath + "/smtp"
+	// SMTPTestPath: tuyến REST gửi một thư thử (POST) bằng cấu hình đã lưu.
+	SMTPTestPath = SMTPPath + "/test"
+	// MaxSMTPBody: trần thân PUT SMTPPath ở API Gateway, đủ cho một ô CA tối đa MaxPEM sau
+	// khi mã hoá JSON.
+	MaxSMTPBody = 128 << 10
+	// MaxSMTPPassword: trần mật khẩu SMTP, tính bằng byte. Lệnh AUTH tối đa 12.288 byte
+	// (RFC 4954), nên trần này còn đủ chỗ cho tên đăng nhập và mã base64.
+	MaxSMTPPassword = 1024
 )
 
 // Reason của ErrorInfo trong lỗi Integration Service trả API Gateway.
@@ -51,6 +63,10 @@ const (
 	ReasonResendRunning     = "SIEM_RESEND_RUNNING"     // Đang có một lần gửi lại: mỗi lúc một lần.
 	ReasonResendNotRunning  = "SIEM_RESEND_NOT_RUNNING" // Huỷ một lần đã kết thúc.
 	ReasonResendNotFound    = "SIEM_RESEND_NOT_FOUND"   // Không có lần gửi lại mang ID đó.
+	ReasonSMTPNotConfigured = "SMTP_NOT_CONFIGURED"     // Gửi thư thử khi chưa khai máy chủ email.
+	// ReasonConsoleOriginRequired: bật gửi email khi dịch vụ không biết địa chỉ Web Console
+	// (EDR_API_GATEWAY_ORIGIN), nên thư sẽ không dựng được liên kết.
+	ReasonConsoleOriginRequired = "CONSOLE_ORIGIN_REQUIRED"
 )
 
 // Mã lỗi của từng trường trong VALIDATION_FAILED. Trang Tích hợp đổi mỗi mã thành một
@@ -108,6 +124,28 @@ const (
 	CodeSenderStalled   = "SENDER_STALLED"   // Luồng gửi không ghi nhịp, hoặc còn bản chờ mà không tiến.
 )
 
+// Mã lỗi của một phiên SMTP (06.22 mục 21.2), thêm vào các mã nối ở trên. Đi trong
+// TestSmtpResponse, trong tình trạng và lịch sử gửi; Console đổi thành câu tiếng Việt. Không
+// bao giờ kèm câu trả lời của máy chủ thư: nó thường chứa địa chỉ và IP.
+const (
+	CodeSTARTTLSUnavailable = "STARTTLS_UNAVAILABLE" // Chế độ STARTTLS mà máy chủ không nhận lệnh đó: không gửi rõ.
+	CodeSMTPGreetingFailed  = "SMTP_GREETING_FAILED" // Lời chào hay EHLO không phải 2xx.
+	CodeAuthUnsupported     = "AUTH_UNSUPPORTED"     // Máy chủ không nhận PLAIN lẫn LOGIN.
+	CodeAuthFailed          = "AUTH_FAILED"          // #nosec G101 -- tên một mã lỗi; máy chủ từ chối tên hay mật khẩu.
+	CodeSenderRejected      = "SENDER_REJECTED"      // MAIL FROM bị từ chối.
+	CodeSMTPTemporary       = "SMTP_TEMPORARY"       // Máy chủ chưa nhận, thử lại được.
+	CodeRelayDenied         = "RELAY_DENIED"         // 5.7.x: máy chủ không cho gửi tới người nhận này.
+	CodeRecipientRejected   = "RECIPIENT_REJECTED"   // Người nhận bị từ chối hẳn.
+	CodeMessageRejected     = "MESSAGE_REJECTED"     // Nội dung thư bị từ chối hẳn.
+)
+
+// Cách lên TLS của máy chủ email ở REST và trong kho (cột smtp_config.tls_mode). Không có
+// lựa chọn gửi không mã hoá.
+const (
+	TLSImplicit = "implicit" // TLS ngay từ byte đầu, thường cổng 465.
+	TLSStartTLS = "starttls" // Nối rõ rồi bắt buộc STARTTLS, thường cổng 587 hay 25.
+)
+
 // Hành động ghi kiểm toán của Integration Service (06.22 mục 10).
 const (
 	ActionSIEMSave       = "integration.siem.save"        // Lưu cấu hình SIEM.
@@ -116,7 +154,36 @@ const (
 	// ActionSIEMResend ghi cùng giao dịch tạo lần gửi lại, một bản ghi mỗi lần.
 	ActionSIEMResend       = "integration.siem.resend"
 	ActionSIEMResendCancel = "integration.siem.resend_cancel" // Huỷ một lần gửi lại.
+	ActionSMTPSave         = "integration.smtp.save"          // Lưu cấu hình máy chủ email.
+	ActionSMTPTest         = "integration.smtp.test"          // Ý định gửi thư thử, ghi trước khi nối.
+	ActionSMTPTestResult   = "integration.smtp.test_result"   // Kết quả của thư thử.
 )
+
+// TLSModeName đổi cách lên TLS ở gRPC sang tên ở REST và trong kho. Trả chuỗi rỗng khi giá
+// trị là UNSPECIFIED hay ngoài enum.
+func TLSModeName(mode integrationv1.SmtpTlsMode) string {
+	switch mode {
+	case integrationv1.SmtpTlsMode_SMTP_TLS_MODE_IMPLICIT:
+		return TLSImplicit
+	case integrationv1.SmtpTlsMode_SMTP_TLS_MODE_STARTTLS:
+		return TLSStartTLS
+	default:
+		return ""
+	}
+}
+
+// TLSModeOf là phép ngược của TLSModeName; tên lạ trả UNSPECIFIED, là giá trị mà
+// Integration Service từ chối.
+func TLSModeOf(name string) integrationv1.SmtpTlsMode {
+	switch name {
+	case TLSImplicit:
+		return integrationv1.SmtpTlsMode_SMTP_TLS_MODE_IMPLICIT
+	case TLSStartTLS:
+		return integrationv1.SmtpTlsMode_SMTP_TLS_MODE_STARTTLS
+	default:
+		return integrationv1.SmtpTlsMode_SMTP_TLS_MODE_UNSPECIFIED
+	}
+}
 
 // stateNames là tên tình trạng SIEM ở REST; trang Tích hợp của Console rẽ nhánh theo
 // đúng các chuỗi này.

@@ -299,13 +299,19 @@ func internalIdentities(t *testing.T) (dir string, load func(name string) *mtls.
 	}
 }
 
-// client mở cổng gRPC của Integration Service trên kho của test và trả client gọi
+// client như conn nhưng trả client của IntegrationService.
+func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) integrationv1.IntegrationServiceClient {
+	t.Helper()
+	return integrationv1.NewIntegrationServiceClient(l.conn(t, caller, edits...))
+}
+
+// conn mở cổng gRPC của Integration Service trên kho của test và trả kết nối gọi
 // vào đó bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi
 // lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
-// edits sửa options trước khi dựng, cho test cần chính sách địa chỉ hay DNS khác.
 //
-// edits sửa các tuỳ chọn mặc định của server, như nối luồng gửi vào.
-func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) integrationv1.IntegrationServiceClient {
+// edits sửa các tuỳ chọn mặc định của server trước khi dựng, như chính sách địa chỉ,
+// DNS khác hay nối luồng gửi vào.
+func (l *lab) conn(t *testing.T, caller string, edits ...func(*integrationservice.ServerOptions)) *grpc.ClientConn {
 	t.Helper()
 	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
@@ -332,7 +338,7 @@ func (l *lab) client(t *testing.T, caller string, edits ...func(*integrationserv
 		grpc.WithTransportCredentials(credentials.NewTLS(load(caller).ClientTLS(mtls.IntegrationService))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	return integrationv1.NewIntegrationServiceClient(conn)
+	return conn
 }
 
 // actor là người gọi hợp lệ với vai trò cho trước, như API Gateway gắn sau khi Check.
