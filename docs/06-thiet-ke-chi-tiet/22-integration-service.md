@@ -64,6 +64,8 @@
 
 **Thay đổi 28/12/2026** Ticket 19: thêm phần nguồn IoC vào cuối (mục 33–48) theo Q13, Q22–Q29, Q37–Q40 (người dùng, 27/12/2026). **Bản nháp**, chưa review, chưa duyệt; mục 1–32 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ38, Đ41–Đ48, Đ55 ở mục 33.2; Đ39, Đ40, Đ49–Đ54 ở [06.17 mục 16.2](17-ioc.md#162-các-điểm-duyệt-cùng-lld). Sửa theo: mục 33–48, [06.17 mục 16–32](17-ioc.md#16-tệp-stix-và-danh-sách-của-nguồn-đợt-3-của-phase-5-mục-tiêu-và-ranh-giới), [README](README.md). Chưa sửa theo: mục 3, 9.1, 9.2, [04.3](../03-kien-truc-backend.md) mục 9.11, 11.7 và hình container, [06.19](19-alert-management.md), [06.23](23-danh-tinh-va-quan-tri.md), [GLOSSARY](../../GLOSSARY.md), `scripts/proto-sync.sh`, ticket 20–27; sửa sau khi duyệt.
 
+**Thay đổi 28/12/2026** Sửa phần nguồn IoC theo review độc lập, **bản nháp, chưa duyệt**; mục 1–32 không đổi. Đề xuất của người viết, chưa chốt: (1) giao dịch giao kiểm lại nguồn còn bật; (2) xoá nguồn ghi việc xoá trước rồi mới gọi Detection engine, gọi tới khi được; (3) `Retry-After` không làm gọi dồn; (4) cắt lần giao ở 100.000 giá trị; (5) cảnh báo khi nguồn không còn IoC nào còn hạn. Sửa theo: mục 33.2, 35–40, 41.2, 43–48. Chưa sửa theo: [04.3](../03-kien-truc-backend.md), ticket 20–27; sửa sau khi duyệt.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới

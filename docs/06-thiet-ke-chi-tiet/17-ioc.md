@@ -24,6 +24,8 @@
 
 **Thay đổi 28/12/2026** Ticket 19 của Phase 5: thêm mục 16–32 theo Q10–Q12, Q23–Q26 (người dùng, 27/12/2026). **Bản nháp**, chưa review, chưa duyệt; mục 1–15 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ39, Đ40, Đ49–Đ54 ở mục 16.2; Đ53 đổi một phần Đ5. Sửa theo: mục 16–32, [06.22 mục 33–48](22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới), [README](README.md). Chưa sửa theo: mục 3.4, 7, 8 (còn mô tả chỉ danh sách nhập từ tệp), [06.16](16-detection-engine-va-luat.md), [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md), [GLOSSARY](../../GLOSSARY.md), ticket 20–27; sửa sau khi duyệt.
 
+**Thay đổi 28/12/2026** Sửa phần Đợt 3 theo review độc lập, **bản nháp, chưa duyệt**. Đề xuất của người viết, chưa chốt: (1) tỉ lệ "mất quá nửa" chỉ tính trên IoC đã có trước khi bị giữ (cột `added_while_held`); (2) trần 50.000 không tính giá trị đã có ở danh sách khác; (3) hạn rút xuống dưới 7 ngày là "mất"; (4) đối tượng hỏng chỉ bị đếm, nhiều phiên bản cùng `id` lấy bản mới nhất; (5) hạn gọi 20 giây cho nhập tệp; (6) lệnh `ioc-source` gỡ danh sách mồ côi (mục 21.7). Sửa theo: mục 16.2, 18–21, 25.1, 27, 29, 30. Chưa sửa theo: như dòng trên.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
