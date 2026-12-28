@@ -78,6 +78,8 @@
 
 **Thay đổi 28/12/2026** Làm phần nhóm theo [ticket 14 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/14-quy-tac-theo-nhom-va-nguon.md). (1) **Đã chốt** (tự duyệt, 28/12/2026): một phản hồi cây nhóm bị bỏ khi một lượt đồng bộ khác đã ghi sau lúc nó đọc dấu; không có kiểm này thì lượt đồng bộ của lời lưu quy tắc và vòng 10 giây chạy chồng nhau, và phản hồi cũ đè bản mới. Sửa theo: mục 20. (2) **Đã chốt** (tự duyệt, 28/12/2026): đọc được cây mà không ghi được bản chép cũng tính là lần đồng bộ hỏng, để cảnh báo `integration.group_sync_failed` thấy được. Sửa theo: mục 20. (3) **Đã chốt** (tự duyệt, 28/12/2026): banner cây nhóm cũ trên Console chỉ tính quy tắc theo nhóm **đang bật**, và nói cả trường hợp chưa chép được lần nào. Sửa theo: mục 23. Chưa sửa theo: không có.
 
+**Thay đổi 28/12/2026** Theo [ticket 17 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/17-lich-su-gui-30-ngay.md) (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Trang Quy tắc email có cột "Gửi 24 giờ qua" lấy từ `rule-health` và liên kết tới trang Lịch sử email, giải quyết phần "cột tình trạng gửi" ở (4) của dòng ticket 13 phía trên. Sửa theo: không cần. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.

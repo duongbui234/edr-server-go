@@ -16,8 +16,10 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/siem"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // ServerOptions là những thứ cổng gRPC cần ngoài kho.
@@ -58,8 +60,8 @@ const headTimeout = 5 * time.Second
 
 // Server là cổng gRPC của Integration Service (06.22 mục 9.1): kiểm người gọi, gọi
 // Store và đổi lỗi sang mã gRPC. Không có SQL ở đây. RPC thêm vào hợp đồng mà chưa làm thì
-// rơi về UnimplementedIntegrationServiceServer, trả UNIMPLEMENTED. Ba RPC máy chủ email của
-// EmailAdminService nằm ở emailAdmin, dùng chung các trường dưới đây.
+// rơi về UnimplementedIntegrationServiceServer, trả UNIMPLEMENTED. Các RPC máy chủ email và lịch
+// sử gửi của EmailAdminService nằm ở emailAdmin, dùng chung các trường dưới đây.
 type Server struct {
 	integrationv1.UnimplementedIntegrationServiceServer
 	store      *Store           // Nơi đọc và ghi kho.
@@ -267,14 +269,17 @@ func requireViewer(actor *am.AdminActor) (caller, error) {
 //
 // Lần bị Identity & Access từ chối theo vai trò đã được nó ghi kiểm toán, phép kiểm vai trò ở
 // đây chỉ là lớp thứ hai. Phạm vi nhóm thì chỉ kiểm ở đây, như các cấu hình chung khác.
+//
+// Hai lời từ chối quyền mang reason FORBIDDEN để API Gateway trả 403; thiếu danh tính là lỗi
+// triển khai nên không mang, và Gateway trả 503.
 func requireAdmin(actor *am.AdminActor) (caller, error) {
 	who, err := requireViewer(actor)
 	switch {
 	case err != nil:
 	case actor.GetRole() != auth.RoleAdministrator:
-		err = status.Error(codes.PermissionDenied, "chỉ Administrator được cấu hình tích hợp")
+		err = rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "chỉ Administrator được cấu hình tích hợp")
 	case !actor.GetAllGroups():
-		err = status.Error(codes.PermissionDenied, "cấu hình tích hợp cần phạm vi toàn bộ nhóm")
+		err = rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "cấu hình tích hợp cần phạm vi toàn bộ nhóm")
 	}
 	return who, err
 }

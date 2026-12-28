@@ -28,6 +28,9 @@ const emailSenderLock int64 = 0x4544524d41494c01 // "EDRMAIL" + 1.
 // sweepBatch là số mục nhiều nhất một lần quét hạn đóng.
 const sweepBatch = 1000
 
+// purgeBatch là số dòng lịch sử nhiều nhất một giao dịch dọn xoá.
+const purgeBatch = 1000
+
 // pairKey nhận diện một cặp: quy tắc, người nhận, và loại thư.
 type pairKey struct {
 	rule    uuid.UUID // Quy tắc.
@@ -430,6 +433,29 @@ func (q *emailQueue) rest(ctx context.Context, k pairKey, sendID uuid.UUID, atte
 		return fmt.Errorf("cho cặp gửi email nghỉ: %w", err)
 	}
 	return nil
+}
+
+// purge xoá tối đa purgeBatch mục đã kết thúc trước cutoff, cũ nhất trước, trong một giao dịch
+// (mục 22.5). Mục đang chờ chưa có finished_at nên không bao giờ bị xoá. Xoá mục là quên cả
+// khoá loại trùng của nó: cảnh báo cũ hơn 30 ngày khớp lại thì có email mới.
+//
+// Tham số:
+//   - cutoff: bây giờ trừ hạn lưu, theo đồng hồ của dịch vụ.
+//
+// Trả số dòng đã xoá. Lỗi là lỗi của kho.
+func (q *emailQueue) purge(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, `-- name: purge_history
+DELETE FROM email_item WHERE item_id IN (
+  SELECT item_id FROM email_item WHERE state <> 'pending' AND finished_at < $1 ORDER BY finished_at LIMIT $2)`,
+		cutoff, purgeBatch)
+	if err != nil {
+		return 0, fmt.Errorf("dọn lịch sử email: %w", err)
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("dọn lịch sử email: %w", err)
+	}
+	return deleted, nil
 }
 
 // sweep đóng tối đa sweepBatch mục quá hạn, đã đủ ba lượt không rõ, hay của người đã gỡ; cặp

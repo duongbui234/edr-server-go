@@ -120,6 +120,8 @@
 
 **Thay đổi 28/12/2026** `email_rules.write` đòi phạm vi toàn bộ nhóm, theo thiết kế email đã duyệt (tự duyệt, 28/12/2026, [06.22 Đ30](22-integration-service.md#192-điểm-duyệt-của-phần-gửi)). Sửa theo: mục 1.2. Chưa sửa theo: tuyến REST và RPC của email ở mục 3 cùng OpenAPI nháp, sửa cùng mã của ticket 12, 13 và 17.
 
+**Thay đổi 28/12/2026** Theo ticket 17 của Phase 5 (tự duyệt, 28/12/2026, [06.22 mục 25.3](22-integration-service.md#253-rest)): `POST /email-history/search`, `GET /email-history/{entry_id}` và `GET /email-history/rule-health` đòi `email_rules.write`, đã có mã. Sửa theo: không cần sửa bảng quyền ở mục 1.2. Chưa sửa theo: mục 3 và OpenAPI nháp cho mọi tuyến email.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.

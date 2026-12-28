@@ -52,6 +52,23 @@ const (
 	// MaxSMTPPassword: trần mật khẩu SMTP, tính bằng byte. Lệnh AUTH tối đa 12.288 byte
 	// (RFC 4954), nên trần này còn đủ chỗ cho tên đăng nhập và mã base64.
 	MaxSMTPPassword = 1024
+
+	// EmailHistoryPath: gốc các tuyến lịch sử gửi email (06.22 mục 25.3). Mọi tuyến dưới nó đòi
+	// EmailRulesWrite và phạm vi toàn bộ nhóm, vì dữ liệu là địa chỉ người nhận của mọi nhóm.
+	EmailHistoryPath = "/api/v1/email-history"
+	// EmailHistorySearchPath: tuyến tìm lịch sử. Là POST để địa chỉ người nhận không nằm trong
+	// URL và log truy cập.
+	EmailHistorySearchPath = EmailHistoryPath + "/search"
+	// EmailHistoryEntryID là tên biến đường dẫn mang mã một dòng lịch sử.
+	EmailHistoryEntryID = "entry_id"
+	// EmailHistoryItemPath: tuyến đọc (GET) một dòng kèm các cảnh báo của nó.
+	EmailHistoryItemPath = EmailHistoryPath + "/{" + EmailHistoryEntryID + "}"
+	// EmailRuleHealthPath: tuyến đọc (GET) tình trạng gửi 24 giờ qua của từng quy tắc.
+	EmailRuleHealthPath = EmailHistoryPath + "/rule-health"
+	// DefaultEmailHistoryPage và MaxEmailHistoryPage: số dòng đã kết thúc của một trang lịch sử
+	// khi người gọi không nói, và nhiều nhất.
+	DefaultEmailHistoryPage = 50
+	MaxEmailHistoryPage     = 100
 )
 
 // Reason của ErrorInfo trong lỗi Integration Service trả API Gateway.
@@ -64,6 +81,7 @@ const (
 	ReasonResendNotRunning  = "SIEM_RESEND_NOT_RUNNING" // Huỷ một lần đã kết thúc.
 	ReasonResendNotFound    = "SIEM_RESEND_NOT_FOUND"   // Không có lần gửi lại mang ID đó.
 	ReasonSMTPNotConfigured = "SMTP_NOT_CONFIGURED"     // Gửi thư thử khi chưa khai máy chủ email.
+	ReasonEmailNotFound     = "EMAIL_HISTORY_NOT_FOUND" // Không có dòng lịch sử gửi mang mã đó, hay đã bị dọn.
 	// ReasonConsoleOriginRequired: bật gửi email khi dịch vụ không biết địa chỉ Web Console
 	// (EDR_API_GATEWAY_ORIGIN), nên thư sẽ không dựng được liên kết.
 	ReasonConsoleOriginRequired = "CONSOLE_ORIGIN_REQUIRED"
@@ -167,7 +185,48 @@ const (
 	ActionSMTPSave         = "integration.smtp.save"          // Lưu cấu hình máy chủ email.
 	ActionSMTPTest         = "integration.smtp.test"          // Ý định gửi thư thử, ghi trước khi nối.
 	ActionSMTPTestResult   = "integration.smtp.test_result"   // Kết quả của thư thử.
+	// Ba hành động dưới chỉ ghi khi bị từ chối: đọc thành công không kiểm toán.
+	ActionEmailHistorySearch = "integration.email_history.search"      // Tìm lịch sử gửi.
+	ActionEmailHistoryGet    = "integration.email_history.get"         // Mở một dòng.
+	ActionEmailRuleHealth    = "integration.email_history.rule_health" // Xem tình trạng theo quy tắc.
 )
+
+// Tên kết quả của một dòng lịch sử ở REST và trong kho (06.22 Đ27). Trang Lịch sử email rẽ
+// nhánh theo đúng các chuỗi này.
+const (
+	ResultWaiting           = "waiting"            // Đang chờ gửi.
+	ResultSent              = "sent"               // Máy chủ thư đã nhận.
+	ResultPossiblyDuplicate = "possibly_duplicate" // Đã gửi, có thể người nhận thấy hai bản.
+	ResultFailed            = "failed"             // Không gửi được; lý do ở mã lỗi.
+	ResultTooOld            = "too_old"            // Bỏ vì cảnh báo quá cũ lúc tới nơi.
+	ResultClosed            = "closed"             // Bỏ vì cảnh báo đã đóng.
+	ResultRemoved           = "removed"            // Người nhận đã bị gỡ khỏi quy tắc.
+)
+
+// resultNames nối enum của gRPC với tên ở REST.
+var resultNames = map[integrationv1.EmailResult]string{
+	integrationv1.EmailResult_EMAIL_RESULT_WAITING:            ResultWaiting,
+	integrationv1.EmailResult_EMAIL_RESULT_SENT:               ResultSent,
+	integrationv1.EmailResult_EMAIL_RESULT_POSSIBLY_DUPLICATE: ResultPossiblyDuplicate,
+	integrationv1.EmailResult_EMAIL_RESULT_FAILED:             ResultFailed,
+	integrationv1.EmailResult_EMAIL_RESULT_TOO_OLD:            ResultTooOld,
+	integrationv1.EmailResult_EMAIL_RESULT_CLOSED:             ResultClosed,
+	integrationv1.EmailResult_EMAIL_RESULT_REMOVED:            ResultRemoved,
+}
+
+// EmailResultName đổi kết quả ở gRPC sang tên ở REST. Trả chuỗi rỗng khi giá trị là
+// UNSPECIFIED hay ngoài enum.
+func EmailResultName(result integrationv1.EmailResult) string { return resultNames[result] }
+
+// EmailResultOf là phép ngược của EmailResultName; ok=false khi tên lạ.
+func EmailResultOf(name string) (result integrationv1.EmailResult, ok bool) {
+	for value, known := range resultNames {
+		if known == name {
+			return value, true
+		}
+	}
+	return integrationv1.EmailResult_EMAIL_RESULT_UNSPECIFIED, false
+}
 
 // TLSModeName đổi cách lên TLS ở gRPC sang tên ở REST và trong kho. Trả chuỗi rỗng khi giá
 // trị là UNSPECIFIED hay ngoài enum.

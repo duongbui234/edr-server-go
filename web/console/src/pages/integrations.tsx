@@ -58,10 +58,11 @@ function IntegrationsStatus() {
   return <>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Tích hợp</h1>
-      {/* Lối vào trang Quy tắc email: thanh điều hướng đã đầy. Chỉ Administrator, vì trang đó mang địa chỉ người nhận. */}
-      {session?.role === "administrator" && <Link to="/email-rules" className={buttonVariants({ variant: "outline" })}>
-        Quy tắc email
-      </Link>}
+      {/* Lối vào hai trang về email: thanh điều hướng đã đầy. Chỉ Administrator, vì hai trang mang địa chỉ người nhận. */}
+      {session?.role === "administrator" && <div className="flex flex-wrap gap-2">
+        <Link to="/email-rules" className={buttonVariants({ variant: "outline" })}>Quy tắc email</Link>
+        <Link to="/email-history" className={buttonVariants({ variant: "outline" })}>Lịch sử email</Link>
+      </div>}
     </div>
     {overview.isPending && !failed && <p role="status">Đang tải tình trạng tích hợp…</p>}
     {failed && <div className="grid max-w-xl justify-items-start gap-3">

@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Chưa có lịch sử, `rule-health`, dọn 30 ngày (ticket 17) và bài lab (ticket 18).** |
+| Trạng thái | Đã duyệt (tự duyệt, 28/12/2026), Đợt 1 của Phase 5. Đã có mã: hàm dựng CEF (ticket 02); khung dịch vụ, database, tình trạng "chưa khai" và trang Tích hợp (ticket 03); cấu hình SIEM, bản thử và bộ nhận lab (ticket 04); từ chối sai chứng chỉ và chặn đường vào EDR (ticket 05); luồng gửi cảnh báo và công tắc Bật (ticket 06); đóng sạch theo nhịp, gửi lại khi đứt, nhận ra topic đổi và `lab-siem` (ticket 07); khoảng chưa gửi khi tắt và gửi lại bằng tay (ticket 08); biết SIEM đang hỏng và cảnh báo hệ thống (ticket 09); bài nghiệm thu của Đợt 1 trên lab, chờ CI chạy (ticket 10). **Phần email (mục 19–32, Đợt 2): đã duyệt (tự duyệt, 28/12/2026) sau bốn lượt review độc lập. Đã có mã: máy chủ thư, thư thử, thăm dò, tình trạng và cảnh báo hệ thống (ticket 12); nhận cảnh báo, hàng chờ, gửi ngay và gom, thử lại, hạn 24 giờ, nội dung thư và số đo (ticket 13, gồm phần gửi của ticket 15 và 16). Lịch sử gửi, tình trạng theo quy tắc, việc dọn 30 ngày và phần Console của chúng (ticket 17). Chưa có bài lab (ticket 18).** |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.18, mục 8.1, 9.10 bước 14, 11.7, 12 |
 | Căn cứ | [Spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [ADR 0017](../adr/0017-gui-siem-bang-go-trong-integration-service.md), [kế hoạch, quyết định Q1–Q40 của Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) |
 | Ticket | [01–10](../../.scratch/phase-5-siem-email-tip/issues/01-lld-integration-service-va-siem.md), [11–18](../../.scratch/phase-5-siem-email-tip/issues/11-lld-email.md) (email) |
@@ -53,6 +53,8 @@
 **Thay đổi 28/12/2026** Theo ticket 12, khai máy chủ email và gửi thư thử (tự duyệt, 28/12/2026). Đã làm mục 20 (migration `00002`), 21, 24, phần mục 26 về cấu hình, thư thử và thẻ "Email", cùng gói mới `email`. Hàng gửi, `DeliverEmailMatches`, lịch sử và số đo `edr_integration_email_*` chưa có mã. Khác bản đã duyệt: (1) Thư thử dùng hạn riêng: 25 giây cả phiên và 8 giây chờ trả lời sau dấu chấm, không phải 2 phút và 10 phút của mục 21.1, vì API Gateway chỉ chờ 45 giây; máy chủ trả lời chậm hơn thì thư thử báo `CONNECTION_LOST` dù thư có thể vẫn tới. Sửa theo: mục 21.1. (2) Chưa khai máy chủ thì `stale` luôn sai và không có giờ của số liệu. Sửa theo: mục 9.1. (3) `SmtpStatus` thêm `updated_at` (trường 10): mục 26 đòi "giờ cập nhật cuối" khi số liệu cũ mà hợp đồng không có trường nào mang nó. Sửa theo: mục 9.1, `proto/`, `gen/`. (4) Kết quả thăm dò chỉ được ghi khi cấu hình còn đúng bản đã thăm dò (`probe_ok`, `probe_failed` thêm điều kiện theo `smtp_config.version`): không thì lượt thăm dò máy chủ cũ, xong sau khi Administrator lưu máy chủ mới, ghi đè tình trạng của máy chủ mới. Hai câu đã sửa chạy bằng test tích hợp với role runtime. Sửa theo: mục 24. (5) Lab có hai máy chủ thư giả vì một Mailpit chỉ nghe một chế độ: `mail.lab:587` (STARTTLS) và `smtps.lab:465` (TLS ngay). Mailpit v1.35.1 đã thử, giải quyết việc mở 4. Sửa theo: mục 28, 31. Chưa sửa theo: sơ đồ của 04.3 mục 1 và 9.12, vẽ liền khi email cảnh báo gửi được; bài lab khai máy chủ và gửi thử trên `lab-console`, `lab-smoke` thêm cùng hàng gửi (mục 29); số đo của mục 28.
 
 **Thay đổi 28/12/2026** Theo ticket 13, Integration Service nhận cảnh báo và gửi thư (tự duyệt, 28/12/2026). Đã làm mục 22, 23, phần gửi của mục 27 và 28, trừ việc dọn lịch sử. (1) Mục 22.2: `close_closed` thêm `$7` (notice). Câu cũ cho lượt của cặp thư báo đóng luôn mục cảnh báo đã đóng của cùng quy tắc và người nhận, mà lượt đó không khoá cặp cảnh báo. (2) Mục 23: luật IPv4 ẩn bốn nhóm chữ số dài bao nhiêu cũng được; giới hạn "1–3 chữ số" mâu thuẫn với câu ẩn cả `10.0.19045.3803`. (3) Ghi rõ ba điều mã cần: tên quy tắc rỗng thành "(không tên)" (mục 22.1); `pick_pair` trả thêm tên quy tắc để dựng thư (mục 22.2); lần ghi kết quả đầu tiên không theo việc huỷ phiên (mục 22.3). Sửa theo: mục 22.1, 22.2, 22.3, 23, 32, 04.3 v1.31, danh mục LLD. Chưa sửa theo: `scripts/lab-restore.sh` chưa chạy `mark_restored` cho database của Integration Service (ticket 16, làm cùng bài lab của ticket 18).
+
+**Thay đổi 28/12/2026** Theo ticket 17, lịch sử gửi, tình trạng theo quy tắc và dọn 30 ngày (tự duyệt, 28/12/2026). Thiết kế không đổi trừ: (1) Một đợt quét hạn đóng cả thư báo lẫn thư cảnh báo của một người bằng cùng một `send_id` và giờ, mà hai loại không bao giờ chung thư (Đ15), nên loại thư nằm trong khoá nhóm và khoá phân trang; `rule_health` và số "không gửi được" 24 giờ của thẻ Email cũng đếm theo nó. Sửa theo: mục 25.2, 25.3. (2) `SearchEmailHistory` trả `INVALID_ARGUMENT` theo từng ô cho `recipient`, `rule_id`, `result`, `page_size` như cho `page_token`; mã dòng không còn mục nào là `NOT_FOUND` với lý do `EMAIL_HISTORY_NOT_FOUND`, REST trả 404. Sửa theo: mục 25.2, 25.3 và `email.proto` (chỉ chú thích). (3) Lời đọc lịch sử hay `rule-health` mà Integration Service từ chối (Administrator bị giới hạn nhóm) được ghi kiểm toán; lời bị từ chối theo vai trò thì Identity & Access đã ghi. Đọc được thì vẫn không ghi. Sửa theo: mục 26. (4) Lời từ chối quyền của Integration Service mang lý do `FORBIDDEN`, nên API Gateway trả 403 thay vì 503 cho Administrator bị giới hạn nhóm, ở cả tuyến SIEM và máy chủ email. Sửa theo: mục 26. Chưa sửa theo: bài lab và đo tải của lịch sử (ticket 18).
 
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
@@ -2002,11 +2004,13 @@ service EmailAdminService {
   // TestSmtp gửi một thư thử bằng cấu hình đã lưu. Máy chủ từ chối vẫn trả OK kèm error_code.
   // Lỗi: INVALID_ARGUMENT (địa chỉ), FAILED_PRECONDITION (SMTP_NOT_CONFIGURED), PERMISSION_DENIED, UNAVAILABLE.
   rpc TestSmtp(TestSmtpRequest) returns (TestSmtpResponse);
-  // SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (page_token), PERMISSION_DENIED.
+  // SearchEmailHistory trả một trang lịch sử, mới trước. Lỗi: INVALID_ARGUMENT (recipient, rule_id, result,
+  // page_size, page_token), PERMISSION_DENIED, UNAVAILABLE.
   rpc SearchEmailHistory(SearchEmailHistoryRequest) returns (SearchEmailHistoryResponse);
-  // GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: NOT_FOUND, PERMISSION_DENIED.
+  // GetEmailHistoryItem trả một dòng kèm các cảnh báo của nó. Lỗi: INVALID_ARGUMENT (page_token),
+  // NOT_FOUND (EMAIL_HISTORY_NOT_FOUND), PERMISSION_DENIED, UNAVAILABLE.
   rpc GetEmailHistoryItem(GetEmailHistoryItemRequest) returns (GetEmailHistoryItemResponse);
-  // GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED.
+  // GetEmailRuleHealth trả tình trạng gửi theo quy tắc cho trang Quy tắc email. Lỗi: PERMISSION_DENIED, UNAVAILABLE.
   rpc GetEmailRuleHealth(GetEmailRuleHealthRequest) returns (GetEmailRuleHealthResponse);
 }
 
@@ -2173,7 +2177,7 @@ FROM email_item WHERE state = 'pending';
 -- name: failed_24h
 -- Cho GetOverview. $1: bây giờ trừ 24 giờ. Đếm THƯ, đúng như dòng lịch sử, không đếm cảnh báo.
 SELECT count(*) FROM (SELECT FROM email_item WHERE state = 'failed' AND finished_at >= $1
-  GROUP BY finished_at, send_id, rule_id, address) AS f;
+  GROUP BY finished_at, send_id, rule_id, address, notice_group IS NOT NULL) AS f;
 ```
 
 ```sql
@@ -2182,7 +2186,8 @@ SELECT count(*) FROM (SELECT FROM email_item WHERE state = 'failed' AND finished
 -- ngày) thì không có trong kết quả.
 SELECT rule_id,
   count(DISTINCT (address, notice_group IS NOT NULL)) FILTER (WHERE state = 'pending') AS waiting,
-  count(DISTINCT (finished_at, send_id, address)) FILTER (WHERE state = 'failed' AND finished_at >= $1) AS failed_24h,
+  count(DISTINCT (finished_at, send_id, address, notice_group IS NOT NULL))
+    FILTER (WHERE state = 'failed' AND finished_at >= $1) AS failed_24h,
   count(DISTINCT address) FILTER (WHERE error_code = 'RECIPIENT_REJECTED' AND finished_at >= $1) AS rejected_recipients_24h,
   max(finished_at) FILTER (WHERE state = 'sent') AS last_sent_at
 FROM email_item GROUP BY rule_id;
@@ -2199,9 +2204,9 @@ FROM email_item GROUP BY rule_id;
 | `GET /api/v1/email-history/{entry_id}` | `GetEmailHistoryItem` | `email_rules.write` |
 | `GET /api/v1/email-history/rule-health` | `GetEmailRuleHealth` | `email_rules.write` |
 
-Tìm lịch sử dùng `POST` để địa chỉ người nhận không nằm trong URL và log truy cập. `PUT` SMTP đặt trần thân 128 KiB; mật khẩu đọc thẳng thành `[]byte` như khoá của SIEM. Các mã lỗi chung như mục 9.2.
+Tìm lịch sử dùng `POST` để địa chỉ người nhận không nằm trong URL và log truy cập; thân gồm `recipient`, `rule_id`, `result`, `page_size`, `page_token`, đều bỏ trống được. `PUT` SMTP đặt trần thân 128 KiB; mật khẩu đọc thẳng thành `[]byte` như khoá của SIEM. Các mã lỗi chung như mục 9.2.
 
-Lịch sử có hai phần. Trang đầu kèm mọi dòng đang chờ (tối đa 500), rồi 50 dòng đã kết thúc; trang sau chỉ có dòng đã kết thúc, phân trang theo khoá `(finished_at, send_id, rule_id, address)`. Lọc theo kết quả: "đang chờ" chỉ chạy `search_waiting`, kết quả khác chỉ chạy `search_history`, không lọc thì cả hai.
+Lịch sử có hai phần. Trang đầu kèm mọi dòng đang chờ (tối đa 500), rồi 50 dòng đã kết thúc; trang sau chỉ có dòng đã kết thúc, phân trang theo khoá `(finished_at, send_id, rule_id, address, loại thư)`, với loại thư là `notice_group IS NOT NULL`. Mã trang là khoá đó ở dạng JSON mã base64url; mã trang của một dòng là số `item_id` cuối trang. Lọc theo kết quả: "đang chờ" chỉ chạy `search_waiting`, kết quả khác chỉ chạy `search_history`, không lọc thì cả hai.
 
 ```sql
 -- name: search_waiting
@@ -2219,30 +2224,31 @@ LIMIT $3;
 
 ```sql
 -- name: search_history
--- $1–$4: khoá dòng cuối trang trước (NULL ở trang đầu); $5: địa chỉ (rỗng: mọi); $6: quy tắc (NULL: mọi);
--- $7: kết quả (rỗng: mọi); $8: cỡ trang cộng 1.
-SELECT min(item_id) AS entry_id, finished_at, send_id, rule_id, address, min(rule_name) AS rule_name,
-  min(created_at) AS created_at, bool_and(notice_group IS NOT NULL) AS notice,
+-- $1–$5: khoá dòng cuối trang trước (NULL ở trang đầu); $6: địa chỉ (rỗng: mọi); $7: quy tắc (NULL: mọi);
+-- $8: kết quả (rỗng: mọi); $9: cỡ trang cộng 1.
+SELECT min(item_id) AS entry_id, rule_id, address, notice_group IS NOT NULL AS notice, min(rule_name) AS rule_name,
+  min(created_at) AS created_at, finished_at, send_id,
   count(*) FILTER (WHERE notice_group IS NULL) AS alert_count, max(severity_id) AS top_severity,
   min(state) AS state, min(error_code) AS error_code,
   bool_or(possibly_duplicate OR unknown_count > 0) AS possibly_duplicate
 FROM email_item
 WHERE state <> 'pending'
-  AND ($1::timestamptz IS NULL OR (finished_at, send_id, rule_id, address) < ($1, $2::uuid, $3::uuid, $4::text))
-  AND ($5::text = '' OR address = $5)
-  AND ($6::uuid IS NULL OR rule_id = $6)
-GROUP BY finished_at, send_id, rule_id, address
-HAVING CASE $7::text
+  AND ($1::timestamptz IS NULL
+    OR (finished_at, send_id, rule_id, address, notice_group IS NOT NULL) < ($1, $2::uuid, $3::uuid, $4::text, $5::boolean))
+  AND ($6::text = '' OR address = $6)
+  AND ($7::uuid IS NULL OR rule_id = $7)
+GROUP BY finished_at, send_id, rule_id, address, notice_group IS NOT NULL
+HAVING CASE $8::text
     WHEN '' THEN true
     WHEN 'sent' THEN bool_and(state = 'sent') AND NOT bool_or(possibly_duplicate OR unknown_count > 0)
     WHEN 'possibly_duplicate' THEN bool_and(state = 'sent') AND bool_or(possibly_duplicate OR unknown_count > 0)
-    ELSE bool_or(state = $7) -- failed, too_old, closed, removed.
+    ELSE bool_or(state = $8) -- failed, too_old, closed, removed.
   END
-ORDER BY finished_at DESC, send_id DESC, rule_id DESC, address DESC
-LIMIT $8;
+ORDER BY finished_at DESC, send_id DESC, rule_id DESC, address DESC, (notice_group IS NOT NULL) DESC
+LIMIT $9;
 ```
 
-`GetEmailHistoryItem` đọc mục `entry_id` rồi trả mọi mục cùng nhóm với nó: cùng (`finished_at`, `send_id`, `rule_id`, `address`), hay với mục đang chờ là mọi mục `pending` cùng cặp; 100 mục một trang theo `item_id`. Mục đã đổi trạng thái từ lúc liệt kê thì mở nhóm hiện tại của nó. `GetEmailRuleHealth` dùng câu `rule_health` ở mục 25.2.
+`GetEmailHistoryItem` đọc mục `entry_id` rồi trả mọi mục cùng nhóm với nó: cùng (`finished_at`, `send_id`, `rule_id`, `address`, loại thư), hay với mục đang chờ là mọi mục `pending` cùng cặp; 100 mục một trang theo `item_id`. Mục đã đổi trạng thái từ lúc liệt kê thì mở nhóm hiện tại của nó. `GetEmailRuleHealth` dùng câu `rule_health` ở mục 25.2.
 
 ## 26. Email: quyền, kiểm toán và trang
 
@@ -2260,7 +2266,7 @@ Cấu hình SMTP, lịch sử và tình trạng theo quy tắc (`GetEmailRuleHea
 | `integration.smtp.test` | Địa chỉ thử, host, port | Giao dịch riêng **trước** khi nối |
 | `integration.smtp.test_result` | `accepted`, `error_code` | Sau khi gửi, `context.WithoutCancel` |
 
-Xem lịch sử không ghi kiểm toán, như xem cảnh báo.
+Xem lịch sử không ghi kiểm toán, như xem cảnh báo. Lời đọc bị Integration Service từ chối vì người gọi bị giới hạn nhóm thì ghi `integration.email_history.search`, `.get` hay `.rule_health` (`object_type` `email_history`, `outcome` failure, `reason_code` `forbidden`); lời bị từ chối theo vai trò do Identity & Access ghi. Mọi lời từ chối quyền mang lý do `FORBIDDEN`, để API Gateway trả 403.
 
 **Trang Tích hợp** thêm thẻ "Email":
 
@@ -2275,7 +2281,7 @@ Xem lịch sử không ghi kiểm toán, như xem cảnh báo.
 
 Form (Administrator): địa chỉ, cổng, chế độ TLS (chọn chế độ thì gợi ý cổng 465 hay 587), CA, tên đăng nhập, mật khẩu (hiện "Đã lưu", không hiện lại), địa chỉ gửi, công tắc Bật, ô "Gửi thử tới" và nút gửi thử (chỉ khi không còn thay đổi chưa lưu). Kết quả thử ghi "Máy chủ đã nhận thư mã EDR-TEST-…, kiểm hộp thư", không ghi "thành công".
 
-**Trang Lịch sử email** (`/email-history`, trong `adminRoutes`): bảng gồm giờ, quy tắc, người nhận, số cảnh báo, mức cao nhất, kết quả; lọc theo người nhận (địa chỉ đầy đủ), quy tắc và kết quả; "Tải thêm". Một dòng là một thư tới một người. Mở một dòng thấy danh sách cảnh báo có liên kết, lý do không gửi và số lượt không rõ. Dùng được bằng bàn phím. Trống: "Chưa có email nào trong 30 ngày".
+**Trang Lịch sử email** (`/email-history`, trong `adminRoutes`): bảng gồm giờ, quy tắc, người nhận, số cảnh báo, mức cao nhất, kết quả; lọc theo người nhận (địa chỉ đầy đủ), quy tắc và kết quả; "Tải thêm". Một dòng là một thư tới một người. Mở một dòng thấy danh sách cảnh báo có liên kết, lý do không gửi và số lượt không rõ. Dùng được bằng bàn phím. Trống: "Chưa có email nào trong 30 ngày". Bộ lọc không lên URL, để địa chỉ người nhận không nằm trong lịch sử trình duyệt. Trang mở từ trang Tích hợp và trang Quy tắc email.
 
 ## 27. Email: hành vi khi lỗi
 
@@ -2433,3 +2439,5 @@ Ngày 28/12/2026, sau lượt sửa theo review thứ tư. Các khối được 
 - **Review độc lập:** bốn lượt, mỗi lượt một agent mới. Số lỗi mức chặn: 3, 1, 2 rồi 0. Lượt 4 thêm ba điểm nên sửa và hai điểm nhỏ, đều đã sửa, mỗi điểm một ca ở mục 29; lượt đó cũng chạy 60 giây bốn worker, một luồng nhận, quét và nhả lượt chồng nhau trên PostgreSQL 16.16: không lỗi SQL, không deadlock, không cặp nào kẹt. Chỗ sửa sau lượt 4 chỉ được người viết chạy kịch bản.
 
 **Ticket 13 (28/12/2026).** Mã Go của việc nhận và gửi đã có. Các ca seam 2 của mục 29 cho hai việc đó chạy với PostgreSQL thật và máy chủ SMTP giả ở `test/integration/integrationservice/email_*_test.go`, gồm giết tiến trình ở dòng 5–9 của bảng 22.4 và hai bản cùng chạy; một ca đi từ bản tin ở Alert Management tới hộp thư ở `test/integration/alertmanagement/email_end_to_end_test.go`. Chưa chạy: chờ thật 5 và 11 phút sau dấu chấm (test rút `ReplyTimeout`), bài lab (seam 1), khôi phục bằng `scripts/lab-restore.sh`, lịch sử và `rule-health` (ticket 17).
+
+**Ticket 17 (28/12/2026).** Lịch sử, `rule-health` và việc dọn đã có mã; `search_waiting`, `search_history`, `rule_health` và `purge_history` chạy trên PostgreSQL thật ở `test/integration/integrationservice/email_history_test.go` và `rest_email_history_test.go`, gồm ca dọn khi một dòng cũ đang bị khoá mà thư vẫn đi. Chưa đo lại thời gian của các câu này sau khi thêm loại thư vào khoá.

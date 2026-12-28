@@ -145,7 +145,8 @@ type emailCounts struct {
 }
 
 // EmailCounts đếm thư đang chờ và thư hỏng đóng từ since. Một thư là các mục cùng lượt
-// đóng của một cặp, nên đếm theo nhóm chứ không theo mục.
+// đóng của một cặp và cùng loại (thư cảnh báo hay thư báo), nên đếm theo nhóm chứ không theo
+// mục, khớp số dòng của lịch sử.
 func (s *Store) EmailCounts(ctx context.Context, since time.Time) (emailCounts, error) {
 	var out emailCounts
 	err := s.db.QueryRowContext(ctx, `SELECT count(DISTINCT (rule_id, address, notice_group IS NOT NULL)), min(created_at)
@@ -154,7 +155,8 @@ func (s *Store) EmailCounts(ctx context.Context, since time.Time) (emailCounts, 
 		return emailCounts{}, fmt.Errorf("đếm thư đang chờ: %w", err)
 	}
 	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT FROM email_item
-		WHERE state = 'failed' AND finished_at >= $1 GROUP BY finished_at, send_id, rule_id, address) AS f`, since).
+		WHERE state = 'failed' AND finished_at >= $1
+		GROUP BY finished_at, send_id, rule_id, address, notice_group IS NOT NULL) AS f`, since).
 		Scan(&out.Failed)
 	if err != nil {
 		return emailCounts{}, fmt.Errorf("đếm thư không gửi được: %w", err)
