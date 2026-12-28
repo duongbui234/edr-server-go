@@ -1,6 +1,6 @@
 # 06.17 · IoC: nhập, đối chiếu và cảnh báo
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md). Mục 16–32 (nguồn TAXII và tệp STIX, Đợt 3 của Phase 5) là **Bản nháp**: chưa review, chưa duyệt, chưa có mã.
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q13, Q18 (người dùng, 23/12/2026) và Q33–Q37 (người dùng, 24/12/2026) cho Đợt 6 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 12, chờ duyệt.
 
@@ -21,6 +21,8 @@
 **Thay đổi 26/12/2026** Theo [LLD 9.4 Đ11](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) đã duyệt (người dùng, 26/12/2026). (1) Ba loại sự kiện nay có mã băm nên cũng được đối chiếu: tệp bị cách ly, tệp được khôi phục và chương trình bị chặn. Mã đối chiếu, cột `ioc_keys` và cách gộp không đổi. Sửa theo: mục 4, 6, 11. Chưa sửa theo: không có.
 
 **Thay đổi 27/12/2026** Theo vòng hỏi [Phase 5](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5) (người dùng, 27/12/2026; Q10–Q12, Q22–Q27); chưa có mã. (1) Thêm nguồn IoC kéo tự động, mỗi nguồn giữ một danh sách riêng, và nhập tệp STIX 2.1. (2) IoC đã thu hồi ở danh sách của nguồn chỉ sống lại khi nguồn phát hành phiên bản mới hơn; danh sách nhập từ tệp giữ quy tắc Đ5. (3) Trần cho nguồn. Sửa theo: mục 1, 3.4, việc mở 2. Chưa sửa theo: mục 3.1–3.3, 7, 8, 9 (tệp STIX, lược đồ, RPC, trang), viết ở LLD Đợt 3 của Phase 5.
+
+**Thay đổi 28/12/2026** Ticket 19 của Phase 5: thêm mục 16–32 theo Q10–Q12, Q23–Q26 (người dùng, 27/12/2026). **Bản nháp**, chưa review, chưa duyệt; mục 1–15 không đổi. (1) Đề xuất của người viết, chưa chốt: Đ39, Đ40, Đ49–Đ54 ở mục 16.2; Đ53 đổi một phần Đ5. Sửa theo: mục 16–32, [06.22 mục 33–48](22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới), [README](README.md). Chưa sửa theo: mục 3.4, 7, 8 (còn mô tả chỉ danh sách nhập từ tệp), [06.16](16-detection-engine-va-luat.md), [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md), [GLOSSARY](../../GLOSSARY.md), ticket 20–27; sửa sau khi duyệt.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -545,3 +547,637 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 Trần 512 MiB vì vậy ứng với hơn một triệu cặp (IoC, bản cài) trong một lần đọc gọn, tức một đoạn tối đa 5 phút.
 
 **Đã chạy ở ticket 44 (25/12/2026)**, trên lab Compose: `make lab-smoke` (cảnh báo cho sự kiện trước và sau khi nhập), `make lab-console` (ca IoC, nhập bằng bàn phím) và `scripts/lab-upgrade-phase3-dot5.sh` (thứ tự triển khai và đường lùi ở mục 10). Lượt này chạy phần còn thiếu của mục 11: đối chiếu qua agent giả lập và Vector.
+
+## 16. Tệp STIX và danh sách của nguồn (Đợt 3 của Phase 5): mục tiêu và ranh giới
+
+Phần này (mục 16–32) là **bản nháp**, ticket 19. Phần kéo từ server TAXII nằm ở [06.22 mục 33–48](22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới). Ở đây là ba việc của Detection engine: đọc STIX, giữ danh sách của nguồn, và đối chiếu lùi khi danh sách đổi liên tục. Chỗ nào mục 1–15 nói khác về danh sách của nguồn thì mục này thắng.
+
+**Người dùng làm được:** Administrator và SOC Analyst nhập tệp STIX 2.1, thấy số nhận và số bỏ qua theo lý do rồi mới bấm Nhập; thấy danh sách của mỗi nguồn trên trang IoC; thu hồi một IoC báo nhầm mà lần kéo sau không đưa nó trở lại.
+
+**Khó nhất:** danh sách của nguồn được thay hằng giờ, không ai xem trước. Một lần thay sai (nguồn trả rỗng, bản kéo dở, giá trị đã thu hồi sống lại) làm mất hoặc làm nhiễu phát hiện mà không ai biết. Vì vậy các chốt nằm ở Detection engine, nơi giữ danh sách đang được đối chiếu.
+
+**Ngoài phạm vi:** tên miền, URL, dải IP (vẫn như Q33); mẫu STIX có điều kiện đi kèm; quan hệ (`relationship`), lần thấy (`sighting`); suy mức độ từ `confidence`.
+
+| Nhu cầu (spec Phase 5) và điểm phải quyết | Mục |
+| --- | --- |
+| 43: IoC đã thu hồi không sống lại | 23 |
+| 45: nguồn trả gần rỗng thì giữ danh sách cũ | 21.3 |
+| 46: nguồn quá lớn không chiếm chỗ của danh sách nhập tay | 21.4 |
+| 49, 50, 51: nhập tệp STIX, thấy số bỏ qua, bỏ IoC có điều kiện | 18, 19 |
+| Further Notes (e): trần tệp STIX | 19 |
+| Further Notes (f): việc đối chiếu lùi chồng nhau | 22 |
+
+### 16.1 Đã chốt
+
+| Q | Quyết định |
+| --- | --- |
+| 10 | IoC đã thu hồi ở danh sách của nguồn chỉ có hiệu lực lại khi nguồn phát hành phiên bản mới hơn. Danh sách nhập từ tệp giữ quy tắc cũ |
+| 11 | Mỗi nguồn giữ một danh sách riêng, không nhập đè bằng tệp được |
+| 12 | Nhập được tệp STIX 2.1 bằng tay |
+| 23 | Mã băm mức Cao, IP mức Trung bình. Hạn là `valid_until`, thiếu thì `modified` cộng số ngày hiệu lực (mặc định 90) |
+| 24 | Mỗi nguồn mặc định tối đa 20.000 IoC, tổng các nguồn 40.000, trong trần chung 50.000. Vượt thì giữ phần mới nhất và ghi rõ đã bỏ bao nhiêu |
+| 25 | Lần kéo làm mất quá nửa danh sách thì chờ Administrator xác nhận; trong lúc chờ, danh sách cũ vẫn được đối chiếu |
+| 26 | IoC có nhiều điều kiện nối bằng "và" thì bỏ qua và đếm. Chỉ nhận một giá trị, hoặc nhiều giá trị nối bằng "hoặc" |
+
+### 16.2 Các điểm duyệt cùng LLD
+
+**Đề xuất của người viết, chưa chốt** cả các điểm dưới đây. Số điểm nối tiếp [06.22 mục 33.2](22-integration-service.md#332-các-điểm-duyệt-cùng-lld) (Đ38, Đ41–Đ48).
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ39 | Đọc STIX và chuẩn hoá giá trị nằm ở thư viện chung `internal/iocread`, Detection engine và Integration Service cùng dùng (mục 18.1) | Chép quy tắc sang hai nơi; sửa một bên thì "kéo thử" nói khác "nạp thật" |
+| Đ40 | Chốt "mất quá nửa" nằm ở Detection engine và áp cho **mọi** lần giao, không riêng kéo đêm. "Mất" gồm cả giá trị bị rút hạn xuống dưới 24 giờ. Khi giữ lại, IoC mới của bản đó **vẫn được thêm**; chỉ việc gỡ và rút hạn bị hoãn (mục 21.3) | Nguồn hỏng gỡ hàng loạt trong lần kéo giờ thì không bị chặn. Hoãn cả phần mới thì IoC mới nhất không được canh tới khi có người bấm |
+| Đ49 | Tệp STIX tối đa 16 MiB, 20.000 đối tượng, 10.000 giá trị; mỗi bản Detection engine đọc một tệp STIX một lúc (mục 19) | Giữ 3 MiB thì tệp 10.000 IoC không vào được |
+| Đ50 | Mẫu STIX: `IN (…)` coi như nhiều phép bằng nối "hoặc"; IPv4 `/32` và IPv6 `/128` là một IP; khoá băm không phân biệt hoa thường và dấu gạch; trong mẫu nối "hoặc", nhánh loại chưa hỗ trợ bị bỏ còn nhánh kia vẫn nhận (mục 18.3) | Nhiều nguồn thật bị bỏ gần hết |
+| Đ51 | Không dùng `valid_from`: IoC có hiệu lực ngay khi vào danh sách | IoC công bố trước giờ `valid_from` không được canh trong khoảng đó |
+| Đ52 | Giá trị mới gộp vào việc đối chiếu lùi còn phủ đủ 7 ngày; mỗi lúc chỉ chạy một việc `ioc` (mục 22) | Mỗi lần giao một việc 7 ngày; nhiều nguồn làm việc dồn và chậm quét bù của luật khác |
+| Đ53 | Thu hồi từ một dòng của danh sách nguồn chỉ thu hồi ở danh sách đó; thu hồi từ dòng của danh sách tệp giữ Đ5 (mọi danh sách) (mục 23). **Đổi một phần Đ5 đã chốt**, theo ticket 24 | Giữ nguyên Đ5: một lần bấm tắt ở mọi nơi, và tiêu chí của ticket 24 phải sửa |
+| Đ54 | Trần tổng 40.000 chia theo đến trước: nguồn đã có không mất chỗ vì nguồn khác lớn lên (mục 21.4) | Chia đều thì thêm một nguồn làm IoC của nguồn cũ rơi khỏi danh sách |
+
+## 17. Ví dụ xuyên suốt của Đợt 3 (phần danh sách)
+
+Cùng tổ chức và giờ với [06.22 mục 34](22-integration-service.md#34-nguồn-ioc-ví-dụ-xuyên-suốt).
+
+```text
+10:00  quantri bật nguồn "CERT-A". Lần kéo đầu giao 1.180 giá trị. Detection engine tạo
+       danh sách "CERT-A", cả 1.180 là mới: tạo việc đối chiếu lùi R1 (7 ngày).
+10:01  R1 ra cảnh báo mức Cao: KT-05 đã chạy tệp có mã băm này hôm 22/12.
+11:00  Lần kéo giờ: 12 giá trị mới. R1 đã xong, tạo việc R2 cho 12 giá trị.
+11:30  an.ktv thu hồi IP 203.0.113.9 ở dòng của "CERT-A": báo nhầm. Ghi phiên bản 08:12.
+12:00  Lần kéo giờ: nguồn vẫn đưa IP đó, phiên bản 08:12. Nó vẫn là đã thu hồi.
+02:00  Kéo đêm: server của CERT-A trả 3 đối tượng. Danh sách đang đối chiếu 1.191 giá trị
+       (1.180 + 12 − 1 đã thu hồi), bản mới mất 1.188. Detection engine thêm phần mới,
+       không gỡ gì, trả "giữ lại". Administrator được hỏi.
+```
+
+## 18. Đọc STIX và chuẩn hoá giá trị
+
+Một quy tắc dùng chung cho tệp nhập tay và cho nguồn (Q26). Nguồn chỉ khác ở chỗ đối tượng tới từ server thay vì từ tệp.
+
+### 18.1 Thư viện `internal/iocread` (Đ39)
+
+`internal/iocread` là thư viện thuần (không giữ dữ liệu, không gọi mạng), theo cách `internal/pipe` và `internal/eventread` của [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md). Nó gồm ba phần:
+
+| Phần | Việc | Ai gọi |
+| --- | --- | --- |
+| Giá trị | Chuẩn hoá và kiểm một mã băm hay IP theo mục 3.2 (chuyển nguyên từ `normalizeIoc` của `internal/detectionengine/iocfile.go`), trả loại hoặc mã lý do | Nhập CSV, thu hồi, loại trừ, STIX, nguồn |
+| Đối tượng | Đọc một đối tượng `indicator` thành: ID, `modified`, đã thu hồi, `valid_until`, tên, danh sách giá trị, danh sách lý do bỏ qua | Nhập tệp STIX (Detection engine), kéo và kéo thử (Integration Service) |
+| Mẫu | Phân tích chuỗi `pattern` (mục 18.3) | Phần đối tượng |
+
+`.golangci.yml` thêm dòng cho phép `internal/iocread` cho Detection engine và Integration Service; thư viện không import container nào.
+
+### 18.2 Đối tượng `indicator`
+
+**STIX** là khuôn JSON để trao đổi tin tình báo về mối đe doạ. Một **chỉ dấu** (`indicator`) mang một `pattern`, tức câu điều kiện mô tả thứ cần tìm. Đối tượng loại khác (`identity`, `marking-definition`, `relationship`…) không phải IoC: đếm vào "đối tượng khác", không đếm là bỏ qua.
+
+Xét theo đúng thứ tự dưới đây; gặp lý do đầu tiên thì dừng với đối tượng đó.
+
+| Thứ tự | Điều kiện | Mã lý do | Đếm theo |
+| --- | --- | --- | --- |
+| 1 | Thiếu `id`, `modified` hay `pattern`, sai kiểu JSON, hoặc `id` dài quá 100 ký tự | `BAD_OBJECT` | Chỉ dấu |
+| 2 | `spec_version` khác `"2.1"` | `NOT_STIX_21` | Chỉ dấu |
+| 3 | `revoked: true` | `REVOKED` | Chỉ dấu |
+| 4 | `pattern_type` khác `"stix"` | `PATTERN_TYPE` | Chỉ dấu |
+| 5 | `pattern` dài quá 65.536 byte, hơn 1.000 giá trị, hoặc ngoặc lồng quá 16 tầng | `PATTERN_TOO_LONG` | Chỉ dấu |
+| 6 | Có ký hiệu không đọc được | `PATTERN_SYNTAX` | Chỉ dấu |
+| 7 | Có `AND`, `FOLLOWEDBY`, `NOT`, `EXISTS`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `MATCHES`, `ISSUBSET`, `ISSUPERSET`, hay bộ định ngữ `WITHIN`, `REPEATS`, `START`, `STOP` | `PATTERN_CONDITION` | Chỉ dấu |
+| 8 | Không khớp ngữ pháp ở mục 18.3 | `PATTERN_SYNTAX` | Chỉ dấu |
+| 9 | Một nhánh có đường dẫn không thuộc mục 18.3 (tên miền, URL, SHA-512…) | `VALUE_TYPE_UNSUPPORTED` | Giá trị |
+| 10 | Mã băm sai độ dài hay ký tự, IP sai, dải CIDR, IPv6 ghi dưới `ipv4-addr` hay ngược lại | `VALUE_INVALID` | Giá trị |
+| 11 | IP nội bộ, IP không đối chiếu được, mã băm của tệp rỗng (mục 3.2) | `IP_INTERNAL`, `IP_UNMATCHABLE`, `HASH_EMPTY_FILE` | Giá trị |
+
+Kết quả đọc nói hai số tách nhau: số **chỉ dấu** bị bỏ cả đối tượng, và số **giá trị** bị bỏ trong những đối tượng được nhận. Bước 7 đứng trước bước 8 để mẫu đúng cú pháp nhưng có điều kiện không bị báo là "sai cú pháp".
+
+`valid_from` không dùng (Đ51). Trường lạ bỏ qua.
+
+### 18.3 Mẫu được nhận
+
+```text
+mẫu        = quan-sát { "OR" quan-sát }
+quan-sát   = "[" so-sánh "]" | "(" mẫu ")"
+so-sánh    = mục { "OR" mục }
+mục        = đường-dẫn "=" chuỗi
+           | đường-dẫn "IN" "(" chuỗi { "," chuỗi } ")"
+           | "(" so-sánh ")"
+```
+
+| Đường dẫn được nhận | Giá trị |
+| --- | --- |
+| `file:hashes.'SHA-256'`, `file:hashes.'SHA-1'`, `file:hashes.MD5` | 64, 40, 32 ký tự hex đúng với khoá. Khoá so không phân biệt hoa thường, bỏ dấu gạch, có nháy hay không (Đ50) |
+| `ipv4-addr:value`, `ipv6-addr:value` | Một IP đúng họ; đuôi `/32` (IPv4) và `/128` (IPv6) được cắt (Đ50) |
+
+Chuỗi nằm trong nháy đơn, `\'` và `\\` là ký tự thoát. Từ khoá viết hoa theo STIX. "Hoặc" nghĩa là mỗi nhánh tự nó đã là dấu hiệu, nên nhận riêng từng nhánh được; "và" nghĩa là một mình nhánh đó chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Bộ phân tích đệ quy có giới hạn tầng, không cấp bộ nhớ theo độ sâu của dữ liệu vào, và có fuzz.
+
+### 18.4 Mức độ, hạn và mô tả
+
+| Trường của IoC | Tệp STIX nhập tay | Nguồn |
+| --- | --- | --- |
+| Mức độ | Theo loại: mã băm Cao (4), IP Trung bình (3), như CSV không ghi cột `severity` | Theo loại, Administrator sửa cho từng nguồn |
+| Hạn | `valid_until`; thiếu thì `modified` cộng 90 ngày. `modified` ở tương lai thì lấy giờ nhập | `valid_until`; thiếu thì `modified` cộng số ngày của nguồn. `modified` muộn hơn lần đầu thấy phiên bản đó thì lấy lần đầu thấy, để hạn không trôi mỗi lần kéo |
+| Mô tả | `name`, thiếu thì `description`; ký tự điều khiển thành dấu cách; cắt 500 ký tự | Như trái |
+| Trùng giá trị | Gộp: hạn muộn nhất, mô tả của `modified` mới nhất | Như trái; phiên bản của giá trị là `modified` lớn nhất |
+
+Đã hết hạn: tệp vẫn nhập như dòng CSV hết hạn (Đ6) và tóm tắt nói có bao nhiêu. Nguồn không thêm mới giá trị đã hết hạn, để chúng không chiếm trần; kéo thử và trang Tích hợp đếm chúng dưới mã `EXPIRED`.
+
+## 19. Nhập tệp STIX
+
+Đi cùng đường với CSV (Q12): kiểm trước (`dry_run`), so với bản đang có của danh sách, gõ lại tên khi bỏ quá nửa, thay trọn danh sách trong một giao dịch, kiểm toán, đối chiếu lùi, quy tắc thu hồi của tệp. Khác hai điểm: IoC không hỗ trợ bị **bỏ qua** thay vì làm hỏng cả tệp, và trần lớn hơn (Further Notes (e), Đ49).
+
+| Trần | Giá trị | Vì sao |
+| --- | --- | --- |
+| Kích thước tệp | 16 MiB | Ước lượng, chưa đo: một chỉ dấu STIX khoảng 0,5–1,5 KB, nên 10.000 IoC là 5–15 MB |
+| Đối tượng trong `objects` | 20.000 | Tệp có cả đối tượng không phải chỉ dấu |
+| Giá trị nhận | 10.000 | Cùng trần dòng của CSV (Q35) |
+| JSON lồng nhau | 32 tầng | Chặn tệp dựng để ăn bộ nhớ; STIX thật rất nông |
+| Số tệp đang đọc | 1 mỗi bản Detection engine | Giữ bộ nhớ có trần; lượt thứ hai nhận `IOC_IMPORT_BUSY` |
+
+Server gRPC của Detection engine nâng `MaxRecvMsgSize` lên 17 MiB (mặc định 4 MiB). API Gateway giới hạn thân yêu cầu theo `format`: 3 MiB cho CSV, 16 MiB cho STIX. `ReadTimeout` 30 giây của cổng HTTPS giữ nguyên, nên tải 16 MiB cần đường ≥ 4,3 Mbit/s.
+
+**Cả tệp bị từ chối** khi:
+
+| Mã | Khi |
+| --- | --- |
+| `STIX_NOT_JSON` | Không phải JSON UTF-8 |
+| `STIX_NOT_BUNDLE` | Không phải đối tượng `{"type":"bundle","objects":[…]}` |
+| `STIX_VERSION` | Bundle có `spec_version` khác `"2.1"` (tức STIX 2.0) |
+| `STIX_TOO_DEEP`, `STIX_TOO_MANY_OBJECTS`, `STIX_TOO_MANY_VALUES` | Vượt trần ở trên |
+| `STIX_NO_VALUES` | Không còn giá trị nào được nhận. Nhập một danh sách rỗng là xoá nó mà không nói |
+
+Tệp quá kích thước thì API Gateway trả 413 như CSV. Các mã còn lại đi trong `IocFileError` với `line = 0`, giống lỗi "cả tệp" của CSV.
+
+**Kết quả kiểm** thêm vào `IocImportSummary`: số chỉ dấu, số đối tượng khác, số bỏ qua theo từng mã, và 100 ví dụ đầu (`line` là thứ tự đối tượng trong `objects`, `value` là `pattern` cắt 64 ký tự).
+
+## 20. Dữ liệu
+
+Migration `00007_ioc_nguon.sql` của Detection engine. Nằm trọn trong ticket 22, gồm cả bảng thu hồi, vì migration đã phát hành thì không sửa.
+
+```sql
+-- +goose Up
+-- ALTER chờ khoá độc quyền; quá 5 giây thì bỏ, không chặn các lượt quét đang xếp hàng sau.
+SET LOCAL lock_timeout = '5s';
+
+-- source_id: nguồn IoC sở hữu danh sách, do Integration Service sinh. NULL: danh sách nhập từ tệp.
+-- Không có khoá ngoại: nguồn nằm ở database của service khác.
+ALTER TABLE ioc_list ADD COLUMN source_id uuid;
+-- Mỗi nguồn đúng một danh sách (Q11). Chỉ mục một phần để danh sách tệp (NULL) không bị tính.
+CREATE UNIQUE INDEX ioc_list_source ON ioc_list (source_id) WHERE source_id IS NOT NULL;
+
+-- source_version: `modified` lớn nhất của các đối tượng STIX mang giá trị này, do nguồn đặt.
+-- NULL với danh sách tệp. Dùng để biết một lần giao sau có phải phiên bản mới hơn lúc thu hồi.
+ALTER TABLE ioc_entry ADD COLUMN source_version timestamptz;
+
+-- Trí nhớ thu hồi của danh sách nguồn (Q10). Tách khỏi ioc_entry vì lần kéo đêm có thể bỏ
+-- giá trị rồi đêm sau đưa lại: dấu thu hồi phải còn đó.
+CREATE TABLE ioc_source_revocation (
+  list_id         uuid NOT NULL REFERENCES ioc_list ON DELETE CASCADE,          -- Danh sách của nguồn.
+  value           text NOT NULL CHECK (length(value) BETWEEN 2 AND 64),         -- Giá trị đã chuẩn hoá.
+  revoked_version timestamptz NOT NULL,                                         -- source_version lúc thu hồi.
+  revoked_at      timestamptz NOT NULL,                                         -- Để chép lại vào dòng khi giá trị được thêm lại.
+  revoked_by      text NOT NULL,                                                -- Tên đăng nhập người thu hồi.
+  revoke_reason   text NOT NULL CHECK (length(revoke_reason) BETWEEN 1 AND 500),
+  PRIMARY KEY (list_id, value)
+);
+
+-- Nguồn đã xoá. Một lần giao cũ tới muộn, hay Integration Service khôi phục về bản cũ, không
+-- được tạo lại danh sách mà không ai còn quản.
+CREATE TABLE ioc_source_tombstone (
+  source_id  uuid PRIMARY KEY,                    -- ID nguồn không bao giờ dùng lại.
+  deleted_at timestamptz NOT NULL DEFAULT now()
+);
+
+REVOKE ALL ON ioc_source_revocation, ioc_source_tombstone FROM PUBLIC, detection_engine_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ioc_source_revocation TO detection_engine_runtime;
+GRANT SELECT, INSERT ON ioc_source_tombstone TO detection_engine_runtime; -- Không sửa, không xoá.
+
+-- +goose Down
+SET LOCAL lock_timeout = '5s';
+-- Danh sách của nguồn thành danh sách thường thì SOC xoá được nhưng không ai cập nhật: xoá luôn.
+DELETE FROM ioc_list WHERE source_id IS NOT NULL;
+DROP TABLE ioc_source_tombstone, ioc_source_revocation;
+ALTER TABLE ioc_entry DROP COLUMN source_version;
+ALTER TABLE ioc_list DROP COLUMN source_id;
+```
+
+Dữ liệu sẵn có: hai cột thêm vào đều cho phép NULL, không backfill. `ioc_list` chỉ vài chục dòng nên tạo chỉ mục trong giao dịch là đủ nhanh.
+
+Danh sách của nguồn điền giá trị giữ chỗ cho các cột của tệp (`file_name` rỗng, `file_sha256` 32 byte 0, `imported_by` là UUID toàn 0, `imported_by_name` = `integration-service`), để bản cũ vẫn đọc được khi lùi phiên bản.
+
+Ai xoá: dòng hết hạn quá 30 ngày do lượt dọn sẵn có (mục 9); `ioc_source_revocation` đi theo danh sách; `ioc_source_tombstone` giữ mãi (vài dòng mỗi lần xoá nguồn).
+
+## 21. Danh sách của nguồn: nạp, chốt chặn và trần
+
+### 21.1 Một lần giao
+
+Integration Service giao **trọn nội dung** nguồn đang có, không giao phần thay đổi (Đ38). Giao lại cùng nội dung không đổi gì, nên mất phản hồi, gửi lại, hay Detection engine khôi phục về bản cũ đều tự lành ở lần giao kế.
+
+`ApplySourceIocList` là stream từ client (mục 25.1): một thông điệp đầu (ID, tên, trần, số giá trị), rồi các khối tối đa 2.000 giá trị, tổng tối đa 100.000. Detection engine nhận đủ, kiểm số đếm khớp đầu stream và kiểm lại từng giá trị bằng `iocread`, **trước khi** mở giao dịch. Sai số đếm hay một giá trị không đúng dạng chuẩn thì từ chối cả lần giao: đó là lỗi phần mềm, phải thấy được.
+
+Trong một giao dịch:
+
+1. Khoá dòng luật "Đối chiếu IoC" (`lockIocRule`, mục 3.4). Thu hồi, loại trừ và nhập tệp xếp hàng cùng khoá này.
+2. Nguồn có trong `ioc_source_tombstone` thì trả `IOC_SOURCE_DELETED`.
+3. Tìm danh sách theo `source_id`; chưa có thì tạo. Tên danh sách là tên nguồn, đổi tên nguồn thì đổi theo; trùng tên danh sách khác thì trả `IOC_LIST_NAME_TAKEN`.
+4. Đọc các dòng của danh sách, số của danh sách khác, trí nhớ thu hồi.
+5. Xoá trí nhớ của giá trị có phiên bản mới hơn lúc thu hồi (mục 23).
+6. Tính kế hoạch trong Go (mục 21.2): giữ gì, thêm gì, sửa gì, gỡ gì.
+7. Ghi đúng phần thay đổi; tạo hay nối việc đối chiếu lùi (mục 22).
+8. Có thay đổi về thứ được đối chiếu thì tăng `rule.change_seq`, tăng `revision` và ghi kiểm toán `ioc.source_apply`. Không đổi gì thì không ghi gì: lượt quét đang chạy không bị bỏ.
+
+Khoá ở bước 1 làm lượt ghi kết quả của đối chiếu phải chờ. Đo ở [06.22 mục 48](22-integration-service.md#48-nguồn-ioc-kiểm-tra-bản-nháp): đọc 20.000 dòng mất vài chục mili-giây, lần đầu ghi 20.000 giá trị cùng việc đối chiếu lùi mất khoảng 1 giây. Chờ không làm mất phát hiện: lát đang đọc được đọc lại bằng danh sách mới.
+
+### 21.2 Kế hoạch ghi
+
+Hàm thuần `planSourceApply`, có test theo bảng. Ký hiệu:
+
+- `E⁺`: dòng chưa hết hạn của danh sách. `C`: phần của `E⁺` **đang được đối chiếu** (chưa thu hồi, không bị loại trừ).
+- `I`: mọi giá trị được giao; `I⁺`: phần chưa hết hạn.
+- `room`: chỗ của nguồn này (mục 21.4).
+
+```text
+lost = {v ∈ C : v ∉ I⁺, hoặc hạn mới sớm hơn hạn đang giữ và còn dưới 24 giờ}   # mục 21.3
+held = 2·|lost| > |C|  và  |lost| > accept_removal_up_to
+
+nếu held:
+    K = (I⁺ ∩ E⁺) − lost                      # có ở cả hai: cập nhật
+    R = E⁺ − K                                # nguồn bỏ, báo hết hạn hay rút hạn: để nguyên, không ghi
+    N = I⁺ − E⁺, xếp theo phiên bản mới trước, rồi theo giá trị
+    đích = K ∪ R ∪ (max(0, room − |E⁺|) phần tử đầu của N)
+    không xoá gì, không rút hạn dòng nào của R
+    ghi = dòng mới, và dòng của K có khác
+ngược lại:
+    đích = room phần tử đầu của I⁺ (phiên bản mới trước, rồi theo giá trị)
+    xoá  = E⁺ − đích − (I − I⁺)               # nguồn báo hạn đã qua thì sửa hạn, không xoá
+    ghi  = dòng mới hoặc khác trong đích, cùng giá trị của (I − I⁺) đang có dòng (sửa hạn)
+dropped = |I⁺| − |I⁺ ∩ đích|                  # số bị bỏ vì trần, hiện ở trang Tích hợp
+```
+
+### 21.3 Chốt "mất quá nửa" (Đ40)
+
+- Đúng một nửa thì áp như thường. Danh sách đang rỗng thì không có gì để giữ.
+- Bản rỗng từ nguồn mất 100% nên luôn bị giữ.
+- Bị trần cắt **không** phải là mất: `lost` tính trên mọi giá trị được giao, kể cả phần không vào được danh sách.
+- Nguồn sửa hạn về quá khứ, hay rút xuống còn dưới 24 giờ, cũng là mất: một server ghi sai `valid_until` không được tắt cả danh sách mà không ai biết. Hạ số ngày hiệu lực của nguồn vì vậy cũng có thể bị giữ lại, và Administrator xác nhận.
+- IoC đã hết hạn tự nhiên không tính vào `C`, nên nguồn bỏ chỉ dấu cũ không làm giữ lại.
+- `accept_removal_up_to` bằng 0 ở mọi lần giao thường. Khi Administrator xác nhận, nó bằng đúng số người đó đã thấy; lúc áp mà số mất lớn hơn thì vẫn giữ lại và người đó được xem số mới.
+
+Kết quả trả về có `held`, `current` (= `|C|`) và `would_remove` (= `|lost|`). Trạng thái chờ và nút xác nhận nằm ở Integration Service ([06.22 mục 39.5](22-integration-service.md#395-bản-kéo-chờ-xác-nhận)).
+
+### 21.4 Trần (Q24, Đ54)
+
+```text
+room = max(0, min( trần của nguồn,
+                   40.000 − số dòng chưa hết hạn của các danh sách nguồn khác,
+                   50.000 − số giá trị đang hiệu lực của mọi danh sách khác ))
+```
+
+Ví dụ: nguồn đưa 37.000 giá trị, trần 20.000, danh sách nhập tay đang có 9.000. `room = min(20.000, 40.000, 41.000) = 20.000`, bỏ 17.000 bản cũ nhất. Danh sách nhập tay vẫn nhập thêm được vì tổng các nguồn không quá 40.000. Nhập tệp vẫn kiểm trần 50.000 như mục 3.4.
+
+Hạ trần của nguồn thì lần giao kế cắt bớt, không qua chốt: đó là ý của Administrator. Đang chờ xác nhận mà danh sách đã đầy thì giá trị mới không vào được (đếm vào `dropped`): trần của Q24 vẫn giữ, xem việc còn mở 2 ở mục 31.
+
+### 21.5 Câu lệnh
+
+```sql
+-- Dòng đang có của danh sách $1, kèm hai điều kế hoạch cần biết về mỗi dòng.
+SELECT e.value, e.kind, e.severity_id, e.description, e.expires_at, e.source_version,
+       e.revoked_at IS NOT NULL AS revoked,
+       EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value) AS excluded,
+       e.expires_at > now() AS unexpired
+FROM ioc_entry AS e WHERE e.list_id = $1;
+
+-- Chỗ đã bị chiếm. $1: danh sách của nguồn này, NULL khi chưa có.
+SELECT
+  (SELECT count(*) FROM ioc_entry AS e JOIN ioc_list AS l USING (list_id)
+    WHERE l.source_id IS NOT NULL AND e.list_id IS DISTINCT FROM $1 AND e.expires_at > now()),
+  (SELECT count(DISTINCT e.value) FROM ioc_entry AS e
+    WHERE e.list_id IS DISTINCT FROM $1 AND e.revoked_at IS NULL AND e.expires_at > now()
+      AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value));
+
+-- Giá trị nào trong $1 đang được đối chiếu ở bất kỳ đâu, hỏi TRƯỚC khi ghi để biết cái nào là mới.
+SELECT DISTINCT e.value FROM ioc_entry AS e
+WHERE e.value = ANY($1::text[]) AND e.revoked_at IS NULL AND e.expires_at > now()
+  AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value);
+
+-- Gỡ các giá trị $2 (phần xoá của kế hoạch) khỏi danh sách $1.
+DELETE FROM ioc_entry WHERE list_id = $1 AND value = ANY($2::text[]);
+
+-- Ghi phần thêm và sửa. $1: danh sách; $2..$7: bảy mảng cùng thứ tự. Dấu thu hồi lấy từ trí
+-- nhớ, nên giá trị từng bị bỏ rồi quay lại vẫn là đã thu hồi. Trả mỗi dòng đã ghi và việc nó
+-- có đang được đối chiếu không.
+INSERT INTO ioc_entry (list_id, value, kind, severity_id, description, expires_at, source_version,
+                       revoked_at, revoked_by, revoke_reason)
+SELECT $1, i.value, i.kind, i.severity_id, i.description, i.expires_at, i.version,
+       m.revoked_at, m.revoked_by, m.revoke_reason
+FROM unnest($2::text[], $3::text[], $4::smallint[], $5::text[], $6::timestamptz[], $7::timestamptz[])
+       AS i(value, kind, severity_id, description, expires_at, version)
+LEFT JOIN ioc_source_revocation AS m ON m.list_id = $1 AND m.value = i.value
+ON CONFLICT (list_id, value) DO UPDATE SET
+  kind = EXCLUDED.kind, severity_id = EXCLUDED.severity_id, description = EXCLUDED.description,
+  expires_at = EXCLUDED.expires_at, source_version = EXCLUDED.source_version,
+  revoked_at = EXCLUDED.revoked_at, revoked_by = EXCLUDED.revoked_by, revoke_reason = EXCLUDED.revoke_reason
+RETURNING value,
+  revoked_at IS NULL AND expires_at > now()
+    AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = ioc_entry.value) AS active;
+
+-- DeleteSourceIocList, cùng khoá luật, change_seq và kiểm toán như mọi thao tác danh sách.
+-- Đếm trước để trả số dòng đã xoá.
+SELECT count(*) FROM ioc_entry AS e JOIN ioc_list AS l USING (list_id) WHERE l.source_id = $1;
+-- Xoá danh sách của nguồn $1 và để lại dấu. Gọi lại không lỗi.
+WITH stone AS (INSERT INTO ioc_source_tombstone (source_id) VALUES ($1) ON CONFLICT DO NOTHING)
+DELETE FROM ioc_list WHERE source_id = $1;
+```
+
+Giá trị **mới được đối chiếu** (cần đối chiếu lùi) là dòng trả về có `active` và không nằm trong kết quả của câu thứ ba.
+
+### 21.6 Thao tác cũ với danh sách của nguồn
+
+| Thao tác | Với danh sách của nguồn |
+| --- | --- |
+| Nhập tệp vào danh sách đó | Từ chối, `IOC_LIST_FROM_SOURCE` (Q11) |
+| Xoá danh sách từ trang IoC | Từ chối, `IOC_LIST_FROM_SOURCE`; xoá nguồn ở trang Tích hợp |
+| Thu hồi | Được (mục 23) |
+| Loại trừ, bỏ loại trừ | Được, như mọi giá trị |
+
+## 22. Đối chiếu lùi khi danh sách đổi liên tục (Đ52, Further Notes (f))
+
+Một việc đối chiếu lùi quét 7 ngày dữ liệu. Số đo ở mục 5 cho thấy 7 ngày mất chừng vài chục giây với 50.000 IoC, phần lớn theo lượng dữ liệu và kết quả phải ghi, nên gộp các giá trị rẻ hơn nhiều so với tạo nhiều việc. Ba nguồn kéo hằng giờ có thể tạo ba việc mỗi giờ, cùng xếp chung goroutine quét bù với khoảng trống của mọi luật khác.
+
+**Gộp.** Lần giao (và nhập tệp, bỏ loại trừ) có giá trị mới thì nối vào một việc `ioc` chưa ai giữ mà **phần còn lại của nó còn phủ đủ 7 ngày** (`scan_from <= mốc − 7 ngày`): kéo `scan_to` tới mốc hiện tại và thêm giá trị vào `ioc_retro`. Không có việc như vậy thì tạo việc mới. Điều kiện này không hở: mọi giá trị trong việc đều được tìm trong `[mốc − 7 ngày, mốc]`; phần quét thừa do sổ khớp loại.
+
+**Xếp hàng.** Việc quét bù chỉ nhận việc `ioc` **cũ nhất** đang chạy được. Việc đang lỗi (`failures > 0`) không chặn việc sau. Vì vậy thường có tối đa hai việc `ioc`: một đang chạy, một đang gom, và khoảng trống của luật khác vẫn được chia lượt như trước. Giá trị mới chờ tối đa bằng thời gian của việc đang chạy.
+
+```sql
+-- Thay cho retroTaskSQL của mục 3.4. $1: rule_id của "Đối chiếu IoC", $2: task_id mới, $3: mảng giá trị mới.
+WITH live AS (
+  SELECT t.scan_from AS mark, coalesce(r.resume_mode, r.mode) = 'alert' AS alerting -- Luật đang Bật, hoặc tạm dừng từ lúc đang Bật.
+  FROM scan_task AS t JOIN rule AS r USING (rule_id)
+  WHERE t.rule_id = $1 AND t.kind = 'live' AND cardinality($3::text[]) > 0),
+waiting AS (
+  -- claim_id IS NULL: không bản nào đang đọc lát của nó; lát đang đọc dùng tập giá trị cũ, nối vào
+  -- lúc đó thì giá trị mới bị nhảy qua. FOR UPDATE chặn lượt nhận việc chen vào giữa.
+  SELECT g.task_id FROM scan_task AS g, live
+  WHERE g.rule_id = $1 AND g.kind = 'gap' AND g.reason = 'ioc' AND g.state = 'active' AND g.failures = 0
+    AND g.claim_id IS NULL AND g.only_ranges IS NULL AND g.alert_only = live.alerting
+    AND g.scan_from <= live.mark - interval '7 days'
+  ORDER BY g.created_at DESC, g.task_id LIMIT 1 FOR UPDATE OF g SKIP LOCKED),
+grown AS (
+  -- greatest: mốc của luật có thể vừa bị kéo lùi (06.16 mục 6.4); không được thu hẹp đoạn đã hứa quét.
+  UPDATE scan_task AS t SET scan_to = greatest(t.scan_to, live.mark) FROM waiting, live WHERE t.task_id = waiting.task_id
+  RETURNING t.task_id),
+made AS (
+  INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, alert_only)
+  SELECT $2, $1, 'gap', 'ioc', 'active', live.mark - interval '7 days', live.mark, live.alerting
+  FROM live WHERE NOT EXISTS (SELECT 1 FROM waiting)
+  RETURNING task_id),
+task AS (SELECT task_id FROM grown UNION ALL SELECT task_id FROM made),
+added AS (
+  INSERT INTO ioc_retro (task_id, value) SELECT task.task_id, v FROM task, unnest($3::text[]) AS v
+  ON CONFLICT DO NOTHING)
+SELECT task_id FROM task;
+```
+
+`claimGapSQL` ([06.16 mục 6.1](16-detection-engine-va-luat.md#61-nhận-việc)) thêm một điều kiện vào câu chọn việc:
+
+```sql
+    AND (g.reason IS DISTINCT FROM 'ioc' OR NOT EXISTS (
+      -- Còn việc ioc cũ hơn đang chạy được thì việc này đợi.
+      SELECT 1 FROM scan_task AS o
+      WHERE o.rule_id = g.rule_id AND o.kind = 'gap' AND o.reason = 'ioc' AND o.state = 'active' AND o.failures = 0
+        AND (NOT o.alert_only OR q.mode = 'alert')
+        AND (o.created_at, o.task_id) < (g.created_at, g.task_id)))
+```
+
+Đối chiếu với sự kiện mới chạy ở làn riêng (mục 5.1) nên không chờ việc nào ở đây.
+
+## 23. Thu hồi ở danh sách của nguồn (Q10, Đ53)
+
+`RevokeIoc` nhận thêm `list_id` (mục 25.1). Console gửi `list_id` của dòng đang bấm.
+
+| `list_id` | Đánh dấu ở | Trí nhớ thu hồi |
+| --- | --- | --- |
+| Danh sách của nguồn | Chỉ danh sách đó (Đ53) | Ghi |
+| Danh sách tệp, hoặc rỗng | Mọi danh sách đang có giá trị (Đ5) | Ghi cho từng danh sách nguồn bị đánh dấu |
+
+```sql
+-- $1 giá trị, $2 tên người thu hồi, $3 lý do, $4: NULL = mọi danh sách; một list_id = chỉ danh sách nguồn đó.
+WITH hit AS (
+  UPDATE ioc_entry AS e SET revoked_at = now(), revoked_by = $2, revoke_reason = $3
+  WHERE e.value = $1 AND e.revoked_at IS NULL AND ($4::uuid IS NULL OR e.list_id = $4::uuid)
+  RETURNING e.list_id, e.value, e.source_version, e.revoked_at),
+memory AS (
+  INSERT INTO ioc_source_revocation (list_id, value, revoked_version, revoked_at, revoked_by, revoke_reason)
+  SELECT h.list_id, h.value, coalesce(h.source_version, h.revoked_at), h.revoked_at, $2, $3
+  FROM hit AS h JOIN ioc_list AS l USING (list_id) WHERE l.source_id IS NOT NULL
+  ON CONFLICT (list_id, value) DO UPDATE SET revoked_version = EXCLUDED.revoked_version,
+    revoked_at = EXCLUDED.revoked_at, revoked_by = EXCLUDED.revoked_by, revoke_reason = EXCLUDED.revoke_reason)
+SELECT count(*) FROM hit;
+
+-- Lần giao mang phiên bản mới hơn thì quên lần thu hồi. $1 danh sách, $2 giá trị[], $3 phiên bản[].
+DELETE FROM ioc_source_revocation AS m USING unnest($2::text[], $3::timestamptz[]) AS i(value, version)
+WHERE m.list_id = $1 AND m.value = i.value AND i.version > m.revoked_version;
+```
+
+Hệ quả:
+
+- Phiên bản là `modified` lớn nhất trong mọi đối tượng cùng mang giá trị, nên hai đối tượng cùng giá trị bị thu hồi cùng lúc, và chỉ một phiên bản mới hơn **tất cả** mới làm nó sống lại. `modified` là giờ của nguồn, so với chính nó, không so với đồng hồ của EDR.
+- Nguồn đưa lại phiên bản cũ hay đúng phiên bản đã thu hồi: vẫn là đã thu hồi, kể cả khi giá trị từng bị bỏ khỏi danh sách rồi quay lại.
+- Thu hồi đúng lúc một lần giao đang ghi: hai giao dịch xếp hàng ở khoá luật; chạy trước hay sau thì kết quả cuối đều là đã thu hồi.
+- Danh sách tệp giữ nguyên quy tắc cũ: lần nhập sau có lại giá trị thì sống lại.
+
+## 24. Trạng thái của một dòng trong danh sách của nguồn
+
+Bốn tình trạng xem được vẫn là của mục 7 (đang hiệu lực, hết hạn, thu hồi, loại trừ). Bảng này nói ai chuyển.
+
+| Từ | Sang | Ai, giao dịch nào | Thắng khi tranh |
+| --- | --- | --- | --- |
+| Chưa có | Đang hiệu lực, hoặc đã thu hồi nếu có trí nhớ | Lần giao | Xếp hàng ở khoá luật |
+| Đang hiệu lực | Đã thu hồi | `RevokeIoc` | Thu hồi giữ nguyên qua mọi lần giao cùng phiên bản |
+| Đã thu hồi | Đang hiệu lực | Lần giao có phiên bản mới hơn | — |
+| Bất kỳ | Bị loại trừ, rồi ngược lại | `AddIocExclusion`, `RemoveIocExclusion` | Loại trừ thắng mọi danh sách |
+| Đang hiệu lực | Hết hạn | Thời gian; lần giao đổi hạn | — |
+| Bất kỳ | Không còn dòng | Lần giao (nguồn bỏ, hoặc trần cắt); xoá nguồn; lượt dọn 30 ngày | Lần giao bị giữ lại thì không xoá |
+
+## 25. Hợp đồng, quyền và kiểm toán
+
+### 25.1 Phần thêm vào `detection_engine.proto`
+
+Thêm vào khối Protobuf của [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán) cùng commit sửa `proto/`: ticket 20 (định dạng tệp, số bỏ qua), ticket 22 (hai RPC của nguồn, `source_id`), ticket 24 (`list_id`). Chỉ thêm trường và RPC, nên `buf breaking` qua.
+
+```proto
+// Thêm vào service DetectionEngineService. Hai RPC đầu chỉ nhận danh tính integration-service.
+
+  // ApplySourceIocList thay nội dung danh sách của một nguồn IoC bằng trọn nội dung được giao
+  // (06.17 mục 21). Lỗi: INVALID_ARGUMENT (thiếu đầu stream, số giá trị không khớp, giá trị sai
+  // dạng, quá 100.000); FAILED_PRECONDITION (IOC_SOURCE_DELETED, IOC_LIST_NAME_TAKEN);
+  // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được. Lỗi nào thì
+  // danh sách giữ nguyên. Bản giữ lại vì mất quá nửa không phải lỗi: OK với held = true.
+  rpc ApplySourceIocList(stream ApplySourceIocListRequest) returns (ApplySourceIocListResponse);
+  // DeleteSourceIocList xoá danh sách của một nguồn và không cho tạo lại. Gọi lại vẫn OK.
+  // Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; UNAVAILABLE khi không ghi được.
+  rpc DeleteSourceIocList(DeleteSourceIocListRequest) returns (DeleteSourceIocListResponse);
+
+// Một thông điệp của stream giao: đúng một header ở đầu, rồi các khối giá trị.
+message ApplySourceIocListRequest {
+  oneof part {
+    SourceIocHeader header = 1; // Thông điệp đầu tiên.
+    SourceIocChunk chunk = 2; // Mỗi khối tối đa 2.000 giá trị, để thông điệp dưới 4 MiB.
+  }
+}
+
+message SourceIocHeader {
+  string source_id = 1; // UUID do Integration Service sinh; khoá của danh sách.
+  string source_name = 2; // 1 đến 100 ký tự, thành tên danh sách.
+  uint32 max_iocs = 3; // Trần của nguồn, 1 đến 40.000.
+  uint32 value_count = 4; // Tổng số giá trị các khối sẽ mang; lệch thì từ chối cả lần giao.
+  // accept_removal_up_to: 0 ở lần giao thường. Khi Administrator xác nhận bản đang chờ, là số giá
+  // trị sẽ mất mà người đó đã thấy.
+  uint32 accept_removal_up_to = 5;
+  // actor: Administrator đã xác nhận, ghi vào kiểm toán; vắng với lần giao tự động.
+  edr.internal.agentmanagement.v1.AdminActor actor = 6;
+  string request_id = 7; // Nối kiểm toán với lượt HTTP; ID của lượt kéo khi tự động.
+}
+
+// Một khối giá trị của stream giao.
+message SourceIocChunk {
+  repeated SourceIoc values = 1; // 1 đến 2.000 giá trị.
+}
+
+// Một giá trị nguồn đang có.
+message SourceIoc {
+  string value = 1; // Đã chuẩn hoá bằng internal/iocread, không trùng trong một lần giao.
+  string kind = 2; // sha256, sha1, md5 hoặc ip.
+  int32 severity_id = 3; // 2 đến 5, theo mức của nguồn cho loại này.
+  string description = 4; // Tối đa 500 ký tự.
+  google.protobuf.Timestamp expires_at = 5; // Có thể đã qua: nghĩa là nguồn còn nhắc tới nhưng hết hạn.
+  google.protobuf.Timestamp source_version = 6; // modified lớn nhất của các đối tượng mang giá trị.
+}
+
+// Kết quả một lần giao; bản giữ lại cũng trả ở đây.
+message ApplySourceIocListResponse {
+  bool held = 1; // true: mất quá nửa, chỉ thêm và sửa, không gỡ.
+  uint32 current = 2; // Số giá trị của danh sách đang được đối chiếu trước lần giao.
+  uint32 would_remove = 3; // Trong số đó, số mà bản được giao bỏ hay rút hạn (mục 21.3).
+  uint32 in_list = 4; // Số dòng chưa hết hạn của danh sách sau lần giao.
+  uint32 added = 5; // Số dòng mới.
+  uint32 removed = 6; // Số dòng đã gỡ; 0 khi giữ lại.
+  uint32 dropped = 7; // Bị bỏ vì trần.
+  string scan_id = 8; // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
+}
+
+// Xoá danh sách của một nguồn.
+message DeleteSourceIocListRequest {
+  string source_id = 1; // UUID của nguồn.
+  edr.internal.agentmanagement.v1.AdminActor actor = 2; // Vắng khi là lượt xoá lại (06.22 mục 39.6).
+  string request_id = 3; // Nối kiểm toán với lượt HTTP; ID của lượt xoá lại khi tự động.
+}
+
+// Kết quả xoá.
+message DeleteSourceIocListResponse {
+  uint32 removed = 1; // Số dòng đã xoá; 0 khi danh sách không còn.
+}
+```
+
+Thêm trường vào message đã có:
+
+| Message | Trường thêm |
+| --- | --- |
+| `ImportIocListRequest` | `IocFileFormat format = 8;` |
+| `ImportIocListResponse` | `repeated IocFileError skipped_examples = 7;` (tối đa 100) |
+| `IocImportSummary` | `int32 indicators = 10; int32 other_objects = 11; repeated IocSkipCount skipped = 12;` |
+| `RevokeIocRequest` | `string list_id = 5;` |
+| `IocList` | `string source_id = 13;` |
+
+```proto
+// Định dạng tệp nhập. Bản cũ không gửi trường này, tức CSV.
+enum IocFileFormat {
+  IOC_FILE_FORMAT_UNSPECIFIED = 0; // CSV.
+  IOC_FILE_FORMAT_STIX = 1; // Bundle STIX 2.1.
+}
+
+// Số bỏ qua của một lý do ở mục 18.2.
+message IocSkipCount {
+  string code = 1; // Mã lý do ở mục 18.2.
+  uint32 count = 2; // Số chỉ dấu hay giá trị bị bỏ vì lý do đó.
+}
+```
+
+### 25.2 REST
+
+| Tuyến | Thay đổi |
+| --- | --- |
+| `POST /ioc/imports?list=&file=&revision=&dry_run=&format=` | `format` là `csv` (mặc định) hoặc `stix`. Thân là tệp. Phản hồi thêm `indicators`, `other_objects`, `skipped`, `skipped_examples` |
+| `POST /ioc/revoke` | Thân thêm `list_id` (tuỳ chọn) |
+| `GET /ioc/lists` | Mỗi danh sách thêm `source_id` (rỗng với danh sách tệp) |
+
+Lỗi mới: 409 `IOC_LIST_FROM_SOURCE`, 429 `IOC_IMPORT_BUSY`.
+
+### 25.3 Quyền và kiểm toán
+
+Không có hành động mới: nhập STIX là `ioc.write` (Administrator, SOC Analyst), xem là `ioc.read`. `ApplySourceIocList` và `DeleteSourceIocList` không đi qua API Gateway; chỉ danh tính mTLS `integration-service` gọi được, và integration-service không gọi được RPC nào khác của Detection engine.
+
+Kiểm toán của Detection engine: `ioc.import` (thêm định dạng và số bỏ qua), `ioc.source_apply` (chỉ khi có thay đổi: số thêm, gỡ, bỏ vì trần, giữ lại; người thực hiện là `system`/`integration-service`, hoặc Administrator đã xác nhận), `ioc.source_delete`.
+
+## 26. Trang IoC
+
+| Trạng thái | Trang hiện |
+| --- | --- |
+| Danh sách của nguồn | Nhãn "Nguồn TAXII" và liên kết sang trang Tích hợp. Không có trong ô "Nhập vào danh sách", không có nút Xoá danh sách |
+| Ô chọn tệp | Nhận `.csv` và `.json`; đuôi quyết định `format`. Dòng trợ giúp nêu trần của từng loại |
+| Kiểm một tệp STIX | "Nhận 1.180 giá trị từ 1.201 chỉ dấu. Bỏ 14 chỉ dấu: 9 có thêm điều kiện, 5 đã bị thu hồi. Bỏ 7 giá trị: 7 là IP nội bộ." rồi bảng ví dụ, rồi nút Nhập |
+| Thu hồi ở dòng của nguồn | Hộp thoại nói "Chỉ thu hồi ở danh sách CERT-A. Giá trị còn hiệu lực ở: Chiến dịch X." và gợi ý Loại trừ khi không bao giờ muốn đối chiếu nó |
+| Không có quyền ghi | Như cũ: không có ô nhập, không có nút |
+| Lỗi tải, chưa có danh sách nào | Như cũ |
+
+## 27. Hành vi khi lỗi
+
+| Lỗi | Hành vi |
+| --- | --- |
+| PostgreSQL của Detection engine dừng giữa lần giao | Giao dịch không commit, danh sách cũ còn nguyên; Integration Service giao lại |
+| Detection engine chết giữa stream | Chưa mở giao dịch, không ghi gì; giao lại |
+| Mất phản hồi sau khi commit | Giao lại: không có thay đổi, trả cùng kết quả |
+| Chưa chạy `seed` nên chưa có luật IoC | `IOC_NOT_READY`; nguồn hiện lỗi, quá 24 giờ thì cảnh báo |
+| Tên nguồn trùng tên một danh sách tệp | `IOC_LIST_NAME_TAKEN`; đổi tên nguồn hoặc danh sách |
+| Luật "Đối chiếu IoC" đang tạm dừng | Vẫn nạp được, như nhập tệp (mục 9) |
+| Tệp STIX dựng để ăn bộ nhớ | Trần ở mục 19 chặn trước khi dựng cấu trúc |
+| Khôi phục PostgreSQL của Detection engine về bản cũ | Lần giao kế nạp lại danh sách nguồn. Thu hồi sau bản sao lưu bị mất như mọi thao tác khác. Nguồn đã xoá sau bản sao lưu: Integration Service gọi xoá lại trong một ngày (06.22 mục 39.6) |
+
+## 28. Cấu hình, số đo, triển khai
+
+Không biến môi trường mới ở Detection engine. Số đo thêm: `edr_ioc_retro_tasks` (số việc `ioc` đang chờ hay chạy), `edr_ioc_source_apply_seconds` (từ lúc mở tới lúc commit giao dịch giao). Thứ tự nâng cấp và đường lùi chung của Đợt 3 ở [06.22 mục 44](22-integration-service.md#44-nguồn-ioc-cấu-hình-số-đo-triển-khai).
+
+## 29. Kiểm thử
+
+| Seam | Kịch bản | Dấu hiệu đúng |
+| --- | --- | --- |
+| Unit + fuzz `internal/iocread` | Mỗi lý do ở mục 18.2; mẫu "và", "hoặc" hai tầng, `IN`, `/32`, khoá `sha256`; mẫu 65 KB, ngoặc 1.000 tầng (Đ39, Đ50, Đ51) | Đúng mã; không panic, không quá trần bộ nhớ |
+| Unit `planSourceApply` | Mất đúng nửa và quá nửa; rỗng; trần cắt không tính là mất; mọi giá trị giao lại với hạn đã qua, hạn còn 1 giờ, hạn không đổi mà sắp hết; `accept_removal_up_to` thấp hơn số mất (Đ40, Đ54) | Đúng tập đích, tập xoá, `dropped` |
+| Tích hợp Detection engine | Nhập tệp STIX: tệp 2.0, JSON hỏng, quá trần, không còn giá trị (Đ49) | Từ chối cả tệp đúng mã; CSV cũ không đổi |
+| Tích hợp Detection engine | 37.000 giá trị giao, 9.000 nhập tay; thêm nguồn thứ hai và thứ ba | Giữ 20.000 mới nhất, `dropped` = 17.000; nhập tay vẫn được; tổng nguồn ≤ 40.000 |
+| Tích hợp Detection engine | Thu hồi, giao lại cùng phiên bản, phiên bản cũ, bỏ rồi đưa lại, phiên bản mới; hai đối tượng cùng giá trị; thu hồi song song lần giao (Đ53) | Theo mục 23 |
+| Tích hợp Detection engine | Ba lần giao liên tiếp khi việc lùi đầu đang chạy; khoảng trống của luật khác đang chờ (Đ52) | Tối đa hai việc `ioc`; sự kiện 6 ngày trước ra cảnh báo cho giá trị của lần giao thứ ba; luật khác vẫn tiến |
+| Tích hợp Detection engine | Giao 20.000 giá trị trong lúc sự kiện mới đang tới | Không sự kiện nào bị sót; độ trễ đối chiếu trong ngưỡng 10 giây của Phase 3 |
+| Tích hợp Detection engine | Gọi `ApplySourceIocList` bằng danh tính `apigateway`; integration-service gọi `ImportIocList` | `PERMISSION_DENIED` |
+| Lỗi mục 27 | Dừng PostgreSQL giữa giao dịch giao; cắt stream; giao lại sau khi mất phản hồi; khôi phục database; chưa chạy `seed`; tên nguồn trùng danh sách tệp; luật đang tạm dừng | Theo bảng mục 27: danh sách cũ còn nguyên, lần sau tự lành |
+
+## 30. Tài liệu sửa sau khi duyệt và thứ tự làm
+
+| Tài liệu | Sửa gì |
+| --- | --- |
+| Mục 3.4, 7, 8 của LLD này | Trỏ sang mục 21–26 |
+| [06.16](16-detection-engine-va-luat.md) mục 6.1, 7, 10 | Điều kiện nhận việc `ioc`, gộp việc đối chiếu lùi, khối Protobuf |
+| [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md) | Thêm thư viện `internal/iocread` |
+| [GLOSSARY](../../GLOSSARY.md) | "Thu hồi IoC" theo Đ53 |
+
+Thứ tự làm: ticket 20 (mục 18, 19, phần tệp của 25), ticket 22 (mục 20, 21, 22), ticket 24 (mục 23), ticket 25 (mục 21.4). Phần phía Integration Service ở 06.22 mục 46.
+
+## 31. Việc còn mở
+
+| # | Việc còn mở | Căn cứ | Ai | Khi nào |
+| --- | --- | --- | --- | --- |
+| 1 | **Các điểm duyệt** ở mục 16.2. **Đề xuất của người viết, chưa chốt.** | Mục 16.2 | Người viết LLD, sau review độc lập | Trước ticket 20 |
+| 2 | **Danh sách đầy và đang chờ xác nhận thì IoC mới không vào.** Cho tạm vượt trần của nguồn (vẫn dưới tổng 40.000) thì không mất, nhưng khác Q24. **Đã đưa vào bản nháp, chưa chốt**: giữ trần. | Q24, Q25 | Người dùng | Khi duyệt LLD |
+| 3 | **Đ53 đổi một phần Đ5 đã chốt** (thu hồi mọi danh sách) theo tiêu chí của ticket 24. **Đã đưa vào bản nháp, chưa chốt.** | Đ5, ticket 24 | Người dùng | Trước ticket 24 |
+| 4 | Tổng trần hết thì nguồn mới không nhận được giá trị nào; chỉ trang Tích hợp nói, không có cảnh báo hệ thống | Mục 21.4 | Người dùng | Khi có nguồn thật |
+
+## 32. Kiểm tra bản nháp
+
+Ghi ở [06.22 mục 48](22-integration-service.md#48-nguồn-ioc-kiểm-tra-bản-nháp), chạy chung cho cả hai phần.
