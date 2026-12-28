@@ -114,7 +114,7 @@ func TestContentRepliesDecidePermanentOrRetry(t *testing.T) {
 			require.Zero(t, e.count(t, "SELECT coalesce(sum(unknown_count), 0) FROM email_item"), "máy chủ nói chưa nhận")
 			e.server.Change(func(c *smtptest.Config) { c.Replies = nil })
 			e.advance(11 * time.Second)
-			require.Len(t, e.waitMails(t, 1), 1)
+			require.Len(t, e.quiet(t), 1) // Chờ cả lúc kết quả đã ghi: thư tới máy chủ trước khi mục thành "sent".
 			require.Equal(t, map[string]int{"sent": 1}, e.items(t))
 		})
 	}
@@ -379,5 +379,7 @@ func TestNoticeClaimLeavesAlertItemsAlone(t *testing.T) {
 		Notices: []*integrationv1.EmailRuleNotice{{NoticeId: "0b8a1c2d-3e4f-5a6b-8c7d-9e0f1a2b3c4d", RuleId: rule.GetRuleId(), GroupName: "Kế toán"}},
 	})
 	require.Contains(t, e.waitMails(t, 1)[0].Subject, "nhóm không còn")
+	// Thư tới máy chủ trước khi kết quả được ghi; thư cảnh báo còn treo nên không chờ được bằng quiet.
+	eventually(t, func() bool { return e.count(t, "SELECT count(*) FROM email_item WHERE state = 'sent'") == 1 }, "thư báo đã ghi là gửi")
 	require.Equal(t, map[string]int{"pending": 1, "sent": 1}, e.items(t))
 }
