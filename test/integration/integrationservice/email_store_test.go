@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/duongbui234/edr-server-go/internal/integrationservice"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/email/smtptest"
 )
 
@@ -114,6 +115,24 @@ func TestTransientStoreErrorAfterAcceptanceSendsOneCopy(t *testing.T) {
 	e.waitMails(t, 1)
 	eventually(t, func() bool { e.advance(31 * time.Second); return e.pending(t) == 0 && e.inFlight(t) == 0 }, "ghi được kết quả")
 	require.Len(t, e.quiet(t), 1)
+	require.Equal(t, map[string]int{"sent": 1}, e.items(t))
+}
+
+// Kho lỗi tạm hết lượt này tới lượt khác ở việc ghi kết quả: sau 15 lần worker bỏ kết quả và để bước nhả lượt trả cặp
+// về rảnh. Thư có thể trùng, cặp không kẹt, worker không quay mãi.
+func TestWritingAResultGivesUpAfterFifteenTries(t *testing.T) {
+	t.Parallel()
+	e := newEmailLab(t, emailSetup{options: func(o *integrationservice.EmailSenderOptions) { o.WriteRetry = time.Millisecond }})
+	e.failItemWrites(t, "NEW.state = 'sent'", "40001", 15)
+	rule := testRule("Kho", "truc@example.test")
+	e.send(t, rule, e.testMatch(rule, 5, "gấp"))
+	e.waitMails(t, 1)
+	eventually(t, func() bool { return e.metric(t, "edr_integration_email_unrecorded_total") == 1 }, "bỏ kết quả")
+	require.Equal(t, 1, e.inFlight(t), "cặp chờ bước nhả lượt")
+	e.advance(31 * time.Second)
+	mails := e.waitMails(t, 2)
+	require.Equal(t, mails[0].Header.Get("Message-ID"), mails[1].Header.Get("Message-ID"), "bản gửi lại mang cùng ID")
+	eventually(t, func() bool { return e.pending(t) == 0 && e.inFlight(t) == 0 }, "lượt sau ghi được")
 	require.Equal(t, map[string]int{"sent": 1}, e.items(t))
 }
 

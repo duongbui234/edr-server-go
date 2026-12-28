@@ -25,6 +25,7 @@ import (
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice/email"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -37,7 +38,6 @@ const (
 	maxDeliveryUpdates = 200  // Cập nhật một lô.
 	maxDeliveryNotices = 100  // Thư báo một lô.
 	maxReconcileKeys   = 1000 // Khoá một lần đối soát.
-	maxRecipients      = 20   // Người nhận của một quy tắc.
 	maxListNames       = 10   // Tên Máy, tên nhóm của một cảnh báo: CHECK của cột.
 )
 
@@ -239,7 +239,7 @@ func parseDeliveryRule(rule *integrationv1.EmailRuleSnapshot) (intakeRule, error
 	if out.DigestMinutes < 1 || out.DigestMinutes > 5 {
 		return intakeRule{}, errors.New("cửa sổ gom ngoài 1–5 phút")
 	}
-	if len(rule.GetRecipients()) < 1 || len(rule.GetRecipients()) > maxRecipients {
+	if len(rule.GetRecipients()) < 1 || len(rule.GetRecipients()) > alertmanagementcontract.MaxRecipients {
 		return intakeRule{}, errors.New("quy tắc phải có 1–20 người nhận")
 	}
 	seen := map[string]bool{}

@@ -250,6 +250,10 @@ func TestServerRepliesBecomeCodes(t *testing.T) {
 		{name: "đứt sau dấu chấm", edit: func(c *smtptest.Config) { c.Drop = smtptest.Dot }, code: contract.CodeConnectionLost, unknown: true},
 		{name: "im sau dấu chấm", edit: func(c *smtptest.Config) { c.Hang = smtptest.Dot }, code: contract.CodeConnectionLost, unknown: true},
 		{name: "trả lời lạ sau dấu chấm", edit: reply(smtptest.Dot, "hỏng"), code: contract.CodeConnectionLost, unknown: true},
+		// Câu không đúng khuôn: textproto đưa nguyên dòng của máy chủ vào lỗi, mà dòng đó có thể mang địa chỉ hay IP.
+		{name: "trả lời lạ ở MAIL", edit: reply(smtptest.Mail, "hỏng"), code: contract.CodeConnectionLost, link: true},
+		{name: "trả lời lạ ở RCPT", edit: reply(smtptest.Rcpt, "hỏng"), code: contract.CodeConnectionLost, link: true},
+		{name: "trả lời lạ ở DATA", edit: reply(smtptest.Data, "hỏng"), code: contract.CodeConnectionLost, link: true},
 		{name: "im trước dấu chấm", edit: func(c *smtptest.Config) { c.Hang = smtptest.Mail }, code: contract.CodeConnectionLost, link: true},
 	}
 	for _, c := range cases {

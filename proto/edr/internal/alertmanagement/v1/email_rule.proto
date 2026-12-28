@@ -54,6 +54,8 @@ message ListEmailRulesResponse {
   bool changes_pending = 6; // true: có thay đổi quy tắc Integration Service chưa nhận; người vừa gỡ còn có thể nhận thư đang chờ.
   uint64 undelivered_matches = 7; // Cảnh báo đã khớp bị bên gửi từ chối hẳn hay chờ quá 7 ngày (mục 21.1), trong 30 ngày qua.
   uint64 unevaluated_alerts = 8; // Cảnh báo đang xét quy tắc bị lỗi (mục 19.2).
+  // Giờ Alert Management lúc đọc. Console tính tuổi các mốc trên theo giờ này, không theo đồng hồ trình duyệt.
+  google.protobuf.Timestamp server_time = 9;
 }
 
 message CreateEmailRuleRequest {

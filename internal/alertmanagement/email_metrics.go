@@ -15,11 +15,21 @@ const (
 	matchExpired  = "expired"  // Chờ giao quá 7 ngày.
 )
 
+// Giá trị nhãn kind của edr_alert_email_refused_total.
+const (
+	refusedRule   = "rule"   // Ảnh một quy tắc.
+	refusedUpdate = "update" // Một đổi mức hay cờ đóng.
+	refusedNotice = "notice" // Một thư báo nhóm không còn.
+)
+
 // emailMetrics là các số đo đếm của phần email (06.19 mục 25). Hai số đo mức (số đang chờ) nằm ở emailCollector vì
 // chúng đọc từ database. Mọi chuỗi có sẵn giá trị 0 để cảnh báo "tăng trong 5 phút" thấy được lần tăng đầu.
 type emailMetrics struct {
 	// matches đếm dòng khớp theo result (các hằng match…). Cảnh báo: rejected hay expired khác 0.
 	matches *prometheus.CounterVec
+	// refused đếm lời giao bên gửi từ chối khi một quy tắc, cập nhật hay thư báo đi một mình (nhãn kind). Cảnh báo
+	// bị từ chối đã đếm ở matches. Cảnh báo: khác 0 — phần đó không tới được bên gửi.
+	refused *prometheus.CounterVec
 	// evalFailures đếm lần xét quy tắc bị lỗi riêng của một bản tin hay một dòng xét lại; cảnh báo vẫn được lưu.
 	// Cảnh báo: increase(edr_alert_email_eval_failures_total[5m]) > 0
 	evalFailures prometheus.Counter
@@ -38,6 +48,10 @@ func newEmailMetrics(reg prometheus.Registerer) *emailMetrics {
 			Name: "edr_alert_email_matches_total",
 			Help: "Number of email rule matches, by what happened to them.",
 		}, []string{"result"}),
+		refused: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_alert_email_refused_total",
+			Help: "Number of times the Integration Service refused a rule, update or notice sent on its own.",
+		}, []string{"kind"}),
 		evalFailures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "edr_alert_email_eval_failures_total",
 			Help: "Number of failed email rule evaluations; the alert itself was stored.",
@@ -54,7 +68,10 @@ func newEmailMetrics(reg prometheus.Registerer) *emailMetrics {
 	for _, result := range []string{matchQueued, matchTooOld, matchRejected, matchExpired} {
 		m.matches.WithLabelValues(result)
 	}
-	reg.MustRegister(m.matches, m.evalFailures, m.evalDropped, m.recheckExpired)
+	for _, kind := range []string{refusedRule, refusedUpdate, refusedNotice} {
+		m.refused.WithLabelValues(kind)
+	}
+	reg.MustRegister(m.matches, m.refused, m.evalFailures, m.evalDropped, m.recheckExpired)
 	return m
 }
 

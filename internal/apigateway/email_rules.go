@@ -90,6 +90,7 @@ type emailRuleListJSON struct {
 	ChangesPending     bool            `json:"changes_pending"`     // Bên gửi chưa nhận thay đổi quy tắc.
 	UndeliveredMatches uint64          `json:"undelivered_matches"` // Không chuyển đi được trong 30 ngày.
 	UnevaluatedAlerts  uint64          `json:"unevaluated_alerts"`  // Đang xét lỗi.
+	ServerTime         *string         `json:"server_time"`         // Giờ Alert Management lúc đọc; null khi bản cũ.
 }
 
 // listEmailRules trả mọi quy tắc. Không nhận tham số.
@@ -110,6 +111,7 @@ func (g *gateway) listEmailRules(w http.ResponseWriter, r *http.Request, session
 		PendingMatches: out.GetPendingMatches(), OldestPendingAt: optionalEventTime(out.GetOldestPendingAt()),
 		GroupSyncedAt: optionalEventTime(out.GetGroupSyncedAt()), ChangesPending: out.GetChangesPending(),
 		UndeliveredMatches: out.GetUndeliveredMatches(), UnevaluatedAlerts: out.GetUnevaluatedAlerts(),
+		ServerTime: optionalEventTime(out.GetServerTime()),
 	}
 	for _, rule := range out.GetRules() {
 		body.Rules = append(body.Rules, publicEmailRule(rule))

@@ -56,6 +56,8 @@
 
 **Thay đổi 28/12/2026** Theo ticket 17, lịch sử gửi, tình trạng theo quy tắc và dọn 30 ngày (tự duyệt, 28/12/2026). Thiết kế không đổi trừ: (1) Một đợt quét hạn đóng cả thư báo lẫn thư cảnh báo của một người bằng cùng một `send_id` và giờ, mà hai loại không bao giờ chung thư (Đ15), nên loại thư nằm trong khoá nhóm và khoá phân trang; `rule_health` và số "không gửi được" 24 giờ của thẻ Email cũng đếm theo nó. Sửa theo: mục 25.2, 25.3. (2) `SearchEmailHistory` trả `INVALID_ARGUMENT` theo từng ô cho `recipient`, `rule_id`, `result`, `page_size` như cho `page_token`; mã dòng không còn mục nào là `NOT_FOUND` với lý do `EMAIL_HISTORY_NOT_FOUND`, REST trả 404. Sửa theo: mục 25.2, 25.3 và `email.proto` (chỉ chú thích). (3) Lời đọc lịch sử hay `rule-health` mà Integration Service từ chối (Administrator bị giới hạn nhóm) được ghi kiểm toán; lời bị từ chối theo vai trò thì Identity & Access đã ghi. Đọc được thì vẫn không ghi. Sửa theo: mục 26. (4) Lời từ chối quyền của Integration Service mang lý do `FORBIDDEN`, nên API Gateway trả 403 thay vì 503 cho Administrator bị giới hạn nhóm, ở cả tuyến SIEM và máy chủ email. Sửa theo: mục 26. Chưa sửa theo: bài lab và đo tải của lịch sử (ticket 18).
 
+**Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 2 (tự duyệt, 28/12/2026). (1) Lần ghi kết quả một lượt gửi không còn thử mãi: nhiều nhất 15 lần, rồi bỏ kết quả, tăng `edr_integration_email_unrecorded_total`; thay câu "ghi lại tới khi được" của Đ36 (`CODING_STANDARDS.md`, "Thử lại có giới hạn"). Sửa theo: mục 19.2, 22.3, 28. (2) Lần khớp còn sống ngắn hơn cửa sổ gom đến hạn sớm, không hết hạn khi chưa được thử lần nào. Sửa theo: mục 22.1. (3) Hạn ghi kết quả khi đang dừng suy từ phần drain của `EDR_SHUTDOWN_TIMEOUT`, bỏ sàn 1 giây. Sửa theo: mục 22.3, 28. (4) Bộ lọc ẩn cả IPv6 đứng sau `nhãn:`. Sửa theo: mục 23. (5) Câu trả lời không đọc được của máy chủ thư không còn vào log ở bất kỳ bước nào. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2) và nguồn IoC (Đợt 3) sẽ thêm mục vào cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -1124,7 +1126,7 @@ Người viết chốt mọi điểm khi tự duyệt (28/12/2026). Đ13–Đ19,
 | Đ31 | **Đã chốt (tự duyệt, 28/12/2026).** Mọi lỗi ở đường (nối, TLS, chào, đăng nhập, `MAIL FROM`) và lỗi mã `5.7.x` (cấm chuyển tiếp, chính sách), ở `RCPT` hay sau dấu chấm, là **tạm thời**, thử lại tới 24 giờ | Cấu hình sai phía máy chủ thư biến mọi cảnh báo thành "không gửi được" vĩnh viễn trong vài phút, sửa xong không còn gì để gửi |
 | Đ34 | **Đã chốt (tự duyệt, 28/12/2026):** số lượt "không rõ máy chủ đã nhận chưa" đếm trên từng mục; đủ 3 lượt thì đóng mục đó `DELIVERY_UNKNOWN`, không gửi lượt thứ tư. Giữ như trước: sau dấu chấm kết thúc chờ trả lời **10 phút** ([RFC 5321 mục 4.5.3.2.6](https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.2.6)) | Hạn 2 phút với máy chủ luôn trả lời chậm thì mỗi phút một bản, gần 480 bản trong 24 giờ |
 | Đ35 | (số bỏ trống) | |
-| Đ36 | **Đã chốt (tự duyệt, 28/12/2026).** Lỗi kho tạm khi ghi kết quả: worker giữ kết quả và ghi lại tới khi được. Lỗi kho vĩnh viễn gắn với một cặp: cặp đó nghỉ 5 phút với mã `STORE_REJECTED`, cặp khác đi tiếp. Lượt chưa rõ được đếm **trước** dấu chấm, nên dù không ghi được kết quả thì một mục cũng không đi quá 3 lần | Bỏ kết quả rồi gửi lại thì một lần kho chớp sinh bản trùng. Đếm sau khi mất trả lời thì kho từ chối ghi là thư được gửi lại không giới hạn |
+| Đ36 | **Đã chốt (tự duyệt, 28/12/2026).** Lỗi kho tạm khi ghi kết quả: worker giữ kết quả và ghi lại, nhiều nhất 15 lần. Lỗi kho vĩnh viễn gắn với một cặp: cặp đó nghỉ 5 phút với mã `STORE_REJECTED`, cặp khác đi tiếp. Lượt chưa rõ được đếm **trước** dấu chấm, nên dù không ghi được kết quả thì một mục cũng không đi quá 3 lần | Bỏ kết quả rồi gửi lại thì một lần kho chớp sinh bản trùng. Đếm sau khi mất trả lời thì kho từ chối ghi là thư được gửi lại không giới hạn |
 | Đ37 | **Đã chốt (tự duyệt, 28/12/2026).** Thư liệt kê mọi Máy và nhóm của cảnh báo, kể cả Máy ngoài nhóm của quy tắc, dù Console ẩn chúng với tài khoản bị giới hạn nhóm. Người nhận chỉ do Administrator có phạm vi toàn bộ nhóm đặt (Đ30) | Lọc theo nhóm của quy tắc thì người trực không biết sự cố đã lan sang đâu, và hai quy tắc của cùng cảnh báo ghi hai con số Máy khác nhau |
 
 ## 20. Email: dữ liệu
@@ -1365,7 +1367,7 @@ ON CONFLICT DO NOTHING; -- Người này đã có email của cảnh báo đó.
 Cảnh báo mới thành một mục cho mỗi người nhận hiện tại của quy tắc. Cả cặp quy tắc và cảnh báo bị bỏ qua khi còn mục `holds` (đã có email), hay đã có mục của đúng lần khớp đó, tức trùng `matched_at` (giao lại không sinh dòng lịch sử thứ hai). Cả hai giá trị do Alert Management ghi nên so bằng không lệ thuộc đồng hồ của máy nào:
 
 - `too_old` (Q35) thì mục đóng ngay là `too_old`; tuổi từ 24 giờ trở lên thì `failed` `EXPIRED`. Cả hai không chặn cặp.
-- Còn lại thì `pending`, đến hạn ở cuối cửa sổ gom đang mở của (quy tắc, người nhận), chưa có cửa sổ thì sau `digest_minutes`. Cảnh báo Nghiêm trọng mang cờ `immediate`: việc giành (mục 22.2) được lấy nó trước hạn khi cặp còn dưới trần.
+- Còn lại thì `pending`, đến hạn ở cuối cửa sổ gom đang mở của (quy tắc, người nhận), chưa có cửa sổ thì sau `digest_minutes`. Cảnh báo Nghiêm trọng mang cờ `immediate`: việc giành (mục 22.2) được lấy nó trước hạn khi cặp còn dưới trần. Lần khớp còn sống ngắn hơn cửa sổ thì đến hạn sớm hơn hạn 24 giờ một phút, hay ngay, để còn lượt thử.
 
 ```sql
 -- name: insert_matches
@@ -1392,10 +1394,14 @@ SELECT m.rule_id, m.rule_name, m.rule_group_id, m.subject_id, a.address, m.sever
   m.severity_id = 5, m.redelivery,
   CASE WHEN m.too_old THEN 'too_old' WHEN m.age_seconds >= 86400 THEN 'failed' ELSE 'pending' END,
   $2,
-  coalesce((SELECT min(i.due_at) FROM email_item i -- Cửa sổ gom đang mở của cặp.
-      WHERE i.rule_id = m.rule_id AND i.address = a.address AND i.state = 'pending' AND i.notice_group IS NULL
-        AND i.due_at > $2 AND i.due_at <= $3),
-    $2::timestamptz + make_interval(mins => m.digest_minutes)),
+  -- Đến hạn gửi không sau hạn 24 giờ trừ một phút: lần khớp giao muộn còn sống ngắn hơn cửa sổ gom thì đi sớm,
+  -- không hết hạn khi chưa được thử lần nào.
+  greatest($2::timestamptz, least(
+    coalesce((SELECT min(i.due_at) FROM email_item i -- Cửa sổ gom đang mở của cặp.
+        WHERE i.rule_id = m.rule_id AND i.address = a.address AND i.state = 'pending' AND i.notice_group IS NULL
+          AND i.due_at > $2 AND i.due_at <= $3),
+      $2::timestamptz + make_interval(mins => m.digest_minutes)),
+    $2::timestamptz + interval '24 hours' - make_interval(secs => m.age_seconds) - interval '1 minute')),
   $2::timestamptz + interval '24 hours' - make_interval(secs => m.age_seconds),
   CASE WHEN m.too_old THEN $4::uuid WHEN m.age_seconds >= 86400 THEN $5::uuid END,
   CASE WHEN NOT m.too_old AND m.age_seconds >= 86400 THEN 'EXPIRED' ELSE '' END,
@@ -1633,9 +1639,9 @@ UPDATE smtp_status SET
 WHERE id = 1;
 ```
 
-**Lỗi kho** (Đ36). Lần ghi kết quả đầu tiên không theo việc huỷ phiên, có hạn riêng: máy chủ vừa nhận thư mà dịch vụ đang dừng thì vẫn ghi "đã gửi".
+**Lỗi kho** (Đ36). Lần ghi kết quả đầu tiên không theo việc huỷ phiên, có hạn riêng (5 giây; phiên đã bị huỷ thì một phần tư phần drain của `EDR_SHUTDOWN_TIMEOUT`): máy chủ vừa nhận thư mà dịch vụ đang dừng thì vẫn ghi "đã gửi".
 
-- **Tạm** (mất kết nối, hết giờ, tranh chấp, hết chỗ) khi ghi kết quả: worker giữ kết quả trong bộ nhớ và ghi lại, giãn 1 tới 30 giây, tới khi được hay tới khi phiên gửi bị huỷ. Khi giành hay trước dấu chấm: bỏ lượt, giãn rồi làm lại; cặp còn mang `send_id` thì bước nhả lượt (mục 22.2) trả nó về rảnh sau 30 giây.
+- **Tạm** (mất kết nối, hết giờ, tranh chấp, hết chỗ) khi ghi kết quả: worker giữ kết quả trong bộ nhớ và ghi lại, giãn 1 tới 30 giây, tới khi được, tới khi phiên gửi bị huỷ, hay đủ 15 lần (cộng chừng 5 phút chờ). Đủ 15 lần thì bỏ kết quả, ghi log và tăng `edr_integration_email_unrecorded_total`; cặp còn mang `send_id` không worker nào giữ nên bước nhả lượt trả nó về rảnh, lượt đã qua dấu chấm tính là không rõ (Đ34). Khi giành hay trước dấu chấm: bỏ lượt, giãn rồi làm lại; cặp còn mang `send_id` thì bước nhả lượt (mục 22.2) trả nó về rảnh sau 30 giây.
 - **Vĩnh viễn** (SQLSTATE khác, lỗi quét kết quả) ở việc giành, `mark_committing` hay ghi kết quả của một cặp: giao dịch đó đã huỷ; chạy `release_pair` ở giao dịch riêng với `attempts` cộng 1, hẹn 5 phút, mã `STORE_REJECTED` và `$7`; ghi log, tăng số đo, và tiến trình nhớ cặp đó 5 phút để `pick_pair` bỏ qua kể cả khi câu này cũng hỏng. Mục vẫn `pending`: đã qua dấu chấm thì đã được đếm, chưa qua thì hết hạn không chặn cảnh báo sinh lại. `release_pair` cũng hỏng thì bước nhả lượt thử lại từng cặp, nên cặp hỏng không giữ cặp khác.
 
 Mất kết nối giữ khoá gửi (câu hỏi 5 giây lỗi) thì huỷ ngữ cảnh phiên (đóng mọi kết nối SMTP), chờ worker dừng, giãn rồi giành lại. Kết quả của một lượt cũ tới muộn không qua được `fence_result`, vì phiên mới đã xoá `send_id` khi nhả lượt.
@@ -1785,7 +1791,7 @@ Thứ tự liệt kê: mức cao trước, rồi mới khớp trước; tối đ
 | Đường dẫn Unix | `/` đứng đầu đoạn (hay sau `"`, `'`, `(`, `=`, `:`), theo sau là ít nhất một `/` nữa | `/home/an/.ssh` |
 | Địa chỉ email | Đoạn không trắng có `@` và ký tự ở cả hai bên | `an@corp.test` |
 | IPv4 | Bốn nhóm chữ số cách bằng dấu chấm, **ở bất kỳ đâu** trong chuỗi | `203.0.113.9:443` thành `[đã ẩn]:443` |
-| IPv6 | Chuỗi liền các ký tự hex, `:`, `.`, `%` và tên giao diện, đứng tách khỏi chữ và số khác, có `::` hoặc ít nhất 4 dấu `:` và ít nhất một chữ số hex | `[2001:db8::1]:443`, `fe80::1%eth0` |
+| IPv6 | Chuỗi liền các ký tự hex, `:`, `.`, `%` và tên giao diện, đứng tách khỏi chữ và số khác, có `::` hoặc ít nhất 4 dấu `:` và ít nhất một chữ số hex. Một dấu `:` đơn ở đầu hay cuối chuỗi là của chữ xung quanh nên không tính (`server:2001:db8::1`) | `[2001:db8::1]:443`, `fe80::1%eth0` |
 | Mã băm | Từ 32 ký tự hex liền | SHA-256 |
 
 3. Tên Máy do Agent tự khai: nếu bước 1 hay 2 đã đổi nó, hoặc nó có ký tự ngoài chữ, số, `-`, `_`, `.`, thì thay **cả tên** bằng `(tên Máy đã ẩn)`.
@@ -2314,9 +2320,9 @@ Khoá dòng và khoá gửi được PostgreSQL nhả khi kết nối đứt. Tr
 | `EDR_INTEGRATION_SERVICE_TIMEZONE` | `Asia/Ho_Chi_Minh` | Tên múi giờ IANA cho giờ trong thư; sai thì không khởi động. Nhúng `time/tzdata` |
 | `EDR_API_GATEWAY_ORIGIN` | đã có | Nay còn dựng liên kết, `EHLO` và `Message-ID`. Compose đã đòi biến này; rỗng thì không cho bật SMTP (`CONSOLE_ORIGIN_REQUIRED`) |
 
-Là hằng trong mã: bốn worker (một ưu tiên cặp đang thử lại), hỏi việc mỗi 1 giây, 2 phút trước dấu chấm và 10 phút sau, 3 lượt không rõ, giãn 10–60 giây, nghỉ 5 phút khi kho từ chối, hỏi khoá gửi mỗi 5 giây, nhả lượt bỏ dở mỗi 10 giây (lượt trên 30 giây), 10 thư gửi ngay mỗi 10 phút cho mỗi (quy tắc, người nhận), liệt kê 100, 24 giờ, 30 ngày, thăm dò 5 phút, theo dõi và quét hạn 10 giây, ngưỡng 15 phút, khoẻ lại 5 phút, số liệu cũ 1 phút. Hạn dừng: thôi giành, chờ lượt đang gửi trong phần drain của `EDR_SHUTDOWN_TIMEOUT`; hết hạn thì đóng kết nối, lần sau theo bảng 22.4.
+Là hằng trong mã: bốn worker (một ưu tiên cặp đang thử lại), hỏi việc mỗi 1 giây, 2 phút trước dấu chấm và 10 phút sau, 3 lượt không rõ, giãn 10–60 giây, nghỉ 5 phút khi kho từ chối, hỏi khoá gửi mỗi 5 giây, nhả lượt bỏ dở mỗi 10 giây (lượt trên 30 giây), 10 thư gửi ngay mỗi 10 phút cho mỗi (quy tắc, người nhận), liệt kê 100, 24 giờ, 30 ngày, thăm dò 5 phút, theo dõi và quét hạn 10 giây, ngưỡng 15 phút, khoẻ lại 5 phút, số liệu cũ 1 phút. Hạn dừng: thôi giành, chờ lượt đang gửi trong phần drain của `EDR_SHUTDOWN_TIMEOUT` (ba phần tư cho việc gửi, một phần tư cho việc ghi kết quả); hết hạn thì đóng kết nối, lần sau theo bảng 22.4. Lần ghi kết quả có hạn 5 giây khi phiên gửi còn sống; phiên bị huỷ thì chỉ còn một phần tư phần drain.
 
-Số đo: `edr_integration_email_total{result}` (lượt gửi), `edr_integration_email_items_total{state}` (mục kết thúc), `edr_integration_email_waiting`, `edr_integration_email_oldest_waiting_seconds`, `edr_integration_email_sender_restarts_total` (mất khoá gửi), `edr_integration_email_store_rejected_total`, histogram `edr_integration_email_latency_seconds` (mỗi mục được gửi một lần: từ `topic_at`, giờ broker nhận bản tin, tới lúc máy chủ thư nhận; âm do lệch đồng hồ thì ghi 0; mục không qua topic không tính).
+Số đo: `edr_integration_email_total{result}` (lượt gửi), `edr_integration_email_items_total{state}` (mục kết thúc), `edr_integration_email_waiting`, `edr_integration_email_oldest_waiting_seconds`, `edr_integration_email_sender_restarts_total` (mất khoá gửi), `edr_integration_email_store_rejected_total`, `edr_integration_email_unrecorded_total` (bỏ kết quả sau 15 lần ghi), histogram `edr_integration_email_latency_seconds` (mỗi mục được gửi một lần: từ `topic_at`, giờ broker nhận bản tin, tới lúc máy chủ thư nhận; âm do lệch đồng hồ thì ghi 0; mục không qua topic không tính).
 
 **Lab.** Hai máy chủ thư giả chỉ ở mạng `external`, đều đòi đăng nhập: `mail.lab:587` bắt STARTTLS, `smtps.lab:465` TLS ngay. Cả hai là Mailpit ghim digest; `scripts/lab-env.sh` sinh chứng chỉ và tài khoản vào `deploy/compose/mail-tls/`. `test/integration/integrationservice/smtp_mailpit_test.go` chạy đúng image và các cờ đó rồi gửi thư thử qua. Trên lab, test đọc thư qua API cổng 8025 từ trong mạng `external`.
 

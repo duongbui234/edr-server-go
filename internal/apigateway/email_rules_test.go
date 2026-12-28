@@ -57,6 +57,7 @@ func (c *emailRules) ListEmailRules(_ context.Context, in *alertsv1.ListEmailRul
 	return &alertsv1.ListEmailRulesResponse{
 		Rules: []*alertsv1.EmailRule{emailRuleSample()}, MaxRules: 100, PendingMatches: 2, ChangesPending: true,
 		OldestPendingAt: timestamppb.New(time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC)), UndeliveredMatches: 1,
+		ServerTime: timestamppb.New(time.Date(2026, 12, 28, 8, 30, 0, 0, time.UTC)),
 	}, c.err
 }
 
@@ -97,7 +98,7 @@ func TestEmailRuleRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"rules":[`+emailRuleViewJSON+`],"max_rules":100,"pending_matches":2,
 		"oldest_pending_at":"2026-12-28T07:00:00.000Z","group_synced_at":null,"changes_pending":true,
-		"undelivered_matches":1,"unevaluated_alerts":0}`, w.Body.String())
+		"undelivered_matches":1,"unevaluated_alerts":0,"server_time":"2026-12-28T08:30:00.000Z"}`, w.Body.String())
 	require.True(t, client.listed.GetActor().GetAllGroups())
 	require.NotEmpty(t, client.listed.GetRequestId())
 

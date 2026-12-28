@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
@@ -84,6 +85,24 @@ func TestDigestWindowFollowsTheRule(t *testing.T) {
 	require.Zero(t, e.still(t))
 	e.advance(time.Minute + time.Second)
 	require.Len(t, e.waitMails(t, 1), 1)
+}
+
+// Lần khớp còn sống ít hơn cửa sổ gom (giao muộn gần 24 giờ) đi trước hạn của nó, không hết
+// hạn khi chưa được thử lần nào.
+func TestMatchesAboutToExpireDoNotWaitForTheWindow(t *testing.T) {
+	t.Parallel()
+	e := newEmailLab(t, emailSetup{})
+	rule := testRule("Kho", "truc@example.test")
+	late := e.testMatch(rule, 4, "giao muộn")
+	late.Age = durationpb.New(24*time.Hour - 3*time.Minute) // Còn 3 phút, cửa sổ 5 phút.
+	e.send(t, rule, late)
+	require.Zero(t, e.still(t), "còn hơn một phút trước hạn thì chưa đi")
+	e.advance(2*time.Minute + time.Second)
+	require.Len(t, e.waitMails(t, 1), 1)
+	last := e.testMatch(rule, 4, "sát hạn")
+	last.Age = durationpb.New(24*time.Hour - 20*time.Second) // Còn 20 giây: đi ngay.
+	e.send(t, rule, last)
+	require.Len(t, e.waitMails(t, 2), 2)
 }
 
 // Nhiều cảnh báo Nghiêm trọng tới trong cùng một lần nhận đi chung một thư và chỉ tốn một

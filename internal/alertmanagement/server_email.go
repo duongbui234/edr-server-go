@@ -55,6 +55,7 @@ func (s *EmailRuleServer) ListEmailRules(ctx context.Context, req *alertsv1.List
 		ChangesPending:     list.ChangesPending,      // Người vừa gỡ còn có thể nhận thư.
 		UndeliveredMatches: uint64(list.Undelivered), // #nosec G115 -- count(*) không âm.
 		UnevaluatedAlerts:  uint64(list.Unevaluated), // #nosec G115 -- count(*) không âm.
+		ServerTime:         timestamppb.New(list.ReadAt),
 	}
 	if list.OldestPending.Valid {
 		out.OldestPendingAt = timestamppb.New(list.OldestPending.Time)

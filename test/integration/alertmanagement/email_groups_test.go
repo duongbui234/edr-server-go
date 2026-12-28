@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -288,6 +289,25 @@ func TestDeletedGroupIsShownAndMailedOnce(t *testing.T) {
 	eventually(t, func() bool {
 		return l.number(t, "SELECT count(*) FROM email_rule WHERE notice_pending") == 0
 	}, "không còn thư chờ")
+}
+
+// TestRefusedNoticeIsCounted: thư báo bị bên gửi từ chối được đếm, và vẫn chờ tới khi được dọn.
+func TestRefusedNoticeIsCounted(t *testing.T) {
+	t.Parallel()
+	l, tree := newGroupLab(t)
+	l.maintain(t)
+	l.rule(t, inGroup(groupA))
+	l.sender.answer(func(req *integrationv1.DeliverEmailMatchesRequest) error {
+		if len(req.GetNotices()) > 0 {
+			return status.Error(codes.InvalidArgument, "mục hỏng")
+		}
+		return nil
+	})
+	l.startDelivery(t)
+	tree.delete(groupA)
+	l.maintain(t)
+	eventually(t, func() bool { return l.metric(t, "edr_alert_email_refused_total", "kind=notice") >= 1 }, "đếm thư báo bị từ chối")
+	require.EqualValues(t, 1, l.number(t, "SELECT count(*) FROM email_rule WHERE notice_pending"))
 }
 
 // TestIncompleteTreeIsIgnored: phản hồi đầy đủ mà thiếu nhóm gốc bị bỏ, không đánh dấu mọi nhóm là mất.

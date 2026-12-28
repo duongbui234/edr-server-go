@@ -34,9 +34,10 @@ const (
 	emailPurge         = time.Hour        // Dọn lịch sử quá hạn lưu.
 	emailStoreRest     = 5 * time.Minute  // Cặp kho từ chối ghi nghỉ từng này.
 	emailStopTimeout   = 10 * time.Second // Ngân sách dừng khi bên gọi không đặt.
-	emailWriteTimeout  = 5 * time.Second  // Hạn của lần ghi kết quả đầu tiên.
-	emailWriteRetryMin = time.Second      // Giãn ghi lại kết quả.
-	emailWriteRetryMax = 30 * time.Second // Trần của giãn đó.
+	emailWriteTimeout  = 5 * time.Second  // Hạn của một lần ghi kết quả khi phiên gửi còn sống (writeContext).
+	emailWriteRetryMin = time.Second      // Giãn đầu của việc ghi lại kết quả, gấp đôi sau mỗi lần.
+	emailWriteRetryCap = 30               // Trần của giãn đó, tính bằng số lần giãn đầu (30 giây).
+	emailWriteAttempts = 15               // Số lần ghi một kết quả trước khi bỏ, cộng chừng 5 phút chờ.
 )
 
 // emailRetention là hạn lưu của lịch sử gửi, tính từ lúc dòng kết thúc (Q14, mục 22.5).
@@ -67,6 +68,8 @@ type EmailSenderOptions struct {
 	Recover time.Duration // Nhịp nhả lượt bỏ dở, và nhịp thử giành khoá khi bản khác đang giữ.
 	Sweep   time.Duration // Nhịp quét hạn và cập nhật số chờ.
 	Purge   time.Duration // Nhịp dọn lịch sử quá 30 ngày; lượt đầu chạy ngay lúc khởi động.
+	// WriteRetry là giãn đầu của việc ghi lại kết quả; trần là 30 lần số này.
+	WriteRetry time.Duration
 	// StopTimeout là ngân sách của việc dừng: lượt đang gửi được ba phần tư, phần còn lại
 	// để ghi kết quả. Suy ra từ EDR_SHUTDOWN_TIMEOUT.
 	StopTimeout    time.Duration
@@ -103,6 +106,7 @@ func NewEmailSender(db *sql.DB, options EmailSenderOptions) *EmailSender {
 		{&options.Recover, emailRecover},
 		{&options.Sweep, emailSweep},
 		{&options.Purge, emailPurge},
+		{&options.WriteRetry, emailWriteRetryMin},
 		{&options.StopTimeout, emailStopTimeout},
 	} {
 		if *d.value <= 0 {
@@ -379,10 +383,29 @@ func (s *EmailSender) storeBroken(ctx context.Context, claim *emailClaim, sendID
 	s.metrics.storeRejected.Inc()
 	s.options.Log.ErrorContext(ctx, "kho từ chối ghi một cặp gửi email, cho cặp nghỉ 5 phút",
 		append(storeErrorAttrs(cause), "rule_id", claim.key.rule.String())...)
-	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailWriteTimeout)
+	call, cancel := s.writeContext(ctx)
 	defer cancel()
 	if err := s.queue.rest(call, claim.key, sendID, claim.attempts+1, now.Add(emailStoreRest), now); err != nil {
 		s.options.Log.ErrorContext(ctx, "chưa ghi được việc cho cặp gửi email nghỉ", storeErrorAttrs(err)...)
+	}
+}
+
+// writeContext là ngữ cảnh của một lần ghi kho về kết quả lượt. Việc huỷ phiên gửi không cắt
+// ngay lần ghi: máy chủ vừa nhận thư mà dịch vụ đang dừng thì vẫn nên ghi "đã gửi". Hạn là
+// emailWriteTimeout khi phiên còn sống; phiên bị huỷ (đang dừng, hay mất khoá) thì chỉ còn một
+// phần tư ngân sách dừng, phần hold để lại cho việc ghi.
+//
+// Tham số: session là ngữ cảnh của phiên gửi. Bên gọi phải gọi hàm huỷ trả về.
+func (s *EmailSender) writeContext(session context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(session), emailWriteTimeout)
+	// Chạy ở goroutine riêng khi phiên bị huỷ, kể cả đã huỷ từ trước.
+	stop := context.AfterFunc(session, func() {
+		sleep(ctx, s.options.StopTimeout/4) // Trả về sớm khi lần ghi đã xong.
+		cancel()
+	})
+	return ctx, func() {
+		stop()
+		cancel()
 	}
 }
 
@@ -452,14 +475,14 @@ func retryDelay(attempts int) time.Duration {
 }
 
 // record ghi kết quả một lượt. Lỗi kho tạm thì giữ kết quả trong bộ nhớ và ghi lại, giãn 1
-// tới 30 giây, tới khi được hay tới khi phiên gửi bị huỷ: bỏ kết quả rồi gửi lại thì một
-// lần kho chớp sinh bản trùng (Đ36).
+// tới 30 giây: bỏ ngay rồi gửi lại thì một lần kho chớp sinh bản trùng (Đ36). Vòng dừng khi
+// ghi được, khi phiên gửi bị huỷ, hay sau emailWriteAttempts lần. Bỏ kết quả thì cặp còn
+// mang send_id mà không worker nào giữ, nên bước nhả lượt trả nó về rảnh; lượt đã qua dấu
+// chấm được tính là không rõ, gửi lại nhiều nhất hai lần nữa (Đ34).
 func (s *EmailSender) record(ctx context.Context, claim *emailClaim, sendID uuid.UUID, result attemptResult, accepted time.Time) {
-	wait := emailWriteRetryMin
-	for {
-		// Lần ghi không theo việc huỷ phiên: máy chủ vừa nhận thư mà dịch vụ đang dừng thì
-		// vẫn nên ghi "đã gửi".
-		call, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(emailWriteTimeout, max(s.options.StopTimeout/4, time.Second)))
+	wait := s.options.WriteRetry
+	for attempt := 1; ; attempt++ {
+		call, cancel := s.writeContext(ctx)
 		now := s.options.Now()
 		finished, err := s.queue.finish(call, claim, sendID, result, now, now.Add(retryDelay(claim.attempts+1)))
 		cancel()
@@ -475,10 +498,15 @@ func (s *EmailSender) record(ctx context.Context, claim *emailClaim, sendID uuid
 		case ctx.Err() != nil:
 			s.options.Log.WarnContext(ctx, "chưa ghi được kết quả gửi email, phiên đã dừng", storeErrorAttrs(err)...)
 			return
+		case attempt >= emailWriteAttempts: // Thử lại có giới hạn.
+			s.metrics.unrecorded.Inc()
+			s.options.Log.ErrorContext(ctx, "bỏ kết quả gửi email sau nhiều lần không ghi được",
+				append(storeErrorAttrs(err), "rule_id", claim.key.rule.String(), "result", string(result.outcome))...)
+			return
 		}
 		s.options.Log.WarnContext(ctx, "chưa ghi được kết quả gửi email, sẽ ghi lại", storeErrorAttrs(err)...)
 		sleep(ctx, wait)
-		wait = min(wait*2, emailWriteRetryMax)
+		wait = min(wait*2, emailWriteRetryCap*s.options.WriteRetry)
 	}
 }
 

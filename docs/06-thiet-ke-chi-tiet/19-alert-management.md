@@ -80,6 +80,8 @@
 
 **Thay đổi 28/12/2026** Theo [ticket 17 của Phase 5](../../.scratch/phase-5-siem-email-tip/issues/17-lich-su-gui-30-ngay.md) (tự duyệt, 28/12/2026). Thiết kế không đổi. (1) Trang Quy tắc email có cột "Gửi 24 giờ qua" lấy từ `rule-health` và liên kết tới trang Lịch sử email, giải quyết phần "cột tình trạng gửi" ở (4) của dòng ticket 13 phía trên. Sửa theo: không cần. Chưa sửa theo: không có.
 
+**Thay đổi 28/12/2026** Theo lượt soát code cả Đợt 2 (tự duyệt, 28/12/2026). (1) Số cảnh báo chưa xét được gồm cả dòng đang chờ cây mà lượt xét lại hỏng. Sửa theo: mục 19.2. (2) Quy tắc, cập nhật và thư báo bị bên gửi từ chối được đếm ở `edr_alert_email_refused_total`. Sửa theo: mục 25. (3) `ListEmailRulesResponse` thêm `server_time` (trường 9), để Console không so giờ máy chủ với đồng hồ trình duyệt. Sửa theo: mục 22.1, 23, `proto/`, `gen/`. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -1603,7 +1605,7 @@ UPDATE email_recheck SET attempts = attempts + 1,
 WHERE alert_id = $1;
 ```
 
-Dòng lỗi đã quá 24 giờ bị xoá, tăng `edr_alert_email_eval_dropped_total` và ghi log: thử lại có giới hạn, không mãi. Trang Quy tắc hiện số cảnh báo đang xét lỗi.
+Dòng lỗi đã quá 24 giờ bị xoá, tăng `edr_alert_email_eval_dropped_total` và ghi log: thử lại có giới hạn, không mãi. Trang Quy tắc hiện số cảnh báo đang xét lỗi: dòng `from_error`, và dòng đang chờ cây mà lượt xét lại hỏng (`attempts > 0`).
 
 Vì sao xét hai lượt. Lượt đầu cho kết quả ngay ở ca thường. Lượt hai bắt ba ca mà bản chép cũ tới 10 giây làm sót: Máy ở nhóm vừa tạo, nhóm vừa được dời xuống dưới nhóm của quy tắc, và bản chép rỗng ngay sau khi khôi phục database. Agent Management dừng thì cây không thể đổi, nên bản chép gần như đúng và lượt hai chỉ xác nhận lại. Một Máy của nhóm vừa được dời **ra khỏi** nhóm của quy tắc trong 10 giây trước bản tin vẫn khớp ở lượt đầu: báo thừa, chấp nhận.
 
@@ -1967,6 +1969,7 @@ message ListEmailRulesResponse {
   bool changes_pending = 6; // true: có thay đổi quy tắc Integration Service chưa nhận; người vừa gỡ còn có thể nhận thư đang chờ.
   uint64 undelivered_matches = 7; // Cảnh báo đã khớp bị bên gửi từ chối hẳn hay chờ quá 7 ngày (mục 21.1), trong 30 ngày qua.
   uint64 unevaluated_alerts = 8; // Cảnh báo đang xét quy tắc bị lỗi (mục 19.2).
+  google.protobuf.Timestamp server_time = 9; // Giờ Alert Management lúc đọc, để Console tính tuổi các mốc.
 }
 
 message CreateEmailRuleRequest {
@@ -2081,7 +2084,7 @@ Ghi trong cùng giao dịch với thay đổi, như mục 9.2.
 
 - Bảng: tên, mức tối thiểu, nhóm, nguồn, số người nhận, bật hay tắt, và tình trạng gửi 24 giờ qua của từng quy tắc (số email không gửi được, địa chỉ bị từ chối; lấy từ Integration Service, không lấy được thì ô ghi "không rõ").
 - Trống: "Chưa có quy tắc nào. Cảnh báo chỉ hiện trên Console."
-- Banner khi: chưa khai máy chủ email hoặc đang tắt ("Email đang chờ và bị bỏ sau 24 giờ"); có dòng chờ giao cũ hơn 1 phút ("N cảnh báo đã khớp đang chờ chuyển đi gửi, cũ nhất lúc …"); thay đổi quy tắc chưa tới bên gửi quá 1 phút ("Thay đổi chưa tới bên gửi email; người vừa gỡ vẫn có thể nhận thư đang chờ"); có cảnh báo không giao được hay đang xét lỗi ("N cảnh báo đã khớp không chuyển đi gửi được", "N cảnh báo chưa xét được quy tắc"); cây nhóm cũ hơn 1 phút, hay chưa chép được lần nào, và có quy tắc theo nhóm đang bật ("Cây nhóm cập nhật lúc …").
+- Banner khi: chưa khai máy chủ email hoặc đang tắt ("Email đang chờ và bị bỏ sau 24 giờ"); có dòng chờ giao cũ hơn 1 phút ("N cảnh báo đã khớp đang chờ chuyển đi gửi, cũ nhất lúc …"); thay đổi quy tắc chưa tới bên gửi quá 1 phút ("Thay đổi chưa tới bên gửi email; người vừa gỡ vẫn có thể nhận thư đang chờ"); có cảnh báo không giao được hay đang xét lỗi ("N cảnh báo đã khớp không chuyển đi gửi được", "N cảnh báo chưa xét được quy tắc"); cây nhóm cũ hơn 1 phút, hay chưa chép được lần nào, và có quy tắc theo nhóm đang bật ("Cây nhóm cập nhật lúc …"). Tuổi của các mốc do máy chủ ghi tính theo `server_time` của phản hồi, không theo đồng hồ trình duyệt.
 - Quy tắc có nhóm đã xoá: dòng đỏ "Nhóm đã xoá, quy tắc không còn khớp cảnh báo mới".
 - Hộp tạo và sửa: tên, mức, nhóm (cây nhóm đang có, thêm "Mọi nhóm"), bốn ô nguồn, ô địa chỉ mỗi dòng một địa chỉ, số phút gom. Địa chỉ sai hay địa chỉ thứ 21 báo ngay tại ô. Xung đột phiên bản thì báo và tải lại.
 - Tắt và xoá có hộp xác nhận: "Email đã xếp trước lúc này vẫn được gửi tới người nhận hiện tại. Muốn chặn một địa chỉ thì sửa danh sách người nhận trước." Đường sang Integration Service đang hỏng (`changes_pending`) thì hộp ghi thêm: "Gỡ người nhận chưa có hiệu lực cho tới khi đường này thông."
@@ -2124,6 +2127,7 @@ Compose khai hai địa chỉ. Các mốc 10 giây, 200 cảnh báo mỗi lô, 3
 | Metric | Cần chú ý khi |
 | --- | --- |
 | `edr_alert_email_matches_total` theo `result` (`queued`, `too_old`, `rejected`, `expired`) | `too_old` tăng ngoài lúc khôi phục; `rejected` hay `expired` khác 0 |
+| `edr_alert_email_refused_total` theo `kind` (`rule`, `update`, `notice`) | khác 0 |
 | `edr_alert_email_pending` và `edr_alert_email_oldest_pending_seconds` (tính từ `queued_at`) | cũ nhất trên 60 giây |
 | `edr_alert_email_eval_failures_total`, `edr_alert_email_eval_dropped_total` | khác 0 |
 | `edr_alert_email_recheck_expired_total` | khác 0 khi Agent Management không dừng |

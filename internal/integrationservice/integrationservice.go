@@ -89,7 +89,7 @@ type Config struct {
 	// Rỗng thì bỏ phần chặn đó và không bật được việc gửi email.
 	ConsoleOrigin string `env:"EDR_API_GATEWAY_ORIGIN"`
 	// Timezone: tên múi giờ IANA của giờ ghi trong thư email (06.22 mục 28). Sai thì không
-	// khởi động; rỗng là UTC.
+	// khởi động. Rỗng hay không đặt là Asia/Ho_Chi_Minh.
 	Timezone string `env:"EDR_INTEGRATION_SERVICE_TIMEZONE" envDefault:"Asia/Ho_Chi_Minh"`
 }
 

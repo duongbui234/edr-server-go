@@ -63,6 +63,7 @@ type EmailRuleList struct {
 	ChangesPending bool         // Còn thay đổi quy tắc bên gửi chưa nhận.
 	Undelivered    int64        // Dòng bị từ chối hẳn hay quá hạn trong 30 ngày qua.
 	Unevaluated    int64        // Cảnh báo đang xét quy tắc bị lỗi.
+	ReadAt         time.Time    // Giờ service lúc đọc; các mốc trên do cùng đồng hồ này ghi.
 }
 
 // Actor là người đang thay đổi quy tắc, đã kiểm ở cổng gRPC, để ghi kiểm toán.
@@ -98,8 +99,8 @@ func scanEmailRule(row interface{ Scan(dest ...any) error }, extra ...any) (Emai
 
 // ListEmailRules đọc mọi quy tắc chưa xoá và các số của phần chờ giao. Lỗi là PostgreSQL không đọc được.
 func (s *Store) ListEmailRules(ctx context.Context) (EmailRuleList, error) {
-	var out EmailRuleList
 	now := s.now()
+	out := EmailRuleList{ReadAt: now}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := eachRow(ctx, tx, `SELECT `+emailRuleColumns+`
 			FROM email_rule r LEFT JOIN group_node n ON n.group_id = r.group_id
@@ -118,7 +119,8 @@ func (s *Store) ListEmailRules(ctx context.Context) (EmailRuleList, error) {
 			  (SELECT version <> delivered_version FROM email_rules_state WHERE id = 1),
 			  (SELECT count(*) FROM email_match
 			   WHERE delivery IN ('rejected', 'expired') AND matched_at > $1::timestamptz - interval '30 days'),
-			  (SELECT count(*) FROM email_recheck WHERE from_error)`, now).
+			  -- Lần xét đầu lỗi (from_error), hay lượt xét lại của dòng đang chờ cây lỗi (attempts > 0).
+			  (SELECT count(*) FROM email_recheck WHERE from_error OR attempts > 0)`, now).
 			Scan(&out.Pending, &out.OldestPending, &out.GroupSyncedAt, &out.ChangesPending, &out.Undelivered, &out.Unevaluated)
 	})
 	if err != nil {

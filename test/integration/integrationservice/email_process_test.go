@@ -301,3 +301,16 @@ func TestStoppingStillRecordsAnAcceptedMail(t *testing.T) {
 	require.Equal(t, map[string]int{"sent": 1}, e.items(t))
 	require.Zero(t, e.inFlight(t))
 }
+
+// Ngân sách dừng ngắn thì lần ghi kết quả đang treo bị cắt theo ngân sách đó, không theo hạn 5 giây thường ngày.
+func TestStoppingKeepsItsBudgetWhileTheStoreHangs(t *testing.T) {
+	t.Parallel()
+	e := newEmailLab(t, emailSetup{options: func(o *integrationservice.EmailSenderOptions) { o.StopTimeout = 200 * time.Millisecond }})
+	e.sleepOnItemUpdate(t, "NEW.state = 'sent'", 10)
+	rule := testRule("Kho", "truc@example.test")
+	e.send(t, rule, e.testMatch(rule, 5, "gấp"))
+	eventually(t, func() bool { return e.sleeping(t) }, "đang ghi kết quả")
+	started := time.Now()
+	e.stop()
+	require.Less(t, time.Since(started), 700*time.Millisecond, "ngân sách 200 ms")
+}

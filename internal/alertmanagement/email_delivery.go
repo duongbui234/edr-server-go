@@ -67,11 +67,11 @@ type DeliveryOptions struct {
 
 // Delivery là vòng giao của một bản Alert Management. Chỉ goroutine của Run đụng tới các trường trạng thái.
 type Delivery struct {
-	store  *Store
+	store  *Store                                   // Kho của Alert Management: hàng chờ, đồng hồ và số đo.
 	client integrationv1.EmailDeliveryServiceClient // nil: không gọi.
-	log    *slog.Logger
-	settle time.Duration
-	tick   time.Duration
+	log    *slog.Logger                             // Log vận hành; không ghi địa chỉ người nhận.
+	settle time.Duration                            // Chờ sau khi giành khoá, trước vòng đầu.
+	tick   time.Duration                            // Nhịp vòng khi không ai đánh thức.
 
 	batch int // N của mục 21.1: số cảnh báo một lời gọi, giảm một nửa khi quá hạn và tăng lại khi thành công.
 
@@ -91,13 +91,16 @@ type retryState struct {
 	notBefore time.Time     // Trước giờ này loại đó không được thử.
 }
 
+// ready cho biết đã qua lúc giãn chưa ở giờ now.
 func (r *retryState) ready(now time.Time) bool { return !now.Before(r.notBefore) }
 
+// fail hẹn lần thử kế sau lỗi lúc now: giãn gấp đôi, từ 1 tới 30 giây.
 func (r *retryState) fail(now time.Time) {
 	r.delay = min(max(2*r.delay, firstDeliveryRetry), maxDeliveryRetry)
 	r.notBefore = now.Add(r.delay)
 }
 
+// ok bỏ mọi giãn sau một bước không cần giãn.
 func (r *retryState) ok() { *r = retryState{} }
 
 // NewDelivery dựng vòng giao trên store, chưa chạy.
@@ -347,6 +350,7 @@ func (d *Delivery) sendRules(ctx context.Context, rules []*integrationv1.EmailRu
 		return true, false
 	case callRefused:
 		if len(rules) == 1 {
+			d.store.mail.refused.WithLabelValues(refusedRule).Inc()
 			d.log.ErrorContext(ctx, "Integration Service từ chối quy tắc email", "rule_id", rules[0].GetRuleId())
 			return false, false
 		}
@@ -405,9 +409,9 @@ type matchKey struct {
 
 // pendingMatch là một dòng chờ giao đã đọc, kèm message sẽ gửi.
 type pendingMatch struct {
-	key       matchKey
-	matchedAt time.Time // Đúng giá trị đã đọc: đánh dấu chỉ áp cho lần khớp này.
-	message   *integrationv1.EmailMatch
+	key       matchKey                  // Quy tắc và cảnh báo.
+	matchedAt time.Time                 // Đúng giá trị đã đọc: đánh dấu chỉ áp cho lần khớp này.
+	message   *integrationv1.EmailMatch // Bản sẽ gửi.
 }
 
 // matchKeys tách một lô thành ba mảng song song cho các câu đánh dấu.
@@ -643,9 +647,9 @@ func (d *Delivery) reject(ctx context.Context, conn *sql.Conn, failed map[matchK
 
 // pendingUpdate là một đổi mức hay trạng thái chờ giao.
 type pendingUpdate struct {
-	key       matchKey
-	changeSeq int64 // Để xác nhận không xoá đổi mới hơn.
-	message   *integrationv1.EmailMatchUpdate
+	key       matchKey                        // Quy tắc và cảnh báo.
+	changeSeq int64                           // Để xác nhận không xoá đổi mới hơn.
+	message   *integrationv1.EmailMatchUpdate // Mức và cờ đóng sẽ gửi.
 }
 
 // deliverUpdates gửi mức và cờ đóng mới của các dòng đã giao. Mục lỗi nằm lại dirty tới khi expire_updates dọn.
@@ -737,6 +741,7 @@ func (d *Delivery) sendUpdates(ctx context.Context, conn *sql.Conn, items []pend
 				WHERE m.rule_id = k.rule_id AND m.alert_id = k.alert_id`, rules, alerts, d.store.now()); err != nil {
 				return 0, true, fmt.Errorf("ghi cập nhật lỗi: %w", err)
 			}
+			d.store.mail.refused.WithLabelValues(refusedUpdate).Inc()
 			d.log.ErrorContext(ctx, "Integration Service từ chối một cập nhật",
 				"rule_id", items[0].key.rule.String(), "alert_id", items[0].key.alert.String())
 			failed[items[0].key] = true
@@ -755,9 +760,9 @@ func (d *Delivery) sendUpdates(ctx context.Context, conn *sql.Conn, items []pend
 
 // pendingNotice là một thư báo nhóm không còn chờ giao.
 type pendingNotice struct {
-	rule    uuid.UUID
-	goneAt  time.Time // Lúc thấy nhóm mất, để notice_done chỉ xác nhận đúng lần mất này.
-	message *integrationv1.EmailRuleNotice
+	rule    uuid.UUID                      // Quy tắc mất nhóm.
+	goneAt  time.Time                      // Lúc thấy nhóm mất, để notice_done chỉ xác nhận đúng lần mất này.
+	message *integrationv1.EmailRuleNotice // Bản sẽ gửi.
 }
 
 // deliverNotices gửi thư báo nhóm của quy tắc không còn (Đ15). Thư báo sinh khi lượt chép cây nhóm thấy nhóm mất (mục 20).
@@ -835,6 +840,7 @@ func (d *Delivery) sendNotices(ctx context.Context, conn *sql.Conn, items []pend
 		return len(items), nil
 	case callRefused:
 		if len(items) == 1 {
+			d.store.mail.refused.WithLabelValues(refusedNotice).Inc()
 			d.log.ErrorContext(ctx, "Integration Service từ chối một thư báo", "rule_id", items[0].rule.String())
 			return 0, nil // Nằm lại tới khi expire_notices dọn.
 		}
@@ -879,9 +885,9 @@ func (d *Delivery) expire(ctx context.Context, conn *sql.Conn, now time.Time) er
 // có được đưa về hàng chờ (mục 21.2). Lỗi của lời gọi chỉ dừng lượt này.
 func (d *Delivery) reconcile(ctx context.Context, conn *sql.Conn, now time.Time) error {
 	after := struct {
-		matched time.Time
-		rule    uuid.UUID
-		alert   []byte
+		matched time.Time // Lúc khớp của dòng cuối trang trước.
+		rule    uuid.UUID // Quy tắc của dòng đó.
+		alert   []byte    // Cảnh báo của dòng đó.
 	}{alert: []byte{}} // Trang đầu: mọi dòng đều lớn hơn (năm 1, UUID 0, rỗng).
 	for {
 		var keys []*integrationv1.EmailMatchKey

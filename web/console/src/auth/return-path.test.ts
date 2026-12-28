@@ -19,7 +19,7 @@ const at = (pathname: string, search = "") => ({ origin, pathname, search, hash:
 describe("chỉ nhận đường dẫn trong Console", () => {
   test.each([
     "https://evil.example/", "//evil.example/a", "/\\evil.example", "/\t/evil.example", "/.//evil.example",
-    "javascript:alert(1)", "alerts/1", "", "/", "/login",
+    "javascript:alert(1)", "alerts/1", "", "/", "/login", "/change-password",
   ])("bỏ %j", (path) => {
     expect(safeReturnPath(path, origin)).toBeNull();
   });

@@ -263,8 +263,10 @@ type ListEmailRulesResponse struct {
 	ChangesPending     bool                   `protobuf:"varint,6,opt,name=changes_pending,json=changesPending,proto3" json:"changes_pending,omitempty"`             // true: có thay đổi quy tắc Integration Service chưa nhận; người vừa gỡ còn có thể nhận thư đang chờ.
 	UndeliveredMatches uint64                 `protobuf:"varint,7,opt,name=undelivered_matches,json=undeliveredMatches,proto3" json:"undelivered_matches,omitempty"` // Cảnh báo đã khớp bị bên gửi từ chối hẳn hay chờ quá 7 ngày (mục 21.1), trong 30 ngày qua.
 	UnevaluatedAlerts  uint64                 `protobuf:"varint,8,opt,name=unevaluated_alerts,json=unevaluatedAlerts,proto3" json:"unevaluated_alerts,omitempty"`    // Cảnh báo đang xét quy tắc bị lỗi (mục 19.2).
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Giờ Alert Management lúc đọc. Console tính tuổi các mốc trên theo giờ này, không theo đồng hồ trình duyệt.
+	ServerTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListEmailRulesResponse) Reset() {
@@ -351,6 +353,13 @@ func (x *ListEmailRulesResponse) GetUnevaluatedAlerts() uint64 {
 		return x.UnevaluatedAlerts
 	}
 	return 0
+}
+
+func (x *ListEmailRulesResponse) GetServerTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ServerTime
+	}
+	return nil
 }
 
 type CreateEmailRuleRequest struct {
@@ -708,7 +717,7 @@ const file_edr_internal_alertmanagement_v1_email_rule_proto_rawDesc = "" +
 	"\x15ListEmailRulesRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\"\xe9\x03\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\"\xa6\x04\n" +
 	"\x16ListEmailRulesResponse\x12@\n" +
 	"\x05rules\x18\x01 \x03(\v2*.edr.internal.alertmanagement.v1.EmailRuleR\x05rules\x12\x1b\n" +
 	"\tmax_rules\x18\x02 \x01(\rR\bmaxRules\x12'\n" +
@@ -717,7 +726,9 @@ const file_edr_internal_alertmanagement_v1_email_rule_proto_rawDesc = "" +
 	"\x0fgroup_synced_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x01R\rgroupSyncedAt\x88\x01\x01\x12'\n" +
 	"\x0fchanges_pending\x18\x06 \x01(\bR\x0echangesPending\x12/\n" +
 	"\x13undelivered_matches\x18\a \x01(\x04R\x12undeliveredMatches\x12-\n" +
-	"\x12unevaluated_alerts\x18\b \x01(\x04R\x11unevaluatedAlertsB\x14\n" +
+	"\x12unevaluated_alerts\x18\b \x01(\x04R\x11unevaluatedAlerts\x12;\n" +
+	"\vserver_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"serverTimeB\x14\n" +
 	"\x12_oldest_pending_atB\x12\n" +
 	"\x10_group_synced_at\"\xbe\x01\n" +
 	"\x16CreateEmailRuleRequest\x12A\n" +
@@ -784,26 +795,27 @@ var file_edr_internal_alertmanagement_v1_email_rule_proto_depIdxs = []int32{
 	1,  // 3: edr.internal.alertmanagement.v1.ListEmailRulesResponse.rules:type_name -> edr.internal.alertmanagement.v1.EmailRule
 	10, // 4: edr.internal.alertmanagement.v1.ListEmailRulesResponse.oldest_pending_at:type_name -> google.protobuf.Timestamp
 	10, // 5: edr.internal.alertmanagement.v1.ListEmailRulesResponse.group_synced_at:type_name -> google.protobuf.Timestamp
-	11, // 6: edr.internal.alertmanagement.v1.CreateEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	0,  // 7: edr.internal.alertmanagement.v1.CreateEmailRuleRequest.spec:type_name -> edr.internal.alertmanagement.v1.EmailRuleSpec
-	1,  // 8: edr.internal.alertmanagement.v1.CreateEmailRuleResponse.rule:type_name -> edr.internal.alertmanagement.v1.EmailRule
-	11, // 9: edr.internal.alertmanagement.v1.UpdateEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	0,  // 10: edr.internal.alertmanagement.v1.UpdateEmailRuleRequest.spec:type_name -> edr.internal.alertmanagement.v1.EmailRuleSpec
-	1,  // 11: edr.internal.alertmanagement.v1.UpdateEmailRuleResponse.rule:type_name -> edr.internal.alertmanagement.v1.EmailRule
-	11, // 12: edr.internal.alertmanagement.v1.DeleteEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,  // 13: edr.internal.alertmanagement.v1.EmailRuleService.ListEmailRules:input_type -> edr.internal.alertmanagement.v1.ListEmailRulesRequest
-	4,  // 14: edr.internal.alertmanagement.v1.EmailRuleService.CreateEmailRule:input_type -> edr.internal.alertmanagement.v1.CreateEmailRuleRequest
-	6,  // 15: edr.internal.alertmanagement.v1.EmailRuleService.UpdateEmailRule:input_type -> edr.internal.alertmanagement.v1.UpdateEmailRuleRequest
-	8,  // 16: edr.internal.alertmanagement.v1.EmailRuleService.DeleteEmailRule:input_type -> edr.internal.alertmanagement.v1.DeleteEmailRuleRequest
-	3,  // 17: edr.internal.alertmanagement.v1.EmailRuleService.ListEmailRules:output_type -> edr.internal.alertmanagement.v1.ListEmailRulesResponse
-	5,  // 18: edr.internal.alertmanagement.v1.EmailRuleService.CreateEmailRule:output_type -> edr.internal.alertmanagement.v1.CreateEmailRuleResponse
-	7,  // 19: edr.internal.alertmanagement.v1.EmailRuleService.UpdateEmailRule:output_type -> edr.internal.alertmanagement.v1.UpdateEmailRuleResponse
-	9,  // 20: edr.internal.alertmanagement.v1.EmailRuleService.DeleteEmailRule:output_type -> edr.internal.alertmanagement.v1.DeleteEmailRuleResponse
-	17, // [17:21] is the sub-list for method output_type
-	13, // [13:17] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	10, // 6: edr.internal.alertmanagement.v1.ListEmailRulesResponse.server_time:type_name -> google.protobuf.Timestamp
+	11, // 7: edr.internal.alertmanagement.v1.CreateEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	0,  // 8: edr.internal.alertmanagement.v1.CreateEmailRuleRequest.spec:type_name -> edr.internal.alertmanagement.v1.EmailRuleSpec
+	1,  // 9: edr.internal.alertmanagement.v1.CreateEmailRuleResponse.rule:type_name -> edr.internal.alertmanagement.v1.EmailRule
+	11, // 10: edr.internal.alertmanagement.v1.UpdateEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	0,  // 11: edr.internal.alertmanagement.v1.UpdateEmailRuleRequest.spec:type_name -> edr.internal.alertmanagement.v1.EmailRuleSpec
+	1,  // 12: edr.internal.alertmanagement.v1.UpdateEmailRuleResponse.rule:type_name -> edr.internal.alertmanagement.v1.EmailRule
+	11, // 13: edr.internal.alertmanagement.v1.DeleteEmailRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	2,  // 14: edr.internal.alertmanagement.v1.EmailRuleService.ListEmailRules:input_type -> edr.internal.alertmanagement.v1.ListEmailRulesRequest
+	4,  // 15: edr.internal.alertmanagement.v1.EmailRuleService.CreateEmailRule:input_type -> edr.internal.alertmanagement.v1.CreateEmailRuleRequest
+	6,  // 16: edr.internal.alertmanagement.v1.EmailRuleService.UpdateEmailRule:input_type -> edr.internal.alertmanagement.v1.UpdateEmailRuleRequest
+	8,  // 17: edr.internal.alertmanagement.v1.EmailRuleService.DeleteEmailRule:input_type -> edr.internal.alertmanagement.v1.DeleteEmailRuleRequest
+	3,  // 18: edr.internal.alertmanagement.v1.EmailRuleService.ListEmailRules:output_type -> edr.internal.alertmanagement.v1.ListEmailRulesResponse
+	5,  // 19: edr.internal.alertmanagement.v1.EmailRuleService.CreateEmailRule:output_type -> edr.internal.alertmanagement.v1.CreateEmailRuleResponse
+	7,  // 20: edr.internal.alertmanagement.v1.EmailRuleService.UpdateEmailRule:output_type -> edr.internal.alertmanagement.v1.UpdateEmailRuleResponse
+	9,  // 21: edr.internal.alertmanagement.v1.EmailRuleService.DeleteEmailRule:output_type -> edr.internal.alertmanagement.v1.DeleteEmailRuleResponse
+	18, // [18:22] is the sub-list for method output_type
+	14, // [14:18] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_alertmanagement_v1_email_rule_proto_init() }

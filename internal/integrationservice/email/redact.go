@@ -64,6 +64,15 @@ func hideIPv6(text string) string {
 	copied := 0 // Chỗ đã chép tới trong text.
 	for _, match := range ipv6Pattern.FindAllStringIndex(text, -1) {
 		start, end := match[0], match[1]
+		// Một dấu ":" đơn ở đầu hay cuối là của chữ xung quanh ("server:2001:db8::1",
+		// "fe80::1:lạ"), không thuộc địa chỉ. Để nguyên thì ký tự cạnh nó là chữ và cả địa
+		// chỉ lọt qua. "::" ở đầu hay cuối là của địa chỉ nên được giữ.
+		if text[start] == ':' && !strings.HasPrefix(text[start:end], "::") {
+			start++
+		}
+		if start < end && text[end-1] == ':' && !strings.HasSuffix(text[start:end], "::") {
+			end--
+		}
 		address, _, _ := strings.Cut(text[start:end], "%")
 		if !strings.Contains(address, "::") && strings.Count(address, ":") < 4 {
 			continue

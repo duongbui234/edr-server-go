@@ -89,6 +89,15 @@ describe("banner", () => {
     expect(keys({ rules: [{ ...grouped, enabled: false }], group_synced_at: old })).toEqual([]);
     expect(keys({ rules: [{ ...grouped, group_id: "", group_name: "" }], group_synced_at: old })).toEqual([]);
   });
+  test("tính tuổi mốc của máy chủ theo giờ máy chủ, không theo đồng hồ trình duyệt", () => {
+    // Máy chủ chậm hơn trình duyệt một giờ: mốc vừa ghi không bị coi là cũ.
+    const slow = { server_time: "2026-12-28T09:00:00Z", pending_matches: 3, oldest_pending_at: "2026-12-28T08:59:30Z" };
+    expect(keys(slow)).toEqual([]);
+    expect(keys({ ...slow, oldest_pending_at: "2026-12-28T08:58:00Z" })).toEqual(["pending"]);
+    // Máy chủ nhanh hơn trình duyệt: mốc cũ vẫn bị thấy là cũ.
+    const fast = { server_time: "2026-12-28T11:00:00Z", pending_matches: 1, oldest_pending_at: "2026-12-28T10:58:00Z" };
+    expect(keys(fast)).toEqual(["pending"]);
+  });
   test("nói cảnh báo không chuyển đi được và chưa xét được", () => {
     expect(keys({ undelivered_matches: 1, unevaluated_alerts: 2 })).toEqual(["undelivered", "unevaluated"]);
   });

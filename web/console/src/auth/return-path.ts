@@ -19,8 +19,9 @@ export function safeReturnPath(path: unknown, origin: string): string | null {
   }
   // Trình duyệt coi "\" như "/" và bỏ ký tự tab, xuống dòng, nên chỉ kiểm chuỗi gốc là không đủ.
   if (url.origin !== origin || url.pathname.startsWith("//")) return null;
-  // Trang đầu và trang đăng nhập không phải chỗ để quay lại.
-  if (url.pathname === "/" || url.pathname === "/login") return null;
+  // Trang đầu, trang đăng nhập và trang đổi mật khẩu không phải chỗ để quay lại: người buộc đổi mật khẩu đã được
+  // đưa tới trang đó, người không bị buộc thì không nên mở ra đúng trang đó sau khi đăng nhập.
+  if (url.pathname === "/" || url.pathname === "/login" || url.pathname === "/change-password") return null;
   return url.pathname + url.search + url.hash;
 }
 

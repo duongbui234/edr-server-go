@@ -485,14 +485,14 @@ WITH x AS (
   WHERE i.state = 'pending' AND p.send_id IS NULL
     AND (i.expires_at <= $1 OR i.unknown_count >= 3 OR NOT i.address = ANY (r.recipients))
     AND ($3::uuid IS NULL OR (i.rule_id = $3 AND i.address = $4))
-  LIMIT 1000
+  LIMIT $5
   FOR UPDATE OF i, p SKIP LOCKED -- Không chen vào việc giành đang khoá cặp.
 ), u AS (
   UPDATE email_item i SET state = x.state, error_code = x.error_code, send_id = $2, finished_at = $1
   FROM x WHERE i.item_id = x.item_id
   RETURNING i.state
 )
-SELECT state, count(*) FROM u GROUP BY state`, now, batch, rule, address)
+SELECT state, count(*) FROM u GROUP BY state`, now, batch, rule, address, sweepBatch)
 	if err != nil {
 		return nil, 0, fmt.Errorf("đóng mục quá hạn: %w", err)
 	}

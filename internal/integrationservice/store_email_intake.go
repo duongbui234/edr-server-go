@@ -135,10 +135,14 @@ WITH m AS (
     m.severity_id = 5, m.redelivery,
     CASE WHEN m.too_old THEN 'too_old' WHEN m.age_seconds >= 86400 THEN 'failed' ELSE 'pending' END,
     $2,
-    coalesce((SELECT min(i.due_at) FROM email_item i -- Cửa sổ gom đang mở của cặp.
-        WHERE i.rule_id = m.rule_id AND i.address = a.address AND i.state = 'pending' AND i.notice_group IS NULL
-          AND i.due_at > $2 AND i.due_at <= $3),
-      $2::timestamptz + make_interval(mins => m.digest_minutes)),
+    -- Đến hạn gửi không sau hạn 24 giờ trừ một phút: lần khớp giao muộn còn sống ngắn hơn cửa sổ gom thì đi sớm,
+    -- không hết hạn khi chưa được thử lần nào.
+    greatest($2::timestamptz, least(
+      coalesce((SELECT min(i.due_at) FROM email_item i -- Cửa sổ gom đang mở của cặp.
+          WHERE i.rule_id = m.rule_id AND i.address = a.address AND i.state = 'pending' AND i.notice_group IS NULL
+            AND i.due_at > $2 AND i.due_at <= $3),
+        $2::timestamptz + make_interval(mins => m.digest_minutes)),
+      $2::timestamptz + interval '24 hours' - make_interval(secs => m.age_seconds) - interval '1 minute')),
     $2::timestamptz + interval '24 hours' - make_interval(secs => m.age_seconds),
     CASE WHEN m.too_old THEN $4::uuid WHEN m.age_seconds >= 86400 THEN $5::uuid END,
     CASE WHEN NOT m.too_old AND m.age_seconds >= 86400 THEN 'EXPIRED' ELSE '' END,

@@ -353,8 +353,15 @@ func (s *Session) recipientFailed(err error) *Error {
 func (s *Session) lost(err error, link bool) *Error {
 	s.broken = true
 	cause := err
+	// textproto đưa nguyên dòng máy chủ trả vào lỗi khi dòng đó không đúng khuôn. Câu của máy chủ thư thường chứa địa
+	// chỉ và IP, có khi vọng lại cả dữ liệu đăng nhập, mà lỗi này được ghi log (mục 21.2): bỏ nó ở mọi bước.
+	var protocol textproto.ProtocolError
+	var reply *textproto.Error
+	if errors.As(err, &protocol) || errors.As(err, &reply) {
+		cause = errors.New("máy chủ trả câu không đọc được")
+	}
 	if ctxErr := s.ctx.Err(); ctxErr != nil { // Ta tự đóng vì bị huỷ: giữ nguyên nhân đó.
-		cause = errors.Join(ctxErr, err)
+		cause = errors.Join(ctxErr, cause)
 	}
 	return &Error{Code: contract.CodeConnectionLost, Link: link, cause: cause}
 }
@@ -363,12 +370,6 @@ func (s *Session) lost(err error, link bool) *Error {
 func (s *Session) unknown(err error) *Error {
 	failed := s.lost(err, false)
 	failed.Unknown = true
-	// Lỗi đọc trả lời có thể kèm nguyên câu của máy chủ (textproto.ProtocolError): bỏ nó.
-	var protocol textproto.ProtocolError
-	var reply *textproto.Error
-	if errors.As(err, &protocol) || errors.As(err, &reply) {
-		failed.cause = errors.New("máy chủ trả câu không đọc được")
-	}
 	return failed
 }
 

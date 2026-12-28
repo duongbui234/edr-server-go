@@ -130,6 +130,28 @@ func TestDeliveryIsolatesTheRefusedAlert(t *testing.T) {
 	require.Equal(t, 1, l.metric(t, "edr_alert_email_matches_total", "result=rejected"))
 }
 
+// TestDeliveryCountsRefusedRulesAndUpdates: quy tắc hay cập nhật bị từ chối khi đi một mình được đếm theo loại, vì
+// chúng không có dòng nào trên trang quy tắc.
+func TestDeliveryCountsRefusedRulesAndUpdates(t *testing.T) {
+	t.Parallel()
+	l := newMailLab(t)
+	l.rule(t, onlyRules)
+	l.sender.answer(func(req *integrationv1.DeliverEmailMatchesRequest) error {
+		if len(req.GetUpdates()) > 0 || len(req.GetRules()) > 0 && len(req.GetMatches()) == 0 {
+			return status.Error(codes.InvalidArgument, "mục hỏng")
+		}
+		return nil
+	})
+	l.applyAlerts(t, 1, 1)
+	l.startDelivery(t)
+	l.waitMatches(t, "delivery = 'delivered'", 1)
+	l.apply(t, l.message(t, 1, func(m *alertcontract.Message) { m.Severity = alertcontract.SeverityCritical }))
+	eventually(t, func() bool {
+		return l.metric(t, "edr_alert_email_refused_total", "kind=rule") >= 1 &&
+			l.metric(t, "edr_alert_email_refused_total", "kind=update") >= 1
+	}, "đếm quy tắc và cập nhật bị từ chối")
+}
+
 // TestDeliveryRejectsNothingWhenEveryCallFails: mọi lời đều lỗi thì lỗi nằm ở bên nhận, không mục nào bị từ chối. Sau
 // 15 phút có đúng một cảnh báo; đường thông lại thì giao đủ, và đợt hỏng sau báo lại.
 func TestDeliveryRejectsNothingWhenEveryCallFails(t *testing.T) {

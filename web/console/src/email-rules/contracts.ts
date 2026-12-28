@@ -37,6 +37,7 @@ export const emailRuleListSchema = z.object({
   changes_pending: z.boolean(), // Thay đổi quy tắc chưa tới bên gửi email.
   undelivered_matches: count, // Đã khớp mà không chuyển đi gửi được.
   unevaluated_alerts: count, // Chưa xét được quy tắc vì lỗi.
+  server_time: z.string().nullish(), // Giờ máy chủ lúc đọc; vắng hay null khi API Gateway hay Alert Management là bản cũ.
 });
 export type EmailRuleList = z.infer<typeof emailRuleListSchema>;
 
@@ -145,11 +146,13 @@ const minute = 60_000;
 // - list:          phản hồi GET /email-rules.
 // - smtpState:     state của máy chủ email; undefined khi chưa biết.
 // - pendingSince:  giờ trang lần đầu thấy changes_pending, undefined khi không chờ.
-// - now:           giờ hiện tại của trình duyệt, tính bằng mili giây.
+// - now:           giờ hiện tại của trình duyệt, tính bằng mili giây. Chỉ dùng cho pendingSince, và thay cho giờ máy
+//                  chủ khi phản hồi không có server_time: đồng hồ trình duyệt lệch thì tuổi của mốc máy chủ sẽ sai.
 // - formatTime:    đổi mốc giờ của server thành chữ.
 export function ruleBanners(list: EmailRuleList, smtpState: string | undefined, pendingSince: number | undefined,
   now: number, formatTime: (value: string) => string): RuleBanner[] {
   const banners: RuleBanner[] = [];
+  const serverNow = list.server_time ? Date.parse(list.server_time) : now; // Cùng đồng hồ với các mốc của máy chủ.
   if (smtpState === "not_configured" || smtpState === "disabled") {
     banners.push({ key: "smtp", text: smtpState === "disabled"
       ? "Máy chủ email đang tắt. Email đang chờ và bị bỏ sau 24 giờ."
@@ -160,20 +163,20 @@ export function ruleBanners(list: EmailRuleList, smtpState: string | undefined, 
   if (list.rules.some((rule) => rule.enabled && rule.group_id !== "")) {
     if (!list.group_synced_at) {
       banners.push({ key: "groups", text: "Chưa chép được cây nhóm, nên quy tắc theo nhóm chưa khớp được." });
-    } else if (now - Date.parse(list.group_synced_at) > minute) {
+    } else if (serverNow - Date.parse(list.group_synced_at) > minute) {
       banners.push({ key: "groups", text: `Cây nhóm cập nhật lúc ${formatTime(list.group_synced_at)}. `
         + "Thay đổi nhóm sau giờ đó chưa được tính cho quy tắc theo nhóm." });
     }
   }
-  if (list.pending_matches > 0 && list.oldest_pending_at && now - Date.parse(list.oldest_pending_at) > minute) {
+  if (list.pending_matches > 0 && list.oldest_pending_at && serverNow - Date.parse(list.oldest_pending_at) > minute) {
     banners.push({ key: "pending",
       text: `${list.pending_matches} cảnh báo đã khớp đang chờ chuyển đi gửi, cũ nhất lúc ${formatTime(list.oldest_pending_at)}.` });
   }
-  // Thay đổi mới nhất đã lưu hơn một phút mà bên gửi vẫn chưa nhận. Giờ lưu là của server nên chỉ là một trong hai
-  // cách biết: trang tự thấy nó chờ đủ một phút cũng đủ để nói.
+  // Thay đổi mới nhất đã lưu hơn một phút mà bên gửi vẫn chưa nhận. Biết bằng một trong hai cách: giờ lưu so với
+  // giờ máy chủ, hay trang tự thấy nó chờ đủ một phút (đồng hồ trình duyệt so với chính nó).
   const saved = list.rules.reduce((latest, rule) => Math.max(latest, Date.parse(rule.updated_at) || 0), 0);
   if (list.changes_pending
-    && ((pendingSince !== undefined && now - pendingSince >= minute) || (saved > 0 && now - saved > minute))) {
+    && ((pendingSince !== undefined && now - pendingSince >= minute) || (saved > 0 && serverNow - saved > minute))) {
     banners.push({ key: "changes",
       text: "Thay đổi chưa tới bên gửi email; người vừa gỡ vẫn có thể nhận thư đang chờ." });
   }

@@ -194,6 +194,20 @@ func TestRecheckGivesUpAfter24Hours(t *testing.T) {
 	require.Equal(t, 1, l.metric(t, "edr_alert_email_eval_dropped_total"))
 }
 
+// TestRecheckFailureAfterTheTreeWaitShowsAsUnevaluated: dòng không sinh từ lỗi (đang chờ cây) mà lượt xét lại hỏng vẫn
+// được đếm ở trang Quy tắc.
+func TestRecheckFailureAfterTheTreeWaitShowsAsUnevaluated(t *testing.T) {
+	t.Parallel()
+	l := newMailLab(t)
+	l.rule(t, nil)
+	l.exec(t, "ALTER TABLE email_match ADD CONSTRAINT boom CHECK (false) NOT VALID")
+	l.apply(t, l.message(t, 1, nil))
+	l.exec(t, "UPDATE email_recheck SET from_error = false") // Như dòng đã qua một lượt xét và đang chờ cây.
+	require.Zero(t, l.list(t).GetUnevaluatedAlerts(), "dòng chỉ đang chờ cây thì không phải lỗi")
+	require.NoError(t, l.store.RecheckEmail(t.Context(), sql.NullInt64{Int64: 1 << 62, Valid: true}))
+	require.EqualValues(t, 1, l.list(t).GetUnevaluatedAlerts())
+}
+
 // TestIntakeKeepsRulesVersionForRecheck: quy tắc đặt sau lúc nhận bản tin không áp cho dòng xét lại của bản tin đó (Q34).
 func TestIntakeKeepsRulesVersionForRecheck(t *testing.T) {
 	t.Parallel()
