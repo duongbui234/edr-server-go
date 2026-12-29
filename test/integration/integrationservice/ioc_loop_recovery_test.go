@@ -4,6 +4,7 @@ package integrationservice_test
 // bản chép sau khi đổi URL và việc giao lại.
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -194,6 +195,64 @@ func TestIocLoopReportsARedeliveryWorthRetrying(t *testing.T) {
 	require.EqualValues(t, 1, p.redeliveryFailures("DETECTION_REJECTED"))
 	p.engine.breakWith(nil)
 	require.NoError(t, p.loop.Redeliver(t.Context()))
+}
+
+// PostgreSQL của Integration Service dừng giữa một lượt kéo (dòng cuối bảng ở 06.22 mục 45): lượt đó không giao gì,
+// danh sách và mốc còn nguyên; PostgreSQL chạy lại và hạn giữ việc hết thì lượt sau kéo xong.
+func TestIocLoopLosesNothingWhenPostgreSQLStopsMidPull(t *testing.T) {
+	t.Parallel()
+	p := newPullLab(t, hashes(time.Now().Add(-time.Hour), 1, 2, 3))
+	p.run()
+	before := p.state()
+	require.NotEmpty(t, before.mark)
+
+	// Lúc server giả sắp trả trang thứ hai: cấm nối mới vào database của Integration Service rồi cắt mọi phiên đang mở,
+	// như khi máy chủ PostgreSQL tắt. Lệnh chạy qua serverDB vì PostgreSQL không cho đóng cửa database đang đứng trong.
+	var once sync.Once
+	var stopped, cut error // Lỗi của hai lệnh dừng; hook chạy ở goroutine của server giả nên kiểm ở goroutine test.
+	ctx := t.Context()
+	stop := func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("next") != "" {
+			once.Do(func() {
+				_, stopped = serverDB.ExecContext(ctx, "ALTER DATABASE "+p.database+" ALLOW_CONNECTIONS false")
+				_, cut = serverDB.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", p.database)
+			})
+		}
+		return false // Server giả vẫn trả trang như thường: chỉ database hỏng.
+	}
+	p.sim.Set(hashes(time.Now(), 1, 2, 3, 4, 5))
+	p.due()
+	p.fault.Store(&stop)
+
+	claimed, err := p.loop.PullOne(ctx)
+
+	require.NoError(t, stopped)
+	require.NoError(t, cut)
+	require.NoError(t, err, "việc đã nhận trước khi database dừng")
+	require.True(t, claimed)
+	require.Equal(t, shas(1, 2, 3), p.engine.values(sourceName), "không ghi được bản chép thì không giao gì")
+
+	// PostgreSQL chạy lại. Bỏ các kết nối rỗi đã bị cắt để câu đọc kế không nhận phải kết nối chết.
+	_, err = serverDB.ExecContext(ctx, "ALTER DATABASE "+p.database+" ALLOW_CONNECTIONS true")
+	require.NoError(t, err)
+	p.fault.Store(nil)
+	for _, db := range []*sql.DB{p.runtime, p.admin} {
+		db.SetMaxIdleConns(0) // Đóng mọi kết nối đang rỗi.
+		db.SetMaxIdleConns(2) // Trả về mặc định của database/sql.
+	}
+	left := p.state()
+	require.Equal(t, before.mark, left.mark, "mốc không được dời")
+	require.True(t, left.claimed, "không ghi được thì không nhả được việc")
+	p.idle() // Hạn giữ còn thì chưa ai nhận lại.
+
+	p.exec(`UPDATE ioc_source_state SET claimed_until = clock_timestamp() - interval '1 second' WHERE claim_id IS NOT NULL`)
+	p.run()
+
+	done := p.state()
+	require.Empty(t, done.code)
+	require.NotEqual(t, before.mark, done.mark)
+	require.False(t, done.claimed)
+	require.Equal(t, shas(1, 2, 3, 4, 5), p.engine.values(sourceName))
 }
 
 // redeliveryFailures đọc số lần giao lại hỏng theo mã ở reason; 0 khi chưa có.

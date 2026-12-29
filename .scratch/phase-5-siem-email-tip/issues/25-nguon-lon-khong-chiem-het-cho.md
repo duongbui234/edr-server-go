@@ -4,14 +4,14 @@
 
 **Blocked by:** [22 · Bật nguồn, IoC tự về mỗi giờ](22-bat-nguon-ioc-tu-ve-moi-gio.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Nguồn 37.000 IoC và danh sách tay 9.000: giữ 20.000 IoC có `modified` mới nhất, Console ghi đã bỏ 17.000. Nhập tay vẫn được.
 - [x] Nhiều nguồn cộng lại không quá 40.000 IoC. Phần bị bỏ hiện ở đúng nguồn.
 - [x] Sửa được trần của từng nguồn. Hạ trần thì lần kéo sau áp dụng.
 - [x] Trần làm danh sách ngắn đi không bị hiểu nhầm là nguồn đã gỡ IoC.
 - [x] Nguồn 20.000 IoC có hiệu lực trong 5 phút, tính từ lúc bắt đầu kéo, có số đo. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
-- [ ] Trong lúc nạp 20.000 IoC, việc phát hiện trên sự kiện mới không chậm quá ngưỡng đang có.
+- [x] Trong lúc nạp 20.000 IoC, việc phát hiện trên sự kiện mới không chậm quá ngưỡng đang có.
 
 ## Comments
 
@@ -60,3 +60,5 @@ Sự kiện tới trước khi giá trị của nguồn có hiệu lực do đ�
 **Review bản bỏ cắt (29/12/2026), đã sửa cả năm.** (1) Server TAXII xấu làm hết bộ nhớ bằng mẫu `IN` toàn số, có từ ticket 22: 9 MiB đầu vào chiếm thêm 681 MiB. Lý do bỏ nay là mã → số. (2) Lượt phần mới vượt trần hỏng mỗi ngày mà không cảnh báo, việc thu hồi trễ tới đêm: lượt thử lại nay kéo toàn bộ. (3) Chỉ lượt toàn bộ vượt trần thì trang trông vẫn ổn tới khi có cảnh báo 48 giờ: giữ như trần byte, sửa lại câu trong thiết kế. (4) Giảm số ngày hiệu lực không có tác dụng tới đêm: đổi số ngày nay kéo toàn bộ ngay. (5) Gộp hai bản cùng `id` cắt ở 1.000 giá trị không báo: nay hỏng lượt.
 
 **Thứ tự nâng cấp:** như của đợt 3; hợp đồng giữa hai service không đổi.
+
+29/12/2026. Ticket 27 đo lại trên bản cuối, ô 6 đạt trên lab và trên máy rảnh; số đo ở [ticket 27](27-nghiem-thu-dot-3-va-dong-phase-5.md). Máy quá tải thì vẫn vượt ngưỡng như bảng trên; ngưỡng không đổi.

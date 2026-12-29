@@ -262,7 +262,7 @@ Bảng theo đúng thứ tự "Ca bắt buộc" của spec. Tìm một hàm test
 | 1 | Giết bộ nhận rồi Integration Service giữa 10.000 bản tin | `TestNothingIsLostWhenTheReceiverAndThenTheServiceAreKilled`; `make lab-siem` |
 | 1 | Bộ nhận ngừng đọc rồi đứt | `TestLinesBufferedForASIEMThatStoppedReadingAreSentAgain` |
 | 1 | Tồn 10.000 bản tin | `TestABacklogOfTenThousandClearsWithinFiveMinutes`; cảnh báo sau 15 phút ở `alert_test.go` |
-| 1–3 | CA sai, tên máy sai, chứng chỉ hết hạn | `TestSendTestNamesEachCertificateProblem`, `TestSmtpTestMailNamesExpiredAndMisnamedCertificates`, `TestIOCSourceCertificateProblems` |
+| 1–3 | CA sai, tên máy sai, chứng chỉ hết hạn | `TestSendTestNamesEachCertificateProblem`, `TestSmtpTestMailReportsWhy` (CA lạ), `TestSmtpTestMailNamesExpiredAndMisnamedCertificates`, `TestIOCSourceCertificateProblems` |
 | 1 | Địa chỉ vào chính EDR, tên miền đổi sau khi lưu | `TestSendTestRechecksTheNameAfterItWasSaved`, `TestTheSenderRefusesANameThatMovedToABlockedAddressAfterItWasSaved`, `TestRunningServiceRefusesItsOwnServer`, `TestIOCSourceBlockedAddress` |
 | 1 | Gửi lại khoảng giờ khi cảnh báo mới vẫn tới | `TestNewAlertsAreNotSlowerWhileAResendRuns` |
 | 1 | Tắt một giờ rồi bật lại | `TestMessagesPublishedWhileDisabledAreNotSentAndTheGapIsShown` |
@@ -277,11 +277,11 @@ Bảng theo đúng thứ tự "Ca bắt buộc" của spec. Tìm một hàm test
 | 3 | Nguồn 20.000 IoC, sự kiện 6 ngày trước ra cảnh báo | `make lab-ioc`; `TestIocLoopTakesTwentyThousandIndicatorsInTime`, `TestSourceDeliveryIsSearchedSevenDaysBack` |
 | 3 | Ngắt ở từng trang, giết giữa lần kéo | `TestIocLoopKeepsListAndMarkWhenAPageFails`, `TestKilledIocPullLosesNothing` |
 | 3 | Thu hồi, kéo đêm, rồi phiên bản mới | `TestIocLoopDoesNotBringBackARevokedIndicator` |
-| 3 | Nguồn rỗng và đúng một nửa | `TestIocLoopHoldsAPullThatLosesMoreThanHalf`, `TestIocLoopAppliesExactlyHalf` |
+| 3 | Nguồn rỗng và đúng một nửa | `TestPlanSourceApplyHalfGuard` (có ca nguồn rỗng), `TestIocLoopHoldsAPullThatLosesMoreThanHalf`, `TestIocLoopAppliesExactlyHalf` |
 | 3 | Nguồn 37.000 IoC, danh sách tay 9.000 | `make lab-ioc` (ca 5); `TestSourceListsShareTheCaps`, `TestIocLoopCapsEverySourceAndFollowsANewCap` |
 | 3 | Mẫu STIX không hỗ trợ bị bỏ đúng lý do | `internal/iocread` ([`object_test.go`](../../internal/iocread/object_test.go)), [`stixfile_test.go`](../../internal/detectionengine/stixfile_test.go), ca tệp STIX ở `phase5.spec.ts` |
 | 1–3 | Gọi thẳng API ngoài quyền | Ba ca của `phase5.spec.ts`; `TestIOCSourceOnlyAdministratorAndAudited` |
-| 1–3 | Tìm bí mật trong log, bus, kiểm toán, phản hồi API | `make lab-smoke`; `TestIOCSourceSecretNeverLeaves` |
+| 1–3 | Tìm bí mật trong log, bus, kiểm toán, phản hồi API | `make lab-smoke` (mật khẩu máy chủ thư và nguồn IoC ở cả bốn nơi, khoá phía SIEM ở log và phản hồi); `TestPrivateKeyNeverLeaves`, `TestIOCSourceSecretNeverLeaves` |
 | 3 | Nâng cấp lab cuối Phase 4 có dữ liệu | `make lab-upgrade`, script [`lab-upgrade-phase5-dot3.sh`](../../scripts/lab-upgrade-phase5-dot3.sh) |
 
 **Giới hạn của bằng chứng.** SIEM, máy chủ thư và server TIP đều là bản giả lập của lab: định dạng CEF mới được Filebeat đọc, chưa được SIEM của tổ chức phân tích cú pháp; chưa thử giới hạn và xác thực của máy chủ thư thật; chưa thử server TAXII nào ngoài `taxii-server`. Số đo của từng lượt nghiệm thu nằm trong Comments của [ticket 10](../../.scratch/phase-5-siem-email-tip/issues/10-nghiem-thu-dot-1.md), [ticket 18](../../.scratch/phase-5-siem-email-tip/issues/18-nghiem-thu-dot-2.md) và [ticket 27](../../.scratch/phase-5-siem-email-tip/issues/27-nghiem-thu-dot-3-va-dong-phase-5.md).
