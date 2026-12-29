@@ -15,3 +15,9 @@ Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engi
 - [ ] Hai service mới có trong phần giám sát, sao lưu và danh sách kiểm sức khoẻ của lab.
 - [ ] Khôi phục Detection engine về trước lúc nhận, áp dụng, gỡ gói luật, và gỡ khoá: đúng bốn dòng cuối ở 06.16 mục 26. Quy trình khôi phục nhắc chờ Update Service báo xong rồi mới áp dụng gói.
 - [ ] Lùi bản khi đang có hơn 2.700 luật: API Gateway lùi trước Detection engine, trang Luật cũ vẫn mở được, nâng lại rồi áp dụng gói vẫn được.
+
+**Thêm theo ticket 15, bản nháp, chưa duyệt.**
+
+- [ ] Sau `command restored`: bản đang thử bị giữ lại, bản đang phát hành tạm dừng, có cảnh báo; Administrator xem rồi mới chạy tiếp ([06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 27.3).
+- [ ] Lùi Agent Management rồi nâng lại: không Máy nào đổi bộ nhận diện trong lúc lùi; nâng lại thì khởi động lại Gateway. Dừng Update Service trong lúc lùi để không ai xoá nhầm bản đang phát hành (06.20 mục 35).
+- [ ] Khôi phục về trước lúc cảnh báo lớp bảo vệ được gửi: không có cảnh báo thứ hai trong ngày ([LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ) mục 20).

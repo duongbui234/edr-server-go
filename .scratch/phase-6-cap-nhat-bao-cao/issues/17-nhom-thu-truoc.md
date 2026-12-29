@@ -11,3 +11,10 @@
 - [ ] Phát hành bản khác khi đang thử thì bản mới thay chỗ và tính giờ lại.
 - [ ] Phát hành ngay bắt buộc có lý do, lý do nằm trong kiểm toán.
 - [ ] Agent Management dừng qua lúc hết giờ thử: chạy lại thì chuyển đúng một lần.
+
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+
+- [ ] Agent Management, Redpanda hay Gateway dừng qua lúc hết giờ thử: đọc hết tin tồn, đợi thêm 10 phút rồi mới xét. Máy thử lỗi trong lúc đó thì bản không ra (mục 26.4).
+- [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy.
+- [ ] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng.
+- [ ] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được.

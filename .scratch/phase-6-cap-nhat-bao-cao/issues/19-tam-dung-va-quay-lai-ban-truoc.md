@@ -10,3 +10,12 @@
 - [ ] Quay lại bản trước: mọi Máy về bản đó, kể cả nhóm thử. Bản lỗi bị đánh dấu và không tự phát hành lại.
 - [ ] Trang nói rõ tệp bị cách ly nhầm không tự trả về, kèm đường tới trang Cách ly.
 - [ ] Khôi phục database về lúc bản phát hành còn cũ hơn: bộ nhận diện trên Máy không lùi theo.
+
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+
+- [ ] Tạm dừng bản đang phát hành: Máy chưa có nó nhận bản trước, nên Máy cài mới vẫn có bộ nhận diện.
+- [ ] Quay lại khi bản thứ ba đang thử: bản đó thôi thử, không bị đánh dấu lỗi, và Máy thử đang chạy nó cũng về, kể cả Máy tắt suốt lúc đó tới khi bản khác đã ra.
+- [ ] Máy tắt lúc quay lại thì khi nối lại cũng về. Máy không liên quan thì không lùi (mục 23.3).
+- [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3).
+- [ ] Phát hành lại bản đã bị đánh dấu lỗi phải xác nhận thêm một lần.
+- [ ] Tiêu chí thứ ba ở trên nói "trang Cách ly", nhưng Console không có trang này cho cả tổ chức. Đề xuất: dẫn tới danh sách Máy có tệp bị cách ly trong lúc thử, và trang Sự kiện đã lọc (mục 33).

@@ -11,3 +11,8 @@
 - [ ] Chỉ đếm Máy còn Agent hiện hành, trong phạm vi nhóm của người xem.
 - [ ] Đổi mốc thời gian thì kết quả đổi theo ngay, có kiểm toán. Chỉ Administrator có phạm vi toàn bộ đổi được.
 - [ ] Sau khi nâng cấp server, Agent cũ là "Chưa biết", không thành không đạt hàng loạt.
+
+**Thêm theo ticket 15, bản nháp, chưa duyệt.**
+
+- [ ] Tiêu chí bộ nhận diện dùng đúng câu ở [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 28, với mốc 3 ngày thay bằng mốc Administrator chỉnh. Bản đang phát hành bị tạm dừng thì so với bản trước.
+- [ ] Tiêu chí lớp bảo vệ theo bảng ở [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ) mục 24: vi phạm ngay khi Agent báo tắt hoặc lỗi, không đợi 15 phút.

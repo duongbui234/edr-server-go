@@ -11,3 +11,12 @@
 - [ ] Agent chỉ thay bản cũ khi đã đủ tệp và kiểm xong. Đứt giữa chừng thì vẫn dùng bản cũ.
 - [ ] Trang Máy ghi bản đang nạp, và lọc được Máy còn dùng bản cũ.
 - [ ] Bản đang phát hành và bản trước không xoá được. Bản không còn ai cần tự rời kho.
+
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+
+- [ ] Agent tải xong thì hỏi server ngay trước khi thay; không được trả lời thì giữ bản đang chạy (mục 24.4, 26.1).
+- [ ] Bản mới làm Agent hay công cụ quét chết ba lần thì Máy tự về bản cũ và báo lỗi. Máy chết quá sớm để tự báo: sau ba lần xin nạp server ghi lỗi.
+- [ ] Trang Máy lọc được theo tám trạng thái ở mục 28, không chỉ "bản cũ".
+- [ ] Phát hành đua với xoá gói: đúng một bên thắng.
+- [ ] Bản đang phát hành thành bản trước khi có bản mới; bản trước nữa tự rời kho sau một giờ.
+- [ ] Hợp đồng ghi rõ Agent phải gửi `Status` mỗi phút.
