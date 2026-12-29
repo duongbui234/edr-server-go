@@ -46,6 +46,12 @@ func indicator(pattern string, edit ...map[string]any) json.RawMessage {
 	return data
 }
 
+// mispPair dựng khuôn hai vế mà misp-stix xuất cho một IP. end là đầu của kết nối (src cho
+// ip-src, dst cho ip-dst), family là ipv4-addr hay ipv6-addr.
+func mispPair(end, family, address string) string {
+	return fmt.Sprintf("network-traffic:%[1]s_ref.type = '%[2]s' AND network-traffic:%[1]s_ref.value = '%[3]s'", end, family, address)
+}
+
 // readAll chạy Read và gom mọi chỉ dấu được nhận.
 func readAll(objects ...json.RawMessage) ([]iocread.Indicator, iocread.Report) {
 	var accepted []iocread.Indicator
@@ -120,6 +126,13 @@ func TestReadSkipsWholeIndicators(t *testing.T) {
 		{"thừa chữ sau mẫu", indicator(good + " x"), "PATTERN_SYNTAX"},
 		{"mẫu rỗng trong ngoặc", indicator("[]"), "PATTERN_SYNTAX"},
 		{"nối bằng và", indicator("[ipv4-addr:value = '203.0.113.9' AND network-traffic:dst_port = 443]"), "PATTERN_CONDITION"},
+		{"khuôn MISP kèm cổng", indicator("[" + mispPair("dst", "ipv4-addr", "203.0.113.9") + " AND network-traffic:dst_port = '443']"), "PATTERN_CONDITION"},
+		{"cổng đứng trước khuôn MISP", indicator("[network-traffic:dst_port = '443' AND " + mispPair("dst", "ipv4-addr", "203.0.113.9") + "]"), "PATTERN_CONDITION"},
+		{"khuôn MISP cả hai đầu kết nối", indicator("[(" + mispPair("src", "ipv4-addr", "203.0.113.9") + ") AND (" + mispPair("dst", "ipv4-addr", "198.51.100.20") + ")]"), "PATTERN_CONDITION"},
+		{"khuôn MISP kèm khoảng thời gian", indicator("[" + mispPair("dst", "ipv4-addr", "203.0.113.9") + "] WITHIN 300 SECONDS"), "PATTERN_CONDITION"},
+		{"type một đầu, value đầu kia", indicator("[network-traffic:src_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '203.0.113.9']"), "PATTERN_CONDITION"},
+		{"value đứng trước type", indicator("[network-traffic:dst_ref.value = '203.0.113.9' AND network-traffic:dst_ref.type = 'ipv4-addr']"), "PATTERN_CONDITION"},
+		{"type là tên miền", indicator("[" + mispPair("dst", "domain-name", "evil.example.com") + "]"), "PATTERN_CONDITION"},
 		{"hai quan sát nối bằng và", indicator(good + " AND [ipv4-addr:value = '198.51.100.20']"), "PATTERN_CONDITION"},
 		{"theo sau", indicator(good + " FOLLOWEDBY [ipv4-addr:value = '198.51.100.20']"), "PATTERN_CONDITION"},
 		{"phủ định", indicator("[ipv4-addr:value NOT = '203.0.113.9']"), "PATTERN_CONDITION"},
@@ -147,6 +160,8 @@ func TestReadSkipsWholeIndicators(t *testing.T) {
 // Lý do của một giá trị chỉ bỏ nhánh đó: chỉ dấu vẫn được nhận, nhánh kia vẫn vào (Đ50).
 func TestReadSkipsSingleValues(t *testing.T) {
 	cases := []struct{ name, comparison, code string }{
+		{"khuôn MISP ghi IPv6 dưới ipv4-addr", mispPair("dst", "ipv4-addr", "2001:db8::1"), "VALUE_INVALID"},
+		{"khuôn MISP với IP nội bộ", mispPair("src", "ipv4-addr", "10.0.0.8"), "IP_INTERNAL"},
 		{"tên miền", "domain-name:value = 'evil.example.com'", "VALUE_TYPE_UNSUPPORTED"},
 		{"URL", "url:value = 'http://evil.example.com/a'", "VALUE_TYPE_UNSUPPORTED"},
 		{"SHA-512", "file:hashes.'SHA-512' = 'ab'", "VALUE_TYPE_UNSUPPORTED"},
@@ -184,6 +199,10 @@ func TestReadAcceptedPatternShapes(t *testing.T) {
 	}{
 		{"hai quan sát nối hoặc", "[ipv4-addr:value = '203.0.113.9'] OR [ipv4-addr:value = '198.51.100.20']", []string{"203.0.113.9", "198.51.100.20"}},
 		{"ngoặc tròn hai tầng", "([ipv4-addr:value = '203.0.113.9'] OR ([(ipv4-addr:value = '198.51.100.20')]))", []string{"203.0.113.9", "198.51.100.20"}},
+		{"khuôn MISP ip-dst", "[" + mispPair("dst", "ipv4-addr", "203.0.113.9") + "]", []string{"203.0.113.9"}},
+		{"khuôn MISP ip-src, IPv6", "[" + mispPair("src", "ipv6-addr", "2001:db8::1") + "]", []string{"2001:db8::1"}},
+		{"khuôn MISP của đối tượng, trong ngoặc tròn", "[(" + mispPair("dst", "ipv4-addr", "203.0.113.9") + ")]", []string{"203.0.113.9"}},
+		{"khuôn MISP nối hoặc", "[" + mispPair("dst", "ipv4-addr", "203.0.113.9") + " OR ipv4-addr:value = '198.51.100.20'] OR [" + mispPair("src", "ipv4-addr", "192.0.2.7") + "]", []string{"203.0.113.9", "198.51.100.20", "192.0.2.7"}},
 		{"IN là nhiều phép hoặc", "[ipv4-addr:value IN ('203.0.113.9', '198.51.100.20')]", []string{"203.0.113.9", "198.51.100.20"}},
 		{"đuôi /32", "[ipv4-addr:value = '203.0.113.9/32']", []string{"203.0.113.9"}},
 		{"đuôi /128", "[ipv6-addr:value = '2001:DB8::1/128']", []string{"2001:db8::1"}},
@@ -351,7 +370,8 @@ func TestReadStopsWhenAsked(t *testing.T) {
 func FuzzRead(f *testing.F) {
 	for _, pattern := range []string{
 		"", "[", "[ipv4-addr:value = '203.0.113.9']", "[file:hashes.'SHA-256' IN ('a','b')] OR ([x:y = 1])",
-		"[a:b = 'x\\'y']", "[a:b[*].c != t'2026-01-01T00:00:00Z']", strings.Repeat("(", 70000), "[ipv4-addr:value = '::ffff:1.2.3.4/128']",
+		"[a:b = 'x\\'y']", "[" + mispPair("dst", "ipv4-addr", "203.0.113.9") + "]",
+		"[a:b[*].c != t'2026-01-01T00:00:00Z']", strings.Repeat("(", 70000), "[ipv4-addr:value = '::ffff:1.2.3.4/128']",
 	} {
 		f.Add(string(indicator(pattern)))
 	}

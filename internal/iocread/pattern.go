@@ -9,13 +9,16 @@ package iocread
 //	mục      = đường-dẫn "=" giá-trị
 //	         | đường-dẫn "IN" "(" giá-trị { "," giá-trị } ")"
 //	         | "(" so-sánh ")"
+//	         | khuôn-MISP (xem foldMISPAddresses)
 //
-// "Và" nghĩa là một mình một nhánh chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51). Đây là dữ
+// "Và" nghĩa là một mình một nhánh chưa đủ, nên nhập nó sẽ báo nhầm (nhu cầu 51); ngoại lệ duy
+// nhất là khuôn hai vế mà MISP dùng để ghi một IP. Đây là dữ
 // liệu từ ngoài: mọi trần kiểm trong lúc tách ký hiệu, trước khi phân tích đệ quy, nên độ sâu
 // đệ quy và bộ nhớ có trần bất kể mẫu dựng thế nào.
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -65,6 +68,7 @@ func parsePattern(pattern string) ([]comparison, string) {
 	if code != "" {
 		return nil, code
 	}
+	tokens = foldMISPAddresses(tokens) // Trước hasCondition, vì khuôn MISP có chữ AND.
 	if hasCondition(tokens) {
 		return nil, PatternCondition
 	}
@@ -179,6 +183,70 @@ func punctAt(s string) string {
 		return s[:1]
 	}
 	return ""
+}
+
+// mispTokens là số ký hiệu của khuôn hai vế: bảy của vế type, chữ AND, bảy của vế value.
+const mispTokens = 15
+
+// foldMISPAddresses đổi khuôn mà misp-stix xuất cho một thuộc tính ip-dst (hay ip-src, với
+// src_ref) thành một phép so IP thường (06.17 mục 18.3):
+//
+//	network-traffic:dst_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '203.0.113.9'
+//	ipv4-addr:value = '203.0.113.9'
+//
+// Vế type chỉ nói địa chỉ thuộc họ nào, không thu hẹp dấu hiệu như một cổng, nên chữ AND này
+// không phải điều kiện đi kèm. Chỉ cặp này bị đổi; mọi chữ AND khác vẫn còn nguyên, nên khuôn
+// MISP kèm cổng, kèm đầu kia của kết nối hay kèm điều kiện nào khác vẫn bị hasCondition bỏ cả
+// mẫu. AND buộc chặt hơn OR, nên gộp cặp không làm đổi nghĩa của phần còn lại.
+//
+// tokens là ký hiệu của lexPattern. Trả dãy ký hiệu mới, không dài hơn dãy cũ.
+func foldMISPAddresses(tokens []token) []token {
+	out := make([]token, 0, len(tokens))
+	for i := 0; i < len(tokens); {
+		family, ok := mispAddressAt(tokens[i:])
+		if !ok {
+			out = append(out, tokens[i])
+			i++
+			continue
+		}
+		out = append(out,
+			token{tokenWord, family}, token{tokenPunct, ":"}, token{tokenWord, "value"}, // Đường dẫn được nhận.
+			token{tokenPunct, "="}, tokens[i+mispTokens-1]) // Ký hiệu cuối của khuôn là địa chỉ.
+		i += mispTokens
+	}
+	return out
+}
+
+// mispAddressAt cho biết t có bắt đầu bằng đúng khuôn hai vế của MISP không: cùng một đầu kết
+// nối ở cả hai vế, type đứng trước value như misp-stix viết. Trả họ địa chỉ (ipv4-addr hay
+// ipv6-addr); value() sau đó kiểm địa chỉ có đúng họ đó không.
+func mispAddressAt(t []token) (string, bool) {
+	if len(t) < mispTokens {
+		return "", false
+	}
+	// Ba ký hiệu thay đổi giữa các mẫu; mười hai ký hiệu còn lại phải đúng từng chữ.
+	end, family, address := t[2], t[6], t[14]
+	if end != (token{tokenWord, "src_ref"}) && end != (token{tokenWord, "dst_ref"}) {
+		return "", false
+	}
+	if family != (token{tokenString, "ipv4-addr"}) && family != (token{tokenString, "ipv6-addr"}) {
+		return "", false
+	}
+	if address.kind != tokenString {
+		return "", false
+	}
+	var (
+		object = token{tokenWord, "network-traffic"}
+		colon  = token{tokenPunct, ":"}
+		dot    = token{tokenPunct, "."}
+		equals = token{tokenPunct, "="}
+	)
+	want := []token{
+		object, colon, end, dot, {tokenWord, "type"}, equals, family,
+		{tokenWord, "AND"},
+		object, colon, end, dot, {tokenWord, "value"}, equals, address,
+	}
+	return family.text, slices.Equal(t[:mispTokens], want)
 }
 
 // conditionWords là các từ khoá biến mẫu thành "giá trị kèm điều kiện" (bước 8 ở mục 18.2),

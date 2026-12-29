@@ -104,6 +104,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 29/12/2026** Theo Q1 của Phase 5 (người dùng, 27/12/2026), khi đóng phase (ticket 27): (1) Việc 5.3 chưa chứng minh được vì chưa có SIEM thật, chuyển sang việc 7.4. Sửa theo: việc 5.3, việc 7.4. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** **Đã chốt** (người dùng, 29/12/2026), việc mở 5 của 06.17. (1) Đổi Q26: khuôn hai vế mà MISP ghi một IP được nhận là một IP. Sửa theo: Q26 ở Quyết định của Phase 5, [06.17 mục 18.3](06-thiet-ke-chi-tiet/17-ioc.md#183-mẫu-được-nhận). Chưa sửa theo: không có.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -803,7 +805,7 @@ Syslog TLS theo RFC 5425 không cung cấp xác nhận ở tầng ứng dụng. 
 | 23 | Mã băm mức Cao, IP mức Trung bình, sửa được cho từng nguồn. Hạn lấy theo `valid_until`; thiếu thì 90 ngày từ lần nguồn cập nhật IoC đó (chỉnh 1–365). Lần kéo đêm cũng chỉ lấy phần nguồn thêm trong khoảng này | LLD Đợt 3 |
 | 24 | Mỗi nguồn mặc định tối đa 20.000 IoC, tổng các nguồn 40.000, trong trần chung 50.000. Vượt thì giữ phần mới nhất và ghi rõ đã bỏ bao nhiêu | 06.17 việc mở 2 |
 | 25 | Lần kéo đêm làm mất quá nửa danh sách thì giữ bản cũ, tạo cảnh báo và chờ Administrator xác nhận | LLD Đợt 3 |
-| 26 | IoC có nhiều điều kiện nối bằng "và" thì bỏ qua và đếm. Chỉ nhận một giá trị, hoặc nhiều giá trị nối bằng "hoặc". Áp cho cả nguồn lẫn tệp STIX | LLD Đợt 3 |
+| 26 | IoC có nhiều điều kiện nối bằng "và" thì bỏ qua và đếm. Chỉ nhận một giá trị, hoặc nhiều giá trị nối bằng "hoặc". Áp cho cả nguồn lẫn tệp STIX. **Làm rõ 29/12/2026 (người dùng):** khuôn mà MISP ghi một IP (họ địa chỉ và giá trị của cùng một đầu kết nối, nối bằng "và") vẫn là một giá trị | LLD Đợt 3, 06.17 mục 18.3 |
 | 27 | Nguồn mới phải kéo thử, xem số nhận và số bỏ qua rồi mới bật; bật thì đối chiếu lùi 7 ngày. Tắt nguồn thì IoC giữ tới hết hạn. Xoá nguồn thì xoá danh sách | LLD Đợt 3 |
 | 28 | SIEM, SMTP, TAXII đều bắt buộc TLS, không có lựa chọn bỏ kiểm chứng chỉ. Nạp được CA nội bộ. Chứng chỉ phía EDR cho SIEM là tuỳ chọn | LLD Đợt 1 |
 | 29 | Cho nối tới IP nội bộ của tổ chức. Chặn loopback, link-local và mạng container của EDR | LLD Đợt 1 |

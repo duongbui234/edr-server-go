@@ -105,7 +105,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, hỏi ba câu: ai giữ tr
 
 ### 3.4. Đợt 3: tệp STIX và nguồn IoC
 
-25. [`pattern.go`](../../internal/iocread/pattern.go) đọc `parsePattern`: chỉ nhận phép so bằng và "hoặc"; [`object.go`](../../internal/iocread/object.go) đọc `Read`, `readIndicator`: mỗi giá trị bị bỏ có một lý do.
+25. [`pattern.go`](../../internal/iocread/pattern.go) đọc `parsePattern`: chỉ nhận phép so bằng và "hoặc", cùng khuôn hai vế mà MISP ghi một IP (`foldMISPAddresses`); [`object.go`](../../internal/iocread/object.go) đọc `Read`, `readIndicator`: mỗi giá trị bị bỏ có một lý do.
 26. [`stixfile.go`](../../internal/detectionengine/stixfile.go) đọc `parseStixFile`: tệp nhập tay đi cùng đường với tệp CSV.
 27. [Migration 00003 của Integration Service](../../internal/integrationservice/migrations/00003_nguon_ioc.sql) đọc cấu hình nguồn, trạng thái kéo và bản chép.
 28. [`client.go`](../../internal/integrationservice/taxii/client.go) đọc `Read`, `readPages`, `get`, `checkCollection`: trần số trang, cỡ trang và thời gian đối với một server xấu.

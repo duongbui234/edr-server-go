@@ -60,6 +60,8 @@
 
 **Thay đổi 29/12/2026** **Đã chốt** Đ53 (người dùng, 29/12/2026): thu hồi ở dòng của danh sách nguồn chỉ có tác dụng ở danh sách đó. Mã ở ticket 24 của Phase 5. Dòng này giải quyết phần Đ53 còn chờ ở các dòng 28/12/2026. Chốt thêm khi viết mã (tự duyệt, 29/12/2026): (1) Detection engine tự xem `list_id` có phải của nguồn không; danh sách không còn thì trả `IOC_LIST_NOT_FOUND`, không mở rộng ra mọi danh sách. (2) `IocEntry` thêm `source_id`, để hộp thoại nói đúng phạm vi kể cả khi Detection engine còn bản cũ. (3) Kiểm toán `ioc.revoke` ở một danh sách nguồn ghi thêm ID và tên danh sách. (4) Bấm từ một cảnh báo thì không có dòng nào được chọn, nên thu hồi ở mọi danh sách như Đ5. (5) Nói rõ ở mục 23: thu hồi trùng lúc với lần giao mang phiên bản **mới hơn** thì kết quả theo thứ tự hai giao dịch, đúng Q10; câu cũ nói mọi thứ tự đều ra đã thu hồi, chỉ đúng khi phiên bản không mới hơn. (6) Hộp thoại của mục 26 nói thêm khi không danh sách nào khác có giá trị hay chưa đọc được; dòng của nguồn đã thu hồi thì chỉ mời Loại trừ. Sửa theo: Trạng thái, mục 1.2 (Đ5), 3.4, 7, 8, 16, 16.2, 23, 25, 26, 31; [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán), [GLOSSARY](../../GLOSSARY.md), Q10 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** **Đã chốt** (người dùng, 29/12/2026), việc mở 5: đổi Q26 để nhận khuôn IP của MISP. (1) Cặp `type` và `value` của cùng một đầu kết nối `network-traffic` tính là một IP; mọi `AND` khác vẫn bỏ cả mẫu. Sửa theo: mục 18.2, 18.3, 31; Q26 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5), [spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [hướng dẫn Phase 5](../phase/05-siem-email-va-nguon-ioc.md). Chưa sửa theo: không có. (2) Đọc lại `misp_to_stix2.py`: `ip-src` xuất thành `src_ref`, không phải `dst_ref` như việc mở 5 đã ghi; nhận cả hai (tự duyệt, 29/12/2026). Sửa theo: mục 18.3, 31. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -685,7 +687,7 @@ Xét theo đúng thứ tự dưới đây; gặp lý do đầu tiên thì dừng
 | 5 | Thiếu `pattern`, hoặc có `valid_until` mà không đọc được hay năm ngoài 1970–9999 | `BAD_OBJECT` | Chỉ dấu |
 | 6 | `pattern` dài quá 65.536 byte, hơn 1.000 giá trị, hoặc ngoặc lồng quá 16 tầng | `PATTERN_TOO_LONG` | Chỉ dấu |
 | 7 | Có ký hiệu không đọc được | `PATTERN_SYNTAX` | Chỉ dấu |
-| 8 | Có `AND`, `FOLLOWEDBY`, `NOT`, `EXISTS`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `MATCHES`, `ISSUBSET`, `ISSUPERSET`, hay bộ định ngữ `WITHIN`, `REPEATS`, `START`, `STOP` | `PATTERN_CONDITION` | Chỉ dấu |
+| 8 | Có `AND`, `FOLLOWEDBY`, `NOT`, `EXISTS`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `MATCHES`, `ISSUBSET`, `ISSUPERSET`, hay bộ định ngữ `WITHIN`, `REPEATS`, `START`, `STOP`. Riêng `AND` của khuôn IP MISP ở mục 18.3 không tính | `PATTERN_CONDITION` | Chỉ dấu |
 | 9 | Không khớp ngữ pháp ở mục 18.3 | `PATTERN_SYNTAX` | Chỉ dấu |
 | 10 | Một nhánh có đường dẫn không thuộc mục 18.3 (tên miền, URL, SHA-512…) | `VALUE_TYPE_UNSUPPORTED` | Giá trị |
 | 11 | Mã băm sai độ dài hay ký tự, IP sai, dải CIDR, IPv6 ghi dưới `ipv4-addr` hay ngược lại | `VALUE_INVALID` | Giá trị |
@@ -706,7 +708,13 @@ so-sánh    = mục { "OR" mục }
 mục        = đường-dẫn "=" chuỗi
            | đường-dẫn "IN" "(" chuỗi { "," chuỗi } ")"
            | "(" so-sánh ")"
+           | ip-MISP
+ip-MISP    = "network-traffic:" đầu ".type" "=" họ "AND" "network-traffic:" đầu ".value" "=" chuỗi
+đầu        = "src_ref" | "dst_ref"              (cùng một đầu ở cả hai vế)
+họ         = "'ipv4-addr'" | "'ipv6-addr'"
 ```
+
+**Khuôn IP của MISP** (**Đã chốt**, người dùng, 29/12/2026). MISP, phần mềm chia sẻ tin tình báo, xuất qua `misp-stix` thuộc tính `ip-dst` thành `[network-traffic:dst_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '203.0.113.9']`, còn `ip-src` thành cùng khuôn với `src_ref` (đọc `misp_to_stix2.py`, 29/12/2026). Vế `type` chỉ nói địa chỉ thuộc họ nào, không thu hẹp dấu hiệu, nên cả cặp tính là một phép so `ipv4-addr:value` hay `ipv6-addr:value` và đi qua cùng phép kiểm IP. Mọi `AND` khác vẫn là điều kiện: kèm cổng (`ip-dst|port`), đủ cả hai đầu của một kết nối, hai vế khác đầu, `value` viết trước `type`, hay `type` là `domain-name` đều bị bỏ với `PATTERN_CONDITION`. Một cặp tính hai chuỗi trong trần 1.000 giá trị của bước 6.
 
 | Đường dẫn được nhận | Giá trị |
 | --- | --- |
@@ -1322,7 +1330,7 @@ Thứ tự làm: ticket 20 (mục 18, 19, phần tệp của 25), ticket 22 (m�
 | 2 | **Danh sách đầy và đang chờ xác nhận thì IoC mới không vào.** Cho tạm vượt trần của nguồn (vẫn dưới tổng 40.000) thì không mất, nhưng khác Q24. **Đã đưa vào bản nháp, chưa chốt**: giữ trần. | Q24, Q25 | Người dùng | Khi duyệt LLD |
 | 3 | **Đã chốt** (người dùng, 29/12/2026): theo Đ53, thu hồi ở dòng của danh sách nguồn chỉ ở danh sách đó. **Đ53 đổi một phần Đ5 đã chốt** (thu hồi mọi danh sách) theo tiêu chí của ticket 24. | Đ5, ticket 24 | Người dùng | Trước ticket 24 |
 | 4 | Tổng trần hết thì nguồn mới không nhận được giá trị nào; chỉ trang Tích hợp nói, không có cảnh báo hệ thống | Mục 21.4 | Người dùng | Khi có nguồn thật |
-| 5 | **IP từ MISP bị bỏ hết.** `misp-stix` xuất `ip-src`, `ip-dst` thành `[network-traffic:dst_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '…']` (đọc `misp_to_stix2.py`, 28/12/2026), và mẫu này bị bỏ vì có thêm điều kiện. Đề xuất: nhận riêng đúng khuôn hai vế này là một IP; kèm cổng hay điều kiện khác vẫn bỏ. **Đề xuất của người viết, chưa chốt**: đổi Q26. | Q26 | Người dùng | Trước ticket 27 |
+| 5 | **Đã chốt** (người dùng, 29/12/2026): đúng khuôn hai vế của MISP tính là một IP (mục 18.3). Câu hỏi khi còn mở: **IP từ MISP bị bỏ hết.** `misp-stix` xuất `ip-src`, `ip-dst` thành `[network-traffic:dst_ref.type = 'ipv4-addr' AND network-traffic:dst_ref.value = '…']` (đọc `misp_to_stix2.py`, 28/12/2026), và mẫu này bị bỏ vì có thêm điều kiện. Đề xuất: nhận riêng đúng khuôn hai vế này là một IP; kèm cổng hay điều kiện khác vẫn bỏ. Câu trên sai một chỗ: `ip-src` xuất thành `src_ref`, không phải `dst_ref`; cả hai được nhận. | Q26 | Người dùng | Trước ticket 27 |
 | 6 | **Máy quá tải thì IoC đang có khớp trễ hơn 10 giây trong lúc giao nguồn lớn.** Giao dịch giao giữ khoá của luật IoC, nên trễ đối chiếu IoC xấp xỉ thời gian giao dịch đó cộng một vòng. Đo khi giao 20.000 giá trị trên máy 20 nhân dùng chung với test của việc khác: ba lượt tải dưới 30, giao mất 1,3 tới 2,4 giây và sự kiện mới trễ nhiều nhất 3,7 giây; năm lượt tải 30 tới 80, giao mất tới 9,7 giây và ba lượt vượt ngưỡng (IoC nhập tay tới 12,3 giây, luật SOC tới 12,1 giây). Đề xuất: giữ nguyên, đo lại trên lab ở ticket 27 rồi mới quyết có chia nhỏ giao dịch giao hay không. **Đề xuất của người viết, chưa chốt.** | Mục 21.1, 29; ticket 25 | Người dùng | Sau số đo của ticket 27 |
 
 ## 32. Kiểm tra bản nháp
