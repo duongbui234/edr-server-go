@@ -195,6 +195,19 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        update-service:
+          # Update Service nói chuyện với API Gateway, Agent Management và Detection
+          # engine qua gRPC, không import code của container khác (LLD 06.20 mục 3).
+          files: ["**/internal/updateservice/**", "**/cmd/edr-update-service/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Update Service không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/updateservice
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
         detection-engine:
           # Detection engine đọc kho qua thư viện chung và phát cảnh báo qua hợp
           # đồng topic alert, không import code của bên nhận (LLD 06.16 mục 9).
