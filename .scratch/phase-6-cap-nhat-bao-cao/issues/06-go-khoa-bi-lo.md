@@ -2,7 +2,7 @@
 
 **What to build:** Người vận hành xoá tệp khoá công khai và khởi động lại Update Service. Từ lúc đó gói chỉ ký bằng khoá ấy không nhập được, và gói đã ở trong kho cũng không tải được nữa. Xem [spec Phase 6](../spec.md), nhu cầu 9, 10, ca bắt buộc "khoá đã gỡ".
 
-**Blocked by:** [05 · Đứt giữa chừng không để lại gói dở](05-dut-giua-chung-khong-de-lai-goi-do.md)
+**Blocked by:** [05 · Đứt giữa chừng không để lại gói dở](05-dut-giua-chung-khong-de-lai-goi-do.md), [37 · Agent tải gói từ kho](37-agent-tai-goi-tu-kho.md)
 
 **Status:** ready-for-agent
 

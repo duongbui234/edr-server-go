@@ -11,4 +11,4 @@
 - [ ] Ký thêm bằng khoá thứ hai mà không phải đóng gói lại. Chỉ tin một trong hai khoá thì gói vẫn đạt.
 - [ ] Sửa một bit bất kỳ ở phần đầu, hoặc cắt cụt ở bất kỳ độ dài nào, thì gói bị từ chối. Bộ đọc có bài fuzz và không panic.
 - [ ] Gói ký bằng khoá của loại khác bị từ chối với lý do riêng.
-- [ ] Lab tự sinh khoá riêng, không commit. Khoá bí mật không gắn vào container nào của server.
+- [ ] Khoá do OpenSSL sinh và khoá do `edr-package keygen` sinh được đọc như nhau, vì lab sinh khoá bằng OpenSSL (06.20 mục 14).

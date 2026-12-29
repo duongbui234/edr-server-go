@@ -6,6 +6,8 @@
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [kế hoạch, quyết định Q1–Q35 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
+**Thay đổi 30/12/2026** (người dùng, 30/12/2026): chia lại ticket. (1) Phần Agent tải gói tách khỏi ticket 04 thành ticket 37; ticket 06 và 07 cần thêm ticket 37. (2) Ba tiêu chí của ticket 22 chuyển sang ticket 23 và 24, ca kiểm thử chia theo. Sửa theo: mục 17, các ticket. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -1218,14 +1220,17 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 | --- | --- | --- |
 | 02 | `packagecontract`: định dạng, kiểm chữ ký số, luật của manifest; công cụ `edr-package` | 1–3 |
 | 03 | Khung container: database, danh tính, tài khoản bus, Compose, `depguard`, đọc khoá, trang trống | 17 (trừ hai ca cuối), 25 |
-| 04 | Nhận gói theo phần, đưa vào kho; Gateway đọc volume mới, tuyến `/pkg/content/`; phần nhập của trang; `agent-sim fetch-package` kiểm gói | 4–6, 8, 11 (trừ khoá đã gỡ và bản đã xoá), 12–14, 12a, 24 (trừ phần xoá), 24a, 26, 28, 29 (phần nhập) |
+| 04 | Nhận gói theo phần, đưa vào kho; phần nhập của trang; service `package-tool` | 4–6, 8, 11 (trừ khoá đã gỡ và bản đã xoá), 12–14, 12a, 24 (trừ phần xoá), 24a, 29 (phần nhập) |
+| 37 | Gateway đọc volume mới, tuyến `/pkg/content/`; `agent-sim fetch-package` kiểm gói; `lab-smoke` dùng gói tự ký | 26, 28 |
 | 05 | Tải tiếp, dừng giữa chừng, soát kho, `lab-restore` | 5a, 7, 9, 10, 15, 16d, 21, 24b, 24c, 27 |
 | 06 | Gỡ khoá | 11 (khoá đã gỡ), 16 (trừ gói đang xoá), 16b, 16c, 16e, 17 (hai ca cuối) |
 | 07 | Danh mục ở Agent Management, xoá gói | 11 (bản đã xoá), 12b, 12c, 16 (gói đang xoá), 18–20, 21 (phần danh mục), 23, 24 (phần xoá), 29 (phần xoá) |
-| 22 | Giao gói luật, cùng bộ xử lý ở Detection engine | 16a, 22, 22a–22d |
+| 22 | Giao gói luật, cùng bộ xử lý ở Detection engine | 22, 22b |
+| 23 | Phiên bản mới của gói luật; khoá đã gỡ ở phía luật; giữ và bỏ bản cũ | 16a, 22a, 22c, 22d (trừ phần gỡ) |
+| 24 | Gỡ gói luật ở trang Luật rồi nhập lại | 22d (phần gỡ) |
 | 35 | `lab-upgrade` | 30 |
 
-Ticket 05 cần 04. Ticket 06 và 07 cần 05, vì cả hai dùng phần soát kho; hai ticket này làm song song được.
+Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng phần soát kho và đường tải của Agent; hai ticket này làm song song được.
 
 ## 18. Việc còn mở
 

@@ -2,7 +2,7 @@
 
 **What to build:** Nhập phiên bản 3.1.0 có thêm, đổi và bỏ luật trong lúc sự kiện vẫn về. Luật đang bật vẫn bật, luật bị bỏ thì Tạm dừng. Xem [spec Phase 6](../spec.md), nhu cầu 50, 51, mục Gói luật.
 
-**Blocked by:** [22 · Xem trước rồi áp dụng gói luật](22-xem-truoc-va-ap-dung-goi-luat.md)
+**Blocked by:** [06 · Gỡ khoá bị lộ](06-go-khoa-bi-lo.md), [07 · Xoá gói không dùng nữa](07-xoa-goi.md), [22 · Xem trước rồi áp dụng gói luật](22-xem-truoc-va-ap-dung-goi-luat.md)
 
 **Status:** ready-for-agent
 
@@ -11,3 +11,6 @@
 - [ ] Không có khoảng thời gian nào sự kiện không được luật đang bật xét tới.
 - [ ] Luật đang chạy lên phiên bản mới cùng loại thì không bị trần chặn.
 - [ ] Nhập phiên bản cũ hơn bị từ chối.
+- [ ] Khoá ký của gói đã bị gỡ thì không áp dụng được; luật đã áp dụng vẫn chạy và trang Luật ghi rõ.
+- [ ] Bản mới bị từ chối thì bản đang áp dụng vẫn còn trong kho.
+- [ ] Gói giả phiên bản rất cao đã bị khoá không làm gói thật bị coi là cũ.

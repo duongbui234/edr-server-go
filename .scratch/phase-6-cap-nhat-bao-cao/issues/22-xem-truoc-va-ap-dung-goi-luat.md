@@ -11,7 +11,4 @@
 - [ ] Có người đổi luật sau khi xem trước thì phải xem lại mới áp dụng được.
 - [ ] Áp dụng là tất cả hoặc không gì cả, kể cả khi Detection engine bị giết giữa chừng.
 - [ ] Detection engine dừng lúc nhập thì gói chờ, chạy lại là hiện để xem trước. Khôi phục database của nó thì gói được giao lại.
-- [ ] Khoá ký của gói đã bị gỡ thì không áp dụng được; luật đã áp dụng vẫn chạy và trang Luật ghi rõ.
-- [ ] Bản mới bị từ chối thì bản đang áp dụng vẫn còn trong kho.
 - [ ] Chỉ Administrator áp dụng được; có kiểm toán.
-- [ ] Gỡ một gói rồi nhập lại ngay thì gói vẫn còn và được xem trước lại. Gói giả phiên bản rất cao đã bị khoá không làm gói thật bị coi là cũ.

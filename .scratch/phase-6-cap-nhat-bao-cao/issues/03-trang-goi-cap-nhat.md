@@ -8,6 +8,7 @@
 
 - [ ] Update Service chạy trong lab với database, role, danh tính mTLS và tài khoản bus riêng. Role của nó không đọc được database của service khác, tài khoản bus chỉ ghi được topic `audit`.
 - [ ] Chỉ API Gateway gọi được nó.
+- [ ] Lab tự sinh khoá riêng, không commit. Khoá bí mật không gắn vào container nào của server.
 - [ ] Khoá công khai đọc từ tệp trên máy chủ. Khoá hỏng, hoặc một khoá nằm ở hai loại, thì service vẫn chạy nhưng không tin khoá đó; log và trang nêu tên tệp. Không có thư mục khoá thì service không khởi động. Không tuyến nào thêm được khoá.
 - [ ] Dựng trên lab cuối Phase 5 đang có dữ liệu thì không phải xoá volume nào.
 - [ ] Update Service dừng: trang này báo tạm thời không dùng được, các trang khác vẫn chạy.
