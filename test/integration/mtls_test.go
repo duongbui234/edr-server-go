@@ -103,7 +103,7 @@ func TestTask02MTLSConditions(t *testing.T) {
 	t.Run("5 tải gói có Range trên cùng cổng", func(t *testing.T) {
 		cert := id.TLSCertificate()
 		resp := getPackage(t, agentsim.PackageClient(lab.simConfig(""), &cert), agentsim.PackageURL(lab.simConfig(""), labPackage), "bytes=100-199")
-		if resp.status != http.StatusPartialContent || !bytes.Equal(resp.body, lab.packageBytes[100:200]) {
+		if resp.status != http.StatusPartialContent || !bytes.Equal(resp.body, lab.packages.bytes[100:200]) {
 			t.Fatalf("Range bytes=100-199: %d, %d byte; mong đợi 206 và đúng 100 byte", resp.status, len(resp.body))
 		}
 	})

@@ -15,9 +15,16 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 )
 
+// errNotServed: đường dẫn có thật trong kho nhưng không phải tệp Agent được tải (thư
+// mục, liên kết mềm, tệp đặc biệt). Kho do Update Service ghi không có thứ nào như
+// vậy, nên gặp thì ghi log chứ không chỉ lặng lẽ trả 404.
+var errNotServed = errors.New("không phải tệp thường của kho gói")
+
 // packageHandler phục vụ tải gói trên cùng cổng và cùng chứng chỉ với phiên.
-// Gói nằm trong thư mục Gateway mount (Config.PackageDir), xếp theo
-// agent/<version>/<file>. Phase 0: tệp lab, chưa ký, chưa có phiên bản thật.
+// Gói nằm trong kho package-store mà Gateway gắn chỉ đọc (Config.PackageDir); Update
+// Service ghi kho và chỉ đưa vào các thư mục phục vụ được sau khi đã kiểm xong gói
+// (06.20 mục 3 và 6.2). Gateway không hỏi Update Service, nên tải gói vẫn chạy khi
+// dịch vụ đó dừng.
 type packageHandler struct {
 	// root: thư mục gói mở bằng os.Root. Mọi lần mở tệp đi qua root nên
 	// đường dẫn không thoát ra ngoài thư mục được, kể cả qua ".." hay
@@ -31,88 +38,145 @@ type packageHandler struct {
 	log *slog.Logger
 }
 
-// ServeHTTP xử lý packagecontract.AgentServePattern
-// (GET /pkg/agent/{version}/{file}; 04.3 mục 9.5 bước 7). ServeMux cho cả
-// HEAD, để agent hỏi kích thước gói mà không tải.
+// serve trả handler cho packagecontract.ServePattern(kind)
+// (GET /pkg/<kind>/{version}/{file}; 04.3 mục 9.5 bước 7, 06.20 mục 9.6). ServeMux
+// cho cả HEAD, để agent hỏi kích thước tệp mà không tải.
 //
-// Tham số:
-//   - w: nơi ghi phản hồi.
-//   - r: request; r.TLS mang chứng chỉ của kết nối; có thể kèm header
-//     Range để tải tiếp từ chỗ đứt.
+// kind: loại gói của tuyến. Nó là hằng trong mã, không đọc từ request, nên không
+// request nào chọn được thư mục cấp một khác của kho (rules/, .staging, .locked,
+// .trash).
 //
 // Phản hồi:
 //   - 401: kết nối không có chứng chỉ agent đã xác minh (chỉ được Enroll);
 //   - 403: chứng chỉ đã bị thu hồi (spec Phase 0, "Cổng agent");
 //   - 503 kèm Retry-After: Gateway chưa nạp, hoặc không làm mới được danh
 //     sách thu hồi quá MaxStaleness;
-//   - 404: tên phiên bản hay tệp không hợp lệ (có "..", "/", bắt đầu bằng
-//     dấu chấm), tệp không có, hoặc là thư mục;
+//   - 404: phiên bản hay tên tệp không hợp lệ, tệp không có, hoặc không phải tệp
+//     thường;
 //   - 200 cả tệp, hoặc 206 một đoạn khi có Range (http.ServeContent);
 //     416 khi Range nằm ngoài tệp.
-func (h *packageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *packageHandler) serve(kind packagecontract.Kind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		agentID, ok := h.admit(w, r)
+		if !ok {
+			return
+		}
+		name, f, info, err := h.open(kind, r.PathValue("version"), r.PathValue("file"))
+		if err != nil {
+			// Không có tệp là chuyện thường: Agent hỏi gói đã xoá, hoặc gói vừa bị khoá.
+			if !errors.Is(err, fs.ErrNotExist) {
+				h.log.WarnContext(r.Context(), "mở gói lỗi", "path", name, "err", err)
+			}
+			http.NotFound(w, r)
+			return
+		}
+		// f giữ tệp mở tới hết phản hồi. Update Service đổi chỗ hay xoá thư mục giữa
+		// chừng thì Linux vẫn cho đọc tiếp tệp đang mở, nên Agent nhận đủ byte của
+		// đúng bản này; request sau mới thấy 404.
+		defer func() { _ = f.Close() }() // Chỉ đọc: lỗi lúc đóng không làm sai byte đã gửi.
+
+		h.log.DebugContext(r.Context(), "tải gói", "agent_id", agentID, "path", name, "range", r.Header.Get("Range"))
+		// Đặt sẵn Content-Type để ServeContent không đoán theo đuôi tệp hay nội
+		// dung: gói là byte nhị phân, agent không hiển thị nó.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		// ServeContent xử lý Range (206 và Content-Range), If-Range, HEAD và
+		// Last-Modified; agent tải tiếp bằng "Range: bytes=<đã có>-". Last-Modified là
+		// giờ sửa của tệp, mà Update Service đặt bằng giờ phát hành (06.20 mục 4.3).
+		http.ServeContent(w, r, path.Base(name), info.ModTime(), f)
+	}
+}
+
+// admit kiểm kết nối được tải gói không, và tự trả 401, 403 hoặc 503 khi không.
+//
+// Tham số:
+//   - w: nơi ghi phản hồi từ chối.
+//   - r: request; r.TLS mang chứng chỉ của kết nối.
+//
+// Trả agent_id trong chứng chỉ (để ghi log) và true khi được tải; false khi đã trả
+// lời xong, phía gọi không ghi gì thêm.
+func (h *packageHandler) admit(w http.ResponseWriter, r *http.Request) (string, bool) {
 	// Cùng điều kiện với AgentSession/Connect: có chứng chỉ do CA nội bộ ký
 	// và chứng chỉ đó là của một agent (mang URI urn:edr:agent:<id>).
 	// r.TLS luôn có trên cổng agent (chỉ nghe TLS); kiểm nil cho an toàn.
 	if r.TLS == nil {
 		http.Error(w, "cần chứng chỉ agent", packagecontract.StatusNoAgentCertificate)
-		return
+		return "", false
 	}
 	agentID, err := agentIDFromChains(r.TLS.VerifiedChains)
 	if err != nil {
 		http.Error(w, "cần chứng chỉ agent", packagecontract.StatusNoAgentCertificate)
-		return
+		return "", false
 	}
 	switch h.revocations.standing(r.TLS.VerifiedChains[0][0]) {
 	case certRevoked:
 		http.Error(w, "chứng chỉ đã bị thu hồi", packagecontract.StatusCertRevoked)
-		return
+		return "", false
 	case certUnknown:
 		// Không biết chứng chỉ còn hiệu lực, và tải gói không có bước nào
 		// hỏi lại Agent Management: báo bận thay vì cho tải.
 		w.Header().Set("Retry-After", strconv.Itoa(int(unavailableRetryAfter/time.Second)))
 		http.Error(w, "máy chủ tạm thời không xử lý được, thử lại sau", packagecontract.StatusBusy)
-		return
+		return "", false
 	case certValid:
 	}
-
-	version, file := r.PathValue("version"), r.PathValue("file")
-	// PathValue đã giải mã %2F, %2e…, nên "..%2F..%2Fx" thành "../../x".
-	// os.Root đã chặn thoát ra ngoài; kiểm thêm ở đây để trả 404 rõ ràng và
-	// không cho đọc tệp ẩn (".env"…) trong thư mục gói.
-	if !validSegment(version) || !validSegment(file) {
-		http.NotFound(w, r)
-		return
-	}
-	// Cách xếp tệp trong thư mục mount (agent/<version>/<file>) là việc riêng
-	// của Gateway, không phải hợp đồng: agent chỉ thấy URL.
-	name := path.Join("agent", version, file)
-	f, err := h.root.Open(name)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			h.log.WarnContext(r.Context(), "mở gói lỗi", "path", name, "err", err)
-		}
-		http.NotFound(w, r)
-		return
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-
-	h.log.DebugContext(r.Context(), "tải gói", "agent_id", agentID.String(), "path", name, "range", r.Header.Get("Range"))
-	// Đặt sẵn Content-Type để ServeContent không đoán theo đuôi tệp hay nội
-	// dung: gói là byte nhị phân, agent không hiển thị nó.
-	w.Header().Set("Content-Type", "application/octet-stream")
-	// ServeContent xử lý Range (206 và Content-Range), If-Range, HEAD và
-	// Last-Modified; agent tải tiếp bằng "Range: bytes=<đã có>-".
-	http.ServeContent(w, r, file, info.ModTime(), f)
+	return agentID.String(), true
 }
 
-// validSegment báo tên một đoạn đường dẫn (phiên bản hoặc tệp) có dùng được
-// không: không rỗng, là một tên cục bộ đơn (không "..", không "/" hay "\"),
-// và không bắt đầu bằng dấu chấm (tệp ẩn, ".", "..").
+// open mở một tệp của kho để phục vụ.
+//
+// Tham số:
+//   - kind:    loại gói của tuyến.
+//   - version: đoạn phiên bản trong URL, PathValue đã giải mã (%2F thành "/").
+//   - file:    đoạn tên tệp trong URL, cũng đã giải mã.
+//
+// Trả đường dẫn trong kho (để ghi log; rỗng khi tên sai), tệp đang mở mà phía gọi
+// phải đóng, và thông tin của tệp. Lỗi là fs.ErrNotExist khi tên không hợp lệ hoặc
+// không có tệp, errNotServed khi có nhưng không phải tệp thường, lỗi khác khi đĩa lỗi.
+func (h *packageHandler) open(kind packagecontract.Kind, version, file string) (string, *os.File, fs.FileInfo, error) {
+	// ParseVersion chỉ nhận đúng một cách viết của ba số, nên "..", ".staging" hay
+	// "01.0.0" dừng ở đây và mỗi gói có đúng một URL.
+	parsed, err := packagecontract.ParseVersion(version)
+	if err != nil || !validSegment(file) {
+		return "", nil, nil, fs.ErrNotExist
+	}
+	dir := packagecontract.StoreDir(kind, "", parsed)
+	name := path.Join(dir, file)
+	// os.Root chặn đường ra ngoài kho nhưng vẫn đi theo liên kết mềm trỏ vào chỗ khác
+	// trong kho, ví dụ agent/9.9.9 → .locked/<id>. Lstat xem chính cái tên chứ không đi
+	// theo liên kết, nên từng tầng phải là thư mục thật và tệp phải là tệp thường. Kiểm
+	// trước khi mở còn tránh treo ở một ống dẫn có tên (FIFO).
+	for _, level := range []string{string(kind), dir} {
+		info, err := h.root.Lstat(level)
+		if err != nil {
+			return name, nil, nil, err
+		}
+		if !info.IsDir() {
+			return name, nil, nil, errNotServed
+		}
+	}
+	info, err := h.root.Lstat(name)
+	if err != nil {
+		return name, nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return name, nil, nil, errNotServed
+	}
+	f, err := h.root.Open(name)
+	if err != nil {
+		return name, nil, nil, err
+	}
+	// Lấy lại thông tin từ tệp đang mở: package.manifest có thể vừa được thay bằng bản
+	// thêm chữ ký số (06.20 mục 6.3), và cỡ gửi đi phải là của đúng tệp đang đọc.
+	if info, err = f.Stat(); err != nil {
+		_ = f.Close() // Đã có lỗi Stat để trả.
+		return name, nil, nil, err
+	}
+	return name, f, info, nil
+}
+
+// validSegment báo tên một tệp trong URL có dùng được không: không rỗng, là một tên
+// cục bộ đơn (không "..", không "/" hay "\"), và không bắt đầu bằng dấu chấm: tệp ẩn
+// và mọi thư mục làm việc của kho đều bắt đầu như vậy (06.20 mục 3).
 //
 // Tham số:
 //   - s: giá trị PathValue đã giải mã.

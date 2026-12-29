@@ -78,7 +78,7 @@ func TestRevokedCertificateCannotDownloadPackage(t *testing.T) {
 
 	lab.revoke(t, id.AgentID)
 	waitForRevocation(t, lab, func() bool { return getPackage(t, client, url, "").status == http.StatusForbidden })
-	_, err := agentsim.DownloadPackage(context.Background(), lab.simConfig(""), id, labPackage, filepath.Join(t.TempDir(), labPackage.File))
+	_, err := agentsim.DownloadPackage(context.Background(), lab.simConfig(""), id, lab.packages.request(t))
 	if !errors.Is(err, agentsim.ErrCertRevoked) {
 		t.Fatalf("agent giả lập tải gói sau khi thu hồi: lỗi = %v, mong đợi ErrCertRevoked", err)
 	}
