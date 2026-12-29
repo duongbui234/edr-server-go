@@ -228,6 +228,20 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
 
+        packagetool:
+          # Công cụ ký gói của bên phát hành (06.20 mục 3): chạy ngoài server và
+          # giữ khoá bí mật (ADR 0018), nên chỉ biết định dạng gói. Không dùng cả
+          # nền tảng chung, vì công cụ không có gì để nối tới.
+          files: ["**/internal/packagetool/**", "**/cmd/edr-package/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: công cụ ký gói chỉ dùng định dạng gói, không import code của container nào (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/packagetool
+            - github.com/duongbui234/edr-server-go/internal/contract/packagecontract
+            - github.com/duongbui234/edr-server-go/gen
+
     gosec:
       excludes:
         # G104 trùng với errcheck.
