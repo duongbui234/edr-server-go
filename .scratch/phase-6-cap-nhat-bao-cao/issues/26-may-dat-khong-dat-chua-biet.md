@@ -1,0 +1,13 @@
+# 26: Máy đạt, không đạt và chưa biết
+
+**What to build:** Trang Máy cho biết mỗi Máy đạt hay không và vì tiêu chí nào, lọc được theo từng tiêu chí. Administrator chỉnh các mốc thời gian cho cả tổ chức. Xem [spec Phase 6](../spec.md), nhu cầu 57–59, bảng Q24.
+
+**Blocked by:** [14 · Hạ phiên bản chỉ khi có xác nhận](14-ha-phien-ban-co-xac-nhan.md), [16 · Phát hành bộ nhận diện mã độc](16-phat-hanh-bo-nhan-dien.md), [20 · Biết lớp bảo vệ trên Máy có đang bật không](20-tinh-trang-lop-bao-ve.md), [25 · LLD dashboard, tiêu chí và số liệu theo ngày](25-lld-dashboard-va-so-lieu-theo-ngay.md)
+
+**Status:** ready-for-agent
+
+- [ ] Đủ sáu tiêu chí, mỗi tiêu chí có đạt, vi phạm, chưa biết.
+- [ ] Tiêu chí không áp dụng thì tính là đạt: nhóm không đặt đích, chưa phát hành bộ nhận diện nào.
+- [ ] Chỉ đếm Máy còn Agent hiện hành, trong phạm vi nhóm của người xem.
+- [ ] Đổi mốc thời gian thì kết quả đổi theo ngay, có kiểm toán. Chỉ Administrator có phạm vi toàn bộ đổi được.
+- [ ] Sau khi nâng cấp server, Agent cũ là "Chưa biết", không thành không đạt hàng loạt.
