@@ -3556,6 +3556,30 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/EmailUnavailable'
+  /packages:
+    get:
+      summary: Kho gói cập nhật
+      description: Khuôn theo 06.20 mục 9.5. Phần lượt tải lên và tình trạng ở Detection engine thêm ở ticket 04 và 22 của
+        Phase 6.
+      operationId: listPackages
+      x-internal-rpc: ListPackages
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Gói trong kho, khoá đang tin và chỗ trống.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
   /integrations/smtp:
     get:
       summary: Cấu hình máy chủ email, không có mật khẩu
@@ -3972,6 +3996,51 @@ components:
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
   schemas:
+    PackageStore:
+      type: object
+      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages]
+      properties:
+        server_version: {type: string}
+        free_bytes: {type: integer, minimum: 0}
+        min_free_bytes: {type: integer, minimum: 1}
+        trusted_keys:
+          type: array
+          description: Đủ ba loại. key_ids rỗng là chưa nhập được gói loại đó.
+          items:
+            type: object
+            required: [kind, key_ids, rejected_files]
+            properties:
+              kind: {type: string, enum: [agent, content, rules]}
+              key_ids:
+                type: array
+                items: {type: string, pattern: '^[0-9a-f]{16}$'}
+              rejected_files:
+                type: array
+                description: Tệp khoá bị bỏ qua, ví dụ agent/K2.pem.
+                items: {type: string}
+        packages:
+          type: array
+          items:
+            type: object
+            required: [id, kind, name, title, version, min_server_version, released_at, file_count, total_bytes, manifest_sha256,
+              key_ids, imported_by_name, imported_at, state]
+            properties:
+              id: {type: string, format: uuid}
+              kind: {type: string, enum: [agent, content, rules]}
+              name: {type: string}
+              title: {type: string}
+              version: {type: string}
+              min_server_version: {type: string}
+              released_at: {type: [string, 'null'], format: date-time}
+              file_count: {type: integer, minimum: 1}
+              total_bytes: {type: integer, minimum: 1}
+              manifest_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+              key_ids:
+                type: array
+                items: {type: string, pattern: '^[0-9a-f]{16}$'}
+              imported_by_name: {type: string}
+              imported_at: {type: [string, 'null'], format: date-time}
+              state: {type: string, enum: [available, missing, locked, removing]}
     SmtpStatus:
       type: object
       required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,
@@ -5376,6 +5445,12 @@ components:
       - allowed_admin_cidrs
       additionalProperties: false
   responses:
+    PackageUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Update Service, database hay kho gói của nó không sẵn sàng.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     EmailUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Alert Management, Integration Service hay database của chúng không sẵn
         sàng, hoặc không ghi được kiểm toán.
