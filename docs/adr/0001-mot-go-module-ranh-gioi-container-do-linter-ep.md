@@ -23,3 +23,7 @@ Từ Phase 3, Event Search và Detection engine cùng đọc kho sự kiện và
 - Chỉ Event Search và Detection engine được import hai thư viện này; `depguard` có dòng cho phép riêng cho từng bên. Hai thư viện không import code của container nào.
 - Không gọi qua gRPC như giữa hai container, vì mỗi giây một lượt quét của Detection engine sẽ phải đi vòng qua Event Search, và Event Search dừng thì phát hiện dừng theo.
 - Không chép quy tắc đọc sang hai nơi. Sửa một bên mà quên bên kia thì dữ liệu đang bị chặn sau khôi phục có thể lộ ra hoặc sinh cảnh báo.
+
+## Thư viện đọc và chuẩn hoá IoC (tự duyệt, 28/12/2026)
+
+Từ Phase 5, Detection engine (nhập tệp) và Integration Service (nguồn TAXII) phải đọc cùng một chỉ dấu theo cùng một quy tắc ([06.17 mục 18.1](../06-thiet-ke-chi-tiet/17-ioc.md), Đ39). Quy tắc nằm ở `internal/iocread`: thư viện thuần, không có binary, không giữ dữ liệu, không gọi mạng, không import gói nào khác của repo. Chỉ hai container trên được import; `depguard` có dòng cho phép riêng cho từng bên. Chép quy tắc sang hai nơi thì "kéo thử" nói khác "nạp thật".

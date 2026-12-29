@@ -1,0 +1,146 @@
+// Cấu hình nguồn IoC, API Gateway ↔ Integration Service (06.22 mục 41). API Gateway đã kiểm
+// phiên và quyền; service kiểm lại actor là Administrator.
+syntax = "proto3";
+
+package edr.internal.integrationservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/integrationservice/v1/integration_service.proto";
+
+// Lỗi chung: PERMISSION_DENIED khi actor thiếu hoặc sai vai trò; UNAVAILABLE khi không ghi được
+// kho hay kiểm toán; NOT_FOUND (IOC_SOURCE_NOT_FOUND).
+service IocSourceService {
+  // ListIocSources trả cấu hình mọi nguồn, không có bí mật.
+  rpc ListIocSources(ListIocSourcesRequest) returns (ListIocSourcesResponse);
+  // SaveIocSource tạo (source_id rỗng) hoặc sửa một nguồn. Lỗi: INVALID_ARGUMENT (trường sai,
+  // gồm SECRET_REQUIRED, ADDRESS_BLOCKED), ABORTED (VERSION_CONFLICT, SOURCE_BUSY), ALREADY_EXISTS (IOC_SOURCE_NAME_TAKEN),
+  // FAILED_PRECONDITION (IOC_SOURCE_LIMIT) khi đã đủ 20 nguồn.
+  rpc SaveIocSource(SaveIocSourceRequest) returns (SaveIocSourceResponse);
+  // TestIocSource kéo thử bằng cấu hình đã lưu. Server TAXII lỗi vẫn trả OK với error_code.
+  // Lỗi: ABORTED (SOURCE_BUSY).
+  rpc TestIocSource(TestIocSourceRequest) returns (TestIocSourceResponse);
+  // SetIocSourceEnabled bật hoặc tắt. Lỗi: FAILED_PRECONDITION (IOC_SOURCE_NOT_TESTED,
+  // SECRET_REQUIRED), ABORTED (SOURCE_BUSY) khi chờ lượt giao quá 30 giây.
+  rpc SetIocSourceEnabled(SetIocSourceEnabledRequest) returns (SetIocSourceEnabledResponse);
+  // DeleteIocSource xoá nguồn và danh sách của nó. Detection engine không trả lời thì vẫn OK,
+  // với list_removal_pending. Lỗi: ABORTED (SOURCE_BUSY, VERSION_CONFLICT).
+  rpc DeleteIocSource(DeleteIocSourceRequest) returns (DeleteIocSourceResponse);
+  // DecideIocPull xác nhận hoặc bỏ bản kéo đang chờ. Lỗi: ABORTED (PULL_CHANGED, SOURCE_BUSY),
+  // UNAVAILABLE khi Detection engine không trả lời.
+  rpc DecideIocPull(DecideIocPullRequest) returns (DecideIocPullResponse);
+}
+
+enum IocAuthKind {
+  IOC_AUTH_KIND_UNSPECIFIED = 0; // Không hợp lệ khi lưu.
+  IOC_AUTH_KIND_NONE = 1;
+  IOC_AUTH_KIND_BASIC = 2;
+  IOC_AUTH_KIND_BEARER = 3;
+}
+
+// Phần người dùng đặt của một nguồn.
+message IocSourceSettings {
+  string name = 1; // 1 đến 100 ký tự.
+  string url = 2; // URL https của collection.
+  IocAuthKind auth_kind = 3; // Cách đăng nhập server (Q37).
+  string username = 4; // Chỉ với BASIC.
+  uint32 interval_seconds = 5; // 900 đến 86400.
+  uint32 validity_days = 6; // 1 đến 365.
+  uint32 severity_sha256 = 7; // 2 đến 5, cho cả bốn trường mức.
+  uint32 severity_sha1 = 8;
+  uint32 severity_md5 = 9;
+  uint32 severity_ip = 10;
+  uint32 max_iocs = 11; // 1 đến 40000.
+}
+
+// Cấu hình một nguồn như Administrator đọc được.
+message IocSourceConfig {
+  string source_id = 1; // UUID do service sinh.
+  uint64 version = 2; // Gửi lại khi lưu.
+  IocSourceSettings settings = 3; // Phần người dùng đặt.
+  repeated CertificateInfo ca = 4; // Rỗng: dùng CA hệ thống.
+  bool has_secret = 5; // true: đã lưu mật khẩu hoặc token.
+  bool secret_readable = 6; // false: phải nhập lại.
+}
+
+message ListIocSourcesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+}
+
+message ListIocSourcesResponse {
+  repeated IocSourceConfig sources = 1; // Theo tên, tối đa 20.
+}
+
+// Tạo hay sửa một nguồn.
+message SaveIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Rỗng: tạo mới.
+  uint64 version = 4; // Bản đang sửa; 0 khi tạo.
+  IocSourceSettings settings = 5; // Toàn bộ cấu hình mới, không sửa từng phần.
+  optional bytes secret = 6; // Mật khẩu hoặc token, dạng byte để hai bên xoá được. Vắng: giữ.
+  optional string ca_pem = 7; // Vắng: giữ; rỗng: CA hệ thống.
+}
+
+message SaveIocSourceResponse {
+  IocSourceConfig source = 1; // Bản vừa lưu.
+  bool disabled_by_change = 2; // true: URL đổi nên nguồn vừa bị tắt.
+}
+
+message TestIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+}
+
+message TestIocSourceResponse {
+  string error_code = 1; // Rỗng khi kéo thử thành công.
+  uint32 indicators = 2; // Số chỉ dấu đã đọc.
+  uint32 accepted = 3; // Số giá trị sẽ nhận.
+  repeated IocSkipped skipped = 4; // Số bỏ qua theo lý do.
+  bool partial = 5; // true: mới đọc một phần của nguồn.
+  repeated IocSkippedExample examples = 6; // Tối đa 20.
+}
+
+// Một ví dụ bị bỏ qua.
+message IocSkippedExample {
+  string object_id = 1; // id STIX của chỉ dấu.
+  string code = 2; // Mã lý do.
+}
+
+message SetIocSourceEnabledRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  bool enabled = 4; // true: bật; false: tắt.
+  uint64 version = 5; // Bản người bấm đang thấy.
+}
+
+message SetIocSourceEnabledResponse {
+  uint64 version = 1; // Bản sau khi đổi.
+}
+
+message DeleteIocSourceRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  uint64 version = 4; // Bản người bấm đang thấy.
+}
+
+message DeleteIocSourceResponse {
+  uint32 removed_values = 1; // Số dòng IoC đã xoá ở bộ phát hiện; 0 khi chưa gỡ được.
+  bool list_removal_pending = 2; // true: bộ phát hiện chưa trả lời, service gọi tiếp (mục 39.6).
+}
+
+message DecideIocPullRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string source_id = 3; // Nguồn bị thao tác.
+  string pull_id = 4; // Của IocHeldPull người bấm đang thấy.
+  uint32 would_remove = 5; // Số người bấm đã thấy.
+  bool accept = 6; // true: áp; false: bỏ.
+}
+
+message DecideIocPullResponse {
+  uint32 removed_values = 1; // 0 khi bỏ.
+}

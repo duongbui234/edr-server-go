@@ -124,6 +124,14 @@
 
 **Thay đổi 28/12/2026** Ticket 18 của Phase 5 (tự duyệt, 28/12/2026). (1) Ghi các tuyến email vào hợp đồng dùng chung, giải quyết phần email của hai dòng “Chưa sửa theo” ở trên. Sửa theo: mục 3 (Phần bổ sung Phase 5) và OpenAPI nháp, gồm cả `GET /integrations`. Chưa sửa theo: tuyến `/integrations/siem…` chưa có trong OpenAPI nháp và mục 3; bảng RPC ở mục 1.1 chưa có RPC của Integration Service.
 
+**Thay đổi 28/12/2026** Ticket 20 của Phase 5 (tự duyệt, 28/12/2026): dòng tuyến IoC nêu thêm tệp STIX của `POST /ioc/imports` ([06.17 mục 19](17-ioc.md#19-nhập-tệp-stix)). Sửa theo: danh sách tuyến IoC. Chưa sửa theo: không.
+
+**Thay đổi 28/12/2026** Ticket 21 của Phase 5 (tự duyệt, 28/12/2026, [06.22 mục 41.3](22-integration-service.md#413-rest)). (1) Sáu tuyến của nguồn IoC chạy với `integrations.write`, đã có mã; `GET /integrations` trả thêm `ioc_sources`. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã, khoá mới trong OpenAPI nháp. Chưa sửa theo: sáu tuyến trong OpenAPI nháp và RPC của `IocSourceService` ở mục 1.1.
+
+**Thay đổi 29/12/2026** Ticket 23 của Phase 5 (tự duyệt, 29/12/2026, [06.22 mục 39.5](22-integration-service.md#395-bản-kéo-chờ-xác-nhận)). (1) Thêm tuyến `POST /integrations/ioc-sources/{source_id}/pull` với `integrations.write`, để áp hoặc bỏ bản kéo chờ xác nhận. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã. Chưa sửa theo: không có.
+
+**Thay đổi 29/12/2026** Ticket 26 của Phase 5 (tự duyệt, 29/12/2026, [06.22 mục 39.6](22-integration-service.md#396-tắt-xoá-và-xoá-lại)). (1) Thêm tuyến `DELETE /integrations/ioc-sources/{source_id}` với `integrations.write`, để xoá nguồn và danh sách của nó. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -299,7 +307,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; trang Kiểm toán bằng `audit.read` (chỉ Administrator, mục 8.7): `GET /audit`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
 
-- IoC (Phase 3, Đợt 6): `GET /ioc/lists`, `GET /ioc/entries`, `GET /ioc/exclusions` (`ioc.read`); `POST /ioc/imports`, `POST /ioc/revoke`, `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}`, `DELETE /ioc/lists/{list_id}` (`ioc.write`, có CSRF). `POST /ioc/imports` nhận thân `text/csv` tối đa 3 MiB. Tham số và mã lỗi ở [LLD 17 mục 7](17-ioc.md#7-hợp-đồng-quyền-và-kiểm-toán).
+- IoC (Phase 3, Đợt 6): `GET /ioc/lists`, `GET /ioc/entries`, `GET /ioc/exclusions` (`ioc.read`); `POST /ioc/imports`, `POST /ioc/revoke`, `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}`, `DELETE /ioc/lists/{list_id}` (`ioc.write`, có CSRF). `POST /ioc/imports` nhận thân `text/csv` tối đa 3 MiB, hoặc với `format=stix` là `application/json` tối đa 16 MiB. Tham số và mã lỗi ở [LLD 17 mục 7](17-ioc.md#7-hợp-đồng-quyền-và-kiểm-toán).
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
@@ -1082,9 +1090,14 @@ Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `GET /integrations` | `integrations.read` (ba vai trò) | Tình trạng SIEM (`siem`) và email (`smtp`), không có địa chỉ hay cấu hình. |
+| `GET /integrations` | `integrations.read` (ba vai trò) | Tình trạng SIEM (`siem`), email (`smtp`) và các nguồn IoC (`ioc_sources`), không có địa chỉ hay cấu hình. |
 | `GET`, `PUT /integrations/smtp` | `integrations.write` | Cấu hình máy chủ thư. Không lượt đọc nào trả mật khẩu; vắng `password` khi lưu là giữ mật khẩu cũ. Thân của `PUT` tối đa 128 KiB. |
 | `POST /integrations/smtp/test` | `integrations.write` | Gửi một thư thử bằng cấu hình đã lưu. |
+| `GET`, `POST /integrations/ioc-sources` | `integrations.write` | Cấu hình các nguồn IoC; khai nguồn (201). Đọc cũng đòi quyền ghi vì có URL và tài khoản; không trả mật khẩu hay token. |
+| `PUT /integrations/ioc-sources/{source_id}` | `integrations.write` | Sửa mang `version`; vắng `secret` hay `ca_pem` là giữ giá trị cũ. Thân tối đa 128 KiB. |
+| `DELETE /integrations/ioc-sources/{source_id}` | `integrations.write` | Xoá nguồn và danh sách của nó; `?version=` là bản đang thấy. Trả `{removed_values, list_removal_pending}` ([06.22 mục 39.6](22-integration-service.md#396-tắt-xoá-và-xoá-lại)). |
+| `POST /integrations/ioc-sources/{source_id}/test`, `…/enable`, `…/disable` | `integrations.write` | Kéo thử bằng cấu hình đã lưu; bật và tắt mang `version` ([06.22 mục 41.3](22-integration-service.md#413-rest)). |
+| `POST /integrations/ioc-sources/{source_id}/pull` | `integrations.write` | Áp hoặc bỏ bản kéo chờ xác nhận; thân `{"pull_id","would_remove","accept"}`, trả `{removed_values}`; 409 `IOC_PULL_CHANGED` hay `IOC_SOURCE_BUSY`. |
 | `GET`, `POST /email-rules` | `email_rules.write` | Mọi quy tắc và tình trạng phần chờ giao; tạo quy tắc (201). Đọc cũng đòi quyền ghi vì có địa chỉ người nhận. |
 | `PUT`, `DELETE /email-rules/{rule_id}` | `email_rules.write` | Sửa mang `revision` trong thân, xoá mang `?revision=`. Thân tối đa 8 KiB. |
 | `POST /email-history/search` | `email_rules.write` | Lịch sử gửi 30 ngày. Dùng `POST` để địa chỉ người nhận không nằm trong URL. |

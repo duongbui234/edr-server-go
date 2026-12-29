@@ -554,12 +554,20 @@ func TestASendSessionThatKeepsFailingIsReported(t *testing.T) {
 			if tt.connected {
 				s.waitFor(t, integrationv1.ConnectionState_CONNECTION_STATE_CONNECTED)
 				delivered(t, s.publishFindings(t, 1), receiver)
+				// Vòng theo dõi phải thấy dòng này đã ghi trước khi kho bắt đầu từ chối. Nếu chưa, lần đầu nó thấy vị
+				// trí mới có thể là sau khi đồng hồ đã đẩy: nó tính là luồng vừa tiến, mốc kẹt tính lại từ giờ đó, và
+				// bài không bao giờ đủ thời gian.
+				eventually(t, func() bool { return s.overview().GetLastSentAt() != nil }, "ghi dòng đã gửi")
+				s.watched(t)
 				s.exec(t, tt.revoke)
 			}
 			s.publishFindings(t, 1)
 
 			s.watched(t)
-			clock.advance(3 * time.Minute) // Quá mốc kẹt 2 phút.
+			// s.advance chờ luồng gửi ghi nhịp theo giờ mới. Đẩy đồng hồ trần thì trên máy chậm vòng theo dõi còn
+			// thấy nhịp cũ và ghi nhận "nhịp đứng"; nhịp mới tới sau đó đổi loại trục trặc, mốc 30 giây tính lại
+			// từ giờ đã đẩy, mà đồng hồ test không tự chạy nên không bao giờ đủ.
+			s.advance(t, clock, 3*time.Minute) // Quá mốc kẹt 2 phút.
 			s.watched(t)
 			clock.advance(time.Minute) // Trục trặc liền 30 giây mới kết luận.
 			eventually(t, func() bool { return s.overview().GetDownSince() != nil }, "ghi giờ bắt đầu hỏng")

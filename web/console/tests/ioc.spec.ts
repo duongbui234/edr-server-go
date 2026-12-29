@@ -4,17 +4,24 @@ import { serveTree } from "./groups";
 const list = {
   list_id: "0190f3c2-7a11-7c55-9d0e-000000000001", name: "Nguồn A", revision: 2, file_name: "a.csv", imported_by: "lan",
   imported_at: "2026-12-24T01:00:00.000Z", active: 4, expired: 1, revoked: 0, excluded: 0,
-  retro_remaining_seconds: 0, retro_incomplete: false,
+  retro_remaining_seconds: 0, retro_incomplete: false, source_id: "",
+};
+// Danh sách do một nguồn TAXII giữ: các cột của tệp để giá trị giữ chỗ (06.17 mục 20).
+const sourceList = {
+  ...list, list_id: "0190f3c2-7a11-7c55-9d0e-000000000002", name: "CERT-A", file_name: "", imported_by: "integration-service",
+  source_id: "0190f3c2-7a11-7c55-9d0e-0000000000aa",
 };
 const entry = {
   list_id: list.list_id, list_name: list.name, value: "203.0.113.10", kind: "ip", severity_id: 3, description: "Máy chủ điều khiển",
   expires_at: "2027-03-01T00:00:00.000Z", added_at: "2026-12-24T01:00:00.000Z", state: "active",
-  revoked_by: "", revoke_reason: "", revoked_at: null, last_match_at: null as string | null,
+  revoked_by: "", revoke_reason: "", revoked_at: null, last_match_at: null as string | null, source_id: "",
 };
 const summary = {
   added: 1, kept: 1, removed: 4, revived: 0, duplicated: 1, expired: 0, excluded: 0, active_total: 2, ignored_columns: ["ghi chú"],
+  indicators: 0, other_objects: 0, skipped: [] as { code: string; count: number }[],
 };
 const file = { name: "moi.csv", mimeType: "text/csv", buffer: Buffer.from("value\n203.0.113.10\n198.51.100.20\n") };
+const stixFile = { name: "tin.JSON", mimeType: "application/json", buffer: Buffer.from('{"type":"bundle","objects":[]}') };
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
@@ -86,7 +93,7 @@ async function serveImports(page: Page, answer: (route: Route, dryRun: boolean) 
   return sent;
 }
 
-const result = (committed: boolean) => ({ committed, list_id: list.list_id, scan_id: "", summary });
+const result = (committed: boolean) => ({ committed, list_id: list.list_id, scan_id: "", summary, skipped_examples: [] });
 
 test("Read-only xem danh sách và IoC, lọc được, không có phần nhập", async ({ page }) => {
   await authenticate(page, "read_only");
@@ -194,7 +201,7 @@ test("tệp sai hiện lỗi theo dòng và không có nút Nhập; tên trùng 
 
   await page.getByRole("button", { name: "Kiểm tệp" }).click();
   await expect(page.getByLabel("Tên danh sách mới")).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("Chọn một tệp CSV.")).toBeVisible();
+  await expect(page.getByText("Chọn một tệp CSV hoặc STIX.")).toBeVisible();
   await page.getByLabel("Tên danh sách mới").fill("nguồn a");
   await page.getByLabel("Tệp CSV").setInputFiles(file);
   await page.getByRole("button", { name: "Kiểm tệp" }).click();
@@ -235,6 +242,74 @@ test("danh sách đổi ở nơi khác hoặc quá trần thì nói rõ và khô
   await expect(page.getByText(/Đã nhập danh sách/)).toHaveCount(0);
 });
 
+test("nhập tệp STIX: kiểm trước thấy số nhận, số bỏ qua theo lý do và ví dụ, gửi đúng định dạng", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const checked = {
+    ...summary, added: 1179, kept: 1, removed: 0, duplicated: 2, expired: 3, active_total: 1180, ignored_columns: [],
+    indicators: 1201, other_objects: 4,
+    skipped: [{ code: "REVOKED", count: 5 }, { code: "PATTERN_CONDITION", count: 9 }, { code: "IP_INTERNAL", count: 7 }],
+  };
+  const sent = await serveImports(page, (route, dryRun) => route.fulfill({ json: {
+    ...result(!dryRun), summary: checked,
+    skipped_examples: [{ line: 12, column: "", code: "PATTERN_CONDITION", value: "[ipv4-addr:value = '203.0.113.9' AND network-traffic:dst_port = " }],
+  } }));
+  await page.goto("/ioc");
+
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+
+  await expect(page.getByText("Nhận 1.180 giá trị từ 1.201 chỉ dấu.")).toBeVisible();
+  await expect(page.getByText("Bỏ 14 chỉ dấu: 5 đã bị thu hồi, 9 có thêm điều kiện.")).toBeVisible();
+  await expect(page.getByText("Bỏ 7 giá trị: 7 là IP nội bộ.")).toBeVisible();
+  await expect(page.getByText("4 đối tượng không phải chỉ dấu.")).toBeVisible();
+  await expect(page.getByText("2 giá trị trùng đã gộp.")).toBeVisible();
+  await expect(page.getByText("3 giá trị đã hết hạn, sẽ không được đối chiếu.")).toBeVisible();
+  const examples = page.getByRole("region", { name: "Chỉ dấu và giá trị bị bỏ qua" });
+  const example = examples.getByRole("row", { name: /network-traffic/ });
+  await expect(example).toContainText("12");
+  await expect(example).toContainText("có thêm điều kiện");
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã nhập danh sách “Chiến dịch X”" })).toBeVisible();
+  expect(sent).toHaveLength(2);
+  for (const request of sent) {
+    expect(request.type).toBe("application/json");
+    expect(request.query.get("format")).toBe("stix");
+    expect(request.query.get("file")).toBe("tin.JSON");
+    expect(request.body).toBe(stixFile.buffer.toString("utf8"));
+  }
+});
+
+test("tệp STIX bị từ chối cả tệp thì nói lý do; server đang bận thì bảo thử lại", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  let busy = false;
+  await serveImports(page, (route) => busy
+    ? route.fulfill({ status: 429, json: { code: "IOC_IMPORT_BUSY", message: "", request_id: "r1" } })
+    : route.fulfill({ status: 422, json: {
+      code: "IOC_FILE_INVALID", message: "", request_id: "r1", error_count: 1,
+      errors: [{ line: 0, column: "", code: "STIX_VERSION", value: "" }],
+    } }));
+  await page.goto("/ioc");
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+
+  // Trần của STIX lớn hơn trần CSV, và được kiểm trước khi gửi.
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles({ ...stixFile, buffer: Buffer.alloc(16 * 1024 * 1024 + 1, " ") });
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByText("Tệp STIX lớn hơn 16 MiB.")).toBeVisible();
+
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("Tệp STIX không dùng được nên không nhập gì.");
+  await expect(page.getByRole("region", { name: "Lỗi của tệp" }).getByRole("row", { name: /Cả tệp/ })).toContainText("không phải STIX 2.1");
+
+  busy = true;
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("Đang đọc một tệp STIX khác");
+});
+
 // Ghi lại các yêu cầu đổi danh sách và trả lời bằng answer.
 async function serveChange(page: Page, pattern: RegExp, answer: (route: Route) => Promise<void>) {
   const sent: { method: string; path: string; body: unknown; csrf: string }[] = [];
@@ -261,7 +336,7 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
 
   // Escape đóng hộp và trả tiêu điểm về nút đã bấm.
   await open.press("Enter");
-  await expect(dialog.getByRole("radio", { name: /^Thu hồi Bản này sai/ })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /^Thu hồi Bản này sai: thu hồi ở mọi danh sách đang có nó\./ })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: /^Loại trừ Với chúng ta/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -278,7 +353,10 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
 
   await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 2 danh sách." })).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  expect(revoked).toEqual([{ method: "POST", path: "/api/v1/ioc/revoke", body: { value: "203.0.113.10", reason: "máy đã sạch" }, csrf: "a".repeat(43) }]);
+  // Dòng của danh sách nhập từ tệp: vẫn là mọi danh sách; server tự xem list_id có phải của một nguồn không.
+  expect(revoked).toEqual([{
+    method: "POST", path: "/api/v1/ioc/revoke", body: { value: "203.0.113.10", reason: "máy đã sạch", list_id: list.list_id }, csrf: "a".repeat(43),
+  }]);
 
   await open.click();
   await dialog.getByRole("radio", { name: /^Loại trừ/ }).check();
@@ -286,6 +364,140 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
   await dialog.getByRole("button", { name: "Loại trừ" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã loại trừ 203.0.113.10." })).toBeVisible();
   expect(excluded.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "máy chủ công cộng" }]);
+});
+
+// Dòng của một nguồn TAXII: thu hồi chỉ ở danh sách đó, nên hộp thoại phải nói giá trị còn được đối chiếu ở đâu (06.17
+// mục 23, 26). Tắt nhầm một nửa mà tưởng đã tắt hết là điều câu này phòng.
+test("thu hồi ở dòng của nguồn nói chỉ một danh sách và nơi giá trị còn hiệu lực", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const row = { ...entry, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  let elsewhere: object[] = [row, { ...entry, list_id: "0190f3c2-7a11-7c55-9d0e-0000000000cc", list_name: "Chiến dịch X" }];
+  let more: string | null = null;
+  let broken = false;
+  const asked: string[] = [];
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).search;
+    if (!query.includes("state=active")) return route.fulfill({ json: { items: [row], next_cursor: null } });
+    asked.push(query);
+    return broken ? route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "", request_id: "r1" } })
+      : route.fulfill({ json: { items: elsewhere, next_cursor: more } });
+  });
+  const revoked = await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 1 } }));
+  await page.goto("/ioc");
+  const open = page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${sourceList.name}` });
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+
+  await open.click();
+  await expect(dialog.getByRole("radio", { name: `Thu hồi Bản này sai: chỉ thu hồi ở danh sách ${sourceList.name}, tới khi nguồn phát hành bản mới hơn.` })).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText("Giá trị còn hiệu lực ở: Chiến dịch X. Không bao giờ muốn đối chiếu nó thì chọn Loại trừ.");
+  expect(asked).toEqual(["?state=active&value=203.0.113.10"]);
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("báo nhầm");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: `Đã thu hồi 203.0.113.10 ở danh sách ${sourceList.name}.` })).toBeVisible();
+  expect(revoked.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "báo nhầm", list_id: sourceList.list_id }]);
+
+  // Nhiều danh sách hơn một trang: không được nói như thể đã kể hết.
+  more = "trang-2";
+  await open.click();
+  await expect(dialog.getByRole("status")).toContainText("Giá trị còn hiệu lực ở: Chiến dịch X và các danh sách khác.");
+  await page.keyboard.press("Escape");
+
+  elsewhere = [row];
+  more = null;
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Không danh sách nào khác đang đối chiếu giá trị này.");
+  await page.keyboard.press("Escape");
+
+  // Không đọc được thì nói là chưa biết, và vẫn thu hồi được.
+  broken = true;
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác.");
+  await expect(dialog.getByRole("radio", { name: /^Thu hồi/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  // Mất mạng thì lần đọc bị hoãn, không hỏng: vẫn là chưa biết, không phải "không danh sách nào khác".
+  broken = false;
+  await page.context().setOffline(true);
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác.");
+  await page.context().setOffline(false);
+});
+
+// Detection engine bản cũ bỏ qua list_id và thu hồi ở mọi danh sách: trang phải nói theo số server trả.
+test("server thu hồi ở nhiều danh sách hơn thì trang nói đúng số đó", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const row = { ...entry, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => route.fulfill({ json: { items: [row], next_cursor: null } }));
+  await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 3 } }));
+  await page.goto("/ioc");
+
+  await page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${sourceList.name}` }).click();
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("báo nhầm");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 3 danh sách." })).toBeVisible();
+});
+
+// Thu hồi ở dòng của nguồn chỉ nhắm dòng đó, nên dòng đã thu hồi chỉ còn cách loại trừ. Dòng của danh sách tệp vẫn thu hồi
+// được: ở đó thu hồi nhắm mọi danh sách, và danh sách khác có thể còn giá trị.
+test("dòng của nguồn đã thu hồi chỉ còn mời loại trừ", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const gone = { ...entry, state: "revoked", revoked_by: "lan", revoke_reason: "báo nhầm", revoked_at: "2026-12-29T01:00:00.000Z" };
+  const row = { ...gone, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  const active = { ...entry, list_id: "0190f3c2-7a11-7c55-9d0e-0000000000cc", list_name: "Chiến dịch X" };
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) =>
+    route.fulfill({ json: { items: route.request().url().includes("state=active") ? [active] : [gone, row], next_cursor: null } }));
+  await page.goto("/ioc");
+
+  await page.getByRole("button", { name: `Loại trừ 203.0.113.10 trong ${sourceList.name}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+  await expect(dialog.getByText(`Giá trị này đã bị thu hồi ở danh sách ${sourceList.name}.`)).toBeVisible();
+  await expect(dialog.getByRole("status")).toContainText("Giá trị còn hiệu lực ở: Chiến dịch X.");
+  await expect(dialog.getByRole("radio")).toHaveCount(1);
+  await expect(dialog.getByRole("radio", { name: /^Loại trừ/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${list.name}` }).click();
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
+});
+
+// Danh sách của nguồn: lần giao kế sẽ ghi lại, nên trang không mời nhập đè hay xoá (06.17 mục 26).
+test("danh sách của nguồn TAXII có nhãn và liên kết, không nhập đè và không xoá được", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  await page.route("**/api/v1/ioc/lists", (route) => route.fulfill({ json: { items: [list, sourceList] } }));
+  const sent = await serveImports(page, (route) => route.fulfill({
+    status: 409, json: { code: "IOC_LIST_FROM_SOURCE", message: "", request_id: "r1" },
+  }));
+
+  await page.goto("/ioc");
+
+  const lists = page.getByRole("region", { name: "Các danh sách IoC" });
+  const row = lists.getByRole("row", { name: /CERT-A/ });
+  await expect(row).toContainText("Nguồn TAXII");
+  await expect(row.getByRole("link", { name: "Trang Tích hợp" })).toHaveAttribute("href", "/integrations");
+  await expect(lists.getByRole("button", { name: "Xoá danh sách CERT-A" })).toHaveCount(0);
+  await expect(lists.getByRole("button", { name: "Xoá danh sách Nguồn A" })).toBeVisible();
+  await expect(page.getByLabel("Nhập vào danh sách").getByRole("option")).toHaveText(["Danh sách mới", "Nguồn A"]);
+
+  // Gõ tên trùng danh sách của nguồn: không khuyên chọn nó ở ô trên, vì nó không có ở đó.
+  await page.getByLabel("Tên danh sách mới").fill("cert-a");
+  await page.getByLabel("Tệp CSV").setInputFiles(file);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByText("Tên này là danh sách của một nguồn TAXII. Đặt tên khác.")).toBeVisible();
+  expect(sent).toHaveLength(0);
+
+  // Nguồn vừa được thêm sau lúc trang đọc danh sách: server từ chối và trang nói vì sao.
+  await page.getByLabel("Tên danh sách mới").fill("CERT-B");
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+  await expect(page.getByRole("alert")).toContainText("do một nguồn TAXII giữ");
 });
 
 test("bỏ loại trừ và xoá danh sách kèm lý do; danh sách vừa đổi thì nói rõ", async ({ page }) => {
@@ -482,4 +694,26 @@ test("trang IoC hiện lần khớp gần nhất của từng IoC", async ({ pag
   await expect(entries.getByRole("row", { name: /203\.0\.113\.10/ })).toContainText("09:30:00");
   await expect(entries.getByRole("row", { name: /198\.51\.100\.20/ })).toContainText("Chưa thấy");
   await expect(page.getByText(/chỉ tính các Máy trong phạm vi/)).toBeVisible();
+});
+
+test("tệp STIX không còn giá trị nào thì cho thấy chỗ bị bỏ và lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  await serveImports(page, (route) => route.fulfill({ status: 422, json: {
+    code: "IOC_FILE_INVALID", message: "", request_id: "r1", error_count: 2,
+    errors: [
+      { line: 0, column: "", code: "STIX_NO_VALUES", value: "" },
+      { line: 4, column: "", code: "PATTERN_CONDITION", value: "[network-traffic:dst_ref.type = 'ipv4-addr' AND …" },
+    ],
+  } }));
+  await page.goto("/ioc");
+  await page.getByLabel("Tên danh sách mới").fill("Chiến dịch X");
+  await page.getByLabel("Tệp CSV hoặc STIX").setInputFiles(stixFile);
+  await page.getByRole("button", { name: "Kiểm tệp" }).click();
+
+  const problems = page.getByRole("region", { name: "Lỗi của tệp" });
+  await expect(problems.getByRole("columnheader")).toHaveText(["Đối tượng", "Lý do", "Mẫu"]);
+  await expect(problems.getByRole("row", { name: /Cả tệp/ })).toContainText("Không có IoC nào dùng được");
+  await expect(problems.getByRole("row", { name: /^4 / })).toContainText("có thêm điều kiện");
+  await expect(problems.getByRole("row", { name: /^4 / })).toContainText("network-traffic:dst_ref.type");
 });

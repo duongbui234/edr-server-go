@@ -69,6 +69,29 @@ const (
 	// khi người gọi không nói, và nhiều nhất.
 	DefaultEmailHistoryPage = 50
 	MaxEmailHistoryPage     = 100
+
+	// IocSourcesPath: tuyến REST đọc (GET) cấu hình các nguồn IoC và khai nguồn mới (POST).
+	// Cả hai chỉ cho Administrator có phạm vi toàn bộ nhóm (06.22 mục 41.3, 42).
+	IocSourcesPath = IntegrationsPath + "/ioc-sources"
+	// IocSourceID là tên biến đường dẫn mang ID nguồn.
+	IocSourceID = "source_id"
+	// IocSourcePath: tuyến REST sửa (PUT) và xoá (DELETE) một nguồn.
+	IocSourcePath = IocSourcesPath + "/{" + IocSourceID + "}"
+	// IocSourceTestPath: tuyến REST kéo thử (POST) bằng cấu hình đã lưu.
+	IocSourceTestPath = IocSourcePath + "/test"
+	// IocSourceEnablePath và IocSourceDisablePath: tuyến REST bật và tắt nguồn (POST).
+	IocSourceEnablePath  = IocSourcePath + "/enable"
+	IocSourceDisablePath = IocSourcePath + "/disable"
+	// IocSourcePullPath: tuyến REST áp hoặc bỏ bản kéo đang chờ xác nhận (POST).
+	IocSourcePullPath = IocSourcePath + "/pull"
+	// MaxIocSourceBody: trần thân POST và PUT của nguồn IoC ở API Gateway, đủ cho một ô CA
+	// tối đa MaxPEM sau khi mã hoá JSON.
+	MaxIocSourceBody = 128 << 10
+	// MaxIocSourceSecret: trần mật khẩu hay token của một nguồn, tính bằng byte. Token dạng
+	// JWT dài vài KiB; header dài hơn 8 KiB thì nhiều server web từ chối.
+	MaxIocSourceSecret = 4096
+	// MaxIocSources: số nguồn IoC tối đa (Đ48).
+	MaxIocSources = 20
 )
 
 // Reason của ErrorInfo trong lỗi Integration Service trả API Gateway.
@@ -85,6 +108,13 @@ const (
 	// ReasonConsoleOriginRequired: bật gửi email khi dịch vụ không biết địa chỉ Web Console
 	// (EDR_API_GATEWAY_ORIGIN), nên thư sẽ không dựng được liên kết.
 	ReasonConsoleOriginRequired = "CONSOLE_ORIGIN_REQUIRED"
+
+	ReasonIocSourceNotFound  = "IOC_SOURCE_NOT_FOUND"  // Không có nguồn mang ID đó.
+	ReasonIocSourceNameTaken = "IOC_SOURCE_NAME_TAKEN" // Tên đã dùng cho nguồn khác.
+	ReasonIocSourceLimit     = "IOC_SOURCE_LIMIT"      // Đã đủ MaxIocSources nguồn.
+	ReasonIocSourceNotTested = "IOC_SOURCE_NOT_TESTED" // Bật nguồn chưa kéo thử được ở URL hiện tại.
+	ReasonIocSourceBusy      = "SOURCE_BUSY"           // Nguồn đang có một lượt chạy giữ.
+	ReasonIocPullChanged     = "PULL_CHANGED"          // Bản kéo đang chờ không còn như người bấm đang thấy.
 )
 
 // Mã lỗi của từng trường trong VALIDATION_FAILED. Trang Tích hợp đổi mỗi mã thành một
@@ -101,6 +131,7 @@ const (
 	FieldKeyMismatch    = "KEY_MISMATCH"        // Khoá không khớp chứng chỉ.
 	FieldCertExpired    = "CERTIFICATE_EXPIRED" // Chứng chỉ phía EDR hết hạn hoặc chưa tới hạn.
 	FieldSecretRequired = "SECRET_REQUIRED"     // Đổi đích mà giữ khoá cũ: phải nạp lại (06.22 Đ1).
+	FieldAddressBlocked = "ADDRESS_BLOCKED"     // Địa chỉ của nguồn IoC trỏ vào dải bị chặn.
 )
 
 // Trạng thái của một lần gửi lại, ở gRPC và REST (06.22 mục 6.4).
@@ -167,6 +198,28 @@ const (
 	CodeStoreRejected    = "STORE_REJECTED"    // Kho từ chối ghi cặp này.
 )
 
+// Mã lỗi của một lượt đọc nguồn IoC (06.22 mục 37.5), thêm vào các mã nối ở trên. Đi trong
+// TestIocSourceResponse và trong tình trạng nguồn; Console đổi thành câu tiếng Việt. Không bao
+// giờ kèm thân phản hồi của server TAXII: nó do bên ngoài viết.
+const (
+	CodeSecretRequired          = "SECRET_REQUIRED"            // #nosec G101 -- tên một mã lỗi; không mở được mật khẩu hay token đã lưu.
+	CodeTAXIIAuthFailed         = "TAXII_AUTH_FAILED"          // 401: sai tài khoản hoặc token.
+	CodeTAXIIForbidden          = "TAXII_FORBIDDEN"            // 403, hoặc collection có can_read = false.
+	CodeTAXIICollectionNotFound = "TAXII_COLLECTION_NOT_FOUND" // 404 ở URL collection.
+	CodeTAXIINotSupported       = "TAXII_NOT_SUPPORTED"        // 406, sai Content-Type, JSON hay HTTP không đúng khuôn.
+	CodeTAXIIRedirect           = "TAXII_REDIRECT"             // 3xx: không theo chuyển hướng nào (Đ41).
+	CodeTAXIIRateLimited        = "TAXII_RATE_LIMITED"         // 429: server yêu cầu giãn.
+	CodeTAXIIServerError        = "TAXII_SERVER_ERROR"         // 5xx và các mã 4xx khác.
+	CodeTAXIITooLarge           = "TAXII_TOO_LARGE"            // Vượt trần byte hay trần số chỉ dấu, giá trị (mục 37.4).
+	CodeTAXIIPagination         = "TAXII_PAGINATION"           // Phân trang không kết thúc hay không tiến.
+	CodeTAXIITimeout            = "TAXII_TIMEOUT"              // Một yêu cầu hay cả lượt quá hạn.
+	// Mã của bước giao cho Detection engine, chỉ vòng kéo ghi.
+	CodeDetectionUnavailable = "DETECTION_UNAVAILABLE" // Không giao được: dừng, chậm, hay bản cũ chưa có RPC.
+	CodeDetectionRejected    = "DETECTION_REJECTED"    // INVALID_ARGUMENT: lỗi phần mềm ở một trong hai phía.
+	CodeIocListNameTaken     = "IOC_LIST_NAME_TAKEN"   // Đã có danh sách IoC khác mang tên nguồn.
+	CodeIocSourceDeleted     = "IOC_SOURCE_DELETED"    // Detection engine nhớ nguồn này đã bị xoá.
+)
+
 // Cách lên TLS của máy chủ email ở REST và trong kho (cột smtp_config.tls_mode). Không có
 // lựa chọn gửi không mã hoá.
 const (
@@ -189,7 +242,57 @@ const (
 	ActionEmailHistorySearch = "integration.email_history.search"      // Tìm lịch sử gửi.
 	ActionEmailHistoryGet    = "integration.email_history.get"         // Mở một dòng.
 	ActionEmailRuleHealth    = "integration.email_history.rule_health" // Xem tình trạng theo quy tắc.
+	// Việc trên nguồn IoC, object_type "ioc_source" (06.22 mục 42). Kéo thử ghi kết quả.
+	ActionIocSourceCreate  = "ioc_source.create"  // Khai nguồn mới.
+	ActionIocSourceUpdate  = "ioc_source.update"  // Sửa cấu hình.
+	ActionIocSourceTest    = "ioc_source.test"    // Kéo thử.
+	ActionIocSourceEnable  = "ioc_source.enable"  // Bật.
+	ActionIocSourceDisable = "ioc_source.disable" // Tắt.
+	ActionIocSourceDelete  = "ioc_source.delete"  // Xoá nguồn cùng danh sách của nó.
+	// Quyết định về bản kéo đang chờ xác nhận (06.22 mục 39.5).
+	ActionIocSourcePullAccept  = "ioc_source.pull_accept"  // Áp bản kéo: gỡ những IoC nguồn không còn.
+	ActionIocSourcePullDiscard = "ioc_source.pull_discard" // Bỏ bản kéo: giữ danh sách cũ.
 )
+
+// Cách đăng nhập server TAXII ở REST và trong kho (cột ioc_source.auth_kind).
+const (
+	IocAuthNone   = "none"   // Không đăng nhập.
+	IocAuthBasic  = "basic"  // Header Basic: tên và mật khẩu.
+	IocAuthBearer = "bearer" // Header Bearer: token.
+)
+
+// iocAuthNames nối enum của gRPC với tên ở REST và trong kho.
+var iocAuthNames = map[integrationv1.IocAuthKind]string{
+	integrationv1.IocAuthKind_IOC_AUTH_KIND_NONE:   IocAuthNone,
+	integrationv1.IocAuthKind_IOC_AUTH_KIND_BASIC:  IocAuthBasic,
+	integrationv1.IocAuthKind_IOC_AUTH_KIND_BEARER: IocAuthBearer,
+}
+
+// IocAuthName đổi cách đăng nhập ở gRPC sang tên; rỗng khi UNSPECIFIED hay ngoài enum.
+func IocAuthName(kind integrationv1.IocAuthKind) string { return iocAuthNames[kind] }
+
+// IocAuthOf là phép ngược của IocAuthName; tên lạ trả UNSPECIFIED, là giá trị mà Integration
+// Service từ chối.
+func IocAuthOf(name string) integrationv1.IocAuthKind {
+	for kind, known := range iocAuthNames {
+		if known == name {
+			return kind
+		}
+	}
+	return integrationv1.IocAuthKind_IOC_AUTH_KIND_UNSPECIFIED
+}
+
+// iocStateNames là tên trạng thái nguồn IoC ở REST (06.22 mục 38.1); trang Tích hợp rẽ nhánh
+// theo đúng các chuỗi này.
+var iocStateNames = map[integrationv1.IocSourceState]string{
+	integrationv1.IocSourceState_IOC_SOURCE_STATE_DECLARED: "declared", // Vừa khai, chưa kéo thử.
+	integrationv1.IocSourceState_IOC_SOURCE_STATE_TESTED:   "tested",   // Đã kéo thử, chưa bật.
+	integrationv1.IocSourceState_IOC_SOURCE_STATE_ENABLED:  "enabled",  // Đang bật.
+	integrationv1.IocSourceState_IOC_SOURCE_STATE_DISABLED: "disabled", // Đang tắt.
+}
+
+// IocStateName đổi trạng thái nguồn sang tên ở REST; rỗng khi UNSPECIFIED hay ngoài enum.
+func IocStateName(state integrationv1.IocSourceState) string { return iocStateNames[state] }
 
 // Tên kết quả của một dòng lịch sử ở REST và trong kho (06.22 Đ27). Trang Lịch sử email rẽ
 // nhánh theo đúng các chuỗi này.

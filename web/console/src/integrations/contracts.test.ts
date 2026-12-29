@@ -10,7 +10,7 @@ import {
 const notConfigured = JSON.parse('{"siem":{"state":"not_configured","last_sent_at":null,"last_error_code":"","last_error_at":null,'
   + '"down_since":null,"pending_messages":0,"oldest_pending_at":null,"updated_at":null,"stale":false,"gaps":[],"resend":null},'
   + '"smtp":{"state":"not_configured","last_success_at":null,"last_error_code":"","last_error_at":null,"failing_since":null,'
-  + '"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null}}') as { siem: object; smtp: object };
+  + '"waiting_emails":0,"oldest_waiting_at":null,"failed_24h":0,"stale":false,"updated_at":null},"ioc_sources":[]}') as { siem: object; smtp: object };
 
 describe("hợp đồng tình trạng tích hợp", () => {
   it("đọc được thân khi chưa khai SIEM và gọi đúng tên", () => {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -141,7 +142,10 @@ func startManagementService(t *testing.T, cfg agentmanagement.Config, log *slog.
 	}
 	go func() {
 		defer close(done)
-		if err := agentmanagement.Run(ctx, rt, cfg); err != nil {
+		err := agentmanagement.Run(ctx, rt, cfg)
+		// Việc test chờ có thể xong trước khi service khởi động xong (do lượt chạy trước để lại), rồi test gọi stop
+		// lúc Run còn đang ping PostgreSQL. Lỗi do chính lượt huỷ đó thì không phải lỗi của service.
+		if err != nil && (ctx.Err() == nil || !errors.Is(err, context.Canceled)) {
 			t.Errorf("Agent Management chạy worker: %v", err)
 		}
 	}()

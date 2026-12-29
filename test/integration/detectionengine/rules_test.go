@@ -51,7 +51,8 @@ func serveRules(t *testing.T, l *lab) *rulesAPI {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	recorder := audit.New(detectionengine.Name, log, prometheus.NewRegistry())
 	now := func() time.Time { return api.now() } // Đọc qua api để test đổi đồng hồ sau khi cổng đã mở.
-	server := detectionengine.NewGRPCServer(l.Ledger, horizon, now, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), recorder, log)
+	server := detectionengine.NewGRPCServer(l.Ledger, horizon, now, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), recorder, log,
+		prometheus.NewHistogram(prometheus.HistogramOpts{Name: "edr_ioc_source_apply_seconds"}))
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	t.Cleanup(func() {

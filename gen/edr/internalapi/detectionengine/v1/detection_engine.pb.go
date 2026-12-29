@@ -88,6 +88,53 @@ func (RuleMode) EnumDescriptor() ([]byte, []int) {
 	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{0}
 }
 
+// Định dạng tệp nhập. Bản cũ không gửi trường này, tức CSV.
+type IocFileFormat int32
+
+const (
+	IocFileFormat_IOC_FILE_FORMAT_UNSPECIFIED IocFileFormat = 0 // CSV.
+	IocFileFormat_IOC_FILE_FORMAT_STIX        IocFileFormat = 1 // Bundle STIX 2.1.
+)
+
+// Enum value maps for IocFileFormat.
+var (
+	IocFileFormat_name = map[int32]string{
+		0: "IOC_FILE_FORMAT_UNSPECIFIED",
+		1: "IOC_FILE_FORMAT_STIX",
+	}
+	IocFileFormat_value = map[string]int32{
+		"IOC_FILE_FORMAT_UNSPECIFIED": 0,
+		"IOC_FILE_FORMAT_STIX":        1,
+	}
+)
+
+func (x IocFileFormat) Enum() *IocFileFormat {
+	p := new(IocFileFormat)
+	*p = x
+	return p
+}
+
+func (x IocFileFormat) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IocFileFormat) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[1].Descriptor()
+}
+
+func (IocFileFormat) Type() protoreflect.EnumType {
+	return &file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[1]
+}
+
+func (x IocFileFormat) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IocFileFormat.Descriptor instead.
+func (IocFileFormat) EnumDescriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{1}
+}
+
 // Tình trạng của một giá trị trong một danh sách; một giá trị chỉ có một tình trạng,
 // theo thứ tự thu hồi, loại trừ, hết hạn, đang hiệu lực.
 type IocState int32
@@ -129,11 +176,11 @@ func (x IocState) String() string {
 }
 
 func (IocState) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[1].Descriptor()
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[2].Descriptor()
 }
 
 func (IocState) Type() protoreflect.EnumType {
-	return &file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[1]
+	return &file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes[2]
 }
 
 func (x IocState) Number() protoreflect.EnumNumber {
@@ -142,7 +189,7 @@ func (x IocState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IocState.Descriptor instead.
 func (IocState) EnumDescriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{1}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{2}
 }
 
 // Nội dung một phiên bản luật, tương ứng bảng rule_version.
@@ -2290,13 +2337,14 @@ func (x *StartRescanResponse) GetScan() *Scan {
 // Một lần kiểm hoặc nhập tệp IoC.
 type ImportIocListRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	Actor            *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                                // Người nhập, ghi vào danh sách và kiểm toán.
-	RequestId        string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`                       // Nối bản ghi kiểm toán với lượt HTTP.
-	ListName         string                 `protobuf:"bytes,3,opt,name=list_name,json=listName,proto3" json:"list_name,omitempty"`                          // 1 đến 100 ký tự; không phân biệt hoa thường.
-	FileName         string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`                          // Tối đa 255 ký tự.
-	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                            // Nguyên tệp CSV, tối đa 3 MiB: vừa giới hạn 4 MiB mặc định của gRPC.
-	ExpectedRevision int32                  `protobuf:"varint,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"` // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
-	DryRun           bool                   `protobuf:"varint,7,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                               // true: chỉ kiểm, không ghi gì.
+	Actor            *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                                       // Người nhập, ghi vào danh sách và kiểm toán.
+	RequestId        string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`                              // Nối bản ghi kiểm toán với lượt HTTP.
+	ListName         string                 `protobuf:"bytes,3,opt,name=list_name,json=listName,proto3" json:"list_name,omitempty"`                                 // 1 đến 100 ký tự; không phân biệt hoa thường.
+	FileName         string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`                                 // Tối đa 255 ký tự.
+	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                                   // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
+	ExpectedRevision int32                  `protobuf:"varint,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`        // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
+	DryRun           bool                   `protobuf:"varint,7,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                                      // true: chỉ kiểm, không ghi gì.
+	Format           IocFileFormat          `protobuf:"varint,8,opt,name=format,proto3,enum=edr.internal.detectionengine.v1.IocFileFormat" json:"format,omitempty"` // Cách đọc content.
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -2380,17 +2428,27 @@ func (x *ImportIocListRequest) GetDryRun() bool {
 	return false
 }
 
+func (x *ImportIocListRequest) GetFormat() IocFileFormat {
+	if x != nil {
+		return x.Format
+	}
+	return IocFileFormat_IOC_FILE_FORMAT_UNSPECIFIED
+}
+
 // Tệp sai không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false.
 type ImportIocListResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Committed     bool                   `protobuf:"varint,1,opt,name=committed,proto3" json:"committed,omitempty"`                     // true: danh sách đã được thay.
-	Errors        []*IocFileError        `protobuf:"bytes,2,rep,name=errors,proto3" json:"errors,omitempty"`                            // Tối đa 100.
-	ErrorCount    int32                  `protobuf:"varint,3,opt,name=error_count,json=errorCount,proto3" json:"error_count,omitempty"` // Tổng số lỗi.
-	Summary       *IocImportSummary      `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`                          // Vắng khi tệp có lỗi.
-	ListId        string                 `protobuf:"bytes,5,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`              // Rỗng khi kiểm một danh sách chưa có.
-	ScanId        string                 `protobuf:"bytes,6,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`              // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Committed  bool                   `protobuf:"varint,1,opt,name=committed,proto3" json:"committed,omitempty"`                     // true: danh sách đã được thay.
+	Errors     []*IocFileError        `protobuf:"bytes,2,rep,name=errors,proto3" json:"errors,omitempty"`                            // Tối đa 100.
+	ErrorCount int32                  `protobuf:"varint,3,opt,name=error_count,json=errorCount,proto3" json:"error_count,omitempty"` // Tổng số lỗi.
+	Summary    *IocImportSummary      `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`                          // Vắng khi tệp có lỗi.
+	ListId     string                 `protobuf:"bytes,5,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`              // Rỗng khi kiểm một danh sách chưa có.
+	ScanId     string                 `protobuf:"bytes,6,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`              // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
+	// Tối đa 100 chỗ bị bỏ đầu tiên của tệp STIX: line là thứ tự đối tượng trong objects (từ
+	// 1), value là pattern cắt 64 ký tự, column rỗng. CSV không bỏ qua gì.
+	SkippedExamples []*IocFileError `protobuf:"bytes,7,rep,name=skipped_examples,json=skippedExamples,proto3" json:"skipped_examples,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ImportIocListResponse) Reset() {
@@ -2465,10 +2523,17 @@ func (x *ImportIocListResponse) GetScanId() string {
 	return ""
 }
 
+func (x *ImportIocListResponse) GetSkippedExamples() []*IocFileError {
+	if x != nil {
+		return x.SkippedExamples
+	}
+	return nil
+}
+
 // Một chỗ sai của tệp.
 type IocFileError struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Line          int32                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`    // Số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
+	Line          int32                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`    // CSV: số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
 	Column        string                 `protobuf:"bytes,2,opt,name=column,proto3" json:"column,omitempty"` // Tên cột; rỗng khi lỗi không thuộc cột nào.
 	Code          string                 `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`     // Mã cố định, console đổi ra câu.
 	Value         string                 `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`   // Ô sai, cắt ở 64 ký tự.
@@ -2541,11 +2606,14 @@ type IocImportSummary struct {
 	Kept           int32                  `protobuf:"varint,2,opt,name=kept,proto3" json:"kept,omitempty"`                                          // Giá trị có ở cả hai bản.
 	Removed        int32                  `protobuf:"varint,3,opt,name=removed,proto3" json:"removed,omitempty"`                                    // Giá trị tệp không còn.
 	Revived        int32                  `protobuf:"varint,4,opt,name=revived,proto3" json:"revived,omitempty"`                                    // Đã thu hồi, sẽ có hiệu lực lại.
-	Duplicated     int32                  `protobuf:"varint,5,opt,name=duplicated,proto3" json:"duplicated,omitempty"`                              // Dòng trùng đã gộp.
+	Duplicated     int32                  `protobuf:"varint,5,opt,name=duplicated,proto3" json:"duplicated,omitempty"`                              // Dòng (CSV) hay giá trị (STIX) trùng đã gộp.
 	Expired        int32                  `protobuf:"varint,6,opt,name=expired,proto3" json:"expired,omitempty"`                                    // Giá trị đã hết hạn, không có hiệu lực.
 	Excluded       int32                  `protobuf:"varint,7,opt,name=excluded,proto3" json:"excluded,omitempty"`                                  // Giá trị đang bị loại trừ.
 	ActiveTotal    int32                  `protobuf:"varint,8,opt,name=active_total,json=activeTotal,proto3" json:"active_total,omitempty"`         // Số giá trị đang hiệu lực trên mọi danh sách sau khi nhập.
 	IgnoredColumns []string               `protobuf:"bytes,9,rep,name=ignored_columns,json=ignoredColumns,proto3" json:"ignored_columns,omitempty"` // Cột lạ đã bỏ qua.
+	Indicators     int32                  `protobuf:"varint,10,opt,name=indicators,proto3" json:"indicators,omitempty"`                             // Tệp STIX: số chỉ dấu đã xét. 0 với CSV.
+	OtherObjects   int32                  `protobuf:"varint,11,opt,name=other_objects,json=otherObjects,proto3" json:"other_objects,omitempty"`     // Tệp STIX: số đối tượng không phải chỉ dấu.
+	Skipped        []*IocSkipCount        `protobuf:"bytes,12,rep,name=skipped,proto3" json:"skipped,omitempty"`                                    // Tệp STIX: số bỏ qua theo từng lý do.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2643,6 +2711,80 @@ func (x *IocImportSummary) GetIgnoredColumns() []string {
 	return nil
 }
 
+func (x *IocImportSummary) GetIndicators() int32 {
+	if x != nil {
+		return x.Indicators
+	}
+	return 0
+}
+
+func (x *IocImportSummary) GetOtherObjects() int32 {
+	if x != nil {
+		return x.OtherObjects
+	}
+	return 0
+}
+
+func (x *IocImportSummary) GetSkipped() []*IocSkipCount {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+// Số bỏ qua của một lý do ở 06.17 mục 18.2.
+type IocSkipCount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`    // Mã lý do.
+	Count         uint32                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"` // Số chỉ dấu hay giá trị bị bỏ vì lý do đó.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IocSkipCount) Reset() {
+	*x = IocSkipCount{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IocSkipCount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IocSkipCount) ProtoMessage() {}
+
+func (x *IocSkipCount) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IocSkipCount.ProtoReflect.Descriptor instead.
+func (*IocSkipCount) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *IocSkipCount) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *IocSkipCount) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 // Đọc mọi danh sách IoC.
 type ListIocListsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2653,7 +2795,7 @@ type ListIocListsRequest struct {
 
 func (x *ListIocListsRequest) Reset() {
 	*x = ListIocListsRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2665,7 +2807,7 @@ func (x *ListIocListsRequest) String() string {
 func (*ListIocListsRequest) ProtoMessage() {}
 
 func (x *ListIocListsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2678,7 +2820,7 @@ func (x *ListIocListsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocListsRequest.ProtoReflect.Descriptor instead.
 func (*ListIocListsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{35}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListIocListsRequest) GetActor() *v1.AdminActor {
@@ -2698,7 +2840,7 @@ type ListIocListsResponse struct {
 
 func (x *ListIocListsResponse) Reset() {
 	*x = ListIocListsResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2710,7 +2852,7 @@ func (x *ListIocListsResponse) String() string {
 func (*ListIocListsResponse) ProtoMessage() {}
 
 func (x *ListIocListsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2723,7 +2865,7 @@ func (x *ListIocListsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocListsResponse.ProtoReflect.Descriptor instead.
 func (*ListIocListsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{36}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListIocListsResponse) GetLists() []*IocList {
@@ -2749,13 +2891,16 @@ type IocList struct {
 	// Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
 	RetroRemainingSeconds int64 `protobuf:"varint,11,opt,name=retro_remaining_seconds,json=retroRemainingSeconds,proto3" json:"retro_remaining_seconds,omitempty"` // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc đang chạy.
 	RetroIncomplete       bool  `protobuf:"varint,12,opt,name=retro_incomplete,json=retroIncomplete,proto3" json:"retro_incomplete,omitempty"`                     // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// UUID nguồn tin khi danh sách do một nguồn giao (06.17 mục 20); rỗng với danh sách nhập từ tệp. Console dựa vào đó để
+	// không cho nhập đè và không hiện nút xoá.
+	SourceId      string `protobuf:"bytes,13,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IocList) Reset() {
 	*x = IocList{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2767,7 +2912,7 @@ func (x *IocList) String() string {
 func (*IocList) ProtoMessage() {}
 
 func (x *IocList) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2780,7 +2925,7 @@ func (x *IocList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocList.ProtoReflect.Descriptor instead.
 func (*IocList) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{37}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *IocList) GetListId() string {
@@ -2867,6 +3012,13 @@ func (x *IocList) GetRetroIncomplete() bool {
 	return false
 }
 
+func (x *IocList) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
 // Bộ lọc trang IoC. Trường rỗng là không lọc.
 type ListIocEntriesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2884,7 +3036,7 @@ type ListIocEntriesRequest struct {
 
 func (x *ListIocEntriesRequest) Reset() {
 	*x = ListIocEntriesRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2896,7 +3048,7 @@ func (x *ListIocEntriesRequest) String() string {
 func (*ListIocEntriesRequest) ProtoMessage() {}
 
 func (x *ListIocEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2909,7 +3061,7 @@ func (x *ListIocEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ListIocEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{38}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListIocEntriesRequest) GetActor() *v1.AdminActor {
@@ -2979,7 +3131,7 @@ type ListIocEntriesResponse struct {
 
 func (x *ListIocEntriesResponse) Reset() {
 	*x = ListIocEntriesResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2991,7 +3143,7 @@ func (x *ListIocEntriesResponse) String() string {
 func (*ListIocEntriesResponse) ProtoMessage() {}
 
 func (x *ListIocEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3004,7 +3156,7 @@ func (x *ListIocEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ListIocEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{39}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListIocEntriesResponse) GetEntries() []*IocEntry {
@@ -3038,14 +3190,17 @@ type IocEntry struct {
 	RevokedAt    *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"` // Vắng khi chưa thu hồi.
 	// Giờ phát sinh của sự kiện khớp gần nhất còn trong sổ khớp, chỉ tính bản cài thuộc nhóm người gọi được xem;
 	// vắng khi chưa có.
-	LastMatchAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_match_at,json=lastMatchAt,proto3" json:"last_match_at,omitempty"`
+	LastMatchAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_match_at,json=lastMatchAt,proto3" json:"last_match_at,omitempty"`
+	// UUID nguồn tin giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp. Console dựa vào đó để nói đúng thu hồi ở
+	// dòng này có tác dụng tới đâu (06.17 mục 23).
+	SourceId      string `protobuf:"bytes,14,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IocEntry) Reset() {
 	*x = IocEntry{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3057,7 +3212,7 @@ func (x *IocEntry) String() string {
 func (*IocEntry) ProtoMessage() {}
 
 func (x *IocEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3070,7 +3225,7 @@ func (x *IocEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocEntry.ProtoReflect.Descriptor instead.
 func (*IocEntry) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{40}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *IocEntry) GetListId() string {
@@ -3164,20 +3319,30 @@ func (x *IocEntry) GetLastMatchAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *IocEntry) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
 // Thu hồi một IoC.
 type RevokeIocRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người thu hồi, ghi vào dòng IoC và kiểm toán.
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt HTTP.
-	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`                          // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
-	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                        // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Actor     *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người thu hồi, ghi vào dòng IoC và kiểm toán.
+	RequestId string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt HTTP.
+	Value     string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`                          // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
+	Reason    string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                        // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+	// UUID danh sách của dòng người dùng bấm; rỗng khi bấm từ một cảnh báo. Server tự xem danh
+	// sách đó có phải của nguồn không: chỉ khi phải thì phạm vi mới thu về một danh sách.
+	ListId        string `protobuf:"bytes,5,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RevokeIocRequest) Reset() {
 	*x = RevokeIocRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3189,7 +3354,7 @@ func (x *RevokeIocRequest) String() string {
 func (*RevokeIocRequest) ProtoMessage() {}
 
 func (x *RevokeIocRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3202,7 +3367,7 @@ func (x *RevokeIocRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeIocRequest.ProtoReflect.Descriptor instead.
 func (*RevokeIocRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{41}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *RevokeIocRequest) GetActor() *v1.AdminActor {
@@ -3233,6 +3398,13 @@ func (x *RevokeIocRequest) GetReason() string {
 	return ""
 }
 
+func (x *RevokeIocRequest) GetListId() string {
+	if x != nil {
+		return x.ListId
+	}
+	return ""
+}
+
 // Kết quả thu hồi.
 type RevokeIocResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3243,7 +3415,7 @@ type RevokeIocResponse struct {
 
 func (x *RevokeIocResponse) Reset() {
 	*x = RevokeIocResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3255,7 +3427,7 @@ func (x *RevokeIocResponse) String() string {
 func (*RevokeIocResponse) ProtoMessage() {}
 
 func (x *RevokeIocResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3268,7 +3440,7 @@ func (x *RevokeIocResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeIocResponse.ProtoReflect.Descriptor instead.
 func (*RevokeIocResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{42}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RevokeIocResponse) GetLists() int32 {
@@ -3290,7 +3462,7 @@ type ListIocExclusionsRequest struct {
 
 func (x *ListIocExclusionsRequest) Reset() {
 	*x = ListIocExclusionsRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3302,7 +3474,7 @@ func (x *ListIocExclusionsRequest) String() string {
 func (*ListIocExclusionsRequest) ProtoMessage() {}
 
 func (x *ListIocExclusionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3315,7 +3487,7 @@ func (x *ListIocExclusionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocExclusionsRequest.ProtoReflect.Descriptor instead.
 func (*ListIocExclusionsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{43}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListIocExclusionsRequest) GetActor() *v1.AdminActor {
@@ -3350,7 +3522,7 @@ type ListIocExclusionsResponse struct {
 
 func (x *ListIocExclusionsResponse) Reset() {
 	*x = ListIocExclusionsResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3362,7 +3534,7 @@ func (x *ListIocExclusionsResponse) String() string {
 func (*ListIocExclusionsResponse) ProtoMessage() {}
 
 func (x *ListIocExclusionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3375,7 +3547,7 @@ func (x *ListIocExclusionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocExclusionsResponse.ProtoReflect.Descriptor instead.
 func (*ListIocExclusionsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{44}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListIocExclusionsResponse) GetExclusions() []*IocExclusion {
@@ -3406,7 +3578,7 @@ type IocExclusion struct {
 
 func (x *IocExclusion) Reset() {
 	*x = IocExclusion{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3418,7 +3590,7 @@ func (x *IocExclusion) String() string {
 func (*IocExclusion) ProtoMessage() {}
 
 func (x *IocExclusion) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3431,7 +3603,7 @@ func (x *IocExclusion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocExclusion.ProtoReflect.Descriptor instead.
 func (*IocExclusion) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{45}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *IocExclusion) GetValue() string {
@@ -3482,7 +3654,7 @@ type AddIocExclusionRequest struct {
 
 func (x *AddIocExclusionRequest) Reset() {
 	*x = AddIocExclusionRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3494,7 +3666,7 @@ func (x *AddIocExclusionRequest) String() string {
 func (*AddIocExclusionRequest) ProtoMessage() {}
 
 func (x *AddIocExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3507,7 +3679,7 @@ func (x *AddIocExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddIocExclusionRequest.ProtoReflect.Descriptor instead.
 func (*AddIocExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{46}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *AddIocExclusionRequest) GetActor() *v1.AdminActor {
@@ -3548,7 +3720,7 @@ type AddIocExclusionResponse struct {
 
 func (x *AddIocExclusionResponse) Reset() {
 	*x = AddIocExclusionResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3560,7 +3732,7 @@ func (x *AddIocExclusionResponse) String() string {
 func (*AddIocExclusionResponse) ProtoMessage() {}
 
 func (x *AddIocExclusionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3573,7 +3745,7 @@ func (x *AddIocExclusionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddIocExclusionResponse.ProtoReflect.Descriptor instead.
 func (*AddIocExclusionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{47}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *AddIocExclusionResponse) GetExclusion() *IocExclusion {
@@ -3596,7 +3768,7 @@ type RemoveIocExclusionRequest struct {
 
 func (x *RemoveIocExclusionRequest) Reset() {
 	*x = RemoveIocExclusionRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3608,7 +3780,7 @@ func (x *RemoveIocExclusionRequest) String() string {
 func (*RemoveIocExclusionRequest) ProtoMessage() {}
 
 func (x *RemoveIocExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3621,7 +3793,7 @@ func (x *RemoveIocExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveIocExclusionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveIocExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{48}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RemoveIocExclusionRequest) GetActor() *v1.AdminActor {
@@ -3662,7 +3834,7 @@ type RemoveIocExclusionResponse struct {
 
 func (x *RemoveIocExclusionResponse) Reset() {
 	*x = RemoveIocExclusionResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3674,7 +3846,7 @@ func (x *RemoveIocExclusionResponse) String() string {
 func (*RemoveIocExclusionResponse) ProtoMessage() {}
 
 func (x *RemoveIocExclusionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3687,7 +3859,7 @@ func (x *RemoveIocExclusionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveIocExclusionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveIocExclusionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{49}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RemoveIocExclusionResponse) GetScanId() string {
@@ -3711,7 +3883,7 @@ type DeleteIocListRequest struct {
 
 func (x *DeleteIocListRequest) Reset() {
 	*x = DeleteIocListRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3723,7 +3895,7 @@ func (x *DeleteIocListRequest) String() string {
 func (*DeleteIocListRequest) ProtoMessage() {}
 
 func (x *DeleteIocListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3736,7 +3908,7 @@ func (x *DeleteIocListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIocListRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIocListRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{50}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *DeleteIocListRequest) GetActor() *v1.AdminActor {
@@ -3783,7 +3955,7 @@ type DeleteIocListResponse struct {
 
 func (x *DeleteIocListResponse) Reset() {
 	*x = DeleteIocListResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3795,7 +3967,7 @@ func (x *DeleteIocListResponse) String() string {
 func (*DeleteIocListResponse) ProtoMessage() {}
 
 func (x *DeleteIocListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3808,7 +3980,540 @@ func (x *DeleteIocListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIocListResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIocListResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{51}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{52}
+}
+
+// Một mảnh của lần giao danh sách nguồn: tin đầu là header, các tin sau là chunk.
+type ApplySourceIocListRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*ApplySourceIocListRequest_Header
+	//	*ApplySourceIocListRequest_Chunk
+	Part          isApplySourceIocListRequest_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplySourceIocListRequest) Reset() {
+	*x = ApplySourceIocListRequest{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplySourceIocListRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplySourceIocListRequest) ProtoMessage() {}
+
+func (x *ApplySourceIocListRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplySourceIocListRequest.ProtoReflect.Descriptor instead.
+func (*ApplySourceIocListRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *ApplySourceIocListRequest) GetPart() isApplySourceIocListRequest_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *ApplySourceIocListRequest) GetHeader() *SourceIocHeader {
+	if x != nil {
+		if x, ok := x.Part.(*ApplySourceIocListRequest_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *ApplySourceIocListRequest) GetChunk() *SourceIocChunk {
+	if x != nil {
+		if x, ok := x.Part.(*ApplySourceIocListRequest_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isApplySourceIocListRequest_Part interface {
+	isApplySourceIocListRequest_Part()
+}
+
+type ApplySourceIocListRequest_Header struct {
+	Header *SourceIocHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"` // Đúng một, đứng đầu luồng.
+}
+
+type ApplySourceIocListRequest_Chunk struct {
+	Chunk *SourceIocChunk `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"` // Mỗi tin nhiều nhất 2.000 giá trị.
+}
+
+func (*ApplySourceIocListRequest_Header) isApplySourceIocListRequest_Part() {}
+
+func (*ApplySourceIocListRequest_Chunk) isApplySourceIocListRequest_Part() {}
+
+// Phần đầu của một lần giao danh sách nguồn.
+type SourceIocHeader struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SourceId          string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`                                 // UUID nguồn ở Integration Service.
+	SourceName        string                 `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`                           // Tên danh sách, 1 đến 100 ký tự; đổi tên nguồn thì danh sách đổi theo.
+	MaxIocs           uint32                 `protobuf:"varint,3,opt,name=max_iocs,json=maxIocs,proto3" json:"max_iocs,omitempty"`                                   // Trần của nguồn, 1 đến 40.000.
+	ValueCount        uint32                 `protobuf:"varint,4,opt,name=value_count,json=valueCount,proto3" json:"value_count,omitempty"`                          // Tổng số giá trị ở các chunk, 0 đến 100.000.
+	AcceptRemovalUpTo uint32                 `protobuf:"varint,5,opt,name=accept_removal_up_to,json=acceptRemovalUpTo,proto3" json:"accept_removal_up_to,omitempty"` // Số giá trị Administrator đã đồng ý cho mất khi xác nhận bản chờ; 0 khi không xác nhận.
+	// Người làm, ghi vào kiểm toán: người xác nhận, hoặc actor rỗng khi là vòng kéo (ghi là system/integration-service).
+	Actor     *v1.AdminActor `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
+	RequestId string         `protobuf:"bytes,7,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt chạy.
+	// true: giao lại bản chép để khôi phục; không xoá, không rút hạn, không xoá trí nhớ thu hồi (06.17 mục 21.2).
+	RestoreOnly   bool `protobuf:"varint,8,opt,name=restore_only,json=restoreOnly,proto3" json:"restore_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SourceIocHeader) Reset() {
+	*x = SourceIocHeader{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceIocHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceIocHeader) ProtoMessage() {}
+
+func (x *SourceIocHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceIocHeader.ProtoReflect.Descriptor instead.
+func (*SourceIocHeader) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *SourceIocHeader) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *SourceIocHeader) GetSourceName() string {
+	if x != nil {
+		return x.SourceName
+	}
+	return ""
+}
+
+func (x *SourceIocHeader) GetMaxIocs() uint32 {
+	if x != nil {
+		return x.MaxIocs
+	}
+	return 0
+}
+
+func (x *SourceIocHeader) GetValueCount() uint32 {
+	if x != nil {
+		return x.ValueCount
+	}
+	return 0
+}
+
+func (x *SourceIocHeader) GetAcceptRemovalUpTo() uint32 {
+	if x != nil {
+		return x.AcceptRemovalUpTo
+	}
+	return 0
+}
+
+func (x *SourceIocHeader) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *SourceIocHeader) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *SourceIocHeader) GetRestoreOnly() bool {
+	if x != nil {
+		return x.RestoreOnly
+	}
+	return false
+}
+
+// Một chunk giá trị.
+type SourceIocChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []*SourceIoc           `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SourceIocChunk) Reset() {
+	*x = SourceIocChunk{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceIocChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceIocChunk) ProtoMessage() {}
+
+func (x *SourceIocChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceIocChunk.ProtoReflect.Descriptor instead.
+func (*SourceIocChunk) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *SourceIocChunk) GetValues() []*SourceIoc {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// Một giá trị của danh sách nguồn.
+type SourceIoc struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Value         string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`                                      // Hex thường hoặc IP dạng chuẩn; Detection engine chuẩn hoá lại và từ chối khi khác.
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`                                        // sha256, sha1, md5 hoặc ip; phải đúng loại của value.
+	SeverityId    int32                  `protobuf:"varint,3,opt,name=severity_id,json=severityId,proto3" json:"severity_id,omitempty"`         // 2 đến 5 theo OCSF.
+	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                          // Tối đa 500 ký tự, một dòng.
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`             // Lúc giá trị hết hạn; bắt buộc.
+	SourceVersion *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=source_version,json=sourceVersion,proto3" json:"source_version,omitempty"` // modified mới nhất của đối tượng mang giá trị; bắt buộc.
+	// modified mới nhất trong các đối tượng còn hạn mang giá trị; vắng khi không còn đối tượng nào còn hạn. Trí nhớ thu
+	// hồi bị xoá khi giá trị này mới hơn phiên bản đã thu hồi.
+	LiveVersion   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=live_version,json=liveVersion,proto3" json:"live_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SourceIoc) Reset() {
+	*x = SourceIoc{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceIoc) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceIoc) ProtoMessage() {}
+
+func (x *SourceIoc) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceIoc.ProtoReflect.Descriptor instead.
+func (*SourceIoc) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *SourceIoc) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *SourceIoc) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SourceIoc) GetSeverityId() int32 {
+	if x != nil {
+		return x.SeverityId
+	}
+	return 0
+}
+
+func (x *SourceIoc) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *SourceIoc) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *SourceIoc) GetSourceVersion() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SourceVersion
+	}
+	return nil
+}
+
+func (x *SourceIoc) GetLiveVersion() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LiveVersion
+	}
+	return nil
+}
+
+// Kết quả của một lần giao.
+type ApplySourceIocListResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Held          bool                   `protobuf:"varint,1,opt,name=held,proto3" json:"held,omitempty"`                                  // Danh sách đang bị giữ: hơn một nửa giá trị sẽ mất nên không xoá gì (06.17 mục 21.3).
+	Current       uint32                 `protobuf:"varint,2,opt,name=current,proto3" json:"current,omitempty"`                            // Số giá trị đang đối chiếu trước lần giao.
+	WouldRemove   uint32                 `protobuf:"varint,3,opt,name=would_remove,json=wouldRemove,proto3" json:"would_remove,omitempty"` // Số giá trị đang đối chiếu mà lần giao này làm mất.
+	InList        uint32                 `protobuf:"varint,4,opt,name=in_list,json=inList,proto3" json:"in_list,omitempty"`                // Số giá trị còn hạn của danh sách sau lần giao.
+	Added         uint32                 `protobuf:"varint,5,opt,name=added,proto3" json:"added,omitempty"`                                // Số dòng mới.
+	Removed       uint32                 `protobuf:"varint,6,opt,name=removed,proto3" json:"removed,omitempty"`                            // Số dòng bị xoá.
+	Dropped       uint32                 `protobuf:"varint,7,opt,name=dropped,proto3" json:"dropped,omitempty"`                            // Số giá trị còn hạn được giao mà không vào danh sách vì hết chỗ.
+	ScanId        string                 `protobuf:"bytes,8,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`                 // Việc đối chiếu lùi của các giá trị mới có hiệu lực; rỗng khi không có.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplySourceIocListResponse) Reset() {
+	*x = ApplySourceIocListResponse{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplySourceIocListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplySourceIocListResponse) ProtoMessage() {}
+
+func (x *ApplySourceIocListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplySourceIocListResponse.ProtoReflect.Descriptor instead.
+func (*ApplySourceIocListResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *ApplySourceIocListResponse) GetHeld() bool {
+	if x != nil {
+		return x.Held
+	}
+	return false
+}
+
+func (x *ApplySourceIocListResponse) GetCurrent() uint32 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetWouldRemove() uint32 {
+	if x != nil {
+		return x.WouldRemove
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetInList() uint32 {
+	if x != nil {
+		return x.InList
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetAdded() uint32 {
+	if x != nil {
+		return x.Added
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetRemoved() uint32 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetDropped() uint32 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
+func (x *ApplySourceIocListResponse) GetScanId() string {
+	if x != nil {
+		return x.ScanId
+	}
+	return ""
+}
+
+// Xoá danh sách của một nguồn.
+type DeleteSourceIocListRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`    // UUID nguồn.
+	Actor         *v1.AdminActor         `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người xoá nguồn; vắng ở lượt gọi lại.
+	RequestId     string                 `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối kiểm toán của hai service; rỗng thì Detection engine tự sinh.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteSourceIocListRequest) Reset() {
+	*x = DeleteSourceIocListRequest{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSourceIocListRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSourceIocListRequest) ProtoMessage() {}
+
+func (x *DeleteSourceIocListRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSourceIocListRequest.ProtoReflect.Descriptor instead.
+func (*DeleteSourceIocListRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *DeleteSourceIocListRequest) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *DeleteSourceIocListRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *DeleteSourceIocListRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+// Kết quả xoá danh sách nguồn.
+type DeleteSourceIocListResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Removed       uint32                 `protobuf:"varint,1,opt,name=removed,proto3" json:"removed,omitempty"` // Số dòng đã xoá; 0 khi nguồn chưa từng giao hay đã xoá trước đó.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteSourceIocListResponse) Reset() {
+	*x = DeleteSourceIocListResponse{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSourceIocListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSourceIocListResponse) ProtoMessage() {}
+
+func (x *DeleteSourceIocListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSourceIocListResponse.ProtoReflect.Descriptor instead.
+func (*DeleteSourceIocListResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *DeleteSourceIocListResponse) GetRemoved() uint32 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
 }
 
 var File_edr_internal_detectionengine_v1_detection_engine_proto protoreflect.FileDescriptor
@@ -3983,7 +4688,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x04from\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"P\n" +
 	"\x13StartRescanResponse\x129\n" +
-	"\x04scan\x18\x01 \x01(\v2%.edr.internal.detectionengine.v1.ScanR\x04scan\"\x92\x02\n" +
+	"\x04scan\x18\x01 \x01(\v2%.edr.internal.detectionengine.v1.ScanR\x04scan\"\xda\x02\n" +
 	"\x14ImportIocListRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
@@ -3992,7 +4697,8 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\tfile_name\x18\x04 \x01(\tR\bfileName\x12\x18\n" +
 	"\acontent\x18\x05 \x01(\fR\acontent\x12+\n" +
 	"\x11expected_revision\x18\x06 \x01(\x05R\x10expectedRevision\x12\x17\n" +
-	"\adry_run\x18\a \x01(\bR\x06dryRun\"\x9c\x02\n" +
+	"\adry_run\x18\a \x01(\bR\x06dryRun\x12F\n" +
+	"\x06format\x18\b \x01(\x0e2..edr.internal.detectionengine.v1.IocFileFormatR\x06format\"\xf6\x02\n" +
 	"\x15ImportIocListResponse\x12\x1c\n" +
 	"\tcommitted\x18\x01 \x01(\bR\tcommitted\x12E\n" +
 	"\x06errors\x18\x02 \x03(\v2-.edr.internal.detectionengine.v1.IocFileErrorR\x06errors\x12\x1f\n" +
@@ -4000,12 +4706,13 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"errorCount\x12K\n" +
 	"\asummary\x18\x04 \x01(\v21.edr.internal.detectionengine.v1.IocImportSummaryR\asummary\x12\x17\n" +
 	"\alist_id\x18\x05 \x01(\tR\x06listId\x12\x17\n" +
-	"\ascan_id\x18\x06 \x01(\tR\x06scanId\"d\n" +
+	"\ascan_id\x18\x06 \x01(\tR\x06scanId\x12X\n" +
+	"\x10skipped_examples\x18\a \x03(\v2-.edr.internal.detectionengine.v1.IocFileErrorR\x0fskippedExamples\"d\n" +
 	"\fIocFileError\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\x05R\x04line\x12\x16\n" +
 	"\x06column\x18\x02 \x01(\tR\x06column\x12\x12\n" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12\x14\n" +
-	"\x05value\x18\x04 \x01(\tR\x05value\"\x92\x02\n" +
+	"\x05value\x18\x04 \x01(\tR\x05value\"\xa0\x03\n" +
 	"\x10IocImportSummary\x12\x14\n" +
 	"\x05added\x18\x01 \x01(\x05R\x05added\x12\x12\n" +
 	"\x04kept\x18\x02 \x01(\x05R\x04kept\x12\x18\n" +
@@ -4017,11 +4724,20 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\aexpired\x18\x06 \x01(\x05R\aexpired\x12\x1a\n" +
 	"\bexcluded\x18\a \x01(\x05R\bexcluded\x12!\n" +
 	"\factive_total\x18\b \x01(\x05R\vactiveTotal\x12'\n" +
-	"\x0fignored_columns\x18\t \x03(\tR\x0eignoredColumns\"X\n" +
+	"\x0fignored_columns\x18\t \x03(\tR\x0eignoredColumns\x12\x1e\n" +
+	"\n" +
+	"indicators\x18\n" +
+	" \x01(\x05R\n" +
+	"indicators\x12#\n" +
+	"\rother_objects\x18\v \x01(\x05R\fotherObjects\x12G\n" +
+	"\askipped\x18\f \x03(\v2-.edr.internal.detectionengine.v1.IocSkipCountR\askipped\"8\n" +
+	"\fIocSkipCount\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count\"X\n" +
 	"\x13ListIocListsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"V\n" +
 	"\x14ListIocListsResponse\x12>\n" +
-	"\x05lists\x18\x01 \x03(\v2(.edr.internal.detectionengine.v1.IocListR\x05lists\"\x98\x03\n" +
+	"\x05lists\x18\x01 \x03(\v2(.edr.internal.detectionengine.v1.IocListR\x05lists\"\xb5\x03\n" +
 	"\aIocList\x12\x17\n" +
 	"\alist_id\x18\x01 \x01(\tR\x06listId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -4037,7 +4753,8 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\bexcluded\x18\n" +
 	" \x01(\x05R\bexcluded\x126\n" +
 	"\x17retro_remaining_seconds\x18\v \x01(\x03R\x15retroRemainingSeconds\x12)\n" +
-	"\x10retro_incomplete\x18\f \x01(\bR\x0fretroIncomplete\"\x9a\x02\n" +
+	"\x10retro_incomplete\x18\f \x01(\bR\x0fretroIncomplete\x12\x1b\n" +
+	"\tsource_id\x18\r \x01(\tR\bsourceId\"\x9a\x02\n" +
 	"\x15ListIocEntriesRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
 	"\alist_id\x18\x02 \x01(\tR\x06listId\x12\x12\n" +
@@ -4050,7 +4767,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x16ListIocEntriesResponse\x12C\n" +
 	"\aentries\x18\x01 \x03(\v2).edr.internal.detectionengine.v1.IocEntryR\aentries\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\x9f\x04\n" +
+	"nextCursor\"\xbc\x04\n" +
 	"\bIocEntry\x12\x17\n" +
 	"\alist_id\x18\x01 \x01(\tR\x06listId\x12\x1b\n" +
 	"\tlist_name\x18\x02 \x01(\tR\blistName\x12\x14\n" +
@@ -4069,13 +4786,15 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\rrevoke_reason\x18\v \x01(\tR\frevokeReason\x129\n" +
 	"\n" +
 	"revoked_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\x12>\n" +
-	"\rlast_match_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vlastMatchAt\"\xa2\x01\n" +
+	"\rlast_match_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vlastMatchAt\x12\x1b\n" +
+	"\tsource_id\x18\x0e \x01(\tR\bsourceId\"\xbb\x01\n" +
 	"\x10RevokeIocRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\")\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x17\n" +
+	"\alist_id\x18\x05 \x01(\tR\x06listId\")\n" +
 	"\x11RevokeIocResponse\x12\x14\n" +
 	"\x05lists\x18\x01 \x01(\x05R\x05lists\"\x8b\x01\n" +
 	"\x18ListIocExclusionsRequest\x12A\n" +
@@ -4119,19 +4838,66 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\alist_id\x18\x03 \x01(\tR\x06listId\x12+\n" +
 	"\x11expected_revision\x18\x04 \x01(\x05R\x10expectedRevision\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\"\x17\n" +
-	"\x15DeleteIocListResponse*z\n" +
+	"\x15DeleteIocListResponse\"\xb8\x01\n" +
+	"\x19ApplySourceIocListRequest\x12J\n" +
+	"\x06header\x18\x01 \x01(\v20.edr.internal.detectionengine.v1.SourceIocHeaderH\x00R\x06header\x12G\n" +
+	"\x05chunk\x18\x02 \x01(\v2/.edr.internal.detectionengine.v1.SourceIocChunkH\x00R\x05chunkB\x06\n" +
+	"\x04part\"\xc1\x02\n" +
+	"\x0fSourceIocHeader\x12\x1b\n" +
+	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12\x1f\n" +
+	"\vsource_name\x18\x02 \x01(\tR\n" +
+	"sourceName\x12\x19\n" +
+	"\bmax_iocs\x18\x03 \x01(\rR\amaxIocs\x12\x1f\n" +
+	"\vvalue_count\x18\x04 \x01(\rR\n" +
+	"valueCount\x12/\n" +
+	"\x14accept_removal_up_to\x18\x05 \x01(\rR\x11acceptRemovalUpTo\x12A\n" +
+	"\x05actor\x18\x06 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\a \x01(\tR\trequestId\x12!\n" +
+	"\frestore_only\x18\b \x01(\bR\vrestoreOnly\"T\n" +
+	"\x0eSourceIocChunk\x12B\n" +
+	"\x06values\x18\x01 \x03(\v2*.edr.internal.detectionengine.v1.SourceIocR\x06values\"\xb5\x02\n" +
+	"\tSourceIoc\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1f\n" +
+	"\vseverity_id\x18\x03 \x01(\x05R\n" +
+	"severityId\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x129\n" +
+	"\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12A\n" +
+	"\x0esource_version\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rsourceVersion\x12=\n" +
+	"\flive_version\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vliveVersion\"\xe9\x01\n" +
+	"\x1aApplySourceIocListResponse\x12\x12\n" +
+	"\x04held\x18\x01 \x01(\bR\x04held\x12\x18\n" +
+	"\acurrent\x18\x02 \x01(\rR\acurrent\x12!\n" +
+	"\fwould_remove\x18\x03 \x01(\rR\vwouldRemove\x12\x17\n" +
+	"\ain_list\x18\x04 \x01(\rR\x06inList\x12\x14\n" +
+	"\x05added\x18\x05 \x01(\rR\x05added\x12\x18\n" +
+	"\aremoved\x18\x06 \x01(\rR\aremoved\x12\x18\n" +
+	"\adropped\x18\a \x01(\rR\adropped\x12\x17\n" +
+	"\ascan_id\x18\b \x01(\tR\x06scanId\"\x9b\x01\n" +
+	"\x1aDeleteSourceIocListRequest\x12\x1b\n" +
+	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12A\n" +
+	"\x05actor\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\"7\n" +
+	"\x1bDeleteSourceIocListResponse\x12\x18\n" +
+	"\aremoved\x18\x01 \x01(\rR\aremoved*z\n" +
 	"\bRuleMode\x12\x19\n" +
 	"\x15RULE_MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fRULE_MODE_DRAFT\x10\x01\x12\x13\n" +
 	"\x0fRULE_MODE_TRIAL\x10\x02\x12\x13\n" +
 	"\x0fRULE_MODE_ALERT\x10\x03\x12\x14\n" +
-	"\x10RULE_MODE_PAUSED\x10\x04*\x81\x01\n" +
+	"\x10RULE_MODE_PAUSED\x10\x04*J\n" +
+	"\rIocFileFormat\x12\x1f\n" +
+	"\x1bIOC_FILE_FORMAT_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14IOC_FILE_FORMAT_STIX\x10\x01*\x81\x01\n" +
 	"\bIocState\x12\x19\n" +
 	"\x15IOC_STATE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10IOC_STATE_ACTIVE\x10\x01\x12\x15\n" +
 	"\x11IOC_STATE_EXPIRED\x10\x02\x12\x15\n" +
 	"\x11IOC_STATE_REVOKED\x10\x03\x12\x16\n" +
-	"\x12IOC_STATE_EXCLUDED\x10\x042\xdb\x13\n" +
+	"\x12IOC_STATE_EXCLUDED\x10\x042\x80\x16\n" +
 	"\x16DetectionEngineService\x12r\n" +
 	"\tListRules\x121.edr.internal.detectionengine.v1.ListRulesRequest\x1a2.edr.internal.detectionengine.v1.ListRulesResponse\x12l\n" +
 	"\aGetRule\x12/.edr.internal.detectionengine.v1.GetRuleRequest\x1a0.edr.internal.detectionengine.v1.GetRuleResponse\x12u\n" +
@@ -4155,7 +4921,9 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x11ListIocExclusions\x129.edr.internal.detectionengine.v1.ListIocExclusionsRequest\x1a:.edr.internal.detectionengine.v1.ListIocExclusionsResponse\x12\x84\x01\n" +
 	"\x0fAddIocExclusion\x127.edr.internal.detectionengine.v1.AddIocExclusionRequest\x1a8.edr.internal.detectionengine.v1.AddIocExclusionResponse\x12\x8d\x01\n" +
 	"\x12RemoveIocExclusion\x12:.edr.internal.detectionengine.v1.RemoveIocExclusionRequest\x1a;.edr.internal.detectionengine.v1.RemoveIocExclusionResponse\x12~\n" +
-	"\rDeleteIocList\x125.edr.internal.detectionengine.v1.DeleteIocListRequest\x1a6.edr.internal.detectionengine.v1.DeleteIocListResponseB\xa7\x02\n" +
+	"\rDeleteIocList\x125.edr.internal.detectionengine.v1.DeleteIocListRequest\x1a6.edr.internal.detectionengine.v1.DeleteIocListResponse\x12\x8f\x01\n" +
+	"\x12ApplySourceIocList\x12:.edr.internal.detectionengine.v1.ApplySourceIocListRequest\x1a;.edr.internal.detectionengine.v1.ApplySourceIocListResponse(\x01\x12\x90\x01\n" +
+	"\x13DeleteSourceIocList\x12;.edr.internal.detectionengine.v1.DeleteSourceIocListRequest\x1a<.edr.internal.detectionengine.v1.DeleteSourceIocListResponseB\xa7\x02\n" +
 	"#com.edr.internal.detectionengine.v1B\x14DetectionEngineProtoP\x01ZKgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1\xa2\x02\x03EID\xaa\x02\x1fEdr.Internal.Detectionengine.V1\xca\x02\x1fEdr\\Internal\\Detectionengine\\V1\xe2\x02+Edr\\Internal\\Detectionengine\\V1\\GPBMetadata\xea\x02\"Edr::Internal::Detectionengine::V1b\x06proto3"
 
 var (
@@ -4170,179 +4938,203 @@ func file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP() [
 	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescData
 }
 
-var file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
 var file_edr_internal_detectionengine_v1_detection_engine_proto_goTypes = []any{
-	(RuleMode)(0),                      // 0: edr.internal.detectionengine.v1.RuleMode
-	(IocState)(0),                      // 1: edr.internal.detectionengine.v1.IocState
-	(*RuleContent)(nil),                // 2: edr.internal.detectionengine.v1.RuleContent
-	(*Rule)(nil),                       // 3: edr.internal.detectionengine.v1.Rule
-	(*RuleHealth)(nil),                 // 4: edr.internal.detectionengine.v1.RuleHealth
-	(*ListRulesRequest)(nil),           // 5: edr.internal.detectionengine.v1.ListRulesRequest
-	(*ListRulesResponse)(nil),          // 6: edr.internal.detectionengine.v1.ListRulesResponse
-	(*GetRuleRequest)(nil),             // 7: edr.internal.detectionengine.v1.GetRuleRequest
-	(*GetRuleResponse)(nil),            // 8: edr.internal.detectionengine.v1.GetRuleResponse
-	(*RuleVersion)(nil),                // 9: edr.internal.detectionengine.v1.RuleVersion
-	(*CreateRuleRequest)(nil),          // 10: edr.internal.detectionengine.v1.CreateRuleRequest
-	(*CreateRuleResponse)(nil),         // 11: edr.internal.detectionengine.v1.CreateRuleResponse
-	(*AddRuleVersionRequest)(nil),      // 12: edr.internal.detectionengine.v1.AddRuleVersionRequest
-	(*AddRuleVersionResponse)(nil),     // 13: edr.internal.detectionengine.v1.AddRuleVersionResponse
-	(*CheckQueryRequest)(nil),          // 14: edr.internal.detectionengine.v1.CheckQueryRequest
-	(*CheckQueryResponse)(nil),         // 15: edr.internal.detectionengine.v1.CheckQueryResponse
-	(*QueryProblem)(nil),               // 16: edr.internal.detectionengine.v1.QueryProblem
-	(*SetRuleModeRequest)(nil),         // 17: edr.internal.detectionengine.v1.SetRuleModeRequest
-	(*SetRuleModeResponse)(nil),        // 18: edr.internal.detectionengine.v1.SetRuleModeResponse
-	(*StartPreviewRequest)(nil),        // 19: edr.internal.detectionengine.v1.StartPreviewRequest
-	(*StartPreviewResponse)(nil),       // 20: edr.internal.detectionengine.v1.StartPreviewResponse
-	(*ListScansRequest)(nil),           // 21: edr.internal.detectionengine.v1.ListScansRequest
-	(*ListScansResponse)(nil),          // 22: edr.internal.detectionengine.v1.ListScansResponse
-	(*Scan)(nil),                       // 23: edr.internal.detectionengine.v1.Scan
-	(*ListMatchesRequest)(nil),         // 24: edr.internal.detectionengine.v1.ListMatchesRequest
-	(*ListMatchesResponse)(nil),        // 25: edr.internal.detectionengine.v1.ListMatchesResponse
-	(*Match)(nil),                      // 26: edr.internal.detectionengine.v1.Match
-	(*CancelPreviewRequest)(nil),       // 27: edr.internal.detectionengine.v1.CancelPreviewRequest
-	(*CancelPreviewResponse)(nil),      // 28: edr.internal.detectionengine.v1.CancelPreviewResponse
-	(*ResolveGapRequest)(nil),          // 29: edr.internal.detectionengine.v1.ResolveGapRequest
-	(*ResolveGapResponse)(nil),         // 30: edr.internal.detectionengine.v1.ResolveGapResponse
-	(*StartRescanRequest)(nil),         // 31: edr.internal.detectionengine.v1.StartRescanRequest
-	(*StartRescanResponse)(nil),        // 32: edr.internal.detectionengine.v1.StartRescanResponse
-	(*ImportIocListRequest)(nil),       // 33: edr.internal.detectionengine.v1.ImportIocListRequest
-	(*ImportIocListResponse)(nil),      // 34: edr.internal.detectionengine.v1.ImportIocListResponse
-	(*IocFileError)(nil),               // 35: edr.internal.detectionengine.v1.IocFileError
-	(*IocImportSummary)(nil),           // 36: edr.internal.detectionengine.v1.IocImportSummary
-	(*ListIocListsRequest)(nil),        // 37: edr.internal.detectionengine.v1.ListIocListsRequest
-	(*ListIocListsResponse)(nil),       // 38: edr.internal.detectionengine.v1.ListIocListsResponse
-	(*IocList)(nil),                    // 39: edr.internal.detectionengine.v1.IocList
-	(*ListIocEntriesRequest)(nil),      // 40: edr.internal.detectionengine.v1.ListIocEntriesRequest
-	(*ListIocEntriesResponse)(nil),     // 41: edr.internal.detectionengine.v1.ListIocEntriesResponse
-	(*IocEntry)(nil),                   // 42: edr.internal.detectionengine.v1.IocEntry
-	(*RevokeIocRequest)(nil),           // 43: edr.internal.detectionengine.v1.RevokeIocRequest
-	(*RevokeIocResponse)(nil),          // 44: edr.internal.detectionengine.v1.RevokeIocResponse
-	(*ListIocExclusionsRequest)(nil),   // 45: edr.internal.detectionengine.v1.ListIocExclusionsRequest
-	(*ListIocExclusionsResponse)(nil),  // 46: edr.internal.detectionengine.v1.ListIocExclusionsResponse
-	(*IocExclusion)(nil),               // 47: edr.internal.detectionengine.v1.IocExclusion
-	(*AddIocExclusionRequest)(nil),     // 48: edr.internal.detectionengine.v1.AddIocExclusionRequest
-	(*AddIocExclusionResponse)(nil),    // 49: edr.internal.detectionengine.v1.AddIocExclusionResponse
-	(*RemoveIocExclusionRequest)(nil),  // 50: edr.internal.detectionengine.v1.RemoveIocExclusionRequest
-	(*RemoveIocExclusionResponse)(nil), // 51: edr.internal.detectionengine.v1.RemoveIocExclusionResponse
-	(*DeleteIocListRequest)(nil),       // 52: edr.internal.detectionengine.v1.DeleteIocListRequest
-	(*DeleteIocListResponse)(nil),      // 53: edr.internal.detectionengine.v1.DeleteIocListResponse
-	(*timestamppb.Timestamp)(nil),      // 54: google.protobuf.Timestamp
-	(*v1.AdminActor)(nil),              // 55: edr.internal.agentmanagement.v1.AdminActor
+	(RuleMode)(0),                       // 0: edr.internal.detectionengine.v1.RuleMode
+	(IocFileFormat)(0),                  // 1: edr.internal.detectionengine.v1.IocFileFormat
+	(IocState)(0),                       // 2: edr.internal.detectionengine.v1.IocState
+	(*RuleContent)(nil),                 // 3: edr.internal.detectionengine.v1.RuleContent
+	(*Rule)(nil),                        // 4: edr.internal.detectionengine.v1.Rule
+	(*RuleHealth)(nil),                  // 5: edr.internal.detectionengine.v1.RuleHealth
+	(*ListRulesRequest)(nil),            // 6: edr.internal.detectionengine.v1.ListRulesRequest
+	(*ListRulesResponse)(nil),           // 7: edr.internal.detectionengine.v1.ListRulesResponse
+	(*GetRuleRequest)(nil),              // 8: edr.internal.detectionengine.v1.GetRuleRequest
+	(*GetRuleResponse)(nil),             // 9: edr.internal.detectionengine.v1.GetRuleResponse
+	(*RuleVersion)(nil),                 // 10: edr.internal.detectionengine.v1.RuleVersion
+	(*CreateRuleRequest)(nil),           // 11: edr.internal.detectionengine.v1.CreateRuleRequest
+	(*CreateRuleResponse)(nil),          // 12: edr.internal.detectionengine.v1.CreateRuleResponse
+	(*AddRuleVersionRequest)(nil),       // 13: edr.internal.detectionengine.v1.AddRuleVersionRequest
+	(*AddRuleVersionResponse)(nil),      // 14: edr.internal.detectionengine.v1.AddRuleVersionResponse
+	(*CheckQueryRequest)(nil),           // 15: edr.internal.detectionengine.v1.CheckQueryRequest
+	(*CheckQueryResponse)(nil),          // 16: edr.internal.detectionengine.v1.CheckQueryResponse
+	(*QueryProblem)(nil),                // 17: edr.internal.detectionengine.v1.QueryProblem
+	(*SetRuleModeRequest)(nil),          // 18: edr.internal.detectionengine.v1.SetRuleModeRequest
+	(*SetRuleModeResponse)(nil),         // 19: edr.internal.detectionengine.v1.SetRuleModeResponse
+	(*StartPreviewRequest)(nil),         // 20: edr.internal.detectionengine.v1.StartPreviewRequest
+	(*StartPreviewResponse)(nil),        // 21: edr.internal.detectionengine.v1.StartPreviewResponse
+	(*ListScansRequest)(nil),            // 22: edr.internal.detectionengine.v1.ListScansRequest
+	(*ListScansResponse)(nil),           // 23: edr.internal.detectionengine.v1.ListScansResponse
+	(*Scan)(nil),                        // 24: edr.internal.detectionengine.v1.Scan
+	(*ListMatchesRequest)(nil),          // 25: edr.internal.detectionengine.v1.ListMatchesRequest
+	(*ListMatchesResponse)(nil),         // 26: edr.internal.detectionengine.v1.ListMatchesResponse
+	(*Match)(nil),                       // 27: edr.internal.detectionengine.v1.Match
+	(*CancelPreviewRequest)(nil),        // 28: edr.internal.detectionengine.v1.CancelPreviewRequest
+	(*CancelPreviewResponse)(nil),       // 29: edr.internal.detectionengine.v1.CancelPreviewResponse
+	(*ResolveGapRequest)(nil),           // 30: edr.internal.detectionengine.v1.ResolveGapRequest
+	(*ResolveGapResponse)(nil),          // 31: edr.internal.detectionengine.v1.ResolveGapResponse
+	(*StartRescanRequest)(nil),          // 32: edr.internal.detectionengine.v1.StartRescanRequest
+	(*StartRescanResponse)(nil),         // 33: edr.internal.detectionengine.v1.StartRescanResponse
+	(*ImportIocListRequest)(nil),        // 34: edr.internal.detectionengine.v1.ImportIocListRequest
+	(*ImportIocListResponse)(nil),       // 35: edr.internal.detectionengine.v1.ImportIocListResponse
+	(*IocFileError)(nil),                // 36: edr.internal.detectionengine.v1.IocFileError
+	(*IocImportSummary)(nil),            // 37: edr.internal.detectionengine.v1.IocImportSummary
+	(*IocSkipCount)(nil),                // 38: edr.internal.detectionengine.v1.IocSkipCount
+	(*ListIocListsRequest)(nil),         // 39: edr.internal.detectionengine.v1.ListIocListsRequest
+	(*ListIocListsResponse)(nil),        // 40: edr.internal.detectionengine.v1.ListIocListsResponse
+	(*IocList)(nil),                     // 41: edr.internal.detectionengine.v1.IocList
+	(*ListIocEntriesRequest)(nil),       // 42: edr.internal.detectionengine.v1.ListIocEntriesRequest
+	(*ListIocEntriesResponse)(nil),      // 43: edr.internal.detectionengine.v1.ListIocEntriesResponse
+	(*IocEntry)(nil),                    // 44: edr.internal.detectionengine.v1.IocEntry
+	(*RevokeIocRequest)(nil),            // 45: edr.internal.detectionengine.v1.RevokeIocRequest
+	(*RevokeIocResponse)(nil),           // 46: edr.internal.detectionengine.v1.RevokeIocResponse
+	(*ListIocExclusionsRequest)(nil),    // 47: edr.internal.detectionengine.v1.ListIocExclusionsRequest
+	(*ListIocExclusionsResponse)(nil),   // 48: edr.internal.detectionengine.v1.ListIocExclusionsResponse
+	(*IocExclusion)(nil),                // 49: edr.internal.detectionengine.v1.IocExclusion
+	(*AddIocExclusionRequest)(nil),      // 50: edr.internal.detectionengine.v1.AddIocExclusionRequest
+	(*AddIocExclusionResponse)(nil),     // 51: edr.internal.detectionengine.v1.AddIocExclusionResponse
+	(*RemoveIocExclusionRequest)(nil),   // 52: edr.internal.detectionengine.v1.RemoveIocExclusionRequest
+	(*RemoveIocExclusionResponse)(nil),  // 53: edr.internal.detectionengine.v1.RemoveIocExclusionResponse
+	(*DeleteIocListRequest)(nil),        // 54: edr.internal.detectionengine.v1.DeleteIocListRequest
+	(*DeleteIocListResponse)(nil),       // 55: edr.internal.detectionengine.v1.DeleteIocListResponse
+	(*ApplySourceIocListRequest)(nil),   // 56: edr.internal.detectionengine.v1.ApplySourceIocListRequest
+	(*SourceIocHeader)(nil),             // 57: edr.internal.detectionengine.v1.SourceIocHeader
+	(*SourceIocChunk)(nil),              // 58: edr.internal.detectionengine.v1.SourceIocChunk
+	(*SourceIoc)(nil),                   // 59: edr.internal.detectionengine.v1.SourceIoc
+	(*ApplySourceIocListResponse)(nil),  // 60: edr.internal.detectionengine.v1.ApplySourceIocListResponse
+	(*DeleteSourceIocListRequest)(nil),  // 61: edr.internal.detectionengine.v1.DeleteSourceIocListRequest
+	(*DeleteSourceIocListResponse)(nil), // 62: edr.internal.detectionengine.v1.DeleteSourceIocListResponse
+	(*timestamppb.Timestamp)(nil),       // 63: google.protobuf.Timestamp
+	(*v1.AdminActor)(nil),               // 64: edr.internal.agentmanagement.v1.AdminActor
 }
 var file_edr_internal_detectionengine_v1_detection_engine_proto_depIdxs = []int32{
-	0,  // 0: edr.internal.detectionengine.v1.Rule.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
-	2,  // 1: edr.internal.detectionengine.v1.Rule.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	4,  // 2: edr.internal.detectionengine.v1.Rule.health:type_name -> edr.internal.detectionengine.v1.RuleHealth
-	0,  // 3: edr.internal.detectionengine.v1.Rule.resume_mode:type_name -> edr.internal.detectionengine.v1.RuleMode
-	54, // 4: edr.internal.detectionengine.v1.RuleHealth.last_ok_at:type_name -> google.protobuf.Timestamp
-	54, // 5: edr.internal.detectionengine.v1.RuleHealth.scanned_to:type_name -> google.protobuf.Timestamp
-	55, // 6: edr.internal.detectionengine.v1.ListRulesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,  // 7: edr.internal.detectionengine.v1.ListRulesResponse.rules:type_name -> edr.internal.detectionengine.v1.Rule
-	55, // 8: edr.internal.detectionengine.v1.GetRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,  // 9: edr.internal.detectionengine.v1.GetRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	9,  // 10: edr.internal.detectionengine.v1.GetRuleResponse.versions:type_name -> edr.internal.detectionengine.v1.RuleVersion
-	2,  // 11: edr.internal.detectionengine.v1.RuleVersion.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	54, // 12: edr.internal.detectionengine.v1.RuleVersion.created_at:type_name -> google.protobuf.Timestamp
-	55, // 13: edr.internal.detectionengine.v1.CreateRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,  // 14: edr.internal.detectionengine.v1.CreateRuleRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	3,  // 15: edr.internal.detectionengine.v1.CreateRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	55, // 16: edr.internal.detectionengine.v1.AddRuleVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,  // 17: edr.internal.detectionengine.v1.AddRuleVersionRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	3,  // 18: edr.internal.detectionengine.v1.AddRuleVersionResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	55, // 19: edr.internal.detectionengine.v1.CheckQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,  // 20: edr.internal.detectionengine.v1.CheckQueryRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	16, // 21: edr.internal.detectionengine.v1.CheckQueryResponse.problems:type_name -> edr.internal.detectionengine.v1.QueryProblem
-	55, // 22: edr.internal.detectionengine.v1.SetRuleModeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	0,  // 23: edr.internal.detectionengine.v1.SetRuleModeRequest.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
-	3,  // 24: edr.internal.detectionengine.v1.SetRuleModeResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	55, // 25: edr.internal.detectionengine.v1.StartPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	55, // 26: edr.internal.detectionengine.v1.ListScansRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	23, // 27: edr.internal.detectionengine.v1.ListScansResponse.scans:type_name -> edr.internal.detectionengine.v1.Scan
-	54, // 28: edr.internal.detectionengine.v1.Scan.from:type_name -> google.protobuf.Timestamp
-	54, // 29: edr.internal.detectionengine.v1.Scan.to:type_name -> google.protobuf.Timestamp
-	54, // 30: edr.internal.detectionengine.v1.Scan.range_from:type_name -> google.protobuf.Timestamp
-	55, // 31: edr.internal.detectionengine.v1.ListMatchesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	26, // 32: edr.internal.detectionengine.v1.ListMatchesResponse.matches:type_name -> edr.internal.detectionengine.v1.Match
-	54, // 33: edr.internal.detectionengine.v1.Match.event_time:type_name -> google.protobuf.Timestamp
-	54, // 34: edr.internal.detectionengine.v1.Match.matched_at:type_name -> google.protobuf.Timestamp
-	54, // 35: edr.internal.detectionengine.v1.Match.event_expires_at:type_name -> google.protobuf.Timestamp
-	55, // 36: edr.internal.detectionengine.v1.CancelPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	55, // 37: edr.internal.detectionengine.v1.ResolveGapRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	54, // 38: edr.internal.detectionengine.v1.ResolveGapRequest.from:type_name -> google.protobuf.Timestamp
-	54, // 39: edr.internal.detectionengine.v1.ResolveGapRequest.to:type_name -> google.protobuf.Timestamp
-	23, // 40: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	55, // 41: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	54, // 42: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
-	54, // 43: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
-	23, // 44: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	55, // 45: edr.internal.detectionengine.v1.ImportIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	35, // 46: edr.internal.detectionengine.v1.ImportIocListResponse.errors:type_name -> edr.internal.detectionengine.v1.IocFileError
-	36, // 47: edr.internal.detectionengine.v1.ImportIocListResponse.summary:type_name -> edr.internal.detectionengine.v1.IocImportSummary
-	55, // 48: edr.internal.detectionengine.v1.ListIocListsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	39, // 49: edr.internal.detectionengine.v1.ListIocListsResponse.lists:type_name -> edr.internal.detectionengine.v1.IocList
-	54, // 50: edr.internal.detectionengine.v1.IocList.imported_at:type_name -> google.protobuf.Timestamp
-	55, // 51: edr.internal.detectionengine.v1.ListIocEntriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	1,  // 52: edr.internal.detectionengine.v1.ListIocEntriesRequest.state:type_name -> edr.internal.detectionengine.v1.IocState
-	42, // 53: edr.internal.detectionengine.v1.ListIocEntriesResponse.entries:type_name -> edr.internal.detectionengine.v1.IocEntry
-	54, // 54: edr.internal.detectionengine.v1.IocEntry.expires_at:type_name -> google.protobuf.Timestamp
-	54, // 55: edr.internal.detectionengine.v1.IocEntry.added_at:type_name -> google.protobuf.Timestamp
-	1,  // 56: edr.internal.detectionengine.v1.IocEntry.state:type_name -> edr.internal.detectionengine.v1.IocState
-	54, // 57: edr.internal.detectionengine.v1.IocEntry.revoked_at:type_name -> google.protobuf.Timestamp
-	54, // 58: edr.internal.detectionengine.v1.IocEntry.last_match_at:type_name -> google.protobuf.Timestamp
-	55, // 59: edr.internal.detectionengine.v1.RevokeIocRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	55, // 60: edr.internal.detectionengine.v1.ListIocExclusionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	47, // 61: edr.internal.detectionengine.v1.ListIocExclusionsResponse.exclusions:type_name -> edr.internal.detectionengine.v1.IocExclusion
-	54, // 62: edr.internal.detectionengine.v1.IocExclusion.created_at:type_name -> google.protobuf.Timestamp
-	55, // 63: edr.internal.detectionengine.v1.AddIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	47, // 64: edr.internal.detectionengine.v1.AddIocExclusionResponse.exclusion:type_name -> edr.internal.detectionengine.v1.IocExclusion
-	55, // 65: edr.internal.detectionengine.v1.RemoveIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	55, // 66: edr.internal.detectionengine.v1.DeleteIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	5,  // 67: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
-	7,  // 68: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
-	10, // 69: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
-	12, // 70: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
-	14, // 71: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
-	17, // 72: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
-	19, // 73: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
-	21, // 74: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
-	24, // 75: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
-	27, // 76: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
-	29, // 77: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
-	31, // 78: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
-	33, // 79: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:input_type -> edr.internal.detectionengine.v1.ImportIocListRequest
-	37, // 80: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:input_type -> edr.internal.detectionengine.v1.ListIocListsRequest
-	40, // 81: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:input_type -> edr.internal.detectionengine.v1.ListIocEntriesRequest
-	43, // 82: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:input_type -> edr.internal.detectionengine.v1.RevokeIocRequest
-	45, // 83: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:input_type -> edr.internal.detectionengine.v1.ListIocExclusionsRequest
-	48, // 84: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:input_type -> edr.internal.detectionengine.v1.AddIocExclusionRequest
-	50, // 85: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:input_type -> edr.internal.detectionengine.v1.RemoveIocExclusionRequest
-	52, // 86: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:input_type -> edr.internal.detectionengine.v1.DeleteIocListRequest
-	6,  // 87: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
-	8,  // 88: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
-	11, // 89: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
-	13, // 90: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
-	15, // 91: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
-	18, // 92: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
-	20, // 93: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
-	22, // 94: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
-	25, // 95: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
-	28, // 96: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
-	30, // 97: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
-	32, // 98: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
-	34, // 99: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:output_type -> edr.internal.detectionengine.v1.ImportIocListResponse
-	38, // 100: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:output_type -> edr.internal.detectionengine.v1.ListIocListsResponse
-	41, // 101: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:output_type -> edr.internal.detectionengine.v1.ListIocEntriesResponse
-	44, // 102: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:output_type -> edr.internal.detectionengine.v1.RevokeIocResponse
-	46, // 103: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:output_type -> edr.internal.detectionengine.v1.ListIocExclusionsResponse
-	49, // 104: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:output_type -> edr.internal.detectionengine.v1.AddIocExclusionResponse
-	51, // 105: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:output_type -> edr.internal.detectionengine.v1.RemoveIocExclusionResponse
-	53, // 106: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:output_type -> edr.internal.detectionengine.v1.DeleteIocListResponse
-	87, // [87:107] is the sub-list for method output_type
-	67, // [67:87] is the sub-list for method input_type
-	67, // [67:67] is the sub-list for extension type_name
-	67, // [67:67] is the sub-list for extension extendee
-	0,  // [0:67] is the sub-list for field type_name
+	0,   // 0: edr.internal.detectionengine.v1.Rule.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
+	3,   // 1: edr.internal.detectionengine.v1.Rule.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	5,   // 2: edr.internal.detectionengine.v1.Rule.health:type_name -> edr.internal.detectionengine.v1.RuleHealth
+	0,   // 3: edr.internal.detectionengine.v1.Rule.resume_mode:type_name -> edr.internal.detectionengine.v1.RuleMode
+	63,  // 4: edr.internal.detectionengine.v1.RuleHealth.last_ok_at:type_name -> google.protobuf.Timestamp
+	63,  // 5: edr.internal.detectionengine.v1.RuleHealth.scanned_to:type_name -> google.protobuf.Timestamp
+	64,  // 6: edr.internal.detectionengine.v1.ListRulesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	4,   // 7: edr.internal.detectionengine.v1.ListRulesResponse.rules:type_name -> edr.internal.detectionengine.v1.Rule
+	64,  // 8: edr.internal.detectionengine.v1.GetRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	4,   // 9: edr.internal.detectionengine.v1.GetRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	10,  // 10: edr.internal.detectionengine.v1.GetRuleResponse.versions:type_name -> edr.internal.detectionengine.v1.RuleVersion
+	3,   // 11: edr.internal.detectionengine.v1.RuleVersion.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	63,  // 12: edr.internal.detectionengine.v1.RuleVersion.created_at:type_name -> google.protobuf.Timestamp
+	64,  // 13: edr.internal.detectionengine.v1.CreateRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 14: edr.internal.detectionengine.v1.CreateRuleRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	4,   // 15: edr.internal.detectionengine.v1.CreateRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	64,  // 16: edr.internal.detectionengine.v1.AddRuleVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 17: edr.internal.detectionengine.v1.AddRuleVersionRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	4,   // 18: edr.internal.detectionengine.v1.AddRuleVersionResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	64,  // 19: edr.internal.detectionengine.v1.CheckQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 20: edr.internal.detectionengine.v1.CheckQueryRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	17,  // 21: edr.internal.detectionengine.v1.CheckQueryResponse.problems:type_name -> edr.internal.detectionengine.v1.QueryProblem
+	64,  // 22: edr.internal.detectionengine.v1.SetRuleModeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	0,   // 23: edr.internal.detectionengine.v1.SetRuleModeRequest.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
+	4,   // 24: edr.internal.detectionengine.v1.SetRuleModeResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	64,  // 25: edr.internal.detectionengine.v1.StartPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 26: edr.internal.detectionengine.v1.ListScansRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	24,  // 27: edr.internal.detectionengine.v1.ListScansResponse.scans:type_name -> edr.internal.detectionengine.v1.Scan
+	63,  // 28: edr.internal.detectionengine.v1.Scan.from:type_name -> google.protobuf.Timestamp
+	63,  // 29: edr.internal.detectionengine.v1.Scan.to:type_name -> google.protobuf.Timestamp
+	63,  // 30: edr.internal.detectionengine.v1.Scan.range_from:type_name -> google.protobuf.Timestamp
+	64,  // 31: edr.internal.detectionengine.v1.ListMatchesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	27,  // 32: edr.internal.detectionengine.v1.ListMatchesResponse.matches:type_name -> edr.internal.detectionengine.v1.Match
+	63,  // 33: edr.internal.detectionengine.v1.Match.event_time:type_name -> google.protobuf.Timestamp
+	63,  // 34: edr.internal.detectionengine.v1.Match.matched_at:type_name -> google.protobuf.Timestamp
+	63,  // 35: edr.internal.detectionengine.v1.Match.event_expires_at:type_name -> google.protobuf.Timestamp
+	64,  // 36: edr.internal.detectionengine.v1.CancelPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 37: edr.internal.detectionengine.v1.ResolveGapRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	63,  // 38: edr.internal.detectionengine.v1.ResolveGapRequest.from:type_name -> google.protobuf.Timestamp
+	63,  // 39: edr.internal.detectionengine.v1.ResolveGapRequest.to:type_name -> google.protobuf.Timestamp
+	24,  // 40: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	64,  // 41: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	63,  // 42: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
+	63,  // 43: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
+	24,  // 44: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	64,  // 45: edr.internal.detectionengine.v1.ImportIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	1,   // 46: edr.internal.detectionengine.v1.ImportIocListRequest.format:type_name -> edr.internal.detectionengine.v1.IocFileFormat
+	36,  // 47: edr.internal.detectionengine.v1.ImportIocListResponse.errors:type_name -> edr.internal.detectionengine.v1.IocFileError
+	37,  // 48: edr.internal.detectionengine.v1.ImportIocListResponse.summary:type_name -> edr.internal.detectionengine.v1.IocImportSummary
+	36,  // 49: edr.internal.detectionengine.v1.ImportIocListResponse.skipped_examples:type_name -> edr.internal.detectionengine.v1.IocFileError
+	38,  // 50: edr.internal.detectionengine.v1.IocImportSummary.skipped:type_name -> edr.internal.detectionengine.v1.IocSkipCount
+	64,  // 51: edr.internal.detectionengine.v1.ListIocListsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	41,  // 52: edr.internal.detectionengine.v1.ListIocListsResponse.lists:type_name -> edr.internal.detectionengine.v1.IocList
+	63,  // 53: edr.internal.detectionengine.v1.IocList.imported_at:type_name -> google.protobuf.Timestamp
+	64,  // 54: edr.internal.detectionengine.v1.ListIocEntriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	2,   // 55: edr.internal.detectionengine.v1.ListIocEntriesRequest.state:type_name -> edr.internal.detectionengine.v1.IocState
+	44,  // 56: edr.internal.detectionengine.v1.ListIocEntriesResponse.entries:type_name -> edr.internal.detectionengine.v1.IocEntry
+	63,  // 57: edr.internal.detectionengine.v1.IocEntry.expires_at:type_name -> google.protobuf.Timestamp
+	63,  // 58: edr.internal.detectionengine.v1.IocEntry.added_at:type_name -> google.protobuf.Timestamp
+	2,   // 59: edr.internal.detectionengine.v1.IocEntry.state:type_name -> edr.internal.detectionengine.v1.IocState
+	63,  // 60: edr.internal.detectionengine.v1.IocEntry.revoked_at:type_name -> google.protobuf.Timestamp
+	63,  // 61: edr.internal.detectionengine.v1.IocEntry.last_match_at:type_name -> google.protobuf.Timestamp
+	64,  // 62: edr.internal.detectionengine.v1.RevokeIocRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 63: edr.internal.detectionengine.v1.ListIocExclusionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	49,  // 64: edr.internal.detectionengine.v1.ListIocExclusionsResponse.exclusions:type_name -> edr.internal.detectionengine.v1.IocExclusion
+	63,  // 65: edr.internal.detectionengine.v1.IocExclusion.created_at:type_name -> google.protobuf.Timestamp
+	64,  // 66: edr.internal.detectionengine.v1.AddIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	49,  // 67: edr.internal.detectionengine.v1.AddIocExclusionResponse.exclusion:type_name -> edr.internal.detectionengine.v1.IocExclusion
+	64,  // 68: edr.internal.detectionengine.v1.RemoveIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 69: edr.internal.detectionengine.v1.DeleteIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	57,  // 70: edr.internal.detectionengine.v1.ApplySourceIocListRequest.header:type_name -> edr.internal.detectionengine.v1.SourceIocHeader
+	58,  // 71: edr.internal.detectionengine.v1.ApplySourceIocListRequest.chunk:type_name -> edr.internal.detectionengine.v1.SourceIocChunk
+	64,  // 72: edr.internal.detectionengine.v1.SourceIocHeader.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	59,  // 73: edr.internal.detectionengine.v1.SourceIocChunk.values:type_name -> edr.internal.detectionengine.v1.SourceIoc
+	63,  // 74: edr.internal.detectionengine.v1.SourceIoc.expires_at:type_name -> google.protobuf.Timestamp
+	63,  // 75: edr.internal.detectionengine.v1.SourceIoc.source_version:type_name -> google.protobuf.Timestamp
+	63,  // 76: edr.internal.detectionengine.v1.SourceIoc.live_version:type_name -> google.protobuf.Timestamp
+	64,  // 77: edr.internal.detectionengine.v1.DeleteSourceIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	6,   // 78: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
+	8,   // 79: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
+	11,  // 80: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
+	13,  // 81: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
+	15,  // 82: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
+	18,  // 83: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
+	20,  // 84: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
+	22,  // 85: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
+	25,  // 86: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
+	28,  // 87: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
+	30,  // 88: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
+	32,  // 89: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
+	34,  // 90: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:input_type -> edr.internal.detectionengine.v1.ImportIocListRequest
+	39,  // 91: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:input_type -> edr.internal.detectionengine.v1.ListIocListsRequest
+	42,  // 92: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:input_type -> edr.internal.detectionengine.v1.ListIocEntriesRequest
+	45,  // 93: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:input_type -> edr.internal.detectionengine.v1.RevokeIocRequest
+	47,  // 94: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:input_type -> edr.internal.detectionengine.v1.ListIocExclusionsRequest
+	50,  // 95: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:input_type -> edr.internal.detectionengine.v1.AddIocExclusionRequest
+	52,  // 96: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:input_type -> edr.internal.detectionengine.v1.RemoveIocExclusionRequest
+	54,  // 97: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:input_type -> edr.internal.detectionengine.v1.DeleteIocListRequest
+	56,  // 98: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:input_type -> edr.internal.detectionengine.v1.ApplySourceIocListRequest
+	61,  // 99: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:input_type -> edr.internal.detectionengine.v1.DeleteSourceIocListRequest
+	7,   // 100: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
+	9,   // 101: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
+	12,  // 102: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
+	14,  // 103: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
+	16,  // 104: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
+	19,  // 105: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
+	21,  // 106: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
+	23,  // 107: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
+	26,  // 108: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
+	29,  // 109: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
+	31,  // 110: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
+	33,  // 111: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
+	35,  // 112: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:output_type -> edr.internal.detectionengine.v1.ImportIocListResponse
+	40,  // 113: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:output_type -> edr.internal.detectionengine.v1.ListIocListsResponse
+	43,  // 114: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:output_type -> edr.internal.detectionengine.v1.ListIocEntriesResponse
+	46,  // 115: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:output_type -> edr.internal.detectionengine.v1.RevokeIocResponse
+	48,  // 116: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:output_type -> edr.internal.detectionengine.v1.ListIocExclusionsResponse
+	51,  // 117: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:output_type -> edr.internal.detectionengine.v1.AddIocExclusionResponse
+	53,  // 118: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:output_type -> edr.internal.detectionengine.v1.RemoveIocExclusionResponse
+	55,  // 119: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:output_type -> edr.internal.detectionengine.v1.DeleteIocListResponse
+	60,  // 120: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:output_type -> edr.internal.detectionengine.v1.ApplySourceIocListResponse
+	62,  // 121: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:output_type -> edr.internal.detectionengine.v1.DeleteSourceIocListResponse
+	100, // [100:122] is the sub-list for method output_type
+	78,  // [78:100] is the sub-list for method input_type
+	78,  // [78:78] is the sub-list for extension type_name
+	78,  // [78:78] is the sub-list for extension extendee
+	0,   // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_detectionengine_v1_detection_engine_proto_init() }
@@ -4356,13 +5148,17 @@ func file_edr_internal_detectionengine_v1_detection_engine_proto_init() {
 		(*ListMatchesRequest_AlertId)(nil),
 		(*ListMatchesRequest_EventId)(nil),
 	}
+	file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53].OneofWrappers = []any{
+		(*ApplySourceIocListRequest_Header)(nil),
+		(*ApplySourceIocListRequest_Chunk)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc), len(file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   52,
+			NumEnums:      3,
+			NumMessages:   60,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

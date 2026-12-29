@@ -16,6 +16,25 @@ import (
 // cộng tối đa 2 giây Detection engine chờ đồng hồ kho.
 const ruleRPCTimeout = 5 * time.Second
 
+// iocImportRPCTimeout là hạn riêng của ImportIocList (06.17 mục 19): Detection engine đọc
+// tệp STIX tới 16 MiB rồi ghi 10.000 dòng, lâu hơn mọi lời gọi khác.
+const iocImportRPCTimeout = 20 * time.Second
+
+// longRPCs là các RPC được hạn khác với hạn chung của kết nối nội bộ, theo tên đầy đủ của
+// method. Context con không nới được hạn của context cha, nên phải chọn ngay ở interceptor.
+var longRPCs = map[string]time.Duration{
+	dev1.DetectionEngineService_ImportIocList_FullMethodName: iocImportRPCTimeout,
+}
+
+// rpcTimeout trả hạn của một lời gọi nội bộ. method là tên đầy đủ do gRPC đưa vào
+// interceptor; base là hạn chung của kết nối đó.
+func rpcTimeout(method string, base time.Duration) time.Duration {
+	if longer, ok := longRPCs[method]; ok {
+		return longer
+	}
+	return base
+}
+
 // WithDetectionEngine gắn client mTLS của Detection engine. Không gắn, hoặc gắn
 // nil, thì các tuyến luật trả 503.
 func WithDetectionEngine(client dev1.DetectionEngineServiceClient) Option {

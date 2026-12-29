@@ -148,10 +148,10 @@ Phase 5 giao theo ba đợt, mỗi đợt dùng được ngay (Q30):
 - Vòng đời: vừa khai → đã kéo thử → đang bật → đang tắt. Bật lần đầu thì đối chiếu lùi 7 ngày (Q27).
 - Mỗi giờ kéo phần mới từ mốc đã lưu. Mỗi đêm kéo lại toàn bộ trong khoảng số ngày hiệu lực của nguồn, rồi bỏ IoC không còn thấy (Q22, Q23).
 - Danh sách mới chỉ thay danh sách cũ sau khi đã nhận trọn và kiểm xong, trong một giao dịch. Mốc kéo chỉ dời sau đó.
-- Nhận mẫu STIX có một phép so bằng, hoặc nhiều phép nối bằng "hoặc", trên SHA-256, SHA-1, MD5, IPv4 và IPv6 đơn. Mẫu khác thì bỏ qua và đếm theo lý do (Q26). Giá trị không bao giờ hợp lệ của 06.17 (IP nội bộ, mã băm tệp rỗng) cũng bỏ qua và đếm.
+- Nhận mẫu STIX có một phép so bằng, hoặc nhiều phép nối bằng "hoặc", trên SHA-256, SHA-1, MD5, IPv4 và IPv6 đơn. Mẫu khác thì bỏ qua và đếm theo lý do (Q26). Riêng khuôn hai vế mà MISP ghi một IP được tính là một IP (người dùng, 29/12/2026; 06.17 mục 18.3). Giá trị không bao giờ hợp lệ của 06.17 (IP nội bộ, mã băm tệp rỗng) cũng bỏ qua và đếm.
 - Mức độ theo loại IoC, sửa được cho từng nguồn. Không suy mức độ từ `confidence` của STIX. Đối tượng có `revoked: true` thì gỡ khỏi danh sách.
 - Hạn là `valid_until`; thiếu thì `modified` cộng số ngày hiệu lực của nguồn, mặc định 90 (Q23).
-- Thu hồi ghi kèm phiên bản (`modified`) lúc thu hồi. Chỉ phiên bản muộn hơn mới làm IoC có hiệu lực lại (Q10).
+- Thu hồi ghi kèm phiên bản (`modified`) lúc thu hồi. Chỉ phiên bản muộn hơn mới làm IoC có hiệu lực lại (Q10). Thu hồi ở dòng của danh sách nguồn chỉ có tác dụng ở danh sách đó (người dùng, 29/12/2026; Đ53 của 06.17).
 - Mỗi nguồn mặc định 20.000 IoC, tổng trần các nguồn 40.000. Vượt thì giữ phần có `modified` mới nhất, Console ghi số đã bỏ (Q24).
 - Lần kéo đêm làm mất quá nửa danh sách thì thành **bản kéo chờ xác nhận**. Trong lúc chờ, danh sách cũ vẫn được đối chiếu (Q25).
 - Tệp STIX nhập tay đi cùng đường với tệp CSV: có bước kiểm trước, vào một danh sách có tên, theo quy tắc thu hồi của tệp. Khác CSV ở chỗ IoC không hỗ trợ được bỏ qua thay vì từ chối cả tệp (Q12, Q26).

@@ -114,7 +114,8 @@ const (
 	IocListsPath = "/api/v1/ioc/lists"
 	// IocEntriesPath: tuyến REST đọc một trang IoC, chuyển sang ListIocEntries.
 	IocEntriesPath = "/api/v1/ioc/entries"
-	// IocImportsPath: tuyến REST kiểm hoặc nhập một tệp CSV, chuyển sang ImportIocList.
+	// IocImportsPath: tuyến REST kiểm hoặc nhập một tệp CSV hay STIX, chuyển sang
+	// ImportIocList.
 	IocImportsPath = "/api/v1/ioc/imports"
 	// IocRead: hành động phân quyền của các tuyến đọc. Cả ba vai trò được làm.
 	IocRead = "ioc.read"
@@ -124,6 +125,9 @@ const (
 	// MaxIocFile: cỡ tệp CSV lớn nhất. Vừa giới hạn 4 MiB mặc định của một thông điệp
 	// gRPC, cộng các trường còn lại.
 	MaxIocFile = 3 << 20
+	// MaxStixFile: cỡ tệp STIX lớn nhất (06.17 mục 19, Đ49): 10.000 chỉ dấu chừng 5 đến
+	// 15 MB. Server gRPC của Detection engine phải nhận thông điệp lớn hơn con số này.
+	MaxStixFile = 16 << 20
 	// MaxIocPage là số dòng nhiều nhất của một trang IoC, DefaultIocPage là số khi
 	// bên gọi không nói.
 	MaxIocPage     = 200
@@ -135,6 +139,9 @@ const (
 
 	// IocListChangedReason: người khác vừa nhập danh sách này (ABORTED, HTTP 409).
 	IocListChangedReason = "IOC_LIST_CHANGED"
+	// IocImportBusyReason: bản Detection engine đang đọc một tệp STIX khác, thử lại sau
+	// (RESOURCE_EXHAUSTED, HTTP 429).
+	IocImportBusyReason = "IOC_IMPORT_BUSY"
 	// IocFileInvalidReason: tệp có dòng sai; API Gateway trả kèm danh sách lỗi (HTTP 422).
 	IocFileInvalidReason = "IOC_FILE_INVALID"
 	// IocLimitReason: nhập xong thì quá MaxActiveIocs giá trị đang hiệu lực
@@ -143,9 +150,9 @@ const (
 	// IocNotReadyReason: chưa có luật "Đối chiếu IoC" vì lệnh seed chưa chạy
 	// (UNAVAILABLE, HTTP 503).
 	IocNotReadyReason = "IOC_NOT_READY"
-	// IocNotFoundReason: không còn gì để làm với giá trị này: không danh sách nào có nó
-	// ở dạng chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ (NOT_FOUND,
-	// HTTP 404).
+	// IocNotFoundReason: không còn gì để làm với giá trị này: trong phạm vi thu hồi (một
+	// danh sách của nguồn, hoặc mọi danh sách) không còn dòng nào của nó chưa thu hồi, hoặc
+	// nó không nằm trong danh sách loại trừ (NOT_FOUND, HTTP 404).
 	IocNotFoundReason = "IOC_NOT_FOUND"
 	// IocListNotFoundReason: không có danh sách đó (NOT_FOUND, HTTP 404).
 	IocListNotFoundReason = "IOC_LIST_NOT_FOUND"
@@ -155,6 +162,13 @@ const (
 	// IocExclusionLimitReason: đã đủ MaxIocExclusions loại trừ (FAILED_PRECONDITION,
 	// HTTP 409).
 	IocExclusionLimitReason = "IOC_EXCLUSION_LIMIT"
+	// IocListFromSourceReason: danh sách do một nguồn tin giao, không nhập đè hay xoá từ trang IoC được
+	// (FAILED_PRECONDITION, HTTP 409). Muốn bỏ thì xoá nguồn ở trang Tích hợp.
+	IocListFromSourceReason = "IOC_LIST_FROM_SOURCE"
+	// IocSourceDeletedReason: nguồn của lần giao đã bị xoá (FAILED_PRECONDITION). Chỉ Integration Service nhận.
+	IocSourceDeletedReason = "IOC_SOURCE_DELETED"
+	// IocListNameTakenReason: một danh sách khác đã mang tên nguồn (ALREADY_EXISTS). Chỉ Integration Service nhận.
+	IocListNameTakenReason = "IOC_LIST_NAME_TAKEN"
 
 	// IocRevokePath: tuyến REST thu hồi một giá trị, chuyển sang RevokeIoc.
 	IocRevokePath = "/api/v1/ioc/revoke"
@@ -199,6 +213,17 @@ func IocStateName(state dev1.IocState) string {
 // MaxActiveIocs là số giá trị IoC đang hiệu lực nhiều nhất trên mọi danh sách (06.17 mục
 // 3.2, Q35). Detection engine áp; API Gateway nói đúng con số đó khi từ chối.
 const MaxActiveIocs = 50_000
+
+// Trần của một lần giao danh sách nguồn (06.17 mục 21, 25). Integration Service và Detection engine cùng áp, nên hằng
+// nằm ở đây: hai bên lệch nhau thì lần giao nào cũng bị từ chối.
+const (
+	MaxSourceIocs      = 40_000  // Dòng chưa hết hạn của mọi danh sách nguồn cộng lại (Đ54).
+	MaxSourceDelivery  = 100_000 // Giá trị nhiều nhất của một lần giao, cũng là trần giữ ở bản chép (06.22 mục 39.4).
+	SourceIocChunkSize = 2_000   // Giá trị nhiều nhất của một chunk; vừa giới hạn 4 MiB của một thông điệp gRPC.
+	MinSourceCap       = 1       // Trần khai nhỏ nhất của một nguồn, bằng CHECK của cột ioc_source.max_iocs (06.22 mục 36).
+	// MaxIocDescription là số ký tự nhiều nhất của mô tả một IoC, bằng CHECK của bảng ioc_entry.
+	MaxIocDescription = 500
+)
 
 // Trần số luật đang chạy (06.16 mục 4.7). Detection engine áp khi bật hay sửa luật; API
 // Gateway nói đúng con số đó cho người dùng khi từ chối, nên hai bên dùng chung hằng này.

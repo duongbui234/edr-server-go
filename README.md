@@ -16,6 +16,7 @@ Dự án cá nhân: phần server của một hệ thống phát hiện và ứn
 - [Phase 2 — Nhận, chuẩn hoá và lưu sự kiện](docs/phase/02-nhan-chuan-hoa-va-luu-su-kien.md) — theo dõi dải nghiệm thu 1–50 của KT-05 từ lô gửi lên, qua Redpanda, Vector và ClickHouse tới trang **Sự kiện**. Có mất `Ack`, phát lại, khôi phục PostgreSQL, hàng đợi đầy, cảnh báo tại máy, lịch sử bảo vệ và kết quả thử tải.
 - [Phase 3 — Phát hiện, cảnh báo và điều tra](docs/phase/03-phat-hien-canh-bao-va-dieu-tra.md) — theo dõi KT-05 chạy `certutil -urlcache` thành một cảnh báo, rồi viết và thử luật, mở sự kiện gốc, tra kiểm toán, tìm và xuất sự kiện, xem cây tiến trình và nhập danh sách IoC.
 - [Phase 4 — Policy, lệnh và vòng đời Agent](docs/phase/04-policy-lenh-va-vong-doi-agent.md) — theo dõi một lệnh quét KT-05 từ lúc bấm tới lúc có kết quả, rồi đổi lịch quét của một nhóm, trả lại tệp bị cách ly nhầm, huỷ đăng ký và gỡ Agent bằng mã.
+- [Phase 5 — SIEM, email và nguồn IoC](docs/phase/05-siem-email-va-nguon-ioc.md) — theo dõi một cảnh báo của KT-05 tới SIEM và hộp thư, rồi một lượt kéo nguồn IoC, thu hồi và khôi phục database.
 
 ## Bắt đầu nhanh
 
@@ -32,12 +33,13 @@ export EDR_VECTOR_BIN_IMAGE=edr-vector-bin:<tag lệnh trên in ra>
 
 ```sh
 make check-fast  # trước mỗi lần đẩy code: hợp đồng protobuf, lint, unit test; khoảng 20 giây khi đã có cache
-make check       # đủ các bước của CI, khoảng 25 phút: thêm ảnh Vector ghim, test tích hợp, quét bí mật, kiểm Console, lab mTLS, smoke test, lab-events, lab-siem, lab-upgrade, lab-console
+make check       # đủ các bước của CI, khoảng 25 phút: thêm ảnh Vector ghim, test tích hợp, quét bí mật, kiểm Console, lab mTLS, smoke test, lab-events, lab-siem, lab-ioc, lab-upgrade, lab-console
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm
 make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) và nhận cảnh báo Phase 3 trong project Compose tạm
 make lab-siem    # đo độ trễ tới SIEM, rồi SIEM hỏng rồi chạy lại không sót dòng nào: 10.000 cảnh báo tồn, giết bộ nhận và Integration Service, trong project Compose tạm
+make lab-ioc     # một nguồn TAXII 20.000 IoC có hiệu lực trong 5 phút, bản kéo mất hơn một nửa phải chờ xác nhận, khôi phục ba database rồi nguồn tự kéo lại, trong project Compose tạm
 make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```

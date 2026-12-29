@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -47,6 +48,8 @@ type gateway struct {
 	integrations integrationv1.IntegrationServiceClient
 	// emailAdmin là phần máy chủ email của cùng dịch vụ đó, vắng khi chưa cấu hình.
 	emailAdmin integrationv1.EmailAdminServiceClient
+	// iocSources là phần nguồn IoC của cùng dịch vụ đó, vắng khi chưa cấu hình.
+	iocSources integrationv1.IocSourceServiceClient
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
@@ -72,6 +75,9 @@ type gateway struct {
 
 	// emailRules là quy tắc email trên cùng kết nối Alert Management, vắng khi chưa cấu hình.
 	emailRules alertsv1.EmailRuleServiceClient
+
+	// stixUpload bật khi một yêu cầu đang giữ thân tệp STIX (tối đa 16 MiB); lượt khác nhận 429.
+	stixUpload atomic.Bool
 }
 
 const (
@@ -145,6 +151,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerIntegrations()
 	g.registerEmailRules()
 	g.registerEmailIntegration()
+	g.registerIocSources()
 	g.registerEmailHistory()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {

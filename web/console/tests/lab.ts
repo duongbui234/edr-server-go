@@ -11,15 +11,17 @@ const execute = promisify(execFile);
 const env = process.env;
 
 // compose chỉ gọi project tạm do lab-console tạo, như ở phase2.spec.ts. variables đi qua môi trường để token
-// không hiện trong danh sách đối số khi lệnh lỗi.
-export async function compose(args: string[], variables: NodeJS.ProcessEnv = {}) {
+// không hiện trong danh sách đối số khi lệnh lỗi. input là stdin của lệnh, cho nội dung dài hay có bí mật.
+export async function compose(args: string[], variables: NodeJS.ProcessEnv = {}, input = "") {
   const { EDR_PHASE1_COMPOSE_PROJECT: project, EDR_PHASE1_COMPOSE_FILE: main, EDR_PHASE1_COMPOSE_OVERRIDE: override,
     EDR_PHASE1_COMPOSE_ENV: config } = env;
   if (!project || !main || !override || !config) throw new Error("Chạy test này qua make lab-console.");
   try {
-    return (await execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
+    const running = execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
       env: { ...env, ...variables }, timeout: 65_000,
-    })).stdout.trim();
+    });
+    if (input) running.child.stdin!.end(input);
+    return (await running).stdout.trim();
   } finally {
     if (changesNetwork(args[0])) await networkSettled();
   }
@@ -34,13 +36,19 @@ export async function docker(args: string[]) {
   }
 }
 
-// auditRows chạy câu đếm trên bảng kiểm toán bằng superuser của lab: nhật ký kiểm toán không có API đọc. Mặc
-// định là database của Identity & Access; thay đổi luật nằm ở database của Detection engine.
-export function auditRows(where: string, database = "edr_identity_access") {
+// labSQL chạy một câu SQL trên database bằng superuser của lab, cho việc sản phẩm không có API: đọc bảng kiểm toán, hay
+// đưa một mốc giờ về hiện tại thay vì chờ tới đêm.
+export function labSQL(database: string, statement: string) {
   const line = readFileSync(env.EDR_PHASE1_COMPOSE_ENV!, "utf8").split("\n").find((entry) => entry.startsWith("EDR_POSTGRES_PASSWORD="));
   return compose(["exec", "-T", "-e", "PGPASSWORD", "postgres", "psql", "-h", "127.0.0.1", "-U", "postgres",
-    "-d", database, "-v", "ON_ERROR_STOP=1", "-tAc", `SELECT count(*) FROM audit_events WHERE ${where}`],
+    "-d", database, "-v", "ON_ERROR_STOP=1", "-tAc", statement],
   { PGPASSWORD: line!.slice("EDR_POSTGRES_PASSWORD=".length).replace(/^['"]|['"]$/g, "") });
+}
+
+// auditRows đếm dòng của bảng kiểm toán: nhật ký kiểm toán không có API đọc. Mặc định là database của Identity &
+// Access; thay đổi luật và IoC nằm ở database của Detection engine, cấu hình tích hợp ở database của Integration Service.
+export function auditRows(where: string, database = "edr_identity_access") {
+  return labSQL(database, `SELECT count(*) FROM audit_events WHERE ${where}`);
 }
 
 export async function login(page: Page, username: string, password: string) {

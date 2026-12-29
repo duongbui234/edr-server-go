@@ -7,20 +7,28 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
@@ -356,11 +364,17 @@ func oldRow(agent string, seq int64, ip string, ago time.Duration) scanRow {
 // retroDone chờ tới khi mọi việc đối chiếu lùi của lab xong.
 func (l *engineLab) retroDone(t *testing.T) {
 	t.Helper()
+	l.retroDoneWithin(t, 60*time.Second)
+}
+
+// retroDoneWithin như retroDone với hạn chờ limit, cho test nạp nhiều: hạn này chỉ để test không treo, không phải ngưỡng.
+func (l *engineLab) retroDoneWithin(t *testing.T, limit time.Duration) {
+	t.Helper()
 	require.Eventually(t, func() bool {
 		var left int
 		err := l.db.QueryRowContext(t.Context(), `SELECT count(*) FROM scan_task WHERE reason = 'ioc' AND state = 'active'`).Scan(&left)
 		return err == nil && left == 0
-	}, 60*time.Second, 100*time.Millisecond, "đối chiếu lùi chưa xong")
+	}, limit, 100*time.Millisecond, "đối chiếu lùi chưa xong")
 }
 
 const day = 24 * time.Hour
@@ -468,4 +482,241 @@ func TestRetroContinuesAfterTheEngineRestarts(t *testing.T) {
 
 	lab.retroDone(t)
 	lab.waitIoc(t, 2, agent) // Hai ngày phát sinh khác nhau nên hai cảnh báo, mỗi cảnh báo một lần.
+}
+
+// deliverSource giao trọn danh sách của nguồn source cho engine đang chạy, bằng đúng RPC và cặp chứng chỉ client mà
+// Integration Service dùng (06.17 mục 21.1). Mỗi giá trị là một địa chỉ IP mức Trung bình, còn hạn 30 ngày.
+func (l *engineLab) deliverSource(t *testing.T, source uuid.UUID, name string, addresses ...string) *dev1.ApplySourceIocListResponse {
+	t.Helper()
+	dir := filepath.Join(l.identities, mtls.IntegrationService, mtls.ClientPairDir)
+	identity, err := mtls.Load(filepath.Join(dir, "ca.crt"), filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"), mtls.IntegrationService)
+	require.NoError(t, err)
+	conn, err := identity.Dial(l.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, conn.Close()) }()
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	version := timestamppb.New(time.Now().Add(-time.Hour))
+	expires := timestamppb.New(time.Now().Add(30 * day))
+	var values []*dev1.SourceIoc
+	for _, address := range addresses {
+		values = append(values, &dev1.SourceIoc{Value: address, Kind: "ip", SeverityId: 3, ExpiresAt: expires, SourceVersion: version, LiveVersion: version})
+	}
+	parts := []*dev1.ApplySourceIocListRequest{nil} // Chỗ của phần đầu.
+	for chunk := range slices.Chunk(values, detectionenginecontract.SourceIocChunkSize) {
+		parts = append(parts, &dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Chunk{Chunk: &dev1.SourceIocChunk{Values: chunk}}})
+	}
+	header := &dev1.SourceIocHeader{SourceId: source.String(), SourceName: name, MaxIocs: 20_000, ValueCount: uint32(len(addresses))}
+	parts[0] = &dev1.ApplySourceIocListRequest{Part: &dev1.ApplySourceIocListRequest_Header{Header: header}}
+	var out *dev1.ApplySourceIocListResponse
+	// Lời gọi đầu có thể tới trước khi engine mở xong cổng. Giao lại cùng nội dung là vô hại (Đ38).
+	require.Eventually(t, func() bool {
+		stream, err := client.ApplySourceIocList(t.Context())
+		for _, part := range parts {
+			if err == nil {
+				err = stream.Send(part)
+			}
+		}
+		if err == nil {
+			out, err = stream.CloseAndRecv()
+		}
+		if err != nil {
+			t.Log(err)
+		}
+		return err == nil
+	}, 30*time.Second, 200*time.Millisecond)
+	return out
+}
+
+// Danh sách của một nguồn tin được đối chiếu lùi như tệp nhập tay: sự kiện 6 ngày trước khớp thì ra cảnh báo mang tên
+// nguồn, sự kiện 8 ngày trước thì không. Lần giao sau thêm giá trị thì giá trị đó cũng được tìm lùi, còn giao lại cùng
+// nội dung không tạo thêm việc (ticket 22 của Phase 5; 06.17 mục 22).
+func TestSourceDeliveryIsSearchedSevenDaysBack(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.pauseForwardRules(t) // Trước khi tạo luật IoC: chỉ luật chuyển thẳng bị tạm dừng.
+	lab.seedIocRule(t)
+	first, second, agent := randomIP(t), randomIP(t), uuid.NewString()
+	(&scanLab{eventStore: store}).put(t, oldRow(agent, 1, first, 6*day), oldRow(agent, 2, second, 6*day), oldRow(agent, 3, first, 8*day))
+	lab.start(t)
+	source := uuid.New()
+
+	applied := lab.deliverSource(t, source, "Nguồn thử", first)
+	require.EqualValues(t, 1, applied.GetAdded())
+	require.NotEmpty(t, applied.GetScanId())
+	messages := lab.waitIoc(t, 1, agent)
+	require.Equal(t, first, messages[0].IoC.Value)
+	require.Equal(t, []string{"Nguồn thử"}, messages[0].IoC.Lists)
+	require.Equal(t, alertcontract.SeverityMedium, messages[0].Severity)
+	lab.retroDone(t)
+
+	applied = lab.deliverSource(t, source, "Nguồn thử", first, second)
+	require.EqualValues(t, 1, applied.GetAdded())
+	lab.waitIoc(t, 2, agent)
+	lab.retroDone(t)
+
+	applied = lab.deliverSource(t, source, "Nguồn thử", first, second)
+	require.Zero(t, applied.GetAdded())
+	require.Empty(t, applied.GetScanId(), "giao lại cùng nội dung không tạo việc đối chiếu lùi")
+}
+
+// Một nguồn giao 20.000 giá trị trong lúc sự kiện mới đang tới liên tục: từ trước lần giao tới sau khi đối chiếu lùi
+// xong, luật của SOC và IoC đang có không trễ quá 10 giây, giá trị vừa giao khớp sự kiện mới trong cùng ngưỡng, và không
+// sự kiện nào bị sót (06.17 mục 29). Trễ tính từ lúc test ghi sự kiện vào kho tới lúc test thấy nó trong sổ khớp, hỏi
+// mỗi 50 mili giây; không dùng matched_at vì đó là giờ bắt đầu giao dịch đối chiếu, chưa gồm lúc chờ khoá của lần giao.
+// Không t.Parallel: số đo trễ không lẫn việc của bài khác trong gói.
+func TestLargeSourceDeliveryDoesNotDelayNewEvents(t *testing.T) {
+	const (
+		limit   = 10 * time.Second // Ngưỡng trễ đang có (06.17 mục 29).
+		socKind = "luật SOC"
+		tayKind = "IoC nhập tay"
+		oldKind = "IoC của nguồn, sự kiện tới trước khi giao xong"
+		newKind = "IoC của nguồn, sự kiện tới sau khi giao xong"
+	)
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	agent, manual := uuid.NewString(), randomIP(t)
+	soc := lab.rule(t, certutilQuery+" edr.agent_id="+agent)
+	lab.start(t)
+	lab.importIocs(t, "Nhập tay", "value", manual)
+	addresses := make([]string, 20000)
+	for i := range addresses {
+		addresses[i] = randomIP(t)
+	}
+
+	// Bốn đoạn của bài, để số đo chỉ ra trễ tới từ đoạn nào.
+	phases := []string{"trước khi nạp", "đang giao", "đang đối chiếu lùi", "sau khi đối chiếu lùi"}
+	// sentEvent là một sự kiện test đã ghi vào kho.
+	type sentEvent struct {
+		kind    string        // Loại, một trong bốn hằng ở trên.
+		phase   int           // Đoạn của bài lúc ghi, chỉ số trong phases.
+		at      time.Time     // Lúc ghi vào kho.
+		latency time.Duration // Từ at tới lúc thấy trong sổ khớp; 0 là chưa thấy.
+	}
+	var (
+		mu      sync.Mutex                // Giữ sent giữa hai goroutine và thân test.
+		sent    = map[string]*sentEvent{} // Theo event_id dạng hex.
+		phase   atomic.Int32              // Chỉ số trong phases; từ đoạn 2 giá trị của nguồn đang được đối chiếu.
+		writers sync.WaitGroup            // Goroutine ghi sự kiện.
+		readers sync.WaitGroup            // Goroutine hỏi sổ khớp; dừng sau, để thấy cả sự kiện ghi cuối.
+	)
+	writing, stopWriting := context.WithCancel(t.Context()) // Huỷ thì thôi ghi sự kiện mới.
+	reading, stopReading := context.WithCancel(t.Context()) // Huỷ thì thôi hỏi sổ khớp.
+	defer func() { stopWriting(); stopReading(); writers.Wait(); readers.Wait() }()
+	writers.Go(func() { // Ghi đều như Event sink: mỗi nhịp một sự kiện cho luật SOC, một cho IoC tay, một cho IoC của nguồn.
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for n := 0; ; n++ {
+			select {
+			case <-writing.Done():
+				return
+			case <-tick.C:
+			}
+			seq := int64(3*n + 1)
+			now := int(phase.Load())
+			sourceKind := oldKind
+			if now >= 2 {
+				sourceKind = newKind
+			}
+			rows := []eventStoreRow{processRow(agent, seq, time.Now(), "certutil -urlcache"),
+				connectionRow(agent, seq+1, manual), connectionRow(agent, seq+2, addresses[n%len(addresses)])}
+			at := time.Now()
+			mu.Lock()
+			for i, kind := range []string{socKind, tayKind, sourceKind} {
+				sent[rows[i].EventID] = &sentEvent{kind: kind, phase: now, at: at}
+			}
+			mu.Unlock()
+			if err := store.insertRows(t.Context(), rows...); err != nil { // t.Context: dừng ghi không cắt lần ghi dở.
+				t.Error(err)
+				return
+			}
+		}
+	})
+	readers.Go(func() { // Hỏi sổ khớp và ghi lúc thấy từng sự kiện.
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-reading.Done():
+				return
+			case <-tick.C:
+			}
+			rows, err := lab.db.QueryContext(reading, `SELECT encode(event_id, 'hex') FROM rule_match WHERE rule_id IN ($1, $2)`,
+				soc, ledger.IocRuleID)
+			if err != nil {
+				if reading.Err() == nil {
+					t.Error(err)
+				}
+				return
+			}
+			mu.Lock()
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					if reading.Err() == nil { // Test đang kết thúc cũng cắt lượt đọc dở.
+						t.Error(err)
+					}
+					break
+				}
+				if e := sent[id]; e != nil && e.latency == 0 {
+					e.latency = time.Since(e.at)
+				}
+			}
+			mu.Unlock()
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil && reading.Err() == nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+
+	<-time.After(3 * time.Second) // Đoạn nền trước khi nạp.
+	phase.Store(1)
+	start := time.Now()
+	out := lab.deliverSource(t, uuid.New(), "Nguồn lớn", addresses...)
+	applyTook := time.Since(start)
+	phase.Store(2)
+	require.EqualValues(t, len(addresses), out.GetInList())
+	lab.retroDoneWithin(t, 3*time.Minute)
+	retroTook := time.Since(start)
+	phase.Store(3)
+	<-time.After(3 * time.Second) // Sự kiện mới vẫn tới sau khi đối chiếu lùi xong.
+	stopWriting()
+	writers.Wait()
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, e := range sent {
+			if e.latency == 0 {
+				return false
+			}
+		}
+		return true
+	}, 45*time.Second, 100*time.Millisecond, "có sự kiện không được đối chiếu")
+
+	mu.Lock()
+	defer mu.Unlock()
+	byKind, byPhase := map[string][]time.Duration{}, map[string][]time.Duration{}
+	for _, e := range sent {
+		byKind[e.kind] = append(byKind[e.kind], e.latency)
+		byPhase[e.kind+", "+phases[e.phase]] = append(byPhase[e.kind+", "+phases[e.phase]], e.latency)
+	}
+	for _, name := range slices.Sorted(maps.Keys(byPhase)) {
+		latencies := byPhase[name]
+		slices.Sort(latencies)
+		t.Logf("  %s: %d sự kiện, p50 %v, lớn nhất %v", name, len(latencies), latencies[len(latencies)/2], latencies[len(latencies)-1])
+	}
+	t.Logf("giao 20.000 giá trị: %v; đối chiếu lùi xong sau %v kể từ lúc bắt đầu giao", applyTook, retroTook)
+	for _, kind := range []string{socKind, tayKind, oldKind, newKind} {
+		latencies := byKind[kind]
+		require.NotEmpty(t, latencies, kind)
+		slices.Sort(latencies)
+		t.Logf("%s: %d sự kiện, trễ p50 %v, p95 %v, lớn nhất %v", kind, len(latencies),
+			latencies[len(latencies)/2], latencies[len(latencies)*95/100], latencies[len(latencies)-1])
+		// Sự kiện tới trước khi giá trị có trong danh sách được đối chiếu lùi tìm, nên chỉ đòi không sót.
+		if kind != oldKind {
+			require.Less(t, latencies[len(latencies)-1], limit, "%s bị trễ", kind)
+		}
+	}
 }

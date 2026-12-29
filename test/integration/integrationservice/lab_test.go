@@ -76,6 +76,9 @@ func TestMain(m *testing.M) {
 	if config := os.Getenv(emailSenderEnv); config != "" {
 		os.Exit(runEmailSender(config)) // Như trên, cho luồng gửi email.
 	}
+	if config := os.Getenv(iocPullerEnv); config != "" {
+		os.Exit(runIocPuller(config)) // Như trên, cho vòng kéo nguồn IoC.
+	}
 	os.Exit(run(m))
 }
 

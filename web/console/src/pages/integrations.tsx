@@ -6,13 +6,14 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { connectionErrorMessages, integrationsSchema, siemHeadline, type SiemStatus, type SmtpStatus } from "../integrations/contracts";
+import { IocSources } from "../integrations/ioc-sources";
 import { dateTime, SiemResend } from "../integrations/siem-resend";
 import { SiemSettings } from "../integrations/siem-settings";
 import { smtpErrorText, smtpHeadline } from "../integrations/smtp-contracts";
 import { SmtpSettings } from "../integrations/smtp-settings";
 
-// Trang Tích hợp (06.22 mục 11 và 26): một thẻ cho mỗi kết nối ra ngoài, SIEM và email. Cả ba vai trò mở được;
-// phần cấu hình chỉ hiện cho Administrator.
+// Trang Tích hợp (06.22 mục 11, 26 và 42): một thẻ cho mỗi kết nối ra ngoài, SIEM và email, rồi mục Nguồn IoC.
+// Cả ba vai trò mở được; phần cấu hình chỉ hiện cho Administrator.
 export function IntegrationsPage() {
   // Bấm nút là người dùng đang thao tác, nên phiên được gia hạn; riêng việc tải trang thì không.
   const { signalActivity } = useSessionActivity();
@@ -76,6 +77,9 @@ function IntegrationsStatus() {
       onChanged={() => overview.refetch()} />}
     {/* null: Integration Service bản cũ hơn, chưa có gửi email, nên không có thẻ. */}
     {overview.isSuccess && overview.data.smtp && <EmailCard smtp={overview.data.smtp} />}
+    {/* Theo data như phần cấu hình dưới: mục này có form của Administrator. */}
+    {overview.data && <IocSources statuses={overview.data.ioc_sources} isAdmin={session?.role === "administrator"}
+      onChanged={() => overview.refetch()} />}
     {/* Theo data chứ không theo isSuccess: lượt tải lại thẻ bị lỗi không được xoá form đang gõ. */}
     {overview.data && session?.role === "administrator" && <div className="mt-5 grid gap-5">
       <SiemSettings onSaved={() => void overview.refetch()} />

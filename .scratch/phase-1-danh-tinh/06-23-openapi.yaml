@@ -3219,7 +3219,7 @@ paths:
           $ref: '#/components/responses/RuleUnavailable'
   /ioc/revoke:
     post:
-      summary: Thu hồi một IoC ở mọi danh sách đang có nó
+      summary: Thu hồi một IoC ở danh sách nguồn được chỉ, hoặc ở mọi danh sách đang có nó
       operationId: revokeIoc
       x-internal-rpc: RevokeIoc
       x-edr-action: ioc.write
@@ -3231,7 +3231,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [value, reason], properties: {value: {type: string, maxLength: 64}, reason: {type: string, minLength: 1, maxLength: 500}}}
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value, reason]
+              properties:
+                value: {type: string, maxLength: 64}
+                reason: {type: string, minLength: 1, maxLength: 500}
+                list_id: {type: string, format: uuid, description: 'Danh sách của dòng được bấm. Là danh sách của một nguồn IoC thì chỉ thu hồi ở đó; vắng, hoặc là danh sách nhập từ tệp, thì thu hồi ở mọi danh sách (06.17 mục 23).'}
       responses:
         '200':
           description: Số danh sách vừa bị đánh dấu.
@@ -3245,7 +3252,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          description: IOC_NOT_FOUND, không danh sách nào còn giá trị này ở dạng chưa thu hồi.
+          description: IOC_NOT_FOUND, trong phạm vi thu hồi không còn giá trị này ở dạng chưa thu hồi; IOC_LIST_NOT_FOUND, không còn danh sách list_id.
           content:
             application/json:
               schema:
@@ -3400,7 +3407,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: IOC_LIST_CHANGED, người khác vừa nhập lại danh sách.
+          description: IOC_LIST_CHANGED, người khác vừa nhập lại danh sách; hoặc IOC_LIST_FROM_SOURCE, danh sách do một nguồn TAXII giữ.
           content:
             application/json:
               schema:
@@ -3448,7 +3455,7 @@ paths:
           $ref: '#/components/responses/RuleUnavailable'
   /ioc/imports:
     post:
-      summary: Kiểm hoặc nhập một tệp CSV vào một danh sách IoC
+      summary: Kiểm hoặc nhập một tệp CSV hay STIX 2.1 vào một danh sách IoC
       operationId: importIocList
       x-internal-rpc: ImportIocList
       x-edr-action: ioc.write
@@ -3461,12 +3468,15 @@ paths:
       - {name: file, in: query, required: true, description: Tên tệp., schema: {type: string, minLength: 1, maxLength: 255}}
       - {name: revision, in: query, required: true, description: Số của danh sách đang thấy; 0 là danh sách mới., schema: {type: integer, minimum: 0}}
       - {name: dry_run, in: query, required: true, description: true là chỉ kiểm., schema: {type: boolean}}
+      - {name: format, in: query, required: false, description: Định dạng của thân; vắng là csv., schema: {type: string, enum: [csv, stix], default: csv}}
       requestBody:
         required: true
-        description: Nguyên tệp CSV, tối đa 3 MiB.
+        description: Nguyên tệp. CSV (format=csv) tối đa 3 MiB; bundle STIX 2.1 (format=stix) tối đa 16 MiB.
         content:
           text/csv:
             schema: {type: string}
+          application/json:
+            schema: {type: object, description: Bundle STIX 2.1.}
       responses:
         '200':
           description: Kết quả kiểm (committed false) hoặc nhập.
@@ -3481,7 +3491,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: IOC_LIST_CHANGED, hoặc IOC_LIMIT kèm fields.active và fields.adding.
+          description: IOC_LIST_CHANGED, hoặc IOC_LIMIT kèm fields.active và fields.adding, hoặc IOC_LIST_FROM_SOURCE khi tên đó là danh sách của một nguồn TAXII.
           content:
             application/json:
               schema:
@@ -3493,11 +3503,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: IOC_FILE_INVALID, kèm error_count và 100 lỗi đầu; không dòng nào được nhập.
+          description: IOC_FILE_INVALID, kèm error_count và 100 lỗi đầu; không dòng nào được nhập. Tệp STIX không dùng được có một lỗi với line = 0.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/IocFileError'
+        '429':
+          description: IOC_IMPORT_BUSY, đang đọc một tệp STIX khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           description: IOC_NOT_READY, hoặc Detection engine không trả lời.
           content:
@@ -3515,14 +3531,18 @@ paths:
       x-edr-activity: none
       responses:
         '200':
-          description: Tình trạng SIEM và email.
+          description: Tình trạng SIEM, email và nguồn IoC.
           content:
             application/json:
               schema:
                 type: object
-                required: [siem, smtp]
+                required: [siem, smtp, ioc_sources]
                 properties:
                   siem: {type: object}
+                  ioc_sources:
+                    type: array
+                    description: Mọi nguồn IoC theo tên, không có URL hay tài khoản. Khuôn ở 06.22 mục 41.1.
+                    items: {type: object}
                   smtp:
                     description: null khi Integration Service bản cũ hơn chưa trả.
                     oneOf:
@@ -4132,7 +4152,7 @@ components:
               last_sent_at: {type: [string, 'null'], format: date-time}
     IocList:
       type: object
-      required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded]
+      required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded, source_id]
       properties:
         list_id: {type: string, format: uuid}
         name: {type: string}
@@ -4144,9 +4164,10 @@ components:
         expired: {type: integer}
         revoked: {type: integer}
         excluded: {type: integer}
+        source_id: {type: string, description: Nguồn TAXII sở hữu danh sách; rỗng với danh sách nhập từ tệp.}
     IocEntry:
       type: object
-      required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at]
+      required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at, last_match_at, source_id]
       properties:
         list_id: {type: string, format: uuid}
         list_name: {type: string}
@@ -4160,6 +4181,8 @@ components:
         revoked_by: {type: string}
         revoke_reason: {type: string}
         revoked_at: {type: [string, 'null'], format: date-time}
+        last_match_at: {type: [string, 'null'], format: date-time, description: Sự kiện khớp gần nhất người xem được thấy.}
+        source_id: {type: string, description: Nguồn IoC giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp.}
     IocExclusion:
       type: object
       required: [value, kind, reason, created_by, created_at]
@@ -4171,7 +4194,7 @@ components:
         created_at: {type: string, format: date-time}
     IocImport:
       type: object
-      required: [committed, list_id, scan_id, summary]
+      required: [committed, list_id, scan_id, summary, skipped_examples]
       properties:
         committed: {type: boolean}
         list_id: {type: string, description: Rỗng khi kiểm một danh sách chưa có.}
@@ -4188,6 +4211,27 @@ components:
             excluded: {type: integer}
             active_total: {type: integer}
             ignored_columns: {type: array, items: {type: string}}
+            indicators: {type: integer, description: Tệp STIX, số chỉ dấu đã xét; 0 với CSV.}
+            other_objects: {type: integer, description: Tệp STIX, số đối tượng không phải chỉ dấu.}
+            skipped:
+              type: array
+              description: Tệp STIX, số bỏ qua theo từng mã ở 06.17 mục 18.2.
+              items:
+                type: object
+                properties:
+                  code: {type: string}
+                  count: {type: integer}
+        skipped_examples:
+          type: array
+          maxItems: 100
+          description: Tệp STIX, vài chỗ bỏ đầu tiên; line là thứ tự đối tượng trong objects, value là pattern cắt 64 ký tự.
+          items:
+            type: object
+            properties:
+              line: {type: integer}
+              column: {type: string}
+              code: {type: string}
+              value: {type: string}
     IocFileError:
       type: object
       required: [code, message, request_id, error_count, errors]

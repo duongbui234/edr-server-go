@@ -173,7 +173,10 @@ func TestRPCPolicyNamesOneCallerForEveryMethod(t *testing.T) {
 	policy := rpcPolicy()
 	count := 0 // Số RPC của mọi service.
 	for caller, services := range map[string][]grpc.ServiceDesc{
-		mtls.APIGateway:      {integrationv1.IntegrationService_ServiceDesc, integrationv1.EmailAdminService_ServiceDesc},
+		mtls.APIGateway: {
+			integrationv1.IntegrationService_ServiceDesc, integrationv1.EmailAdminService_ServiceDesc,
+			integrationv1.IocSourceService_ServiceDesc,
+		},
 		mtls.AlertManagement: {integrationv1.EmailDeliveryService_ServiceDesc},
 	} {
 		for _, desc := range services {

@@ -438,10 +438,22 @@ func TestIocRuleRunsInItsOwnLane(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// revoke thu hồi value với lý do reason.
+// revoke thu hồi value với lý do reason, như khi bấm từ một cảnh báo: không có danh sách nào được chọn.
 func (a *rulesAPI) revoke(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.RevokeIocResponse, error) {
 	t.Helper()
-	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
+	return a.revokeIn(t, who, "", value, reason)
+}
+
+// revokeIn như revoke nhưng bấm ở dòng của danh sách list, như trang IoC gửi lên.
+func (a *rulesAPI) revokeIn(t *testing.T, who *am.AdminActor, list, value, reason string) (*dev1.RevokeIocResponse, error) {
+	t.Helper()
+	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{
+		Actor:     who,              // Người thu hồi; vai trò quyết định được làm hay không.
+		RequestId: uuid.NewString(), // Mỗi lượt gọi một mã, như API Gateway.
+		Value:     value,            // Giá trị cần thu hồi, chưa chuẩn hoá.
+		Reason:    reason,           // Bắt buộc; trống thì bị từ chối.
+		ListId:    list,             // Danh sách của dòng được bấm; rỗng là mọi danh sách.
+	})
 }
 
 // exclude loại trừ value với lý do reason.
@@ -525,6 +537,8 @@ func TestIocRevokeStopsTheValueOnEveryList(t *testing.T) {
 	dry, err := api.importIoc(t, analyst(), "A", 1, true, csvFile("value", ipOne, ipTwo))
 	require.NoError(t, err)
 	require.EqualValues(t, 1, dry.GetSummary().GetRevived())
+	// Đóng việc đối chiếu lùi cũ: còn việc chờ thì giá trị sống lại được nối vào đó (06.17 mục 22), và số việc không nói được gì.
+	l.exec(t, `UPDATE scan_task SET state = 'done' WHERE reason = 'ioc'`)
 	tasks := len(l.tasks(t, ledger.IocRuleID, "gap"))
 	api.imported(t, "A", 1, csvFile("value", ipOne, ipTwo))
 	require.Equal(t, []string{ipTwo, ipOne}, api.active(t))
@@ -1037,15 +1051,19 @@ func TestIocRetroLooksOnlyForTheNewValues(t *testing.T) {
 	t.Parallel()
 	l, api := iocLab(t)
 	api.imported(t, "A", 0, csvFile("value", ipOne))
+	_, first := retroLot(t, l)                              // Việc đang quét: lần nhập sau không nối vào được (06.17 mục 22).
 	api.imported(t, "B", 0, csvFile("value", ipOne, ipTwo)) // ipOne đã hiệu lực: không lùi lại nó.
 	require.ElementsMatch(t, []string{ipOne, ipTwo}, retroValues(t, l, "ioc"))
 	for _, task := range l.tasks(t, ledger.IocRuleID, "gap") {
 		require.Equal(t, mark.AddDate(0, 0, -7), task.From)
 		require.Equal(t, mark, task.To, "không hở, không chồng với lượt quét mới")
 	}
-	_, first := retroLot(t, l)
+	// Việc đầu xong thì làn quét bù mới nhận việc ioc kế tiếp.
+	l.exec(t, `UPDATE scan_task SET state = 'done', claim_id = NULL, claimed_until = NULL
+		WHERE task_id IN (SELECT task_id FROM ioc_retro WHERE value = $1)`, ipOne)
 	_, second := retroLot(t, l)
-	require.ElementsMatch(t, []string{ipOne, ipTwo}, []string{strings.Join(first, ","), strings.Join(second, ",")})
+	require.Equal(t, []string{ipOne}, first)
+	require.Equal(t, []string{ipTwo}, second)
 
 	l.addGap(t, ledger.IocRuleID, "manual", "active", mark.Add(-time.Hour), mark)
 	_, all := retroLot(t, l)
@@ -1167,6 +1185,7 @@ func TestIocRetroProgressByListAndMetric(t *testing.T) {
 	}
 	const week = 7 * 24 * time.Hour
 	api.imported(t, "A", 0, csvFile("value", ipOne))
+	l.claim(t, ledger.Backfill) // Việc của A đang được quét, nên lần nhập B có việc riêng (06.17 mục 22).
 	api.imported(t, "B", 0, csvFile("value", ipTwo))
 	l.exec(t, `UPDATE scan_task SET scan_from = $2 WHERE reason = 'ioc'
 		AND task_id IN (SELECT task_id FROM ioc_retro WHERE value = $1)`, ipTwo, mark.Add(-24*time.Hour))

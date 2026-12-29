@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sao lưu và khôi phục một database PostgreSQL của lab theo quy trình bảo trì có
 # kế hoạch: Agent Management (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
-# ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11) hoặc
-# Integration Service (06.22 mục 6.6).
+# ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11),
+# Integration Service (06.22 mục 6.6 và 44.3) hoặc Detection engine (06.16 mục
+# 11; 06.17 mục 27).
 #
 # Dùng:
 #   scripts/lab-restore.sh backup  <tệp.dump> [lệnh compose…]
@@ -12,7 +13,8 @@
 #
 # Biến môi trường:
 #   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định),
-#                        alert-management hoặc integration-service.
+#                        alert-management, integration-service hoặc
+#                        detection-engine.
 #   EDR_RESTORE_COMMANDS bắt buộc khi restore Agent Management (LLD 9.3 mục
 #                        10.3): cancel huỷ mọi lệnh đang chờ trong bản sao, dùng
 #                        khi không chắc; keep gửi tiếp lệnh còn hạn, KỂ CẢ lệnh
@@ -34,6 +36,22 @@
 # nhất 7 ngày). Cấu hình cũng lùi: sau đó soát trang Tích hợp (đích, công tắc,
 # mức tối thiểu). Lần gửi lại đang chạy trong bản sao sẽ chạy tiếp; huỷ nếu
 # không muốn. Tệp khoá mã hoá bí mật nằm ở volume riêng, không nằm trong bản sao.
+# Nguồn IoC khai sau lúc sao lưu mất cấu hình nhưng danh sách của nó còn ở
+# Detection engine: "edr-detection-engine ioc-source list" liệt kê danh sách của
+# mọi nguồn, danh sách nào không còn nguồn trên trang Tích hợp thì gỡ bằng
+# "ioc-source delete <source_id>" (06.17 mục 21.7).
+#
+# restore của Detection engine: cùng các bước đó. Mốc quét, sổ khớp và hàng chờ
+# gửi cùng lùi, nên phần kho sau lúc sao lưu được quét lại: không mất cảnh báo,
+# nhưng số lần của cảnh báo có thể cộng thêm. Luật, danh sách IoC nhập tay, thu
+# hồi và loại trừ làm sau lúc sao lưu thì mất; danh sách của nguồn đang bật được
+# nạp lại ở lần giao kế.
+#
+# Khôi phục cả ba về cùng một lúc thì làm Integration Service SAU CÙNG. Khôi phục
+# nó là bắt mọi nguồn đang bật kéo lại toàn bộ ngay và giao sang Detection engine.
+# Làm trước thì lần giao đó rơi vào Detection engine chưa lùi, rồi bản sao của
+# Detection engine xoá phần vừa giao: IoC nguồn phát hành sau lúc sao lưu vắng
+# tới chu kỳ kéo kế (make lab-ioc đã bắt được đúng lỗi này).
 #
 # restore của Agent Management, theo đúng thứ tự:
 #   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
@@ -83,8 +101,12 @@ case "$service" in
     db=edr_integration_service
     services=(integration-service) # Không dịch vụ nào khác đọc database này.
     ;;
+  detection-engine)
+    db=edr_detection_engine
+    services=(detection-engine) # Không dịch vụ nào khác đọc database này.
+    ;;
   *)
-    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management hoặc integration-service" >&2
+    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management, integration-service hoặc detection-engine" >&2
     exit 2
     ;;
 esac
@@ -190,6 +212,21 @@ if [[ "$service" == integration-service ]]; then
     "${compose[@]}" exec -T postgres sh -c \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1"' sh "$db"
   echo "✔ đã đánh dấu email đang chờ là có thể trùng"
+  # Bản chép nguồn IoC lùi theo bản sao lưu nên có thể còn thứ nguồn đã gỡ hay thu hồi sau đó: chỉ giao lại sau một
+  # lượt kéo toàn bộ (06.22 mục 44.3). Bắt buộc: thiếu nó thì kéo phần mới trên bản chép cũ có thể gỡ IoC còn hiệu lực.
+  # enabled_at và failing_since đặt lại để cảnh báo "Nguồn IoC đang hỏng" tính từ lúc khôi phục: giữ mốc của bản sao
+  # thì mọi nguồn đang bật bị báo hỏng ngay, trước lượt kéo đầu (mục 40). CASE giữ nguồn chưa bật lần nào là NULL.
+  # Test tích hợp đọc câu bắt đầu từ dòng "-- name:" tới dấu chấm phẩy đầu tiên.
+  # shellcheck disable=SC2016
+  "${compose[@]}" exec -T postgres sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1"' sh "$db" <<'SQL'
+-- name: mark_ioc_restored
+UPDATE ioc_source_state SET added_mark = '', full_id = NULL, next_pull_at = clock_timestamp(),
+  next_full_at = clock_timestamp(), held_since = NULL, held_current = NULL, held_removing = NULL,
+  held_full_id = NULL, held_stale = false, alerted_held = false, claim_id = NULL, claimed_until = NULL,
+  enabled_at = CASE WHEN enabled_at IS NOT NULL THEN clock_timestamp() END, failing_since = NULL;
+SQL
+  echo "✔ đã đánh dấu bản chép nguồn IoC phải kéo lại toàn bộ"
 fi
 if [[ "$service" == agent-management ]]; then
   # Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.

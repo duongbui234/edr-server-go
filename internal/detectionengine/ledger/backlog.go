@@ -31,6 +31,9 @@ type Backlog struct {
 	Iocs map[string]int
 	// Retro là tổng độ dài phần còn phải quét của các việc đối chiếu lùi đang chạy (06.17 mục 10).
 	Retro time.Duration
+	// RetroTasks là số việc đối chiếu lùi của IoC đang chờ hay chạy (06.17 mục 22, 28). Nguồn kéo hằng giờ phải nối
+	// vào việc đang chờ, nên số này tăng mãi là dấu hiệu việc lùi không kịp.
+	RetroTasks int
 }
 
 // Backlog đọc phần việc còn tồn. Trả lỗi khi PostgreSQL không trả lời; khi đó không
@@ -82,9 +85,10 @@ func (l *Ledger) Backlog(ctx context.Context) (Backlog, error) {
 		return Backlog{}, fmt.Errorf("đếm IoC đang hiệu lực: %w", err)
 	}
 	var retro float64 // Giây.
-	if err := l.db.QueryRowContext(ctx, `SELECT coalesce(sum(extract(epoch FROM t.scan_to - t.scan_from)), 0)::float8
+	if err := l.db.QueryRowContext(ctx, `SELECT coalesce(sum(extract(epoch FROM t.scan_to - t.scan_from)), 0)::float8,
+		  count(*) FILTER (WHERE t.reason = 'ioc')
 		FROM scan_task AS t WHERE t.kind = 'gap' AND t.state = 'active'
-		  AND EXISTS (SELECT 1 FROM ioc_retro AS r WHERE r.task_id = t.task_id)`).Scan(&retro); err != nil {
+		  AND EXISTS (SELECT 1 FROM ioc_retro AS r WHERE r.task_id = t.task_id)`).Scan(&retro, &b.RetroTasks); err != nil {
 		return Backlog{}, fmt.Errorf("cộng phần còn lại của đối chiếu lùi: %w", err)
 	}
 	b.Retro = time.Duration(retro * float64(time.Second))

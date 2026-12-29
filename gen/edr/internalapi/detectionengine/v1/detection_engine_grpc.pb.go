@@ -28,26 +28,28 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DetectionEngineService_ListRules_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ListRules"
-	DetectionEngineService_GetRule_FullMethodName            = "/edr.internal.detectionengine.v1.DetectionEngineService/GetRule"
-	DetectionEngineService_CreateRule_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/CreateRule"
-	DetectionEngineService_AddRuleVersion_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/AddRuleVersion"
-	DetectionEngineService_CheckQuery_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/CheckQuery"
-	DetectionEngineService_SetRuleMode_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/SetRuleMode"
-	DetectionEngineService_StartPreview_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/StartPreview"
-	DetectionEngineService_ListScans_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ListScans"
-	DetectionEngineService_ListMatches_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/ListMatches"
-	DetectionEngineService_CancelPreview_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/CancelPreview"
-	DetectionEngineService_ResolveGap_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/ResolveGap"
-	DetectionEngineService_StartRescan_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/StartRescan"
-	DetectionEngineService_ImportIocList_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/ImportIocList"
-	DetectionEngineService_ListIocLists_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocLists"
-	DetectionEngineService_ListIocEntries_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocEntries"
-	DetectionEngineService_RevokeIoc_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/RevokeIoc"
-	DetectionEngineService_ListIocExclusions_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocExclusions"
-	DetectionEngineService_AddIocExclusion_FullMethodName    = "/edr.internal.detectionengine.v1.DetectionEngineService/AddIocExclusion"
-	DetectionEngineService_RemoveIocExclusion_FullMethodName = "/edr.internal.detectionengine.v1.DetectionEngineService/RemoveIocExclusion"
-	DetectionEngineService_DeleteIocList_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteIocList"
+	DetectionEngineService_ListRules_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/ListRules"
+	DetectionEngineService_GetRule_FullMethodName             = "/edr.internal.detectionengine.v1.DetectionEngineService/GetRule"
+	DetectionEngineService_CreateRule_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/CreateRule"
+	DetectionEngineService_AddRuleVersion_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/AddRuleVersion"
+	DetectionEngineService_CheckQuery_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/CheckQuery"
+	DetectionEngineService_SetRuleMode_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/SetRuleMode"
+	DetectionEngineService_StartPreview_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/StartPreview"
+	DetectionEngineService_ListScans_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/ListScans"
+	DetectionEngineService_ListMatches_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/ListMatches"
+	DetectionEngineService_CancelPreview_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/CancelPreview"
+	DetectionEngineService_ResolveGap_FullMethodName          = "/edr.internal.detectionengine.v1.DetectionEngineService/ResolveGap"
+	DetectionEngineService_StartRescan_FullMethodName         = "/edr.internal.detectionengine.v1.DetectionEngineService/StartRescan"
+	DetectionEngineService_ImportIocList_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/ImportIocList"
+	DetectionEngineService_ListIocLists_FullMethodName        = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocLists"
+	DetectionEngineService_ListIocEntries_FullMethodName      = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocEntries"
+	DetectionEngineService_RevokeIoc_FullMethodName           = "/edr.internal.detectionengine.v1.DetectionEngineService/RevokeIoc"
+	DetectionEngineService_ListIocExclusions_FullMethodName   = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocExclusions"
+	DetectionEngineService_AddIocExclusion_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/AddIocExclusion"
+	DetectionEngineService_RemoveIocExclusion_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/RemoveIocExclusion"
+	DetectionEngineService_DeleteIocList_FullMethodName       = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteIocList"
+	DetectionEngineService_ApplySourceIocList_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/ApplySourceIocList"
+	DetectionEngineService_DeleteSourceIocList_FullMethodName = "/edr.internal.detectionengine.v1.DetectionEngineService/DeleteSourceIocList"
 )
 
 // DetectionEngineServiceClient is the client API for DetectionEngineService service.
@@ -135,14 +137,15 @@ type DetectionEngineServiceClient interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(ctx context.Context, in *StartRescanRequest, opts ...grpc.CallOption) (*StartRescanResponse, error)
-	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
-	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
-	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX 2.1 thành nội dung mới
+	// của một danh sách IoC (06.17 mục 3, 7, 19). Chỉ Administrator và SOC Analyst. Tệp sai
+	// không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
 	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
-	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
-	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
-	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
-	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	// danh sách, tên hay revision sai khuôn, format lạ; RESOURCE_EXHAUSTED (IOC_IMPORT_BUSY)
+	// khi bản này đang đọc một tệp STIX khác; ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+	// nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực; UNAVAILABLE
+	// (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi được. Lỗi nào thì danh
+	// sách cũ còn nguyên.
 	ImportIocList(ctx context.Context, in *ImportIocListRequest, opts ...grpc.CallOption) (*ImportIocListResponse, error)
 	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
 	// ListRules.
@@ -150,25 +153,28 @@ type DetectionEngineServiceClient interface {
 	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
 	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
 	ListIocEntries(ctx context.Context, in *ListIocEntriesRequest, opts ...grpc.CallOption) (*ListIocEntriesResponse, error)
-	// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
-	// có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
-	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
-	// phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
-	// sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
-	// chưa có luật Đối chiếu IoC, hoặc không ghi được.
+	// RevokeIoc thu hồi một giá trị. list_id là danh sách của một nguồn thì chỉ thu hồi ở
+	// danh sách đó; list_id rỗng hay là danh sách nhập từ tệp thì thu hồi ở mọi danh sách
+	// đang có giá trị (06.17 mục 3.4, 23). Danh sách tệp: tới lần nhập kế tiếp có lại giá
+	// trị. Danh sách nguồn: tới khi nguồn phát hành phiên bản mới hơn. Chỉ Administrator và
+	// SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+	// value không phải mã băm hay IP, list_id không phải UUID, hoặc thiếu lý do; NOT_FOUND
+	// (IOC_LIST_NOT_FOUND) khi không còn danh sách list_id, (IOC_NOT_FOUND) khi trong phạm
+	// vi đó không còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi chưa
+	// có luật Đối chiếu IoC, hoặc không ghi được.
 	RevokeIoc(ctx context.Context, in *RevokeIocRequest, opts ...grpc.CallOption) (*RevokeIocResponse, error)
 	// ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
 	// ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
 	ListIocExclusions(ctx context.Context, in *ListIocExclusionsRequest, opts ...grpc.CallOption) (*ListIocExclusionsResponse, error)
 	// AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
 	// hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
-	// IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+	// NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
 	// ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
 	// (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
 	AddIocExclusion(ctx context.Context, in *AddIocExclusionRequest, opts ...grpc.CallOption) (*AddIocExclusionResponse, error)
 	// RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
-	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
-	// khi giá trị không nằm trong danh sách loại trừ.
+	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, trừ phần list_id;
+	// IOC_NOT_FOUND khi giá trị không nằm trong danh sách loại trừ.
 	RemoveIocExclusion(ctx context.Context, in *RemoveIocExclusionRequest, opts ...grpc.CallOption) (*RemoveIocExclusionResponse, error)
 	// DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
 	// lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
@@ -177,6 +183,20 @@ type DetectionEngineServiceClient interface {
 	// nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
 	// IoC, hoặc không ghi được.
 	DeleteIocList(ctx context.Context, in *DeleteIocListRequest, opts ...grpc.CallOption) (*DeleteIocListResponse, error)
+	// ApplySourceIocList nhận cả danh sách IoC của một nguồn tin, do Integration Service giao (06.17 mục 21, Đ38). Luồng
+	// gồm một tin header đứng đầu rồi các tin chunk; tổng số giá trị phải đúng header.value_count. Detection engine so với
+	// danh sách của nguồn trong một giao dịch, giữ lại khi một nửa giá trị đang đối chiếu sẽ mất, rồi giao việc đối chiếu
+	// lùi cho giá trị mới có hiệu lực. Chỉ danh tính mTLS integration-service được gọi. Lỗi: INVALID_ARGUMENT khi header
+	// thiếu hay sai, thiếu hay thừa giá trị, hoặc một giá trị sai khuôn (cả lần giao bị từ chối, không ghi gì);
+	// FAILED_PRECONDITION (IOC_SOURCE_DELETED) khi nguồn đã bị xoá; ALREADY_EXISTS (IOC_LIST_NAME_TAKEN) khi một danh sách
+	// khác đã mang tên nguồn; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được.
+	ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse], error)
+	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
+	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
+	// actor vắng là lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là system/integration-service.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; PERMISSION_DENIED khi có actor mà vai trò không được đổi
+	// danh sách IoC hay thiếu địa chỉ; UNAVAILABLE khi không ghi được.
+	DeleteSourceIocList(ctx context.Context, in *DeleteSourceIocListRequest, opts ...grpc.CallOption) (*DeleteSourceIocListResponse, error)
 }
 
 type detectionEngineServiceClient struct {
@@ -387,6 +407,29 @@ func (c *detectionEngineServiceClient) DeleteIocList(ctx context.Context, in *De
 	return out, nil
 }
 
+func (c *detectionEngineServiceClient) ApplySourceIocList(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DetectionEngineService_ServiceDesc.Streams[0], DetectionEngineService_ApplySourceIocList_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ApplySourceIocListRequest, ApplySourceIocListResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionEngineService_ApplySourceIocListClient = grpc.ClientStreamingClient[ApplySourceIocListRequest, ApplySourceIocListResponse]
+
+func (c *detectionEngineServiceClient) DeleteSourceIocList(ctx context.Context, in *DeleteSourceIocListRequest, opts ...grpc.CallOption) (*DeleteSourceIocListResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSourceIocListResponse)
+	err := c.cc.Invoke(ctx, DetectionEngineService_DeleteSourceIocList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DetectionEngineServiceServer is the server API for DetectionEngineService service.
 // All implementations must embed UnimplementedDetectionEngineServiceServer
 // for forward compatibility.
@@ -472,14 +515,15 @@ type DetectionEngineServiceServer interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(context.Context, *StartRescanRequest) (*StartRescanResponse, error)
-	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
-	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
-	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV hay STIX 2.1 thành nội dung mới
+	// của một danh sách IoC (06.17 mục 3, 7, 19). Chỉ Administrator và SOC Analyst. Tệp sai
+	// không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
 	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
-	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
-	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
-	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
-	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	// danh sách, tên hay revision sai khuôn, format lạ; RESOURCE_EXHAUSTED (IOC_IMPORT_BUSY)
+	// khi bản này đang đọc một tệp STIX khác; ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+	// nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực; UNAVAILABLE
+	// (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi được. Lỗi nào thì danh
+	// sách cũ còn nguyên.
 	ImportIocList(context.Context, *ImportIocListRequest) (*ImportIocListResponse, error)
 	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
 	// ListRules.
@@ -487,25 +531,28 @@ type DetectionEngineServiceServer interface {
 	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
 	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
 	ListIocEntries(context.Context, *ListIocEntriesRequest) (*ListIocEntriesResponse, error)
-	// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
-	// có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
-	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
-	// phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
-	// sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
-	// chưa có luật Đối chiếu IoC, hoặc không ghi được.
+	// RevokeIoc thu hồi một giá trị. list_id là danh sách của một nguồn thì chỉ thu hồi ở
+	// danh sách đó; list_id rỗng hay là danh sách nhập từ tệp thì thu hồi ở mọi danh sách
+	// đang có giá trị (06.17 mục 3.4, 23). Danh sách tệp: tới lần nhập kế tiếp có lại giá
+	// trị. Danh sách nguồn: tới khi nguồn phát hành phiên bản mới hơn. Chỉ Administrator và
+	// SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+	// value không phải mã băm hay IP, list_id không phải UUID, hoặc thiếu lý do; NOT_FOUND
+	// (IOC_LIST_NOT_FOUND) khi không còn danh sách list_id, (IOC_NOT_FOUND) khi trong phạm
+	// vi đó không còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi chưa
+	// có luật Đối chiếu IoC, hoặc không ghi được.
 	RevokeIoc(context.Context, *RevokeIocRequest) (*RevokeIocResponse, error)
 	// ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
 	// ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
 	ListIocExclusions(context.Context, *ListIocExclusionsRequest) (*ListIocExclusionsResponse, error)
 	// AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
 	// hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
-	// IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+	// NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
 	// ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
 	// (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
 	AddIocExclusion(context.Context, *AddIocExclusionRequest) (*AddIocExclusionResponse, error)
 	// RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
-	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
-	// khi giá trị không nằm trong danh sách loại trừ.
+	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, trừ phần list_id;
+	// IOC_NOT_FOUND khi giá trị không nằm trong danh sách loại trừ.
 	RemoveIocExclusion(context.Context, *RemoveIocExclusionRequest) (*RemoveIocExclusionResponse, error)
 	// DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
 	// lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
@@ -514,6 +561,20 @@ type DetectionEngineServiceServer interface {
 	// nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
 	// IoC, hoặc không ghi được.
 	DeleteIocList(context.Context, *DeleteIocListRequest) (*DeleteIocListResponse, error)
+	// ApplySourceIocList nhận cả danh sách IoC của một nguồn tin, do Integration Service giao (06.17 mục 21, Đ38). Luồng
+	// gồm một tin header đứng đầu rồi các tin chunk; tổng số giá trị phải đúng header.value_count. Detection engine so với
+	// danh sách của nguồn trong một giao dịch, giữ lại khi một nửa giá trị đang đối chiếu sẽ mất, rồi giao việc đối chiếu
+	// lùi cho giá trị mới có hiệu lực. Chỉ danh tính mTLS integration-service được gọi. Lỗi: INVALID_ARGUMENT khi header
+	// thiếu hay sai, thiếu hay thừa giá trị, hoặc một giá trị sai khuôn (cả lần giao bị từ chối, không ghi gì);
+	// FAILED_PRECONDITION (IOC_SOURCE_DELETED) khi nguồn đã bị xoá; ALREADY_EXISTS (IOC_LIST_NAME_TAKEN) khi một danh sách
+	// khác đã mang tên nguồn; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC hoặc không ghi được.
+	ApplySourceIocList(grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]) error
+	// DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
+	// Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
+	// actor vắng là lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là system/integration-service.
+	// Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; PERMISSION_DENIED khi có actor mà vai trò không được đổi
+	// danh sách IoC hay thiếu địa chỉ; UNAVAILABLE khi không ghi được.
+	DeleteSourceIocList(context.Context, *DeleteSourceIocListRequest) (*DeleteSourceIocListResponse, error)
 	mustEmbedUnimplementedDetectionEngineServiceServer()
 }
 
@@ -583,6 +644,12 @@ func (UnimplementedDetectionEngineServiceServer) RemoveIocExclusion(context.Cont
 }
 func (UnimplementedDetectionEngineServiceServer) DeleteIocList(context.Context, *DeleteIocListRequest) (*DeleteIocListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteIocList not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) ApplySourceIocList(grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]) error {
+	return status.Error(codes.Unimplemented, "method ApplySourceIocList not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) DeleteSourceIocList(context.Context, *DeleteSourceIocListRequest) (*DeleteSourceIocListResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSourceIocList not implemented")
 }
 func (UnimplementedDetectionEngineServiceServer) mustEmbedUnimplementedDetectionEngineServiceServer() {
 }
@@ -966,6 +1033,31 @@ func _DetectionEngineService_DeleteIocList_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DetectionEngineService_ApplySourceIocList_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(DetectionEngineServiceServer).ApplySourceIocList(&grpc.GenericServerStream[ApplySourceIocListRequest, ApplySourceIocListResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionEngineService_ApplySourceIocListServer = grpc.ClientStreamingServer[ApplySourceIocListRequest, ApplySourceIocListResponse]
+
+func _DetectionEngineService_DeleteSourceIocList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSourceIocListRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DetectionEngineServiceServer).DeleteSourceIocList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DetectionEngineService_DeleteSourceIocList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DetectionEngineServiceServer).DeleteSourceIocList(ctx, req.(*DeleteSourceIocListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DetectionEngineService_ServiceDesc is the grpc.ServiceDesc for DetectionEngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1053,7 +1145,17 @@ var DetectionEngineService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "DeleteIocList",
 			Handler:    _DetectionEngineService_DeleteIocList_Handler,
 		},
+		{
+			MethodName: "DeleteSourceIocList",
+			Handler:    _DetectionEngineService_DeleteSourceIocList_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ApplySourceIocList",
+			Handler:       _DetectionEngineService_ApplySourceIocList_Handler,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "edr/internal/detectionengine/v1/detection_engine.proto",
 }

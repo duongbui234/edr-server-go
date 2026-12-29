@@ -11,6 +11,7 @@ const notConfigured = {
     state: "not_configured", last_success_at: null, last_error_code: "", last_error_at: null, failing_since: null,
     waiting_emails: 0, oldest_waiting_at: null, failed_24h: 0, stale: false, updated_at: null,
   },
+  ioc_sources: [] as object[],
 };
 
 // Thân GET /api/v1/integrations/smtp khi chưa ai khai máy chủ email.
@@ -39,6 +40,8 @@ async function mockAPI(page: Page, role: string, available: () => boolean | Prom
       await route.fulfill({ json: {
         version: 0, host: "", port: 0, min_severity: 0, enabled: false, ca: [], client_certificate: null, secret_readable: true,
       } });
+    } else if (path === "/api/v1/integrations/ioc-sources") {
+      await route.fulfill({ json: { sources: [] } }); // Mục Nguồn IoC có test riêng ở ioc-sources.spec.ts.
     } else if (path === "/api/v1/integrations/smtp") {
       calls.mail++; // Như trên.
       await route.fulfill({ json: noMailServer });
@@ -180,6 +183,8 @@ async function mockSIEM(page: Page, config: object) {
       await route.fulfill({ status: 204 });
     } else if (path === "/api/v1/integrations") {
       await route.fulfill({ json: server.overview });
+    } else if (path === "/api/v1/integrations/ioc-sources" && method === "GET") {
+      await route.fulfill({ json: { sources: [] } });
     } else if (path === "/api/v1/integrations/smtp" && method === "GET") {
       await route.fulfill({ json: server.mail });
     } else if (path === "/api/v1/integrations/smtp" && method === "PUT") {

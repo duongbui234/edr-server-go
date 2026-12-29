@@ -42,7 +42,7 @@ function Retro({ list }: { list: IocList }) {
 }
 
 // Các danh sách đang có. Tên là liên kết lọc bảng IoC bên dưới theo danh sách đó. onDelete vắng mặt với người
-// chỉ được xem.
+// chỉ được xem. Danh sách của nguồn TAXII không có nút xoá: lần giao kế sẽ tạo lại, nên chỗ đổi là trang Tích hợp.
 function Lists({ lists, onDelete }: { lists: readonly IocList[]; onDelete?: (list: IocList) => void }) {
   if (lists.length === 0) return <p role="status">Chưa có danh sách nào.</p>;
   return <div role="region" aria-label="Các danh sách IoC" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
@@ -56,17 +56,22 @@ function Lists({ lists, onDelete }: { lists: readonly IocList[]; onDelete?: (lis
       </thead>
       <tbody>
         {lists.map((list) => <tr key={list.list_id} className="border-t border-border align-top">
-          <td className="px-3 py-2.5 wrap-anywhere"><Link className="font-semibold text-primary underline" to={`/ioc?list_id=${list.list_id}`}>{list.name}</Link></td>
+          <td className="px-3 py-2.5 wrap-anywhere">
+            <Link className="font-semibold text-primary underline" to={`/ioc?list_id=${list.list_id}`}>{list.name}</Link>
+            {list.source_id && <p className="text-xs text-muted-foreground">
+              Nguồn TAXII · <Link className="text-primary underline" to="/integrations">Trang Tích hợp</Link>
+            </p>}
+          </td>
           <td className="px-3 py-2.5">{number.format(list.active)}</td>
           <td className="px-3 py-2.5">{number.format(list.expired)}</td>
           <td className="px-3 py-2.5">{number.format(list.revoked)}</td>
           <td className="px-3 py-2.5">{number.format(list.excluded)}</td>
           <td className="px-3 py-2.5"><Retro list={list} /></td>
-          <td className="max-w-56 px-3 py-2.5 wrap-anywhere">{list.file_name}</td>
+          <td className="max-w-56 px-3 py-2.5 wrap-anywhere">{list.file_name || "—"}</td>
           <td className="px-3 py-2.5 wrap-anywhere">{list.imported_by}</td>
           <td className="px-3 py-2.5">{machineTime(list.imported_at)}</td>
           {onDelete && <td className="px-3 py-2">
-            <Button variant="outline" aria-label={`Xoá danh sách ${list.name}`} onClick={() => onDelete(list)}>Xoá</Button>
+            {!list.source_id && <Button variant="outline" aria-label={`Xoá danh sách ${list.name}`} onClick={() => onDelete(list)}>Xoá</Button>}
           </td>}
         </tr>)}
       </tbody>
@@ -135,7 +140,7 @@ function Ioc() {
     {canWrite && items && <IocImportForm lists={items} onImported={() => client.invalidateQueries({ queryKey: ["ioc"] })} />}
     {!exact && entries}
     <IocExclusions onRemove={canWrite ? (value) => ask({ kind: "unexclude", value }) : undefined} />
-    {asking?.kind === "stop" && <StopIocDialog entry={asking.entry} onDone={done} onClose={dismiss} />}
+    {asking?.kind === "stop" && <StopIocDialog value={asking.entry.value} row={asking.entry} onDone={done} onClose={dismiss} />}
     {asking?.kind === "unexclude" && <UnexcludeDialog value={asking.value} onDone={done} onClose={dismiss} />}
     {asking?.kind === "delete" && <DeleteListDialog list={asking.list} onDone={done} onClose={dismiss} />}
   </section>;

@@ -960,8 +960,13 @@ services:
       # với địa chỉ người vận hành khai thêm.
       EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
       EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS: 172.30.243.0/24,${EDR_INTEGRATION_SERVICE_BLOCKED_CIDRS:-}
-      # Múi giờ của giờ viết trong email cảnh báo (LLD 06.22 mục 28); trống là Asia/Ho_Chi_Minh.
+      # Múi giờ của giờ viết trong email cảnh báo (LLD 06.22 mục 28) và của lượt kéo toàn bộ
+      # nguồn IoC lúc 01:00 (mục 39.3); trống là Asia/Ho_Chi_Minh.
       EDR_INTEGRATION_SERVICE_TIMEZONE: ${EDR_INTEGRATION_SERVICE_TIMEZONE:-Asia/Ho_Chi_Minh}
+      # Nơi giao danh sách IoC kéo được từ nguồn (mục 39.4), gọi bằng cặp khoá ở client/ của
+      # volume danh tính. Không depends_on: Detection engine dừng thì lượt kéo báo
+      # DETECTION_UNAVAILABLE rồi thử lại, phần còn lại của dịch vụ vẫn chạy.
+      EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR: detection-engine:8080
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       integration-service-migrate:
@@ -1067,6 +1072,34 @@ services:
     networks:
       external:
         aliases: [smtps.lab]
+
+  # Server TAXII 2.1 giả lập (LLD 06.22 mục 44.1): đóng vai server tin tình báo của tổ chức, tên taxii.lab cổng
+  # 443, chứng chỉ do make lab-env sinh. Lúc khởi động nó phục vụ một collection vài chỉ dấu, không đòi đăng
+  # nhập (internal/taxiisim.Sample):
+  #   https://taxii.lab/api/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/
+  # Đổi nội dung, phân trang, tài khoản và lỗi mà không dựng lại (tệp kịch bản theo taxiisim.Scenario):
+  #   scripts/compose.sh exec -T taxii-server /app/edr-taxii-sim set <kich-ban.json
+  taxii-server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/service.Dockerfile
+      target: edr-taxii-sim
+      args:
+        SERVICE: edr-taxii-sim
+    image: edr-taxii-sim:dev
+    volumes:
+      # taxii-tls nằm cạnh store-tls như receiver-tls; gắn từng tệp vì thư mục chỉ chủ máy mở được.
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../taxii-tls/server.crt:/etc/taxii-tls/server.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/../taxii-tls/server.key:/etc/taxii-tls/server.key:ro
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Chỉ ở mạng của tổ chức, như bộ nhận SIEM: không thấy kho hay dịch vụ nào của EDR. Cổng điều khiển nghe
+    # loopback của container nên chỉ lệnh exec ở trên tới được.
+    networks:
+      external:
+        aliases: [taxii.lab]
 
   # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
   # sở hữu bảng; dịch vụ dùng role runtime không sửa được dòng sổ khớp đã ghi.

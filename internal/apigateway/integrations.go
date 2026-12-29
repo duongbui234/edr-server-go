@@ -37,11 +37,12 @@ func (g *gateway) registerIntegrations() {
 	g.protected(http.MethodPost, integrations.SIEMResendCancelPath, integrations.IntegrationsWrite, g.cancelSIEMResend)
 }
 
-// integrationsJSON là thân GET /api/v1/integrations. Mỗi kết nối một khoá, để đợt sau
-// thêm nguồn IoC mà không đổi phần đang có.
+// integrationsJSON là thân GET /api/v1/integrations. Mỗi loại kết nối một khoá.
 type integrationsJSON struct {
 	SIEM siemStatusJSON  `json:"siem"` // Tình trạng gửi cảnh báo tới SIEM.
 	SMTP *smtpStatusJSON `json:"smtp"` // Tình trạng gửi email; null khi Integration Service bản cũ.
+	// IocSources là tình trạng mọi nguồn IoC, theo tên; [] khi chưa khai nguồn nào.
+	IocSources []iocSourceStatusJSON `json:"ioc_sources"`
 }
 
 // siemStatusJSON là SiemStatus ở REST. Trường giờ chưa có đi ra là null. Không có địa
@@ -143,7 +144,12 @@ func (g *gateway) getIntegrations(w http.ResponseWriter, r *http.Request, sessio
 		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, integrationsJSON{SIEM: body, SMTP: smtp})
+	sources, ok := toIocStatusJSON(out.GetIocSources())
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, integrationsJSON{SIEM: body, SMTP: smtp, IocSources: sources})
 }
 
 // optionalEventTime như eventTime, nhưng mốc vắng mặt đi ra là null thay vì năm 1970.

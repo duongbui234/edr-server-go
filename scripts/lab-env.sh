@@ -129,3 +129,25 @@ if [[ ! -d "$dir/mail-tls" ]]; then
   mv -T "$tls_stage" "$dir/mail-tls"
   echo "đã cấp chứng chỉ TLS của máy chủ thư giả trong $dir/mail-tls"
 fi
+
+# Chứng chỉ của server TAXII giả lập (LLD 06.22 mục 44.1): một CA riêng của "tổ chức" và một chứng chỉ tên
+# taxii.lab. EDR chỉ tin CA này khi Administrator nạp ca.crt vào nguồn IoC trên trang Tích hợp. Thư mục riêng,
+# cùng lý do với mail-tls.
+if [[ ! -d "$dir/taxii-tls" ]]; then
+  tls_stage="$(mktemp -d "$dir/.taxii-tls.XXXXXX")"
+  # Lần chạy lỗi không để lại bộ chứng chỉ dở; chạy trọn thì thư mục tạm đã đổi tên, không còn gì xoá.
+  trap 'rm -f "$tls_stage"/* 2>/dev/null; rmdir "$tls_stage" 2>/dev/null || true' EXIT
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+    -subj '/CN=EDR Lab TAXII CA' -addext 'basicConstraints=critical,CA:true,pathlen:0' \
+    -addext 'keyUsage=critical,keyCertSign' -keyout "$tls_stage/ca.key" -out "$tls_stage/ca.crt" 2>/dev/null
+  printf 'subjectAltName=DNS:taxii.lab\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\n' >"$tls_stage/server.ext"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -subj /CN=taxii.lab -keyout "$tls_stage/server.key" -out "$tls_stage/server.csr" 2>/dev/null
+  openssl x509 -req -in "$tls_stage/server.csr" -CA "$tls_stage/ca.crt" -CAkey "$tls_stage/ca.key" \
+    -CAcreateserial -days 365 -extfile "$tls_stage/server.ext" -out "$tls_stage/server.crt" 2>/dev/null
+  openssl verify -CAfile "$tls_stage/ca.crt" -verify_hostname taxii.lab -purpose sslserver "$tls_stage/server.crt" >/dev/null
+  rm "$tls_stage"/{ca.key,ca.srl,server.ext,server.csr}
+  chmod 0444 "$tls_stage"/* # User nonroot trong container của server TAXII chỉ cần đọc.
+  mv -T "$tls_stage" "$dir/taxii-tls"
+  echo "đã cấp chứng chỉ TLS của server TAXII giả lập trong $dir/taxii-tls"
+fi

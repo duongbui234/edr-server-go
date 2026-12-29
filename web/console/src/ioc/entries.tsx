@@ -8,7 +8,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { machineTime } from "../machines/contracts";
-import { entriesPath, entriesSchema, iocErrorMessage, iocKinds, iocStates, kindLabels, stateLabels, type IocEntry, type IocList } from "./contracts";
+import { entriesPath, entriesSchema, iocErrorMessage, iocKinds, iocStates, kindLabels, nothingToRevoke, stateLabels, type IocEntry, type IocList } from "./contracts";
 
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const columns = ["Giá trị", "Loại", "Tình trạng", "Mức độ", "Danh sách", "Hết hạn", "Khớp gần nhất", "Mô tả"];
@@ -111,8 +111,9 @@ export function IocEntries({ params, onApply, lists, onStop }: {
                   <td className="max-w-80 px-3 py-2.5 wrap-anywhere">{entry.description}</td>
                   {onStop && <td className="px-3 py-2">
                     {entry.state !== "excluded" && <Button variant="outline" className="whitespace-nowrap"
-                      aria-label={`Thu hồi hoặc loại trừ ${entry.value} trong ${entry.list_name}`} onClick={() => onStop(entry)}>
-                      Thu hồi hoặc loại trừ
+                      aria-label={`${nothingToRevoke(entry) ? "Loại trừ" : "Thu hồi hoặc loại trừ"} ${entry.value} trong ${entry.list_name}`}
+                      onClick={() => onStop(entry)}>
+                      {nothingToRevoke(entry) ? "Loại trừ" : "Thu hồi hoặc loại trừ"}
                     </Button>}
                   </td>}
                 </tr>)}

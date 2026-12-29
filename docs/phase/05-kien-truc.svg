@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="600" viewBox="0 0 1120 600" role="img" aria-labelledby="p5-kien-truc-title" aria-describedby="p5-kien-truc-desc">
+<title id="p5-kien-truc-title">EDR Server Phase 5 trong lab</title>
+<desc id="p5-kien-truc-desc">API Gateway kiểm quyền rồi gọi Alert Management cho quy tắc email và Integration Service cho cấu hình kết nối. Detection engine ghi cảnh báo lên topic alert; Alert Management và Integration Service cùng đọc. Alert Management giao email đã khớp cho Integration Service. Integration Service gửi CEF tới SIEM, thư tới máy chủ thư, kéo IoC từ server TAXII rồi giao danh sách cho Detection engine.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  .edge {stroke:var(--axis);stroke-width:1;fill:none;stroke-dasharray:3 4}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p5-kien-truc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1120" height="600" rx="14"/>
+<text x="560" y="36" class="heading">EDR Server Phase 5 trong lab</text>
+<path class="wire" d="M240 92 H317" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M520 92 H597" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M470 122 V166 H660 V207" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M500 122 V150 H560 V359" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M800 232 H980 V125" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M240 242 H317" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M520 242 H597" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M360 274 V359" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M450 362 V277" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M700 274 V359" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M320 395 H140 V277" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M400 428 V468 H260 V503" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M560 428 V503" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M720 428 V468 H860 V503" marker-end="url(#p5-kien-truc-tip)"/>
+<path class="wire" d="M800 395 H877" marker-end="url(#p5-kien-truc-tip)"/>
+<rect x="40" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="140" y="88" class="head">Trình duyệt</text>
+<text x="140" y="108" class="small">Web Console</text>
+<rect x="320" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="420" y="88" class="head">API Gateway</text>
+<text x="420" y="108" class="small">phiên, quyền</text>
+<rect x="600" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="700" y="88" class="head">Identity &amp; Access</text>
+<text x="700" y="108" class="small">quyền, kiểm toán</text>
+<rect x="880" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="980" y="88" class="head">Agent Management</text>
+<text x="980" y="108" class="small">cây nhóm</text>
+<rect x="40" y="210" width="200" height="64" rx="8" class="head-box"/>
+<text x="140" y="238" class="head">Detection engine</text>
+<text x="140" y="258" class="small">luật, danh sách IoC</text>
+<rect x="320" y="210" width="200" height="64" rx="8" class="note-box"/>
+<text x="420" y="238" class="">Redpanda</text>
+<text x="420" y="258" class="sub">topic alert, giữ 7 ngày</text>
+<rect x="600" y="210" width="200" height="64" rx="8" class="head-box"/>
+<text x="700" y="238" class="head">Alert Management</text>
+<text x="700" y="258" class="small">cảnh báo, quy tắc email</text>
+<rect x="320" y="362" width="480" height="66" rx="8" class="head-box"/>
+<text x="560" y="391" class="head">Integration Service</text>
+<text x="560" y="411" class="small">cấu hình, hàng chờ thư, nguồn IoC, gửi và kéo</text>
+<rect x="880" y="365" width="200" height="60" rx="8" class="note-box"/>
+<text x="980" y="391" class="">PostgreSQL</text>
+<text x="980" y="411" class="sub">của Integration Service</text>
+<rect x="160" y="506" width="200" height="60" rx="8" class="note-box"/>
+<text x="260" y="532" class="">SIEM</text>
+<text x="260" y="552" class="sub">lab: Filebeat</text>
+<rect x="460" y="506" width="200" height="60" rx="8" class="note-box"/>
+<text x="560" y="532" class="">Máy chủ thư</text>
+<text x="560" y="552" class="sub">lab: Mailpit</text>
+<rect x="760" y="506" width="200" height="60" rx="8" class="note-box"/>
+<text x="860" y="532" class="">Server TAXII 2.1</text>
+<text x="860" y="552" class="sub">lab: taxii-server</text>
+<text x="660" y="160" class="label">quy tắc email</text>
+<text x="524" y="312" class="label">cấu hình</text>
+<text x="900" y="224" class="label">cây nhóm</text>
+<text x="360" y="312" class="label">cảnh báo</text>
+<text x="458" y="340" class="label">tình trạng hỏng</text>
+<text x="700" y="312" class="label">email đã khớp</text>
+<text x="140" y="340" class="label">danh sách IoC</text>
+<text x="270" y="462" class="label">CEF, syslog TLS</text>
+<text x="562" y="462" class="label">SMTP, TLS</text>
+<text x="850" y="462" class="label">kéo IoC, HTTPS</text>
+<path class="edge" d="M40 488 H1080"/>
+<text x="1040" y="583" class="sub">ngoài EDR</text>
+</svg>

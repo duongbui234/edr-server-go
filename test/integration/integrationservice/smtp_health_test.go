@@ -198,6 +198,9 @@ func TestSmtpAlertsAgainOnlyAfterFiveHealthyMinutes(t *testing.T) {
 	h.server.Change(func(c *smtptest.Config) { c.Drop = "" })
 	h.advance(t, 6*time.Minute) // Tới nhịp thăm dò: lượt này được.
 	h.waitColumn(t, "link_failing_since", false)
+	// Thăm dò và theo dõi là hai vòng riêng: chờ vòng theo dõi ghi mốc khoẻ rồi mới đẩy đồng hồ,
+	// không thì 5 phút khoẻ tính từ sau lượt đẩy và đợt hỏng sau không được báo.
+	h.waitColumn(t, "healthy_since", true)
 	h.advance(t, 6*time.Minute) // Khoẻ liền hơn 5 phút.
 
 	h.server.Change(func(c *smtptest.Config) { c.Drop = smtptest.Greeting })

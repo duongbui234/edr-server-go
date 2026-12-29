@@ -228,6 +228,34 @@ func TestDialRefusesZonedAddresses(t *testing.T) {
 	}
 }
 
+// unready là chính sách chưa nhận ra mạng quanh nó, như EDRPolicy lúc kho chưa phân giải được.
+type unready struct{}
+
+func (unready) Check(netip.Addr) error {
+	return &outbound.Error{Code: contract.CodePolicyUnready, Err: io.ErrNoProgress}
+}
+
+// TestBlockedOnlyWhenNothingCouldBeReached: lúc lưu chỉ từ chối khi chắc chắn không nối được,
+// còn tên chưa phân giải được hay chính sách chưa sẵn sàng thì để lần nối quyết.
+func TestBlockedOnlyWhenNothingCouldBeReached(t *testing.T) {
+	t.Parallel()
+	dialer := outbound.NewDialer(outbound.FixedPolicy{})
+	dialer.Resolver = tlstest.NewResolver(func(name string) []netip.Addr {
+		return map[string][]netip.Addr{
+			"chan.example":     {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")},
+			"mot-phan.example": {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("10.0.0.1")},
+			"tot.example":      {netip.MustParseAddr("10.0.0.1")},
+		}[name]
+	})
+	for host, want := range map[string]bool{
+		"127.0.0.1": true, "169.254.169.254": true, "::1": true, "chan.example": true,
+		"10.1.2.3": false, "mot-phan.example": false, "tot.example": false, "khong-co.example": false,
+	} {
+		require.Equal(t, want, dialer.Blocked(t.Context(), host), host)
+	}
+	require.False(t, outbound.NewDialer(unready{}).Blocked(t.Context(), "127.0.0.1"))
+}
+
 // portOf trả cổng của listener.
 func portOf(t *testing.T, listener net.Listener) uint16 {
 	t.Helper()

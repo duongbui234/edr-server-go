@@ -35,8 +35,9 @@ message GetOverviewRequest {
 }
 
 message GetOverviewResponse {
-  SiemStatus siem = 1; // Tình trạng kết nối SIEM. Đợt 3 thêm nguồn IoC.
+  SiemStatus siem = 1; // Tình trạng kết nối SIEM.
   SmtpStatus smtp = 2; // Tình trạng máy chủ email.
+  repeated IocSourceStatus ioc_sources = 3; // Mọi nguồn IoC, theo tên; không có URL hay tài khoản.
 }
 
 // Tình trạng mà người dùng thấy, suy từ cấu hình và siem_status.
@@ -173,4 +174,44 @@ message SmtpStatus {
   uint64 failed_24h = 8; // Thư "không gửi được" trong 24 giờ.
   bool stale = 9; // smtp_status.updated_at cũ quá 1 phút: số trên đã cũ. Chưa khai thì luôn false.
   optional google.protobuf.Timestamp updated_at = 10; // smtp_status.updated_at: giờ của các số trên; vắng khi chưa khai.
+}
+
+// Trạng thái của một nguồn (mục 38.1).
+enum IocSourceState {
+  IOC_SOURCE_STATE_UNSPECIFIED = 0; // Không có trong phản hồi.
+  IOC_SOURCE_STATE_DECLARED = 1; // Vừa khai, chưa kéo thử.
+  IOC_SOURCE_STATE_TESTED = 2; // Đã kéo thử, chưa bật lần nào.
+  IOC_SOURCE_STATE_ENABLED = 3; // Đang bật.
+  IOC_SOURCE_STATE_DISABLED = 4; // Đang tắt; IoC đã có còn hiệu lực tới hạn.
+}
+
+message IocSourceStatus {
+  string source_id = 1; // Để mở cấu hình và nối với danh sách ở trang IoC.
+  string name = 2; // Tên nguồn, cũng là tên danh sách IoC của nó.
+  IocSourceState state = 3; // Vòng đời của nguồn; đang hỏng hay chờ xác nhận là tình trạng kèm theo, không nằm ở đây.
+  optional google.protobuf.Timestamp last_ok_at = 4; // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
+  optional google.protobuf.Timestamp last_attempt_at = 5; // Lần gần nhất vòng kéo nhận nguồn này; vắng khi chưa lần nào.
+  string last_error_code = 6; // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
+  optional google.protobuf.Timestamp last_error_at = 7; // Giờ của lỗi ở last_error_code; vắng khi không có lỗi.
+  optional google.protobuf.Timestamp failing_since = 8; // Vắng khi đang khoẻ.
+  uint32 indicators = 9; // Số chỉ dấu nguồn đang có.
+  uint32 accepted = 10; // Số giá trị chưa hết hạn đã nhận.
+  uint32 in_list = 11; // Số đang nằm trong danh sách.
+  uint32 dropped = 12; // Bị bỏ vì trần.
+  repeated IocSkipped skipped = 13; // Số bỏ qua theo lý do (06.17 mục 18.2).
+  optional IocHeldPull held = 14; // Vắng khi không có bản chờ.
+}
+
+// Số bỏ qua của một lý do.
+message IocSkipped {
+  string code = 1; // Mã lý do ở 06.17 mục 18.2, hoặc EXPIRED.
+  uint32 count = 2; // Số chỉ dấu hay giá trị bị bỏ.
+}
+
+// Bản kéo đang chờ xác nhận (mục 39.5).
+message IocHeldPull {
+  string pull_id = 1; // Gửi lại khi xác nhận hay bỏ.
+  uint32 current = 2; // Số đang được đối chiếu lúc bị giữ.
+  uint32 would_remove = 3; // Số sẽ mất nếu xác nhận.
+  google.protobuf.Timestamp since = 4; // Lúc bắt đầu chờ.
 }

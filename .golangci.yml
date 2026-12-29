@@ -110,6 +110,16 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        taxiisim:
+          # Server TAXII giả lập của lab là công cụ test đóng vai server tin tình báo của tổ chức: chỉ biết
+          # giao thức TAXII, không import gì của EDR Server, kể cả hợp đồng (LLD 06.22 mục 44.1).
+          files: ["**/internal/taxiisim/**", "**/cmd/edr-taxii-sim/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go
+              desc: server TAXII giả lập không dùng mã nào của EDR Server
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/taxiisim
         eventread:
           # Thư viện đọc kho sự kiện dùng chung, không phải container (ADR 0001,
           # mục "Thư viện chỉ đọc dùng chung"): không biết container nào.
@@ -134,6 +144,16 @@ linters:
               desc: thư viện dịch truy vấn không dùng gói nào khác của repo (ADR 0001)
           allow:
             - github.com/duongbui234/edr-server-go/internal/pipe
+        iocread:
+          # Thư viện đọc và chuẩn hoá IoC, không phải container (ADR 0001, LLD
+          # 06.17 mục 18.1): không biết kho, không biết container nào.
+          files: ["**/internal/iocread/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: thư viện đọc IoC không dùng gói nào khác của repo (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/iocread
         event-search:
           # Event Search chỉ dùng RPC nội bộ, hợp đồng và thư viện nền.
           files: ["**/internal/eventsearch/**", "**/cmd/edr-event-search/**"]
@@ -171,6 +191,7 @@ linters:
               desc: Integration Service không import code của container khác (ADR 0001)
           allow:
             - github.com/duongbui234/edr-server-go/internal/integrationservice
+            - github.com/duongbui234/edr-server-go/internal/iocread # đọc chỉ dấu của nguồn TAXII như khi nhập tệp
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
@@ -186,6 +207,7 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/detectionengine
             - github.com/duongbui234/edr-server-go/internal/eventread # thư viện chỉ đọc dùng chung với Event Search
             - github.com/duongbui234/edr-server-go/internal/pipe # dịch truy vấn của luật
+            - github.com/duongbui234/edr-server-go/internal/iocread # đọc và chuẩn hoá IoC người dùng nhập
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen

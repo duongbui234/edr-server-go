@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	detectionv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
@@ -88,8 +89,16 @@ type Config struct {
 	// nối tới (chính là máy chủ EDR), và là tên EHLO, Message-ID, gốc liên kết trong thư.
 	// Rỗng thì bỏ phần chặn đó và không bật được việc gửi email.
 	ConsoleOrigin string `env:"EDR_API_GATEWAY_ORIGIN"`
-	// Timezone: tên múi giờ IANA của giờ ghi trong thư email (06.22 mục 28). Sai thì không
-	// khởi động. Rỗng hay không đặt là Asia/Ho_Chi_Minh.
+	// DetectionEngineAddr: địa chỉ gRPC của Detection engine, nơi vòng kéo giao danh sách IoC
+	// của nguồn (06.22 mục 39.4). Rỗng thì nguồn vẫn khai, kéo thử và bật được, nhưng mọi lượt
+	// kéo báo DETECTION_UNAVAILABLE.
+	DetectionEngineAddr string `env:"EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR"`
+	// InternalClientCertFile, InternalClientKeyFile: cặp khoá để GỌI Detection engine; cặp ở trên
+	// chỉ dùng làm server. Chỉ đọc khi DetectionEngineAddr khác rỗng.
+	InternalClientCertFile string `env:"EDR_INTEGRATION_SERVICE_INTERNAL_CLIENT_CERT_FILE" envDefault:"/etc/edr/internal-tls/client/tls.crt"`
+	InternalClientKeyFile  string `env:"EDR_INTEGRATION_SERVICE_INTERNAL_CLIENT_KEY_FILE" envDefault:"/etc/edr/internal-tls/client/tls.key"`
+	// Timezone: tên múi giờ IANA của giờ ghi trong thư email (06.22 mục 28) và của lượt kéo toàn
+	// bộ nguồn IoC lúc 01:00 (mục 39.3). Sai thì không khởi động. Rỗng hay không đặt là Asia/Ho_Chi_Minh.
 	Timezone string `env:"EDR_INTEGRATION_SERVICE_TIMEZONE" envDefault:"Asia/Ho_Chi_Minh"`
 }
 
@@ -112,7 +121,7 @@ func (cfg Config) validate() error {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp danh
-// tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng gửi kiểm toán → nhận ra mạng
+// tính mTLS và kết nối tới Detection engine → mở PostgreSQL → dựng client Redpanda và vòng gửi kiểm toán → nhận ra mạng
 // EDR cho chính sách địa chỉ → mở cổng gRPC → đăng ký kiểm tra sẵn sàng → chạy cổng
 // gRPC tới khi có tín hiệu dừng.
 //
@@ -136,6 +145,24 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	identity, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
+	}
+	var (
+		iocDetection SourceListReceiver // nil khi chưa khai địa chỉ Detection engine.
+		others       []*mtls.Identity   // Cặp khoá gọi đi, để số đo báo cặp hết hạn sớm nhất.
+	)
+	if cfg.DetectionEngineAddr != "" {
+		caller, err := mtls.Load(cfg.InternalCAFile, cfg.InternalClientCertFile, cfg.InternalClientKeyFile, Name)
+		if err != nil {
+			return fmt.Errorf("cặp khoá gọi Detection engine (ca provision-internal cấp): %w", err)
+		}
+		others = append(others, caller)
+		// Chưa nối ngay: Detection engine chưa lên thì phần còn lại của dịch vụ vẫn chạy.
+		conn, err := caller.Dial(cfg.DetectionEngineAddr, mtls.DetectionEngine)
+		if err != nil {
+			return fmt.Errorf("EDR_INTEGRATION_SERVICE_DETECTION_ENGINE_ADDR: %w", err)
+		}
+		defer func() { _ = conn.Close() }() // Chạy sau khi vòng kéo đã dừng.
+		iocDetection = detectionv1.NewDetectionEngineServiceClient(conn)
 	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -224,7 +251,22 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		SecretKeyDir:  cfg.SecretKeyDir,  // Volume khoá bí mật.
 		ConsoleOrigin: cfg.ConsoleOrigin, // Tên EHLO.
 	})
+	// Số đo edr_ioc_source_*, chung cho kéo thử và vòng kéo.
+	iocMetrics := NewIocMetrics(rt.Metrics)
+	// Vòng kéo nguồn IoC (06.22 mục 39), tách hẳn SIEM và email: nguồn treo không làm chậm hai phần đó.
+	iocLoop := NewIocLoop(store, IocLoopOptions{
+		Log:          rt.Log,             // Logger đã gắn tên dịch vụ.
+		SecretKeyDir: cfg.SecretKeyDir,   // Volume khoá bí mật.
+		Policy:       policy,             // Chung với SIEM: chặn mạng và máy chủ EDR.
+		Detection:    iocDetection,       // nil: mọi lượt báo DETECTION_UNAVAILABLE.
+		Location:     zone,               // Giờ kéo toàn bộ 01:00.
+		Now:          time.Now,           // Đồng hồ thật.
+		Metrics:      iocMetrics,         // Số đo edr_ioc_source_*.
+		StopTimeout:  cfg.DrainTimeout(), // Dừng cùng lúc với cổng gRPC.
+	})
 	server := NewGRPCServer(store, identity, ServerOptions{
+		Lifetime:         ctx,                  // Bị huỷ khi nhận tín hiệu dừng.
+		StopTimeout:      cfg.DrainTimeout(),   // Cùng ngân sách với cổng gRPC.
 		Log:              rt.Log,               // Logger đã gắn tên dịch vụ.
 		SecretKeyDir:     cfg.SecretKeyDir,     // Volume khoá bí mật.
 		SecretKeyVersion: cfg.SecretKeyVersion, // Phiên bản khoá cho bí mật mới.
@@ -241,12 +283,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		ConsoleOrigin: cfg.ConsoleOrigin,  // Điều kiện để bật email.
 		SmtpChanged:   emailHealth.Notify, // Lưu xong thì thăm dò ngay.
 		EmailQueued:   emailSender.Queued, // Nhận xong thì gửi ngay.
+		IocMetrics:    iocMetrics,         // Đếm lượt kéo thử.
+		Detection:     iocDetection,       // Áp bản kéo chờ; nil: trả chưa dùng được.
 	})
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics, others...)
 	rt.Health.Add("postgres", newStoreReadiness(db.PingContext, time.Now).Check)
 
 	// Các việc nền cùng dừng khi ctx bị huỷ. Chờ tất cả xong rồi mới đóng client và
@@ -261,6 +305,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { emailHealth.Run(ctx) })
 	// Khi dừng, luồng gửi email chờ lượt đang dở trong phần drain của ngân sách dừng.
 	workers.Go(func() { emailSender.Run(ctx) })
+	// Khi dừng, lượt kéo đang chạy bị cắt và nhả việc; không tính là hỏng.
+	workers.Go(func() { iocLoop.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -314,6 +360,13 @@ func rpcPolicy() mtls.RPCPolicy {
 		integrationv1.EmailAdminService_GetEmailHistoryItem_FullMethodName: {mtls.APIGateway}, // Một dòng lịch sử.
 		integrationv1.EmailAdminService_GetEmailRuleHealth_FullMethodName:  {mtls.APIGateway}, // Tình trạng theo quy tắc.
 
+		integrationv1.IocSourceService_ListIocSources_FullMethodName:      {mtls.APIGateway}, // Cấu hình các nguồn IoC.
+		integrationv1.IocSourceService_SaveIocSource_FullMethodName:       {mtls.APIGateway}, // Khai và sửa.
+		integrationv1.IocSourceService_TestIocSource_FullMethodName:       {mtls.APIGateway}, // Kéo thử.
+		integrationv1.IocSourceService_SetIocSourceEnabled_FullMethodName: {mtls.APIGateway}, // Bật, tắt.
+		integrationv1.IocSourceService_DeleteIocSource_FullMethodName:     {mtls.APIGateway}, // Xoá.
+		integrationv1.IocSourceService_DecideIocPull_FullMethodName:       {mtls.APIGateway}, // Áp hoặc bỏ bản kéo chờ.
+
 		integrationv1.EmailDeliveryService_DeliverEmailMatches_FullMethodName:   {mtls.AlertManagement}, // Giao cảnh báo.
 		integrationv1.EmailDeliveryService_ReconcileEmailMatches_FullMethodName: {mtls.AlertManagement}, // Đối soát.
 	}
@@ -340,6 +393,7 @@ func NewGRPCServer(store *Store, identity *mtls.Identity, options ServerOptions)
 	integrationv1.RegisterIntegrationServiceServer(server, handlers)
 	integrationv1.RegisterEmailAdminServiceServer(server, emailAdmin{Server: handlers})       // Cấu hình máy chủ email.
 	integrationv1.RegisterEmailDeliveryServiceServer(server, emailDelivery{Server: handlers}) // Cảnh báo cần gửi.
+	integrationv1.RegisterIocSourceServiceServer(server, iocSourceAdmin{Server: handlers})    // Nguồn IoC.
 	return server
 }
 

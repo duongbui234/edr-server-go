@@ -174,7 +174,7 @@ SOC nhận mã băm của `C:\Users\Public\update.bin`, tệp mà Agent giả l�
 3. [`ImportIocList`](../../internal/detectionengine/ledger/ioc.go) ghi trong một giao dịch: nội dung mới của danh sách, việc đối chiếu lùi cho các giá trị mới có hiệu lực, và kiểm toán. Đứt giữa chừng thì danh sách giữ nguyên.
 4. Luật hệ thống **Đối chiếu IoC** đi cùng đường quét với luật lọc. [`Indicators`](../../internal/detectionengine/ledger/iocmatch.go) chọn giá trị cần tìm, [`ScanIocs`](../../internal/eventread/ioc.go) lọc theo `ioc_keys` rồi so lại giá trị đầy đủ. Phần 7 ngày đã qua được đọc thành việc đối chiếu lùi, không chặn lát mới.
 5. Cảnh báo gộp theo (IoC, Máy, ngày phát hiện). Mã băm mức Cao, IP mức Trung bình, cột `severity` ghi đè được. Một IoC quá ồn chỉ bị hạ trần của riêng nó; kết quả đầu của mỗi cảnh báo không bị trần ngày nào bỏ ([06.17 mục 5.4](../06-thiet-ke-chi-tiet/17-ioc.md)).
-6. Từ chi tiết cảnh báo, **Mở IoC** đi tới dòng của giá trị đó; thu hồi hoặc loại trừ ([`RevokeIoc`, `AddIocExclusion`](../../internal/detectionengine/ledger/ioc.go)) làm lượt quét sau không báo giá trị ấy nữa. Cảnh báo đã tạo giữ nguyên.
+6. Từ chi tiết cảnh báo, **Mở IoC** đi tới dòng của giá trị đó; thu hồi hoặc loại trừ ([`RevokeIoc`, `AddIocExclusion`](../../internal/detectionengine/ledger/ioc.go)) làm lượt quét sau không báo giá trị ấy nữa. Cảnh báo đã tạo giữ nguyên. Từ Phase 5, thu hồi ở dòng của danh sách do nguồn TAXII giao chỉ có tác dụng ở danh sách đó; danh sách khác còn giá trị thì vẫn báo ([06.17 mục 23](../06-thiet-ke-chi-tiet/17-ioc.md#23-thu-hồi-ở-danh-sách-của-nguồn-q10-đ53)).
 
 ### 4.3. Bản ghi kiểm toán về một chỗ
 

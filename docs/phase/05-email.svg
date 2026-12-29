@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="769" viewBox="0 0 1180 769" role="img" aria-labelledby="p5-email-title" aria-describedby="p5-email-desc">
+<title id="p5-email-title">Từ cảnh báo tới hộp thư</title>
+<desc id="p5-email-desc">Alert Management ghi cảnh báo và dòng khớp quy tắc trong một giao dịch, giao cho Integration Service; Integration Service lưu một mục cho mỗi cảnh báo và người nhận, dựng thư lúc gửi và ghi kết quả.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  .edge {stroke:var(--axis);stroke-width:1;fill:none;stroke-dasharray:3 4}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p5-email-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1180" height="769" rx="14"/>
+<text x="590" y="36" class="heading">Từ cảnh báo tới hộp thư</text>
+<path class="axis" d="M130 104 V755"/>
+<path class="axis" d="M436 104 V755"/>
+<path class="axis" d="M742 104 V755"/>
+<path class="axis" d="M1048 104 V755"/>
+<rect x="30" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="130" y="77" class="head">Redpanda</text>
+<text x="130" y="97" class="small">topic alert</text>
+<rect x="336" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="436" y="77" class="head">Alert Management</text>
+<text x="436" y="97" class="small">PostgreSQL riêng</text>
+<rect x="642" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="742" y="77" class="head">Integration Service</text>
+<text x="742" y="97" class="small">hàng chờ thư</text>
+<rect x="948" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="1048" y="77" class="head">Máy chủ thư</text>
+<text x="1048" y="97" class="small">SMTP, TLS</text>
+<text x="283" y="166" class="label">bản tin cảnh báo</text>
+<path class="wire" d="M143 174 H433" marker-end="url(#p5-email-tip)"/>
+<circle cx="130" cy="174" r="11" class="step"/><text x="130" y="179" class="number">1</text>
+<rect x="324" y="192" width="224" height="54" rx="8" class="note-box"/>
+<text x="436" y="213" class="sub">một giao dịch: cảnh báo,</text>
+<text x="436" y="232" class="sub">xét quy tắc, dòng khớp</text>
+<circle cx="324" cy="194" r="11" class="step"/><text x="324" y="199" class="number">2</text>
+<text x="589" y="274" class="label">DeliverEmailMatches</text>
+<path class="wire" d="M449 282 H739" marker-end="url(#p5-email-tip)"/>
+<circle cx="436" cy="282" r="11" class="step"/><text x="436" y="287" class="number">3</text>
+<rect x="630" y="300" width="224" height="54" rx="8" class="note-box"/>
+<text x="742" y="321" class="sub">một mục cho mỗi cảnh</text>
+<text x="742" y="340" class="sub">báo và người nhận</text>
+<circle cx="630" cy="302" r="11" class="step"/><text x="630" y="307" class="number">4</text>
+<text x="589" y="382" class="label">đã lưu bền</text>
+<path class="wire reply" d="M729 390 H439" marker-end="url(#p5-email-tip)"/>
+<circle cx="742" cy="390" r="11" class="step"/><text x="742" y="395" class="number">5</text>
+<rect x="630" y="408" width="224" height="54" rx="8" class="note-box"/>
+<text x="742" y="429" class="sub">giành một cặp (quy tắc,</text>
+<text x="742" y="448" class="sub">địa chỉ), dựng thư lúc gửi</text>
+<circle cx="630" cy="410" r="11" class="step"/><text x="630" y="415" class="number">6</text>
+<text x="895" y="490" class="label">MAIL, RCPT, DATA</text>
+<path class="wire" d="M755 498 H1045" marker-end="url(#p5-email-tip)"/>
+<circle cx="742" cy="498" r="11" class="step"/><text x="742" y="503" class="number">7</text>
+<rect x="630" y="516" width="224" height="54" rx="8" class="note-box"/>
+<text x="742" y="537" class="sub">ghi lượt là chưa rõ</text>
+<text x="742" y="556" class="sub">trước dấu chấm cuối</text>
+<circle cx="630" cy="518" r="11" class="step"/><text x="630" y="523" class="number">8</text>
+<text x="895" y="598" class="label">dấu chấm cuối</text>
+<path class="wire" d="M755 606 H1045" marker-end="url(#p5-email-tip)"/>
+<circle cx="742" cy="606" r="11" class="step"/><text x="742" y="611" class="number">9</text>
+<text x="895" y="642" class="label">250 đã nhận</text>
+<path class="wire reply" d="M1035 650 H745" marker-end="url(#p5-email-tip)"/>
+<circle cx="1048" cy="650" r="11" class="step"/><text x="1048" y="655" class="number">10</text>
+<rect x="630" y="668" width="224" height="73" rx="8" class="note-box"/>
+<text x="742" y="689" class="sub">ghi đã gửi; chết trước đó</text>
+<text x="742" y="708" class="sub">thì gửi lại và ghi</text>
+<text x="742" y="727" class="sub">là có thể trùng</text>
+<circle cx="630" cy="670" r="11" class="step"/><text x="630" y="675" class="number">11</text>
+</svg>
