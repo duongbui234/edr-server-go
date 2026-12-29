@@ -175,7 +175,7 @@ class UploadServer {
   packages: object[] = []; // Gói trong kho.
   parts: number[] = []; // Vị trí của mọi phần đã tới, kể cả phần bị ngắt.
   reject?: { error_code: string; error_detail: string }; // Đặt thì từ chối gói ngay phần đầu.
-  offline = false; // Bật thì mọi phần bị đứt mạng.
+  offlineFrom = Infinity; // Phần từ vị trí này trở đi bị đứt mạng. Đặt trước khi gửi, để không đua với trang.
   hold?: { offset: number; until: Promise<void> }; // Phần ở offset đứng chờ tới khi until xong, để nhìn được lúc đang gửi.
 
   store = () => ({ json: { ...emptyStore, packages: this.packages, uploads: this.upload ? [this.upload] : [] } });
@@ -189,7 +189,7 @@ class UploadServer {
       const offset = Number(new URL(request.url()).searchParams.get("offset"));
       this.parts.push(offset);
       if (this.hold?.offset === offset) await this.hold.until;
-      if (this.offline) return route.abort("internetdisconnected");
+      if (offset >= this.offlineFrom) return route.abort("internetdisconnected");
       expect(request.headers()["content-type"]).toBe("application/octet-stream");
       expect(offset).toBe(this.upload!.received_bytes);
       const received = offset + request.postDataBuffer()!.length;
@@ -258,10 +258,9 @@ test("Gói bị từ chối thì dừng ngay ở phần đầu và nói rõ vì 
 test("Mất mạng thì tự gửi lại đủ lượt, rồi hiện Gửi tiếp và đi tiếp từ chỗ đã gửi", async ({ page }) => {
   await page.clock.install();
   const server = new UploadServer();
+  server.offlineFrom = partBytes; // Phần đầu tới nơi, phần thứ hai thì không.
   await openStore(page, server);
   await pick(page, "Nhập gói");
-  await expect.poll(() => server.parts.length).toBeGreaterThan(0);
-  server.offline = true;
   // Đồng hồ giả của trang chạy nhanh qua các lần chờ 1, 2, 4, 8, 16, 30 giây.
   const resume = page.getByRole("button", { name: "Gửi tiếp", exact: true });
   await expect(async () => {
@@ -269,9 +268,8 @@ test("Mất mạng thì tự gửi lại đủ lượt, rồi hiện Gửi tiế
     await expect(resume).toBeVisible({ timeout: 100 });
   }).toPass();
   await expect(page.getByRole("alert")).toHaveText("Chưa gửi được tới EDR Server. Kiểm tra mạng rồi thử lại; phần đã gửi vẫn còn.");
-  const stoppedAt = server.upload!.received_bytes;
-  expect(server.parts.filter((offset) => offset === stoppedAt)).toHaveLength(7); // Lần đầu và sáu lần gửi lại.
-  server.offline = false;
+  expect(server.parts).toEqual([0, ...Array<number>(7).fill(partBytes)]); // Phần thứ hai: lần đầu và sáu lần gửi lại.
+  server.offlineFrom = Infinity;
   server.parts = [];
   await resume.click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -279,7 +277,7 @@ test("Mất mạng thì tự gửi lại đủ lượt, rồi hiện Gửi tiế
     await page.clock.runFor(1_000);
     await expect(page.getByText("Gói Agent 1.1.0: Đã nhập.")).toBeVisible({ timeout: 100 });
   }).toPass();
-  expect(server.parts[0]).toBe(stoppedAt);
+  expect(server.parts).toEqual([partBytes, partBytes * 2]);
 });
 
 test("Huỷ giữa lúc đang gửi", async ({ page }) => {
