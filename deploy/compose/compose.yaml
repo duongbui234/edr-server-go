@@ -1044,6 +1044,9 @@ services:
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_UPDATE_SERVICE_STORE_DIR: /srv/edr/packages
       EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR: /etc/edr/package-keys
+      # Nơi nhận danh mục gói và quyết có được xoá một gói không (LLD 06.20 mục 8). Dừng thì gói mới nhập chưa chọn
+      # được và gói đang xoá phải chờ; mọi việc khác của Update Service vẫn chạy, nên không có trong depends_on.
+      EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR: agent-management:8080
       # Chỗ phải còn trống sau khi nhập gói, kiểm ở mỗi phần gửi lên: 1 GiB, thấp hơn mặc
       # định 5 GB vì máy chạy lab thường ít đĩa trống.
       EDR_UPDATE_SERVICE_MIN_FREE_BYTES: "1073741824"
@@ -1060,7 +1063,8 @@ services:
         restart: true
     volumes:
       - *store-ca
-      # Danh tính server mTLS riêng của Update Service; không có khoá ký CA.
+      # Danh tính mTLS riêng của Update Service; không có khoá ký CA. Gốc volume là cặp để nhận lời gọi của API
+      # Gateway, client/ là cặp để gọi Agent Management.
       - update-service-internal-tls:/etc/edr/internal-tls:ro
       # Kho gói. Dịch vụ này là nơi duy nhất ghi.
       - package-store:/srv/edr/packages

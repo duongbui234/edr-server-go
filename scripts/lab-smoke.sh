@@ -472,6 +472,9 @@ check "event-search có cặp khoá gọi Agent Management riêng trong volume c
 # Alert Management cũng vậy: giao cảnh báo khớp quy tắc email sang Integration Service (LLD 06.19 mục 23).
 check "alert-management có cặp khoá gọi Integration Service riêng trong volume của nó" \
   docker cp "$(container_id alert-management):/etc/edr/internal-tls/client/tls.crt" -
+# Update Service cũng vậy: báo danh mục gói và xin xoá gói ở Agent Management (LLD 06.20 mục 8).
+check "update-service có cặp khoá gọi Agent Management riêng trong volume của nó" \
+  docker cp "$(container_id update-service):/etc/edr/internal-tls/client/tls.crt" -
 
 echo "Khoá ký gói cập nhật (LLD 06.20 mục 5 và 14, ADR 0018)"
 package_keys="$(realpath "${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../package-keys")"
@@ -761,6 +764,9 @@ admin_logout() {
   rm -f "$jar"
 }
 
+# packages_page in thân GET /api/v1/packages, trang Gói cập nhật.
+packages_page() { console_curl -b "$jar" "$console_base/api/v1/packages"; }
+
 # Luồng có Administrator chỉ chạy trên lab chưa khởi tạo (như CI sau
 # lab-clean): nhiều kiểm của nó cần dữ liệu còn trống, và smoke không
 # đụng tới Administrator mà người dùng đã tạo.
@@ -777,8 +783,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     grep -q '"siem":{"state":"not_configured"' <(console_curl -b "$jar" "$console_base/api/v1/integrations")
   # Đường của trang Gói cập nhật: Gateway → mTLS → Update Service → PostgreSQL và volume kho gói. Lab tự sinh một khoá
   # cho mỗi loại gói, tên tệp là mã khoá.
-  # packages_page in thân GET /api/v1/packages; package_page_code in riêng mã HTTP.
-  packages_page() { console_curl -b "$jar" "$console_base/api/v1/packages"; }
+  # package_page_code in mã HTTP của GET /api/v1/$1.
   package_page_code() { console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$console_base/api/v1/$1"; }
   # package_store_empty đạt khi trang thấy kho trống, còn chỗ, và mỗi loại tin đúng khoá công khai của lab.
   package_store_empty() {
@@ -1846,8 +1851,8 @@ else
 fi
 
 echo "Gói cập nhật: đóng, ký, nhập, Agent tải (LLD 06.20 mục 15, ca 26 và 28)"
-# Khác luồng Administrator ở trên, phần này chạy lại được trên lab đã dùng: mỗi lần một phiên bản mới. Gói của lần trước
-# còn trong kho tới khi có bước xoá (ticket 07 Phase 6); kho nhận tối đa 10 gói Agent.
+# Khác luồng Administrator ở trên, phần này chạy lại được trên lab đã dùng: mỗi lần một phiên bản mới, và cuối bài xoá nó.
+# Lần chạy bị ngắt giữa chừng thì để lại gói của nó; kho nhận tối đa 10 gói Agent, xoá bớt ở trang Gói cập nhật.
 if ! "${compose[@]}" exec -T identity-access /app/edr-identity-access admin list | grep -F '"edr-smoke-admin"' >/dev/null; then
   echo "  – bỏ qua nhập và tải gói: Administrator của lab không do smoke tạo (chạy make lab-clean để thử từ đầu)"
 else
@@ -1909,7 +1914,7 @@ else
   check "gửi phần cuối" upload_parts $((pkg_parts - 1)) "$pkg_parts"
   eventually 60 upload_settled || true
   upload_end="$(upload_state || true)"
-  check "server kiểm xong và nhận gói (${upload_end:-không có phản hồi}; PACKAGE_LIMIT là kho đủ gói, chạy make lab-clean)" \
+  check "server kiểm xong và nhận gói (${upload_end:-không có phản hồi}; PACKAGE_LIMIT là kho đủ gói, xoá bớt ở trang Gói cập nhật)" \
     test "$upload_end" = "done"
   admin_logout >/dev/null
 
@@ -2257,6 +2262,54 @@ check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
 trap - EXIT
+
+# Sau mọi bước còn cần gói, trước bước thu hồi chứng chỉ của Agent đang dùng để tải.
+if [[ -n "${pkg_version:-}" ]]; then
+  echo "Xoá gói vừa nhập (LLD 06.20 mục 15, ca 19 và 29)"
+  admin_login
+  check "đăng nhập lại để xoá gói" test -n "$csrf"
+  # pkg_row in dòng của gói vừa nhập ở trang Gói cập nhật; rỗng khi gói không còn trong kho.
+  pkg_row() { packages_page | jq -c --arg v "$pkg_version" '.packages[] | select(.kind == "agent" and .version == $v)'; }
+  # pkg_gone đạt khi trang đọc được mà không còn dòng đó. Trang lỗi thì jq thoát khác 0, không tính là đã xoá.
+  pkg_gone() { packages_page | jq -e --arg v "$pkg_version" '.packages | all(.version != $v)'; }
+  # pkg_catalogued đạt khi danh mục của Agent Management có đúng $1 dòng của phiên bản đó.
+  pkg_catalogued() {
+    test "$(psql_as agent_management_runtime "$EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD" edr_agent_management \
+      "SELECT count(*) FROM package_catalog WHERE kind = 'agent' AND version = '$pkg_version'")" = "$1"
+  }
+  # pkg_remove bấm Xoá như trang Gói cập nhật và in mã HTTP. API Gateway chờ kết quả tối đa 8 giây.
+  pkg_remove() {
+    console_curl -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-Token: $csrf" -X DELETE "$console_base/api/v1/packages/$pkg_id"
+  }
+  # pkg_files_left in mọi thứ còn trong kho mà thuộc gói đó, hoặc nằm ở .trash. docker cp đọc được volume của container
+  # không có shell. Đọc kho lỗi thì in một dòng, để không bị hiểu là đã sạch.
+  pkg_files_left() {
+    local listing
+    listing="$(docker cp "$(container_id update-service):/srv/edr/packages" - | tar -tf -)" || { echo "không đọc được kho"; return; }
+    grep -E "/agent/$pkg_version(/|$)|/\.trash/." <<<"$listing" || true
+  }
+  pkg_clean() { test -z "$(pkg_files_left)"; }
+  pkg_id="$(pkg_row | jq -r .id || true)"
+  check "gói vừa nhập còn trên trang (${pkg_id:-không thấy})" test -n "$pkg_id"
+  check "danh mục của Agent Management có gói đó" eventually 90 pkg_catalogued 1
+  check "Prometheus thấy Update Service báo danh mục đều đặn" \
+    eventually 60 prom_has 'edr_update_sync_age_seconds{receiver="agent_management"}<120'
+  # Ca 19: không có câu trả lời thì gói đứng ở "Đang xoá", và tự xoá nốt khi Agent Management chạy lại.
+  "${compose[@]}" stop agent-management
+  removed="$(pkg_remove || true)"
+  check "Agent Management dừng: bấm Xoá trả 202 (${removed:-không có phản hồi})" test "$removed" = 202
+  check "gói đang xoá, còn đủ trong kho" test "$(pkg_row | jq -r .state || true)" = removing -a -n "$(pkg_files_left)"
+  "${compose[@]}" start agent-management
+  check "Agent Management chạy lại: gói tự xoá nốt" eventually 90 pkg_gone
+  check "bấm Xoá gói đã xoá trả 404" test "$(pkg_remove || true)" = 404
+  # Dòng của gói mất trước, ngay sau đó server mới xoá 100 MB khỏi đĩa.
+  check "không còn tệp nào của gói trên đĩa, kể cả ở .trash" eventually 30 pkg_clean
+  check "danh mục của Agent Management không còn gói đó" eventually 90 pkg_catalogued 0
+  check "mọi service sẵn sàng lại sau ca dừng Agent Management" wait_ready
+  check "Agent không tải được gói đã xoá (404)" \
+    grep -q "không có gói này trên Gateway" <<<"$(sim_err fetch-package -e EDR_AGENT_SIM_PACKAGE_VERSION="$pkg_version")"
+  admin_logout >/dev/null
+fi
 
 echo "Thu hồi chứng chỉ"
 # Admin thu hồi bằng lệnh con của Agent Management. Phiên mới bị từ chối ngay
