@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.44 |
+| Phiên bản | 1.45 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0021](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -100,6 +100,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.43).** Theo phần gói luật của [LLD 06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) (tự duyệt, 30/12/2026; ticket 21 của [Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md)); chưa có mã. Không đổi container, topic hay luồng. Sửa theo: mục 11.4, 18. Chưa sửa theo: dòng Hiện trạng của mục 9.10, sửa khi có mã.
 
 **Thay đổi 30/12/2026 (v1.44).** Theo ticket 03 của Phase 6: đã có khung Update Service (container, database, gRPC đọc kho, khoá công khai đọc từ tệp), tuyến `GET /api/v1/packages` và trang Gói cập nhật; chưa nhập được gói. Giải quyết phần mục 10.3 và 16 còn nợ ở v1.42. Sửa theo: mục 1, 8, 8.1, 9.5, 9.8, 10.3, 11.6, 12.2, 16, 18. Chưa sửa theo: sơ đồ của mục 1 và 8; khối S7 vẽ liền khi nhập được gói.
+
+**Thay đổi 30/12/2026 (v1.45).** Theo ticket 37 của Phase 6: Agent Gateway đọc kho gói của Update Service thay cho thư mục gói lab, có thêm tuyến `/pkg/content/`; Agent giả lập kiểm chữ ký số và mã băm. Sửa theo: dòng Hiện trạng của mục 9.5 và 9.6. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -322,7 +324,7 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 
 ### 9.5 Nâng cấp Agent
 
-**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, Update Service với kho trống và khoá công khai của bước 3, và đường tải ở bước 7 với gói lab.
+**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, Update Service với kho trống và khoá công khai của bước 3, và đường tải ở bước 7: Agent Gateway đọc thẳng kho gói, Agent giả lập kiểm chữ ký số và mã băm rồi tải tiếp khi đứt. Kho còn trống tới khi nhập được gói (bước 2).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -343,7 +345,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.6 Cập nhật bộ nhận diện mã độc
 
-**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký".
+**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký". Đã có tuyến tải của bước 5; các bước khác chưa có mã.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

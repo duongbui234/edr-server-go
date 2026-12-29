@@ -1,11 +1,5 @@
-# Gói lab cho Agent Gateway
+# Gói lab giả (sắp bỏ)
 
-Compose mount thư mục này chỉ đọc vào Agent Gateway (`EDR_AGENT_GATEWAY_PACKAGE_DIR`). Gateway phục vụ tệp `agent/<version>/<file>` ở `GET /pkg/agent/<version>/<file>` trên cổng agent, chỉ cho kết nối có chứng chỉ agent, có `Range` để tải tiếp.
+Từ ticket 37 của Phase 6, Compose không gắn thư mục này nữa: Agent Gateway đọc kho gói ở volume `package-store`, do Update Service ghi ([06.20 mục 3](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#3-thành-phần-và-ranh-giới-mã)).
 
-`agent/0.0.0-lab/edr-agent-lab.bin` là tệp văn bản giả, không phải bộ cài EDR Agent. Phase 0 chưa ký gói và chưa có phiên bản thật (04.3 mục 9.5; gói cập nhật thật ở Phase 6).
-
-Thử bằng agent giả lập:
-
-```sh
-scripts/compose.sh run --rm agent-sim fetch-package
-```
+`agent/0.0.0-lab/edr-agent-lab.bin` là tệp văn bản giả của Phase 0, không ký. Chỉ `scripts/lab-smoke.sh` còn nhắc tới nó; thư mục này bị xoá khi bài đó chuyển sang gói tự ký.

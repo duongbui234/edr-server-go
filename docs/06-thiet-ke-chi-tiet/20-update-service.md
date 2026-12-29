@@ -14,6 +14,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 03): container Update Service đã chạy trong lab, kho còn trống. (1) Khối Protobuf ở mục 9.2 tách làm hai: phần đã có trong mã, và phần của ticket 04, 07 chưa viết. Trường `rejected_files` ghi đường dẫn trong thư mục khoá, vì tên tệp không đủ để biết khoá nằm ở loại nào. Sửa theo: mục 9.2. (2) Bảng `package_upload` và `package_sync` vào migration của ticket 04 và 07; migration `00001` chỉ có bảng `package` và khối kiểm toán. Sửa theo: mục 11.1. (3) Hai biến địa chỉ của bên nhận và cặp chứng chỉ `client/` thêm cùng ticket có lời gọi đầu tiên (07, 22), vì khai biến bắt buộc mà không dùng thì chỉ làm khó người cài. Sửa theo: mục 3, 14. (4) Khi kho trống, câu trên trang không nhắc nút Nhập gói, vì nút đó tới ở ticket 04. Thanh điều hướng của Administrator bỏ icon để 13 mục vừa một dòng từ 1280px. Sửa theo: mục 12. (5) `lab-env.sh` không sinh lại khoá khi thư mục khoá đã có. Sửa theo: mục 14. (6) Dòng ở trên về hằng phiên bản server đã xong: Update Service trả `packagecontract.ServerVersion`. Sửa theo: 04.3 v1.44, 06.23, ADR 0001, mục 16. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 37, phần không cần nhập gói): Agent Gateway đọc kho, Agent giả lập kiểm gói. (1) `If-Range` mang `released_at` đã ký, không phải `Last-Modified` mà Agent tự lưu. Sửa theo: mục 4.3, 06.1. (2) Ghi rõ những gì nhận 404 trên cổng Agent, và Gateway không đi theo liên kết mềm trong kho. Sửa theo: mục 3, 9.6. (3) Đường dẫn của gói trong kho lấy từ `packagecontract.StoreDir`. Sửa theo: mục 3. (4) Các loại lỗi của hàm tải gói, để ticket 10 dùng lại. Sửa theo: mục 4.3. (5) Biến của `agent-sim fetch-package`. Sửa theo: mục 14. Chưa sửa theo: `scripts/lab-smoke.sh` còn tải gói giả `0.0.0-lab` nên chưa chạy đạt; sửa ở phần sau của ticket 37, khi ticket 04 nhập được gói.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -105,7 +107,7 @@ Ai gọi ai:
 
 Không ai trong hai bên nhận gọi ngược lại Update Service, nên không có vòng. Update Service vừa nhận vừa gọi nên cần hai cặp chứng chỉ như Integration Service: cặp nhận ở gốc volume danh tính, cặp gọi ở `client/`. Hiện mới có cặp nhận; cặp gọi thêm ở ticket 07, cùng lời gọi đầu tiên sang Agent Management.
 
-**Kho gói** là volume `package-store`, gắn vào `/srv/edr/packages`: Update Service đọc ghi, Agent Gateway chỉ đọc. Volume này thay thư mục `deploy/compose/packages` đang gắn vào Gateway.
+**Kho gói** là volume `package-store`, gắn vào `/srv/edr/packages`: Update Service đọc ghi, Agent Gateway chỉ đọc. Volume này thay thư mục `deploy/compose/packages` từng gắn vào Gateway. Đường dẫn của một gói trong kho lấy từ `packagecontract.StoreDir`, để bên ghi và bên đọc không lệch nhau.
 
 ```text
 /srv/edr/packages/
@@ -119,7 +121,7 @@ Không ai trong hai bên nhận gọi ngược lại Update Service, nên không
 └── .trash/<package_id>/   đang xoá
 ```
 
-Gateway chỉ mở `agent/<phiên bản>/<tệp>` và `content/<phiên bản>/<tệp>`, và từ chối mọi tên bắt đầu bằng dấu chấm. Ba thư mục có dấu chấm vì vậy không bao giờ ra tới Agent. Chúng nằm cùng volume để đổi chỗ bằng một lần `rename`: hoặc xong hẳn, hoặc chưa làm gì.
+Gateway chỉ mở `agent/<phiên bản>/<tệp>` và `content/<phiên bản>/<tệp>`, và từ chối mọi tên bắt đầu bằng dấu chấm. Ba thư mục có dấu chấm vì vậy không bao giờ ra tới Agent. Gateway cũng không đi theo liên kết mềm: `os.Root` chỉ chặn liên kết trỏ ra ngoài kho, còn một liên kết trỏ sang `.locked` thì vẫn mở được. Kho vì vậy không được dùng liên kết mềm ở đường dẫn phục vụ. Chúng nằm cùng volume để đổi chỗ bằng một lần `rename`: hoặc xong hẳn, hoặc chưa làm gì.
 
 Image của cả hai container có sẵn thư mục `/srv/edr/packages` thuộc user `nonroot`, vì Docker lấy quyền của volume mới từ image gắn đầu tiên.
 
@@ -176,7 +178,20 @@ Trường lạ trong manifest được bỏ qua, để công cụ ký bản mớ
 5. Tải xong tệp nào thì kiểm SHA-256 tệp đó. Sai thì xoá, tải lại từ đầu một lần; vẫn sai thì dừng và báo lỗi.
 6. Đủ và đúng mọi tệp thì mới dùng.
 
-Tệp nội dung của một phiên bản không bao giờ đổi (Đ4), nên tải tiếp bằng `Range` và `If-Range` theo `Last-Modified` như 06.1 là đủ. Update Service đặt giờ sửa của các tệp đó bằng `released_at`, nên `Last-Modified` giữ nguyên sau khi nhập lại hay chép kho sang máy khác.
+Tệp nội dung của một phiên bản không bao giờ đổi (Đ4), nên tải tiếp bằng `Range` và `If-Range` theo `Last-Modified` như 06.1 là đủ. Update Service đặt giờ sửa của các tệp đó bằng `released_at`, nên `Last-Modified` giữ nguyên sau khi nhập lại hay chép kho sang máy khác. Agent vì vậy gửi chính `released_at` đã ký trong `If-Range`, không phải lưu `Last-Modified` của lần trước: bị giết giữa lúc ghi thì lần sau vẫn tải tiếp được. Phần đã có trên đĩa mà sai thì bước 5 lộ ra, và lần tải lại từ đầu của bước đó sửa được.
+
+Tệp đang tải mang tên tạm bắt đầu bằng dấu chấm, chỉ đổi sang tên thật sau khi đúng mã băm. Agent nhận nhiều nhất hơn cỡ trong manifest một byte, và không đi theo chuyển hướng.
+
+Agent giả lập làm các bước này ở `agentsim.FetchPackage`: một lượt, không chờ. Hàm phân biệt bốn loại lỗi để bên gọi biết làm gì tiếp:
+
+| Lỗi | Khi nào | Bên gọi |
+| --- | --- | --- |
+| `ErrPackageInvalid` | Bước 2, 3 hoặc 5 sai cả hai lần | Dừng, báo lỗi, giữ bản đang chạy |
+| `ErrPackageNotFound` | Gateway trả 404 | Gói đã bị xoá, bị khoá hoặc chưa nhập; tự quyết |
+| `PackageUnavailableError` | Mạng đứt, 503 (kèm `Retry-After`), 5xx khác | Chờ rồi gọi lại; phần đã tải còn nguyên |
+| `ErrCertRevoked` | Gateway trả 403 | Dừng hẳn |
+
+`agentsim.DownloadPackage` gọi hàm đó tới khi xong theo lịch thử lại Q34 của Phase 2, dùng cho lệnh `fetch-package`. Ở bước 4, bên gọi chép sẵn tệp không đổi vào thư mục đích trước; tệp đã đúng mã băm thì `FetchPackage` không tải.
 
 ### 4.4 Phiên bản của EDR Server
 
@@ -945,6 +960,10 @@ Mã từ chối gói, ở `error_code` của lượt:
 
 `packagecontract` thêm `/pkg/content/{version}/{file}` cạnh `/pkg/agent/{version}/{file}`, cùng điều kiện chứng chỉ, danh sách thu hồi, `Range` và mã trả ở 06.1. Tên tệp `package.manifest` là phần đầu của gói. Gateway không có tuyến cho gói luật.
 
+Mọi thứ khác dưới `/pkg/` nhận 404, không phân biệt lý do: loại gói không có tuyến, phiên bản không đúng dạng ba số (`01.1.0` cũng vậy, để mỗi gói có đúng một URL), thư mục, liên kết mềm, và đường dẫn chưa gọn (`..`, `//`). Loại cuối `http.ServeMux` vốn trả lời bằng một chuyển hướng; Gateway chặn trước đó.
+
+Gói bị khoá hay bị xoá giữa lúc một Agent đang tải tệp nào thì tệp đó vẫn tải xong, vì Gateway giữ tệp đang mở; request sau nhận 404.
+
 Gateway bản cũ trả 404 cho `/pkg/content/…`, nên nâng cấp Gateway trước khi phát hành bộ nhận diện.
 
 ## 10. Quyền và kiểm toán
@@ -1143,6 +1162,8 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | `EDR_API_GATEWAY_UPDATE_SERVICE_ADDR` | rỗng | Rỗng thì các tuyến trả 503 |
 
 `EDR_AGENT_GATEWAY_PACKAGE_DIR` giữ nguyên tên và giá trị; chỉ thứ gắn vào đó đổi từ thư mục của repo sang volume.
+
+Lệnh `agent-sim fetch-package` có ba biến: `EDR_AGENT_SIM_PACKAGE_KIND` (mặc định `agent`), `EDR_AGENT_SIM_PACKAGE_VERSION` (bắt buộc với lệnh này) và `EDR_AGENT_SIM_PACKAGE_KEYS_DIR` (mặc định `/etc/edr/package-keys`). `EDR_AGENT_SIM_PACKAGE_FILE` bỏ, vì danh sách tệp lấy từ manifest. Gói tải về nằm ở `<EDR_AGENT_SIM_DOWNLOAD_DIR>/<loại>/<phiên bản>/`.
 
 | Số đo | Cần chú ý khi |
 | --- | --- |
