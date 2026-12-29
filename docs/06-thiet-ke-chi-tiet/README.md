@@ -93,7 +93,7 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 30/12/2026** Thêm và duyệt [06.20](20-update-service.md) cho phần gói cập nhật (tự duyệt, 30/12/2026, sau năm vòng review độc lập). Sửa theo: danh mục tính năng, kiểm tra bản nháp, 04.3 v1.42, 06.1, 06.16, 06.23, ADR 0021. Chưa sửa theo: phần bộ nhận diện của 06.20 và các LLD khác của Phase 6 chưa viết.
 
-**Thay đổi 30/12/2026** Thêm bản nháp [06.21](21-nang-cap-agent.md) (ticket 08 của Phase 6), đã qua ba vòng review độc lập, chưa duyệt: vòng ba còn lỗi chặn, đã sửa nhưng chưa có người soát lại. Sửa theo: danh mục tính năng, đoạn dưới danh mục, kiểm tra bản nháp, 04.3 v1.43, 06.1, 06.20, 06.23, LLD 9.3, ADR 0022. Chưa sửa theo: 06.19, các khối Protobuf của 06.1 và LLD 9.3, sửa cùng mã của ticket 09, 10 và 13.
+**Thay đổi 30/12/2026** Thêm bản nháp [06.21](21-nang-cap-agent.md) (ticket 08 của Phase 6), đã qua bốn vòng review độc lập, chưa duyệt: vòng bốn còn lỗi chặn, đã sửa nhưng chưa có người soát lại. Sửa theo: danh mục tính năng, đoạn dưới danh mục, kiểm tra bản nháp, 04.3 v1.43, 06.1, 06.20, 06.23, LLD 9.3, ADR 0022. Chưa sửa theo: 06.19, các khối Protobuf của 06.1 và LLD 9.3, sửa cùng mã của ticket 09, 10 và 13.
 
 ## Phạm vi duyệt Phase 2
 

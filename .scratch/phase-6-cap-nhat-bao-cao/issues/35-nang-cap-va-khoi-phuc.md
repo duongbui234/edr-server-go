@@ -9,4 +9,5 @@
 - [ ] `make lab-upgrade` nâng theo đúng thứ tự trong các LLD: mọi thứ cũ vẫn chạy ở từng bước. Agent cũ hiện "Agent chưa hỗ trợ" và "Chưa biết".
 - [ ] Đã thử đường lùi.
 - [ ] `scripts/lab-restore.sh` có Update Service và Report Service. Khôi phục từng database: kho gói khớp lại, không Máy nào tự hạ phiên bản, bộ nhận diện không lùi.
+- [ ] Khôi phục về lúc đích còn cao hơn: Máy lên lại theo đích trong bản sao, hướng dẫn nhắc xem lại đích trước khi mở Gateway ([06.21 mục 10](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)). **Chờ người dùng trả lời (đã hỏi 30/12/2026).** Có thể phải khoá mọi việc nâng cấp tới khi Administrator xác nhận.
 - [ ] Hai service mới có trong phần giám sát, sao lưu và danh sách kiểm sức khoẻ của lab.

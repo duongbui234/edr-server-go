@@ -12,4 +12,4 @@
 - [ ] Khôi phục database về lúc đích còn là 1.0: không Máy nào hạ. Lệnh `command restored` xoá mọi dấu xác nhận hạ trong bản sao.
 - [ ] Quay về một phiên bản policy cũ có đích thấp hơn thì không Máy nào hạ nếu lần quay về đó không kèm xác nhận.
 - [ ] Đồng hồ server sai chỉ được dẫn tới không hạ, không bao giờ dẫn tới tự hạ.
-- [ ] Xác nhận gắn với đúng phiên bản được chọn, không dùng lại được cho lần sau. Số Máy sẽ hạ đã tăng so với lúc xem thì server từ chối và trang hiện số mới.
+- [ ] Xác nhận gắn với đúng phiên bản được chọn, không dùng lại được cho lần sau. Nhóm đã có thêm Máy so với lúc xem thì server từ chối và trang hiện số mới, kể cả khi Máy đang chuyển hay đăng ký vào đúng lúc lưu; Máy sẵn trong nhóm vừa lên bản cao thì không bị từ chối.
