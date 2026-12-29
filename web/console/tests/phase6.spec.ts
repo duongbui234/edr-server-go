@@ -11,14 +11,14 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
   test.setTimeout(300_000);
   await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
   const people = [
-    await newUser(context, browser, baseURL!, "p6-phan-tich", "soc_analyst"),
-    await newUser(context, browser, baseURL!, "p6-chi-xem", "read_only"),
+    { username: "p6-phan-tich", ...await newUser(context, browser, baseURL!, "p6-phan-tich", "soc_analyst") },
+    { username: "p6-chi-xem", ...await newUser(context, browser, baseURL!, "p6-chi-xem", "read_only") },
   ];
   try {
     const pages = [page];
-    for (const { context: own } of people) {
+    for (const { context: own, username, password } of people) {
       const other = await own.newPage();
-      await other.goto("/alerts"); // Phiên đã có từ newUser.
+      await login(other, username, password); // Đổi mật khẩu ở newUser đã đóng phiên cũ, nên phải đăng nhập lại.
       pages.push(other);
     }
     for (const each of pages) {
@@ -38,7 +38,9 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
 
     await compose(["stop", "update-service"]);
     await page.reload();
-    await expect(page.getByRole("alert")).toHaveText("Trang Gói cập nhật tạm thời không dùng được. Các trang khác vẫn hoạt động.");
+    // Địa chỉ của container vừa dừng không còn ai trả lời, nên API Gateway chờ hết hạn 5 giây rồi mới trả 503.
+    const outage = { timeout: 15_000 };
+    await expect(page.getByRole("alert")).toHaveText("Trang Gói cập nhật tạm thời không dùng được. Các trang khác vẫn hoạt động.", outage);
     for (const name of ["Máy", "Luật", "Tích hợp", "Người dùng"]) {
       await page.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
@@ -46,12 +48,12 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
     }
     await page.getByRole("link", { name: "Gói cập nhật", exact: true }).click();
     const retry = page.getByRole("button", { name: "Thử lại" });
-    await expect(retry).toBeVisible();
+    await expect(retry).toBeVisible(outage);
     await compose(["start", "update-service"]);
     // Dịch vụ cần vài giây để mở cổng, nên bấm lại tới khi được như người dùng.
     await expect(async () => {
       if (await retry.isVisible()) await retry.click();
-      await expect(page.getByRole("region", { name: "Gói Agent" })).toBeVisible({ timeout: 6_000 });
+      await expect(page.getByRole("region", { name: "Gói Agent" })).toBeVisible({ timeout: 6_000 }); // Hơn hạn 5 giây của Gateway.
     }).toPass({ timeout: 60_000 });
   } finally {
     await compose(["start", "update-service"]); // Ca hỏng giữa chừng cũng không để dịch vụ dừng cho ca sau.
