@@ -108,9 +108,9 @@ YAML
 # Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
 # Alert Management cho trang Cảnh báo của Phase 3, Detection engine để certutil của agent giả lập thành
 # cảnh báo. Integration Service cho trang Tích hợp của Phase 5, siem-receiver đóng vai SIEM của tổ chức, hai
-# mail-receiver đóng vai máy chủ thư của tổ chức (STARTTLS và TLS ngay).
+# mail-receiver đóng vai máy chủ thư của tổ chức (STARTTLS và TLS ngay), taxii-server đóng vai server tin tình báo.
 "${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search \
-  alert-management detection-engine integration-service siem-receiver mail-receiver mail-receiver-tls prometheus
+  alert-management detection-engine integration-service siem-receiver mail-receiver mail-receiver-tls taxii-server prometheus
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \

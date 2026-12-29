@@ -191,6 +191,18 @@ jobs:
       # Project Compose tạm tự dọn khi xong, kể cả khi lỗi (in log trước khi dọn).
       - run: make lab-siem
 
+  lab-ioc:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # Build image rồi khoảng mười phút phần Compose: giao 20.000 IoC phải xong trong 5 phút, và khôi phục ba
+    # database lần lượt. Quá hạn này là treo.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Project Compose tạm tự dọn khi xong, kể cả khi lỗi (in log trước khi dọn).
+      - run: make lab-ioc
+
   lab-smoke:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -221,8 +233,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Build image của mười một đời mã rồi nâng cấp lần lượt. Chín bài đầu đã mất khoảng 51 phút; mỗi bài của Phase 5
-    # (cuối Phase 4 lên Đợt 1, Đợt 1 lên Đợt 2) build thêm một lab cũ và một lab mới nên hạn nâng từ 60 lên 90.
+    # Build image của mười một đời mã rồi chạy mười hai bài nâng cấp lần lượt. Chín bài đầu đã mất khoảng 51 phút; mỗi
+    # bài của Phase 5 (cuối Phase 4 lên Đợt 1, Đợt 1 lên Đợt 2, cuối Phase 4 lên cuối Phase 5) build thêm một lab cũ
+    # và một lab mới nên hạn nâng từ 60 lên 90.
     # Quá hạn này là treo.
     timeout-minutes: 90
     steps:

@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type BrowserContext } from "@playwright/test";
-import { auditRows, compose, login, newUser, tabTo, writeHeaders } from "./lab";
+import { auditRows, compose, labSQL, login, newUser, tabTo, writeHeaders } from "./lab";
 
-// Ca Web Console của Phase 5 Đợt 1 trên lab thật (phiếu 10): người trực khai SIEM, gửi thử, bật, tắt và gửi lại, chỉ
-// dùng bàn phím ở trang Tích hợp; SIEM của lab (Filebeat) đọc đúng dòng. Chạy qua make lab-console, sau phase4.spec.ts.
+// Ca Web Console của Phase 5 trên lab thật, chạy qua make lab-console, sau phase4.spec.ts. Ba ca, mỗi loại kết nối một:
+// SIEM (phiếu 10, chỉ dùng bàn phím ở trang Tích hợp; Filebeat của lab đọc đúng dòng), email (phiếu 18), nguồn IoC và
+// tệp STIX (phiếu 27).
 
 const env = process.env;
 
@@ -44,13 +45,20 @@ async function linesOf(alertID: string) {
   return (await siemEvents()).filter((event) => event.cef?.extensions.deviceCustomString1 === alertID);
 }
 
+// Một dòng của GET /alerts, chỉ những trường các ca này lọc.
+type ListedAlert = {
+  alert_id: string;
+  account_name: string; // Tài khoản bị khoá; rỗng với cảnh báo khác.
+  entity_value: string; // Giá trị gộp; với cảnh báo IoC có cả bản cài lẫn giá trị đã khớp.
+};
+
 // alertOf chờ tới khi danh sách cảnh báo mới có đúng cảnh báo thoả match, rồi trả AlertID của nó. query là query của
 // GET /alerts, ngoài status.
-async function alertOf(context: BrowserContext, query: string, match: (alert: { account_name: string }) => boolean, timeout: number) {
+async function alertOf(context: BrowserContext, query: string, match: (alert: ListedAlert) => boolean, timeout: number) {
   let id = "";
   await expect(async () => {
     const list = await (await context.request.get(`/api/v1/alerts?status=new${query}`)).json();
-    const found = (list.items as { alert_id: string; account_name: string }[]).filter(match);
+    const found = (list.items as ListedAlert[]).filter(match);
     expect(found).toHaveLength(1);
     id = found[0].alert_id;
   }).toPass({ timeout });
@@ -250,8 +258,8 @@ async function mails(): Promise<Mail[]> {
   })));
 }
 
-// secretFile đọc một tệp của bộ chứng chỉ và tài khoản lab-env.sh sinh cho máy chủ thư hay bộ nhận SIEM giả.
-function secretFile(dir: "mail-tls" | "receiver-tls", name: string) {
+// secretFile đọc một tệp của bộ chứng chỉ và tài khoản lab-env.sh sinh cho máy chủ thư, bộ nhận SIEM hay server TAXII giả.
+function secretFile(dir: "mail-tls" | "receiver-tls" | "taxii-tls", name: string) {
   return readFileSync(join(env.EDR_STORE_TLS_DIR!, "..", dir, name), "utf8");
 }
 
@@ -460,6 +468,193 @@ test("Phase 5 · Email: máy chủ thư, quy tắc, liên kết trong thư, lị
     }
     // Quy tắc còn nguyên sau mọi lần thử của hai vai trò kia.
     expect(await (await context.request.get("/api/v1/email-rules")).json()).toMatchObject({ rules: [saved] });
+  } finally {
+    await reader.context.close();
+    await soc.context.close();
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
+
+// indicator dựng một chỉ dấu STIX 2.1 tối thiểu. number chọn ID; pattern là mẫu STIX.
+function indicator(number: number, pattern: string) {
+  const at = "2026-12-20T00:00:00.000000Z";
+  return {
+    type: "indicator", spec_version: "2.1", id: `indicator--00000000-0000-4000-8000-${String(number).padStart(12, "0")}`,
+    created: at, modified: at, valid_from: at, pattern_type: "stix", pattern, name: `Chỉ dấu ${number}`,
+  };
+}
+
+// Nguồn IoC (phiếu 27 Phase 5): người trực nhập tệp STIX; Administrator khai nguồn TAXII, kéo thử, bật, xác nhận bản kéo
+// làm mất quá nửa, tắt rồi xoá; hai vai trò kia chỉ xem tình trạng. Server TAXII, đối chiếu và cảnh báo đều là thật.
+test("Phase 5 · IoC: tệp STIX, vòng đời một nguồn TAXII và quyền ba vai trò", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(600_000);
+  const origin = new URL(baseURL!).origin;
+  const sourceName = "P5 nguồn TAXII", password = `taxii-${randomUUID()}`;
+
+  // Hai Máy, mỗi Máy đã chạy một tệp trước khi có IoC nào: tệp đầu do tệp STIX mang tới, tệp sau do nguồn TAXII.
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", "p5-ioc"]);
+  const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", "p5-ioc", "--max-uses", "2"]);
+  const ranFile = async (host: string, seed: number) => {
+    const out = await compose(["run", "--rm", "-T", "--no-deps", "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/${host}.db`,
+      "-e", `EDR_AGENT_SIM_HOSTNAME=${host}`, "-e", `EDR_AGENT_SIM_SEED=${seed}`, "-e", "EDR_AGENT_SIM_ENROLL_TOKEN",
+      "agent-sim", "run-file"], { EDR_AGENT_SIM_ENROLL_TOKEN: token });
+    const hash = /sha256=([0-9a-f]{64}) batches=1 acked=1 /.exec(out)?.[1];
+    expect(hash, out).toBeTruthy();
+    return hash!;
+  };
+  const seed = Date.now(); // Mã băm mới ở mọi lần chạy.
+  const fileHash = await ranFile("KT-53", seed);
+  const feedHash = await ranFile("KT-54", seed + 1);
+  // publish thay nội dung server TAXII giả lập, đòi đăng nhập Basic. Kịch bản đi qua stdin nên mật khẩu không nằm trên
+  // dòng lệnh.
+  const publish = (patterns: string[]) => compose(["exec", "-T", "taxii-server", "/app/edr-taxii-sim", "set"], {}, JSON.stringify({
+    page_size: 2, username: "edr", password, objects: patterns.map((pattern, index) => indicator(index + 1, pattern)),
+  }));
+  const feedFile = `[file:hashes.'SHA-256' = '${feedHash}']`;
+  const feedIPs = [1, 2, 3, 4].map((last) => `[ipv4-addr:value = '203.0.113.${last}']`);
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const reader = await newUser(context, browser, baseURL!, "p5-ioc-xem", "read_only");
+  const soc = await newUser(context, browser, baseURL!, "p5-ioc-truc", "soc_analyst");
+  try {
+    // Người trực nhập tệp STIX: thấy số nhận và số bỏ trước khi bấm Nhập; IP kèm cổng bị bỏ chứ không nhập phần IP.
+    const socPage = await soc.context.newPage();
+    await login(socPage, "p5-ioc-truc", soc.password);
+    await socPage.goto("/ioc");
+    await socPage.getByLabel("Tên danh sách mới").fill("P5 tệp STIX");
+    await socPage.getByLabel("Tệp CSV hoặc STIX").setInputFiles({ name: "chien-dich.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ type: "bundle", id: `bundle--${randomUUID()}`, objects: [
+        indicator(1, `[file:hashes.'SHA-256' = '${fileHash}']`),
+        indicator(2, "[ipv4-addr:value = '203.0.113.90' AND network-traffic:dst_port = 443]"),
+        indicator(3, "[ipv4-addr:value = '10.0.0.9']"),
+      ] })) });
+    await socPage.getByRole("button", { name: "Kiểm tệp" }).click();
+    await expect(socPage.getByText("Nhận 1 giá trị từ 3 chỉ dấu.")).toBeVisible();
+    await expect(socPage.getByText("Bỏ 1 chỉ dấu: 1 có thêm điều kiện.")).toBeVisible();
+    await expect(socPage.getByText("Bỏ 1 giá trị: 1 là IP nội bộ.")).toBeVisible();
+    await socPage.getByRole("button", { name: "Nhập", exact: true }).click();
+    await expect(socPage.getByRole("status").filter({ hasText: "Đã nhập danh sách “P5 tệp STIX”" })).toBeVisible();
+    const lists = socPage.getByRole("region", { name: "Các danh sách IoC" });
+    await expect(lists.getByRole("row", { name: /P5 tệp STIX/ })).toContainText("chien-dich.json");
+    await alertOf(context, "&source=ioc", (alert) => alert.entity_value.includes(fileHash), 120_000);
+
+    // Administrator khai nguồn với CA sai: trang nêu đúng lý do, và chưa kéo thử được thì chưa bật được.
+    await publish([feedFile, ...feedIPs, "[domain-name:value = 'xau.example.test']"]);
+    await page.getByRole("link", { name: "Tích hợp", exact: true }).click();
+    const section = page.getByRole("region", { name: "Nguồn IoC" });
+    const source = section.getByRole("listitem", { name: sourceName });
+    await expect(section.getByText("Chưa có nguồn IoC.")).toBeVisible();
+    await section.getByRole("button", { name: "Thêm nguồn" }).click();
+    const form = page.getByRole("form", { name: "Nguồn IoC mới" });
+    await expect(form.getByLabel("Tên nguồn")).toBeFocused();
+    await form.getByLabel("Tên nguồn").fill(sourceName);
+    await form.getByLabel("URL collection TAXII 2.1").fill("https://taxii.lab/api/collections/91a7b528-80eb-42ed-a74d-c6fbd5a26116/");
+    await form.getByRole("radio", { name: "Tài khoản và mật khẩu" }).check();
+    await form.getByLabel("Tên đăng nhập").fill("edr");
+    await form.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await form.getByRole("radio", { name: "Dùng CA nội bộ" }).check();
+    await form.getByRole("textbox", { name: "CA dạng PEM" }).fill(secretFile("receiver-tls", "ca.crt"));
+    await form.getByRole("button", { name: "Lưu nguồn" }).click();
+    await expect(section.getByText("Đã thêm nguồn. Hãy kéo thử rồi bật.")).toBeVisible();
+    await source.getByRole("button", { name: "Kéo thử" }).click();
+    await expect(source.getByRole("alert")).toHaveText("Chứng chỉ của máy chủ không do CA đã khai ký", { timeout: 60_000 });
+    await expect(source.getByRole("button", { name: "Bật" })).toBeDisabled();
+
+    // Sửa CA rồi kéo thử: thấy số sẽ nhận và lý do của phần bị bỏ.
+    await source.getByRole("button", { name: "Sửa" }).click();
+    const edit = page.getByRole("form", { name: `Sửa nguồn ${sourceName}` });
+    await expect(edit.getByLabel("Tên nguồn")).toBeFocused();
+    await edit.getByRole("radio", { name: "Thay bằng CA khác" }).check();
+    await edit.getByRole("textbox", { name: "CA dạng PEM" }).fill(secretFile("taxii-tls", "ca.crt"));
+    await edit.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await edit.getByRole("button", { name: "Lưu nguồn" }).click();
+    await expect(edit).toHaveCount(0);
+    await source.getByRole("button", { name: "Kéo thử" }).click();
+    await expect(source.getByText("Đọc được 6 chỉ dấu, sẽ nhận 5 giá trị.")).toBeVisible({ timeout: 60_000 });
+
+    // count đọc một số đếm của nguồn; reloaded tải lại trang tới khi điều cần xem hiện ra, vì trang tự hỏi mỗi 30 giây.
+    const count = (label: string) => source.getByText(label, { exact: true }).locator("+ dd");
+    const reloaded = (seen: () => Promise<void>) => expect(async () => {
+      await page.reload();
+      await seen();
+    }).toPass({ timeout: 120_000 });
+    await source.getByRole("button", { name: "Bật" }).click();
+    await expect(source.getByRole("status").first()).toHaveText("Đang bật");
+    await reloaded(() => expect(count("Trong danh sách")).toHaveText("5", { timeout: 3_000 }));
+
+    // Tệp KT-54 đã chạy trước khi nguồn có mã băm: đối chiếu lùi ra cảnh báo mang tên nguồn.
+    const alertID = await alertOf(context, "&source=ioc", (alert) => alert.entity_value.includes(feedHash), 120_000);
+    await socPage.goto(`/alerts/${alertID}`);
+    await expect(socPage.getByRole("region", { name: "IoC đã khớp" })).toContainText(sourceName);
+
+    // Nguồn chỉ còn một chỉ dấu: kéo đêm chờ xác nhận, danh sách cũ còn nguyên. Đưa giờ kéo đêm về bây giờ.
+    await publish([feedFile]);
+    await labSQL("edr_integration_service", "UPDATE ioc_source_state SET next_full_at = clock_timestamp()");
+    const waiting = /Chờ xác nhận từ lúc .+: bản kéo sẽ làm mất 4 trong 5 IoC\. Danh sách cũ vẫn được dùng\./;
+    await reloaded(() => expect(source.getByText(waiting)).toBeVisible({ timeout: 3_000 }));
+    await expect(count("Trong danh sách")).toHaveText("5");
+
+    // Người trực và Read-only thấy cùng tình trạng, không có nút nào ở mục này; gọi thẳng API thì bị từ chối và ghi kiểm
+    // toán. Read-only cũng không nhập được tệp STIX.
+    const configs = await (await context.request.get("/api/v1/integrations/ioc-sources")).json() as
+      { sources: { source_id: string; version: number }[] };
+    const [saved] = configs.sources;
+    const held = (await (await context.request.get("/api/v1/integrations")).json()).ioc_sources[0].held as
+      { pull_id: string; would_remove: number };
+    expect(JSON.stringify(configs)).not.toContain(password);
+    const readerPage = await reader.context.newPage();
+    await login(readerPage, "p5-ioc-xem", reader.password);
+    for (const [account, otherPage] of [[reader, readerPage], [soc, socPage]] as const) {
+      await otherPage.goto("/integrations");
+      const other = otherPage.getByRole("region", { name: "Nguồn IoC" });
+      await expect(other.getByRole("listitem", { name: sourceName }).getByText(waiting)).toBeVisible();
+      await expect(other.getByRole("button")).toHaveCount(0);
+      const headers = await writeHeaders(account.context, origin);
+      const api = account.context.request;
+      const base = "/api/v1/integrations/ioc-sources", one = `${base}/${saved.source_id}`;
+      const answers = [
+        await api.get(base),
+        await api.post(base, { headers, data: {} }),
+        await api.put(one, { headers, data: {} }),
+        await api.post(`${one}/test`, { headers }),
+        await api.post(`${one}/enable`, { headers, data: { version: saved.version } }),
+        await api.post(`${one}/disable`, { headers, data: { version: saved.version } }),
+        await api.post(`${one}/pull`, { headers, data: { ...held, accept: true } }),
+        await api.delete(`${one}?version=${saved.version}`, { headers }),
+      ];
+      expect(answers.map((answer) => answer.status())).toEqual(Array(answers.length).fill(403));
+      expect(await auditRows(`event_type = 'access_denied' AND action = 'integrations.write' AND actor_id = '${account.userID}' AND outcome = 'failure'`))
+        .toBe(String(answers.length));
+    }
+    const upload = await reader.context.request.post("/api/v1/ioc/imports?list=P5%20cam&file=a.json&format=stix&revision=0&dry_run=false", {
+      headers: { ...await writeHeaders(reader.context, origin), "Content-Type": "application/json" }, data: { type: "bundle", objects: [] },
+    });
+    expect(upload.status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'ioc.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+
+    // Áp bản kéo, tắt, rồi xoá nguồn: mỗi bước gỡ IoC đều nói trước con số.
+    await source.getByRole("button", { name: "Áp bản kéo" }).click();
+    await page.getByRole("dialog", { name: `Áp bản kéo của nguồn ${sourceName}?` }).getByRole("button", { name: "Gỡ 4 IoC" }).click();
+    await expect(section.getByText(`Đã áp bản kéo của nguồn ${sourceName}: gỡ 4 IoC.`)).toBeVisible();
+    await expect(count("Trong danh sách")).toHaveText("1");
+    await source.getByRole("button", { name: "Tắt" }).click();
+    await expect(source.getByRole("status").first()).toHaveText("Đang tắt");
+    await source.getByRole("button", { name: "Xoá" }).click();
+    await page.getByRole("dialog", { name: `Xoá nguồn ${sourceName}?` }).getByRole("button", { name: "Xoá nguồn" }).click();
+    await expect(section.getByText(`Đã xoá nguồn ${sourceName}: gỡ 1 IoC.`)).toBeVisible();
+    await expect(section.getByText("Chưa có nguồn IoC.")).toBeVisible();
+
+    // Danh sách của nguồn mất, danh sách từ tệp và cảnh báo cũ còn nguyên.
+    await socPage.goto("/ioc");
+    await expect(lists.getByRole("row", { name: /P5 tệp STIX/ })).toBeVisible();
+    await expect(lists.getByRole("row", { name: new RegExp(sourceName) })).toHaveCount(0);
+    await socPage.goto(`/alerts/${alertID}`);
+    await expect(socPage.getByRole("region", { name: "IoC đã khớp" })).toContainText(feedHash);
+    for (const action of ["create", "update", "enable", "pull_accept", "disable", "delete"]) {
+      expect(await auditRows(`action = 'ioc_source.${action}' AND outcome = 'success'`, "edr_integration_service"), action).toBe("1");
+    }
   } finally {
     await reader.context.close();
     await soc.context.close();

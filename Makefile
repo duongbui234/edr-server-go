@@ -19,14 +19,14 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check check-fast ci-scope-selftest test-unit test-shard proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-siem lab-load lab-upgrade lab-down lab-clean
+.PHONY: check check-fast ci-scope-selftest test-unit test-shard proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-siem lab-ioc lab-load lab-upgrade lab-down lab-clean
 
 # Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
 # tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
 #
 # Không có images: lab-smoke dựng lab bằng "up --build", tức đã build đủ các
 # image đó.
-check: ci-scope-selftest proto vector-bin-check lint test secrets console-check lab-mtls lab-smoke lab-down lab-events lab-siem lab-upgrade lab-console
+check: ci-scope-selftest proto vector-bin-check lint test secrets console-check lab-mtls lab-smoke lab-down lab-events lab-siem lab-ioc lab-upgrade lab-console
 
 # Các test Go mà lab-events chạy ở phần 2 nằm trong test/integration, và "test"
 # ở trên đã chạy chúng. Biến này chỉ có hiệu lực khi chạy qua "make check";
@@ -187,6 +187,13 @@ lab-events:
 lab-siem:
 	scripts/lab-siem.sh
 
+# Nguồn IoC cỡ lớn (ticket 27 Phase 5, LLD 06.22 mục 35–44): nguồn 20.000 IoC có hiệu lực
+# trong 5 phút mà sự kiện mới vẫn thành cảnh báo trong 10 giây, bản kéo mất hơn một nửa phải
+# chờ xác nhận, khôi phục ba database về cùng một bản sao rồi nguồn tự kéo lại, tắt và xoá
+# nguồn. Chạy trên project Compose tạm với cổng riêng; không đụng lab làm việc.
+lab-ioc:
+	scripts/lab-ioc.sh
+
 # Thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải Phase 2B"): tải đều
 # 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút; mỗi bài một
 # project Compose tạm, tổng khoảng một giờ. Không nằm trong make check: bài
@@ -203,7 +210,8 @@ lab-load:
 # policy, danh sách tệp cách ly (LLD 9.4 mục 12), huỷ đăng ký và mã gỡ (LLD 9.7 mục 12).
 # Bài cuối Phase 4 thử lên Phase 5 Đợt 1: SIEM chưa khai, dữ liệu cũ và đường lùi (LLD
 # 06.22 mục 13). Bài cuối Đợt 1 thử lên Đợt 2: SIEM đang bật vẫn gửi, cảnh báo cũ không sinh email và đường lùi
-# không chạy goose down (LLD 06.19 mục 25).
+# không chạy goose down (LLD 06.19 mục 25). Bài cuối cùng nâng thẳng từ cuối Phase 4 lên cuối Phase 5, bật một
+# nguồn IoC rồi lùi và lên lại (LLD 06.22 mục 44.2).
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
@@ -216,6 +224,7 @@ lab-upgrade:
 	scripts/lab-upgrade-phase4-dot4.sh
 	scripts/lab-upgrade-phase5-dot1.sh
 	scripts/lab-upgrade-phase5-dot2.sh
+	scripts/lab-upgrade-phase5-dot3.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào

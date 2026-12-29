@@ -1095,29 +1095,38 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     'any(.entries[]; .recipient == $to and .result == "sent" and .rule_name == "Smoke: Nghiêm trọng")' \
     <(console_curl -b "$jar" -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
       -d '{"recipient":"soc@example.test"}' "$console_base/api/v1/email-history/search")
-  # Mật khẩu máy chủ thư không ra khỏi Integration Service: không ở log, topic, bản gom kiểm toán hay phản hồi API.
-  # smtp_audited đạt khi kho gom kiểm toán của Identity & Access đã nhận bản ghi lưu máy chủ thư: bản ghi đã đi qua
-  # topic audit, nên phần gom dưới đây có dữ liệu thật của Integration Service.
-  smtp_audited() {
+  # Mật khẩu kết nối không ra khỏi Integration Service: không ở log, topic, bản gom kiểm toán hay phản hồi API.
+  # audited đạt khi kho gom kiểm toán của Identity & Access đã nhận bản ghi của hành động $1: bản ghi đã đi qua topic
+  # audit, nên phần quét dưới đây có dữ liệu thật của Integration Service.
+  audited() {
     test "$(psql_as identity_access_migration "$EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD" edr_identity_access \
-      "SELECT count(*) > 0 FROM audit_archive WHERE action = 'integration.smtp.save'")" = t
+      "SELECT count(*) > 0 FROM audit_archive WHERE action = '$1'")" = t
   }
-  check "kiểm toán lưu máy chủ thư tới kho gom" eventually 60 smtp_audited
-  mail_secrets="$(mktemp -d)"
-  # Chỉ log của dịch vụ EDR: máy chủ thư giả là phần mềm ngoài.
-  "${compose[@]}" logs --no-color agent-management agent-gateway identity-access api-gateway event-search \
-    alert-management detection-engine integration-service event-normalize event-sink >"$mail_secrets/log" 2>&1
-  redpanda_rpk topic consume audit --offset :end --format '%v\n' >"$mail_secrets/bus" || true
-  "${compose[@]}" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres edr_identity_access' \
-    >"$mail_secrets/audit" || true
-  { console_curl -b "$jar" "$console_base/api/v1/integrations/smtp"
-    console_curl -b "$jar" "$console_base/api/v1/integrations"; } >"$mail_secrets/api"
-  cut -d: -f2- "$mail_tls/auth" >"$mail_secrets/pattern" # Tệp mẫu, để mật khẩu không nằm trên dòng lệnh.
-  for place in log bus audit api; do
-    check "mật khẩu máy chủ thư không có trong $place" test -s "$mail_secrets/pattern" -a -s "$mail_secrets/$place" -a \
-      "$(grep -cFf "$mail_secrets/pattern" "$mail_secrets/$place")" = 0
-  done
-  rm -rf "$mail_secrets"
+  # secret_absent tìm một bí mật ở bốn nơi, mỗi nơi một kiểm. $1 = tên gọi; $2 = tệp chứa đúng bí mật, một dòng, để nó
+  # không nằm trên dòng lệnh; phần còn lại = các đường dẫn API trả cấu hình hay tình trạng của kết nối đó.
+  secret_absent() {
+    local name="$1" pattern="$2" dir path place
+    shift 2
+    dir="$(mktemp -d)"
+    # Chỉ log của dịch vụ EDR: máy chủ thư giả và server TAXII giả là phần mềm ngoài.
+    "${compose[@]}" logs --no-color agent-management agent-gateway identity-access api-gateway event-search \
+      alert-management detection-engine integration-service event-normalize event-sink >"$dir/log" 2>&1
+    redpanda_rpk topic consume audit --offset :end --format '%v\n' >"$dir/bus" || true
+    redpanda_rpk topic consume alert --offset :end --format '%v\n' >>"$dir/bus" || true
+    "${compose[@]}" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres edr_identity_access' \
+      >"$dir/audit" || true
+    for path in "$@"; do console_curl -b "$jar" "$console_base$path"; done >"$dir/api"
+    for place in log bus audit api; do
+      check "$name không có trong $place" test -s "$pattern" -a -s "$dir/$place" -a \
+        "$(grep -cFf "$pattern" "$dir/$place")" = 0
+    done
+    rm -rf "$dir"
+  }
+  check "kiểm toán lưu máy chủ thư tới kho gom" eventually 60 audited integration.smtp.save
+  mail_secret="$(mktemp)"
+  cut -d: -f2- "$mail_tls/auth" >"$mail_secret"
+  secret_absent "mật khẩu máy chủ thư" "$mail_secret" /api/v1/integrations/smtp /api/v1/integrations
+  rm -f "$mail_secret"
 
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
   # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
@@ -1346,16 +1355,16 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
       "SELECT encode(alert_id, 'hex') FROM alert WHERE source = 'ioc' AND ioc_value = '$ioc_hash' AND entity_value LIKE '%$1%'"
   }
   # ioc_alerted đạt khi bản cài $1 có cảnh báo IoC, và API chi tiết trả đúng loại, giá trị cùng tên
-  # danh sách của nó.
+  # danh sách $ioc_list của nó.
   ioc_alerted() {
     local id
     id="$(ioc_alert_id "$1")"
     [[ "$id" =~ ^[0-9a-f]{64}$ ]] &&
       console_curl -b "$jar" "$console_base/api/v1/alerts/$id" |
-      grep -qF "\"ioc\":{\"kind\":\"sha256\",\"value\":\"$ioc_hash\",\"lists\":[\"smoke-$ioc_seed\"]}"
+      grep -qF "\"ioc\":{\"kind\":\"sha256\",\"value\":\"$ioc_hash\",\"lists\":[\"$ioc_list\"]}"
   }
 
-  ioc_old="" ioc_hash=""
+  ioc_old="" ioc_hash="" ioc_list="smoke-$ioc_seed"
   read -r ioc_old ioc_hash <<<"$(ioc_ran ioc-old)" || true
   check "Agent giả lập chạy một tệp có mã băm và nhận Ack" test -n "$ioc_hash"
   check "sự kiện đã vào kho và đối chiếu sự kiện mới đã đi qua nó" eventually 60 ioc_scanned_past "$ioc_old"
@@ -1363,7 +1372,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "nhập mã băm của tệp thành danh sách IoC qua HTTPS" grep -q '"committed":true' \
     <(printf 'type,value,severity\nsha256,%s,high\n' "$ioc_hash" |
       console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: text/csv' --data-binary @- \
-        "$console_base/api/v1/ioc/imports?list=smoke-$ioc_seed&file=smoke.csv&revision=0&dry_run=false")
+        "$console_base/api/v1/ioc/imports?list=$ioc_list&file=smoke.csv&revision=0&dry_run=false")
   check "đối chiếu lùi: lần chạy cũ thành cảnh báo IoC mang tên danh sách" eventually 90 ioc_alerted "$ioc_old"
   ioc_new="" ioc_new_hash=""
   read -r ioc_new ioc_new_hash <<<"$(ioc_ran ioc-new)" || true
@@ -1371,6 +1380,86 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "đối chiếu sự kiện mới: lần chạy sau cũng thành cảnh báo IoC" eventually 60 ioc_alerted "$ioc_new"
   check "trang IoC cho thấy lần khớp gần nhất của mã" grep -qE '"last_match_at":"[0-9]' \
     <(console_curl -b "$jar" "$console_base/api/v1/ioc/entries?value=$ioc_hash")
+
+  # Nguồn IoC qua TAXII 2.1 (LLD 06.22 mục 35–42, phiếu 27 Phase 5): khai server TAXII giả lập qua đúng API mà trang
+  # Tích hợp dùng, kéo mã băm của một tệp đã chạy trên KT-05 về, rồi theo cảnh báo của nó tới tận SIEM. Nguồn 20.000
+  # IoC, bản kéo chờ xác nhận, khôi phục, tắt và xoá nguồn ở scripts/lab-ioc.sh.
+  lab_api="$console_base" # Cho lib-lab-ioc.sh.
+  taxii_ca="${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../taxii-tls/ca.crt"
+  # integration_sql chạy câu SQL $1 bằng role migration của Integration Service, cho lib-lab-ioc.sh.
+  integration_sql() {
+    psql_as integration_service_migration "$EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD" edr_integration_service "$1"
+  }
+  # shellcheck source=scripts/lib-lab-ioc.sh
+  source "$root/scripts/lib-lab-ioc.sh"
+  ioc_seed=$((ioc_seed + 1)) # Tệp khác với ca trên: mã băm của ca đó đã nằm trong một danh sách.
+  ioc_list="Smoke TAXII"     # Tên nguồn cũng là tên danh sách IoC của nó.
+  taxii_old="" ioc_hash=""
+  read -r taxii_old ioc_hash <<<"$(ioc_ran taxii-old)" || true
+  check "KT-05 chạy một tệp chưa có trong danh sách nào và nhận Ack" test -n "$ioc_hash"
+  # taxii_indicators in các chỉ dấu của nguồn: bốn giá trị nhận được và bốn chỉ dấu phải bỏ, mỗi cái một lý do. $1 =
+  # "modified" của chỉ dấu số 1, mang mã băm của tệp KT-05 đã chạy; các chỉ dấu khác giữ một giờ cố định.
+  taxii_indicators() {
+    local at=2026-12-01T00:00:00.000000Z
+    printf '%s\t%s\t%s\n' \
+      1 "$1" "[file:hashes.'SHA-256' = '$ioc_hash']" \
+      2 "$at" "[file:hashes.'SHA-1' = 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3'] OR [file:hashes.MD5 = '098f6bcd4621d373cade4e832627b4f6']" \
+      3 "$at" "[ipv4-addr:value = '203.0.113.7']" \
+      4 "$at" "[ipv4-addr:value = '10.0.0.1']" \
+      5 "$at" "[domain-name:value = 'xau.example.test']" \
+      6 "$at" "[ipv4-addr:value = '203.0.113.8' AND network-traffic:dst_port = 443]" \
+      7 "$at" "[file:hashes.MD5 = "
+  }
+  check "server TAXII giả lập nhận bảy chỉ dấu, hai chỉ dấu một trang, đòi đăng nhập" \
+    taxii_publish 2 <<<"$(taxii_indicators "$(stix_now)")"
+  check "khai nguồn IoC với CA sai" source_saved "$ioc_list" taxii.lab "$receiver_tls/ca.crt" "$taxii_password"
+  check "CA sai: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TLS_UNKNOWN_CA"'
+  check "sửa sang tên máy không có trong chứng chỉ" source_saved "$ioc_list" taxii-server "$taxii_ca" "$taxii_password"
+  check "sai tên máy: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TLS_HOSTNAME_MISMATCH"'
+  # Server TAXII cũng là kết nối ra ngoài: không nối được vào EDR (LLD 06.22 mục 4.2).
+  for target in postgres redpanda api-gateway 127.0.0.1 169.254.169.254; do
+    check "sửa nguồn sang $target" source_saved "$ioc_list" "$target" "$taxii_ca" "$taxii_password"
+    check "kéo thử từ $target bị từ chối vì địa chỉ bị chặn" source_test_is '.error_code == "ADDRESS_BLOCKED"'
+  done
+  check "sửa nguồn về server của lab với mật khẩu sai" source_saved "$ioc_list" taxii.lab "$taxii_ca" sai-mat-khau
+  check "sai mật khẩu: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TAXII_AUTH_FAILED"'
+  check "nguồn chưa kéo thử được thì không bật được" fails source_toggled enable
+  check "sửa sang mật khẩu đúng" source_saved "$ioc_list" taxii.lab "$taxii_ca" "$taxii_password"
+  check "kéo thử đọc đủ mọi trang, nhận bốn giá trị và nêu đúng lý do của từng chỉ dấu bị bỏ" source_test_is '
+    .error_code == "" and .indicators == 7 and .accepted == 4 and (.partial | not)
+    and ([.skipped[] | {(.code): .count}] | add)
+      == {IP_INTERNAL: 1, VALUE_TYPE_UNSUPPORTED: 1, PATTERN_CONDITION: 1, PATTERN_SYNTAX: 1}'
+  check "sự kiện của tệp đã vào kho và đối chiếu sự kiện mới đã đi qua nó" eventually 60 ioc_scanned_past "$taxii_old"
+  check "trước khi bật nguồn: chưa có cảnh báo cho mã băm đó" test -z "$(ioc_alert_id "$taxii_old")"
+  check "bật nguồn" source_toggled enable
+  check "danh sách của nguồn có bốn IoC" eventually 90 source_is '.state == "enabled" and .last_error_code == "" and .in_list == 4'
+  check "đối chiếu lùi: lần chạy cũ trên KT-05 thành cảnh báo mang tên nguồn" eventually 90 ioc_alerted "$taxii_old"
+  # siem_ioc đạt khi SIEM có đúng một dòng của cảnh báo đó, mang giá trị IoC đầy đủ ở cs5 (Q31).
+  siem_ioc() {
+    siem_events "$(ioc_alert_id "$taxii_old")" | jq -es --arg value "$ioc_hash" \
+      'length == 1 and .[0].cef.extensions.deviceCustomString5 == $value' >/dev/null
+  }
+  check "SIEM nhận cảnh báo đó, mang giá trị IoC" eventually 60 siem_ioc
+  taxii_new="" taxii_new_hash=""
+  read -r taxii_new taxii_new_hash <<<"$(ioc_ran taxii-new)" || true
+  check "Máy khác chạy cùng tệp và nhận Ack" test "$taxii_new_hash" = "$ioc_hash"
+  check "đối chiếu sự kiện mới: lần chạy sau cũng thành cảnh báo mang tên nguồn" eventually 60 ioc_alerted "$taxii_new"
+  # Thu hồi (Q10, Đ53 của 06.17): kéo lại cùng phiên bản không làm IoC sống lại, phiên bản mới hơn thì có.
+  check "thu hồi mã băm ở danh sách của nguồn" ioc_revoked "$ioc_hash"
+  check "kéo phần mới xong" source_pull hourly
+  check "kéo toàn bộ như mỗi đêm xong" source_pull nightly
+  check "nguồn vẫn phát hành bản cũ: mã băm vẫn bị thu hồi" ioc_state_is "$ioc_hash" revoked
+  check "nguồn phát hành phiên bản mới của chỉ dấu đó" taxii_publish 2 <<<"$(taxii_indicators "$(stix_now)")"
+  check "kéo phần mới sau khi có phiên bản mới xong" source_pull hourly
+  check "phiên bản mới hơn làm mã băm có hiệu lực lại" ioc_state_is "$ioc_hash" active
+  check "kiểm toán khai nguồn tới kho gom" eventually 60 audited ioc_source.create
+  taxii_secret="$(mktemp)"
+  printf '%s\n' "$taxii_password" >"$taxii_secret"
+  # Header Basic mang mật khẩu dưới dạng base64, nên tìm cả dạng đó.
+  printf 'edr:%s' "$taxii_password" | base64 -w0 >>"$taxii_secret"
+  secret_absent "mật khẩu nguồn IoC" "$taxii_secret" /api/v1/integrations/ioc-sources /api/v1/integrations
+  rm -f "$taxii_secret"
+
   # Quét theo lệnh (LLD 9.3): từ lúc bấm tới lúc có kết quả. Bản cài riêng, tên Máy vẫn là
   # KT-05, để các ca đếm số thứ tự của bản cài chính giữ nguyên.
   lab_api="$console_base" # Cho lib-lab-commands.sh.

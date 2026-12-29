@@ -112,6 +112,8 @@
 
 **Thay đổi 29/12/2026** Theo review độc lập bản bỏ cắt bớt của dòng trên (tự duyệt, 29/12/2026): (1) Lý do bỏ của một đối tượng giữ là mã → số; cột `skipped` của bản chép thành `jsonb` (`00003` chưa phát hành). Trước đó một mẫu `IN` toàn số sinh hàng chục nghìn phần tử mỗi đối tượng, server xấu làm Integration Service hết bộ nhớ được; lỗi có từ ticket 22. (2) Lượt phần mới hỏng `TAXII_TOO_LARGE` thì lượt thử lại kéo toàn bộ, và đổi số ngày hiệu lực kéo toàn bộ ngay; trước đó nguồn hỏng mỗi ngày mà không cảnh báo, việc thu hồi trễ tới đêm, và cách sửa ghi trên trang không có tác dụng ngay. (3) Đối tượng gộp quá 1.000 giá trị làm hỏng lượt thay vì bị cắt. (4) Nói đúng điều xảy ra khi chỉ lượt kéo toàn bộ vượt trần, thay câu "không nạp được gì". Sửa theo: mục 36, 37.4, 38.2, 39.4, 45, [06.17 mục 18.2](17-ioc.md#182-đối-tượng-indicator). Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo lần chạy `make lab-ioc` của ticket 27 (tự duyệt, 29/12/2026): khôi phục cả Detection engine và Integration Service thì Integration Service phải làm sau cùng. Sửa theo: mục 44.3, `scripts/lab-restore.sh`, `scripts/lab-ioc.sh`. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -3397,6 +3399,7 @@ Alert Management (hai Rule ID toàn cục) → Detection engine (migration `0000
 | --- | --- |
 | Integration Service về bản cũ | Thủ tục khôi phục chạy `mark_ioc_restored` (dưới) trước khi bật service: bản chép cũ không được giao cho tới khi một lượt kéo toàn bộ áp lên nó. Mỗi nguồn đang bật đọc lại trọn từ server, và lần giao sau lượt đó đưa danh sách về đúng nguồn. Lượt kéo toàn bộ còn hỏng thì danh sách giữ như Detection engine đang có và chưa nhận IoC mới; cảnh báo "Nguồn IoC đang hỏng" báo. Nguồn tắt giữ nguyên danh sách. Nguồn khai sau bản sao lưu mất cấu hình, danh sách của nó còn tới hạn: người vận hành gỡ bằng `edr-detection-engine ioc-source delete` ([06.17 mục 21.7](17-ioc.md#217-danh-sách-mồ-côi)) trước khi khai lại cùng tên. Nguồn xoá sau bản sao lưu sống lại nhưng mọi lần giao bị từ chối `IOC_SOURCE_DELETED` |
 | Detection engine về bản cũ | Nguồn đang chạy: lần giao kế (tối đa một chu kỳ) nạp lại. Nguồn tắt hay đang hỏng: lượt giao lại hằng ngày, trừ khi Integration Service cũng vừa khôi phục; lúc đó phải chờ một lượt kéo toàn bộ (nguồn tắt thì bật lại). Nguồn xoá sau bản sao lưu được xoá lại trong một ngày. Lần thu hồi sau bản sao lưu bị mất như mọi thao tác khác |
+| Cả hai về bản cũ cùng lúc | Khôi phục Detection engine **trước**, Integration Service **sau cùng**. Khôi phục Integration Service bắt mọi nguồn đang bật kéo lại toàn bộ ngay; làm trước thì lần giao đó rơi vào Detection engine chưa lùi rồi bị bản sao xoá, và IoC nguồn phát hành sau lúc sao lưu vắng tới chu kỳ kéo kế. `make lab-ioc` đã bắt được đúng lỗi này (tự duyệt, 29/12/2026) |
 
 ```sql
 -- name: mark_ioc_restored
