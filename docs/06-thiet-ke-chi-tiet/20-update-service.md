@@ -16,6 +16,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 04): nhập gói theo phần, đưa vào kho và phần nhập của trang đã có mã. (1) Bốn RPC nhập gói chuyển sang khối Protobuf đang có trong mã; `PackageUpload` thêm `released_at` và `file_count`, bảng `package_upload` thêm hai cột cùng tên, vì trang phải hiện giờ phát hành và số tệp khi còn đang gửi. Sửa theo: mục 9.2, 11.1. (2) Gói bị từ chối trước khi vào kho không có `package_id`, nên bản ghi kiểm toán của nó mang ID của lượt tải lên. Sửa theo: mục 10. (3) Câu trên trang khi kho trống chỉ tới nút Nhập gói với Administrator; hai vai trò kia giữ câu cũ. Trang tự đọc lại khi có lượt mà tab này không gửi. Sửa theo: mục 2, 12. (4) Số đo bộ nhớ khi nhập gói 1 GiB, và cách chạy service `package-tool`. Sửa theo: mục 14. (5) Phần của mục 6 và 7 chưa có trong mã được liệt kê ở mục 17, để ticket 05 và 06 làm tiếp. Sửa theo: mục 17, 04.3 v1.46, 06.23, OpenAPI nháp. Chưa sửa theo: mũi tên từ kho gói tới Agent Gateway trong sơ đồ của 04.3 mục 1, làm khi Agent tải được gói từ kho (ticket 37).
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 05): soát kho và nhận lại gói đã có mã; giết dịch vụ ở từng bước, đĩa đầy và khôi phục database đã có bài thử. Không tuyến, thông điệp hay bảng nào đổi. (1) Bản thừa chỉ vào `.trash` khi đủ tệp; `.locked/<package_id>` còn thiếu tệp thì để yên, vì có thể đang được chép vào. Thư mục thừa khác nội dung vào `.locked` chứ không vào `.trash`. Sửa theo: mục 7.1, 7.4. (2) Thư mục do user khác sở hữu, ví dụ chép vào bằng root, không dời sang chỗ khác được, nên được giấu tại chỗ dưới tên `.<tên ngẫu nhiên>`. Sửa theo: mục 6.2, 7.4, 14. (3) Trong `.staging` và `.trash`, thứ không mang tên UUID không phải do dịch vụ đặt nên không bị xoá. Sửa theo: mục 7.4. (4) Trước khi mở cổng gRPC, dịch vụ chừa chỗ đích của lượt đang kiểm; việc xét khoá của lượt `receiving` chuyển sang ticket 06, vòng báo sang ticket 07 và 22. Sửa theo: mục 7.4, 17. (5) Chỗ đích đang có một gói hợp lệ mà database không biết thì gói đó được nhận lại trước, nên nhập nội dung khác cho cùng phiên bản bị từ chối. Sửa theo: mục 6.2. (6) Bốn việc ticket 04 để lại đã xong. Dòng này giải quyết điểm (5) của dòng trên cho phần của ticket 05. Sửa theo: mục 16, 17, 19, 04.3 v1.48. Chưa sửa theo: ca 27 chưa chạy trên lab.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -247,10 +249,12 @@ Một goroutine làm lần lượt, cũng là goroutine soát kho (mục 7.4), n
 2. Đặt giờ sửa bằng `released_at`, quyền `0644`, `fsync` từng tệp rồi thư mục.
 3. Mở giao dịch. Lấy **khoá kho** (`pg_advisory_xact_lock`). Đọc lại lượt bằng `FOR UPDATE`; không còn `verifying` thì thôi.
 4. Kiểm lại chữ ký số của `package.manifest` bằng khoá **đang tin lúc này**, rồi các luật ở mục 6.3. Lượt có thể đã mở trước khi một khoá bị gỡ.
-5. Lượt này thay một gói đang có (dòng "Nhận" đầu tiên của bảng ở mục 6.3) thì chuyển thư mục cũ của gói đó vào `.trash/<package_id cũ>`. Chỗ đích có một thư mục không thuộc dòng nào (chưa kịp nhận lại sau khi khôi phục database) thì huỷ giao dịch, xử lý thư mục đó theo mục 7.4 đúng một lần, rồi làm lại từ bước 3. Lần này chỗ đích vẫn bị chiếm thì đổi tên thư mục đó sang `.locked/<tên ngẫu nhiên>` mà không đọc gì, rồi đi tiếp. Không băm tệp trong khi giữ khoá kho. Đổi chỗ `.staging/<upload_id>` thành `<loại>/<phiên bản>`, `fsync` các thư mục cha.
+5. Lượt này thay một gói đang có (dòng "Nhận" đầu tiên của bảng ở mục 6.3) thì chuyển thư mục cũ của gói đó vào `.trash/<package_id cũ>`. Chỗ đích có một thư mục không thuộc dòng nào (chưa kịp nhận lại sau khi khôi phục database) thì huỷ giao dịch, xử lý thư mục đó theo mục 7.4 đúng một lần, rồi làm lại từ bước 3. Lần này chỗ đích vẫn bị chiếm thì đổi tên thư mục đó sang `.locked/<tên ngẫu nhiên>` mà không đọc gì, rồi đi tiếp. Thư mục do user khác sở hữu thì giấu tại chỗ (mục 7.4). Không băm tệp trong khi giữ khoá kho. Đổi chỗ `.staging/<upload_id>` thành `<loại>/<phiên bản>`, `fsync` các thư mục cha.
 6. Ghi dòng `package`, kiểm toán và `done` của lượt, rồi commit.
 
 Gói chỉ nằm ở chỗ Agent tải được từ bước 5, khi mọi tệp đã kiểm và đã xuống đĩa.
+
+Thư mục ở chỗ đích được nhận lại thành công thì nó là một gói đang có trong kho, và lần làm lại xét theo bảng ở mục 6.3 như mọi gói khác: cùng nội dung thì thay, khác nội dung thì `PACKAGE_VERSION_REUSED`.
 
 | Dừng ở đâu | Lần khởi động sau |
 | --- | --- |
@@ -262,7 +266,9 @@ Gói chỉ nằm ở chỗ Agent tải được từ bước 5, khi mọi tệp 
 
 Lỗi đọc ghi đĩa thì thử lại 3 lần, cách nhau 5 giây, mỗi lần theo đúng bảng trên. Vẫn lỗi, hoặc PostgreSQL từ chối dữ liệu (SQLSTATE lớp 22, 23), thì ghi `PACKAGE_STORE_FAILED`. Dù hỏng vì lý do gì, kể cả bị từ chối ở bước 4 của lần làm lại, thư mục của lượt được chuyển vào `.trash` dưới một tên ngẫu nhiên trước khi ghi `failed`, để một lượt đã báo hỏng không để lại gói ở chỗ Agent tải. Thư mục đã ở chỗ đích mà một dòng còn sống có cùng mã nội dung thì để yên, vì lượt soát đã giao nó cho dòng đó; tệp nào vừa băm thấy sai thì dời riêng tệp đó và gói thành `missing`, như mục 6.3. Thư mục cũ đã dời đi ở bước 5 thì được trả lại, vì dòng của nó vẫn còn sống. Riêng thư mục đã ở chỗ đích mà hỏng vì khoá bị gỡ thì vào `.locked/<tên ngẫu nhiên>`, theo nguyên tắc ở mục 7.4. PostgreSQL không trả lời thì lượt còn `verifying` và được xét lại 30 giây sau.
 
-Lượt kết thúc, bị huỷ hay hết hạn thì xoá `.staging/<upload_id>` ngay sau commit.
+Một trường hợp ghi thiếu lý do: chết sau khi thư mục của lượt hỏng đã vào `.trash` mà chưa commit `failed`. Lần khởi động sau không còn thư mục nào để kiểm, nên lượt hỏng với `PACKAGE_STORE_FAILED` thay cho lý do đầu tiên. Vẫn đúng một bản ghi kiểm toán, và kho không có gói.
+
+Lượt kết thúc, bị huỷ hay hết hạn thì xoá `.staging/<upload_id>` ngay sau commit. Chết đúng lúc đó thì lượt soát sau xoá nốt.
 
 ### 6.3 Luật nhận gói
 
@@ -324,7 +330,7 @@ Dòng `removed` giữ mãi, vì Đ4 cần biết phiên bản nào đã dùng. M
 
 **Mọi lần đổi trạng thái đều giữ khoá kho và đọc lại dòng bằng `FOR UPDATE`.** Đổi chỗ thư mục luôn kèm `fsync` hai thư mục cha trước khi commit, nên mất điện sau commit không làm thư mục hiện lại ở chỗ cũ. Chết trước commit thì thư mục nằm ở chỗ của trạng thái kế tiếp, nên mọi bước tìm thư mục của một gói chưa `removed` đều xem cả ba chỗ: chỗ Agent tải, `.locked/<package_id>`, `.trash/<package_id>`.
 
-**Hai chỗ cùng có thư mục** (volume được chép đè từ bản cũ) thì giữ thư mục đúng mã nội dung và đủ tệp. Nhiều thư mục đều đủ thì ưu tiên thư mục có chữ ký số của khoá đang tin, rồi tới bản ở `.locked`, vì nó dời đi sau. Thư mục kia vào `.trash` dưới một tên ngẫu nhiên. Không chỗ nào đủ tệp thì để yên cả hai, gói là `missing`: có thể người vận hành đang chép dở. Thư mục chưa đủ tệp cũng không bị dời chỗ, trừ khi phải khoá gói. Không bao giờ `rename` lên một thư mục đang có: Linux từ chối và gói sẽ kẹt ở chỗ cũ.
+**Hai chỗ cùng có thư mục** (volume được chép đè từ bản cũ) thì giữ thư mục đúng mã nội dung và đủ tệp. Nhiều thư mục đều đủ thì ưu tiên thư mục có chữ ký số của khoá đang tin, rồi tới bản ở `.locked`, vì nó dời đi sau. Thư mục được giữ thì đặt lại giờ sửa và quyền như bước 2 của mục 6.2 trước khi về chỗ Agent tải. Thư mục kia có cùng nội dung thì vào `.trash` dưới một tên ngẫu nhiên; khác nội dung hay không đọc được phần đầu thì vào `.locked/<tên ngẫu nhiên>`, vì không biết nó là của ai. Không chỗ nào đủ tệp thì để yên cả hai, gói là `missing`: có thể người vận hành đang chép dở. `.locked/<package_id>` chưa đủ tệp cũng không bị dời chỗ, trừ khi phải khoá gói; trong lúc gói vẫn dùng được từ chỗ khác thì nó được đếm vào `edr_update_unowned_dirs`. Thư mục chưa đủ tệp ở chỗ Agent tải thì phải nhường chỗ khi một chỗ khác có đủ. Không bao giờ `rename` lên một thư mục đang có: Linux từ chối và gói sẽ kẹt ở chỗ cũ.
 
 ### 7.2 Xoá
 
@@ -371,10 +377,12 @@ Chạy lúc khởi động rồi **mỗi 60 giây, ngay trước lượt báo ch
 
 Thứ tự lúc khởi động:
 
-1. Tính lại trạng thái của mọi gói, xét lượt `receiving` có còn khoá đang tin không, và đọc phần đầu của mọi thư mục không có dòng để dời ngay thư mục mà không khoá nào đang tin đã ký.
+1. Tính lại trạng thái của mọi gói, trừ gói ở chỗ đích của lượt đang `verifying`: chỗ đó có thể vừa đổi mà chưa commit, nên để chính lượt đó làm nốt. Xét lượt `receiving` có còn khoá đang tin không (ticket 06), và đọc phần đầu của mọi thư mục không có dòng để dời ngay thư mục mà không khoá nào đang tin đã ký.
 2. Mở cổng gRPC, bắt đầu vòng báo Detection engine (danh sách khoá đang tin không nên chờ).
 3. Làm nốt lượt `verifying`, rồi nhận lại thư mục không có dòng. Có thể phải băm nhiều GB, nên việc này không giữ dịch vụ ở trạng thái chưa sẵn sàng.
 4. Bắt đầu vòng báo Agent Management, để danh sách đầu tiên không thiếu gói.
+
+PostgreSQL chưa trả lời ở bước 1 thì dịch vụ vẫn mở cổng, `/readyz` báo 503, và bước 1 được làm lại cùng lượt soát kế tiếp.
 
 Mỗi thư mục một giao dịch có khoá kho; phần băm tệp làm ngoài giao dịch. Lượt báo chờ lượt soát chạy xong, dù trong đó có thư mục chưa xử lý được vì lỗi đĩa.
 
@@ -384,17 +392,21 @@ Mỗi thư mục một giao dịch có khoá kho; phần băm tệp làm ngoài 
 | Chữ ký số trong `package.manifest` khác `key_ids` của dòng | Ghi lại `key_ids`: các khoá có chữ ký số trong tệp mà vừa kiểm đúng, hoặc đã có trong dòng từ trước. Không còn khoá nào như vậy, hay tệp mất hoặc hỏng, thì giữ nguyên dòng |
 | Lỗi đọc đĩa (khác với "không có tệp") | Giữ nguyên trạng thái, ghi log, lượt sau xét lại. Riêng việc khoá gói không chờ: không đọc được `package.manifest` thì xét theo `key_ids` của dòng như mục 7.1 |
 | Thư mục không có dòng nào đang sống, ở chỗ Agent tải hoặc trong `.locked` | Theo bảng dưới |
-| `.staging` không còn lượt `receiving` hay `verifying` nào | Xoá. Liệt kê thư mục trước rồi mới đọc dòng: lượt mới commit dòng trước khi tạo thư mục, nên làm ngược lại sẽ xoá nhầm lượt vừa mở |
-| `.trash` mà tên không phải `package_id` của dòng đang sống | Xoá |
+| `.staging` không còn lượt `receiving` hay `verifying` nào | Xoá, nếu tên là UUID. Liệt kê thư mục trước rồi mới đọc dòng: lượt mới commit dòng trước khi tạo thư mục, nên làm ngược lại sẽ xoá nhầm lượt vừa mở |
+| `.trash` mà tên là UUID nhưng không phải `package_id` của dòng đang sống | Xoá |
+| Tên không phải UUID trong `.staging` hay `.trash` | Để yên, ghi log và đếm vào số đo: dịch vụ không đặt tên như vậy |
 | Lượt `receiving` quá 2 giờ không có phần mới | `expired`, rồi xoá phần dở. Mở một lượt mới cũng xét điều này trước |
+| Lượt đã kết thúc quá 30 ngày | Xoá dòng của lượt. Dòng của gói giữ mãi |
 
 | Thư mục không có dòng, xét từ trên xuống | Làm gì |
 | --- | --- |
-| Cùng mã nội dung với một gói đang sống | Gói kia dùng được: chuyển thư mục thừa vào `.trash`. Gói kia thiếu tệp hoặc bị khoá, còn thư mục này có chữ ký số của khoá đang tin, đủ tệp, đúng mã băm: đặt nó vào cho gói kia. Không rơi vào hai ca này thì xét tiếp các dòng dưới |
+| Cùng mã nội dung với một gói đang sống | Gói kia dùng được: chuyển thư mục thừa vào `.trash` khi nó đủ tệp, để yên khi chưa đủ. Gói kia thiếu tệp hoặc bị khoá, còn thư mục này có chữ ký số của khoá đang tin, đủ tệp, đúng mã băm: đặt nó vào cho gói kia. Không rơi vào hai ca này thì xét tiếp các dòng dưới |
 | Phần đầu đọc được nhưng không khoá nào đang tin đã ký | Chuyển vào `.locked/<tên ngẫu nhiên>`: có thể khoá chưa được gắn lại. Khoá trở lại thì lượt soát sau nhận lại |
 | Có chữ ký số của khoá đang tin, nhưng phiên bản đó đang có gói khác nội dung | Chuyển vào `.locked/<tên ngẫu nhiên>`, không băm |
 | Có chữ ký số của khoá đang tin, đủ tệp, đúng mã băm | Nhận lại: thêm dòng, người nhập là hệ thống, kiểm toán `package.adopt`, đặt giờ sửa và quyền như bước 2 của mục 6.2, đặt vào chỗ Agent tải. **Không** kiểm giờ phát hành và phiên bản server, vì đồng hồ lùi hay server hạ phiên bản không được làm mất gói. Không tính trần số gói |
 | Còn lại: phần đầu mất hoặc hỏng, thiếu tệp, sai cỡ, sai mã băm, đọc lỗi | Để nguyên tại chỗ: có thể người vận hành đang chép volume vào |
+
+**Thư mục do user khác sở hữu.** Người vận hành chép gói vào volume bằng root thì Update Service (user 65532) đọc được mà không ghi được. Đủ tệp và đúng mã băm thì gói vẫn được nhận lại: không đổi được giờ sửa và quyền thì bỏ qua, miễn là mọi user đọc được tệp. Khi phải dời một thư mục như vậy, Linux chỉ cho đổi tên trong cùng thư mục cha, nên nó thành `<thư mục cha>/.<tên ngẫu nhiên>`. Gateway không phục vụ tên bắt đầu bằng dấu chấm, và nó được đếm vào số đo cho tới khi người vận hành xoá.
 
 Thư mục ở chỗ Agent tải được xét trước thư mục trong `.locked`. Thư mục nào còn lại sau lượt soát thì được ghi log một lần kèm đường dẫn và đếm vào số đo `edr_update_unowned_dirs`. Server **không tự xoá** chúng; người vận hành xem log rồi xoá tay. Để nguyên tại chỗ là an toàn: không danh mục nào có nó, Agent tự kiểm gói, và nhập một gói cùng phiên bản thì bước 5 của mục 6.2 dời nó đi. Thư mục đã băm mà sai thì chỉ băm lại khi giờ đổi (`ctime`) của một tệp khác lần trước.
 
@@ -1179,7 +1191,7 @@ Từ lúc Identity & Access lên bản mới tới khi Update Service chạy l�
 
 **Đường lùi.** Dừng Update Service và trả API Gateway về bản cũ. Trang Kiểm toán sẽ ghi Update Service đang trễ cho tới khi nâng lại hoặc Identity & Access cũng lùi. Bảng `package_catalog` không bên nào khác đọc. Volume giữ nguyên nên nâng lại thì dùng tiếp. Gateway bản cũ gắn lại thư mục `deploy/compose/packages`.
 
-**Sao lưu.** Kho gói không cần sao lưu nếu còn giữ các tệp `.edrpkg` gốc: nhập lại là đủ. Database thì cần, vì nó giữ lịch sử phiên bản. Chép volume vào khi dịch vụ đang chạy cũng không mất gì, nhưng dừng dịch vụ trước thì gói trở lại nhanh hơn.
+**Sao lưu.** Kho gói không cần sao lưu nếu còn giữ các tệp `.edrpkg` gốc: nhập lại là đủ. Database thì cần, vì nó giữ lịch sử phiên bản. Chép volume vào khi dịch vụ đang chạy cũng không mất gì, nhưng dừng dịch vụ trước thì gói trở lại nhanh hơn. Chép bằng đúng user của dịch vụ (`--user 65532:65532`, hoặc `chown -R 65532:65532` sau khi chép): thư mục `agent/`, `content/` hay `rules/` thành của root thì gói bên trong vẫn tải được, nhưng không nhập thêm hay xoá được gói nào ở đó.
 
 **Lab.** `scripts/lab-env.sh` sinh ba cặp khoá P-256 bằng OpenSSL vào `package-keys/` cạnh `store-tls/`, không commit: khoá bí mật ở `private/<loại>.key`, khoá công khai ở `public/<loại>/<mã khoá>.pem`. Thư mục đã có thì script để nguyên, vì khoá mới sẽ khoá lại mọi gói đang ở trong kho; muốn đổi khoá thì xoá thư mục trước. Đường gắn đi theo `EDR_STORE_TLS_DIR` như `receiver-tls`, để bài lab nào dời thư mục chứng chỉ thì khoá dời theo. Script đặt `umask 077`, nên phải cho riêng thư mục khoá công khai quyền `0755` và tệp `0444`; container chạy bằng user khác và cần đọc cả thư mục. Dùng OpenSSL vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go; một bài unit test giữ cho khoá của OpenSSL và của `edr-package keygen` đọc được như nhau. Update Service và `agent-sim` chỉ gắn phần công khai; phần bí mật chỉ gắn vào service `package-tool` (profile `tools`), nơi chạy `edr-package` trong lab. Service này không có mạng; thư mục chứa tệp vào và gói ra gắn vào `/work` bằng `-v`, khoá nằm ở `/keys/<loại>.key`, và phải chạy bằng `-u "$(id -u):$(id -g)"` để ghi được vào thư mục đó. Lệnh mẫu ở đầu service trong `compose.yaml`. Gói lab giả `deploy/compose/packages/agent/0.0.0-lab` bỏ đi; `lab-smoke` tự đóng gói với số phiên bản lấy từ giờ chạy, nhập qua API, cho Agent giả lập tải, rồi xoá gói đó, để chạy lại nhiều lần trên cùng một lab không trùng phiên bản và không đầy kho. `agent-sim fetch-package` tải và kiểm như mục 4.3. Thêm `update-service` vào `scripts/lab-restore.sh` và một job trong `deploy/prometheus/prometheus.yaml`.
 
@@ -1249,7 +1261,7 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 | [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md) | Đổi sang accepted |
 | README của thư mục | Thêm dòng 06.20 |
 | `scripts/proto-sync.sh`, `buf.gen.yaml` | Bốn khối Protobuf ở mục 9 do LLD này giữ, và đường dẫn Go của `edr.internal.updateservice.v1`, thêm cùng mã |
-| `AGENTS.md` | Cùng mã: tiền tố và cách dùng `edr-package`; `update-service` trong `lab-restore.sh` |
+| `AGENTS.md` | Cùng mã: tiền tố và cách dùng `edr-package`; `update-service` trong `lab-restore.sh` (đã sửa ở ticket 05) |
 
 ## 17. Thứ tự làm
 
@@ -1267,12 +1279,13 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 | 24 | Gỡ gói luật ở trang Luật rồi nhập lại | 22d (phần gỡ) |
 | 35 | `lab-upgrade` | 30 |
 
-**Ticket 04 để lại cho ticket 05.** Mã nhập gói đã theo mục 6.2 và 6.3, trừ bốn việc cần phần soát kho:
+**Ticket 04 để lại cho ticket 05: đã xong cả bốn việc** (30/12/2026). Hạn 2 giờ và việc xoá lượt cũ quá 30 ngày; nhận lại thư mục ở chỗ đích trước khi phải dời nó đi; dọn phần sót trong `.staging` và `.trash`; bài thử giết tiến trình ở từng bước (ca 9).
 
-- Chưa có hạn 2 giờ: lượt dở đứng yên tới khi có người gửi tiếp hoặc huỷ, và trong lúc đó không ai mở được lượt mới. Lượt đã kết thúc quá 30 ngày cũng chưa bị xoá.
-- Chỗ đích có thư mục không thuộc dòng nào thì bước 5 dời ngay sang `.locked/<tên ngẫu nhiên>`, chưa thử nhận lại theo mục 7.4 trước.
-- `.staging` và `.trash` chỉ được dọn ngay sau commit. Chết đúng lúc đó thì thư mục thừa nằm lại, tốn đĩa nhưng Agent không thấy.
-- Các bước đã viết để làm lại được sau khi dừng giữa chừng, nhưng chưa có bài thử giết tiến trình (ca 9).
+**Ticket 05 để lại.** Cả phần soát kho nằm ở `internal/updateservice/sweep.go` và `adopt.go`.
+
+- Ticket 06: `settlePackage` là chỗ duy nhất tính trạng thái, và chỗ cần thêm `locked` đã đánh dấu bằng chú thích. Lúc này gói không khoá nào đang tin đã ký thì được để nguyên. Khoá gói phải dùng `Evict`, vì `.locked/<package_id>` có thể đang có bản chép dở. Lượt `receiving` mất khoá mới chỉ bị từ chối ở phần kế tiếp, chưa phải lúc khởi động.
+- Ticket 07: vòng báo gọi `Importer.Sweep` trước mỗi lượt và chỉ báo khi hàm trả `nil`. Gói `removing` đã được soát theo `state_before`. Phần của ca 21 về danh mục ở Agent Management chưa thử, vì chưa có vòng báo.
+- Ca 27 cần lab và cần đường tải của ticket 37. Phần mất volume rồi gắn lại đã có ở seam 2 (`TestLostVolumeComesBack`).
 
 Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng phần soát kho và đường tải của Agent; hai ticket này làm song song được.
 
@@ -1298,4 +1311,7 @@ Ngày 29 và 30/12/2026, bằng container tạm, SQL và Protobuf trích thẳng
 - **Quyền của volume Docker:** volume mới lấy chủ sở hữu từ thư mục có sẵn trong image; Gateway gắn chỉ đọc trước thì Update Service vẫn ghi được.
 - **Mô hình ngẫu nhiên của mục 6, 7, 8** (Python, viết theo câu chữ của LLD, chưa phải mã thật): năm vòng review độc lập, hai vòng cuối và lần kiểm sau khi sửa chạy khoảng 1,9 triệu chuỗi thao tác xen kẽ dừng giữa chừng, khôi phục và gỡ khoá. Vòng cuối không còn lỗi mất dữ liệu, sai quyền hay kẹt; mỗi lỗi tìm ra có một ca ở mục 15.
 
-Chưa thử: gửi gói qua API Gateway và trình duyệt, dừng giữa chừng ở từng bước của mục 6.2, khôi phục database, đĩa chậm. Các ca này ở mục 15.
+- **Dừng giữa chừng, bằng mã thật (ticket 05).** Một tiến trình con chạy việc nhập với PostgreSQL thật và bị `SIGKILL` trước từng thao tác ghi đĩa, trước từng câu sửa database và trước, sau từng commit, trong bảy tình huống. Lần nào chạy lại cũng ra kết quả như khi không bị giết: đúng một bản ghi kiểm toán, và đúng một gói đủ tệp, hoặc không gói nào khi gói sai hay lượt bị huỷ. Cắt kết nối trước và sau từng commit cũng vậy. Băm tệp không đổi gì trên đĩa hay trong database, nên giết giữa lúc băm giống giết ngay trước đó.
+- **Đĩa đầy (ticket 05).** Binary thật chạy bằng user 65532 trên một `tmpfs` nhỏ: bị từ chối giữa hai phần khi chạm `MIN_FREE`, rồi khi đĩa hết chỗ thật; dọn xong thì gửi tiếp tới cùng.
+
+Chưa thử: ca 27, và `lab-restore.sh` với database của Update Service, vì cần lab. Đĩa chậm cũng chưa thử.
