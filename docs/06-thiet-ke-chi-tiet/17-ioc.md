@@ -58,7 +58,7 @@
 
 **Thay đổi 29/12/2026** Theo review độc lập bản bỏ cắt bớt của Integration Service (tự duyệt, 29/12/2026): đối tượng gộp từ nhiều bản cùng `id` quá 1.000 giá trị từng bị cắt không báo, nay hỏng cả lượt. Sửa theo: mục 18.2. Chưa sửa theo: không có.
 
-**Thay đổi 29/12/2026** **Đã chốt** Đ53 (người dùng, 29/12/2026): thu hồi ở dòng của danh sách nguồn chỉ có tác dụng ở danh sách đó. Mã ở ticket 24 của Phase 5. Dòng này giải quyết phần Đ53 còn chờ ở các dòng 28/12/2026. Chốt thêm khi viết mã (tự duyệt, 29/12/2026): (1) Detection engine tự xem `list_id` có phải của nguồn không; danh sách không còn thì trả `IOC_LIST_NOT_FOUND`, không mở rộng ra mọi danh sách. (2) `IocEntry` thêm `source_id`, để hộp thoại nói đúng phạm vi kể cả khi Detection engine còn bản cũ. (3) Kiểm toán `ioc.revoke` ở một danh sách nguồn ghi thêm ID và tên danh sách. (4) Bấm từ một cảnh báo thì không có dòng nào được chọn, nên thu hồi ở mọi danh sách như Đ5. Sửa theo: Trạng thái, mục 1.2 (Đ5), 3.4, 7, 8, 16.2, 23, 25, 26, 30, 31; [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán), [GLOSSARY](../../GLOSSARY.md), Q10 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
+**Thay đổi 29/12/2026** **Đã chốt** Đ53 (người dùng, 29/12/2026): thu hồi ở dòng của danh sách nguồn chỉ có tác dụng ở danh sách đó. Mã ở ticket 24 của Phase 5. Dòng này giải quyết phần Đ53 còn chờ ở các dòng 28/12/2026. Chốt thêm khi viết mã (tự duyệt, 29/12/2026): (1) Detection engine tự xem `list_id` có phải của nguồn không; danh sách không còn thì trả `IOC_LIST_NOT_FOUND`, không mở rộng ra mọi danh sách. (2) `IocEntry` thêm `source_id`, để hộp thoại nói đúng phạm vi kể cả khi Detection engine còn bản cũ. (3) Kiểm toán `ioc.revoke` ở một danh sách nguồn ghi thêm ID và tên danh sách. (4) Bấm từ một cảnh báo thì không có dòng nào được chọn, nên thu hồi ở mọi danh sách như Đ5. (5) Nói rõ ở mục 23: thu hồi trùng lúc với lần giao mang phiên bản **mới hơn** thì kết quả theo thứ tự hai giao dịch, đúng Q10; câu cũ nói mọi thứ tự đều ra đã thu hồi, chỉ đúng khi phiên bản không mới hơn. (6) Hộp thoại của mục 26 nói thêm khi không danh sách nào khác có giá trị hay chưa đọc được; dòng của nguồn đã thu hồi thì chỉ mời Loại trừ. Sửa theo: Trạng thái, mục 1.2 (Đ5), 3.4, 7, 8, 16, 16.2, 23, 25, 26, 31; [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán), [GLOSSARY](../../GLOSSARY.md), Q10 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -592,7 +592,7 @@ Trần 512 MiB vì vậy ứng với hơn một triệu cặp (IoC, bản cài) 
 
 ## 16. Tệp STIX và danh sách của nguồn (Đợt 3 của Phase 5): mục tiêu và ranh giới
 
-Phần này (mục 16–32) là **bản nháp**, ticket 19. Phần kéo từ server TAXII nằm ở [06.22 mục 33–48](22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới). Ở đây là ba việc của Detection engine: đọc STIX, giữ danh sách của nguồn, và đối chiếu lùi khi danh sách đổi liên tục. Chỗ nào mục 1–15 nói khác về danh sách của nguồn thì mục này thắng.
+Phần này (mục 16–32) viết ở ticket 19, đã duyệt. Phần kéo từ server TAXII nằm ở [06.22 mục 33–48](22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới). Ở đây là ba việc của Detection engine: đọc STIX, giữ danh sách của nguồn, và đối chiếu lùi khi danh sách đổi liên tục. Chỗ nào mục 1–15 nói khác về danh sách của nguồn thì mục này thắng.
 
 **Người dùng làm được:** Administrator và SOC Analyst nhập tệp STIX 2.1, thấy số nhận và số bỏ qua theo lý do rồi mới bấm Nhập; thấy danh sách của mỗi nguồn trên trang IoC; thu hồi một IoC báo nhầm mà lần kéo sau không đưa nó trở lại.
 
@@ -1083,7 +1083,7 @@ SELECT task_id FROM task;
 | --- | --- | --- |
 | Danh sách của nguồn | Chỉ danh sách đó (Đ53) | Ghi |
 | Danh sách tệp, hoặc rỗng | Mọi danh sách đang có giá trị (Đ5) | Ghi cho từng danh sách nguồn bị đánh dấu |
-| Không còn, ví dụ nguồn vừa bị xoá ở trang khác | Không đánh dấu gì, trả `IOC_LIST_NOT_FOUND`: mở rộng ra mọi danh sách sẽ tắt nhiều hơn điều hộp thoại vừa nói | Không |
+| Không còn, ví dụ nguồn vừa bị xoá ở trang khác | Không đánh dấu gì, trả `IOC_LIST_NOT_FOUND`: không còn danh sách thì không biết nó của nguồn hay của tệp, và mở rộng ra mọi danh sách có thể tắt nhiều hơn điều hộp thoại vừa nói. Danh sách tệp vừa bị xoá cũng vậy: người dùng tải lại trang rồi thu hồi ở dòng khác | Không |
 
 ```sql
 -- $1 giá trị, $2 tên người thu hồi, $3 lý do, $4: NULL = mọi danh sách; một list_id = chỉ danh sách nguồn đó.
@@ -1112,6 +1112,7 @@ Hệ quả:
 - Thu hồi đúng lúc một lần giao đang ghi: hai giao dịch xếp hàng ở khoá luật; chạy trước hay sau thì kết quả cuối đều là đã thu hồi. Riêng lần giao mang phiên bản mới hơn mà chạy sau thì giá trị sống lại, đúng Q10, như khi nguồn phát hành bản đó một phút sau.
 - Thu hồi ở danh sách nguồn mà danh sách khác còn giá trị thì giá trị vẫn được đối chiếu và vẫn sinh cảnh báo; mức độ và tên danh sách của cảnh báo lấy từ các danh sách còn lại.
 - Nguồn phát hành phiên bản mới nhưng đã hết hạn thì giá trị vẫn là đã thu hồi.
+- Trí nhớ chỉ ghi ở lần thu hồi thật sự đánh dấu dòng của nguồn. Dòng đã thu hồi từ trước mà bị thu hồi lần nữa ở phạm vi mọi danh sách thì giữ phiên bản của lần đầu, nên phiên bản mới hơn lần đầu vẫn làm nó sống lại.
 - Danh sách tệp giữ nguyên quy tắc cũ: lần nhập sau có lại giá trị thì sống lại.
 
 ## 24. Trạng thái của một dòng trong danh sách của nguồn
@@ -1131,7 +1132,7 @@ Bốn tình trạng xem được vẫn là của mục 7 (đang hiệu lực, h�
 
 ### 25.1 Phần thêm vào `detection_engine.proto`
 
-Thêm vào khối Protobuf của [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán) cùng commit sửa `proto/`: ticket 20 (định dạng tệp, số bỏ qua), ticket 22 (hai RPC của nguồn, `source_id`), ticket 24 (`list_id`). Chỉ thêm trường và RPC, nên `buf breaking` qua.
+Thêm vào khối Protobuf của [06.16 mục 10](16-detection-engine-va-luat.md#10-hợp-đồng-grpc-quyền-và-kiểm-toán) cùng commit sửa `proto/`: ticket 20 (định dạng tệp, số bỏ qua), ticket 22 (hai RPC của nguồn, `source_id`), ticket 24 (`RevokeIocRequest.list_id`, `IocEntry.source_id`). Chỉ thêm trường và RPC, nên `buf breaking` qua.
 
 ```proto
 // Thêm vào service DetectionEngineService. Hai RPC đầu chỉ nhận danh tính integration-service.
@@ -1262,6 +1263,7 @@ Kiểm toán của Detection engine: `ioc.import` (thêm định dạng và số
 | Ô chọn tệp | Nhận `.csv` và `.json`; đuôi quyết định `format`. Dòng trợ giúp nêu trần của từng loại |
 | Kiểm một tệp STIX | "Nhận 1.180 giá trị từ 1.201 chỉ dấu. Bỏ 14 chỉ dấu: 9 có thêm điều kiện, 5 đã bị thu hồi. Bỏ 7 giá trị: 7 là IP nội bộ." rồi bảng ví dụ, rồi nút Nhập |
 | Thu hồi ở dòng của nguồn | Hộp thoại nói "chỉ thu hồi ở danh sách CERT-A, tới khi nguồn phát hành bản mới hơn" và "Giá trị còn hiệu lực ở: Chiến dịch X. Không bao giờ muốn đối chiếu nó thì chọn Loại trừ." Không danh sách nào khác có, hay chưa đọc được, thì nói đúng như vậy; chưa đọc được vẫn thu hồi được |
+| Dòng của nguồn đã bị thu hồi | Nút là **Loại trừ**; hộp thoại nói đã thu hồi ở danh sách đó, giá trị còn hiệu lực ở đâu, và chỉ mời Loại trừ: thu hồi ở đây chỉ nhắm chính dòng này |
 | Thu hồi ở dòng của danh sách tệp, hay từ một cảnh báo | Hộp thoại nói "thu hồi ở mọi danh sách đang có nó" |
 | Không có quyền ghi | Như cũ: không có ô nhập, không có nút |
 | Lỗi tải, chưa có danh sách nào | Như cũ |

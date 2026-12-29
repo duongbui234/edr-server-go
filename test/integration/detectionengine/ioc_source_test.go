@@ -453,9 +453,7 @@ func TestRevocationRacingADeliveryWins(t *testing.T) {
 			}
 			results := make(chan error, 2)
 			revoke := func() {
-				_, err := l.api.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{
-					Actor: analyst(), RequestId: uuid.NewString(), Value: ipOne, Reason: "báo nhầm", ListId: list,
-				})
+				_, err := l.api.revokeIn(t, analyst(), list, ipOne, "báo nhầm")
 				results <- err
 			}
 			deliver := func() {

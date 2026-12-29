@@ -637,7 +637,13 @@ func TestIocLoopKeepsARevocationMadeWhileItWasDelivering(t *testing.T) {
 		_, err := p.loop.PullOne(t.Context())
 		pulled <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-pulled:
+		t.Fatalf("lượt kéo dừng trước khi giao: %v", err)
+	case <-time.After(waitLimit):
+		t.Fatal("lượt kéo chưa giao")
+	}
 
 	p.engine.revoke(sourceName, sha(1))
 	release()

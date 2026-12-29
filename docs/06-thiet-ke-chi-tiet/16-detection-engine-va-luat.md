@@ -78,7 +78,7 @@
 
 **Thay đổi 28/12/2026** Theo ticket 22 của Phase 5 (tự duyệt, 28/12/2026; [LLD IoC mục 20–22](17-ioc.md#20-dữ-liệu)): hai RPC của danh sách nguồn, `IocList.source_id`, gộp việc đối chiếu lùi và chạy lần lượt. Sửa theo: mục 6.1, 7, 10. Chưa sửa theo: không.
 
-**Thay đổi 29/12/2026** Theo ticket 24 của Phase 5 ([Đ53 của LLD IoC](17-ioc.md#23-thu-hồi-ở-danh-sách-của-nguồn-q10-đ53), người dùng, 29/12/2026): `RevokeIocRequest.list_id` để thu hồi riêng ở danh sách của nguồn, `IocEntry.source_id` (tự duyệt, 29/12/2026). Sửa theo: mục 10. Chưa sửa theo: không.
+**Thay đổi 29/12/2026** Theo ticket 24 của Phase 5 ([Đ53 của LLD IoC](17-ioc.md#23-thu-hồi-ở-danh-sách-của-nguồn-q10-đ53), người dùng, 29/12/2026): `RevokeIocRequest.list_id` để thu hồi riêng ở danh sách của nguồn, `IocEntry.source_id` (tự duyệt, 29/12/2026). Chú thích của `DeleteSourceIocList` chép lại theo `.proto`: `actor` vắng là lượt gọi lại (ticket 26). Sửa theo: mục 10. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1479,7 +1479,9 @@ service DetectionEngineService {
   rpc ApplySourceIocList(stream ApplySourceIocListRequest) returns (ApplySourceIocListResponse);
   // DeleteSourceIocList xoá danh sách của một nguồn và ghi bia mộ, để lần giao đến muộn của nguồn đã xoá bị từ chối.
   // Gọi lại cho nguồn đã xoá trả OK với removed = 0 và không ghi gì. Chỉ danh tính mTLS integration-service được gọi.
-  // Lỗi: INVALID_ARGUMENT khi source_id không phải UUID hoặc thiếu người làm; UNAVAILABLE khi không ghi được.
+  // actor vắng là lượt Integration Service gọi lại (06.22 mục 39.6), kiểm toán ghi là system/integration-service.
+  // Lỗi: INVALID_ARGUMENT khi source_id không phải UUID; PERMISSION_DENIED khi có actor mà vai trò không được đổi
+  // danh sách IoC hay thiếu địa chỉ; UNAVAILABLE khi không ghi được.
   rpc DeleteSourceIocList(DeleteSourceIocListRequest) returns (DeleteSourceIocListResponse);
 }
 
@@ -2017,8 +2019,8 @@ message ApplySourceIocListResponse {
 // Xoá danh sách của một nguồn.
 message DeleteSourceIocListRequest {
   string source_id = 1; // UUID nguồn.
-  edr.internal.agentmanagement.v1.AdminActor actor = 2; // Người xoá nguồn.
-  string request_id = 3;
+  edr.internal.agentmanagement.v1.AdminActor actor = 2; // Người xoá nguồn; vắng ở lượt gọi lại.
+  string request_id = 3; // Nối kiểm toán của hai service; rỗng thì Detection engine tự sinh.
 }
 
 // Kết quả xoá danh sách nguồn.

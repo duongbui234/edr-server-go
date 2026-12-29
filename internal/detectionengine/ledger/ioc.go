@@ -54,8 +54,8 @@ var (
 	// ErrIocListChanged báo revision người nhập đang thấy đã cũ: người khác vừa nhập danh
 	// sách này, hoặc tên "mới" đã có người dùng.
 	ErrIocListChanged = errors.New("danh sách IoC đã đổi")
-	// ErrIocNotFound báo không còn gì để làm với giá trị: không danh sách nào có nó ở dạng
-	// chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ.
+	// ErrIocNotFound báo không còn gì để làm với giá trị: trong phạm vi thu hồi không còn dòng
+	// nào của nó chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ.
 	ErrIocNotFound = errors.New("không có IoC này")
 	// ErrIocListNotFound báo không có danh sách mang ID đó.
 	ErrIocListNotFound = errors.New("không có danh sách IoC này")
@@ -400,8 +400,8 @@ func (l *Ledger) RefusedIoc(ctx context.Context, rec *audit.Recorder, by Author,
 	return rec.Record(ctx, l.db, event)
 }
 
-// iocValueEvent dựng phần chung của một dòng kiểm toán về một giá trị IoC: thu hồi và
-// loại trừ không thuộc riêng danh sách nào.
+// iocValueEvent dựng phần chung của một dòng kiểm toán về một giá trị IoC. Đối tượng là giá
+// trị, không phải danh sách; thu hồi riêng ở một danh sách nguồn ghi danh sách đó ở phần chi tiết.
 func iocValueEvent(by Author, action, value string) audit.Event {
 	event := by.event(action, uuid.Nil)
 	event.EventType, event.ObjectType, event.ObjectID = "ioc_change", "ioc", value
@@ -491,8 +491,8 @@ func (l *Ledger) RevokeIoc(ctx context.Context, rec *audit.Recorder, by Author, 
 	return int(lists), nil
 }
 
-// sourceScope trả phạm vi của một lần thu hồi bấm ở danh sách list: chính list kèm tên khi nó là của một nguồn, NULL
-// (mọi danh sách) khi nó nhập từ tệp hoặc list là uuid.Nil. Hỏi trong giao dịch đã khoá luật, nên danh sách không bị
+// sourceScope trả phạm vi của một lần thu hồi bấm ở danh sách list: chính list kèm tên khi nó là của một nguồn; NULL
+// (mọi danh sách) và tên rỗng khi nó nhập từ tệp hoặc list là uuid.Nil. Hỏi trong giao dịch đã khoá luật, nên danh sách không bị
 // xoá giữa câu này và câu thu hồi. Trả ErrIocListNotFound khi không còn list: lặng lẽ mở rộng ra mọi danh sách sẽ tắt
 // nhiều hơn điều người dùng vừa đọc trong hộp thoại. Trả lỗi PostgreSQL.
 func sourceScope(ctx context.Context, tx *sql.Tx, list uuid.UUID) (uuid.NullUUID, string, error) {
@@ -510,7 +510,10 @@ func sourceScope(ctx context.Context, tx *sql.Tx, list uuid.UUID) (uuid.NullUUID
 	if err != nil {
 		return uuid.NullUUID{}, "", fmt.Errorf("tìm danh sách của dòng bị thu hồi: %w", err)
 	}
-	return uuid.NullUUID{UUID: list, Valid: source.Valid}, name, nil
+	if !source.Valid {
+		return uuid.NullUUID{}, "", nil
+	}
+	return uuid.NullUUID{UUID: list, Valid: true}, name, nil
 }
 
 // IocExclusion là một giá trị không bao giờ được đối chiếu.

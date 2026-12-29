@@ -7,7 +7,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
-  entriesPath, entriesSchema, exclusionPath, iocErrorMessage, reasonForm, revokedSchema, stopForm, type IocEntry, type IocList, type ReasonForm, type StopForm,
+  entriesPath, entriesSchema, exclusionPath, iocErrorMessage, nothingToRevoke, reasonForm, revokedSchema, stopForm, type IocEntry, type IocList, type ReasonForm, type StopForm,
 } from "./contracts";
 
 // Hộp thoại của ba thao tác đổi danh sách IoC ngoài việc nhập tệp (06.17 mục 3.4): thu hồi hoặc loại trừ một
@@ -48,9 +48,6 @@ function Actions({ busy, submit, onClose }: { busy: boolean; submit: string; onC
   </div>;
 }
 
-// Dòng đang được hỏi tắt. Mở từ một cảnh báo thì chỉ có giá trị, không có danh sách nào được bấm.
-type Stopping = Pick<IocEntry, "value"> & Partial<Pick<IocEntry, "list_id" | "list_name" | "source_id">>;
-
 // Hai cách tắt một IoC, đặt cạnh nhau, mỗi cách đúng một câu nói nó khác cách kia ở đâu.
 //
 // - source: tên danh sách khi dòng được bấm là của một nguồn TAXII; undefined thì thu hồi có tác dụng ở mọi danh sách.
@@ -75,9 +72,9 @@ function StillActive({ value, list }: { value: string; list: string }) {
   });
   const others = found.data?.items.filter((entry) => entry.list_id !== list).map((entry) => entry.list_name) ?? [];
   const more = found.data?.next_cursor ? " và các danh sách khác" : ""; // Còn trang sau: đừng nói như đã kể hết.
-  // Hỏi lỗi trước: mở lại hộp mà lần đọc mới hỏng thì câu trả lời cũ trong bộ đệm có thể đã sai.
-  const text = found.isError ? "Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác."
-    : found.isFetching ? "Đang xem giá trị này còn hiệu lực ở danh sách nào khác…"
+  // Mất mạng thì react-query hoãn lần đọc (isPaused) chứ không báo lỗi. Chỉ nói "không danh sách nào khác" khi đã đọc xong.
+  const text = found.isError || found.isPaused ? "Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác."
+    : found.isPending ? "Đang xem giá trị này còn hiệu lực ở danh sách nào khác…"
       : others.length > 0 ? `Giá trị còn hiệu lực ở: ${others.join(", ")}${more}. Không bao giờ muốn đối chiếu nó thì chọn Loại trừ.`
         : "Không danh sách nào khác đang đối chiếu giá trị này.";
   return <p role="status" className="my-3 text-sm wrap-anywhere">{text}</p>;
@@ -86,38 +83,44 @@ function StillActive({ value, list }: { value: string; list: string }) {
 // Hỏi cách tắt một giá trị báo nhầm. Loại trừ áp cho mọi danh sách. Thu hồi ở dòng của một nguồn TAXII chỉ áp cho danh
 // sách của nguồn đó; ở dòng của danh sách nhập từ tệp, hay từ một cảnh báo, thì áp cho mọi danh sách (06.17 mục 23).
 //
-// - entry:   dòng người dùng bấm, hay IoC của một cảnh báo.
+// - value:   giá trị cần tắt.
+// - row:     dòng người dùng bấm ở trang IoC; vắng khi mở từ một cảnh báo, lúc đó không có danh sách nào được chọn.
 // - onDone:  đã làm xong; nhận câu báo cho trang.
 // - onClose: thôi.
-export function StopIocDialog({ entry, onDone, onClose }: { entry: Stopping; onDone: (notice: string) => void; onClose: () => void }) {
+export function StopIocDialog({ value, row, onDone, onClose }: {
+  value: string; row?: IocEntry; onDone: (notice: string) => void; onClose: () => void;
+}) {
   const { request } = useAuth();
   const groupID = useId();
   const reasonID = useId();
-  const source = entry.source_id ? entry.list_name : undefined;
-  const choices = stops(source);
+  const source = row?.source_id ? row.list_name : undefined;
+  const revoked = row !== undefined && nothingToRevoke(row); // Mời thu hồi lần nữa thì chỉ nhận lại lỗi.
+  const choices = stops(source).filter((stop) => !(revoked && stop.value === "revoke"));
   const { register, handleSubmit, watch, formState: { errors } } = useForm<StopForm>({
     resolver: zodResolver(stopForm), defaultValues: { reason: "" },
   });
   const action = watch("action"); // undefined tới khi người dùng chọn: không chọn hộ.
   const send = useMutation({
     mutationFn: async ({ action, reason }: StopForm) => {
-      const body = { value: entry.value, reason };
+      const body = { value, reason };
       if (action === "exclude") {
         await request<unknown>("/ioc/exclusions", { method: "POST", body });
-        return `Đã loại trừ ${entry.value}.`;
+        return `Đã loại trừ ${value}.`;
       }
       // Vắng list_id khi mở từ một cảnh báo; server hiểu là mọi danh sách.
       const { lists } = revokedSchema.parse(await request<unknown>("/ioc/revoke", {
-        method: "POST", body: entry.list_id ? { ...body, list_id: entry.list_id } : body,
+        method: "POST", body: row ? { ...body, list_id: row.list_id } : body,
       }));
-      return source ? `Đã thu hồi ${entry.value} ở danh sách ${source}.` : `Đã thu hồi ${entry.value} ở ${number.format(lists)} danh sách.`;
+      // Detection engine bản cũ bỏ qua list_id và thu hồi ở mọi danh sách: nói theo số nó trả, không theo điều đã hỏi.
+      return source && lists === 1 ? `Đã thu hồi ${value} ở danh sách ${source}.` : `Đã thu hồi ${value} ở ${number.format(lists)} danh sách.`;
     },
     onSuccess: onDone,
   });
 
-  return <Dialog title={`Tắt IoC ${entry.value}?`} busy={send.isPending} onClose={onClose}>
-    <p className="my-3 text-sm">Cả hai cách chỉ dừng kết quả mới; cảnh báo đã tạo giữ nguyên.</p>
-    {source && entry.list_id && <StillActive value={entry.value} list={entry.list_id} />}
+  return <Dialog title={`Tắt IoC ${value}?`} busy={send.isPending} onClose={onClose}>
+    <p className="my-3 text-sm">{revoked ? "Loại trừ" : "Cả hai cách"} chỉ dừng kết quả mới; cảnh báo đã tạo giữ nguyên.</p>
+    {revoked && <p className="my-3 text-sm wrap-anywhere">Giá trị này đã bị thu hồi ở danh sách {source}.</p>}
+    {row && source && <StillActive value={value} list={row.list_id} />}
     <form noValidate className="space-y-3" onSubmit={handleSubmit((values) => send.mutate(values))}>
       <fieldset aria-describedby={errors.action ? `${groupID}-error` : undefined}>
         <legend className="text-sm font-semibold">Cách tắt</legend>
