@@ -1,6 +1,6 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: **bản nháp**, chưa duyệt, chưa có mã. HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: **bản nháp**, đã sửa theo review vòng 1, ba điểm chờ người dùng (mục 18.3), chưa duyệt, chưa có mã. HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -13,6 +13,8 @@
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: các điểm (3)–(6) của dòng ticket 27–33. (3) Cách Agent làm tiếp việc cách ly dở, một bản kê chờ gửi, tên tạm bị chiếm. (4) Bỏ ký tự đổi hướng chữ. (5) Nút bỏ cả danh sách dưới khoá và câu hỏi khi người khác đổi đúng mục đang sửa. (6) Index theo bản cài cho ngoại lệ. Dòng này giải quyết câu "vẫn là đề xuất" của dòng trên; dòng ticket 27–33 không còn điểm nào chưa chốt. Sửa theo: tài liệu này. Chưa sửa theo: không có.
 
 **Thay đổi 30/12/2026** Thêm **bản nháp** phần tình trạng lớp bảo vệ, theo Q9, Q13, Q24, Q28 của Phase 6 (người dùng, 29/12/2026); ticket 15 của Phase 6. Mục 1 tới 17 giữ nguyên. (1) Mục 18 tới 29, gồm năm điểm Đ13–Đ17, đều là đề xuất của người viết, chưa chốt. (2) Phần phát hành bộ nhận diện nằm ở [06.20 mục 20 tới 40](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện). Sửa theo: tài liệu này, 06.20, [danh mục LLD](README.md), ticket 20. Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt.
+
+**Thay đổi 30/12/2026** Sửa bản nháp phần tình trạng lớp bảo vệ theo **review vòng 1**. Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Ba lỗi chặn: `Status` thiếu trường này không còn xoá bộ đếm; Máy đang nối mà ngừng báo là "Chưa biết", và `Status` tới thưa vẫn được cộng; đợt chung đã nguội không hút Máy lẻ. Sửa theo: mục 19, 20, 21, 22.1, 23, 24. (2) Cảnh báo chung gửi theo lô sau 90 giây, cảnh báo ghi trạng thái và lý do. Sửa theo: mục 22.2, 22.4. (3) Thiếu bộ nhận diện chỉ được đếm khi bản cài từng bật. Sửa theo: mục 20, 24. (4) Đ14, Đ15, Đ17 chuyển sang **chờ người dùng trả lời**; Đ14 đổi đề xuất sang "vẫn báo khi Máy im lặng". Thêm Đ18, Đ19, Đ20. Sửa theo: mục 18.2, 18.3, 20.1. (5) Giới hạn chấp nhận và bảng xử lý từng dòng review. Sửa theo: mục 25.1, 29. Sửa theo, cho cả năm: mục 27, ticket 20 và 26 của Phase 6. Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt; [danh mục LLD](README.md) còn ghi phần này chưa review; ticket 35 của Phase 6 còn ghi khôi phục database không sinh cảnh báo thứ hai.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1103,7 +1105,7 @@ Lần đó chưa chạy được phần cộng dồn, kiểm đường dẫn, Ag
 
 # Phần hai · Tình trạng lớp bảo vệ
 
-Mục 18 tới 29 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md) của Phase 6. **Trạng thái: bản nháp, chưa duyệt, chưa có mã.** Mục 1 tới 17 không đổi.
+Mục 18 tới 29 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md) của Phase 6. **Trạng thái: bản nháp, đã sửa theo review vòng 1, chưa duyệt, chưa có mã.** Ba điểm ở mục 18.3 đang chờ người dùng. Mục 1 tới 17 không đổi.
 
 ## 18. Tình trạng lớp bảo vệ: mục tiêu và ranh giới
 
@@ -1113,9 +1115,9 @@ Hôm nay một Máy "online" chỉ có nghĩa là Agent còn nối. Lớp bảo 
 - Tắt hoặc lỗi đủ 15 phút thì SOC có một cảnh báo mức Cao. Cả phòng cùng tắt thì là một cảnh báo chung.
 - Lọc được trang Máy theo tình trạng này, và Máy không đạt đọc được nó.
 
-**Phần dễ sai nhất** là đếm 15 phút khi Máy tắt giữa chừng, đồng hồ nhảy, hay tin tới muộn. Đếm sai thì hoặc báo động giả cả buổi sáng, hoặc không báo gì khi kẻ tấn công tắt thật.
+**Phần dễ sai nhất** là đếm 15 phút khi Máy tắt giữa chừng, Agent khởi động lại, `Status` tới thưa, đồng hồ nhảy, hay tin tới muộn. Đếm sai thì hoặc báo động giả cả buổi sáng, hoặc không báo gì khi kẻ tấn công tắt thật.
 
-**Ngoài phần này:** bật lại lớp bảo vệ từ xa; báo khi Agent bị giết hẳn, vì khi đó Máy là offline và đã có tiêu chí kết nối; biết một Agent đã bị chiếm đang nói dối.
+**Ngoài phần này:** bật lại lớp bảo vệ từ xa; báo khi Agent bị giết lúc lớp bảo vệ còn đang bật, vì khi đó Máy là offline và đã có tiêu chí kết nối; biết một Agent đã bị chiếm đang nói dối.
 
 Phần này nằm ở đây chứ không ở [06.20](20-update-service.md#20-mục-tiêu-và-ranh-giới) vì nó là kết quả bảo vệ tại Máy, thuộc luồng 9.4. Nó không dùng chung bảng hay vòng chạy nào với gói cập nhật, và ticket 20 làm song song được với ticket 16 tới 19.
 
@@ -1132,84 +1134,149 @@ Phần này nằm ở đây chứ không ở [06.20](20-update-service.md#20-m�
 
 ### 18.2 Các điểm duyệt cùng phần này
 
-**Đề xuất của người viết, chưa chốt.**
+**Đề xuất của người viết, chưa chốt.** Đ14, Đ15 và Đ17 do người dùng quyết, ở mục 18.3.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
 | Đ13 | Agent chỉ nói trạng thái lúc này. **Server** cộng 15 phút, theo giờ nhận của các `Status` (mục 20) | Để Agent đếm thì kẻ tấn công lùi đồng hồ của Máy là không bao giờ đủ 15 phút |
-| Đ14 | Quãng Máy mất kết nối không được cộng. Nối lại mà vẫn tắt thì đếm tiếp từ chỗ cũ (mục 20) | Laptop tắt lớp bảo vệ hai phút rồi gập máy tới sáng thành một cảnh báo mức Cao, dù chưa chạy thêm phút nào |
-| Đ15 | Một đợt chỉ kết thúc khi đã bật liền 5 phút (mục 20) | Bật tắt mỗi hai phút là một cảnh báo mỗi lần. Hoặc kẻ tấn công bật lại vài giây trước phút thứ 15 để không bao giờ bị báo |
+| Đ14 | **Chờ người dùng.** Máy im lặng khi tin cuối nói đang tắt thì vẫn báo sau 15 phút (mục 20.1) | Mục 18.3 |
+| Đ15 | **Chờ người dùng.** 15 phút là cộng dồn; bật đủ 5 phút mới tính lại từ đầu (mục 20) | Mục 18.3 |
 | Đ16 | **Không gộp** với cảnh báo "Can thiệp Agent" đang có; hai cảnh báo dẫn tới nhau qua trang Máy (mục 22.3). Đây là câu trả lời cho điểm (f) của spec | Gộp thì một trong hai tin bị mất: "có người vừa đụng vào Agent" và "đã 15 phút không được bảo vệ" cần hai việc khác nhau |
-| Đ17 | Cảnh báo riêng đã gửi thì giữ nguyên. Khi Máy thứ 21 trong một giờ xuất hiện, mở một cảnh báo chung có đủ 21 Máy, và mọi Máy sau đó vào cảnh báo chung (mục 22.1) | Muốn không có cảnh báo riêng nào thì phải giữ cảnh báo đầu tiên lại một giờ để xem có đủ 21 Máy không |
+| Đ17 | **Chờ người dùng.** Cảnh báo riêng đã gửi thì giữ nguyên, và cảnh báo chung mở sau đó có đủ mọi Máy (mục 22.1) | Mục 18.3 |
+| Đ18 | "Trong một giờ" của Q28 là một giờ **ngay trước** lúc Máy đó đủ 15 phút. Còn quá 20 Máy thì vào cảnh báo chung, không thì cảnh báo riêng. Một cảnh báo chung nhận Máy trong tối đa 24 giờ (mục 22.1) | Cảnh báo chung hôm qua, SOC đã đóng, vẫn hút từng Máy lẻ của hôm nay, và không ai thấy Máy đó |
+| Đ19 | Lý do "chưa có bộ nhận diện" chỉ được đếm khi bản cài này **đã từng** báo đang bật (mục 20) | Trước lần phát hành đầu tiên Máy nào cũng thiếu bộ nhận diện: cả tổ chức vào một cảnh báo mức Cao, và mỗi Máy cài mới thêm một cảnh báo |
+| Đ20 | Cảnh báo chung đợi 90 giây rồi mới gửi, để bản tin đầu có đủ Máy (mục 22.4) | Email chụp danh sách ở bản tin đầu tiên và không gửi lại: 200 Máy cùng tắt mà email chỉ nêu một Máy |
+
+### 18.3 Chờ người dùng trả lời
+
+**Chờ người dùng trả lời.** Ba điểm dưới đây chưa ai duyệt. Bản nháp viết theo cột đề xuất, và đứng được với mọi câu trả lời.
+
+| Điểm | Lựa chọn và hậu quả | Đề xuất | Đổi ở đâu nếu chọn khác |
+| --- | --- | --- | --- |
+| **Đ14.** Lớp bảo vệ bị tắt, rồi Máy mất kết nối trước khi đủ 15 phút | **A.** Không báo; chỉ thấy ở trang Máy và Máy không đạt. Kẻ tấn công tắt lớp bảo vệ rồi rút mạng hay giết Agent trong 15 phút thì SOC không có cảnh báo nào về lớp bảo vệ.<br>**B.** Vẫn báo khi tổng cộng đủ 15 phút tính cả lúc im lặng. Đổi lại, nhân viên tắt lớp bảo vệ rồi gập laptop cũng thành một cảnh báo mức Cao, mỗi đợt một lần | **B.** Tắt bảo vệ rồi cắt mạng là cách làm quen thuộc của kẻ tấn công, còn người dùng thường ít khi tự tắt | Chọn A: bỏ mục 20.1 và ca 19, 20. Phần còn lại không đổi |
+| **Đ15.** 15 phút là cộng dồn hay phải liền một mạch | **A.** Cộng dồn, bật đủ 5 phút mới tính lại. Tắt 8 phút, bật 4 phút, tắt tiếp thì báo ở phút 19, dù chưa lần nào tắt liền 15 phút.<br>**B.** Phải tắt liền 15 phút; ví dụ trên báo ở phút 27. Bật lại vài giây trước phút 15 là không bao giờ bị báo | **A** | Chọn B: ở câu của mục 20, đổi hai chỗ `>= 300000` thành `>= 300000 OR $2 = 'on'` |
+| **Đ17.** 21 Máy tắt rải rác trong một giờ. Spec nói cảnh báo chung **thay cho** từng Máy | **A.** Các Máy đầu có cảnh báo riêng ngay; đủ quá 20 Máy thì thêm một cảnh báo chung có đủ mọi Máy. SOC biết ngay, nhưng có thể thừa tới 20 cảnh báo riêng.<br>**B.** Giữ mọi cảnh báo riêng lại một giờ để xem có đủ 21 Máy không. Không thừa cái nào, nhưng Máy lẻ nào cũng báo muộn một giờ.<br>**C.** Như A, và server tự đóng các cảnh báo riêng khi có cảnh báo chung. Người đang xử lý một cảnh báo riêng bị cắt ngang | **A.** 21 Máy tắt **cùng lúc**, trường hợp hay gặp nhất, thì A vẫn ra đúng một cảnh báo chung | Chọn B: dòng riêng cũng để trống `batch_id` (bỏ `CHECK` cuối của bảng), thêm một câu gom đợi 1 giờ và bỏ qua Máy đã vào đợt. Chọn C: thêm việc đóng ở [06.19](19-alert-management.md), là một thay đổi của Alert Management |
+
+Không viết bước 2 và 3 của ticket 20 (mục 28) trước khi có trả lời.
 
 ## 19. Ví dụ xuyên suốt và trạng thái
 
-Ngày 14/01, giờ Việt Nam.
+Ngày 14/01, giờ Việt Nam. Ví dụ theo các đề xuất ở mục 18.3.
 
 1. 10:05 trên KT-11, có người tắt lớp bảo vệ trong phần cài đặt của Windows. Agent gửi `Status` ngay: `OFF`, `TURNED_OFF`. Trang Máy đổi sang "Bị tắt" trong vài giây.
 2. 10:12 người đó gập máy đi họp. Đã cộng được 7 phút.
-3. 11:30 mở máy lại, vẫn tắt. Bộ đếm chạy tiếp từ 7 phút.
-4. 11:38 đủ 15 phút. SOC có một cảnh báo mức Cao về KT-11.
+3. 10:20 KT-11 vẫn im lặng, và tính từ 10:05 đã đủ 15 phút. SOC có một cảnh báo mức Cao. Với câu trả lời A cho Đ14 thì chưa có gì: bộ đếm dừng ở 7 phút, và đủ 15 phút lúc 11:38.
+4. 11:30 mở máy lại, vẫn tắt. Không có cảnh báo thứ hai cho cùng đợt.
 5. 11:45 người trực gọi, KT-11 bật lại. 11:50 đợt này kết thúc.
-6. 14:00 một bản cập nhật driver làm 30 Máy phòng Kinh doanh cùng `ERROR`, `DRIVER`. 14:15 Máy đầu tiên đủ 15 phút. Lúc đó server thấy 30 Máy đều đã lỗi từ 5 phút trở lên, nên mở luôn **một** cảnh báo chung, có dần đủ 30 Máy trong phút đó.
+6. 14:00 một bản cập nhật driver làm 30 Máy phòng Kinh doanh cùng `ERROR`, `DRIVER`. 14:15 Máy đầu tiên đủ 15 phút. Lúc đó server thấy 30 Máy đều đã lỗi từ 5 phút trở lên, nên mở luôn **một** cảnh báo chung. 14:17 cảnh báo tới SOC với đủ 30 Máy.
 
 | Trạng thái hiện | Trong database | Khi nào |
 | --- | --- | --- |
 | Đang bật | `state = 'on'` | `Status` gần nhất nói vậy |
 | Bị tắt | `state = 'off'` | Có người tắt |
 | Lỗi | `state = 'error'` | Không ai tắt mà không chạy được |
-| Chưa biết | Không có dòng | Agent bản cũ, hoặc chưa gửi `Status` nào có trường này |
+| Chưa biết | Không có dòng | Agent bản cũ, chưa từng báo trường này |
+| Chưa biết | `state = 'unknown'` | Đã từng báo, nhưng `Status` gần nhất không có trường này: Agent vừa lùi về bản cũ, hoặc vừa khởi động |
+| Chưa biết | Trạng thái bất kỳ | Máy **đang nối** mà quá 3 phút không có `Status` nào (mục 24) |
 
-`Status` nào cũng mang cả trạng thái, nên tin sau thay tin trước; `Status` cũ hơn hay trùng thì `applyStatus` đã bỏ. Một `Status` **không** có trường này xoá dòng: Agent vừa lùi về bản cũ thì phải thành "Chưa biết", không được giữ "Đang bật" của bản trước.
+`Status` nào cũng mang cả trạng thái, nên tin sau thay tin trước; `Status` cũ hơn hay trùng thì `applyStatus` đã bỏ.
+
+Một `Status` **không** có trường này đổi trang sang "Chưa biết", nhưng không đụng tới bộ đếm 15 phút và dấu đã cảnh báo. Xoá chúng thì mỗi lần Agent khởi động lại là một lần đếm lại từ đầu: khởi động lại mỗi 14 phút là không bao giờ bị báo, còn khởi động lại mỗi sáng thì sáng nào cũng có cảnh báo mới cho cùng một lần tắt.
 
 | Từ → sang | Ai chuyển | Trong giao dịch nào |
 | --- | --- | --- |
 | Bất kỳ → Bất kỳ | `Status` mới hơn của Máy đó | Giao dịch của `applyStatus`, đã khoá dòng `agent` |
-| Đợt mới mở | `Status` đầu tiên báo tắt hoặc lỗi khi `bad_ms = 0` | Như trên |
+| Đợt mới mở | `Status` đầu tiên báo tắt hoặc lỗi sau khi đợt trước kết thúc | Như trên |
 | Đợt đã cảnh báo | Cộng đủ 15 phút | Như trên, cùng dòng `agent_protection_alert` |
-| Đợt kết thúc | Bật liền 5 phút | Như trên |
-
-Không vòng quét nào chuyển trạng thái, nên không có tranh chấp giữa vòng quét và người bấm. Agent Management dừng thì không có `Status` nào được nhận, nên cũng không có quãng nào được cộng.
+| Đợt đã cảnh báo | Máy im lặng tới khi đủ 15 phút (Đ14) | Giao dịch của vòng quét ở mục 20.1, khoá cùng dòng `agent` |
+| Đợt kết thúc | Bật đủ 5 phút | Giao dịch của `applyStatus` |
 
 ## 20. Cộng dồn 15 phút
 
 Agent gửi `Status` mỗi phút, và gửi ngay khi trạng thái đổi. Server cộng quãng giữa hai `Status` liền nhau cho trạng thái ở **đầu** quãng.
 
 ```sql
--- $1 agent_id, $2 trạng thái, $3 lý do, $4 lời của Agent, $5 giờ nhận Status. Dòng agent đã bị giao dịch này khoá, nên hai
--- Status của một Máy không bao giờ chạy cùng lúc.
+-- $1 agent_id; $2 trạng thái: on, off, error, hoặc unknown khi Status không có trường này; $3 lý do; $4 lời của Agent;
+-- $5 giờ nhận Status; $6 mã phiên đã nhận nó. Dòng agent đã bị giao dịch này khoá, nên hai Status của một Máy không chạy cùng lúc.
 WITH old AS (
   SELECT p.*, extract(epoch FROM $5::timestamptz - p.reported_at) * 1000 AS ms FROM agent_protection p WHERE p.agent_id = $1
 ), step AS (
-  -- Quãng giữa hai Status tính cho trạng thái ở đầu quãng. Dài hơn 3 phút là Máy đã mất kết nối; âm là đồng hồ vừa lùi: không tính.
-  SELECT old.*, CASE WHEN ms > 0 AND ms <= 180000 THEN ms::bigint ELSE 0 END AS gap FROM old
-), sums AS (
-  SELECT CASE WHEN state = 'on' THEN good_ms + gap ELSE 0 END AS good, CASE WHEN state = 'on' THEN bad_ms ELSE bad_ms + gap END AS bad FROM step
+  SELECT old.*, (CASE
+      WHEN ms <= 0 THEN 0 -- Đồng hồ vừa lùi.
+      WHEN ms <= 180000 THEN ms
+      WHEN session_id = $6::uuid THEN 180000 -- Cùng một phiên: Máy vẫn nối, chỉ báo thưa. Tối đa 3 phút, để đồng hồ nhảy không thành báo động.
+      ELSE 0 END)::bigint AS gap, -- Khác phiên: Máy đã mất kết nối ở giữa.
+    -- Thiếu bộ nhận diện chỉ là sự cố khi bản cài này đã từng được bảo vệ. Trước lần phát hành đầu tiên thì Máy nào cũng thiếu.
+    state IN ('off', 'error') AND (reason <> 'no_content' OR was_on) AS bad
+  FROM old
+), sums AS ( -- Quãng giữa hai Status tính cho trạng thái ở đầu quãng. Đầu quãng là unknown thì không cộng cho bên nào.
+  SELECT CASE state WHEN 'on' THEN good_ms + gap WHEN 'unknown' THEN good_ms ELSE 0 END AS good,
+         CASE WHEN bad THEN bad_ms + gap ELSE bad_ms END AS bad FROM step
 )
-INSERT INTO agent_protection AS p (agent_id, state, reason, detail, state_since, good_ms, bad_ms, reported_at)
-SELECT $1, $2, $3, $4, $5, COALESCE((SELECT good FROM sums), 0),
-       COALESCE((SELECT CASE WHEN good >= 300000 THEN 0 ELSE bad END FROM sums), 0), $5 -- Bật liền 5 phút: đợt cũ kết thúc.
+INSERT INTO agent_protection AS p (agent_id, state, reason, detail, state_since, good_ms, bad_ms, reported_at, session_id, was_on)
+SELECT $1, $2, CASE WHEN $2 IN ('off', 'error') THEN COALESCE($3, 'other') END, -- Đang bật mà kèm lý do thì bỏ lý do, không bỏ cả Status.
+       CASE WHEN $2 IN ('off', 'error') THEN left($4, 1000) END, $5, COALESCE((SELECT good FROM sums), 0),
+       COALESCE((SELECT CASE WHEN good >= 300000 THEN 0 ELSE bad END FROM sums), 0), $5, $6, $2 = 'on' -- Bật đủ 5 phút: đợt cũ kết thúc.
+WHERE $2 <> 'unknown' OR EXISTS (SELECT 1 FROM old) -- Agent chưa từng báo trường này: không tạo dòng.
 ON CONFLICT (agent_id) DO UPDATE SET
   state = EXCLUDED.state, reason = EXCLUDED.reason, detail = EXCLUDED.detail,
   state_since = CASE WHEN p.state = EXCLUDED.state THEN p.state_since ELSE EXCLUDED.state_since END,
-  good_ms = EXCLUDED.good_ms, bad_ms = EXCLUDED.bad_ms, reported_at = EXCLUDED.reported_at,
-  alerted_at = CASE WHEN EXCLUDED.bad_ms = 0 THEN NULL ELSE p.alerted_at END
-RETURNING state <> 'on' AND bad_ms >= 900000 AND alerted_at IS NULL AS crossed -- true: vừa quá 15 phút, phải cảnh báo.
+  good_ms = EXCLUDED.good_ms, bad_ms = EXCLUDED.bad_ms, reported_at = EXCLUDED.reported_at, session_id = EXCLUDED.session_id,
+  was_on = p.was_on OR EXCLUDED.was_on,
+  alerted_at = CASE WHEN (SELECT good FROM sums) >= 300000 THEN NULL ELSE p.alerted_at END -- Chỉ đợt đã kết thúc mới được báo lại.
+RETURNING bad_ms >= 900000 AND alerted_at IS NULL AS crossed, -- true: vừa đủ 15 phút, phải cảnh báo, kể cả khi Status này đã báo bật lại.
+  (SELECT state FROM old) AS bad_state, (SELECT reason FROM old) AS bad_reason, bad_ms -- Trạng thái của quãng làm đủ 15 phút, để ghi vào cảnh báo.
 ```
 
-Câu trả `crossed = true` đúng một lần cho mỗi đợt; khi đó cùng giao dịch chạy tiếp mục 22.1.
+Câu trả `crossed = true` đúng một lần cho mỗi đợt; khi đó cùng giao dịch chạy tiếp mục 22.1. Không trả dòng nào nghĩa là Agent chưa từng báo trường này.
+
+**Mỗi quãng được cộng bao nhiêu:**
+
+| Quãng giữa hai `Status` | Cộng |
+| --- | --- |
+| Tới 3 phút | Đủ quãng đó |
+| Dài hơn, hai `Status` đi cùng một phiên | 3 phút. Phiên không đứt nghĩa là Máy vẫn nối, chỉ báo thưa |
+| Dài hơn, khác phiên | 0. Máy đã mất kết nối ở giữa; mục 20.1 lo phần này |
+| Âm | 0. Đồng hồ vừa lùi |
+
+Phiên lấy từ `AgentStatus.session` mà Gateway đã ghi, nên không phải so giờ của hai máy khác nhau.
 
 | Tình huống | Kết quả |
 | --- | --- |
-| Máy tắt nguồn, ngủ, mất mạng lúc lớp bảo vệ đang tắt | Quãng dài hơn 3 phút nên không cộng. Nối lại thì đếm tiếp. `bad_ms` không tự hết hạn: hôm nay 10 phút, mai thêm 5 phút là đủ, miễn ở giữa không bật liền 5 phút |
-| Bật rồi tắt liên tục | Chỉ quãng tắt được cộng; đã báo rồi thì không báo nữa tới khi bật liền 5 phút |
-| Agent Management, Gateway hay Redpanda dừng 10 phút | Agent giữ `Status` rồi gửi lại. Quãng lúc dừng có thể không được cộng: cảnh báo tới muộn hơn, không bao giờ sớm hơn |
+| Agent khởi động lại, `Status` đầu chưa có trường này | Quãng trước đó vẫn được cộng cho trạng thái tắt; quãng "Chưa biết" không cộng cho bên nào. Bộ đếm và dấu đã cảnh báo còn nguyên |
+| Máy tắt nguồn, ngủ, mất mạng lúc lớp bảo vệ đang tắt | Quãng đó không cộng. Nối lại thì đếm tiếp. `bad_ms` không tự hết hạn: hôm nay 10 phút, mai thêm 5 phút là đủ, miễn ở giữa không bật đủ 5 phút |
+| Phiên vẫn sống mà `Status` cách nhau 181 giây | Vẫn cảnh báo ở phút 15. Mỗi 10 phút một `Status` thì bộ đếm cần 50 phút; có vòng quét ở mục 20.1 thì báo ở phút 29 |
+| Bật rồi tắt liên tục | Chỉ quãng tắt được cộng; đã báo rồi thì không báo nữa tới khi bật đủ 5 phút |
+| `Status` làm đủ 15 phút lại nói "đã bật" | Vẫn cảnh báo, vì Máy đã thật sự hở 15 phút. Cảnh báo ghi trạng thái và lý do của lúc tắt |
+| Đang bật mà Agent vẫn gửi lý do; tắt mà không gửi lý do | Bỏ lý do; ghi `other`. Không bao giờ bỏ cả `Status`, vì trong đó còn tên Máy và số đo hàng đợi |
+| Agent Management, Gateway hay Redpanda dừng 10 phút | Agent giữ `Status` rồi gửi lại. Quãng lúc dừng cộng nhiều nhất 3 phút: cảnh báo tới muộn hơn, không sớm hơn |
 | Đọc bù một giờ tin tồn trong Redpanda | Cộng đúng, vì tính theo giờ nhận chứ không theo giờ đọc |
-| Đồng hồ PostgreSQL nhảy tới hoặc lùi | Quãng đó âm hoặc dài hơn 3 phút nên không cộng |
-| Khôi phục database về bản sao cũ | Bộ đếm về số cũ rồi đếm tiếp. Đợt đã báo sau lúc sao lưu có thể được báo lại, và vào đúng cảnh báo cũ trong ngày vì cùng khoá gộp. Không cần thêm việc gì vào `command restored` |
+| Đồng hồ PostgreSQL nhảy tới hoặc lùi | Lùi thì không cộng. Nhảy tới giữa hai `Status` thì quãng đó cộng 3 phút thay vì 1, nên cảnh báo sớm nhiều nhất 2 phút cho mỗi lần nhảy |
+| Khôi phục database về bản sao cũ | Bộ đếm về số cũ rồi đếm tiếp. Đợt đã báo sau lúc sao lưu được báo lại một lần. Cảnh báo riêng vào lại đúng cảnh báo cũ nếu còn trong ngày gộp; cảnh báo chung thì là một cảnh báo mới, vì `burst_id` của đợt trước đã mất. Không cần thêm việc gì vào `command restored` |
 | Máy cài lại Agent | Bản cài mới có dòng mới, đếm từ đầu |
 
 Không đọc ngược lịch sử `Status`: server chỉ giữ bản gần nhất, nên bộ đếm phải nằm sẵn trong dòng.
+
+### 20.1 Máy im lặng khi đang tắt
+
+Mục này thuộc lựa chọn B của Đ14 (mục 18.3); chọn A thì bỏ cả mục.
+
+Một vòng quét mỗi phút tìm Máy mà tin cuối nói đang tắt hoặc lỗi, chưa cảnh báo, im lặng từ 3 phút, và thời gian đã cộng thêm thời gian im lặng đủ 15 phút. Mỗi Máy một giao dịch, tối đa 1.000 Máy mỗi lượt.
+
+```sql
+-- $1 giờ PostgreSQL. Một Máy mà tin cuối nói đang tắt hoặc lỗi, rồi im lặng cho tới khi đủ 15 phút. Còn dòng thì làm tiếp mục 22.1 với $2 = giờ này.
+SELECT p.agent_id, p.state, p.reason, p.bad_ms FROM agent a JOIN agent_protection p USING (agent_id)
+WHERE p.state IN ('off', 'error') AND (p.reason <> 'no_content' OR p.was_on) AND p.alerted_at IS NULL AND a.lifecycle IN ('active', 'lost')
+  AND p.reported_at <= $1::timestamptz - interval '3 minutes' AND p.bad_ms + extract(epoch FROM $1::timestamptz - p.reported_at) * 1000 >= 900000
+ORDER BY p.reported_at LIMIT 1
+FOR NO KEY UPDATE OF a, p SKIP LOCKED -- Đang có Status của Máy này: bỏ qua, lượt sau xét lại. Khoá cả p để đọc đúng bản mới nhất của nó.
+```
+
+- Bản cài tìm thấy đi tiếp vào mục 22.1, cùng cách gộp. Cả phòng cùng tắt rồi cùng mất điện thì vẫn là một cảnh báo chung.
+- Máy nối lại mà vẫn tắt thì không báo nữa, vì đợt đã có dấu.
+- Máy **đang nối** mà Agent ngừng gửi `Status` cũng rơi vào đây: im lặng tính theo `Status`, không theo kết nối.
+- **Chỉ quét khi đường báo về đã thông liền 5 phút.** Agent Management hay Redpanda vừa dừng 20 phút thì mọi Máy đều im lặng mà không Máy nào có lỗi. Vòng quét nhớ trong bộ nhớ đường đã thông từ lúc nào, và đặt lại mốc đó khi: tiến trình vừa chạy; hai lượt cách nhau quá 2 phút; đồng hồ lùi; hoặc không Máy nào của tổ chức có `Status` trong 3 phút gần nhất. Mỗi tiến trình tự nhớ; hai tiến trình cùng quét thì `SKIP LOCKED` tách chúng ra.
+- Ban đêm cả tổ chức tắt máy thì đường không thông, nên cảnh báo dời tới sáng, 5 phút sau khi có Máy đầu tiên báo về. Lab chỉ có một Máy thì cần Máy thứ hai để thử mục này.
 
 ## 21. Hợp đồng
 
@@ -1219,7 +1286,7 @@ Thêm vào [khối của 06.1](01-giao-tiep-agent-server.md). Số `StatusV1.con
 
 ```proto
 // Thêm vào message StatusV1:
-  // Lớp bảo vệ của Máy lúc lập Status. Vắng hẳn: Agent bản cũ, server hiện "Chưa biết".
+  // Lớp bảo vệ của Máy lúc lập Status. Vắng: Agent bản cũ, hoặc vừa khởi động nên chưa biết; server hiện "Chưa biết" và giữ nguyên bộ đếm 15 phút.
   ProtectionStatus protection = 3;
 
 // Các khai báo mới:
@@ -1245,21 +1312,22 @@ enum ProtectionReason {
 // Đi kèm mỗi Status, và Agent gửi ngay một Status khi trạng thái đổi.
 message ProtectionStatus {
   ProtectionState state = 1; // Đang bật, bị tắt hay lỗi.
-  ProtectionReason reason = 2; // Chỉ có khi không bật.
+  ProtectionReason reason = 2; // Chỉ có khi không bật; đang bật mà vẫn gửi thì server bỏ qua.
   bytes detail = 3; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt.
 }
 ```
 
 Agent phải làm:
 
-- Gửi `Status` **mỗi phút** kể cả khi không có gì đổi. Hôm nay chỉ `agent-sim` tự làm vậy, chưa tài liệu nào đòi. Thưa hơn 3 phút một lần thì server không cộng được quãng nào và không bao giờ cảnh báo (mục 20).
+- Gửi `Status` **mỗi phút** kể cả khi không có gì đổi. Hôm nay chỉ `agent-sim` tự làm vậy, chưa tài liệu nào đòi. Quá 3 phút không gửi thì trang ghi "Chưa biết" (mục 24).
+- **Không để `Status` xếp sau telemetry.** Nối lại với một hàng đợi đầy thì gửi `Status` trước, rồi cứ mỗi phút chen một `Status` vào giữa các lô sự kiện. Mỗi luồng có dãy số và mốc riêng nên giao thức đã cho phép. Hôm nay `agent-sim` gửi hết sự kiện rồi mới gửi `Status` (`internal/agentsim/reconnect.go`), nên Máy gửi bù một giờ là một giờ "Chưa biết"; ticket 20 sửa chỗ này.
 - **Đang bật** là cả hai phần cùng chạy: quét tệp vừa được tạo hay mở, và chặn được tệp độc. Một phần không chạy là `OFF` hoặc `ERROR`.
 - Phân biệt được thì nói rõ: có người tắt là `OFF`; tự hỏng là `ERROR`. Không chắc thì `ERROR`, `PROTECTION_REASON_UNSPECIFIED` và để lời giải thích ở `detail`. Server ghi lý do này là `other`.
 - Chưa có bộ nhận diện nào dùng được là `ERROR`, `NO_CONTENT` ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)).
-- Lúc mới khởi động mà công cụ quét chưa kịp chạy thì đợi tối đa 1 phút rồi mới gửi trường này.
+- Lúc mới khởi động mà công cụ quét chưa kịp chạy thì để trống trường này, tối đa 1 phút.
 - Trạng thái đổi thì gửi `Status` ngay, nhưng không dày hơn 10 giây một lần.
 
-`agent-sim` thêm lệnh đặt trạng thái và lý do khi đang chạy, và một cờ để không gửi trường này như Agent bản cũ.
+`agent-sim` thêm lệnh đặt trạng thái và lý do khi đang chạy, một cờ để không gửi trường này như Agent bản cũ, và một cờ đổi nhịp `Status`.
 
 ### 21.2 Nội bộ Agent Management
 
@@ -1270,11 +1338,12 @@ Thêm vào `agent_administration.proto`:
 
 // Lớp bảo vệ của một Máy.
 message MachineProtection {
-  string state = 1; // on, off, error hoặc unknown.
-  string reason = 2; // turned_off, service_stopped, engine, no_content, driver hoặc other; rỗng khi đang bật hoặc chưa biết.
+  string state = 1; // Lúc này: on, off, error, hoặc unknown khi Agent không báo. Máy đã mất kết nối thì là trạng thái cuối.
+  string reason = 2; // Của last_state: turned_off, service_stopped, engine, no_content, driver hoặc other; rỗng khi tin cuối không phải tắt hay lỗi.
   string detail = 3; // Lời của Agent, đã làm sạch.
-  google.protobuf.Timestamp since = 4; // Giờ nhận Status đầu tiên mang trạng thái này; vắng khi chưa biết.
-  google.protobuf.Timestamp reported_at = 5; // Giờ nhận Status gần nhất; Máy mất kết nối thì trang nói đây là tin cuối.
+  google.protobuf.Timestamp since = 4; // Giờ nhận Status đầu tiên mang last_state; vắng khi Agent chưa từng báo.
+  google.protobuf.Timestamp reported_at = 5; // Giờ nhận Status gần nhất, để trang nói Agent ngừng báo từ lúc nào.
+  string last_state = 6; // Status gần nhất nói gì: on, off, error hoặc unknown. Khác state khi Máy đang nối mà đã ngừng báo. Rỗng khi chưa từng báo.
 }
 
 // Thêm vào message Machine:
@@ -1290,52 +1359,72 @@ message MachineProtection {
 
 | Tình huống | Kết quả |
 | --- | --- |
-| Agent cũ, server mới | Trường vắng: "Chưa biết", không cảnh báo |
+| Agent cũ, server mới | Trường vắng: "Chưa biết", không cảnh báo, không tạo dòng |
+| Agent mới lùi về bản không biết trường này | "Chưa biết". Bộ đếm đứng yên; lên lại bản mới thì đếm tiếp |
 | Agent mới, Gateway hoặc Agent Management cũ | Gateway giữ nguyên trường lạ khi chép `Status` lên topic. Agent Management cũ bỏ qua, phần còn lại của `Status` vẫn được áp |
-| Trạng thái hoặc lý do mà server chưa biết, từ Agent mới hơn | Trạng thái lạ thì coi như không gửi. Lý do lạ thì ghi `other`. Cả hai tăng số đo |
-| Agent Management lùi rồi nâng lại | Lúc lùi, dòng đứng yên ở trạng thái cũ và bản cũ không hiện nó. Nâng lại thì `Status` kế tiếp ghi đè; quãng ở giữa dài hơn 3 phút nên không cộng |
+| Gateway chưa nhận luồng `STATUS` | Agent bỏ `Status` mà phiên vẫn sống. Trang ghi "Chưa biết" sau 3 phút |
+| Trạng thái hoặc lý do mà server chưa biết, từ Agent mới hơn | Trạng thái lạ thì coi như không gửi: "Chưa biết", bộ đếm đứng yên. Lý do lạ thì ghi `other`. Cả hai tăng số đo |
+| Agent Management lùi rồi nâng lại | Lúc lùi, dòng đứng yên ở trạng thái cũ và bản cũ không hiện nó. Nâng lại thì `Status` kế tiếp ghi đè; quãng ở giữa cộng nhiều nhất 3 phút |
+
+Trước khi chạy câu ở mục 20, mã đổi trạng thái và lý do sang đúng các giá trị ở mục 23, làm sạch `detail` (bỏ byte không phải UTF-8 và ký tự điều khiển, gồm cả NUL), rồi cắt còn 1.000 ký tự. Phần này không được làm hỏng giao dịch: PostgreSQL từ chối một giá trị là mất cả `Status` đó.
 
 ## 22. Cảnh báo
 
 ### 22.1 Riêng hay chung
 
+Đúng một câu hỏi của Q28: tính cả Máy này, trong một giờ vừa qua có quá 20 Máy không.
+
 ```sql
--- $1 agent_id của Máy vừa quá 15 phút, $2 giờ nhận của Status đó. Không dùng giờ hiện tại: đọc bù tin tồn thì hai giờ này cách xa nhau. Trước câu này, cùng giao dịch:
+-- $1 agent_id của Máy phải cảnh báo; $2 giờ nhận của Status đó, không phải giờ hiện tại: lúc đọc bù thì hai giờ cách xa nhau;
+-- $3 trạng thái, $4 lý do, $5 bad_ms, lấy từ câu trên. Trước câu này, cùng giao dịch:
 --   SELECT pg_advisory_xact_lock(hashtextextended('agent_protection_burst', 0)) -- Mỗi lúc một Máy được xét gộp.
--- Trả đợt mà Máy này thuộc về; NULL là cảnh báo riêng.
-WITH open AS (
-  SELECT burst_id FROM agent_protection_burst
-  WHERE last_at > $2::timestamptz - interval '1 hour' AND last_at <= $2::timestamptz + interval '1 hour' -- Xa hơn ở tương lai: đồng hồ vừa được sửa.
-    AND started_at > $2::timestamptz - interval '24 hours' -- Đợt kéo quá một ngày thì mở cảnh báo mới.
-  ORDER BY started_at DESC LIMIT 1
-), recent AS ( -- Máy đã có cảnh báo trong một giờ qua.
-  SELECT DISTINCT agent_id FROM agent_protection_alert WHERE occurred_at > $2::timestamptz - interval '1 hour' AND occurred_at <= $2::timestamptz + interval '10 minutes'
-), near AS ( -- Máy đã tắt ít nhất 5 phút và mới báo về: sắp quá 15 phút. Tính trước để 21 Máy tắt cùng lúc ra đúng một cảnh báo.
-  -- 10 phút chứ không phải 3: tin của các Máy nằm ở nhiều partition, lúc đọc bù thì chỗ nhanh chỗ chậm.
-  SELECT agent_id FROM agent_protection WHERE state <> 'on' AND bad_ms >= 300000 AND reported_at > $2::timestamptz - interval '10 minutes'
+-- Trả đợt mà Máy này vào; NULL là cảnh báo riêng.
+WITH me AS (
+  SELECT agent_id, machine_id, group_id, hostname FROM agent WHERE agent_id = $1
+), recent AS ( -- Đã có cảnh báo trong một giờ qua. Xa hơn 10 phút ở tương lai là của lúc đồng hồ chạy nhanh.
+  SELECT machine_id FROM agent_protection_alert WHERE occurred_at > $2::timestamptz - interval '1 hour' AND occurred_at <= $2::timestamptz + interval '10 minutes'
+  LIMIT 300 -- Chỉ cần biết có quá 20 Máy không. Một Máy có vài dòng mỗi giờ là cùng, nên 300 dòng luôn đủ thấy 21 Máy.
+), near AS ( -- Chưa cảnh báo nhưng đã tắt hoặc lỗi từ 5 phút: sắp tới lượt. Tính trước để 21 Máy tắt cùng lúc ra đúng một cảnh báo.
+  SELECT a.machine_id FROM agent_protection p JOIN agent a USING (agent_id)
+  WHERE p.state IN ('off', 'error') AND (p.reason <> 'no_content' OR p.was_on) AND p.alerted_at IS NULL AND a.lifecycle IN ('active', 'lost')
+    AND p.reported_at > $2::timestamptz - interval '15 minutes' AND p.bad_ms + extract(epoch FROM $2::timestamptz - p.reported_at) * 1000 >= 300000
+  LIMIT 21
+), crowd AS ( -- Quá 20 Máy trong một giờ (Q28). Đếm theo Máy: cài lại Agent vẫn là một Máy.
+  SELECT count(*) > 20 AS yes FROM (SELECT machine_id FROM recent UNION SELECT machine_id FROM near UNION SELECT machine_id FROM me) m
+), joined AS ( -- Đợt đang mở: còn Máy vào trong một giờ qua, mở chưa quá một ngày. Không đủ đông thì không vào, dù đợt vừa mới có.
+  SELECT b.burst_id FROM agent_protection_burst b CROSS JOIN crowd
+  WHERE crowd.yes AND b.started_at > $2::timestamptz - interval '24 hours' AND $2::timestamptz - interval '1 hour' <
+    (SELECT max(x.occurred_at) FROM agent_protection_alert x WHERE x.burst_id = b.burst_id AND x.occurred_at <= $2::timestamptz + interval '10 minutes')
+  ORDER BY b.started_at DESC LIMIT 1
 ), made AS (
-  INSERT INTO agent_protection_burst (started_at, last_at)
-  SELECT $2, $2 WHERE NOT EXISTS (SELECT 1 FROM open)
-    AND (SELECT count(*) FROM (SELECT agent_id FROM recent UNION SELECT agent_id FROM near UNION SELECT $1::uuid) m) > 20 -- Quá 20 Máy (Q28).
-  RETURNING burst_id
-), earlier AS ( -- Đợt vừa mở: Máy đã có cảnh báo riêng trong giờ qua cũng vào danh sách của cảnh báo chung.
-  INSERT INTO agent_protection_alert (agent_id, burst_id, occurred_at)
-  SELECT recent.agent_id, made.burst_id, $2 FROM recent CROSS JOIN made WHERE recent.agent_id <> $1
-), touched AS (
-  UPDATE agent_protection_burst SET last_at = GREATEST(last_at, $2) WHERE burst_id = (SELECT burst_id FROM open)
+  INSERT INTO agent_protection_burst (started_at) SELECT $2 FROM crowd WHERE yes AND NOT EXISTS (SELECT 1 FROM joined) RETURNING burst_id
+), target AS (
+  SELECT burst_id FROM joined UNION ALL SELECT burst_id FROM made
+), earlier AS ( -- Máy đã có cảnh báo riêng trong giờ qua cũng vào danh sách của cảnh báo chung.
+  INSERT INTO agent_protection_alert (agent_id, machine_id, group_id, hostname, state, reason, bad_ms, burst_id, occurred_at)
+  SELECT DISTINCT ON (r.machine_id) r.agent_id, r.machine_id, r.group_id, r.hostname, r.state, r.reason, r.bad_ms, target.burst_id, $2
+  FROM agent_protection_alert r CROSS JOIN target
+  WHERE r.burst_id IS NULL AND r.occurred_at > $2::timestamptz - interval '1 hour' AND r.occurred_at <= $2::timestamptz + interval '10 minutes'
+    AND r.machine_id <> (SELECT machine_id FROM me)
+    AND NOT EXISTS (SELECT 1 FROM agent_protection_alert x WHERE x.burst_id = target.burst_id AND x.machine_id = r.machine_id)
+  ORDER BY r.machine_id, r.occurred_at DESC
 ), marked AS (
   UPDATE agent_protection SET alerted_at = $2 WHERE agent_id = $1
 )
-INSERT INTO agent_protection_alert (agent_id, burst_id, occurred_at)
-VALUES ($1, COALESCE((SELECT burst_id FROM open), (SELECT burst_id FROM made)), $2)
+INSERT INTO agent_protection_alert (agent_id, machine_id, group_id, hostname, state, reason, bad_ms, burst_id, occurred_at, batch_id)
+SELECT me.agent_id, me.machine_id, me.group_id, me.hostname, $3, $4, $5, target.burst_id, $2,
+       CASE WHEN target.burst_id IS NULL THEN gen_random_uuid() END -- Cảnh báo riêng: tự nó là một lô, gửi ngay.
+FROM me LEFT JOIN target ON true
 RETURNING burst_id
 ```
 
 - **21 Máy tắt cùng lúc:** Máy đầu tiên đủ 15 phút đã thấy 20 Máy kia tắt từ 5 phút trở lên, nên mở đợt chung ngay. Không cảnh báo riêng nào.
 - **21 Máy rải trong một giờ:** các Máy đầu có cảnh báo riêng, vì lúc đó chưa ai biết sẽ có thêm. Khi tổng số Máy quá 20 thì mở cảnh báo chung và chép các Máy trước vào. Thử với 21 Máy cách nhau 2,5 phút: 17 cảnh báo riêng, rồi một cảnh báo chung có đủ 21 Máy.
-- Đợt đóng khi một giờ không có thêm Máy nào, hoặc khi đã mở 24 giờ.
-- Đúng 20 Máy thì vẫn là 20 cảnh báo riêng: Q28 nói **quá** 20.
-- Khoá tư vấn chỉ giữ tới hết giao dịch, sau khi đã khoá dòng `agent`. Câu này không khoá dòng `agent` nào khác, nên không khoá chéo được. 3.000 Máy đủ giờ trong một phút thì xếp hàng qua khoá này, mỗi Máy một phần nghìn giây.
+- **Đợt đã nguội không hút Máy lẻ.** 21 Máy cùng tắt, rồi cứ 50 phút lại có thêm một Máy: Máy ở phút 50 vào cảnh báo chung, vì trong một giờ đó có 22 Máy. 35 Máy sau đều có cảnh báo riêng.
+- Đang có đợt mở mà trong giờ vẫn quá 20 Máy thì Máy mới vào tiếp đợt đó. Đợt mở đã 24 giờ thì Máy kế tiếp mở đợt mới.
+- Đúng 20 Máy thì vẫn là 20 cảnh báo riêng: Q28 nói **quá** 20. Đếm theo Máy, nên cài lại Agent không làm một Máy thành hai.
+- Máy đã cảnh báo từ hôm trước mà vẫn tắt không được đếm: nó không phải sự cố của giờ này.
+- Khoá tư vấn chỉ giữ tới hết giao dịch, sau khi đã khoá dòng `agent`. Câu này không chờ dòng `agent` nào khác, nên không khoá chéo được.
 
 ### 22.2 Nội dung
 
@@ -1344,13 +1433,20 @@ RETURNING burst_id
 | `agent.protection_off` | Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút | Cao, 70 | Máy (`edr.machine_id`), trong ngày |
 | `agent.protection_off_many` | Nhiều Máy cùng mất lớp bảo vệ | Cao, 70 | Đợt (`edr.protection_burst`) |
 
-Mô tả nói việc cần làm trước: "Mở trang Máy để xem bị tắt hay lỗi, và vì sao. Có cảnh báo Can thiệp Agent của cùng Máy thì xem nó trước." Với loại chung: "Nhiều Máy cùng lúc thường là do một bản cập nhật hoặc một thiết đặt chung. Xem lý do ở vài Máy trong danh sách."
+Mô tả gồm một câu dữ kiện của lần này, rồi việc cần làm:
 
-- `agent_protection_alert` là hàng đợi gửi, làm như `agent_version_halt` ở [06.21 mục 9.2](21-nang-cap-agent.md#92-ngừng): khoá dòng `SKIP LOCKED`, gửi, đợi broker nhận, rồi điền `published_at`. Gửi lại dùng đúng `occurrence_id`, nên Alert Management bỏ trùng.
-- Mỗi Máy một bản tin, kể cả ở loại chung. Một bản tin chứa cả danh sách thì 3.000 Máy vượt cỡ tối đa của Redpanda.
-- `SystemAlert` thêm `BurstID` và `GroupAt`. `GroupAt` là giờ dùng để tính cửa sổ gộp, lấy bằng `started_at` của đợt; để trống thì dùng `OccurredAt` như nay. Không có nó thì một đợt kéo qua mốc đổi ngày sẽ tách làm hai cảnh báo.
-- Người chỉ có phạm vi một nhóm thấy cảnh báo chung khi có Máy của nhóm mình trong đó, chỉ thấy tên các Máy ấy, và thấy dòng "còn Máy ngoài phạm vi". Đó là luật đang có của trang Cảnh báo, không phải thêm gì. Hai loại này mang tên Máy nên **không** vào `GlobalRuleIDs()`.
-- SOC đóng cảnh báo riêng rồi Máy lại tắt trong cùng ngày thì cảnh báo đó hiện "còn tiếp diễn", như mọi cảnh báo.
+| Loại | Câu dữ kiện | Việc cần làm |
+| --- | --- | --- |
+| Riêng | "Bị tắt: tắt trong phần cài đặt. Đã 15 phút không được bảo vệ." | "Mở trang Máy để xem lúc này ra sao. Có cảnh báo Can thiệp Agent của cùng Máy thì xem nó trước." |
+| Riêng, Máy im lặng (mục 20.1) | "Bị tắt: tắt trong phần cài đặt. Agent báo vậy được 7 phút rồi ngừng báo." | Như trên, thêm "Hỏi người đang giữ Máy." |
+| Chung | "Bản tin đầu có 30 Máy: 28 lỗi vì driver không nạp được, 2 bị tắt trong phần cài đặt." | "Nhiều Máy cùng lúc thường là do một bản cập nhật hoặc một thiết đặt chung. Xem lý do ở vài Máy trong danh sách." |
+
+- Câu dữ kiện dựng từ `state`, `reason`, `bad_ms` của dòng chờ gửi, không chép `detail`: lời của Agent có thể do kẻ tấn công viết, mà mô tả thì đi tiếp ra email và SIEM.
+- Alert Management giữ mô tả của bản tin đầu tiên trong một cảnh báo. Lần tắt thứ hai trong ngày chỉ tăng số lần; tình trạng lúc này luôn xem ở trang Máy.
+- `SystemAlert` thêm bốn trường. `Facts` là câu dữ kiện. `Agents` là danh sách Máy của loại chung. `BurstID` và `GroupAt` là khoá gộp và giờ dùng để tính cửa sổ gộp: `GroupAt` lấy bằng `started_at` của đợt, để trống thì dùng `OccurredAt` như nay. Không có `GroupAt` thì một đợt kéo qua mốc đổi ngày sẽ tách làm hai cảnh báo.
+- Trang Cảnh báo thêm nhãn cho trường gộp `edr.protection_burst`: "Đợt mất bảo vệ", giá trị hiện là giờ thấy đầu tiên của cảnh báo thay cho mã. Thiếu nó thì trang hiện nguyên tên trường và một UUID.
+- Người chỉ có phạm vi một nhóm thấy cảnh báo chung khi có Máy của nhóm mình trong đó, chỉ thấy tên các Máy ấy, và thấy dòng "còn Máy ngoài phạm vi". Đó là luật đang có của trang Cảnh báo. Hai loại này mang tên Máy nên **không** vào `GlobalRuleIDs()`.
+- SOC đóng cảnh báo riêng là **Đã xử lý** rồi Máy lại tắt trong cùng ngày thì cảnh báo đó hiện "còn tiếp diễn". Đóng là **Báo động giả** thì không: đó là luật đang có cho mọi cảnh báo.
 
 ### 22.3 Quan hệ với cảnh báo can thiệp
 
@@ -1363,6 +1459,39 @@ Mô tả nói việc cần làm trước: "Mở trang Máy để xem bị tắt 
 
 Kẻ tấn công tắt lớp bảo vệ thì có cả hai, cách nhau 15 phút. Người trong nhà tắt để cài phần mềm thì chỉ có cái sau. Can thiệp bị chặn, lớp bảo vệ vẫn chạy, thì chỉ có cái trước. Gộp làm một thì mất phân biệt đó, và SOC đóng cảnh báo can thiệp xong sẽ không biết Máy vẫn đang trần.
 
+### 22.4 Gửi
+
+`agent_protection_alert` là hàng đợi gửi. Một **lô** là một bản tin. Cảnh báo riêng tự nó là một lô và được gửi ngay. Máy của cảnh báo chung được gom thành lô, mỗi lượt gửi gọi câu này trước:
+
+```sql
+-- $1 mã lô mới. Gom các Máy chưa vào lô nào của một đợt thành một lô, tối đa 1.000 Máy. Đứng riêng một giao dịch và commit trước khi gửi:
+-- bị giết giữa chừng thì lần gửi lại có đúng mã đó và đúng các Máy đó.
+UPDATE agent_protection_alert SET batch_id = $1 WHERE occurrence_id IN (
+  SELECT occurrence_id FROM agent_protection_alert WHERE batch_id IS NULL AND burst_id = (
+    SELECT burst_id FROM agent_protection_alert WHERE batch_id IS NULL GROUP BY burst_id
+    -- Đợi 90 giây kể từ Máy đầu tiên còn chờ, vì mỗi Máy báo một phút một lần. Giờ ở tương lai: đồng hồ vừa lùi, gửi luôn.
+    HAVING min(created_at) NOT BETWEEN clock_timestamp() - interval '90 seconds' AND clock_timestamp()
+    ORDER BY min(created_at) LIMIT 1)
+  ORDER BY occurred_at, occurrence_id LIMIT 1000 FOR UPDATE SKIP LOCKED)
+```
+
+Rồi lấy lô cũ nhất, dựng một bản tin, đợi broker nhận, và điền `published_at` cho cả lô:
+
+```sql
+-- $1 các lô không dựng được bản tin mà vòng gửi đã bỏ qua. Trả mọi Máy của lô cũ nhất chưa gửi. Trước câu này, cùng giao dịch:
+--   SELECT pg_try_advisory_xact_lock(hashtextextended('agent_protection_send', 0)) -- false: tiến trình khác đang gửi, thôi lượt này.
+SELECT r.batch_id, r.burst_id, b.started_at, r.agent_id, r.machine_id, r.group_id, r.hostname, r.state, r.reason, r.bad_ms, r.occurred_at
+FROM agent_protection_alert r LEFT JOIN agent_protection_burst b USING (burst_id)
+WHERE r.batch_id = (SELECT batch_id FROM agent_protection_alert WHERE published_at IS NULL AND batch_id <> ALL ($1::uuid[]) ORDER BY occurred_at, batch_id LIMIT 1)
+ORDER BY r.occurred_at, r.occurrence_id
+```
+
+- **`batch_id` là `occurrence_id` của bản tin**, nên gửi lại thì Alert Management bỏ trùng. Mã được commit **trước** khi gửi: bị giết rồi gửi lại vẫn đúng mã đó và đúng các Máy đó, dù trong lúc ấy có thêm Máy.
+- 1.000 Máy là trần `MaxAgents` của hợp đồng cảnh báo, ước tính dài khoảng 200 KB. 3.000 Máy là ba bản tin vào cùng một cảnh báo.
+- 90 giây đủ cho một vòng `Status` của mọi Máy. Email và SIEM nhận bản tin đầu tiên với đủ Máy của một sự cố xảy ra cùng lúc.
+- Lô không dựng được bản tin thì ghi log, tăng `edr_agent_management_unsendable_alerts_total` và bỏ qua, như outbox đang có. Không để một dòng hỏng chặn mọi cảnh báo sau nó.
+- Nhóm và tên Máy lấy từ dòng, đã chép lúc quyết định. Máy đổi nhóm sau đó không làm cảnh báo đổi người được xem.
+
 ## 23. Dữ liệu
 
 Một tệp goose, số kế tiếp lúc viết mã.
@@ -1371,37 +1500,54 @@ Một tệp goose, số kế tiếp lúc viết mã.
 -- +goose Up
 SET LOCAL lock_timeout = '5s'; -- Không chờ khoá lâu hơn 5 giây; lỗi thì chạy lại migration.
 
--- Lớp bảo vệ của từng bản cài, theo Status gần nhất. Không có dòng: Agent không báo, trang hiện "Chưa biết".
+-- Lớp bảo vệ của từng bản cài, theo Status gần nhất. Không có dòng: Agent chưa từng báo, trang hiện "Chưa biết".
 CREATE TABLE agent_protection (
   agent_id    uuid PRIMARY KEY REFERENCES agent(agent_id), -- Bản cài.
-  state       text NOT NULL CHECK (state IN ('on', 'off', 'error')),
-  reason      text CHECK (reason IN ('turned_off', 'service_stopped', 'engine', 'no_content', 'driver', 'other')), -- NULL khi đang bật.
+  state       text NOT NULL CHECK (state IN ('on', 'off', 'error', 'unknown')), -- unknown: đã từng báo, nhưng Status gần nhất không có trường này.
+  reason      text CHECK (reason IN ('turned_off', 'service_stopped', 'engine', 'no_content', 'driver', 'other')), -- Chỉ có khi tắt hoặc lỗi.
   detail      text CHECK (char_length(detail) <= 1000), -- Lời của Agent, đã làm sạch.
   state_since timestamptz NOT NULL, -- Giờ nhận Status đầu tiên mang trạng thái này.
   bad_ms      bigint NOT NULL DEFAULT 0 CHECK (bad_ms >= 0), -- Đã tắt hoặc lỗi bao lâu trong đợt này, chỉ tính lúc còn báo về.
-  good_ms     bigint NOT NULL DEFAULT 0 CHECK (good_ms >= 0), -- Đã bật liền bao lâu; đủ 5 phút thì đợt kết thúc.
+  good_ms     bigint NOT NULL DEFAULT 0 CHECK (good_ms >= 0), -- Đã bật bao lâu kể từ lần tắt gần nhất; đủ 5 phút thì đợt kết thúc.
+  was_on      boolean NOT NULL DEFAULT false, -- Bản cài này từng báo đang bật. Chưa từng thì thiếu bộ nhận diện chưa phải sự cố.
   alerted_at  timestamptz, -- Đã cảnh báo cho đợt này; NULL là chưa.
   reported_at timestamptz NOT NULL, -- Giờ nhận của Status gần nhất, để tính quãng kế tiếp.
-  CHECK ((state = 'on') = (reason IS NULL))
+  session_id  uuid NOT NULL, -- Phiên đã nhận Status đó. Hai Status cùng phiên nghĩa là Máy vẫn nối suốt quãng giữa.
+  CHECK ((state IN ('off', 'error')) = (reason IS NOT NULL))
 );
-CREATE INDEX agent_protection_bad ON agent_protection (agent_id) WHERE state <> 'on'; -- Đếm và lọc Máy đang tắt.
+-- Máy đang tắt mà chưa cảnh báo. Không đưa reported_at vào chỉ mục: cột đó đổi mỗi phút, và PostgreSQL chỉ ghi tại chỗ được khi không cột nào
+-- có mặt trong chỉ mục bị đổi.
+CREATE INDEX agent_protection_waiting ON agent_protection (agent_id) WHERE state IN ('off', 'error') AND alerted_at IS NULL;
 
 -- Một đợt nhiều Máy cùng tắt lớp bảo vệ: mọi Máy của đợt nằm trong một cảnh báo.
 CREATE TABLE agent_protection_burst (
   burst_id   uuid PRIMARY KEY DEFAULT gen_random_uuid(), -- Khoá gộp của cảnh báo chung.
-  started_at timestamptz NOT NULL, -- Giờ gộp của cảnh báo chung, để qua nửa đêm vẫn là một cảnh báo.
-  last_at    timestamptz NOT NULL -- Máy gần nhất vào đợt. Quá 1 giờ không có Máy nào thì đợt đóng.
+  started_at timestamptz NOT NULL -- Giờ gộp của cảnh báo chung, để qua mốc đổi ngày vẫn là một cảnh báo.
 );
 
--- Cảnh báo chờ gửi, và là lịch sử để đếm Máy trong một giờ.
+-- Cảnh báo chờ gửi, và là lịch sử để đếm Máy trong một giờ. Một dòng là một Máy trong một cảnh báo.
 CREATE TABLE agent_protection_alert (
-  occurrence_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), -- Alert Management loại trùng theo mã này.
+  occurrence_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), -- Mã của dòng.
   agent_id      uuid NOT NULL REFERENCES agent(agent_id), -- Bản cài.
+  -- Bốn cột dưới chép từ hồ sơ Agent lúc quyết định: đổi nhóm hay đổi tên sau đó không đổi người được xem cảnh báo.
+  machine_id    uuid NOT NULL, -- Máy. Đếm theo cột này, vì cài lại Agent vẫn là một Máy.
+  group_id      uuid NOT NULL, -- Người của nhóm này thấy được cảnh báo.
+  hostname      text NOT NULL, -- Tên Máy.
+  state         text NOT NULL CHECK (state IN ('off', 'error')), -- Bị tắt hay lỗi.
+  reason        text NOT NULL, -- Vì sao, cùng các giá trị với agent_protection.
+  bad_ms        bigint NOT NULL, -- Đã tắt hoặc lỗi bao lâu lúc cảnh báo.
   burst_id      uuid REFERENCES agent_protection_burst(burst_id), -- NULL: cảnh báo riêng của Máy.
   occurred_at   timestamptz NOT NULL, -- Lúc đủ 15 phút.
-  published_at  timestamptz -- Broker đã nhận; NULL là còn phải gửi.
+  created_at    timestamptz NOT NULL DEFAULT clock_timestamp(), -- Lúc ghi dòng, để đợi 90 giây rồi mới gom lô.
+  batch_id      uuid, -- Mã của bản tin chứa dòng này. Alert Management loại trùng theo mã này. NULL: chưa vào lô nào.
+  published_at  timestamptz, -- Broker đã nhận; NULL là còn phải gửi.
+  CHECK (burst_id IS NOT NULL OR batch_id IS NOT NULL) -- Cảnh báo riêng luôn có lô của nó.
 );
 CREATE INDEX agent_protection_alert_unsent ON agent_protection_alert (occurred_at) WHERE published_at IS NULL;
+CREATE INDEX agent_protection_alert_batch ON agent_protection_alert (batch_id); -- Đọc cả lô để gửi.
+CREATE INDEX agent_protection_alert_burst ON agent_protection_alert (burst_id, machine_id); -- Máy này đã ở trong đợt chưa.
+CREATE INDEX agent_protection_alert_burst_at ON agent_protection_alert (burst_id, occurred_at); -- Đợt còn Máy vào trong một giờ qua không.
+CREATE INDEX agent_protection_alert_alone ON agent_protection_alert (occurred_at) WHERE burst_id IS NULL; -- Cảnh báo riêng trong một giờ, để chép vào đợt.
 CREATE INDEX agent_protection_alert_recent ON agent_protection_alert (occurred_at); -- Đếm Máy trong một giờ, và dọn.
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON agent_protection, agent_protection_burst, agent_protection_alert TO agent_management_runtime;
@@ -1411,10 +1557,25 @@ DROP TABLE agent_protection_alert, agent_protection_burst, agent_protection; -- 
 ```
 
 - Ba bảng mới, trống lúc nâng cấp. Khoá ngoại tới `agent` cần khoá ngắn trên bảng đó; quá 5 giây không lấy được thì migration dừng, chạy lại.
-- Mỗi `Status` ghi đè một dòng, không cột nào có chỉ mục đổi khi Máy vẫn bật, nên PostgreSQL ghi tại chỗ.
+- Mỗi `Status` ghi đè một dòng, không cột nào có mặt trong chỉ mục bị đổi khi trạng thái giữ nguyên, nên PostgreSQL ghi tại chỗ (đo được 98% số lần).
 - Lượt dọn mỗi giờ xoá dòng `agent_protection_alert` đã gửi quá 30 ngày, đợt không còn dòng nào, và `agent_protection` của bản cài đã kết thúc, mỗi lượt 1.000 dòng. Lịch sử lâu hơn nằm ở trang Cảnh báo.
 
 ## 24. Trang, bộ lọc, quyền, Máy không đạt
+
+Mọi nơi đọc tình trạng lớp bảo vệ dùng chung một phép nối. Không chỗ nào đọc thẳng cột `state` của bảng.
+
+```sql
+-- Nối tiếp sau machineConnectionJoin của trang Máy. Định nghĩa duy nhất của "lớp bảo vệ của Máy này ra sao".
+LEFT JOIN agent_protection p ON p.agent_id = a.agent_id
+CROSS JOIN LATERAL (SELECT CASE
+  WHEN p.agent_id IS NULL OR p.state = 'unknown' THEN 'unknown' -- Agent không báo trường này.
+  WHEN state.connection = 'online' AND p.reported_at NOT BETWEEN presence_clock.as_of - presence_clock.silence
+    AND presence_clock.as_of + presence_clock.silence THEN 'unknown' -- Đang nối mà quá 3 phút không báo: không ai biết lúc này ra sao.
+  ELSE p.state END AS state -- Máy đã mất kết nối thì giữ trạng thái cuối cùng.
+) AS protection
+```
+
+3 phút là `SilenceTimeout`, cùng ngưỡng mà trang Máy dùng để coi một Máy là offline. Vừa nối lại mà `Status` đầu chưa tới thì cũng là "Chưa biết" trong vài giây.
 
 **Trang Máy, ngăn chi tiết**, khối Lớp bảo vệ:
 
@@ -1423,19 +1584,23 @@ DROP TABLE agent_protection_alert, agent_protection_burst, agent_protection; -- 
 | Đang bật | "Đang bật từ 09:12 14/01" |
 | Bị tắt | "Bị tắt từ 10:05: tắt trong phần cài đặt" |
 | Lỗi | "Lỗi từ 14:00: driver không nạp được", kèm lời của Agent |
+| Thiếu bộ nhận diện | "Lỗi từ 14:00: chưa có bộ nhận diện nào" |
 | Máy đã mất kết nối | "Trước khi mất kết nối lúc 10:12: bị tắt". Không nói gì về lúc này |
-| Agent không báo | "Chưa biết. Agent bản này không báo tình trạng lớp bảo vệ" |
+| Đang nối mà quá 3 phút không báo | "Chưa biết. Agent không báo từ 10:12 14/01; tin cuối: bị tắt" |
+| Vừa khởi động, hoặc đã lùi về bản cũ | "Chưa biết. Agent không báo tình trạng lớp bảo vệ" |
+| Agent chưa từng báo | "Chưa biết. Agent bản này không báo tình trạng lớp bảo vệ" |
 
-Bị tắt hoặc Lỗi thì có đường dẫn tới cảnh báo của Máy này, đã có sẵn trên trang, trong đó gồm cả cảnh báo can thiệp. `since` là lúc bắt đầu trạng thái, không phải tổng thời gian đã tắt.
+Bị tắt hoặc Lỗi thì có đường dẫn tới cảnh báo của Máy này, đã có sẵn trên trang, trong đó gồm cả cảnh báo can thiệp. `since` là lúc bắt đầu trạng thái, không phải tổng thời gian đã tắt; Agent khởi động lại thì `since` tính lại.
 
-**Danh sách Máy** thêm cột **Lớp bảo vệ** và bộ lọc: Đang bật, Bị tắt, Lỗi, Tắt hoặc lỗi, Chưa biết. Lọc theo `agent_protection` của Agent hiện hành, cùng điều kiện phạm vi nhóm với mọi bộ lọc khác. Trạng thái luôn có chữ, không chỉ có màu.
+**Danh sách Máy** thêm cột **Lớp bảo vệ** và bộ lọc: Đang bật, Bị tắt, Lỗi, Tắt hoặc lỗi, Chưa biết. Bộ lọc dùng `protection.state` ở trên, nên cột và bộ lọc luôn khớp nhau, cùng điều kiện phạm vi nhóm với mọi bộ lọc khác. Trạng thái luôn có chữ, không chỉ có màu.
 
-**Máy không đạt** (ticket 26) và dashboard (ticket 25) đọc cùng bảng này:
+**Máy không đạt** (ticket 26) và dashboard (ticket 25) đọc cùng phép nối này:
 
 | `protection.state` | Tiêu chí lớp bảo vệ |
 | --- | --- |
 | `on` | Đạt |
-| `off`, `error` | Vi phạm, ngay từ `Status` đầu tiên; không đợi 15 phút |
+| `error` với lý do `no_content`, và `content.state = 'none'` ở [06.20 mục 28](20-update-service.md#28-bộ-nhận-diện-của-từng-máy-và-phần-cho-dashboard) | Đạt (không áp dụng): tổ chức chưa phát hành bộ nhận diện nào, đúng như spec nói cho tiêu chí này |
+| `off`, `error` còn lại | Vi phạm, ngay từ `Status` đầu tiên; không đợi 15 phút |
 | `unknown` | Chưa biết |
 
 Máy offline vẫn theo trạng thái cuối cùng; nó đã được nói riêng ở tiêu chí kết nối.
@@ -1446,29 +1611,46 @@ Máy offline vẫn theo trạng thái cuối cùng; nó đã được nói riên
 
 | Tình huống | Hệ thống làm gì | Người dùng thấy |
 | --- | --- | --- |
-| Agent Management dừng | Không cộng quãng nào. Chạy lại thì đếm tiếp | Trang lỗi; cảnh báo tới muộn hơn |
+| Agent Management dừng | Không cộng và không quét. Chạy lại thì đếm tiếp; vòng quét đợi đường thông 5 phút | Trang lỗi; cảnh báo tới muộn hơn |
 | Bị giết giữa lúc áp `Status` | Giao dịch lùi cả; tin được đọc lại. Không có "đã cảnh báo" mà thiếu dòng cảnh báo | Không khác |
-| Bị giết sau khi gửi, trước khi điền `published_at` | Gửi lại cùng `occurrence_id`, Alert Management bỏ trùng | Một cảnh báo |
-| Hai bản Agent Management | Mỗi partition một bản đọc; việc gộp đi qua khoá tư vấn nên không mở hai đợt | Không khác |
+| Bị giết sau khi gửi, trước khi điền `published_at` | Gửi lại cùng `batch_id`, Alert Management bỏ trùng | Một cảnh báo, số lần không tăng |
+| Hai bản Agent Management | `agent.status` có một partition nên một bản đọc. Vòng quét ở bản kia và việc gộp đi qua khoá, nên không mở hai đợt | Không khác |
 | Máy chủ của một bản mất điện khi đang giữ khoá tư vấn | PostgreSQL nhả khoá khi đóng kết nối, chậm nhất 30 giây | Cảnh báo chậm 30 giây |
 | PostgreSQL dừng | Như Agent Management dừng | Trang lỗi |
-| Redpanda dừng | `Status` ở lại trên Agent; cảnh báo chờ trong bảng | Trạng thái cũ, rồi bù |
+| Redpanda dừng | `Status` ở lại trên Agent; cảnh báo chờ trong bảng. Vòng quét dừng vì đường không thông | "Chưa biết" ở mọi Máy đang nối sau 3 phút, rồi tự hết |
+| Bên đọc `agent.status` tồn tin quá 3 phút | Cộng vẫn đúng theo giờ nhận | "Chưa biết" cho tới khi đọc kịp |
 | Gateway dừng | Máy là offline, không cộng | "Trước khi mất kết nối…" |
 | Alert Management dừng, hoặc còn bản cũ | Bản tin chờ trong Redpanda. Bản cũ vẫn dựng được cảnh báo, vì tên và mức nằm sẵn trong bản tin | Cảnh báo tới muộn |
 | Detection engine dừng, hoặc luật Can thiệp Agent bị tạm dừng | Cảnh báo ở đây vẫn chạy: nó không đi qua Detection engine | Chỉ còn một trong hai cảnh báo |
-| Agent bị giết hẳn | Không có `Status` | Máy offline, không phải "Bị tắt" |
+| Agent bị giết hẳn lúc lớp bảo vệ đang bật | Không có `Status` | Máy offline, không phải "Bị tắt" |
 | Một Agent gửi `Status` bật tắt dồn dập | Một cảnh báo cho mỗi đợt, tất cả vào một dòng trong ngày | Một cảnh báo "còn tiếp diễn" |
+
+### 25.1 Giới hạn chấp nhận
+
+Các điểm review nêu mà bản này **không** sửa, kèm lý do.
+
+| Giới hạn | Vì sao chấp nhận |
+| --- | --- |
+| Cảnh báo chung có thể chỉ có một Máy. Ví dụ KT-11 tắt từ 14:00; 20 Máy khác lỗi từ 14:09, tới 14:15 thì KT-11 mở cảnh báo chung, còn 20 Máy kia tự khỏi trước phút 15 | Lúc 14:15 đúng là có 21 Máy cùng không được bảo vệ. Muốn tránh thì phải đợi lâu hơn 5 phút mới tính một Máy là "sắp tới lượt"; khi đó một sự cố lan trong 10 phút sinh thêm nhiều cảnh báo riêng, ngược ý Q28. Đợt này không hút Máy lẻ sau đó, vì chỉ có một Máy thật |
+| SOC Analyst của một nhóm đóng được cảnh báo chung của nhiều nhóm | Luật quyền đang có của trang Cảnh báo cho mọi cảnh báo nhiều Máy. Đổi luật là việc của người dùng (việc mở 8) |
+| "Số lần" của cảnh báo chung cho người phạm vi hẹp biết tổng số Máy của mọi nhóm, và câu dữ kiện cho biết lý do chung | Trang đang nói rõ điều này: "Số lần ở trên tính cả các Máy đó". Không lộ tên Máy hay nhóm nào |
+| SOC đóng cảnh báo riêng khi Máy còn tắt thì không có nhắc lại | Q28: mỗi Máy một cảnh báo. Máy vẫn hiện ở bộ lọc và ở Máy không đạt cho tới khi bật lại |
+| Email và SIEM chỉ có Máy của bản tin đầu | Email chụp số liệu lúc khớp lần đầu, là luật đang có. Sau 90 giây thì bản tin đầu đã có mọi Máy hỏng cùng lúc; Máy lan ra sau thì xem trên trang |
+| Khôi phục database có thể sinh thêm một cảnh báo cho đợt đang diễn ra | Mục 20. Thêm một cảnh báo đúng sự thật tốt hơn là mất nó |
 
 ## 26. Cấu hình, số đo, triển khai
 
-Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 20 Máy, một giờ nằm trong mã.
+Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 90 giây, 20 Máy, một giờ nằm trong mã.
 
 | Số đo | Cần chú ý khi |
 | --- | --- |
-| `edr_agent_management_protection_machines{state}` | `off`, `error` tăng; đếm mỗi phút |
+| `edr_agent_management_protection_machines{state}` | `off`, `error` tăng; `silent` tăng: Máy đang nối mà không báo. Đếm mỗi phút, bằng phép nối ở mục 24 |
 | `edr_agent_management_protection_alerts_total{kind}` | `many` tăng |
 | `edr_agent_management_protection_alert_unsent_age_seconds` | Quá 300: SOC đang không nhận được cảnh báo |
 | `edr_agent_management_protection_ignored_total{reason}` | `state`, `reason` tăng: Agent mới hơn server |
+| `edr_agent_management_protection_sweep_held` | Bằng 1 lâu trong giờ làm việc: vòng quét ở mục 20.1 đang bị giữ vì đường báo về không thông |
+
+**Tải.** 10.000 Máy là 167 `Status` mỗi giây, tất cả đi qua **một** partition nên chỉ một kết nối áp. Số đo ở mục 29: ngày thường đường này áp được 600–700 `Status` mỗi giây trên máy rảnh, 270 trên máy rất bận. Lúc tệ nhất là cả 10.000 Máy cùng đủ 15 phút trong một phút: 320–440 mỗi giây trên máy rảnh, 118 trên máy rất bận. Khi đó phút ấy đọc xong trễ khoảng nửa phút. Cảnh báo không sai, vì đếm theo giờ nhận; chưa tới 3 phút nên trang cũng không chuyển sang "Chưa biết".
 
 **Thứ tự nâng cấp.** Alert Management → Agent Management → API Gateway và Console → Agent. Gateway không phải nâng cho phần này. **Đường lùi:** trả về theo chiều ngược lại, ba bảng để nguyên.
 
@@ -1478,53 +1660,102 @@ Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 20 Máy, một g
 
 | # | Ca | Dấu hiệu đúng | Cách thử |
 | --- | --- | --- | --- |
-| 1 | Agent không gửi trường này; gửi rồi lùi về bản cũ | "Chưa biết" cả hai; dòng bị xoá | Tích hợp, `lab-upgrade` |
-| 2 | Tắt 14 phút; 16 phút; tắt tiếp hai giờ | Không; một; vẫn một | Tích hợp, `lab-smoke` với giờ tiêm vào |
-| 3 | Bật tắt mỗi vài phút suốt 200 phút; bật liền 5 phút rồi lỗi thêm 15 phút (Đ15) | Một cảnh báo; thêm một lần báo mới | Tích hợp |
-| 4 | Tắt 10 phút, offline 10 giờ, nối lại vẫn tắt (Đ14) | Không cảnh báo lúc vừa nối lại; có sau 5 phút nữa; `since` vẫn là lúc đầu | Tích hợp, `agent-sim` |
+| 1 | Agent không gửi trường này; gửi rồi lùi về bản cũ, rồi lên lại | "Chưa biết" cả hai; không có dòng; dòng `unknown` giữ bộ đếm và đếm tiếp | Tích hợp, `lab-upgrade` |
+| 2 | Tắt 14 phút; 16 phút; tắt tiếp hai giờ; `Status` làm đủ 15 phút lại báo đã bật | Không; một; vẫn một; vẫn có một, ghi lý do lúc tắt | Tích hợp, `lab-smoke` với giờ tiêm vào |
+| 3 | Bật tắt mỗi vài phút suốt 200 phút; tắt 8, bật 4, tắt tiếp; bật đủ 5 phút rồi lỗi thêm 15 phút (Đ15) | Một cảnh báo; báo ở phút 19; thêm một lần báo mới | Tích hợp |
+| 4 | Tắt 10 phút, offline 10 giờ, nối lại vẫn tắt, với vòng quét tắt (Đ14 lựa chọn A) | Không cảnh báo lúc vừa nối lại; có sau 5 phút nữa; `since` vẫn là lúc đầu | Tích hợp, `agent-sim` |
 | 5 | Đồng hồ của Máy lùi một ngày khi đang tắt (Đ13) | Vẫn báo đúng phút 15 | `agent-sim` |
-| 6 | Đồng hồ PostgreSQL nhanh một ngày rồi được chỉnh lại; nhảy lúc đang có đợt chung mở | Không báo sớm; 21 Máy tắt sau đó mở đợt mới | Tích hợp |
-| 7 | 20 Máy cùng tắt; 21 Máy cùng tắt; 21 Máy rải 50 phút; 30 Máy đủ giờ trên 30 kết nối cùng lúc (Đ17) | 20 riêng; một chung, không riêng; một chung có đủ 21 Máy; một đợt | Tích hợp |
-| 8 | Như ca 21 Máy cùng tắt, nhưng mọi `Status` được đọc bù sau một giờ, các partition lệch nhau 9 phút | Một chung, không riêng | Tích hợp |
-| 9 | Đợt chung kéo qua mốc đổi ngày | Một cảnh báo | Tích hợp |
+| 6 | Đồng hồ PostgreSQL nhanh một ngày rồi được chỉnh lại; nhảy lúc đang có đợt chung mở | Báo sớm nhiều nhất 2 phút; 21 Máy tắt sau đó mở đợt mới | Tích hợp |
+| 7 | 20 Máy cùng tắt; 21 Máy cùng tắt; 21 Máy rải 50 phút; 30 Máy đủ giờ trên 30 kết nối cùng lúc (Đ17 lựa chọn A) | 20 riêng; một chung, không riêng; một chung có đủ 21 Máy; một đợt | Tích hợp |
+| 8 | Như ca 21 Máy cùng tắt, nhưng mọi `Status` được đọc bù sau một giờ; và giả sử sau này topic có ba partition lệch nhau 9 phút | Một chung, không riêng | Tích hợp |
+| 9 | Đợt chung kéo qua mốc đổi ngày; kéo quá 24 giờ | Một cảnh báo; cảnh báo thứ hai | Tích hợp |
 | 10 | Can thiệp rồi tắt; can thiệp bị chặn; tắt mà không có can thiệp; luật can thiệp đang tạm dừng (Đ16) | Hai; chỉ can thiệp; chỉ lớp bảo vệ; chỉ lớp bảo vệ | `lab-smoke` |
-| 11 | Khôi phục database về trước lúc cảnh báo, trước lúc bật lại | Không có cảnh báo thứ hai trong ngày; `Status` kế tiếp sửa trạng thái | Tích hợp, `lab-restore` |
-| 12 | Bị giết giữa mỗi hai lần ghi; broker nhận hai lần; Redpanda dừng 20 phút | Một cảnh báo; tới muộn | Tích hợp |
+| 11 | Khôi phục database về trước lúc cảnh báo, trước lúc bật lại; với cảnh báo riêng và cảnh báo chung | Riêng: vào lại cảnh báo cũ nếu cùng ngày gộp. Chung: thêm đúng một cảnh báo. `Status` kế tiếp sửa trạng thái | Tích hợp, `lab-restore` |
+| 12 | Bị giết giữa mỗi hai lần ghi; broker nhận hai lần, trong lúc đó đợt có thêm Máy; Redpanda dừng 20 phút | Một cảnh báo, đúng số lần; tới muộn | Tích hợp |
 | 13 | Từng dịch vụ ở mục 25 dừng khi một Máy đang tắt | Như bảng | Tích hợp, `lab-smoke` |
-| 14 | Trạng thái lạ, lý do lạ, `detail` 5.000 ký tự hoặc có ký tự điều khiển | Bỏ qua; `other`; cắt và làm sạch; phần còn lại của `Status` vẫn được áp | Tích hợp |
-| 15 | Bộ lọc với năm giá trị; Máy ngoài phạm vi; Máy chỉ còn lịch sử; cảnh báo chung với tài khoản một nhóm | Đúng; không lộ; không hiện khối; chỉ tên Máy của nhóm, có "ngoài phạm vi" | Tích hợp |
-| 16 | Trang: năm dòng ở mục 24; bàn phím, nhãn | Đúng chữ | vitest, `lab-console` |
-| 17 | 10.000 Máy, mỗi phút một `Status` | Thêm dưới 1 ms mỗi `Status` | Tích hợp |
+| 14 | Trạng thái lạ, lý do lạ; `detail` 5.000 ký tự, có NUL, có byte không phải UTF-8 | "Chưa biết", bộ đếm đứng yên; `other`; cắt và làm sạch; phần còn lại của `Status` vẫn được áp | Tích hợp |
+| 15 | Bộ lọc với năm giá trị; Máy ngoài phạm vi; Máy chỉ còn lịch sử; cảnh báo chung với tài khoản một nhóm | Đúng, và khớp với cột; không lộ; không hiện khối; chỉ tên Máy của nhóm, có "ngoài phạm vi" | Tích hợp |
+| 16 | Trang: mọi dòng ở mục 24; nhãn của `edr.protection_burst`; bàn phím | Đúng chữ | vitest, `lab-console` |
+| 17 | 10.000 Máy, mỗi phút một `Status`, trên một kết nối; cả 10.000 Máy cùng đủ 15 phút trong một phút | Ngày thường áp kịp 167 `Status` mỗi giây. Phút tệ nhất đọc xong trong 2 phút, ra đúng một cảnh báo chung | Tích hợp |
 | 18 | Dọn sau 30 ngày | Dòng cũ mất, đợt còn mở không bị đụng | Tích hợp |
+| 19 | Tắt 10 phút rồi mất kết nối; vừa tắt đã mất kết nối; nối lại vẫn tắt; 21 Máy cùng như vậy (Đ14 lựa chọn B) | Báo ở phút 15; báo ở phút 15; không báo lần hai; một cảnh báo chung | Tích hợp |
+| 20 | Agent Management dừng 25 phút; Redpanda dừng 25 phút; đồng hồ nhảy tới một ngày, khi một Máy đang tắt được 4 phút và chưa kịp báo là đã bật (Đ14 lựa chọn B) | Vòng quét không báo gì trong cả ba | Tích hợp |
+| 21 | Lỗi suốt 300 phút, Agent khởi động lại mỗi 14 phút, phút đầu không có trường này | Một cảnh báo, ở phút 17 | Tích hợp, `agent-sim` |
+| 22 | Tắt 5 ngày, mỗi ngày khởi động lại một lần | Một cảnh báo cho cả 5 ngày | Tích hợp |
+| 23 | Cùng một phiên, `Status` cách nhau 181 giây suốt 5 giờ | Một cảnh báo, ở giây 905 | Tích hợp, `agent-sim` |
+| 24 | Máy đang nối, `Status` cuối nói "đang bật" hoặc "bị tắt" cách đây 181 giây; giờ nhận ở tương lai một ngày | "Chưa biết" ở trang, bộ lọc và Máy không đạt | Tích hợp |
+| 25 | Nối lại với hàng đợi sự kiện một giờ | `Status` tới trong vài giây, rồi mỗi phút một lần; trang không ở "Chưa biết" | `agent-sim`, `lab-smoke` |
+| 26 | 21 Máy cùng tắt, rồi cứ 50 phút thêm một Máy, tổng 36 Máy lẻ (Đ18); đợt chung chỉ có một Máy thật như ở mục 25.1, rồi thêm một Máy lẻ | Một Máy vào cảnh báo chung, 35 cảnh báo riêng; Máy lẻ có cảnh báo riêng | Tích hợp |
+| 27 | 20 Máy đã cảnh báo từ 3 ngày trước, vẫn tắt; hôm nay thêm một Máy | Một cảnh báo riêng | Tích hợp |
+| 28 | 200 Máy cùng tắt, có quy tắc email; 2.500 Máy; hai tiến trình cùng gom (Đ20) | Bản tin đầu và email có đủ 200 Máy; ba bản tin; không Máy nào vào hai lô | Tích hợp |
+| 29 | Chưa phát hành bộ nhận diện nào, 30 Máy báo `NO_CONTENT` ba giờ; Máy cài mới; Máy đã có rồi mất (Đ19) | Không cảnh báo, tiêu chí đạt; không cảnh báo; cảnh báo ở phút 15 | Tích hợp |
+| 30 | `ON` kèm lý do; `OFF` không có lý do | Lưu "đang bật" không lý do; `other`; tên Máy trong cùng `Status` vẫn được đổi | Tích hợp |
+| 31 | 19 Máy khác vừa cảnh báo, một Máy cảnh báo rồi cài lại Agent và lại đủ 15 phút | 20 Máy: vẫn là cảnh báo riêng | Tích hợp |
+| 32 | Máy đổi nhóm, đổi tên sau khi cảnh báo mà chưa gửi; một lô hỏng ở đầu hàng | Cảnh báo theo nhóm và tên cũ; lô sau vẫn đi, số đo tăng | Tích hợp |
+| 33 | Mô tả của ba loại ở mục 22.2; `detail` có nội dung giả mạo | Đúng trạng thái, lý do, số phút; không có chữ nào của `detail` | Đơn vị |
 
 ## 28. Tài liệu sửa, thứ tự làm, việc còn mở
 
 | Tài liệu sửa sau khi duyệt | Mục |
 | --- | --- |
 | [04.3](../03-kien-truc-backend.md) | 9.4: thêm bước tình trạng lớp bảo vệ và dòng Hiện trạng. 11.3: `agent_protection_alert` 30 ngày. 12.3: các số đo. 18: dòng LLD 9.4. Số phiên bản đặt lúc gộp nhánh |
-| [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; khối `uplink.proto`, cùng mã; Agent phải gửi `Status` mỗi phút |
+| [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; khối `uplink.proto`, cùng mã; Agent phải gửi `Status` mỗi phút và không để nó xếp sau telemetry |
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Khối `agent_administration.proto`, cùng mã |
-| [06.19](19-alert-management.md) | Mục 3.2: hai loại mới; `GroupAt`, cùng mã |
+| [06.19](19-alert-management.md) | Mục 3.2: hai loại mới; `Facts`, `Agents`, `BurstID`, `GroupAt`; nhãn `edr.protection_burst`, cùng mã |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Bộ lọc `protection_state`, cùng mã |
 | [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Cột "Ghi ở" của Q9, Q28 |
-| `GLOSSARY.md` | **Tình trạng lớp bảo vệ**: thêm "Agent không báo thì là chưa biết" |
+| `GLOSSARY.md` | **Tình trạng lớp bảo vệ**: thêm "Agent không báo, hoặc đang nối mà đã ngừng báo, thì là chưa biết" |
 
-**Thứ tự làm.** Tất cả ở [ticket 20](../../.scratch/phase-6-cap-nhat-bao-cao/issues/20-tinh-trang-lop-bao-ve.md), ba bước chạy được riêng: (1) hợp đồng, bảng, trang và bộ lọc, ca 1, 14–17; (2) cộng dồn và cảnh báo riêng, ca 2–6, 10–13, 18; (3) đợt chung, ca 7–9.
+**Thứ tự làm.** Tất cả ở [ticket 20](../../.scratch/phase-6-cap-nhat-bao-cao/issues/20-tinh-trang-lop-bao-ve.md), ba bước chạy được riêng: (1) hợp đồng, bảng, trang và bộ lọc, ca 1, 14–17, 24, 25, 30; (2) cộng dồn, vòng quét và cảnh báo riêng, ca 2–6, 10–13, 18–23, 29, 32, 33; (3) đợt chung, ca 7–9, 26–28, 31, và phần 21 Máy của ca 19. Bước 2 và 3 đợi trả lời ở mục 18.3.
 
 | # | Việc còn mở | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
 | 6 | Agent Windows phân biệt được "có người tắt" với "tự hỏng" tới đâu, và có biết ngay hay phải hỏi định kỳ | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
-| 7 | Máy tắt lớp bảo vệ rồi offline nhiều ngày, chưa đủ 15 phút: không có cảnh báo, chỉ hiện ở Máy không đạt. Có cần báo riêng không | Q28 chỉ nói quá 15 phút | Người dùng | Khi có số liệu thật |
+| 7 | Máy tắt lớp bảo vệ rồi mất kết nối, chưa đủ 15 phút: có cần báo không. Là Đ14 ở mục 18.3; bản nháp viết theo lựa chọn B (**Đã đưa vào bản nháp, chưa chốt**) | Q28 chỉ nói quá 15 phút | Người dùng | Trước bước 2 của ticket 20 |
+| 8 | SOC Analyst chỉ có một nhóm có được đóng một cảnh báo gồm Máy của nhiều nhóm không | Luật đang có của [06.19](19-alert-management.md) cho phép; cảnh báo chung làm trường hợp này gặp nhiều hơn | Người dùng | Trước khi nghiệm thu Phase 6 |
 
 ## 29. Kiểm tra bản nháp phần hai
 
-Ngày 30/12/2026. SQL và Protobuf trích thẳng từ tài liệu này, chạy trên container tạm. **Chưa có vòng review độc lập nào.**
+Ngày 30/12/2026, sau review vòng 1. SQL và Protobuf trích thẳng từ tài liệu này, chạy trên container tạm. **Chưa có vòng review thứ hai.**
 
-- **SQL, PostgreSQL 16.16.** Migration ở mục 23 chạy sau 27 migration đang có và phần của 06.20, 06.21: lên, xuống, lên lại bằng role migration. Hai câu ở mục 20 và 22.1 chạy bằng role runtime.
-- **Đếm 15 phút** (mục 20): 14 phút không báo, 15 phút báo đúng một lần, tắt tiếp hai giờ vẫn một. Bật tắt liên tục: một lần. Bật liền 5 phút rồi lỗi lại: đếm từ đầu. Mất kết nối 10 giờ khi đang tắt: không được cộng, nối lại thì đếm tiếp. Đồng hồ nhanh một ngày rồi được chỉnh lại: không báo sớm.
-- **Gộp** (mục 22.1): 20 Máy cùng tắt ra 20 cảnh báo riêng; 21 Máy ra một cảnh báo chung, không cảnh báo riêng nào. 21 Máy rải trong 50 phút ra 17 cảnh báo riêng rồi một cảnh báo chung có đủ 21 Máy. 30 Máy đủ giờ trên 30 kết nối cùng lúc: một đợt.
-- **Đọc bù sau một giờ,** ba partition lệch nhau 9 phút: 21 Máy vẫn ra một cảnh báo chung. Bản nháp trước dùng giờ hiện tại thay cho giờ nhận, và ra 20 cảnh báo riêng.
-- **Tốc độ với 10.000 Máy:** thêm khoảng 0,1 ms cho mỗi `Status`.
+- **SQL, PostgreSQL 16.16.** Migration ở mục 23 chạy sau 27 migration đang có và phần của 06.20, 06.21: lên, xuống, lên lại bằng role migration. Bảy câu ở mục 20, 20.1, 22.1, 22.4 và 24 chạy bằng role runtime; câu ở mục 24 nối sau đúng đoạn SQL đang có trong `machines.go`.
+- **Kịch bản của review vòng 1:** mười kịch bản đạt. Trả từng luật về như bản trước thì cả mười đều ra kết quả sai, nên bộ thử bắt được lỗi cũ.
+- **Mô hình đếm 15 phút:** liệt kê 11,9 triệu chuỗi bảy `Status`, gồm bật, tắt, không có trường, thiếu bộ nhận diện, với quãng 3 phút, 10 phút cùng phiên và 10 phút khác phiên. Không chuỗi nào báo sớm hơn 15 phút thật, không đợt nào báo hai lần, không chuỗi tắt suốt nào bị bỏ sót. Sau đó 40 chuỗi ngẫu nhiên, mỗi chuỗi 100 `Status`, có đồng hồ lùi: SQL khớp mô hình ở từng tin.
+- **Gộp:** 20 Máy cùng tắt ra 20 cảnh báo riêng, 21 Máy ra một cảnh báo chung, kể cả khi đọc bù sau một giờ. 30 Máy đủ giờ trên 30 kết nối cùng lúc: một đợt. Sáu lần thả 120 Máy ở giờ ngẫu nhiên: riêng hay chung khớp với phép đếm viết lại từ Q28 ở từng Máy.
+- **Máy im lặng** (mục 20.1): báo ở phút 15, không báo lại khi nối lại. 150 lần cho vòng quét đua với một `Status` báo bật: không lần nào quyết định theo dòng cũ. Đường báo về dừng 25 phút, Agent Management dừng 25 phút, đồng hồ nhảy một ngày: không báo giả; bỏ phần giữ vòng quét thì cả hai kiểu dừng và nhảy đều báo giả.
+- **Gửi:** 200 Máy vào một lô, gửi lại sau khi bị giết ra đúng lô cũ dù đợt đã có thêm Máy; 2.500 Máy trên tám kết nối gom cùng lúc không Máy nào vào hai lô.
+- **Các lựa chọn khác ở mục 18.3:** Đ14 A, Đ15 B và Đ17 B đều chạy đúng như cột hậu quả. Đ17 C chưa thử vì nằm ở Alert Management.
+- **Tải, một kết nối, 10.000 Máy, commit bền.** Cần 6 ms mỗi tin trở xuống để kịp 167 `Status` mỗi giây. Dòng cuối đo ở 2.000 Máy cuối, là đoạn chậm nhất, và **không** đạt mức đó khi máy rất bận:
+
+  | Mỗi `Status` mất | Máy rảnh hơn, hai lần đo | Máy rất bận (tải 40 trên 20 lõi) |
+  | --- | --- | --- |
+  | Như hôm nay, chưa có phần này | 1,1 và 1,3 ms | 2,4 ms |
+  | Có phần này, trạng thái không đổi | 1,4 và 1,7 ms | 3,7 ms |
+  | Cả 10.000 Máy cùng đủ 15 phút | 2,3 và 3,1 ms | 8,5 ms |
+
 - **Protobuf.** Hai khối ở mục 21 ghép cùng phần của 06.20 và 06.21 vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `ae95772` đều đạt.
 
-**Chưa thử:** Agent thật và `agent-sim` báo trường này, trang và bộ lọc, hai loại cảnh báo mới đi qua Alert Management, quan hệ với cảnh báo can thiệp trên lab, và khôi phục database. Các ca này ở mục 27.
+**Bản này tự tìm thêm ba lỗi khi thử:** Máy vừa tắt đã mất kết nối thì lần nối lại xoá mất dấu đã cảnh báo; câu gộp đọc lại mọi dòng cho từng Máy nên 10.000 Máy cùng tắt không áp kịp; và một chỉ mục có `reported_at` làm mỗi `Status` không ghi tại chỗ được. Cả ba đã sửa, có trong ca 19 và 17.
+
+**Review vòng 1, từng dòng:**
+
+| Dòng | Vấn đề | Xử lý | Ca |
+| --- | --- | --- | --- |
+| 1 | `Status` không có trường này xoá bộ đếm và dấu đã cảnh báo | Sửa: ghi `unknown`, giữ cả hai (mục 19, 20) | 1, 21, 22 |
+| 2 | Máy đang nối mà ngừng báo vẫn hiện "Đang bật"; `Status` cách 181 giây không được cộng | Sửa: quá 3 phút là "Chưa biết" ở mọi nơi đọc (mục 24); cùng phiên thì cộng tối đa 3 phút (mục 20); Agent không để `Status` xếp sau telemetry (mục 21.1) | 23, 24, 25 |
+| 3 | Đợt chung đã nguội hút Máy lẻ | Sửa: chỉ vào đợt khi một giờ vừa qua quá 20 Máy (mục 22.1). Sửa câu "còn tiếp diễn" (mục 22.2) | 26 |
+| 4 | Máy đã cảnh báo từ lâu vẫn được đếm | Sửa (mục 22.1) | 27 |
+| 5 | Email chỉ nêu một Máy cho đợt 200 Máy | Sửa: đợi 90 giây, gửi theo lô (mục 22.4) | 28 |
+| 6 | `NO_CONTENT` khi chưa phát hành hoặc Máy mới cài | Sửa: chỉ đếm khi bản cài từng bật (mục 20); tiêu chí tính là đạt khi chưa phát hành gì (mục 24) | 29 |
+| 7 | Cảnh báo không ghi trạng thái, lý do, số phút | Sửa: câu dữ kiện (mục 22.2) | 2, 33 |
+| 8 | `ON` kèm lý do làm mất cả `Status` | Sửa ở câu SQL và ở bước làm sạch (mục 20, 21.3) | 14, 30 |
+| 9 | SOC Analyst một nhóm đóng được cảnh báo chung | Giữ luật đang có, ghi ở mục 25.1 và việc mở 8 | 15 |
+| 10 | Cảnh báo chung chỉ có một Máy | Giữ, ghi lý do ở mục 25.1 | 26 |
+| 11 | Khôi phục database sinh cảnh báo chung thứ hai | Sửa câu ở mục 20 và ca 11 cho đúng; chấp nhận hành vi này | 11 |
+| 12 | Chưa nói nhóm và tên lấy lúc nào, dòng hỏng, nhãn trên trang | Sửa (mục 22.2, 22.4, 23) | 16, 32 |
+| 13 | "Số lần" cho biết tổng số Máy của mọi nhóm | Giữ, ghi ở mục 25.1 | 15 |
+| 14 | Chưa đo tổng thông lượng qua một partition | Đã đo; sửa câu gộp và chỉ mục. Phút tệ nhất có thể trễ khoảng nửa phút (mục 26) | 17 |
+| 15 | Máy cài lại Agent bị tính hai lần | Sửa: đếm theo Máy (mục 22.1) | 31 |
+| 16 | SOC đóng cảnh báo khi Máy còn tắt thì không nhắc lại | Giữ, ghi ở mục 25.1 | 2 |
+
+**Chưa thử:** Agent thật và `agent-sim` báo trường này, trang và bộ lọc, hai loại cảnh báo mới đi qua Alert Management và email, quan hệ với cảnh báo can thiệp trên lab, và khôi phục database. Cỡ bản tin 1.000 Máy là ước tính. Các ca này ở mục 27.
