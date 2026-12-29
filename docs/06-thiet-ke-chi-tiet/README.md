@@ -89,6 +89,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 29/12/2026** Đóng Phase 5 (ticket 27): trạng thái của 06.17 và 06.22 theo mã đã có. Sửa theo: danh mục tính năng. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026): phạm vi của mã 06.20 và 06.21. Sửa theo: đoạn dưới danh mục, 06.1, 06.16, 06.23. Chưa sửa theo: các LLD của Phase 6 chưa viết.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -123,7 +125,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 5. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
 | [06.17 · IoC](17-ioc.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. Nhập CSV vào danh sách có tên, thu hồi và loại trừ, đối chiếu bằng lượt quét, đối chiếu lùi 7 ngày, cảnh báo nguồn `ioc`. Mục 16–32 (Đợt 3 của Phase 5) đã duyệt (tự duyệt, 28/12/2026; thu hồi ở danh sách của nguồn, Đ53: người dùng, 29/12/2026): đọc STIX, nhập tệp STIX, danh sách của nguồn, chốt mất quá nửa, trần, thu hồi; đã có mã (ticket 20, 22–26). |
 
-04.3 còn dẫn **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+**06.20** dành cho Update Service và bộ nhận diện mã độc (trước đây gọi là chữ ký mã độc), **06.21** cho nâng cấp Agent; cả hai viết ở Phase 6. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
 Người dùng duyệt LLD trước khi viết mã. Cách viết, chạy thử, review và đưa duyệt: [hướng dẫn viết LLD](../agents/lld-guide.md). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 

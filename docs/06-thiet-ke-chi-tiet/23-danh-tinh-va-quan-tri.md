@@ -132,6 +132,8 @@
 
 **Thay đổi 29/12/2026** Ticket 26 của Phase 5 (tự duyệt, 29/12/2026, [06.22 mục 39.6](22-integration-service.md#396-tắt-xoá-và-xoá-lại)). (1) Thêm tuyến `DELETE /integrations/ioc-sources/{source_id}` với `integrations.write`, để xoá nguồn và danh sách của nó. Sửa theo: mục 3 (Phần bổ sung Phase 5), bảng tuyến của Identity & Access trong mã. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6): thêm quyền cho gói cập nhật, dashboard và báo cáo. Sửa theo: mục 1.2. Chưa sửa theo: tên hành động và tuyến REST, chốt ở LLD của Phase 6.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -212,6 +214,15 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp | `packages.read` | Có | Có | Có |
+| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
+| Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |
+| Phase 6 · Sửa tiêu chí Máy không đạt | `protection_criteria.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Xem báo cáo trên màn hình | `reports.read` | Có | Có | Có |
+| Phase 6 · Tạo, tải báo cáo, xoá báo cáo của mình | `reports.write` | Có, xoá được của mọi người | Có | Không |
+
+Cột vai trò của các dòng Phase 6 **đã chốt** (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6). Tên hành động và điều kiện phạm vi toàn bộ là đề xuất của người viết, chưa chốt. SOC Analyst đổi chế độ của luật trong gói bằng `rules.write` như luật khác.
 
 Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)). `email_rules.write` cũng đòi phạm vi toàn bộ, vì quy tắc và lịch sử gửi chạm cảnh báo của mọi nhóm (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi) Đ30). Phạm vi được kiểm ở service giữ dữ liệu, Identity & Access không đổi.
 

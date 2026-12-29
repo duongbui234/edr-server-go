@@ -106,6 +106,9 @@ Giờ ghi kho mà mọi **sự kiện** ghi trước đó đều đã đọc đ�
 **Chế độ luật**
 Cho biết **luật phát hiện** đang ở mức nào: Nháp (không chạy), Chạy thử (có **kết quả khớp luật** nhưng không tạo **cảnh báo**), Bật cảnh báo, hoặc Tạm dừng.
 
+**Gói luật**
+**Gói cập nhật** chứa nhiều **luật phát hiện** do bên phát hành soạn. EDR Server dùng gói này, không gửi xuống **Agent**. Người dùng chỉ đổi được **chế độ luật** của luật trong gói; muốn sửa nội dung thì nhân bản thành luật của mình.
+
 **Kết quả khớp luật**
 Lần một hoặc nhiều **sự kiện** thỏa điều kiện của **luật phát hiện**. Luật ở chế độ Chạy thử vẫn có thể tạo kết quả khớp.
 
@@ -197,7 +200,7 @@ Nơi xếp các **Máy** dùng chung **policy**. Các nhóm tạo thành một c
 **Nhóm Máy** trên cùng của cây, tên là "Toàn tổ chức". Mọi nhóm khác đều nằm dưới nó; nhóm này không xoá và không dời được.
 
 **Policy**
-Cấu hình bảo vệ gắn với một **nhóm Máy**, gồm lịch quét, **loại trừ quét** và **chặn ứng dụng**. Nhóm con kế thừa lịch quét nếu không **ghi đè**; hai danh sách còn lại thì cộng dồn từ nhóm cha xuống.
+Cấu hình bảo vệ gắn với một **nhóm Máy**, gồm lịch quét, **loại trừ quét**, **chặn ứng dụng** và **phiên bản Agent đích**. Nhóm con kế thừa lịch quét và phiên bản Agent đích nếu không **ghi đè**; hai danh sách còn lại thì cộng dồn từ nhóm cha xuống.
 
 **Ghi đè**
 Giá trị mà một **nhóm Máy** tự đặt thay cho giá trị kế thừa từ nhóm cha. Chỉ áp dụng cho giá trị đơn như lịch quét; với danh sách, nhóm con chỉ thêm được mục.
@@ -210,6 +213,9 @@ Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét và cả lúc 
 
 **Chặn ứng dụng**
 Phần **policy** nêu những chương trình **Agent** không cho chạy trên **Máy**. Các chương trình Windows cần để khởi động và chính **Agent** thì không bao giờ bị chặn.
+
+**Phiên bản Agent đích**
+Phần **policy** nêu phiên bản EDR Agent mà các **Máy** trong **nhóm Máy** cần chạy. Không đặt thì **Agent** giữ nguyên phiên bản đang có. Khác với **policy đích**, là toàn bộ cấu hình server tính ra cho một **Agent**.
 
 **Policy đích**
 **Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**. Mỗi bản được nhận ra bằng chuỗi băm của chính nội dung, không bằng số đếm: cùng nội dung là cùng một bản.
@@ -249,3 +255,30 @@ Quyết định rằng một nội dung tệp cụ thể được phép tồn t�
 
 **Huỷ đăng ký**
 Quyết định của Administrator chấm dứt việc quản lý một **Agent**. Có hiệu lực ngay ở EDR Server, kể cả khi **Agent** đang offline. Phần mềm **Agent** vẫn còn trên **Máy** cho tới khi được gỡ. Dùng khi ngừng quản lý **Máy**; nghi lộ khoá riêng thì dùng **thu hồi chứng chỉ khẩn cấp**.
+
+**Gói cập nhật**
+Tệp do bên phát hành ký, được Administrator nhập vào EDR Server để cập nhật phần mềm **Agent**, **bộ nhận diện mã độc** trên **Máy** hoặc **luật phát hiện** ở server. Gói không kiểm được chữ ký số thì bị từ chối.
+
+**Bộ nhận diện mã độc**
+Dữ liệu mà bộ máy quét trên **Máy** dùng để nhận ra mã độc, gọi tắt là bộ nhận diện. Trước đây tài liệu gọi là "chữ ký"; nay chữ ký số chỉ còn nghĩa là bằng chứng một **gói cập nhật** do đúng bên phát hành tạo ra.
+
+**Khoá ký gói**
+Cặp khoá của bên phát hành, mỗi loại **gói cập nhật** một cặp riêng. Phần bí mật không bao giờ nằm trên EDR Server; EDR Server và **Agent** chỉ có phần công khai để kiểm chữ ký số.
+
+**Nhóm thử**
+**Nhóm Máy**, gồm cả nhóm con, nhận bản **bộ nhận diện mã độc** mới trước mọi **Máy** khác, để lỗi lộ ra ở ít **Máy** nhất.
+
+**Tình trạng lớp bảo vệ**
+**Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** chưa báo thì là chưa biết, không được coi là đang bật.
+
+**Máy không đạt**
+**Máy** vi phạm ít nhất một tiêu chí bảo vệ của tổ chức về lớp bảo vệ, kết nối, **policy**, **bộ nhận diện mã độc**, phiên bản **Agent** hoặc lần quét gần nhất. Tiêu chí nào **Agent** không báo thì **Máy** là chưa biết, không phải không đạt.
+
+**Tạm dừng phát hành**
+Ngừng đưa một bản **bộ nhận diện mã độc** tới những **Máy** chưa nhận. **Máy** đã nhận vẫn dùng bản đó. Khác với quay lại bản trước, là đưa mọi **Máy** về bản trước đó.
+
+**Số liệu theo ngày**
+Số **Máy** của mỗi **nhóm Máy** theo từng tình trạng, EDR Server ghi lại mỗi ngày một lần để xem được xu hướng. Số tính theo cây nhóm của chính ngày đó, nên dời nhóm về sau không đổi số cũ. Phần của ngày đã qua mà chưa ghi thì không dựng lại được.
+
+**Báo cáo**
+Bản tổng hợp số liệu theo một mẫu, một **nhóm Máy** và một khoảng thời gian, do người dùng bấm tạo. Số liệu trong báo cáo giữ nguyên như lúc tạo.
