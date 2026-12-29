@@ -7,6 +7,8 @@
 #   - agent_administration.proto trong cùng package ↔ 06.11, mục "Protobuf: quản trị Agent"
 #   - agent_presence.proto trong cùng package        ↔ 06.1, mục "Protobuf: trạng thái kết nối Agent"
 #   - proto/edr/lab/raw/v1/raw.proto               ↔ 06.4, mục "2. Envelope nội bộ và định danh"
+#   - proto/edr/lab/updatepackage/v1/update_package.proto
+#                                                  ↔ 06.20, mục "9.1 Manifest"
 #   - proto/edr/internal/identityaccess/v1/auth.proto
 #                                                  ↔ 06.23, mục "Protobuf: API Gateway ↔ Identity & Access"
 #   - proto/edr/internal/alertmanagement/v1/alert_management.proto
@@ -25,8 +27,6 @@
 #                                                  ↔ 06.19, mục "22.1 gRPC của Alert Management"
 #   - proto/edr/internal/agentmanagement/v1/group_directory.proto
 #                                                  ↔ 06.19, mục "22.2 gRPC của Agent Management"
-#   - proto/edr/lab/updatepackage/v1/update_package.proto
-#                                                  ↔ 06.20, mục "9.1 Manifest"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment

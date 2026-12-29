@@ -219,6 +219,12 @@ func TestReadHeaderRejectsLengthsOutsideTheLimits(t *testing.T) {
 		data = binary.BigEndian.AppendUint16(data, uint16(size))
 		return append(data, make([]byte, size)...)
 	}
+	// withManifest là phần đầu đúng khuôn, chỉ khác độ dài manifest, nên bị từ chối
+	// thì chỉ có thể vì độ dài đó.
+	withManifest := func(size int) []byte {
+		data := append(prefix(uint32(size)), make([]byte, size)...)
+		return append(data, withSignature(1, 70)[len(afterManifest):]...)
+	}
 	tests := []struct {
 		name string
 		data []byte
@@ -227,7 +233,8 @@ func TestReadHeaderRejectsLengthsOutsideTheLimits(t *testing.T) {
 		{name: "other file type", data: []byte("PK\x03\x04 zip không phải gói")},
 		{name: "newer format version", data: []byte("EDRPKG2\n\x00\x00\x00\x01m")},
 		{name: "empty manifest", data: append(prefix(0), 1)},
-		{name: "manifest one byte over", data: append(prefix(MaxManifestBytes+1), make([]byte, MaxManifestBytes+200)...)},
+		{name: "manifest one byte over", data: withManifest(MaxManifestBytes + 1)},
+		{name: "longest manifest", data: withManifest(MaxManifestBytes), ok: true},
 		// Khai 4 GiB mà không có byte nào: không được cấp bộ nhớ theo số này.
 		{name: "manifest of 4 GiB", data: prefix(1<<32 - 1)},
 		{name: "no signatures", data: append(slices.Clone(afterManifest), 0)},

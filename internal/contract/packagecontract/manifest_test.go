@@ -174,7 +174,8 @@ func TestManifestCheckRejectsEveryBrokenRule(t *testing.T) {
 		}, reason: ReasonTooLarge},
 		{name: "rule package too large", rules: true, change: func(m *Manifest) { m.Files[0].Size = MaxContentBytes(KindRules) + 1 }, reason: ReasonTooLarge},
 		{name: "total size overflowing int64", change: func(m *Manifest) {
-			m.Files[0].Size, m.Files[1].Size = math.MaxInt64, math.MaxInt64
+			// Tệp đầu cỡ thường: cộng thêm trần của int64 mới ra số âm.
+			m.Files[1].Size = math.MaxInt64
 		}, reason: ReasonTooLarge},
 	}
 	for _, tt := range tests {

@@ -13,6 +13,7 @@ edr-server-go is a personal project: the backend (EDR Server) of an endpoint det
 - Citations of 00–03, 04.1, 04.2 and 05 point to earlier documents that are not part of this repository. They stay as a record of where a decision came from; the appendix of 04.3 says what to read instead. Do not add new citations of those documents; explain the reason in place, or write an ADR.
 - Backend code is one Go module. ADR 0001 gives its layout and the container boundaries `depguard` enforces; a new container needs its own rule in `.golangci.yml`. Contracts are one buf module in `proto/`. ADR 0003 gives its rules, including the hand-written contract parts in `internal/contract/` and the Go version pinned in three places that move together. After editing a `.proto`, run `make proto-generate` and commit `gen/` too.
 - `lab/` holds small Go learning labs, not product code. `lab/mtls/uplink.proto` is a copy of the 06.1 proto; `make proto-sync` fails when they drift apart.
+- `cmd/edr-package` is the publisher's tool that generates signing keys and builds, signs, inspects and verifies `.edrpkg` update packages (06.20 mục 4.5). It runs on the publisher's machine, never on the server; run `go run ./cmd/edr-package` for its usage. Never commit the `private.pem` it writes.
 - There is no real Windows agent. `internal/agentsim/` simulates one through the public contract only.
 
 ## How the Documents Fit Together
