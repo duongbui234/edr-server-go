@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { useAuth } from "../auth/auth-provider";
@@ -7,7 +7,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
-  exclusionPath, iocErrorMessage, reasonForm, revokedSchema, stopForm, type IocEntry, type IocList, type ReasonForm, type StopForm,
+  entriesPath, entriesSchema, exclusionPath, iocErrorMessage, nothingToRevoke, reasonForm, revokedSchema, stopForm, type IocEntry, type IocList, type ReasonForm, type StopForm,
 } from "./contracts";
 
 // Hộp thoại của ba thao tác đổi danh sách IoC ngoài việc nhập tệp (06.17 mục 3.4): thu hồi hoặc loại trừ một
@@ -49,44 +49,83 @@ function Actions({ busy, submit, onClose }: { busy: boolean; submit: string; onC
 }
 
 // Hai cách tắt một IoC, đặt cạnh nhau, mỗi cách đúng một câu nói nó khác cách kia ở đâu.
-const stops = [
-  { value: "revoke", label: "Thu hồi", hint: "Bản này sai: lần nhập sau vẫn có giá trị này thì nó có hiệu lực lại. Với nguồn TAXII: chỉ khi nguồn phát hành bản mới hơn." },
+//
+// - source: tên danh sách khi dòng được bấm là của một nguồn TAXII; undefined thì thu hồi có tác dụng ở mọi danh sách.
+const stops = (source: string | undefined) => [
+  { value: "revoke", label: "Thu hồi", hint: source
+    ? `Bản này sai: chỉ thu hồi ở danh sách ${source}, tới khi nguồn phát hành bản mới hơn.`
+    : "Bản này sai: thu hồi ở mọi danh sách đang có nó. Lần nhập sau vẫn có giá trị này thì nó có hiệu lực lại; với nguồn TAXII, chỉ khi nguồn phát hành bản mới hơn." },
   { value: "exclude", label: "Loại trừ", hint: "Với chúng ta, giá trị này không bao giờ là dấu hiệu xấu, dù danh sách nào có nó." },
 ] as const;
 
-// Hỏi cách tắt một giá trị báo nhầm. Cả hai cách áp cho mọi danh sách đang có giá trị.
+// Nói giá trị còn được đối chiếu ở những danh sách nào ngoài danh sách nguồn đang bấm (06.17 mục 26): thu hồi ở một
+// danh sách thì dễ tưởng đã tắt hết. Đọc không được thì nói là chưa biết; vẫn thu hồi được.
 //
-// - entry:   dòng người dùng bấm, hay IoC của một cảnh báo; chỉ cần giá trị.
+// - value: giá trị đang hỏi tắt.
+// - list:  ID danh sách nguồn được bấm, không kể lại nó.
+function StillActive({ value, list }: { value: string; list: string }) {
+  const { request } = useAuth();
+  const found = useQuery({
+    queryKey: ["ioc", "entries", "active", value],
+    queryFn: async ({ signal }) =>
+      entriesSchema.parse(await request<unknown>(entriesPath(new URLSearchParams({ state: "active", value }), null), { signal })),
+  });
+  const others = found.data?.items.filter((entry) => entry.list_id !== list).map((entry) => entry.list_name) ?? [];
+  const more = found.data?.next_cursor ? " và các danh sách khác" : ""; // Còn trang sau: đừng nói như đã kể hết.
+  // Mất mạng thì react-query hoãn lần đọc (isPaused) chứ không báo lỗi. Chỉ nói "không danh sách nào khác" khi đã đọc xong.
+  const text = found.isError || found.isPaused ? "Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác."
+    : found.isPending ? "Đang xem giá trị này còn hiệu lực ở danh sách nào khác…"
+      : others.length > 0 ? `Giá trị còn hiệu lực ở: ${others.join(", ")}${more}. Không bao giờ muốn đối chiếu nó thì chọn Loại trừ.`
+        : "Không danh sách nào khác đang đối chiếu giá trị này.";
+  return <p role="status" className="my-3 text-sm wrap-anywhere">{text}</p>;
+}
+
+// Hỏi cách tắt một giá trị báo nhầm. Loại trừ áp cho mọi danh sách. Thu hồi ở dòng của một nguồn TAXII chỉ áp cho danh
+// sách của nguồn đó; ở dòng của danh sách nhập từ tệp, hay từ một cảnh báo, thì áp cho mọi danh sách (06.17 mục 23).
+//
+// - value:   giá trị cần tắt.
+// - row:     dòng người dùng bấm ở trang IoC; vắng khi mở từ một cảnh báo, lúc đó không có danh sách nào được chọn.
 // - onDone:  đã làm xong; nhận câu báo cho trang.
 // - onClose: thôi.
-export function StopIocDialog({ entry, onDone, onClose }: { entry: Pick<IocEntry, "value">; onDone: (notice: string) => void; onClose: () => void }) {
+export function StopIocDialog({ value, row, onDone, onClose }: {
+  value: string; row?: IocEntry; onDone: (notice: string) => void; onClose: () => void;
+}) {
   const { request } = useAuth();
   const groupID = useId();
   const reasonID = useId();
+  const source = row?.source_id ? row.list_name : undefined;
+  const revoked = row !== undefined && nothingToRevoke(row); // Mời thu hồi lần nữa thì chỉ nhận lại lỗi.
+  const choices = stops(source).filter((stop) => !(revoked && stop.value === "revoke"));
   const { register, handleSubmit, watch, formState: { errors } } = useForm<StopForm>({
     resolver: zodResolver(stopForm), defaultValues: { reason: "" },
   });
   const action = watch("action"); // undefined tới khi người dùng chọn: không chọn hộ.
   const send = useMutation({
     mutationFn: async ({ action, reason }: StopForm) => {
-      const body = { value: entry.value, reason };
+      const body = { value, reason };
       if (action === "exclude") {
         await request<unknown>("/ioc/exclusions", { method: "POST", body });
-        return `Đã loại trừ ${entry.value}.`;
+        return `Đã loại trừ ${value}.`;
       }
-      const { lists } = revokedSchema.parse(await request<unknown>("/ioc/revoke", { method: "POST", body }));
-      return `Đã thu hồi ${entry.value} ở ${number.format(lists)} danh sách.`;
+      // Vắng list_id khi mở từ một cảnh báo; server hiểu là mọi danh sách.
+      const { lists } = revokedSchema.parse(await request<unknown>("/ioc/revoke", {
+        method: "POST", body: row ? { ...body, list_id: row.list_id } : body,
+      }));
+      // Detection engine bản cũ bỏ qua list_id và thu hồi ở mọi danh sách: nói theo số nó trả, không theo điều đã hỏi.
+      return source && lists === 1 ? `Đã thu hồi ${value} ở danh sách ${source}.` : `Đã thu hồi ${value} ở ${number.format(lists)} danh sách.`;
     },
     onSuccess: onDone,
   });
 
-  return <Dialog title={`Tắt IoC ${entry.value}?`} busy={send.isPending} onClose={onClose}>
-    <p className="my-3 text-sm">Cả hai cách chỉ dừng kết quả mới; cảnh báo đã tạo giữ nguyên.</p>
+  return <Dialog title={`Tắt IoC ${value}?`} busy={send.isPending} onClose={onClose}>
+    <p className="my-3 text-sm">{revoked ? "Loại trừ" : "Cả hai cách"} chỉ dừng kết quả mới; cảnh báo đã tạo giữ nguyên.</p>
+    {revoked && <p className="my-3 text-sm wrap-anywhere">Giá trị này đã bị thu hồi ở danh sách {source}.</p>}
+    {row && source && <StillActive value={value} list={row.list_id} />}
     <form noValidate className="space-y-3" onSubmit={handleSubmit((values) => send.mutate(values))}>
       <fieldset aria-describedby={errors.action ? `${groupID}-error` : undefined}>
         <legend className="text-sm font-semibold">Cách tắt</legend>
         <div className="mt-1.5 grid gap-3 sm:grid-cols-2">
-          {stops.map((stop) => <label key={stop.value}
+          {choices.map((stop) => <label key={stop.value}
             className="flex cursor-pointer items-start gap-2 rounded-[7px] border border-input p-3 text-sm has-checked:border-primary">
             <input type="radio" value={stop.value} {...register("action")} className="mt-1" />
             <span>
@@ -103,7 +142,7 @@ export function StopIocDialog({ entry, onDone, onClose }: { entry: Pick<IocEntry
       </FormField>
       {send.isError && <FormAlert>{iocErrorMessage(send.error)}</FormAlert>}
       <Actions busy={send.isPending} onClose={onClose}
-        submit={stops.find((stop) => stop.value === action)?.label ?? "Xác nhận"} />
+        submit={choices.find((stop) => stop.value === action)?.label ?? "Xác nhận"} />
     </form>
   </Dialog>;
 }

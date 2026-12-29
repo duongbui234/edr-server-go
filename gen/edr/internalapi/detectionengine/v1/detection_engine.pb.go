@@ -3190,7 +3190,10 @@ type IocEntry struct {
 	RevokedAt    *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"` // Vắng khi chưa thu hồi.
 	// Giờ phát sinh của sự kiện khớp gần nhất còn trong sổ khớp, chỉ tính bản cài thuộc nhóm người gọi được xem;
 	// vắng khi chưa có.
-	LastMatchAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_match_at,json=lastMatchAt,proto3" json:"last_match_at,omitempty"`
+	LastMatchAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_match_at,json=lastMatchAt,proto3" json:"last_match_at,omitempty"`
+	// UUID nguồn tin giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp. Console dựa vào đó để nói đúng thu hồi ở
+	// dòng này có tác dụng tới đâu (06.17 mục 23).
+	SourceId      string `protobuf:"bytes,14,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3316,13 +3319,23 @@ func (x *IocEntry) GetLastMatchAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *IocEntry) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
 // Thu hồi một IoC.
 type RevokeIocRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người thu hồi, ghi vào dòng IoC và kiểm toán.
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt HTTP.
-	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`                          // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
-	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                        // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Actor     *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người thu hồi, ghi vào dòng IoC và kiểm toán.
+	RequestId string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối bản ghi kiểm toán với lượt HTTP.
+	Value     string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`                          // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
+	Reason    string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                        // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+	// UUID danh sách của dòng người dùng bấm; rỗng khi bấm từ một cảnh báo. Server tự xem danh
+	// sách đó có phải của nguồn không: chỉ khi phải thì phạm vi mới thu về một danh sách.
+	ListId        string `protobuf:"bytes,5,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3381,6 +3394,13 @@ func (x *RevokeIocRequest) GetValue() string {
 func (x *RevokeIocRequest) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *RevokeIocRequest) GetListId() string {
+	if x != nil {
+		return x.ListId
 	}
 	return ""
 }
@@ -4747,7 +4767,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x16ListIocEntriesResponse\x12C\n" +
 	"\aentries\x18\x01 \x03(\v2).edr.internal.detectionengine.v1.IocEntryR\aentries\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\x9f\x04\n" +
+	"nextCursor\"\xbc\x04\n" +
 	"\bIocEntry\x12\x17\n" +
 	"\alist_id\x18\x01 \x01(\tR\x06listId\x12\x1b\n" +
 	"\tlist_name\x18\x02 \x01(\tR\blistName\x12\x14\n" +
@@ -4766,13 +4786,15 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\rrevoke_reason\x18\v \x01(\tR\frevokeReason\x129\n" +
 	"\n" +
 	"revoked_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\x12>\n" +
-	"\rlast_match_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vlastMatchAt\"\xa2\x01\n" +
+	"\rlast_match_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vlastMatchAt\x12\x1b\n" +
+	"\tsource_id\x18\x0e \x01(\tR\bsourceId\"\xbb\x01\n" +
 	"\x10RevokeIocRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\")\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x17\n" +
+	"\alist_id\x18\x05 \x01(\tR\x06listId\")\n" +
 	"\x11RevokeIocResponse\x12\x14\n" +
 	"\x05lists\x18\x01 \x01(\x05R\x05lists\"\x8b\x01\n" +
 	"\x18ListIocExclusionsRequest\x12A\n" +

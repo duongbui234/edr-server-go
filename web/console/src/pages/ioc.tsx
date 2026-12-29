@@ -140,7 +140,7 @@ function Ioc() {
     {canWrite && items && <IocImportForm lists={items} onImported={() => client.invalidateQueries({ queryKey: ["ioc"] })} />}
     {!exact && entries}
     <IocExclusions onRemove={canWrite ? (value) => ask({ kind: "unexclude", value }) : undefined} />
-    {asking?.kind === "stop" && <StopIocDialog entry={asking.entry} onDone={done} onClose={dismiss} />}
+    {asking?.kind === "stop" && <StopIocDialog value={asking.entry.value} row={asking.entry} onDone={done} onClose={dismiss} />}
     {asking?.kind === "unexclude" && <UnexcludeDialog value={asking.value} onDone={done} onClose={dismiss} />}
     {asking?.kind === "delete" && <DeleteListDialog list={asking.list} onDone={done} onClose={dismiss} />}
   </section>;

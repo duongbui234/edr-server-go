@@ -14,7 +14,7 @@ const sourceList = {
 const entry = {
   list_id: list.list_id, list_name: list.name, value: "203.0.113.10", kind: "ip", severity_id: 3, description: "Máy chủ điều khiển",
   expires_at: "2027-03-01T00:00:00.000Z", added_at: "2026-12-24T01:00:00.000Z", state: "active",
-  revoked_by: "", revoke_reason: "", revoked_at: null, last_match_at: null as string | null,
+  revoked_by: "", revoke_reason: "", revoked_at: null, last_match_at: null as string | null, source_id: "",
 };
 const summary = {
   added: 1, kept: 1, removed: 4, revived: 0, duplicated: 1, expired: 0, excluded: 0, active_total: 2, ignored_columns: ["ghi chú"],
@@ -336,7 +336,7 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
 
   // Escape đóng hộp và trả tiêu điểm về nút đã bấm.
   await open.press("Enter");
-  await expect(dialog.getByRole("radio", { name: /^Thu hồi Bản này sai/ })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /^Thu hồi Bản này sai: thu hồi ở mọi danh sách đang có nó\./ })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: /^Loại trừ Với chúng ta/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -353,7 +353,10 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
 
   await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 2 danh sách." })).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  expect(revoked).toEqual([{ method: "POST", path: "/api/v1/ioc/revoke", body: { value: "203.0.113.10", reason: "máy đã sạch" }, csrf: "a".repeat(43) }]);
+  // Dòng của danh sách nhập từ tệp: vẫn là mọi danh sách; server tự xem list_id có phải của một nguồn không.
+  expect(revoked).toEqual([{
+    method: "POST", path: "/api/v1/ioc/revoke", body: { value: "203.0.113.10", reason: "máy đã sạch", list_id: list.list_id }, csrf: "a".repeat(43),
+  }]);
 
   await open.click();
   await dialog.getByRole("radio", { name: /^Loại trừ/ }).check();
@@ -361,6 +364,108 @@ test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách v�
   await dialog.getByRole("button", { name: "Loại trừ" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã loại trừ 203.0.113.10." })).toBeVisible();
   expect(excluded.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "máy chủ công cộng" }]);
+});
+
+// Dòng của một nguồn TAXII: thu hồi chỉ ở danh sách đó, nên hộp thoại phải nói giá trị còn được đối chiếu ở đâu (06.17
+// mục 23, 26). Tắt nhầm một nửa mà tưởng đã tắt hết là điều câu này phòng.
+test("thu hồi ở dòng của nguồn nói chỉ một danh sách và nơi giá trị còn hiệu lực", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const row = { ...entry, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  let elsewhere: object[] = [row, { ...entry, list_id: "0190f3c2-7a11-7c55-9d0e-0000000000cc", list_name: "Chiến dịch X" }];
+  let more: string | null = null;
+  let broken = false;
+  const asked: string[] = [];
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).search;
+    if (!query.includes("state=active")) return route.fulfill({ json: { items: [row], next_cursor: null } });
+    asked.push(query);
+    return broken ? route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "", request_id: "r1" } })
+      : route.fulfill({ json: { items: elsewhere, next_cursor: more } });
+  });
+  const revoked = await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 1 } }));
+  await page.goto("/ioc");
+  const open = page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${sourceList.name}` });
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+
+  await open.click();
+  await expect(dialog.getByRole("radio", { name: `Thu hồi Bản này sai: chỉ thu hồi ở danh sách ${sourceList.name}, tới khi nguồn phát hành bản mới hơn.` })).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText("Giá trị còn hiệu lực ở: Chiến dịch X. Không bao giờ muốn đối chiếu nó thì chọn Loại trừ.");
+  expect(asked).toEqual(["?state=active&value=203.0.113.10"]);
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("báo nhầm");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: `Đã thu hồi 203.0.113.10 ở danh sách ${sourceList.name}.` })).toBeVisible();
+  expect(revoked.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "báo nhầm", list_id: sourceList.list_id }]);
+
+  // Nhiều danh sách hơn một trang: không được nói như thể đã kể hết.
+  more = "trang-2";
+  await open.click();
+  await expect(dialog.getByRole("status")).toContainText("Giá trị còn hiệu lực ở: Chiến dịch X và các danh sách khác.");
+  await page.keyboard.press("Escape");
+
+  elsewhere = [row];
+  more = null;
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Không danh sách nào khác đang đối chiếu giá trị này.");
+  await page.keyboard.press("Escape");
+
+  // Không đọc được thì nói là chưa biết, và vẫn thu hồi được.
+  broken = true;
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác.");
+  await expect(dialog.getByRole("radio", { name: /^Thu hồi/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  // Mất mạng thì lần đọc bị hoãn, không hỏng: vẫn là chưa biết, không phải "không danh sách nào khác".
+  broken = false;
+  await page.context().setOffline(true);
+  await open.click();
+  await expect(dialog.getByRole("status")).toHaveText("Chưa xem được giá trị này còn hiệu lực ở danh sách nào khác.");
+  await page.context().setOffline(false);
+});
+
+// Detection engine bản cũ bỏ qua list_id và thu hồi ở mọi danh sách: trang phải nói theo số server trả.
+test("server thu hồi ở nhiều danh sách hơn thì trang nói đúng số đó", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const row = { ...entry, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => route.fulfill({ json: { items: [row], next_cursor: null } }));
+  await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 3 } }));
+  await page.goto("/ioc");
+
+  await page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${sourceList.name}` }).click();
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("báo nhầm");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 3 danh sách." })).toBeVisible();
+});
+
+// Thu hồi ở dòng của nguồn chỉ nhắm dòng đó, nên dòng đã thu hồi chỉ còn cách loại trừ. Dòng của danh sách tệp vẫn thu hồi
+// được: ở đó thu hồi nhắm mọi danh sách, và danh sách khác có thể còn giá trị.
+test("dòng của nguồn đã thu hồi chỉ còn mời loại trừ", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const gone = { ...entry, state: "revoked", revoked_by: "lan", revoke_reason: "báo nhầm", revoked_at: "2026-12-29T01:00:00.000Z" };
+  const row = { ...gone, list_id: sourceList.list_id, list_name: sourceList.name, source_id: sourceList.source_id };
+  const active = { ...entry, list_id: "0190f3c2-7a11-7c55-9d0e-0000000000cc", list_name: "Chiến dịch X" };
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) =>
+    route.fulfill({ json: { items: route.request().url().includes("state=active") ? [active] : [gone, row], next_cursor: null } }));
+  await page.goto("/ioc");
+
+  await page.getByRole("button", { name: `Loại trừ 203.0.113.10 trong ${sourceList.name}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+  await expect(dialog.getByText(`Giá trị này đã bị thu hồi ở danh sách ${sourceList.name}.`)).toBeVisible();
+  await expect(dialog.getByRole("status")).toContainText("Giá trị còn hiệu lực ở: Chiến dịch X.");
+  await expect(dialog.getByRole("radio")).toHaveCount(1);
+  await expect(dialog.getByRole("radio", { name: /^Loại trừ/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: `Thu hồi hoặc loại trừ 203.0.113.10 trong ${list.name}` }).click();
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
 });
 
 // Danh sách của nguồn: lần giao kế sẽ ghi lại, nên trang không mời nhập đè hay xoá (06.17 mục 26).

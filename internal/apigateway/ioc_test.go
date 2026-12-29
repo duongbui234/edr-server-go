@@ -182,7 +182,7 @@ func TestIocReadRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"next_cursor":"trang-2","items":[{"list_id":"`+ruleID+`","list_name":"Nguồn A","value":"203.0.113.10","kind":"ip",
 		"severity_id":3,"description":"C2","expires_at":"2027-01-01T00:00:00.000Z","added_at":"2026-12-24T00:00:00.000Z",
-		"state":"active","revoked_by":"","revoke_reason":"","revoked_at":null,"last_match_at":"2026-12-24T03:04:05.000Z"}]}`, w.Body.String())
+		"state":"active","revoked_by":"","revoke_reason":"","revoked_at":null,"last_match_at":"2026-12-24T03:04:05.000Z","source_id":""}]}`, w.Body.String())
 	require.Equal(t, ruleID, client.asked.GetListId())
 	require.Equal(t, "ip", client.asked.GetKind())
 	require.Equal(t, dev1.IocState_IOC_STATE_ACTIVE, client.asked.GetState())
@@ -191,11 +191,13 @@ func TestIocReadRoutes(t *testing.T) {
 	require.Equal(t, "abc", client.asked.GetCursor())
 
 	// value đi từ cảnh báo tới đúng IoC của nó. IoC chưa khớp lần nào thì last_match_at là null.
-	client.entries.Entries[0].LastMatchAt = nil
+	// Dòng thuộc danh sách của một nguồn mang ID nguồn, để hộp thoại nói đúng phạm vi thu hồi.
+	client.entries.Entries[0].LastMatchAt, client.entries.Entries[0].SourceId = nil, sourceID
 	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries?value=203.0.113.10", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, "203.0.113.10", client.asked.GetValue())
 	require.Contains(t, w.Body.String(), `"last_match_at":null`)
+	require.Contains(t, w.Body.String(), `"source_id":"`+sourceID+`"`)
 
 	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q=", "?value=", "?q=%ff", "?value=a%00b"} {
 		client.asked = nil
@@ -366,8 +368,14 @@ func TestIocChangeRoutes(t *testing.T) {
 	require.JSONEq(t, `{"lists":2}`, w.Body.String())
 	require.Equal(t, "203.0.113.10", client.revoked.GetValue())
 	require.Equal(t, "báo nhầm", client.revoked.GetReason())
+	require.Empty(t, client.revoked.GetListId(), "bấm từ một cảnh báo: mọi danh sách")
 	require.NotEmpty(t, client.revoked.GetRequestId())
 	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.revoked.GetActor().GetUserId())
+
+	// Bấm ở một dòng của trang IoC thì gửi kèm danh sách của dòng đó.
+	w = iocDo(t, client, http.MethodPost, "ioc.write", "/api/v1/ioc/revoke", json, `{"value":"203.0.113.10","reason":"báo nhầm","list_id":"`+sourceListID+`"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, sourceListID, client.revoked.GetListId())
 
 	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/exclusions?limit=10&cursor=abc", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -403,6 +411,8 @@ func TestIocChangeRoutes(t *testing.T) {
 	}{
 		"thu hồi, sai kiểu thân":    {http.MethodPost, "/api/v1/ioc/revoke", "text/plain", `{"value":"a","reason":"b"}`},
 		"thu hồi, trường lạ":        {http.MethodPost, "/api/v1/ioc/revoke", json, `{"value":"a","reason":"b","x":1}`},
+		"thu hồi, danh sách sai":    {http.MethodPost, "/api/v1/ioc/revoke", json, `{"value":"a","reason":"b","list_id":"CERT-A"}`},
+		"loại trừ, có danh sách":    {http.MethodPost, "/api/v1/ioc/exclusions", json, `{"value":"a","reason":"b","list_id":"` + sourceListID + `"}`},
 		"thu hồi, có query":         {http.MethodPost, "/api/v1/ioc/revoke?x=1", json, `{"value":"a","reason":"b"}`},
 		"loại trừ, không phải JSON": {http.MethodPost, "/api/v1/ioc/exclusions", json, `value=a`},
 		"đọc loại trừ, tham số lạ":  {http.MethodGet, "/api/v1/ioc/exclusions?q=a", "", ""},

@@ -153,25 +153,28 @@ type DetectionEngineServiceClient interface {
 	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
 	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
 	ListIocEntries(ctx context.Context, in *ListIocEntriesRequest, opts ...grpc.CallOption) (*ListIocEntriesResponse, error)
-	// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
-	// có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
-	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
-	// phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
-	// sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
-	// chưa có luật Đối chiếu IoC, hoặc không ghi được.
+	// RevokeIoc thu hồi một giá trị. list_id là danh sách của một nguồn thì chỉ thu hồi ở
+	// danh sách đó; list_id rỗng hay là danh sách nhập từ tệp thì thu hồi ở mọi danh sách
+	// đang có giá trị (06.17 mục 3.4, 23). Danh sách tệp: tới lần nhập kế tiếp có lại giá
+	// trị. Danh sách nguồn: tới khi nguồn phát hành phiên bản mới hơn. Chỉ Administrator và
+	// SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+	// value không phải mã băm hay IP, list_id không phải UUID, hoặc thiếu lý do; NOT_FOUND
+	// (IOC_LIST_NOT_FOUND) khi không còn danh sách list_id, (IOC_NOT_FOUND) khi trong phạm
+	// vi đó không còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi chưa
+	// có luật Đối chiếu IoC, hoặc không ghi được.
 	RevokeIoc(ctx context.Context, in *RevokeIocRequest, opts ...grpc.CallOption) (*RevokeIocResponse, error)
 	// ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
 	// ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
 	ListIocExclusions(ctx context.Context, in *ListIocExclusionsRequest, opts ...grpc.CallOption) (*ListIocExclusionsResponse, error)
 	// AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
 	// hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
-	// IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+	// NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
 	// ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
 	// (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
 	AddIocExclusion(ctx context.Context, in *AddIocExclusionRequest, opts ...grpc.CallOption) (*AddIocExclusionResponse, error)
 	// RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
-	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
-	// khi giá trị không nằm trong danh sách loại trừ.
+	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, trừ phần list_id;
+	// IOC_NOT_FOUND khi giá trị không nằm trong danh sách loại trừ.
 	RemoveIocExclusion(ctx context.Context, in *RemoveIocExclusionRequest, opts ...grpc.CallOption) (*RemoveIocExclusionResponse, error)
 	// DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
 	// lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
@@ -528,25 +531,28 @@ type DetectionEngineServiceServer interface {
 	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
 	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
 	ListIocEntries(context.Context, *ListIocEntriesRequest) (*ListIocEntriesResponse, error)
-	// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
-	// có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
-	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
-	// phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
-	// sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
-	// chưa có luật Đối chiếu IoC, hoặc không ghi được.
+	// RevokeIoc thu hồi một giá trị. list_id là danh sách của một nguồn thì chỉ thu hồi ở
+	// danh sách đó; list_id rỗng hay là danh sách nhập từ tệp thì thu hồi ở mọi danh sách
+	// đang có giá trị (06.17 mục 3.4, 23). Danh sách tệp: tới lần nhập kế tiếp có lại giá
+	// trị. Danh sách nguồn: tới khi nguồn phát hành phiên bản mới hơn. Chỉ Administrator và
+	// SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+	// value không phải mã băm hay IP, list_id không phải UUID, hoặc thiếu lý do; NOT_FOUND
+	// (IOC_LIST_NOT_FOUND) khi không còn danh sách list_id, (IOC_NOT_FOUND) khi trong phạm
+	// vi đó không còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi chưa
+	// có luật Đối chiếu IoC, hoặc không ghi được.
 	RevokeIoc(context.Context, *RevokeIocRequest) (*RevokeIocResponse, error)
 	// ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
 	// ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
 	ListIocExclusions(context.Context, *ListIocExclusionsRequest) (*ListIocExclusionsResponse, error)
 	// AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
 	// hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
-	// IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+	// NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
 	// ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
 	// (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
 	AddIocExclusion(context.Context, *AddIocExclusionRequest) (*AddIocExclusionResponse, error)
 	// RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
-	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
-	// khi giá trị không nằm trong danh sách loại trừ.
+	// chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, trừ phần list_id;
+	// IOC_NOT_FOUND khi giá trị không nằm trong danh sách loại trừ.
 	RemoveIocExclusion(context.Context, *RemoveIocExclusionRequest) (*RemoveIocExclusionResponse, error)
 	// DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
 	// lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không

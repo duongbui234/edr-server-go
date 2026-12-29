@@ -30,6 +30,7 @@ import (
 // Hạn và phiên bản của giá trị giao thử. Hạn cố định trong một lần chạy để giao lại cùng nội dung là giống hệt.
 var (
 	sourceExpiry = time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
+	versionZero  = time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC) // Cũ hơn phiên bản các test giao lần đầu.
 	versionOne   = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	versionTwo   = time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
 )
@@ -311,6 +312,11 @@ func TestRevocationSurvivesLaterDeliveries(t *testing.T) {
 	require.Equal(t, others, l.active(t), "nguồn đưa lại cùng phiên bản")
 	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_entry WHERE value = $1 AND revoked_at IS NOT NULL`, ipOne))
 	require.Equal(t, retro, l.number(t, `SELECT count(*) FROM ioc_retro WHERE value = $1`, ipOne))
+	// Nguồn lùi về phiên bản cũ, rồi phát lại đúng phiên bản đã thu hồi: mốc so vẫn là phiên bản lúc thu hồi.
+	l.deliver(t, source, "Nguồn thử", []*dev1.SourceIoc{sourceIoc(ipOne, versionZero), sourceIoc(ipTwo, versionOne), sourceIoc(ipThree, versionOne)})
+	require.Equal(t, others, l.active(t), "nguồn phát lại phiên bản cũ")
+	l.deliver(t, source, "Nguồn thử", all)
+	require.Equal(t, others, l.active(t), "nguồn phát lại đúng phiên bản đã thu hồi")
 
 	// Lượt giao lại để khôi phục không được bỏ lần thu hồi, kể cả khi bản chép mang phiên bản mới.
 	newer := []*dev1.SourceIoc{sourceIoc(ipOne, versionTwo), sourceIoc(ipTwo, versionOne), sourceIoc(ipThree, versionOne)}
@@ -322,6 +328,157 @@ func TestRevocationSurvivesLaterDeliveries(t *testing.T) {
 	require.NotEmpty(t, resp.GetScanId(), "hiệu lực lại thì được đối chiếu lùi")
 	require.Equal(t, []string{ipThree, ipTwo, ipOne}, l.active(t))
 	require.Zero(t, l.number(t, `SELECT count(*) FROM ioc_source_revocation`))
+}
+
+// listID trả ID danh sách mang tên name.
+func (l *sourceLab) listID(t *testing.T, name string) string {
+	t.Helper()
+	for _, list := range l.api.iocLists(t) {
+		if list.GetName() == name {
+			return list.GetListId()
+		}
+	}
+	require.FailNow(t, "không có danh sách "+name)
+	return ""
+}
+
+// holders trả tên các danh sách mà value đang có hiệu lực ở đó, xếp theo tên.
+func (l *sourceLab) holders(t *testing.T, value string) []string {
+	t.Helper()
+	out := []string{}
+	for _, entry := range l.api.iocEntries(t, &dev1.ListIocEntriesRequest{Value: value, State: dev1.IocState_IOC_STATE_ACTIVE}).GetEntries() {
+		out = append(out, entry.GetListName())
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Thu hồi ở dòng của một nguồn chỉ có tác dụng ở danh sách của nguồn đó (Đ53): danh sách nhập tay và nguồn khác có cùng
+// giá trị vẫn được đối chiếu, và lần giao của nguồn khác không gỡ được dấu ấy.
+func TestRevokingOnASourceListLeavesOtherListsAlone(t *testing.T) {
+	t.Parallel()
+	l := newSourceLab(t)
+	certA, certB := uuid.New(), uuid.New()
+	l.api.imported(t, "Chiến dịch X", 0, csvFile("value", ipOne))
+	l.deliver(t, certA, "CERT-A", sourceIocs(versionOne, ipOne, ipTwo))
+	l.deliver(t, certB, "CERT-B", sourceIocs(versionOne, ipOne))
+	list, seq, who := l.listID(t, "CERT-A"), l.ruleSeq(t), analyst()
+
+	resp, err := l.api.revokeIn(t, who, list, " "+ipOne+" ", "báo nhầm")
+
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resp.GetLists())
+	require.Equal(t, []string{"CERT-B", "Chiến dịch X"}, l.holders(t, ipOne))
+	require.Greater(t, l.ruleSeq(t), seq, "lượt quét đang chạy phải đọc lại")
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_source_revocation`))
+	// Kiểm toán nói rõ ở danh sách nào: cùng một giá trị có thể bị thu hồi ở từng danh sách một.
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.revoke' AND outcome = 'success' AND object_id = $1
+		AND actor_id = $2 AND details->>'lists' = '1' AND details->>'list_id' = $3 AND details->>'list' = 'CERT-A'`, ipOne, who.GetUserId(), list))
+	for _, entry := range l.api.iocEntries(t, &dev1.ListIocEntriesRequest{Value: ipOne}).GetEntries() {
+		want := map[string]string{"CERT-A": certA.String(), "CERT-B": certB.String(), "Chiến dịch X": ""}[entry.GetListName()]
+		require.Equal(t, want, entry.GetSourceId(), "trang IoC cần biết dòng nào là của nguồn: %s", entry.GetListName())
+	}
+
+	// Còn ở danh sách khác nhưng danh sách này không còn gì để thu hồi.
+	_, err = l.api.revokeIn(t, who, list, ipOne, "lần nữa")
+	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+	require.Equal(t, contract.IocNotFoundReason, rpcerr.Reason(err))
+
+	l.deliver(t, certB, "CERT-B", sourceIocs(versionTwo, ipOne))
+	l.deliver(t, certA, "CERT-A", sourceIocs(versionOne, ipOne, ipTwo))
+	require.Equal(t, []string{"CERT-B", "Chiến dịch X"}, l.holders(t, ipOne), "phiên bản mới của nguồn B không phải của nguồn A")
+}
+
+// Thu hồi ở dòng của danh sách nhập từ tệp, hay từ một cảnh báo, giữ quy tắc cũ (Đ5): mọi danh sách, và danh sách nguồn
+// cũng nhớ. Nhập lại tệp chỉ làm giá trị sống lại ở danh sách tệp.
+func TestRevokingOnAFileListStillStopsEveryList(t *testing.T) {
+	t.Parallel()
+	for name, pick := range map[string]func(*testing.T, *sourceLab) string{
+		"dòng của danh sách tệp": func(t *testing.T, l *sourceLab) string { t.Helper(); return l.listID(t, "Chiến dịch X") },
+		"từ một cảnh báo":        func(*testing.T, *sourceLab) string { return "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newSourceLab(t)
+			source := uuid.New()
+			l.api.imported(t, "Chiến dịch X", 0, csvFile("value", ipOne))
+			l.deliver(t, source, "CERT-A", sourceIocs(versionOne, ipOne, ipTwo))
+
+			resp, err := l.api.revokeIn(t, analyst(), pick(t, l), ipOne, "báo nhầm")
+
+			require.NoError(t, err)
+			require.EqualValues(t, 2, resp.GetLists())
+			require.Empty(t, l.holders(t, ipOne))
+			require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.revoke' AND outcome = 'success'
+				AND details->>'lists' = '2' AND NOT details ? 'list_id' AND NOT details ? 'list'`))
+
+			l.api.imported(t, "Chiến dịch X", 1, csvFile("value", ipOne))
+			l.deliver(t, source, "CERT-A", sourceIocs(versionOne, ipOne, ipTwo))
+			require.Equal(t, []string{"Chiến dịch X"}, l.holders(t, ipOne))
+		})
+	}
+}
+
+// Danh sách sai khuôn hay không còn thì từ chối, không lặng lẽ thu hồi ở mọi danh sách.
+func TestRevokingOnAMissingListChangesNothing(t *testing.T) {
+	t.Parallel()
+	l := newSourceLab(t)
+	l.api.imported(t, "Chiến dịch X", 0, csvFile("value", ipOne))
+	l.deliver(t, uuid.New(), "CERT-A", sourceIocs(versionOne, ipOne))
+
+	_, err := l.api.revokeIn(t, analyst(), "CERT-A", ipOne, "báo nhầm")
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+	_, err = l.api.revokeIn(t, analyst(), uuid.NewString(), ipOne, "báo nhầm") // Nguồn vừa bị xoá ở trang khác.
+	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+	require.Equal(t, contract.IocListNotFoundReason, rpcerr.Reason(err))
+
+	require.Equal(t, []string{"CERT-A", "Chiến dịch X"}, l.holders(t, ipOne))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.revoke' AND outcome = 'failure' AND reason_code = 'not_found'`))
+}
+
+// Thu hồi và một lần giao cùng phiên bản tới cùng lúc: hai giao dịch xếp hàng ở khoá luật, chạy theo thứ tự nào thì kết
+// quả cuối cũng là đã thu hồi. Lần giao đổi hạn của mọi giá trị, nên nó ghi đè đúng dòng đang bị thu hồi.
+func TestRevocationRacingADeliveryWins(t *testing.T) {
+	t.Parallel()
+	for name, revokeFirst := range map[string]bool{"thu hồi trước": true, "lần giao trước": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newSourceLab(t)
+			source := uuid.New()
+			l.deliver(t, source, "CERT-A", sourceIocs(versionOne, ipOne, ipTwo))
+			list := l.listID(t, "CERT-A")
+			later := sourceIocs(versionOne, ipOne, ipTwo)
+			for _, value := range later {
+				value.ExpiresAt = timestamppb.New(sourceExpiry.Add(24 * time.Hour))
+			}
+			results := make(chan error, 2)
+			revoke := func() {
+				_, err := l.api.revokeIn(t, analyst(), list, ipOne, "báo nhầm")
+				results <- err
+			}
+			deliver := func() {
+				var err error
+				defer func() { results <- err }() // stream có require: hỏng giữa chừng thì bên chờ vẫn được thả.
+				_, err = stream(t, l.client, sourceHeader(source, "CERT-A", len(later)), later)
+			}
+			first, second := deliver, revoke
+			if revokeFirst {
+				first, second = revoke, deliver
+			}
+
+			release := l.lock(t, `SELECT 1 FROM rule WHERE rule_id = $1 FOR UPDATE`, ledger.IocRuleID)
+			go first()
+			l.waiting(t, 1) // PostgreSQL cho phiên đứng trước đi trước.
+			go second()
+			release(2)
+
+			require.NoError(t, <-results)
+			require.NoError(t, <-results)
+			require.Equal(t, []string{ipTwo}, l.active(t))
+			require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_entry WHERE value = $1 AND revoked_at IS NOT NULL AND expires_at = $2`,
+				ipOne, sourceExpiry.Add(24*time.Hour)), "lần giao vẫn được ghi")
+		})
+	}
 }
 
 // Nội dung sai, bên gọi sai, tên trùng, chưa seed hay không ghi được kiểm toán: không có gì được ghi.

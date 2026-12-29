@@ -557,6 +557,102 @@ func TestIocLoopPullsNewIndicatorsAndAppliesRevocations(t *testing.T) {
 	require.Equal(t, 1.0, p.pulls("incremental", "ok"))
 }
 
+// revoke là SOC Analyst bấm Thu hồi value ở dòng của danh sách mang tên name, qua cổng gRPC như API Gateway gọi.
+func (e *engine) revoke(name, value string) {
+	e.t.Helper()
+	pair := filepath.Join(e.certs, mtls.APIGateway)
+	caller, err := mtls.Load(filepath.Join(pair, "ca.crt"), filepath.Join(pair, "tls.crt"), filepath.Join(pair, "tls.key"), mtls.APIGateway)
+	require.NoError(e.t, err)
+	conn, err := caller.Dial(e.addr, mtls.DetectionEngine)
+	require.NoError(e.t, err)
+	defer func() { _ = conn.Close() }() // Chỉ dùng cho đúng một lời gọi.
+	resp, err := dev1.NewDetectionEngineServiceClient(conn).RevokeIoc(e.t.Context(), &dev1.RevokeIocRequest{
+		Actor:     actor(auth.RoleSOCAnalyst),                                              // Vai trò được đổi danh sách IoC.
+		RequestId: uuid.NewString(),                                                        // Nối kiểm toán với lượt HTTP.
+		Value:     value,                                                                   // Giá trị báo nhầm.
+		Reason:    "báo nhầm",                                                              // Bắt buộc.
+		ListId:    e.column(`SELECT list_id::text FROM ioc_list WHERE name = $1`, name)[0], // Dòng được bấm.
+	})
+	require.NoError(e.t, err)
+	require.EqualValues(e.t, 1, resp.GetLists())
+}
+
+// Hai chỉ dấu của nguồn cùng mang một giá trị, SOC thu hồi giá trị đó (06.17 mục 23, ticket 24 của Phase 5). Kéo mỗi
+// giờ, kéo đêm, nguồn phát lại phiên bản cũ hay sửa riêng chỉ dấu cũ hơn đều không đưa nó trở lại; chỉ một phiên bản mới
+// hơn cả hai mới làm được.
+func TestIocLoopDoesNotBringBackARevokedIndicator(t *testing.T) {
+	t.Parallel()
+	first := time.Now().Add(-3 * time.Hour).UTC()
+	// twice dựng nguồn có chỉ dấu 1 và 9 cùng mang sha(1), mỗi chỉ dấu một phiên bản, và hai chỉ dấu khác.
+	twice := func(one, nine time.Time) taxiisim.Scenario {
+		scenario := hashes(first, 2, 3)
+		scenario.Objects = append(scenario.Objects, hashIndicator(1, one),
+			taxiisim.Indicator(9, "[file:hashes.'SHA-256' = '"+sha(1)+"']", nine))
+		return scenario
+	}
+	latest := first.Add(time.Hour) // Phiên bản lớn nhất của sha(1) lúc thu hồi, ở chỉ dấu 9.
+	p := newPullLab(t, twice(first, latest))
+	p.run()
+	require.Equal(t, shas(1, 2, 3), p.engine.values(sourceName))
+
+	p.engine.revoke(sourceName, sha(1))
+
+	require.Equal(t, shas(2, 3), p.engine.values(sourceName))
+	for _, step := range []struct {
+		name   string
+		pull   func(taxiisim.Scenario)
+		source taxiisim.Scenario
+	}{
+		{"kéo mỗi giờ, nguồn không đổi", p.hourly, twice(first, latest)},
+		{"kéo đêm, nguồn không đổi", p.night, twice(first, latest)},
+		{"kéo mỗi giờ, chỉ dấu cũ hơn được sửa", p.hourly, twice(first.Add(30*time.Minute), latest)},
+		{"kéo đêm, nguồn chỉ còn phiên bản cũ", p.night, twice(first.Add(-time.Hour), first)},
+		{"kéo đêm, nguồn bỏ cả hai", p.night, hashes(first, 2, 3)},
+		{"kéo đêm, nguồn đưa lại đúng phiên bản đã thu hồi", p.night, twice(first, latest)},
+	} {
+		step.pull(step.source)
+		require.Empty(t, p.state().code, step.name)
+		require.Equal(t, shas(2, 3), p.engine.values(sourceName), step.name)
+	}
+
+	p.hourly(twice(first, latest.Add(time.Hour)))
+
+	require.Equal(t, shas(1, 2, 3), p.engine.values(sourceName), "nguồn phát hành phiên bản mới hơn")
+	p.night(twice(first, latest.Add(time.Hour)))
+	require.Equal(t, shas(1, 2, 3), p.engine.values(sourceName))
+}
+
+// Lượt kéo đã đọc xong nguồn và đang giao thì SOC thu hồi: bản giao tới sau vẫn mang giá trị đó nhưng không gỡ được dấu.
+func TestIocLoopKeepsARevocationMadeWhileItWasDelivering(t *testing.T) {
+	t.Parallel()
+	first := time.Now().Add(-time.Hour).UTC()
+	p := newPullLab(t, hashes(first, 1, 2, 3))
+	p.run()
+	p.sim.Set(hashes(first, 1, 2, 3, 4)) // Có thứ mới, nên lần giao thật sự ghi.
+	p.dueFull()
+	entered, release := p.engine.hold()
+	defer release() // Hỏng giữa chừng thì lượt kéo vẫn thoát.
+	pulled := make(chan error, 1)
+	go func() {
+		_, err := p.loop.PullOne(t.Context())
+		pulled <- err
+	}()
+	select {
+	case <-entered:
+	case err := <-pulled:
+		t.Fatalf("lượt kéo dừng trước khi giao: %v", err)
+	case <-time.After(waitLimit):
+		t.Fatal("lượt kéo chưa giao")
+	}
+
+	p.engine.revoke(sourceName, sha(1))
+	release()
+
+	require.NoError(t, <-pulled)
+	require.Empty(t, p.state().code)
+	require.Equal(t, shas(2, 3, 4), p.engine.values(sourceName))
+}
+
 func TestIocLoopFullPullDropsWhatTheSourceRemovedButKeepsTheGoodVersionOfBrokenObjects(t *testing.T) {
 	t.Parallel()
 	first := time.Now().Add(-time.Hour).UTC()

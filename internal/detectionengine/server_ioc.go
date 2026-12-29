@@ -235,7 +235,8 @@ func iocReason(raw string) (string, error) {
 	return reason, nil
 }
 
-// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó. Lỗi như khai ở tệp .proto.
+// RevokeIoc thu hồi một giá trị ở danh sách nguồn được chỉ, hoặc ở mọi danh sách đang có nó (06.17 mục 23). Lỗi như khai
+// ở tệp .proto.
 func (s *server) RevokeIoc(ctx context.Context, req *dev1.RevokeIocRequest) (*dev1.RevokeIocResponse, error) {
 	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocRevoke, true)
 	if err != nil {
@@ -249,7 +250,13 @@ func (s *server) RevokeIoc(ctx context.Context, req *dev1.RevokeIocRequest) (*de
 	if err != nil {
 		return nil, err
 	}
-	lists, err := s.book.RevokeIoc(ctx, s.audit, by, req.GetActor().GetUsername(), value, reason)
+	list := uuid.Nil // Bấm từ một cảnh báo: không có dòng nào, nên thu hồi ở mọi danh sách.
+	if id := req.GetListId(); id != "" {
+		if list, err = uuid.Parse(id); err != nil || list == uuid.Nil {
+			return nil, status.Error(codes.InvalidArgument, "ID danh sách không hợp lệ")
+		}
+	}
+	lists, err := s.book.RevokeIoc(ctx, s.audit, by, req.GetActor().GetUsername(), list, value, reason)
 	if err != nil {
 		return nil, s.iocFailure(ctx, by, ledger.ActionIocRevoke, true, err)
 	}
@@ -451,6 +458,9 @@ func (s *server) ListIocEntries(ctx context.Context, req *dev1.ListIocEntriesReq
 			ListId: e.List.String(), ListName: e.ListName, Value: e.Value, Kind: e.Kind, SeverityId: int32(e.Severity), //nolint:gosec // 2 tới 5.
 			Description: e.Description, ExpiresAt: timestamppb.New(e.ExpiresAt), AddedAt: timestamppb.New(e.AddedAt),
 			State: contract.IocState(e.State), RevokedBy: e.RevokedBy, RevokeReason: e.RevokeReason,
+		}
+		if e.Source.Valid {
+			entry.SourceId = e.Source.UUID.String()
 		}
 		if !e.RevokedAt.IsZero() {
 			entry.RevokedAt = timestamppb.New(e.RevokedAt)

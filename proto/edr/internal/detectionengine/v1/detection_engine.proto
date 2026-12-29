@@ -110,25 +110,28 @@ service DetectionEngineService {
   // ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
   // INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
   rpc ListIocEntries(ListIocEntriesRequest) returns (ListIocEntriesResponse);
-  // RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
-  // có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
-  // PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
-  // phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
-  // sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
-  // chưa có luật Đối chiếu IoC, hoặc không ghi được.
+  // RevokeIoc thu hồi một giá trị. list_id là danh sách của một nguồn thì chỉ thu hồi ở
+  // danh sách đó; list_id rỗng hay là danh sách nhập từ tệp thì thu hồi ở mọi danh sách
+  // đang có giá trị (06.17 mục 3.4, 23). Danh sách tệp: tới lần nhập kế tiếp có lại giá
+  // trị. Danh sách nguồn: tới khi nguồn phát hành phiên bản mới hơn. Chỉ Administrator và
+  // SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // value không phải mã băm hay IP, list_id không phải UUID, hoặc thiếu lý do; NOT_FOUND
+  // (IOC_LIST_NOT_FOUND) khi không còn danh sách list_id, (IOC_NOT_FOUND) khi trong phạm
+  // vi đó không còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi chưa
+  // có luật Đối chiếu IoC, hoặc không ghi được.
   rpc RevokeIoc(RevokeIocRequest) returns (RevokeIocResponse);
   // ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
   // ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
   rpc ListIocExclusions(ListIocExclusionsRequest) returns (ListIocExclusionsResponse);
   // AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
   // hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
-  // IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+  // NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
   // ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
   // (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
   rpc AddIocExclusion(AddIocExclusionRequest) returns (AddIocExclusionResponse);
   // RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
-  // chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
-  // khi giá trị không nằm trong danh sách loại trừ.
+  // chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, trừ phần list_id;
+  // IOC_NOT_FOUND khi giá trị không nằm trong danh sách loại trừ.
   rpc RemoveIocExclusion(RemoveIocExclusionRequest) returns (RemoveIocExclusionResponse);
   // DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
   // lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
@@ -553,6 +556,9 @@ message IocEntry {
   // Giờ phát sinh của sự kiện khớp gần nhất còn trong sổ khớp, chỉ tính bản cài thuộc nhóm người gọi được xem;
   // vắng khi chưa có.
   google.protobuf.Timestamp last_match_at = 13;
+  // UUID nguồn tin giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp. Console dựa vào đó để nói đúng thu hồi ở
+  // dòng này có tác dụng tới đâu (06.17 mục 23).
+  string source_id = 14;
 }
 
 // Thu hồi một IoC.
@@ -561,6 +567,9 @@ message RevokeIocRequest {
   string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
   string value = 3; // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
   string reason = 4; // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+  // UUID danh sách của dòng người dùng bấm; rỗng khi bấm từ một cảnh báo. Server tự xem danh
+  // sách đó có phải của nguồn không: chỉ khi phải thì phạm vi mới thu về một danh sách.
+  string list_id = 5;
 }
 
 // Kết quả thu hồi.

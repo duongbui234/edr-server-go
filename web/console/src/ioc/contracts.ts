@@ -51,8 +51,12 @@ const entrySchema = z.object({
   revoke_reason: z.string(),
   revoked_at: utc.nullable(),
   last_match_at: utc.nullable(), // Giờ phát sinh của sự kiện khớp gần nhất người xem được thấy; null khi chưa có.
+  source_id: z.string(), // Nguồn TAXII giữ danh sách của dòng này; rỗng là danh sách nhập từ tệp.
 });
 export type IocEntry = z.infer<typeof entrySchema>;
+// Dòng của nguồn TAXII đã bị thu hồi: thu hồi ở đây chỉ nhắm đúng dòng này (06.17 mục 23), nên không còn gì để thu hồi.
+// Dòng của danh sách tệp thì vẫn còn: thu hồi ở đó nhắm mọi danh sách, và danh sách khác có thể còn giá trị.
+export const nothingToRevoke = (entry: IocEntry) => entry.source_id !== "" && entry.state === "revoked";
 export const entriesSchema = z.object({ items: z.array(entrySchema), next_cursor: z.string().nullable() });
 
 const exclusionSchema = z.object({

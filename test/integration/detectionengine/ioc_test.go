@@ -438,10 +438,22 @@ func TestIocRuleRunsInItsOwnLane(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// revoke thu hồi value với lý do reason.
+// revoke thu hồi value với lý do reason, như khi bấm từ một cảnh báo: không có danh sách nào được chọn.
 func (a *rulesAPI) revoke(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.RevokeIocResponse, error) {
 	t.Helper()
-	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
+	return a.revokeIn(t, who, "", value, reason)
+}
+
+// revokeIn như revoke nhưng bấm ở dòng của danh sách list, như trang IoC gửi lên.
+func (a *rulesAPI) revokeIn(t *testing.T, who *am.AdminActor, list, value, reason string) (*dev1.RevokeIocResponse, error) {
+	t.Helper()
+	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{
+		Actor:     who,              // Người thu hồi; vai trò quyết định được làm hay không.
+		RequestId: uuid.NewString(), // Mỗi lượt gọi một mã, như API Gateway.
+		Value:     value,            // Giá trị cần thu hồi, chưa chuẩn hoá.
+		Reason:    reason,           // Bắt buộc; trống thì bị từ chối.
+		ListId:    list,             // Danh sách của dòng được bấm; rỗng là mọi danh sách.
+	})
 }
 
 // exclude loại trừ value với lý do reason.

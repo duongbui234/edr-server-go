@@ -150,9 +150,9 @@ const (
 	// IocNotReadyReason: chưa có luật "Đối chiếu IoC" vì lệnh seed chưa chạy
 	// (UNAVAILABLE, HTTP 503).
 	IocNotReadyReason = "IOC_NOT_READY"
-	// IocNotFoundReason: không còn gì để làm với giá trị này: không danh sách nào có nó
-	// ở dạng chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ (NOT_FOUND,
-	// HTTP 404).
+	// IocNotFoundReason: không còn gì để làm với giá trị này: trong phạm vi thu hồi (một
+	// danh sách của nguồn, hoặc mọi danh sách) không còn dòng nào của nó chưa thu hồi, hoặc
+	// nó không nằm trong danh sách loại trừ (NOT_FOUND, HTTP 404).
 	IocNotFoundReason = "IOC_NOT_FOUND"
 	// IocListNotFoundReason: không có danh sách đó (NOT_FOUND, HTTP 404).
 	IocListNotFoundReason = "IOC_LIST_NOT_FOUND"

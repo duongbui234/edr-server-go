@@ -35,7 +35,7 @@ export function AlertIoc({ ioc }: { ioc: NonNullable<AlertDetail["ioc"]> }) {
         setAsking(true);
       }}>Thu hồi hoặc loại trừ</Button>}
     </div>
-    {asking && <StopIocDialog entry={ioc} onClose={() => setAsking(false)} onDone={(message) => {
+    {asking && <StopIocDialog value={ioc.value} onClose={() => setAsking(false)} onDone={(message) => {
       setAsking(false);
       setNotice(message);
     }} />}
