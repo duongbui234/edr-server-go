@@ -22,5 +22,6 @@
 - Khoá hỏng và khoá nằm ở hai loại, thử trên lab thật: service vẫn chạy, log và phản hồi nêu đúng tên tệp; bỏ hai tệp đó đi thì cả ba khoá lại được tin.
 - Ba bài `lab-upgrade-phase5-dot1` đến `dot3` (đã sửa vì có thêm container) đều đạt.
 - `lab-console`: ca nào cũng đã đạt trên mã này, nhưng chưa có lần chạy nào đạt trọn cả 27 ca. Lần thứ hai đạt 26, hỏng ca Phase 6; lần thứ ba đạt 23, hỏng ba ca của Phase 2, 3 và 5, một ca không chạy. Container của project khác trên cùng máy bật hay dừng làm Chromium huỷ yêu cầu đang chạy (`net::ERR_NETWORK_CHANGED`). Với ca Phase 6 đã dựng lại được lỗi này và cho bài test tự thử lại; với ba ca kia mới chỉ thấy khớp thời điểm, và chưa sửa.
+- `lab-console` trên CI, bản gộp ea9af00 (cùng mã): 27/27 ca đạt trong một lần chạy, nên không còn ca nào chưa được xác nhận.
 
 Để lại cho ticket khác: `package_upload` và nhập gói (04), `package_sync`, chứng chỉ gọi ra và địa chỉ hai bên nhận (07, 22). Thanh điều hướng của Administrator có 13 mục đã kín ở 1280px, nên mục Báo cáo (31) phải đổi cách xếp.

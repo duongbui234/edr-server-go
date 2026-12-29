@@ -12,3 +12,4 @@
 - [ ] Số trong báo cáo bằng số trên dashboard cùng lúc.
 - [ ] Giết Report Service ở từng bước: không có báo cáo dở, chạy lại hoặc báo lỗi.
 - [ ] Read-only xem được trên màn hình; gọi thẳng tuyến tạo thì bị từ chối, có kiểm toán.
+- [ ] Mục Báo cáo vào được thanh điều hướng mà vẫn một dòng từ màn 1280px. Ticket 03 để lại: Administrator đã có 13 mục và hết chỗ ở 1280px, nên ticket này phải đổi cách xếp mục.
