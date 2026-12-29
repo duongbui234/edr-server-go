@@ -1,6 +1,7 @@
 package updateservice
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -22,13 +23,14 @@ const (
 	stateMissing   packageState = "missing"   // Dòng còn mà tệp trong kho thiếu.
 	stateLocked    packageState = "locked"    // Khoá ký đã bị gỡ khỏi server.
 	stateRemoving  packageState = "removing"  // Đang xoá, chờ bên đang dùng gói trả lời.
+	stateRemoved   packageState = "removed"   // Đã xoá. Dòng giữ lại để biết phiên bản nào đã dùng cho nội dung nào.
 )
 
 // importedBySystem là tên người nhập của gói mà lượt soát nhận lại từ kho.
 const importedBySystem = "Hệ thống"
 
-// storedPackage là một dòng của bảng package, đủ cho trang Gói cập nhật. Các cột về việc
-// dùng gói và về Detection engine được đọc thêm khi có phần ghi chúng.
+// storedPackage là một dòng của bảng package, đủ cho trang Gói cập nhật. Các cột về Detection
+// engine được đọc thêm khi có phần ghi chúng.
 type storedPackage struct {
 	ID               uuid.UUID            // Mã của lần nhập.
 	Kind             packagecontract.Kind // Loại gói.
@@ -44,6 +46,8 @@ type storedPackage struct {
 	ImportedByName   string               // Người nhập, tên lúc đó.
 	ImportedAt       time.Time            // Giờ vào kho.
 	State            packageState         // Tình trạng trong kho.
+	Uses             textArray            // Đang được dùng vào việc gì, theo lần báo gần nhất.
+	RemoveError      string               // Vì sao lần xoá gần nhất không được; rỗng khi chưa có.
 }
 
 // Packages là phần kho nằm trong PostgreSQL: kho đang có gói nào, tình trạng của chúng, và
@@ -64,7 +68,8 @@ func (p *Packages) list(ctx context.Context) ([]storedPackage, error) {
 	// đảm version luôn là ba số nên phép đổi sang int không lỗi.
 	rows, err := p.db.QueryContext(ctx, `
 		SELECT package_id, kind, name, title, version, min_server_version, released_at,
-		       file_count, total_bytes, manifest_sha256, to_json(key_ids), imported_by_name, imported_at, state
+		       file_count, total_bytes, manifest_sha256, to_json(key_ids), imported_by_name, imported_at, state,
+		       to_json(uses), COALESCE(remove_error, '')
 		FROM package
 		WHERE state <> 'removed'
 		ORDER BY kind, name, string_to_array(version, '.')::int[] DESC`)
@@ -76,7 +81,8 @@ func (p *Packages) list(ctx context.Context) ([]storedPackage, error) {
 	for rows.Next() {
 		var row storedPackage
 		if err := rows.Scan(&row.ID, &row.Kind, &row.Name, &row.Title, &row.Version, &row.MinServerVersion, &row.ReleasedAt,
-			&row.FileCount, &row.TotalBytes, &row.ManifestSHA256, &row.KeyIDs, &row.ImportedByName, &row.ImportedAt, &row.State); err != nil {
+			&row.FileCount, &row.TotalBytes, &row.ManifestSHA256, &row.KeyIDs, &row.ImportedByName, &row.ImportedAt, &row.State,
+			&row.Uses, &row.RemoveError); err != nil {
 			return nil, fmt.Errorf("đọc một dòng của bảng package: %w", err)
 		}
 		out = append(out, row)
@@ -110,6 +116,12 @@ func (l livePackage) condition() packageState {
 		return l.Before
 	}
 	return l.State
+}
+
+// owns cho biết phần đầu header là của đúng nội dung gói này.
+func (l livePackage) owns(header packagecontract.Header) bool {
+	id := header.ContentID()
+	return bytes.Equal(id[:], l.ManifestSHA256)
 }
 
 // liveColumns là các cột scanLive đọc, đúng thứ tự.

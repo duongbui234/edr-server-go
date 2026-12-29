@@ -40,17 +40,21 @@ func freeAddress(t *testing.T) string {
 func (l *lab) config(t *testing.T, dir string) updateservice.Config {
 	t.Helper()
 	identity := filepath.Join(dir, mtls.UpdateService)
+	client := filepath.Join(identity, mtls.ClientPairDir)
 	return updateservice.Config{
-		Base:             config.Base{ShutdownTimeout: 15 * time.Second}, // Hạn dừng như mặc định khi chạy thật.
-		DatabaseURL:      dsnFor(l.database, "update_service_runtime"),   // Role runtime, đúng quyền của lab.
-		KafkaBrokers:     []string{freeAddress(t)},                       // Không ai nghe ở đây.
-		GRPCAddr:         freeAddress(t),                                 // Cổng gRPC nội bộ.
-		InternalCAFile:   filepath.Join(identity, "ca.crt"),              // CA nội bộ.
-		InternalCertFile: filepath.Join(identity, "tls.crt"),             // Chứng chỉ server của dịch vụ.
-		InternalKeyFile:  filepath.Join(identity, "tls.key"),             // Khoá riêng của chứng chỉ đó.
-		StoreDir:         t.TempDir(),                                    // Volume kho gói, đang trống.
-		TrustedKeysDir:   l.keysDir,                                      // Thư mục khoá của test.
-		MinFreeBytes:     minFree,                                        // Mức phải còn trống.
+		Base:                   config.Base{ShutdownTimeout: 15 * time.Second}, // Hạn dừng như mặc định khi chạy thật.
+		AgentManagementAddr:    freeAddress(t),                                 // Không ai nghe: dịch vụ vẫn phải chạy khi Agent Management dừng.
+		InternalClientCertFile: filepath.Join(client, "tls.crt"),               // Chứng chỉ để gọi Agent Management.
+		InternalClientKeyFile:  filepath.Join(client, "tls.key"),               // Khoá riêng của chứng chỉ đó.
+		DatabaseURL:            dsnFor(l.database, "update_service_runtime"),   // Role runtime, đúng quyền của lab.
+		KafkaBrokers:           []string{freeAddress(t)},                       // Không ai nghe ở đây.
+		GRPCAddr:               freeAddress(t),                                 // Cổng gRPC nội bộ.
+		InternalCAFile:         filepath.Join(identity, "ca.crt"),              // CA nội bộ.
+		InternalCertFile:       filepath.Join(identity, "tls.crt"),             // Chứng chỉ server của dịch vụ.
+		InternalKeyFile:        filepath.Join(identity, "tls.key"),             // Khoá riêng của chứng chỉ đó.
+		StoreDir:               t.TempDir(),                                    // Volume kho gói, đang trống.
+		TrustedKeysDir:         l.keysDir,                                      // Thư mục khoá của test.
+		MinFreeBytes:           minFree,                                        // Mức phải còn trống.
 	}
 }
 
@@ -150,7 +154,8 @@ func TestUnfinishedUploadSurvivesStoppedStores(t *testing.T) {
 }
 
 // TestServiceRefusesToStart: thiếu thư mục khoá hoặc thư mục kho là lỗi gắn volume. Dịch vụ
-// dừng ngay và nêu đúng biến cùng đường dẫn, thay vì chạy với kho không tin được gì.
+// dừng ngay và nêu đúng biến cùng đường dẫn, thay vì chạy với kho không tin được gì. Thiếu địa chỉ hoặc
+// cặp khoá để gọi Agent Management cũng vậy: chạy tiếp thì không gói nào chọn làm đích hay xoá được.
 func TestServiceRefusesToStart(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
@@ -159,10 +164,13 @@ func TestServiceRefusesToStart(t *testing.T) {
 	tests := []struct {
 		name string                          // Tên ca.
 		edit func(cfg *updateservice.Config) // Làm hỏng một phần của cấu hình đúng.
-		env  string                          // Biến phải được nêu trong lỗi.
+		want []string                        // Lỗi phải nêu: biến nào, đường dẫn nào.
 	}{
-		{"thiếu thư mục khoá", func(cfg *updateservice.Config) { cfg.TrustedKeysDir = missing }, "EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR"},
-		{"thiếu thư mục kho", func(cfg *updateservice.Config) { cfg.StoreDir = missing }, "EDR_UPDATE_SERVICE_STORE_DIR"},
+		{"thiếu thư mục khoá", func(cfg *updateservice.Config) { cfg.TrustedKeysDir = missing }, []string{"EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR", missing}},
+		{"thiếu thư mục kho", func(cfg *updateservice.Config) { cfg.StoreDir = missing }, []string{"EDR_UPDATE_SERVICE_STORE_DIR", missing}},
+		{"địa chỉ Agent Management rỗng", func(cfg *updateservice.Config) { cfg.AgentManagementAddr = "" }, []string{"EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR"}},
+		// Volume cấp trước ticket 07 chưa có cặp khoá này: phải chạy lại ca provision-internal.
+		{"thiếu cặp khoá gọi Agent Management", func(cfg *updateservice.Config) { cfg.InternalClientCertFile = missing }, []string{"provision-internal", missing}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,8 +179,9 @@ func TestServiceRefusesToStart(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), waitLimit) // Nếu dịch vụ lỡ chạy thì test hỏng chứ không treo.
 			defer cancel()
 			err := updateservice.Run(ctx, newRuntime(t), cfg)
-			require.ErrorContains(t, err, tt.env)
-			require.ErrorContains(t, err, missing)
+			for _, want := range tt.want {
+				require.ErrorContains(t, err, want)
+			}
 		})
 	}
 }

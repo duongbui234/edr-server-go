@@ -595,6 +595,10 @@ service PackageAdminService {
   // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
   // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
   rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+  // phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -764,18 +768,6 @@ message CancelUploadRequest {
 message CancelUploadResponse {
   PackageUpload upload = 1; // Đã CANCELLED.
 }
-```
-
-Khối trên là phần đang có trong mã, `make proto-sync` so từng trường. Khối dưới là phần xoá gói của ticket 07; ticket đó chuyển nó lên khối trên.
-
-```proto
-// Thêm vào PackageAdminService:
-service PackageAdminService {
-  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
-  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
-  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
-  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
-}
 
 message RemovePackageRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
@@ -787,6 +779,8 @@ message RemovePackageResponse {
   bool pending = 1; // true: bên nhận chưa trả lời, việc xoá tự làm tiếp.
 }
 ```
+
+`make proto-sync` so khối này từng trường với tệp trong mã.
 
 ### 9.3 Update Service → Agent Management: `package_catalog.proto`
 

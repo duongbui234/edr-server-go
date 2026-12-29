@@ -102,7 +102,7 @@ func (i *Importer) settleDir(ctx context.Context, dir store.Dir, full bool) (lef
 	var heir *livePackage      // Gói đang thiếu tệp mà thư mục này có thể trả lại; nil khi không có.
 	var trash []store.Dir      // Bản thừa, xoá hẳn sau commit.
 	hash := false              // Còn phải băm mới kết luận được.
-	err = i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err = i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		id := header.ContentID()
 		live, err := lockLiveContent(ctx, tx, id[:])
 		if err != nil {
@@ -256,7 +256,7 @@ func (i *Importer) adopt(ctx context.Context, dir, home store.Dir, p packagecont
 // chỗ của gói rồi để settlePackage chọn và ghi như mọi khi. Chết giữa hai bước thì lượt soát sau
 // thấy thư mục đã có chủ và làm nốt. Trả *store.Error hoặc lỗi PostgreSQL.
 func (i *Importer) handOver(ctx context.Context, dir store.Dir, id uuid.UUID) error {
-	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		live, err := lockLive(ctx, tx, id)
 		if err != nil || live == nil {
 			return err
@@ -282,7 +282,7 @@ func (i *Importer) handOver(ctx context.Context, dir store.Dir, id uuid.UUID) er
 // toán package.adopt. Trả *store.Error hoặc lỗi PostgreSQL.
 func (i *Importer) insertAdopted(ctx context.Context, dir, home store.Dir, p packagecontract.Package) error {
 	id, content := uuid.New(), p.Header.ContentID()
-	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		if dir != home {
 			if err := i.files.Move(dir, home); err != nil {
 				return err

@@ -133,7 +133,7 @@ func (i *Importer) settlePackage(ctx context.Context, id uuid.UUID) error {
 	for sealed := false; ; sealed = true {
 		var arrived *place // Thư mục sắp thành chỗ Agent tải mà chưa được hoàn tất.
 		var trash []store.Dir
-		err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+		err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 			live, err := lockLive(ctx, tx, id)
 			if err != nil || live == nil {
 				return err

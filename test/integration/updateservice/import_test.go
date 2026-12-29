@@ -522,7 +522,8 @@ func TestOneUploadAtATime(t *testing.T) {
 	require.Equal(t, updatev1.UploadState_UPLOAD_STATE_DONE, people[loser].store(t, file).GetState(), "huỷ xong thì mở được lượt mới")
 }
 
-// removeRow đánh dấu một gói đã bị xoá như ticket 07 sẽ làm, và xoá thư mục của nó.
+// removeRow đánh dấu một gói luật đã bị xoá và xoá thư mục của nó, đóng vai ticket 23: hiện chưa xoá được
+// gói luật. Gói Agent và bộ nhận diện thì test xoá thật (removal_test.go).
 func (l *lab) removeRow(t *testing.T, packageID, dir string) {
 	t.Helper()
 	_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removed', state_before = NULL, remove_request_id = gen_random_uuid() WHERE package_id = $1`, packageID)
@@ -536,7 +537,8 @@ func TestVersionBelongsToOneContentForever(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
 	key := l.signingKey(t, "agent/k1.pem")
-	i := newImporter(l.serve(t, serving{}))
+	service := l.start(t, serving{catalog: newCatalogHost(t).client(t), byHand: true})
+	i := newImporter(service.client)
 	original := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("bản gốc")}).sign(t, key)
 	other := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("bản khác")}).sign(t, key)
 
@@ -544,7 +546,7 @@ func TestVersionBelongsToOneContentForever(t *testing.T) {
 	before := l.tree(t)
 	i.refuse(t, other, contract.ReasonVersionReused)
 	l.requireTree(t, before)
-	l.removeRow(t, first.GetPackageId(), "agent/1.0.0")
+	service.removeNow(t, i, "1.0.0")
 	i.refuse(t, other, contract.ReasonVersionReused)
 	l.requireTree(t, map[string]string{})
 

@@ -23,8 +23,9 @@ import (
 // parseConfig đọc cấu hình từ các biến bắt buộc cộng extra, như khi dịch vụ khởi động.
 func parseConfig(extra map[string]string) (Config, error) {
 	vars := map[string]string{
-		"EDR_UPDATE_SERVICE_DATABASE_URL":  "x",
-		"EDR_UPDATE_SERVICE_KAFKA_BROKERS": "x",
+		"EDR_UPDATE_SERVICE_DATABASE_URL":          "x",
+		"EDR_UPDATE_SERVICE_KAFKA_BROKERS":         "x",
+		"EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR": "x",
 	}
 	for name, value := range extra {
 		vars[name] = value
@@ -46,6 +47,19 @@ func TestConfigDefaults(t *testing.T) {
 	require.Equal(t, "/srv/edr/packages", cfg.StoreDir)
 	require.Equal(t, "/etc/edr/package-keys", cfg.TrustedKeysDir)
 	require.Equal(t, ":8080", cfg.GRPCAddr)
+	require.Equal(t, "/etc/edr/internal-tls/client/tls.crt", cfg.InternalClientCertFile)
+	require.Equal(t, "/etc/edr/internal-tls/client/tls.key", cfg.InternalClientKeyFile)
+}
+
+// TestConfigNeedsAgentManagement: thiếu địa chỉ Agent Management thì không khởi động. Chạy tiếp thì mọi
+// thứ trông vẫn ổn mà không gói nào chọn làm đích được.
+func TestConfigNeedsAgentManagement(t *testing.T) {
+	_, err := parseConfig(map[string]string{"EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR": ""})
+	// Biến rỗng qua được thư viện đọc cấu hình; Dial từ chối nó lúc khởi động (TestServiceRefusesToStart).
+	require.NoError(t, err)
+	var cfg Config
+	require.ErrorContains(t, env.ParseWithOptions(&cfg, env.Options{Environment: map[string]string{
+		"EDR_UPDATE_SERVICE_DATABASE_URL": "x", "EDR_UPDATE_SERVICE_KAFKA_BROKERS": "x"}}), "EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR")
 }
 
 // TestConfigRejectsMinFreeBytes: mức phải còn trống sai thì không khởi động. 0 nghĩa là cho

@@ -25,6 +25,10 @@ service PackageAdminService {
   // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
   // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
   rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+  // phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -193,4 +197,14 @@ message CancelUploadRequest {
 
 message CancelUploadResponse {
   PackageUpload upload = 1; // Đã CANCELLED.
+}
+
+message RemovePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string package_id = 3; // Gói cần xoá.
+}
+
+message RemovePackageResponse {
+  bool pending = 1; // true: bên nhận chưa trả lời, việc xoá tự làm tiếp.
 }

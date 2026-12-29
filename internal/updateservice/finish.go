@@ -50,7 +50,7 @@ var errTargetTaken = errors.New("chỗ đích đang có một thư mục không 
 //
 // Lúc khởi động, tình trạng các gói được tính lại trước rồi mới đóng Ready. Sau đó lượt đang
 // chờ được xét mỗi khi có người đánh thức và mỗi 30 giây; kho được soát ngay, mỗi 60 giây và
-// mỗi khi có người gọi Sweep.
+// mỗi khi có người gọi Sweep; gói đang xoá được làm nốt khi vòng báo có câu trả lời (settleRemoval).
 func (i *Importer) Run(ctx context.Context) {
 	if err := i.start(ctx); err != nil && ctx.Err() == nil {
 		// Vẫn mở cổng: trang hiện tình trạng cũ thêm một lúc, còn hơn không vào được để xem.
@@ -60,17 +60,17 @@ func (i *Importer) Run(ctx context.Context) {
 	finishing, sweeping := time.NewTicker(finishInterval), time.NewTicker(sweepInterval)
 	defer finishing.Stop()
 	defer sweeping.Stop()
-	due := true            // Lượt này có soát kho không.
-	var asker chan<- error // Người đang chờ kết quả; nil khi lượt này chạy theo nhịp.
+	due := true    // Lượt này có soát kho không.
+	var job errand // Việc có người nhờ và đang chờ; rỗng khi lượt này chạy theo nhịp.
 	for {
-		err := i.pass(ctx, due)
-		if err != nil && ctx.Err() == nil { // Dịch vụ đang dừng thì mọi lỗi chỉ là do huỷ.
+		err := i.pass(ctx, due, job.removal)
+		switch {
+		case job.done != nil:
+			job.done <- err // Người nhờ ghi log. Có đệm nên không chờ, kể cả khi họ đã bỏ đi.
+		case err != nil && ctx.Err() == nil: // Dịch vụ đang dừng thì mọi lỗi chỉ là do huỷ.
 			i.log.ErrorContext(ctx, "chưa soát xong kho gói, sẽ thử lại", "after", sweepInterval, "err", err)
 		}
-		if asker != nil {
-			asker <- err // Có đệm nên không chờ, kể cả khi người hỏi đã bỏ đi.
-		}
-		due, asker = false, nil
+		due, job = false, errand{}
 		select {
 		case <-ctx.Done():
 			return
@@ -78,8 +78,8 @@ func (i *Importer) Run(ctx context.Context) {
 		case <-finishing.C:
 		case <-sweeping.C:
 			due = true
-		case asker = <-i.asks:
-			due = true
+		case job = <-i.asks:
+			due = job.removal == nil
 		}
 	}
 }
@@ -88,16 +88,27 @@ func (i *Importer) Run(ctx context.Context) {
 // kênh này rồi mới mở cổng gRPC, để trang không hiện "dùng được" cho gói đã mất tệp.
 func (i *Importer) Ready() <-chan struct{} { return i.ready }
 
-// Sweep nhờ goroutine Run xét lượt đang chờ và soát kho ngay, rồi chờ tới khi xong. Lượt báo
-// danh sách gói (ticket 07) gọi hàm này trước mỗi lần báo, để không báo gói đã mất tệp hay
-// thiếu gói còn tệp.
+// errand là một việc nhờ goroutine Run làm ngay.
+type errand struct {
+	removal *removal     // Câu trả lời cho một gói đang xoá; nil là nhờ soát kho.
+	done    chan<- error // Nơi nhận kết quả, đệm một phần tử.
+}
+
+// Sweep nhờ goroutine Run xét lượt đang chờ và soát kho ngay, rồi chờ tới khi xong. Vòng báo
+// (catalog_sync.go) gọi hàm này trước mỗi lần báo, để không báo gói đã mất tệp hay thiếu gói
+// còn tệp.
 //
 // Trả nil khi đã soát hết, kể cả khi có thư mục chưa xử lý được vì lỗi đĩa. Trả lỗi khi
 // PostgreSQL không trả lời, hoặc ctx bị huỷ trong lúc chờ.
-func (i *Importer) Sweep(ctx context.Context) error {
+func (i *Importer) Sweep(ctx context.Context) error { return i.ask(ctx, errand{}) }
+
+// ask gửi job cho goroutine Run rồi chờ kết quả. Trả lỗi của việc đó, hoặc của ctx khi bị huỷ trong
+// lúc chờ; khi đó việc vẫn có thể đã được làm.
+func (i *Importer) ask(ctx context.Context, job errand) error {
 	done := make(chan error, 1) // Đệm một: Run trả kết quả xong là đi tiếp.
+	job.done = done
 	select {
-	case i.asks <- done:
+	case i.asks <- job:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -123,12 +134,14 @@ func (i *Importer) start(ctx context.Context) error {
 	return i.sweep(ctx, busy, false)
 }
 
-// pass xét lượt đang chờ, nếu có, soát kho khi due, rồi đếm lại gói cho số đo.
+// pass xét lượt đang chờ, nếu có, làm nốt việc xoá của removal khi khác nil, soát kho khi due, rồi
+// đếm lại gói cho số đo.
 //
 // Lượt đang chờ đứng trước: tiến trình trước có thể đã chết sau khi đổi chỗ, và gói ở chỗ đích
 // là của lượt đó chứ không phải thư mục lạ. Lượt đó chưa kết luận được thì chỉ ghi log, và kho
-// vẫn được soát trừ đúng chỗ đích của nó. Trả lỗi khi PostgreSQL không trả lời hoặc ctx bị huỷ.
-func (i *Importer) pass(ctx context.Context, due bool) error {
+// vẫn được soát trừ đúng chỗ đích của nó. Trả lỗi khi PostgreSQL không trả lời, ctx bị huỷ, hoặc
+// chưa làm nốt được việc xoá.
+func (i *Importer) pass(ctx context.Context, due bool, removal *removal) error {
 	var busy store.Dir // Chỗ đích của lượt chưa kết luận được; rỗng khi không có.
 	u, err := i.packages.verifying(ctx)
 	switch {
@@ -142,6 +155,11 @@ func (i *Importer) pass(ctx context.Context, due bool) error {
 			}
 			i.log.ErrorContext(ctx, "chưa xét xong gói đang chờ vào kho, sẽ thử lại", "upload_id", u.ID, "after", finishInterval, "err", err)
 			busy = store.PackageDir(u.Kind, u.Name, u.Version)
+		}
+	}
+	if removal != nil {
+		if err := i.finishRemoval(ctx, *removal, busy); err != nil {
+			return err
 		}
 	}
 	if due {
@@ -270,7 +288,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 		done, err = i.record(ctx, tx, current, p, accepted.Stored)
 		return err
 	}
-	err = i.packages.inStoreLock(ctx, commit)
+	err = i.inStoreLock(ctx, commit)
 	if errors.Is(err, errTargetTaken) {
 		// Có thể phải băm trọn thư mục đó, nên làm khi không giữ khoá kho. Chỉ một lần: lần sau
 		// chỗ đích vẫn bị chiếm thì swap dời nó đi mà không đọc gì.
@@ -278,7 +296,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 			return err
 		}
 		examined, trash = true, nil
-		err = i.packages.inStoreLock(ctx, commit)
+		err = i.inStoreLock(ctx, commit)
 	}
 	if err != nil || done.State != uploadDone {
 		return err
@@ -485,7 +503,7 @@ func (i *Importer) confirmStored(ctx context.Context, u upload) error {
 	i.metrics.verify.Observe(i.now().Sub(started).Seconds())
 	out := u
 	trash := store.Trash(uuid.New()) // Chỗ cất tệp hỏng, xoá hẳn sau commit.
-	err = i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err = i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		current, err := lockUpload(ctx, tx, u.ID)
 		if err != nil {
 			return err
@@ -608,7 +626,7 @@ func (i *Importer) moveDamaged(target store.Dir, file string, to store.Dir) erro
 func (i *Importer) abandon(ctx context.Context, id uuid.UUID, why *packagecontract.RejectError) error {
 	var out upload
 	aside := store.Trash(uuid.New())
-	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		u, err := lockUpload(ctx, tx, id)
 		if err != nil {
 			return err

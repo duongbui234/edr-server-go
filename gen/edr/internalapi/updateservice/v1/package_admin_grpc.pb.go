@@ -22,11 +22,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	PackageAdminService_ListPackages_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/ListPackages"
-	PackageAdminService_BeginUpload_FullMethodName  = "/edr.internal.updateservice.v1.PackageAdminService/BeginUpload"
-	PackageAdminService_AppendUpload_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/AppendUpload"
-	PackageAdminService_GetUpload_FullMethodName    = "/edr.internal.updateservice.v1.PackageAdminService/GetUpload"
-	PackageAdminService_CancelUpload_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/CancelUpload"
+	PackageAdminService_ListPackages_FullMethodName  = "/edr.internal.updateservice.v1.PackageAdminService/ListPackages"
+	PackageAdminService_BeginUpload_FullMethodName   = "/edr.internal.updateservice.v1.PackageAdminService/BeginUpload"
+	PackageAdminService_AppendUpload_FullMethodName  = "/edr.internal.updateservice.v1.PackageAdminService/AppendUpload"
+	PackageAdminService_GetUpload_FullMethodName     = "/edr.internal.updateservice.v1.PackageAdminService/GetUpload"
+	PackageAdminService_CancelUpload_FullMethodName  = "/edr.internal.updateservice.v1.PackageAdminService/CancelUpload"
+	PackageAdminService_RemovePackage_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/RemovePackage"
 )
 
 // PackageAdminServiceClient is the client API for PackageAdminService service.
@@ -50,6 +51,10 @@ type PackageAdminServiceClient interface {
 	// CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
 	// FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
 	CancelUpload(ctx context.Context, in *CancelUploadRequest, opts ...grpc.CallOption) (*CancelUploadResponse, error)
+	// RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+	// phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+	// (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+	RemovePackage(ctx context.Context, in *RemovePackageRequest, opts ...grpc.CallOption) (*RemovePackageResponse, error)
 }
 
 type packageAdminServiceClient struct {
@@ -110,6 +115,16 @@ func (c *packageAdminServiceClient) CancelUpload(ctx context.Context, in *Cancel
 	return out, nil
 }
 
+func (c *packageAdminServiceClient) RemovePackage(ctx context.Context, in *RemovePackageRequest, opts ...grpc.CallOption) (*RemovePackageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemovePackageResponse)
+	err := c.cc.Invoke(ctx, PackageAdminService_RemovePackage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PackageAdminServiceServer is the server API for PackageAdminService service.
 // All implementations must embed UnimplementedPackageAdminServiceServer
 // for forward compatibility.
@@ -131,6 +146,10 @@ type PackageAdminServiceServer interface {
 	// CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
 	// FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
 	CancelUpload(context.Context, *CancelUploadRequest) (*CancelUploadResponse, error)
+	// RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+	// phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+	// (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+	RemovePackage(context.Context, *RemovePackageRequest) (*RemovePackageResponse, error)
 	mustEmbedUnimplementedPackageAdminServiceServer()
 }
 
@@ -155,6 +174,9 @@ func (UnimplementedPackageAdminServiceServer) GetUpload(context.Context, *GetUpl
 }
 func (UnimplementedPackageAdminServiceServer) CancelUpload(context.Context, *CancelUploadRequest) (*CancelUploadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelUpload not implemented")
+}
+func (UnimplementedPackageAdminServiceServer) RemovePackage(context.Context, *RemovePackageRequest) (*RemovePackageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemovePackage not implemented")
 }
 func (UnimplementedPackageAdminServiceServer) mustEmbedUnimplementedPackageAdminServiceServer() {}
 func (UnimplementedPackageAdminServiceServer) testEmbeddedByValue()                             {}
@@ -267,6 +289,24 @@ func _PackageAdminService_CancelUpload_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PackageAdminService_RemovePackage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemovePackageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PackageAdminServiceServer).RemovePackage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PackageAdminService_RemovePackage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PackageAdminServiceServer).RemovePackage(ctx, req.(*RemovePackageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PackageAdminService_ServiceDesc is the grpc.ServiceDesc for PackageAdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -293,6 +333,10 @@ var PackageAdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelUpload",
 			Handler:    _PackageAdminService_CancelUpload_Handler,
+		},
+		{
+			MethodName: "RemovePackage",
+			Handler:    _PackageAdminService_RemovePackage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
