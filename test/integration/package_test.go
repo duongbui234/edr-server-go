@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -174,6 +175,41 @@ func TestAgentRefusesPackageItCannotTrust(t *testing.T) {
 		requirePackageRejected(t, err, packagecontract.ReasonHashMismatch)
 		require.NoFileExists(t, filepath.Join(req.Dir, labPackage.File))
 	})
+}
+
+// Lệnh edr-agent-sim fetch-package chạy trọn đường của người dùng: đọc cấu hình, đăng ký,
+// tải, kiểm rồi in một dòng. Không song song vì đặt biến môi trường.
+func TestFetchPackageCommand(t *testing.T) {
+	lab := startLab(t)
+	dir := t.TempDir()
+	for name, value := range map[string]string{
+		"EDR_AGENT_SIM_GATEWAY_ADDR":     lab.gatewayAddr,
+		"EDR_AGENT_SIM_SERVER_NAME":      lab.simConfig("").ServerName,
+		"EDR_AGENT_SIM_CA_FILE":          lab.caFile,
+		"EDR_AGENT_SIM_STATE_FILE":       filepath.Join(dir, "agent.db"),
+		"EDR_AGENT_SIM_ENROLL_TOKEN":     lab.createToken(t, 1),
+		"EDR_AGENT_SIM_DOWNLOAD_DIR":     filepath.Join(dir, "downloads"),
+		"EDR_AGENT_SIM_PACKAGE_VERSION":  labPackage.Version.String(),
+		"EDR_AGENT_SIM_PACKAGE_KEYS_DIR": lab.packages.publisher.KeysDir(),
+	} {
+		t.Setenv(name, value)
+	}
+	var out bytes.Buffer
+	require.NoError(t, agentsim.Main(t.Context(), []string{"fetch-package"}, &out))
+
+	req := lab.packages.request(t)
+	req.Dir = filepath.Join(dir, "downloads", "agent", "1.0.0")
+	requireLabPackage(t, lab, req)
+	header := lab.packages.publisher.Sign(t, labManifest(), labPackage.Kind, lab.packages.files()...)
+	size := len(lab.packages.bytes) + len(lab.packages.files()[1].Data)
+	require.Equal(t, fmt.Sprintf("package kind=agent version=1.0.0 content=%x files=2 bytes=%d downloaded=%d resumed=0 dir=%s\n",
+		header.ContentID(), size, size, req.Dir), out.String())
+
+	// Khoá của bên phát hành khác: lệnh thất bại và nói rõ vì chữ ký số.
+	t.Setenv("EDR_AGENT_SIM_PACKAGE_KEYS_DIR", packagetest.NewPublisher(t).KeysDir())
+	out.Reset()
+	requirePackageRejected(t, agentsim.Main(t.Context(), []string{"fetch-package"}, &out), packagecontract.ReasonSignature)
+	require.Empty(t, out.String())
 }
 
 // requirePackageRejected kiểm err là "gói không dùng được" với đúng lý do.

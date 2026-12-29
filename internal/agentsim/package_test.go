@@ -577,3 +577,33 @@ func TestDownloadPackageStopsWithContext(t *testing.T) {
 	require.ErrorContains(t, err, "502")
 	require.Len(t, g.asked(), 1)
 }
+
+// TestPackageRequestRejectsBadConfiguration: lệnh fetch-package báo biến nào sai trước khi
+// đăng ký hay kết nối, và không chạy khi thiếu khoá cho loại gói được giao.
+func TestPackageRequestRejectsBadConfiguration(t *testing.T) {
+	keys := packagetest.NewPublisher(t).KeysDir()
+	good := CLIConfig{PackageKind: "agent", PackageVersion: "1.1.0", PackageKeysDir: keys, DownloadDir: "/tai-ve"}
+	req, err := packageRequest(good)
+	require.NoError(t, err)
+	require.Equal(t, "/tai-ve/agent/1.1.0", req.Dir)
+	require.NotEmpty(t, req.Keys.For(packagecontract.KindAgent))
+
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, cfg *CLIConfig)
+		want   string
+	}{
+		{"loại không tải được", func(_ *testing.T, cfg *CLIConfig) { cfg.PackageKind = "rules" }, "EDR_AGENT_SIM_PACKAGE_KIND"},
+		{"chưa đặt phiên bản", func(_ *testing.T, cfg *CLIConfig) { cfg.PackageVersion = "" }, "EDR_AGENT_SIM_PACKAGE_VERSION"},
+		{"phiên bản là đường dẫn", func(_ *testing.T, cfg *CLIConfig) { cfg.PackageVersion = "../1.0" }, "EDR_AGENT_SIM_PACKAGE_VERSION"},
+		{"không có thư mục khoá", func(_ *testing.T, cfg *CLIConfig) { cfg.PackageKeysDir += "/khong-co" }, "EDR_AGENT_SIM_PACKAGE_KEYS_DIR"},
+		{"thư mục khoá rỗng", func(t *testing.T, cfg *CLIConfig) { cfg.PackageKeysDir = t.TempDir() }, "không có khoá công khai nào"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := good
+			tc.change(t, &cfg)
+			_, err := packageRequest(cfg)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
