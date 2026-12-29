@@ -203,6 +203,13 @@ ENTRYPOINT ["/app/edr-agent-sim"]
 FROM runtime AS edr-taxii-sim
 ENTRYPOINT ["/app/edr-taxii-sim"]
 
+# Công cụ đóng gói và ký gói cập nhật của bên phát hành (LLD 06.20 mục 4.5). Lab dùng image này để tạo gói; không có
+# trong image nào chạy trên server (ADR 0018). Chạy một lệnh rồi thoát nên không có HEALTHCHECK.
+FROM runtime AS edr-package
+# Người chạy gắn thư mục chứa tệp vào và gói ra ở đây, nên tên tệp trong lệnh không cần đường dẫn.
+WORKDIR /work
+ENTRYPOINT ["/app/edr-package"]
+
 # Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
 # nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán
 # vào PostgreSQL.

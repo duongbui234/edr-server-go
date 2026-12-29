@@ -11,8 +11,8 @@ import (
 	packages "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 )
 
-// packageRPCTimeout là hạn của RPC đọc kho gói: nó chỉ đụng PostgreSQL và hỏi chỗ trống của
-// volume, nên quá hạn này là dịch vụ treo.
+// packageRPCTimeout là hạn của mọi RPC tới Update Service trừ AppendUpload: chúng chỉ đụng
+// PostgreSQL, hỏi chỗ trống hay xoá phần dở của một lượt, nên quá hạn này là dịch vụ treo.
 const packageRPCTimeout = 5 * time.Second
 
 // WithUpdateService gắn client mTLS của Update Service. Không gắn, hoặc gắn nil, thì tuyến
@@ -21,10 +21,14 @@ func WithUpdateService(client updatev1.PackageAdminServiceClient) Option {
 	return func(g *gateway) { g.packages = client }
 }
 
-// registerPackages nối tuyến kho gói (06.20 mục 9.5) với hành động mà Identity & Access phải
-// trả về cho đúng mẫu tuyến đó.
+// registerPackages nối các tuyến kho gói (06.20 mục 9.5) với hành động mà Identity & Access
+// phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerPackages() {
-	g.protected(http.MethodGet, packages.PackagesPath, packages.PackagesRead, g.listPackages)
+	g.protected(http.MethodGet, packages.PackagesPath, packages.PackagesRead, g.withPackages(g.listPackages))
+	g.protected(http.MethodPost, packages.PackageUploadsPath, packages.PackagesWrite, g.withPackages(g.beginUpload))
+	g.protected(http.MethodPut, packages.PackageUploadContentPath, packages.PackagesWrite, g.withPackages(g.appendUpload))
+	g.protected(http.MethodGet, packages.PackageUploadPath, packages.PackagesWrite, g.withPackages(g.getUpload))
+	g.protected(http.MethodPost, packages.PackageUploadCancelPath, packages.PackagesWrite, g.withPackages(g.cancelUpload))
 }
 
 // packagesJSON là thân GET /api/v1/packages.
@@ -34,6 +38,7 @@ type packagesJSON struct {
 	MinFreeBytes  uint64            `json:"min_free_bytes"` // Phải còn trống ít nhất chừng này sau khi nhập.
 	TrustedKeys   []trustedKeysJSON `json:"trusted_keys"`   // Một phần tử cho mỗi loại gói.
 	Packages      []packageJSON     `json:"packages"`       // Gói chưa xoá; [] khi kho trống.
+	Uploads       []uploadJSON      `json:"uploads"`        // Lượt đang chạy và 10 lượt gần nhất, mới trước; [] với người không nhập được gói.
 }
 
 // trustedKeysJSON là khoá công khai server đang tin cho một loại gói.
@@ -72,10 +77,6 @@ func (g *gateway) listPackages(w http.ResponseWriter, r *http.Request, session *
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
-	if g.packages == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), packageRPCTimeout)
 	defer cancel()
 	out, err := g.packages.ListPackages(ctx, &updatev1.ListPackagesRequest{
@@ -96,7 +97,7 @@ func (g *gateway) listPackages(w http.ResponseWriter, r *http.Request, session *
 
 // toPackagesJSON đổi câu trả lời của Update Service sang khuôn REST.
 //
-// Trả false khi gặp loại gói hay tình trạng Gateway chưa biết, tức Update Service là bản mới
+// Trả false khi gặp loại gói hay tình trạng (của gói, của lượt tải lên) Gateway chưa biết, tức Update Service là bản mới
 // hơn: báo tạm thời không dùng được thay vì hiện một gói với tình trạng sai.
 func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 	body := packagesJSON{
@@ -105,6 +106,7 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 		MinFreeBytes:  in.GetMinFreeBytes(),
 		TrustedKeys:   make([]trustedKeysJSON, 0, len(in.GetTrustedKeys())), // make thay vì nil để JSON là [] chứ không phải null.
 		Packages:      make([]packageJSON, 0, len(in.GetPackages())),        // Như trên.
+		Uploads:       make([]uploadJSON, 0, len(in.GetUploads())),          // Như trên.
 	}
 	for _, keys := range in.GetTrustedKeys() {
 		kind := packages.KindName(keys.GetKind())
@@ -137,6 +139,13 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 			ImportedAt:       optionalEventTime(p.GetImportedAt()),
 			State:            state,
 		})
+	}
+	for _, u := range in.GetUploads() {
+		upload, ok := toUploadJSON(u)
+		if !ok {
+			return packagesJSON{}, false
+		}
+		body.Uploads = append(body.Uploads, upload)
 	}
 	return body, true
 }

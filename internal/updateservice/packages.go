@@ -41,7 +41,8 @@ type storedPackage struct {
 	State            packageState         // Tình trạng trong kho.
 }
 
-// Packages là phần kho nằm trong PostgreSQL: kho đang có gói nào và tình trạng của chúng.
+// Packages là phần kho nằm trong PostgreSQL: kho đang có gói nào, tình trạng của chúng, và
+// các lượt tải lên (uploads.go).
 // Tệp của gói nằm ở gói store.
 type Packages struct {
 	db *sql.DB // Role runtime: đọc, thêm, sửa bảng package; không xoá được dòng nào.

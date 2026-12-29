@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.45 |
+| Phiên bản | 1.47 |
 | Ngày | 30/12/2026 |
-| Dựa trên | Mã trên `main`, [ADR 0001–0021](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
+| Dựa trên | Mã trên `main`, [ADR 0001–0022](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
 
@@ -101,7 +101,11 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 30/12/2026 (v1.44).** Theo ticket 03 của Phase 6: đã có khung Update Service (container, database, gRPC đọc kho, khoá công khai đọc từ tệp), tuyến `GET /api/v1/packages` và trang Gói cập nhật; chưa nhập được gói. Giải quyết phần mục 10.3 và 16 còn nợ ở v1.42. Sửa theo: mục 1, 8, 8.1, 9.5, 9.8, 10.3, 11.6, 12.2, 16, 18. Chưa sửa theo: sơ đồ của mục 1 và 8; khối S7 vẽ liền khi nhập được gói.
 
-**Thay đổi 30/12/2026 (v1.45).** Theo ticket 37 của Phase 6: Agent Gateway đọc kho gói của Update Service thay cho thư mục gói lab, có thêm tuyến `/pkg/content/`; Agent giả lập kiểm chữ ký số và mã băm. Sửa theo: dòng Hiện trạng của mục 9.5 và 9.6. Chưa sửa theo: không.
+**Thay đổi 30/12/2026 (v1.45).** Theo [LLD 06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) (tự duyệt, 30/12/2026; ticket 08 của [Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md)); chưa có mã. Không thêm container, topic hay kho. (1) Agent hỏi server ngay trước khi tải và ngay trước khi cài ([ADR 0022](adr/0022-agent-hoi-truoc-khi-nang-cap.md)). Sửa theo: mục 9.5 bước 7, 9, 11, 12, mục 12.3. (2) Phiên bản đang ngừng thì mọi lần hỏi đều bị từ chối, nên không cài thêm ở Máy nào, kể cả Máy đã nhận policy. Sửa theo: mục 9.5 bước 12. (3) Quay về bản cũ do bộ khởi động nằm ngoài hai ngăn quyết định; tối đa 32 lượt tải cùng lúc trên một Gateway; hạ phiên bản cần cả server và Agent cùng đồng ý. Sửa theo: mục 9.5 bước 7, 8, 10, mục 18. Chưa sửa theo: sơ đồ của mục 1 và 8, mục 10.3, 16, sửa khi mã xong.
+
+**Thay đổi 30/12/2026 (v1.46).** Theo ticket 04 của Phase 6: Administrator nhập được gói bằng tệp trên trang Gói cập nhật, gói sai bị từ chối kèm lý do và có kiểm toán. Chưa xoá được gói, chưa báo Agent Management, và Agent chưa tải từ kho này. Không đổi container, topic hay luồng. Sửa theo: mục 1 (khối S7 vẽ liền), 7, 8.1, 9.5, 11.6, 18. Chưa sửa theo: mũi tên từ S7 tới S1 trong sơ đồ của mục 1 còn nét đứt tới khi Agent tải được gói từ kho (ticket 37); sơ đồ của mục 8 chưa vẽ Update Service.
+
+**Thay đổi 30/12/2026 (v1.47).** Theo ticket 37 của Phase 6: Agent Gateway đọc kho gói của Update Service thay cho thư mục gói lab, có thêm tuyến `/pkg/content/`; Agent giả lập tải gói đã nhập, kiểm chữ ký số và mã băm. Dòng này giải quyết phần mũi tên từ S7 tới S1 còn nợ ở v1.46. Không đổi container, topic hay luồng. Sửa theo: mục 1 (mũi tên từ S7 tới S1 vẽ liền, dòng S7), 7, dòng Hiện trạng của mục 9.5 và 9.6. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -117,8 +121,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái, xuất và quy tắc email |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
 | S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Đã có trang Tích hợp: tình trạng SIEM, khai đích, gửi bản thử, gửi cảnh báo tới SIEM, gửi lại khi đứt, gửi lại một khoảng theo yêu cầu và cảnh báo hệ thống khi SIEM hỏng. Quy tắc email và hàng chờ đã có ở Alert Management, việc gửi email và lịch sử gửi ở Integration Service; kéo IoC ở Phase 5, báo cáo ở Phase 6 |
-| S7 Kho cập nhật | Gói Agent, bộ nhận diện mã độc, gói luật | Đã có kho trống, khoá công khai và trang Gói cập nhật; nhập gói ở Phase 6. Gateway đã phục vụ tải tệp |
-| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, Tích hợp (SIEM: tình trạng, khai đích, bản thử, khoảng chưa gửi và gửi lại), Quy tắc email, Gói cập nhật (chỉ xem), quản trị |
+| S7 Kho cập nhật | Gói Agent, bộ nhận diện mã độc, gói luật | Đã nhập được gói có ký qua trang Gói cập nhật. Agent giả lập tải được gói đó qua Gateway và tự kiểm. Phase 6 còn: xoá gói, chọn phiên bản đích, phát hành |
+| S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Cảnh báo, Luật (xem, viết, đổi chế độ, chạy thử, khoảng trống), Máy, Sự kiện, Tình trạng thu thập, Tích hợp (SIEM: tình trạng, khai đích, bản thử, khoảng chưa gửi và gửi lại), Quy tắc email, Gói cập nhật (xem, nhập), quản trị |
 
 ### 1.3 Ngoài phạm vi
 
@@ -185,7 +189,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | ③ SIEM | Integration Service gửi ra (phần Alert sink) | Syslog qua TLS, CEF | Đã có (Phase 5, Đợt 1) |
 | ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Đã có (Phase 5, Đợt 2) |
 | ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp CSV (Phase 3), STIX 2.1 và kéo theo lịch từ nguồn TAXII 2.1 (Phase 5) đã có |
-| ⑥ Bên phát hành gói cập nhật | Không nối trực tiếp. Administrator nhập tệp qua Console tới Update Service | Tệp có ký ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)) | Phase 6 |
+| ⑥ Bên phát hành gói cập nhật | Không nối trực tiếp. Administrator nhập tệp qua Console tới Update Service | Tệp có ký ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)) | Nhập tệp và tải gói đã nhập về Agent đã có (Phase 6) |
 
 Agent luôn là bên mở kết nối. Server không cần mở cổng nào trên máy trạm, nên Agent sau tường lửa hay HTTP proxy vẫn dùng được. Mọi việc của Agent đi vào một cổng duy nhất (kênh ①).
 
@@ -211,7 +215,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày, nhận trọn danh sách của một nguồn IoC |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất; quy tắc email cho mọi nhóm hay một nhóm (xét trên bản chép cây nhóm) và hàng chờ giao |
 | Integration Service | Gửi cảnh báo tới SIEM dạng CEF (phần Alert sink), gửi email, kéo IoC | PostgreSQL; offset của phần Alert sink trên bus | Đã có khung, khai đích SIEM, gửi bản thử, gửi cảnh báo, gửi lại khi kết nối đứt, ghi khoảng chưa gửi lúc tắt, gửi lại bằng tay và cảnh báo hệ thống khi SIEM hỏng. Email: khai máy chủ, gửi thư thử, cảnh báo khi máy chủ hỏng, hàng chờ, gửi thư cảnh báo và lịch sử gửi đã có. IoC: khai nguồn TAXII, kéo thử, kéo theo lịch và giao sang bộ phát hiện |
-| Update Service | Kiểm chữ ký số và giữ gói Agent, bộ nhận diện mã độc, gói luật; báo danh sách gói cho Agent Management, giao gói luật cho Detection engine | PostgreSQL; kho tệp trên một volume mà Agent Gateway chỉ đọc | Đã có khung, đọc khoá công khai và cho xem kho; chưa nhập được gói ([06.20](06-thiet-ke-chi-tiet/20-update-service.md), Phase 6) |
+| Update Service | Kiểm chữ ký số và giữ gói Agent, bộ nhận diện mã độc, gói luật; báo danh sách gói cho Agent Management, giao gói luật cho Detection engine | PostgreSQL; kho tệp trên một volume mà Agent Gateway chỉ đọc | Nhập, kiểm chữ ký số và cất gói vào kho đã có; xoá, báo danh sách và giao gói luật chưa có ([06.20](06-thiet-ke-chi-tiet/20-update-service.md), Phase 6) |
 | Report Service | Dựng báo cáo chạy nền từ số liệu của các service khác, giữ báo cáo 90 ngày | PostgreSQL | Phase 6 |
 | Prometheus | Thu số đo nội bộ | Đĩa riêng, 7 ngày | Đã có |
 | PostgreSQL, Redpanda, ClickHouse | Kho và bus | | Đã có |
@@ -324,7 +328,7 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 
 ### 9.5 Nâng cấp Agent
 
-**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, Update Service với kho trống và khoá công khai của bước 3, và đường tải ở bước 7: Agent Gateway đọc thẳng kho gói, Agent giả lập kiểm chữ ký số và mã băm rồi tải tiếp khi đứt. Kho còn trống tới khi nhập được gói (bước 2).
+**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, bước 2, và bước 3 trừ phần báo Agent Management. Đường tải ở bước 7 đã chạy với kho thật: Agent Gateway đọc thẳng kho gói, Agent giả lập kiểm chữ ký số và mã băm rồi tải tiếp khi đứt; chưa hỏi trước khi tải và chưa giới hạn số lượt. Phần còn lại của bước 4–12 mới có thiết kế ở [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md), chưa có mã.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -334,12 +338,12 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 | 4 | Quản trị viên → Agent Management | Đặt **phiên bản Agent đích** trong policy của nhóm: kế thừa, ghi đè và khoá như lịch quét. Đặt thấp hơn bản đang chạy thì phải xác nhận hạ phiên bản. |
 | 5 | Agent Management | Thông báo cho các Agent bị ảnh hưởng như 9.3 bước 5–6. |
 | 6 | Agent Gateway → Agent | `PolicyUpdate` mang mục phiên bản Agent đích, chỉ cho Agent đã khai hỗ trợ ([ADR 0019](adr/0019-ban-cap-nhat-di-qua-duong-policy.md)). |
-| 7 | Agent → Agent Gateway | Chờ một khoảng ngẫu nhiên trong 30 phút, rồi `GET /pkg/agent/<phiên bản>/<tệp>` qua mTLS trên **cùng cổng 8443**: `package.manifest` trước, chữ ký số của nó đúng thì mới tải các tệp còn lại. Đứt thì tải tiếp phần còn lại bằng `Range`. Gateway giới hạn số lượt tải cùng lúc, quá thì trả "bận, thử lại sau N giây". |
-| 8 | Agent | Kiểm mã băm và chữ ký số trước khi cài. Phiên bản thấp hơn bản đang chạy mà nhóm chưa được xác nhận hạ thì bỏ qua. |
-| 9 | Agent | Cài vào ngăn trống trong hai ngăn, chuyển ngăn, khởi động lại. |
-| 10 | Agent | Khởi động lỗi nhiều lần thì quay về ngăn cũ, báo lỗi và không tự thử lại phiên bản đó. |
-| 11 | Agent → Agent Management | Báo tiến độ và phiên bản đang chạy. Console hiện Đang chờ, Đang tải, Chờ khởi động lại, Đã lên hoặc Lỗi. |
-| 12 | Agent Management | Trong 24 giờ có từ 5 Máy lỗi và hơn 20% số Máy đã thử thì ngừng phiên bản đó cho Máy chưa nâng, gửi cảnh báo hệ thống, chờ Administrator cho chạy tiếp. |
+| 7 | Agent → Agent Gateway | Chờ một khoảng ngẫu nhiên trong 30 phút, hỏi Agent Management qua phiên đang mở xem có được tải không ([ADR 0022](adr/0022-agent-hoi-truoc-khi-nang-cap.md)), rồi `GET /pkg/agent/<phiên bản>/<tệp>` qua mTLS trên **cùng cổng 8443**: `package.manifest` trước, chữ ký số của nó đúng thì mới tải các tệp còn lại. Đứt thì tải tiếp phần còn lại bằng `Range`. Gateway cho tối đa 32 lượt tải cùng lúc, quá thì trả "bận, thử lại sau N giây". |
+| 8 | Agent | Kiểm mã băm và chữ ký số trước khi cài. Phiên bản thấp hơn bản đang chạy thì chỉ cài khi nhóm có xác nhận hạ mà Agent chưa dùng lần nào. |
+| 9 | Agent | Hỏi lại lần nữa xem có được cài không. Được thì cài vào ngăn trống trong hai ngăn, chuyển ngăn, khởi động lại. |
+| 10 | Agent | Bản mới không chạy tốt (tắt ba lần, treo, không nói chuyện được với server) thì bộ khởi động nằm ngoài hai ngăn quay về ngăn cũ. Agent báo lỗi và không tự thử lại phiên bản đó. |
+| 11 | Agent → Agent Management | Mỗi lần hỏi ở bước 7 và 9 cũng là một lần báo tiến độ, ghi xuống database rồi mới trả lời. "Đã lên" chỉ khi Agent mở phiên với đúng phiên bản đó. Console hiện Đang chờ, Đang tải, Chờ khởi động lại, Đã lên hoặc Lỗi. |
+| 12 | Agent Management | Trong 24 giờ có từ 5 Máy lỗi và hơn 20% số Máy đã thử thì ngừng phiên bản đó: mọi lần hỏi ở bước 7 và 9 đều bị từ chối. Gửi một cảnh báo hệ thống, chờ Administrator cho chạy tiếp. |
 
 Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent cũ lẫn mới.
 
@@ -652,7 +656,7 @@ SOC Analyst và Read-only có cùng quyền xem. Từ Phase 3, SOC Analyst đư�
 
 ### 11.6 Update Service
 
-Phase 6. Hiện mới có khung: đọc khoá công khai và cho xem kho còn trống; phần nhập, xoá và giao gói dưới đây chưa có mã. Giữ ba loại gói cập nhật: gói Agent, bộ nhận diện mã độc, gói luật. Gói chỉ vào bằng tệp do Administrator nhập và phải qua kiểm chữ ký số trước khi vào kho. Mỗi loại gói một cặp khoá ký riêng; server chỉ có khoá công khai, đọc từ tệp trên máy chủ ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)).
+Phase 6. Nhập gói đã có; phần xoá, tự rời kho, khoá gói khi gỡ khoá công khai và giao gói dưới đây chưa có mã. Giữ ba loại gói cập nhật: gói Agent, bộ nhận diện mã độc, gói luật. Gói chỉ vào bằng tệp do Administrator nhập và phải qua kiểm chữ ký số trước khi vào kho. Mỗi loại gói một cặp khoá ký riêng; server chỉ có khoá công khai, đọc từ tệp trên máy chủ ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)).
 
 - **Gói Agent** giữ tới khi Administrator xoá, tối đa 10 phiên bản. Phiên bản đang là đích của một nhóm thì không xoá được.
 - **Bộ nhận diện** giữ bản đang phát hành, bản trước, bản đang thử và bản chưa phát hành, tối đa 5 bản. Bản đã bị thay tự rời kho sau một giờ.
@@ -734,8 +738,8 @@ Hợp đồng nằm ở [`proto/edr/lab/`](../proto/edr/lab/), đặc tả ở [
 
 | Hướng | Tin |
 | --- | --- |
-| Agent → server | `Enroll`, `Hello`, nhịp tim, `Status`, lô sự kiện, `GapNotice`, xác nhận đã lưu bí mật, `CommandResult`, `PolicyReport` |
-| Server → Agent | Kết quả đăng ký, `HelloResult`, `Ack`, `Reject`, `SessionClosed`, bí mật mã gỡ, lệnh, `PolicyUpdate` (từ Phase 6 mang cả phiên bản Agent đích và bộ nhận diện cần có) |
+| Agent → server | `Enroll`, `Hello`, nhịp tim, `Status`, lô sự kiện, `GapNotice`, xác nhận đã lưu bí mật, `CommandResult`, `PolicyReport`, từ Phase 6 thêm `UpgradeReport` |
+| Server → Agent | Kết quả đăng ký, `HelloResult`, `Ack`, `Reject`, `SessionClosed`, bí mật mã gỡ, lệnh, `PolicyUpdate` (từ Phase 6 mang cả phiên bản Agent đích và bộ nhận diện cần có), `UpgradeAck` (Phase 6) |
 
 Sự kiện đi theo **luồng**. Mỗi luồng có dãy số riêng bắt đầu từ 1 và mốc riêng:
 
@@ -847,7 +851,8 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) | Detection engine và luật | 9.10 |
 | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
-| [06.20](06-thiet-ke-chi-tiet/20-update-service.md) | Update Service: định dạng gói, chữ ký số, nhập, kho gói. Đã có công cụ ký, khung dịch vụ và trang xem | 9.5, 9.6 |
+| [06.20](06-thiet-ke-chi-tiet/20-update-service.md) | Update Service: định dạng gói, chữ ký số, nhập, kho gói. Đã có công cụ ký, nhập gói và trang Gói cập nhật | 9.5, 9.6 |
+| [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) | Nâng cấp Agent: phiên bản đích theo nhóm, tiến độ, quay về bản cũ, tự ngừng, hạ phiên bản, giới hạn lượt tải. Chưa có mã | 9.5 |
 | [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Đã có khung, khai đích, bản thử, luồng gửi cảnh báo, gửi lại khi đứt, khoảng chưa gửi, gửi lại bằng tay và cảnh báo hệ thống | 9.10 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
@@ -856,7 +861,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết, đều thuộc Phase 6: phần bộ nhận diện mã độc nối vào 06.20, 06.21 (nâng cấp Agent), dashboard, báo cáo.
+Chưa viết, đều thuộc Phase 6: phần bộ nhận diện mã độc nối vào 06.20, dashboard, báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

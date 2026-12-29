@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 // Thân GET /api/v1/packages của một server mới dựng: kho trống, chỉ loại agent có khoá.
 const emptyStore = {
@@ -10,6 +10,7 @@ const emptyStore = {
     { kind: "rules", key_ids: [], rejected_files: [] },
   ],
   packages: [] as object[],
+  uploads: [] as object[], // Server chỉ gửi lượt nhập cho người nhập được gói.
 };
 
 // Một gói đúng hợp đồng; phần khác biệt đưa vào change.
@@ -19,14 +20,19 @@ const stored = (change: object) => ({
   key_ids: ["0123456789abcdef"], imported_by_name: "quan-tri", imported_at: "2026-12-30T02:00:00.000Z", state: "available", ...change,
 });
 
-// Dựng API giả cho một phiên của role. reply là câu trả lời của GET /packages ở lượt hỏi đó; mọi đường dẫn khác ngoài
-// phiên trả 404, đủ cho test vì test không đọc chúng.
-async function mockAPI(page: Page, role: string, reply: () => { status?: number; json: object } | Promise<{ status?: number; json: object }>) {
+const me = "aaf55c44-85fa-4e20-9ab0-69b04c48350a"; // Tài khoản của phiên giả.
+
+// Dựng API giả cho một phiên của role. reply là câu trả lời của GET /packages ở lượt hỏi đó; uploads trả lời các tuyến
+// của lượt nhập. Mọi đường dẫn khác ngoài phiên trả 404, đủ cho test vì test không đọc chúng.
+async function mockAPI(page: Page, role: string, reply: () => { status?: number; json: object } | Promise<{ status?: number; json: object }>,
+  uploads?: (route: Route, path: string) => Promise<void>) {
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/v1/auth/session") {
+    if (uploads && path.startsWith("/api/v1/package-uploads")) {
+      await uploads(route, path.slice("/api/v1/package-uploads".length));
+    } else if (path === "/api/v1/auth/session") {
       await route.fulfill({ json: {
-        user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role, password_change_required: false,
+        user_id: me, role, password_change_required: false,
         csrf_token: "a".repeat(43), idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
       } });
     } else if (path === "/api/v1/auth/session/activity") {
@@ -56,7 +62,10 @@ for (const role of ["administrator", "soc_analyst", "read_only"]) {
     const main = page.getByRole("main");
     await expect(main.getByText("0.6.0", { exact: true })).toBeVisible();
     await expect(main.getByText("8 GB (phải còn ít nhất 1 GB sau khi nhập)")).toBeVisible();
-    await expect(main.getByText("Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký.")).toBeVisible();
+    await expect(main.getByText("Gói Agent 0/10", { exact: true })).toBeVisible();
+    const admin = role === "administrator";
+    await expect(main.getByText(admin ? "Chưa có gói nào. Bấm Nhập gói rồi chọn tệp .edrpkg do bên phát hành ký."
+      : "Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký.")).toBeVisible();
 
     const missing = "Chưa có khoá công khai cho loại này";
     await expect(page.getByRole("region", { name: "Gói Agent" })).not.toContainText(missing);
@@ -64,8 +73,10 @@ for (const role of ["administrator", "soc_analyst", "read_only"]) {
     await expect(page.getByRole("region", { name: "Bộ nhận diện" })).toContainText("Không dùng được tệp khoá K2.pem. Xem log của Update Service.");
     await expect(page.getByRole("region", { name: "Gói luật" })).toContainText(`${missing}. Đặt tệp khoá vào thư mục con rules`);
     await expect(main).not.toContainText("Server không đọc được khoá công khai nào");
-    // Khoá chỉ vào server qua tệp trên máy chủ: trang không có chỗ nào để thêm khoá hay tải tệp lên.
-    await expect(main.locator("input, form, button")).toHaveCount(0);
+    // Khoá chỉ vào server qua tệp trên máy chủ: trang không có chỗ nào để thêm khoá. Chỗ duy nhất gửi được tệp lên là
+    // nút Nhập gói, và chỉ Administrator có nó.
+    await expect(main.locator("input, form")).toHaveCount(admin ? 1 : 0);
+    await expect(main.getByRole("button")).toHaveText(admin ? ["Nhập gói"] : []);
   });
 }
 
@@ -127,12 +138,223 @@ test("Trang Gói cập nhật báo tạm thời không dùng được và thử 
   await expect(page).toHaveURL("/collection");
 });
 
+// Mã nội dung và mã khoá chỉ cần khi đối chiếu với bên phát hành, nên nằm trong hộp thoại mở từ mỗi dòng.
+test("Chi tiết một gói mở và đóng được bằng bàn phím", async ({ page }) => {
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, packages: [stored({})] } }));
+  await page.goto("/packages");
+  const open = page.getByRole("button", { name: "Xem chi tiết Gói Agent 1.10.0" });
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Gói Agent 1.10.0" });
+  await expect(dialog).toContainText("ab".repeat(32));
+  await expect(dialog).toContainText("0123456789abcdef");
+  await expect(dialog).toContainText(/Số tệp2/);
+  await expect(dialog).toContainText(/Cần EDR Server từ0\.6\.0/);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+});
+
+const partBytes = 4 * 1024 ** 2; // Cỡ mỗi phần, 06.20 mục 6.1.
+const uploadId = "0b9b8f0e-3a55-4d4e-9d0a-6f1d3f6a7c11";
+const packageFile = { name: "agent-1.1.0.edrpkg", mimeType: "application/octet-stream", buffer: Buffer.alloc(partBytes * 2 + 100, 7) };
+
+// Một lượt nhập đúng hợp đồng; phần khác biệt đưa vào change.
+const upload = (change: object) => ({
+  id: uploadId, file_name: packageFile.name, size_bytes: packageFile.buffer.length, received_bytes: 0, state: "receiving",
+  kind: "", name: "", version: "", released_at: null, file_count: 0, package_id: "", already_stored: false, signatures_added: false,
+  error_code: "", error_detail: "", created_by: me, created_by_name: "quan-tri",
+  created_at: "2027-01-12T02:10:00.000Z", updated_at: "2027-01-12T02:10:05.000Z", ...change,
+});
+type Upload = ReturnType<typeof upload>;
+const known = { kind: "agent", version: "1.1.0", released_at: "2027-01-11T02:00:00.000Z", file_count: 3 }; // Biết sau phần đầu.
+
+// Server giả cho lượt nhập, chạy đúng luật của 06.20 mục 6: nhận phần ở đúng chỗ, đủ byte thì kiểm rồi đưa gói vào kho.
+class UploadServer {
+  upload?: Upload; // Lượt gần nhất.
+  packages: object[] = []; // Gói trong kho.
+  parts: number[] = []; // Vị trí của mọi phần đã tới, kể cả phần bị ngắt.
+  reject?: { error_code: string; error_detail: string }; // Đặt thì từ chối gói ngay phần đầu.
+  offlineFrom = Infinity; // Phần từ vị trí này trở đi bị đứt mạng. Đặt trước khi gửi, để không đua với trang.
+  hold?: { offset: number; until: Promise<void> }; // Phần ở offset đứng chờ tới khi until xong, để nhìn được lúc đang gửi.
+
+  store = () => ({ json: { ...emptyStore, packages: this.packages, uploads: this.upload ? [this.upload] : [] } });
+
+  handle = async (route: Route, path: string) => {
+    const request = route.request();
+    expect(request.method() === "GET" || request.headers()["x-csrf-token"]).toBeTruthy();
+    if (path === "") {
+      this.upload = upload(request.postDataJSON() as object);
+    } else if (path === `/${uploadId}/content`) {
+      const offset = Number(new URL(request.url()).searchParams.get("offset"));
+      this.parts.push(offset);
+      if (this.hold?.offset === offset) await this.hold.until;
+      if (offset >= this.offlineFrom) return route.abort("internetdisconnected");
+      expect(request.headers()["content-type"]).toBe("application/octet-stream");
+      expect(offset).toBe(this.upload!.received_bytes);
+      const received = offset + request.postDataBuffer()!.length;
+      Object.assign(this.upload!, known, this.reject ? { state: "failed", ...this.reject }
+        : { received_bytes: received, state: received === this.upload!.size_bytes ? "verifying" : "receiving" });
+    } else if (path === `/${uploadId}/cancel`) {
+      this.upload!.state = "cancelled";
+    } else if (this.upload!.state === "verifying") {
+      this.upload!.state = "done"; // Hỏi lại lần đầu là đã kiểm xong.
+      this.packages = [stored({ version: "1.1.0" })];
+    }
+    await route.fulfill({ json: { upload: this.upload } });
+  };
+}
+
+// Dựng trang của role với server giả và mở nó.
+async function openStore(page: Page, server: UploadServer, role = "administrator") {
+  await mockAPI(page, role, server.store, server.handle);
+  await page.goto("/packages");
+  await expect(page.getByRole("region", { name: "Gói Agent" })).toBeVisible();
+}
+
+// Chọn tệp qua nút name, đi đường của người dùng: bấm nút, trình duyệt mở hộp chọn tệp.
+async function pick(page: Page, name: string, file = packageFile) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name, exact: true }).click()]);
+  await chooser.setFiles(file);
+}
+
+test("Nhập gói: thấy loại, phiên bản, giờ phát hành và cỡ trước khi gửi hết, xong thì gói vào kho", async ({ page }) => {
+  const server = new UploadServer();
+  let release!: () => void;
+  server.hold = { offset: partBytes, until: new Promise((resolve) => { release = resolve; }) }; // Mới nhận được phần đầu.
+  await openStore(page, server);
+  await pick(page, "Nhập gói");
+  const part = page.getByRole("region", { name: `Đang nhập ${packageFile.name}` });
+  await expect(part).toContainText("Gói Agent 1.1.0, phát hành 11/01/2027, 3 tệp, 8 MB");
+  await expect(part.getByRole("progressbar", { name: "Tiến độ gửi gói" })).toHaveAttribute("aria-valuenow", "49");
+  await expect(part.getByRole("heading")).toBeFocused(); // Nút Nhập gói vừa biến mất.
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Đang gửi gói." })).toHaveCount(1);
+  release();
+  await expect(page.getByText("Gói Agent 1.1.0: Đã nhập.")).toBeVisible();
+  expect(server.parts).toEqual([0, partBytes, partBytes * 2]);
+  await expect(page.getByRole("region", { name: "Gói Agent" }).getByRole("row").nth(1)).toContainText("1.1.0");
+  await expect(page.getByRole("region", { name: "Lượt nhập gần đây" }).getByRole("row").nth(1)).toContainText(/agent-1\.1\.0\.edrpkg.*quan-tri.*Đã nhập\./);
+  await expect(page.getByRole("heading", { name: "Gói cập nhật", level: 1 })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toBeVisible();
+});
+
+test("Gói bị từ chối thì dừng ngay ở phần đầu và nói rõ vì sao", async ({ page }) => {
+  const server = new UploadServer();
+  server.reject = { error_code: "PACKAGE_SERVER_TOO_OLD", error_detail: "0.7.0" };
+  await openStore(page, server);
+  await pick(page, "Nhập gói");
+  const reason = "Gói cần EDR Server từ phiên bản 0.7.0, server đang là 0.6.0. Hãy nâng cấp server trước.";
+  await expect(page.getByRole("alert")).toHaveText(`Gói Agent 1.1.0: ${reason}`);
+  await expect(page.getByRole("region", { name: "Lượt nhập gần đây" })).toContainText(reason);
+  expect(server.parts).toEqual([0]);
+  // Chọn tệp khác được ngay; kết quả cũ biến mất.
+  server.reject = undefined;
+  await pick(page, "Nhập gói");
+  await expect(page.getByText("Gói Agent 1.1.0: Đã nhập.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Mất mạng thì tự gửi lại đủ lượt, rồi hiện Gửi tiếp và đi tiếp từ chỗ đã gửi", async ({ page }) => {
+  await page.clock.install();
+  const server = new UploadServer();
+  server.offlineFrom = partBytes; // Phần đầu tới nơi, phần thứ hai thì không.
+  await openStore(page, server);
+  await pick(page, "Nhập gói");
+  // Đồng hồ giả của trang chạy nhanh qua các lần chờ 1, 2, 4, 8, 16, 30 giây.
+  const resume = page.getByRole("button", { name: "Gửi tiếp", exact: true });
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    await expect(resume).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(page.getByRole("alert")).toHaveText("Chưa gửi được tới EDR Server. Kiểm tra mạng rồi thử lại; phần đã gửi vẫn còn.");
+  expect(server.parts).toEqual([0, ...Array<number>(7).fill(partBytes)]); // Phần thứ hai: lần đầu và sáu lần gửi lại.
+  server.offlineFrom = Infinity;
+  server.parts = [];
+  await resume.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(page.getByText("Gói Agent 1.1.0: Đã nhập.")).toBeVisible({ timeout: 100 });
+  }).toPass();
+  expect(server.parts).toEqual([partBytes, partBytes * 2]);
+});
+
+test("Huỷ giữa lúc đang gửi", async ({ page }) => {
+  const server = new UploadServer();
+  await openStore(page, server);
+  server.hold = { offset: 0, until: new Promise(() => undefined) }; // Phần đầu không bao giờ xong.
+  await pick(page, "Nhập gói");
+  await expect.poll(() => server.parts).toEqual([0]);
+  await page.getByRole("button", { name: "Huỷ", exact: true }).click();
+  await expect(page.getByText(`${packageFile.name}: Đã huỷ.`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gói cập nhật", level: 1 })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toBeVisible();
+  expect(server.parts).toEqual([0]);
+});
+
+test("Lượt dở của mình: chọn lại đúng tệp thì gửi tiếp, tệp khác thì không gửi gì", async ({ page }) => {
+  const server = new UploadServer();
+  server.upload = upload({ ...known, received_bytes: partBytes });
+  await openStore(page, server);
+  const unfinished = page.getByRole("region", { name: `Lượt nhập ${packageFile.name}` });
+  await expect(unfinished).toContainText(/Còn dở ở 49%, do bạn bắt đầu lúc \d\d:\d\d\. Chọn lại đúng tệp để gửi tiếp\./);
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toHaveCount(0);
+  await pick(page, "Chọn tệp để gửi tiếp", { ...packageFile, name: "agent-1.2.0.edrpkg" });
+  await expect(page.getByRole("alert")).toContainText("Tệp vừa chọn không phải tệp đang gửi dở.");
+  expect(server.parts).toEqual([]);
+  await pick(page, "Chọn tệp để gửi tiếp");
+  await expect(page.getByText("Gói Agent 1.1.0: Đã nhập.")).toBeVisible();
+  expect(server.parts).toEqual([partBytes, partBytes * 2]);
+});
+
+test("Lượt dở của người khác: nêu tên người đó, chỉ huỷ được", async ({ page }) => {
+  const server = new UploadServer();
+  server.upload = upload({ ...known, received_bytes: partBytes, created_by: "8767b332-a783-46d3-a8b8-1a2755469109", created_by_name: "truc-ca" });
+  await openStore(page, server);
+  const unfinished = page.getByRole("region", { name: `Lượt nhập ${packageFile.name}` });
+  await expect(unfinished).toContainText("do truc-ca bắt đầu");
+  await expect(unfinished.getByRole("button")).toHaveText(["Huỷ"]);
+  await unfinished.getByRole("button", { name: "Huỷ" }).click();
+  await expect(page.getByText("Gói Agent 1.1.0: Đã huỷ.")).toBeVisible();
+  expect(server.upload!.state).toBe("cancelled");
+});
+
+// Người khác đang gửi: trang tự đọc lại nên thấy lượt đó xong mà không phải tải lại.
+test("Lượt của người khác tự cập nhật trên trang", async ({ page }) => {
+  await page.clock.install();
+  const server = new UploadServer();
+  server.upload = upload({ ...known, received_bytes: partBytes, created_by: "khac", created_by_name: "truc-ca" });
+  await openStore(page, server);
+  await expect(page.getByText("Còn dở ở 49%")).toBeVisible();
+  server.upload.state = "done";
+  server.packages = [stored({ version: "1.1.0" })];
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(page.getByRole("region", { name: "Lượt nhập gần đây" })).toContainText("Đã nhập.", { timeout: 100 });
+  }).toPass();
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toBeVisible();
+});
+
+// Console không biết phạm vi nhóm của tài khoản, nên Administrator bị giới hạn nhóm vẫn thấy nút; server từ chối.
+test("Administrator bị giới hạn nhóm thấy lý do từ chối", async ({ page }) => {
+  await mockAPI(page, "administrator", () => ({ json: emptyStore }), (route) => route.fulfill({ status: 403, json: { code: "FORBIDDEN" } }));
+  await page.goto("/packages");
+  await pick(page, "Nhập gói");
+  await expect(page.getByRole("alert")).toHaveText("Chỉ Administrator có phạm vi toàn bộ nhóm nhập được gói, và chỉ người bắt đầu lượt gửi tiếp được.");
+  await expect(page.getByRole("button", { name: "Nhập gói", exact: true })).toBeVisible();
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`trang Gói cập nhật đạt axe trên màn hình hẹp, nền ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 390, height: 844 });
-    await mockAPI(page, "administrator", () => ({ json: { ...emptyStore, packages: [stored({}), stored({ id: "2", version: "1.9.0", state: "missing" })] } }));
+    await mockAPI(page, "administrator", () => ({ json: {
+      ...emptyStore, packages: [stored({}), stored({ id: "2", version: "1.9.0", state: "missing" })],
+      uploads: [upload({ ...known, received_bytes: partBytes }), upload({ id: "2", state: "failed", error_code: "PACKAGE_SIGNATURE" })],
+    } }));
     await page.goto("/packages");
+    await expect(page.getByRole("region", { name: `Lượt nhập ${packageFile.name}` })).toBeVisible();
     await expect(page.getByRole("group", { name: "Danh sách Gói Agent" })).toBeVisible();
     // Bảng cuộn trong khung của nó, không nới rộng cả trang.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

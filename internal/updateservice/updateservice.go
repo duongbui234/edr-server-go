@@ -2,8 +2,8 @@
 // Agent, bộ nhận diện, gói luật) và khoá công khai để kiểm gói. API Gateway gọi nó qua
 // gRPC; Agent tải gói thẳng từ Agent Gateway, không qua đây.
 //
-// Bản này mở kho, đọc khoá công khai và trả danh sách gói cho trang Gói cập nhật. Nhập
-// gói, soát kho, xoá gói và báo cho Agent Management, Detection engine là các phần sau.
+// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật và nhập gói.
+// Soát kho, xoá gói và báo cho Agent Management, Detection engine là các phần sau.
 package updateservice
 
 import (
@@ -24,6 +24,7 @@ import (
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -67,7 +68,8 @@ type Config struct {
 	// Đọc một lần lúc khởi động; đổi khoá thì khởi động lại. Không tuyến nào ghi vào đây.
 	TrustedKeysDir string `env:"EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
 	// MinFreeBytes: chỗ phải còn trống trên volume sau khi nhập gói; phải dương. Đĩa đầy
-	// kéo PostgreSQL và Redpanda cùng máy dừng theo. Bản này chỉ hiện số trên trang.
+	// kéo PostgreSQL và Redpanda cùng máy dừng theo, nên phần gói nào làm chỗ trống xuống dưới
+	// mức này thì bị từ chối với PACKAGE_STORE_FULL.
 	MinFreeBytes uint64 `env:"EDR_UPDATE_SERVICE_MIN_FREE_BYTES" envDefault:"5368709120"`
 }
 
@@ -151,7 +153,19 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("mở cổng gRPC Update Service: %w", err)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
-	server := NewGRPCServer(NewPackages(db), files, identity, ServerOptions{
+	packages := NewPackages(db)
+	importer, err := NewImporter(packages, files, ImporterOptions{
+		Log:          rt.Log,                              // Logger đã gắn tên dịch vụ.
+		Metrics:      rt.Metrics,                          // Registry của tiến trình.
+		Recorder:     audit.New(Name, rt.Log, rt.Metrics), // Ghi vào audit_events, trigger xếp bản sao để gửi.
+		TrustedKeys:  keys,                                // Khoá đọc ở trên.
+		MinFreeBytes: cfg.MinFreeBytes,                    // Kiểm trước mỗi phần.
+		Now:          time.Now,                            // Đồng hồ thật; test tiêm đồng hồ riêng.
+	})
+	if err != nil {
+		return err
+	}
+	server := NewGRPCServer(packages, files, importer, identity, ServerOptions{
 		Log:          rt.Log,           // Logger đã gắn tên dịch vụ.
 		TrustedKeys:  keys,             // Khoá đọc ở trên; giữ nguyên tới khi khởi động lại.
 		MinFreeBytes: cfg.MinFreeBytes, // Trang so với chỗ trống.
@@ -170,6 +184,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { checkBus(ctx, bus, rt.Log) })
 	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ trong database, không ảnh hưởng trang.
 	workers.Go(func() { auditCopies.Run(ctx) })
+	// Lượt nhận đủ trước khi dịch vụ dừng được làm nốt ngay lúc khởi động.
+	workers.Go(func() { importer.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
@@ -250,6 +266,10 @@ func checkBus(ctx context.Context, bus *kgo.Client, log *slog.Logger) {
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
 		updatev1.PackageAdminService_ListPackages_FullMethodName: {mtls.APIGateway}, // Trang Gói cập nhật.
+		updatev1.PackageAdminService_BeginUpload_FullMethodName:  {mtls.APIGateway}, // Mở lượt tải lên.
+		updatev1.PackageAdminService_AppendUpload_FullMethodName: {mtls.APIGateway}, // Gửi một phần của gói.
+		updatev1.PackageAdminService_GetUpload_FullMethodName:    {mtls.APIGateway}, // Hỏi tiến độ.
+		updatev1.PackageAdminService_CancelUpload_FullMethodName: {mtls.APIGateway}, // Huỷ lượt đang nhận.
 	}
 }
 
@@ -259,18 +279,20 @@ func rpcPolicy() mtls.RPCPolicy {
 // Tham số:
 //   - packages: kho PostgreSQL của dịch vụ, đã chạy migration.
 //   - files:    kho tệp đã mở.
+//   - importer: phần nhập gói trên hai kho đó. Bên gọi tự chạy importer.Run.
 //   - identity: chứng chỉ server của dịch vụ và Internal CA, từ mtls.Load.
 //   - options:  logger, khoá đang tin, chỗ phải còn trống.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(packages *Packages, files *store.Store, identity *mtls.Identity, options ServerOptions) *grpc.Server {
+func NewGRPCServer(packages *Packages, files *store.Store, importer *Importer, identity *mtls.Identity, options ServerOptions) *grpc.Server {
 	policy := rpcPolicy()
 	server := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+		grpc.MaxRecvMsgSize(contract.MaxMessageBytes),                       // Vừa một phần 4 MiB cộng danh tính người gọi; mặc định của gRPC thiếu chỗ cho phần sau.
 	)
-	updatev1.RegisterPackageAdminServiceServer(server, newServer(packages, files, options))
+	updatev1.RegisterPackageAdminServiceServer(server, newServer(packages, files, importer, options))
 	return server
 }
 

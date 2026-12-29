@@ -19,8 +19,11 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/apigateway"
 )
 
-// packagesClient giả Update Service: ghi lại yêu cầu cuối, trả câu trả lời đặt sẵn.
+// packagesClient giả Update Service: ghi lại yêu cầu cuối, trả câu trả lời đặt sẵn. RPC về
+// lượt tải lên không giả ở đây (uploadsClient), nên gọi tới là panic.
 type packagesClient struct {
+	updatev1.PackageAdminServiceClient // Các RPC còn lại; để nil.
+
 	in    *updatev1.ListPackagesRequest  // Yêu cầu gần nhất; nil là Gateway chưa gọi.
 	limit time.Duration                  // Hạn còn lại của lời gọi; 0 là Gateway không đặt hạn.
 	out   *updatev1.ListPackagesResponse // Trả cho ListPackages.
@@ -84,7 +87,7 @@ func TestListPackagesJSON(t *testing.T) {
 		"packages":[{"id":"8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90","kind":"rules","name":"windows-co-ban","title":"Luật Windows cơ bản",
 			"version":"1.10.0","min_server_version":"0.6.0","released_at":"2026-12-01T02:00:00.000Z","file_count":3,"total_bytes":4096,
 			"manifest_sha256":"ab","key_ids":["0123456789abcdef"],"imported_by_name":"quan-tri","imported_at":"2026-12-30T02:00:00.000Z",
-			"state":"locked"}]}`, w.Body.String())
+			"state":"locked"}],"uploads":[]}`, w.Body.String())
 	require.Equal(t, "read_only", client.in.GetActor().GetRole())
 	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.in.GetActor().GetUserId())
 	require.NotEmpty(t, client.in.GetRequestId(), "log của Update Service phải nối được với lượt HTTP")
@@ -93,7 +96,7 @@ func TestListPackagesJSON(t *testing.T) {
 	// Kho trống: mảng rỗng, để trang hiện "Chưa có gói nào" thay vì báo lỗi khuôn dạng.
 	w = getPackages(t, packagesReader, &packagesClient{out: &updatev1.ListPackagesResponse{}}, packagesPath)
 	require.Equal(t, http.StatusOK, w.Code)
-	require.JSONEq(t, `{"server_version":"","free_bytes":0,"min_free_bytes":0,"trusted_keys":[],"packages":[]}`, w.Body.String())
+	require.JSONEq(t, `{"server_version":"","free_bytes":0,"min_free_bytes":0,"trusted_keys":[],"packages":[],"uploads":[]}`, w.Body.String())
 }
 
 // TestListPackagesUnavailable: mọi cách Update Service không trả lời được đều là 503 với cùng
@@ -112,6 +115,7 @@ func TestListPackagesUnavailable(t *testing.T) {
 			{Kind: 99, State: updatev1.PackageState_PACKAGE_STATE_AVAILABLE}}}}},
 		{"tình trạng chưa biết", &packagesClient{out: &updatev1.ListPackagesResponse{Packages: []*updatev1.StoredPackage{
 			{Kind: updatev1.StoredPackageKind_STORED_PACKAGE_KIND_AGENT, State: 99}}}}},
+		{"tình trạng lượt chưa biết", &packagesClient{out: &updatev1.ListPackagesResponse{Uploads: []*updatev1.PackageUpload{{State: 99}}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -245,6 +245,16 @@ func TestPackagePermissions(t *testing.T) {
 	action, ok := routeAction("GET", "/api/v1/packages")
 	require.True(t, ok)
 	require.Equal(t, "packages.read", action)
+	for _, route := range [][2]string{ // Mọi tuyến về lượt nhập gói, kể cả tuyến xem tiến độ.
+		{"POST", "/api/v1/package-uploads"},
+		{"PUT", "/api/v1/package-uploads/{upload_id}/content"},
+		{"GET", "/api/v1/package-uploads/{upload_id}"},
+		{"POST", "/api/v1/package-uploads/{upload_id}/cancel"},
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.Equal(t, "packages.write", action, route)
+	}
 	for _, tt := range []struct {
 		action          string // Tên hành động, đúng chuỗi của LLD.
 		analyst, reader bool   // SOC Analyst, Read-only có được làm không; Administrator luôn được.
