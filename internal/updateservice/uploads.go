@@ -30,6 +30,16 @@ const (
 	uploadDone      uploadState = "done"      // Gói đã ở trong kho.
 	uploadFailed    uploadState = "failed"    // Bị từ chối; lý do ở ErrorCode.
 	uploadCancelled uploadState = "cancelled" // Có người huỷ.
+	uploadExpired   uploadState = "expired"   // Quá lâu không có phần mới nên hệ thống huỷ.
+)
+
+const (
+	// uploadIdleLimit là thời gian một lượt được đứng yên trước khi hết hạn: đủ để tìm lại
+	// mạng hay đăng nhập lại, mà một lượt bỏ quên không chặn người khác quá lâu (Đ3).
+	uploadIdleLimit = 2 * time.Hour
+	// uploadKept là thời gian giữ dòng của lượt đã kết thúc. Trang chỉ hiện 10 lượt gần nhất,
+	// còn bằng chứng lâu dài nằm ở kiểm toán.
+	uploadKept = 30 * 24 * time.Hour
 )
 
 // finishedShown là số lượt đã kết thúc mà trang Gói cập nhật hiện.
@@ -66,6 +76,12 @@ func (u upload) full() bool { return u.Received == u.Size }
 
 // active cho biết lượt còn chạy. Cả hệ thống mỗi lúc nhiều nhất một lượt như vậy.
 func (u upload) active() bool { return u.State == uploadReceiving || u.State == uploadVerifying }
+
+// idle cho biết lượt đang nhận đã đứng yên đủ lâu để hết hạn. now là giờ của dịch vụ, cùng
+// đồng hồ đã ghi UpdatedAt; đồng hồ lùi thì hiệu âm và lượt chưa hết hạn.
+func (u upload) idle(now time.Time) bool {
+	return u.State == uploadReceiving && now.Sub(u.UpdatedAt) >= uploadIdleLimit
+}
 
 // nextPart là cỡ mà phần kế tiếp phải có: PartBytes, hoặc phần còn lại khi ít hơn.
 func (u upload) nextPart() int64 { return min(contract.PartBytes, u.Size-u.Received) }
@@ -187,6 +203,40 @@ func lockUpload(ctx context.Context, tx *sql.Tx, id uuid.UUID) (upload, error) {
 // lượt vì cả hệ thống mỗi lúc chỉ có một lượt đang chạy.
 func (p *Packages) verifying(ctx context.Context) (upload, error) {
 	return oneUpload(p.db.QueryRowContext(ctx, `SELECT `+uploadColumns+` FROM package_upload WHERE state = 'verifying'`))
+}
+
+// receiving trả lượt đang nhận dở, không khoá; errUploadNotFound khi không có.
+func (p *Packages) receiving(ctx context.Context) (upload, error) {
+	return oneUpload(p.db.QueryRowContext(ctx, `SELECT `+uploadColumns+` FROM package_upload WHERE state = 'receiving'`))
+}
+
+// activeUploads trả mã của các lượt còn chạy. Trả lỗi của PostgreSQL.
+func (p *Packages) activeUploads(ctx context.Context) (map[uuid.UUID]bool, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT upload_id FROM package_upload WHERE state IN ('receiving', 'verifying')`)
+	if err != nil {
+		return nil, fmt.Errorf("đọc lượt đang chạy: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // Lỗi đọc đã có rows.Err bên dưới.
+	out := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("đọc lượt đang chạy: %w", err)
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("đọc lượt đang chạy: %w", err)
+	}
+	return out, nil
+}
+
+// forgetUploads xoá dòng của các lượt đã kết thúc trước giờ before. Trả lỗi của PostgreSQL.
+func (p *Packages) forgetUploads(ctx context.Context, before time.Time) error {
+	if _, err := p.db.ExecContext(ctx, `DELETE FROM package_upload WHERE state NOT IN ('receiving', 'verifying') AND updated_at < $1`, before); err != nil {
+		return fmt.Errorf("xoá các lượt tải lên cũ: %w", err)
+	}
+	return nil
 }
 
 // oneUpload đọc kết quả một dòng. Trả errUploadNotFound khi không có dòng nào.

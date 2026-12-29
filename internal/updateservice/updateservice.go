@@ -2,8 +2,9 @@
 // Agent, bộ nhận diện, gói luật) và khoá công khai để kiểm gói. API Gateway gọi nó qua
 // gRPC; Agent tải gói thẳng từ Agent Gateway, không qua đây.
 //
-// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật và nhập gói.
-// Soát kho, xoá gói và báo cho Agent Management, Detection engine là các phần sau.
+// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói và
+// soát kho. Khoá gói khi gỡ khoá ký, xoá gói và báo cho Agent Management, Detection engine là
+// các phần sau.
 package updateservice
 
 import (
@@ -84,8 +85,9 @@ func (cfg Config) validate() error {
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → đọc khoá công
 // khai → mở kho gói → nạp danh tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng
-// gửi kiểm toán → mở cổng gRPC → đăng ký kiểm tra sẵn sàng → chạy cổng gRPC tới khi có
-// tín hiệu dừng.
+// gửi kiểm toán → giữ cổng gRPC → đăng ký kiểm tra sẵn sàng → tính lại tình trạng các gói →
+// chạy cổng gRPC tới khi có tín hiệu dừng. Lượt nhận dở và thư mục cần băm được làm nốt sau
+// khi cổng đã mở (06.20 mục 7.4).
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -184,12 +186,17 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { checkBus(ctx, bus, rt.Log) })
 	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ trong database, không ảnh hưởng trang.
 	workers.Go(func() { auditCopies.Run(ctx) })
-	// Lượt nhận đủ trước khi dịch vụ dừng được làm nốt ngay lúc khởi động.
 	workers.Go(func() { importer.Run(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())
 	})
+	// Chỉ đọc phần đầu và cỡ tệp nên xong rất nhanh. Chờ để trang không hiện "dùng được" cho gói
+	// đã mất tệp trong lúc dịch vụ dừng.
+	select {
+	case <-importer.Ready():
+	case <-ctx.Done(): // Serve ở dưới trả về ngay.
+	}
 	rt.Health.MarkReady()
 	rt.Log.Info("Update Service sẵn sàng", "grpc_addr", listener.Addr().String())
 

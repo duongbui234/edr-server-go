@@ -1,6 +1,6 @@
 package updateservice
 
-// Kiểm toán và số đo của việc nhập gói (06.20 mục 10 và 14).
+// Kiểm toán và số đo của việc nhập gói và soát kho (06.20 mục 10 và 14).
 
 import (
 	"context"
@@ -21,11 +21,17 @@ import (
 const (
 	auditImport       = "package.import"        // Gói vào kho, hoặc bị từ chối kèm mã lý do.
 	auditUploadCancel = "package.upload_cancel" // Huỷ lượt đang nhận.
-	auditMissing      = "package.missing"       // Hệ thống thấy gói trong kho hỏng.
+	auditMissing      = "package.missing"       // Hệ thống thấy gói trong kho thiếu hoặc hỏng tệp.
+	auditRecover      = "package.recover"       // Gói thiếu tệp nay đủ lại.
+	auditAdopt        = "package.adopt"         // Hệ thống nhận lại một gói có thư mục mà không có dòng.
 
 	auditEventType     = "update_package" // Nhóm sự kiện của dịch vụ này.
 	auditPackageObject = "package"        // Đối tượng là gói trong kho, ID là package_id.
 	auditUploadObject  = "package_upload" // Đối tượng là lượt tải lên: gói chưa bao giờ vào kho.
+
+	// reasonUploadExpired là mã lý do của lượt quá uploadIdleLimit không có phần mới. Chỉ có ở
+	// kiểm toán: trên trang, lượt đó có tình trạng riêng.
+	reasonUploadExpired = "UPLOAD_EXPIRED"
 )
 
 // packageAudit là audit_events.details của gói. Trường nào chưa biết thì vắng.
@@ -37,7 +43,7 @@ type packageAudit struct {
 	KeyIDs          []string             `json:"key_ids,omitempty"`          // Khoá đã ký đúng.
 	FileName        string               `json:"file_name,omitempty"`        // Tên tệp người dùng chọn.
 	SizeBytes       int64                `json:"size_bytes,omitempty"`       // Cỡ cả tệp .edrpkg.
-	Detail          string               `json:"detail,omitempty"`           // Phần thay đổi của lý do từ chối, ví dụ tên tệp sai.
+	Detail          string               `json:"detail,omitempty"`           // Phần thay đổi: tên tệp sai hoặc thiếu; với package.adopt là chỗ tìm thấy thư mục.
 	AlreadyStored   bool                 `json:"already_stored,omitempty"`   // Kho đã có sẵn đúng gói này.
 	SignaturesAdded bool                 `json:"signatures_added,omitempty"` // Gói có sẵn được thêm chữ ký số.
 	Replaced        string               `json:"replaced,omitempty"`         // package_id của lần nhập trước mà lượt này thay.
@@ -51,7 +57,8 @@ type packageAudit struct {
 //   - keys:    mã khoá đã ký đúng; rỗng khi gói bị từ chối trước khi biết.
 //   - details: phần riêng của kết quả; các trường chung được điền thêm ở đây.
 //
-// Lượt failed thành bản ghi thất bại mang ErrorCode; tình trạng khác là thành công.
+// Lượt failed thành bản ghi thất bại mang ErrorCode, lượt expired mang reasonUploadExpired;
+// tình trạng khác là thành công.
 func uploadAudit(u upload, keys []packagecontract.KeyID, details packageAudit) audit.Event {
 	details.Kind, details.Name, details.Version = u.Kind, u.Name, u.Version
 	details.ContentID = hex.EncodeToString(u.ManifestSHA256)
@@ -76,10 +83,43 @@ func uploadAudit(u upload, keys []packagecontract.KeyID, details packageAudit) a
 	if u.PackageID != uuid.Nil {
 		event.ObjectType, event.ObjectID = auditPackageObject, u.PackageID.String()
 	}
-	if u.State == uploadFailed {
+	switch u.State {
+	case uploadFailed:
 		event.Outcome, event.ReasonCode = "failure", u.ErrorCode
+	case uploadExpired:
+		event.Outcome, event.ReasonCode = "failure", reasonUploadExpired
 	}
 	return event
+}
+
+// systemAudit dựng bản ghi về việc hệ thống tự làm với một gói trong kho, không ai bấm gì.
+//
+// Tham số:
+//   - action:  auditMissing, auditRecover hoặc auditAdopt.
+//   - id:      package_id của gói.
+//   - request: lượt HTTP đã làm lộ ra; lượt soát tự làm thì truyền một UUID mới, vì cột này
+//     bắt buộc.
+//   - now:     giờ ghi.
+//   - details: gói nào, và tệp nào hỏng.
+func systemAudit(action string, id, request uuid.UUID, now time.Time, details packageAudit) audit.Event {
+	return audit.Event{
+		OccurredAt: now,                // Giờ của dịch vụ.
+		EventType:  auditEventType,     // Như mọi việc trên kho gói.
+		ActorType:  "system",           // Trang Kiểm toán ghi "Hệ thống".
+		ActorID:    Name,               // Dịch vụ này.
+		Action:     action,             // Việc đã làm.
+		ObjectType: auditPackageObject, // Gói trong kho.
+		ObjectID:   id.String(),        // Lần nhập nào.
+		Outcome:    "success",          // Việc ghi nhận đã làm xong.
+		RequestID:  request,            // Nối với lượt nhập, nếu có.
+		Details:    details.encode(),   // Đủ để đối chiếu với bên phát hành.
+	}
+}
+
+// audit là phần chi tiết chung của mọi bản ghi về gói này. detail là phần thay đổi.
+func (l livePackage) audit(detail string) packageAudit {
+	return packageAudit{Kind: l.Kind, Name: l.Name, Version: l.Version,
+		ContentID: hex.EncodeToString(l.ManifestSHA256), KeyIDs: l.KeyIDs, Detail: detail}
 }
 
 // encode đổi sang JSON. Struct chỉ có chuỗi, số và bool nên Marshal không lỗi.
@@ -88,11 +128,12 @@ func (d packageAudit) encode() json.RawMessage {
 	return data
 }
 
-// importMetrics là các số đo về nhập gói. Mọi nhãn lấy từ tập giá trị cố định.
+// importMetrics là các số đo về nhập gói và soát kho. Mọi nhãn lấy từ tập giá trị cố định.
 type importMetrics struct {
 	imports  *prometheus.CounterVec // Lượt đã kết thúc, theo loại gói và kết quả.
 	packages *prometheus.GaugeVec   // Gói đang có, theo loại và tình trạng.
 	verify   prometheus.Histogram   // Thời gian băm một gói.
+	unowned  prometheus.Gauge       // Thư mục không thuộc gói nào còn lại sau lượt soát gần nhất.
 }
 
 // newImportMetrics tạo và đăng ký các số đo vào registry của tiến trình.
@@ -116,7 +157,13 @@ func newImportMetrics(registry prometheus.Registerer) importMetrics {
 			Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 120},
 		}),
 	}
-	registry.MustRegister(m.imports, m.packages, m.verify)
+	// edr_update_unowned_dirs > 0 quá một giờ: có thư mục mà server không tự xử lý được. Log
+	// ghi đường dẫn. Dưới một giờ có thể chỉ là người vận hành đang chép volume vào.
+	m.unowned = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "edr_update_unowned_dirs",
+		Help: "Số thư mục trong kho gói không thuộc gói nào và không được tự xử lý, theo lượt soát gần nhất.",
+	})
+	registry.MustRegister(m.imports, m.packages, m.verify, m.unowned)
 	return m
 }
 
@@ -157,25 +204,14 @@ func (i *Importer) observePackages(ctx context.Context) error {
 	return nil
 }
 
-// markMissing ghi rằng một gói trong kho thiếu hoặc hỏng tệp, cùng bản ghi kiểm toán. tx
-// đang giữ khoá kho và khoá dòng của gói; tệp hỏng đã được dời đi trước đó.
+// markMissing ghi rằng gói live thiếu hoặc hỏng tệp, cùng bản ghi kiểm toán. tx đang giữ khoá
+// kho và khoá dòng của gói; tệp hỏng đã được dời đi trước đó.
 //
-// u là lượt đã phát hiện ra, để nối hai bản ghi; now là giờ ghi. Trả lỗi của PostgreSQL.
-func (i *Importer) markMissing(ctx context.Context, tx *sql.Tx, id uuid.UUID, u upload, file string, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE package SET state = 'missing' WHERE package_id = $1`, id); err != nil {
-		return fmt.Errorf("ghi gói thiếu tệp: %w", err)
+// file là tệp thiếu hoặc hỏng; request là lượt nhập đã làm lộ ra, hoặc một UUID mới. Trả lỗi
+// của PostgreSQL.
+func (i *Importer) markMissing(ctx context.Context, tx *sql.Tx, live livePackage, request uuid.UUID, file string, now time.Time) error {
+	if err := setCondition(ctx, tx, live, stateMissing, live.KeyIDs); err != nil {
+		return err
 	}
-	return i.recorder.Write(ctx, tx, audit.Event{
-		OccurredAt: now,                // Cùng mốc với dòng của lượt.
-		EventType:  auditEventType,     // Như mọi việc trên kho gói.
-		ActorType:  "system",           // Không ai bấm gì: server băm lại và thấy sai.
-		ActorID:    Name,               // Dịch vụ này.
-		Action:     auditMissing,       // Gói ngừng dùng được.
-		ObjectType: auditPackageObject, // Gói trong kho.
-		ObjectID:   id.String(),        // Lần nhập cũ.
-		Outcome:    "success",          // Việc ghi nhận đã làm xong.
-		RequestID:  u.RequestID,        // Lượt nhập đã làm lộ ra.
-		Details: packageAudit{Kind: u.Kind, Name: u.Name, Version: u.Version,
-			ContentID: hex.EncodeToString(u.ManifestSHA256), Detail: file}.encode(),
-	})
+	return i.recorder.Write(ctx, tx, systemAudit(auditMissing, live.ID, request, now, live.audit(file)))
 }
