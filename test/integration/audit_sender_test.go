@@ -369,6 +369,11 @@ func TestAuditSenderStopsWhileBrokerIsSilent(t *testing.T) {
 	require.NotNil(t, read(30*time.Second))
 	require.Eventually(t, func() bool { return d.count(t, `SELECT count(*) FROM audit_outbox`) == 0 },
 		10*time.Second, 100*time.Millisecond)
+	// Mốc đầy đủ đầu tiên đi ngay sau khi lô đầu commit, tức là sau lúc hàng chờ vừa rỗng. Chờ nó lên topic rồi chờ
+	// producer nhận xong xác nhận: làm broker im sớm hơn thì câu trả lời bị nuốt là của mốc, vòng gửi kẹt ở đó và dòng
+	// thứ hai không bao giờ được gửi. Mốc kế cách 10 giây nên không chen vào phần dưới.
+	readAuditMarks(t, broker, "agent-management")(30 * time.Second)
+	require.NoError(t, producer.Flush(t.Context()))
 
 	stalled.Store(true)
 	require.NoError(t, d.createToken(t))
