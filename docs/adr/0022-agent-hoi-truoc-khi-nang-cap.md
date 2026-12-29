@@ -20,4 +20,4 @@ Quyết định này khó đảo ngược: nó nằm trong hợp đồng với A
 
 - Agent Management dừng thì không Máy nào bắt đầu nâng cấp. Chấp nhận được, vì nâng cấp không gấp.
 - Lùi server về bản chưa có phần này cũng dừng mọi việc nâng cấp mà không cần thao tác gì.
-- Đồng hồ của server sau khi khôi phục sang máy khác phải gần đúng. Agent bỏ qua dấu nằm quá xa ở tương lai.
+- Đồng hồ PostgreSQL từng chạy trước rồi được chỉnh lại thì có Máy không chịu hạ cho tới khi giờ thật vượt mốc cũ. Chấp nhận được: sai lệch chỉ dẫn tới không hạ.

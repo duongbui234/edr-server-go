@@ -48,12 +48,12 @@ Xong phần này, người dùng làm được:
 | --- | --- | --- |
 | Đ1 | Nhóm có ba lựa chọn: kế thừa, **Giữ nguyên bản đang chạy**, hoặc một phiên bản (mục 4.1) | Nhóm cha đã đặt đích thì không cách nào miễn cho một nhóm con mà không phải bịa ra một phiên bản |
 | Đ2 | Agent hỏi server ngay trước khi tải và ngay trước khi chuyển sang bản mới; không được đồng ý thì đứng yên (mục 7.1, [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md)) | Máy đã nhận policy mà chưa tải vẫn cài bản vừa bị ngừng. Máy hỏng lúc khởi động không để lại dấu vết nào để đếm |
-| Đ3 | Dấu xác nhận hạ và dấu thử lại là giờ PostgreSQL. Agent chỉ dùng mỗi dấu một lần (mục 10) | Khôi phục database đưa một dấu cũ trở lại, Máy tự hạ |
+| Đ3 | Dấu xác nhận hạ và dấu thử lại là giờ PostgreSQL. Agent chỉ dùng mỗi dấu một lần, và lệnh `restored` xoá mọi dấu xác nhận hạ (mục 10) | Khôi phục database đưa một dấu cũ trở lại, Máy tự hạ |
 | Đ4 | Máy chỉ bị tính là im lặng khi Gateway vẫn hỏi Agent Management đều đặn trong 30 phút đó (mục 9.1) | Server dừng nửa tiếng thì mọi Máy đang cài thành Lỗi, và server tự ngừng một bản tốt |
 | Đ5 | Phiên bản đang ngừng thì không chọn mới cho nhóm nào được, nhưng vẫn **Thử lại** được cho từng Máy (mục 9.3, 9.4) | Không có cách nào thử xem đã sửa xong chưa, ngoài việc mở lại cho mọi Máy |
 | Đ6 | Cho chạy tiếp không thử lại các Máy đã lỗi (mục 9.3) | Vừa bấm chạy tiếp là các Máy lỗi cùng cài lại, và bản đó bị ngừng lần nữa |
 | Đ7 | Quay về phiên bản policy cũ cũng là đặt đích: gói phải còn trong kho, và muốn hạ thì xác nhận lại lúc đó (mục 6.3) | Bấm khôi phục một lịch quét cũ làm cả nhóm hạ phiên bản |
-| Đ8 | Gateway cho tối đa 32 lượt tải cùng lúc, mỗi Agent một lượt, mỗi lượt giữ tối đa 5 phút (mục 11) | Số nhỏ hơn làm đường truyền trống khi Agent chờ; số lớn hơn không nhanh thêm trong phép đo |
+| Đ8 | Gateway cho tối đa 32 lượt tải cùng lúc, mỗi Agent một lượt cho mỗi loại gói, mỗi lượt giữ tối đa 5 phút (mục 11) | Số nhỏ hơn làm đường truyền trống khi Agent chờ; số lớn hơn không nhanh thêm trong phép đo |
 | Đ9 | Quyền mới `agents.retry_upgrade`: Administrator có Máy trong phạm vi. Cho chạy tiếp thì cần `packages.write` phạm vi toàn bộ (mục 13) | Administrator chỉ phụ trách một nhóm không thử lại được Máy của mình, hoặc ngược lại, mở lại được bản lỗi cho cả tổ chức |
 
 ## 2. Ví dụ xuyên suốt
@@ -100,17 +100,19 @@ Không có đích thì Agent không làm gì. Migration không đặt đích cho
 
 Đích đã tính sẵn nằm ở `agent_group_version_target`, một dòng cho mỗi nhóm đang dùng, ghi trong cùng giao dịch với mọi thao tác trên cây nhóm. Hai cột cần nói rõ:
 
-- `decided_at`: lúc nhóm có đích hiện tại. Đích đổi vì bất kỳ thao tác nào (lưu, khoá, quay về, dời nhóm) thì ghi giờ mới. Đích không đổi thì giữ giờ cũ, kể cả khi tính lại lúc khởi động.
-- `downgrade_confirmed_at`: lúc Administrator xác nhận hạ **về đúng đích này**. Chỉ thao tác lưu hoặc quay về có kèm xác nhận mới ghi nó, cho mọi nhóm lấy đích từ nhóm được lưu. Đích đổi mà không kèm xác nhận thì xoá về NULL.
+- `decided_at`: lúc nhóm có đích hiện tại, hoặc lúc bỏ đích. NULL là nhóm chưa từng có quyết định nào. Đích đổi vì bất kỳ thao tác nào (lưu, khoá, quay về, dời nhóm) thì ghi giờ mới. Đích không đổi thì giữ giờ cũ, kể cả khi tính lại lúc khởi động.
+- `downgrade_confirmed_at`: lúc Administrator xác nhận hạ **về đúng đích này**. Chỉ thao tác lưu hoặc quay về có kèm xác nhận mới ghi nó, cho mọi nhóm lấy đích từ nhóm được lưu; giá trị là giờ hiện tại, không sớm hơn `decided_at`. Đích đổi mà không kèm xác nhận thì xoá về NULL.
+
+Xoá nhóm thì xoá dòng đích. Lượt sửa cây lúc khởi động (`group_repair.go`) cũng xoá dòng đích của nhóm đã xoá, và nhóm được dựng lại thì `agent_version_rev = 0` như `list_version`: nhóm trở lại không mang theo đích cũ.
 
 ### 4.2 Nội dung gửi xuống
 
 Mục mới `POLICY_SECTION_AGENT_VERSION = 5`, nội dung `AgentVersionV1` (mục 12.1). Nội dung khác nhau theo từng Agent, vì có hai phần chỉ đúng với riêng nó:
 
-- dấu xác nhận hạ chỉ gửi khi nó có **sau** lần Agent vào nhóm, sau lúc đăng ký và sau lần khôi phục database gần nhất;
+- dấu xác nhận hạ chỉ gửi khi nó có **sau** lần Agent vào nhóm và sau lúc đăng ký;
 - dấu thử lại là của riêng Agent đó.
 
-Nội dung rỗng nghĩa là "không có việc gì": nhóm không có đích, gói không còn trong danh mục, hoặc phiên bản đang ngừng.
+`version` rỗng nghĩa là "không có việc gì": nhóm không có đích, gói không còn trong danh mục, hoặc phiên bản đang ngừng. Khi đó `decided_at` vẫn được gửi, để Agent biết đã có một quyết định mới hơn (mục 10). Cả nội dung rỗng nghĩa là nhóm chưa từng có quyết định nào.
 
 Server ghép nội dung ngay trong câu SQL từ các mảnh Protobuf đã mã hoá sẵn. Protobuf cho phép nối các mảnh của cùng một message, kết quả đọc ra như mã hoá một lần. Nhờ vậy câu so chuỗi băm và câu gửi dùng chung một định nghĩa, và đổi một Agent không phải ghi lại dòng của cả nhóm.
 
@@ -122,9 +124,9 @@ LEFT JOIN package_catalog c ON c.kind = 'agent' AND c.version = t.target -- Vắ
 LEFT JOIN agent_version_halt h ON h.version = t.target AND h.resumed_at IS NULL -- Có dòng khi phiên bản đang ngừng.
 LEFT JOIN agent_upgrade u ON u.agent_id = a.agent_id AND u.version = t.target -- Tiến độ của Agent với đúng đích này.
 CROSS JOIN LATERAL (SELECT
-  -- Xác nhận có trước khi Agent vào nhóm, hoặc trước lần khôi phục, thì không phải dành cho lần chạy này.
-  COALESCE(t.downgrade_confirmed_at > GREATEST(a.enrolled_at, a.group_changed_at,
-    (SELECT max(restored_at) FROM agent_restore_mark)), false) AS confirmed,
+  -- Xác nhận có trước khi Agent vào nhóm hay đăng ký thì không phải dành cho nó. Dấu ở tương lai thì chưa dùng (mục 10).
+  COALESCE(t.downgrade_confirmed_at > GREATEST(a.enrolled_at, a.group_changed_at)
+    AND t.downgrade_confirmed_at <= statement_timestamp(), false) AS confirmed,
   -- Vì sao không gửi đích xuống; NULL là gửi bình thường.
   CASE WHEN t.target IS NULL THEN NULL
        WHEN c.version IS NULL THEN 'package_missing'
@@ -133,8 +135,8 @@ CROSS JOIN LATERAL (SELECT
 ) AS allow
 CROSS JOIN LATERAL (SELECT CASE
   WHEN t.group_id IS NULL THEN NULL -- Nhóm thiếu dòng: chưa biết đích, không gửi gì.
-  WHEN t.target IS NULL OR allow.blocked IS NOT NULL THEN ''::bytea
-  ELSE t.content || '\x1220'::bytea || c.manifest_sha256 -- 0x12 0x20: trường số 2, 32 byte.
+  WHEN t.target IS NULL OR allow.blocked IS NOT NULL THEN t.decided_content -- Chỉ có decided_at.
+  ELSE t.decided_content || t.target_content || '\x1220'::bytea || c.manifest_sha256 -- 0x12 0x20: trường số 2, 32 byte.
     || CASE WHEN allow.confirmed THEN t.downgrade_content ELSE ''::bytea END
     || COALESCE(u.retry_content, ''::bytea) END AS content
 ) AS want
@@ -144,7 +146,16 @@ Chuỗi băm của mục là `sha256(want.content)`. Agent báo đã áp khi đ�
 
 ### 4.3 Tách khỏi trạng thái policy chung
 
-Mục này chỉ thêm vào phép nối của đường gửi (`policyTargets`), không vào `machinePolicyJoin`. Vì vậy nó không làm Máy thành "Đang chờ áp dụng", "chậm" hay "Agent chưa hỗ trợ" ở phần policy chung, và không vào số đo thời gian áp policy (Q33). Trong mã, tách `policySources` thành danh sách dùng để gửi và danh sách tính trạng thái; bộ nhận diện sau này vào đúng danh sách thứ nhất.
+Mục này chỉ tham gia **đường gửi**, không tham gia chỗ nào tính trạng thái. Vì vậy nó không làm Máy thành "Đang chờ áp dụng", "chậm" hay "Agent chưa hỗ trợ" ở phần policy chung (Q33).
+
+Hiện `policySources` sinh ra cả hai phép nối, và `policyTargets` không chỉ dùng để gửi. Ticket 09 tách nó làm hai danh sách:
+
+| Danh sách | Nơi dùng |
+| --- | --- |
+| Gửi, gồm cả phiên bản Agent đích | `takePolicy`, `openPolicySections`, `CheckSessions` |
+| Trạng thái, giữ bốn mục như nay | `machinePolicyJoin`, từng mục ở chi tiết Máy (`machines.go`), thời gian áp policy (`policyApplyWait`), số mục lỗi (`policy_metrics.go`) |
+
+Bộ nhận diện sau này vào danh sách thứ nhất.
 
 `agent_policy` vẫn giữ một dòng cho mục này: `supported` cho biết Agent có hỗ trợ không, `applied_digest` để không gửi lại nội dung cũ. Agent khai mục 5 mà `agent_version` không phải ba số thì coi như chưa hỗ trợ, vì không so được phiên bản.
 
@@ -156,16 +167,16 @@ Bảng `agent_upgrade`, khoá là (Agent, phiên bản). Không có dòng nghĩa
 
 | Trạng thái | Nghĩa | Vào từ | Ai ghi |
 | --- | --- | --- | --- |
-| `waiting` | Đã có lần thử, đang chờ | Agent bỏ việc đang tải; Administrator bấm Thử lại; phiên mới mở mà Agent không còn tải | Báo cáo, phiên, Thử lại |
-| `downloading` | Đã được phép tải | `waiting`, `held`, chưa có dòng, `upgraded` của lần trước | Báo cáo |
-| `restarting` | Đã được phép chuyển ngăn | `downloading`; cũng nhận từ mọi trạng thái trừ `failed` có lý do Agent tự báo | Báo cáo |
+| `waiting` | Đã có lần thử, đang chờ | Agent bỏ việc đang làm; bị từ chối ở mục 7.2; Administrator bấm Thử lại | Báo cáo, phiên, Thử lại |
+| `downloading` | Đã được phép tải | Mọi trạng thái, trừ `failed` mà Agent biết mình lỗi | Báo cáo, phiên |
+| `restarting` | Đã được phép chuyển ngăn | Như `downloading` | Báo cáo, phiên |
 | `upgraded` | Agent đã mở phiên với đúng phiên bản này | Mọi trạng thái | Chỉ phiên |
-| `failed` | Có lý do ở `reason` | Mọi trạng thái, trừ khi Agent đang chạy chính bản đó | Báo cáo, phiên, lượt quét im lặng |
+| `failed` | Có lý do ở `reason` | Mọi trạng thái, trừ khi Agent đang chạy chính bản đó | Báo cáo, phiên, vòng quét im lặng |
 | `held` | Agent không chịu hạ (mục 10) | Mọi trạng thái trừ `failed` | Báo cáo, phiên |
 
-Chỉ `upgraded` và `failed` là kết quả, và chỉ hai trạng thái này có `finished_at`. Cột đó là mốc đếm của tự ngừng.
+Chỉ `upgraded` và `failed` là kết quả, và chỉ hai trạng thái này có `finished_at`. Cột `counted` cho biết kết quả có được tính vào tự ngừng không: có khi nó kết thúc một lần thử mà server đã cho phép, tức dòng đang là `downloading` hay `restarting` ngay trước đó. Lỗi cũ Agent nhắc lại, hay bản được cài tay, thì ghi để xem nhưng không đếm. Sửa một kết quả đã có thì giữ nguyên `counted`.
 
-Gửi lại policy, nối lại hay khởi động lại Agent Management không đụng bảng này. Đó là cách giải điểm (c) của spec: đường gửi chỉ biết "Agent đã nhận đích chưa", còn tiến độ do Agent báo và phiên bản khai trong `Hello` quyết định.
+Gửi lại policy, nối lại hay khởi động lại Agent Management không đưa tiến độ về đầu. Đó là cách giải điểm (c) của spec: đường gửi chỉ biết "Agent đã nhận đích chưa", còn tiến độ do Agent báo và phiên bản khai trong `Hello` quyết định.
 
 ### 5.2 Trạng thái hiện trên trang
 
@@ -176,11 +187,13 @@ Xét từ trên xuống, dừng ở dòng đúng đầu tiên. Phiên bản so t
 | Nhóm không có đích | Để trống |
 | Bản đang chạy bằng đích | Đã lên |
 | Agent đã mở phiên mà chưa khai mục 5 | Agent chưa hỗ trợ |
-| Bản đang chạy cao hơn đích, và chưa có xác nhận áp dụng cho Agent này hoặc dòng là `held` | Cao hơn đích |
+| Bản đang chạy cao hơn đích, và chưa có xác nhận áp dụng cho Agent này, hoặc Agent đã báo `held` **sau** lần xác nhận đó | Cao hơn đích |
 | Dòng là `failed`, `restarting`, `downloading` | Lỗi, Chờ khởi động lại, Đang tải |
 | Còn lại | Đang chờ |
 
 "Đang chờ" và "Đang tải" kèm thêm lý do khi `allow.blocked` khác NULL: "phiên bản đang ngừng" hoặc "gói không còn trong kho".
+
+Đồng hồ sai làm một dấu xác nhận chưa dùng được thì Máy ở lại "Cao hơn đích", và trang ghi "đã xác nhận lúc …, chưa áp dụng cho Máy này".
 
 Dashboard tính một Máy chưa lên đích quá 7 ngày (Q24) từ mốc muộn nhất trong `decided_at`, `group_changed_at` và `enrolled_at`.
 
@@ -200,7 +213,7 @@ Mỗi lần ngừng là một dòng mới, nên bảng này cũng là lịch s�
 `SaveGroupPolicy` thêm phần `agent_version` và cờ `confirm_downgrade`. Vắng phần này là giữ nguyên, nên Console bản cũ không xoá nhầm. Trong giao dịch đang giữ khoá cây nhóm ([LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md)):
 
 1. Kiểm khuôn phiên bản và `expected_version` như các mục khác.
-2. Khi thiết đặt là một phiên bản: `SELECT manifest_sha256 FROM package_catalog WHERE kind = 'agent' AND version = $1 FOR SHARE`. Không có dòng nào thì từ chối `AGENT_VERSION_UNAVAILABLE`. Bản xem trước chạy trong giao dịch chỉ đọc nên không có `FOR SHARE`.
+2. Khi thiết đặt là một phiên bản **khác** với thiết đặt đang có, hoặc có `confirm_downgrade`: `SELECT manifest_sha256 FROM package_catalog WHERE kind = 'agent' AND version = $1 FOR SHARE`. Không có dòng nào thì từ chối `AGENT_VERSION_UNAVAILABLE`. Bản xem trước chạy trong giao dịch chỉ đọc nên không có `FOR SHARE`. Phiên bản không đổi thì không kiểm: gói bị khoá không được chặn việc sửa lịch quét hay ổ khoá, và đích đang dùng thì vốn không xoá được.
 3. Phiên bản **khác** với thiết đặt đang có mà đang bị ngừng thì từ chối `AGENT_VERSION_HALTED` (Đ5).
 4. Có `confirm_downgrade` thì thiết đặt phải là một phiên bản, nếu không thì `CONFIRM_DOWNGRADE_NOT_ALLOWED`. Được phép gửi khi đích không đổi: đó là cách xác nhận hạ cho các Máy đang "Cao hơn đích".
 5. Thêm một phiên bản policy, ghi dòng ở `agent_group_policy_agent_version`, trỏ `agent_version_rev` tới nó, tính lại đích của các nhóm bên dưới.
@@ -224,7 +237,7 @@ Bản xem trước trả thêm, tính trên Máy hiện hành của mọi nhóm 
 
 ### 6.3 Quay về phiên bản policy cũ
 
-Quay về là một lần đặt đích, nên kiểm như mục 6.1 bước 2 và 3. Hai điểm riêng:
+Quay về là một lần đặt đích, nên kiểm như mục 6.1 bước 2 và 3, gồm cả luật "không đổi thì không kiểm". Hai điểm riêng:
 
 - Phiên bản policy do Agent Management bản cũ lưu thì không có dòng ở `agent_group_policy_agent_version`. Khi đó giữ nguyên thiết đặt đích hiện tại, như `list_version` đang làm với hai danh sách.
 - Cột `downgrade_confirmed` của phiên bản cũ chỉ để xem lại. Muốn hạ thì yêu cầu quay về phải tự mang `confirm_downgrade` (Đ7).
@@ -267,11 +280,11 @@ Kiểm phiên như `ReportPolicy`. Trong một giao dịch: khoá dòng `agent_u
 | Phiên bản Agent đang chạy trong phiên này | Không ghi; mở phiên đã xử lý | false |
 | `retry_at` nhỏ hơn của dòng | Nói về lần thử cũ, không ghi | false |
 | `WAITING`, `HELD` | Ghi, trừ khi dòng là `failed` | false |
-| `FAILED` | Ghi `failed` kèm lý do. Dòng đã `failed` thì chỉ sửa lý do, giữ `finished_at`, để báo lại không đếm hai lần | false |
-| `DOWNLOADING` | Được phép khi: phiên bản là đích, nội dung không rỗng, bản đang chạy thấp hơn đích hoặc có xác nhận áp dụng cho Agent này, và dòng không phải `failed` | true khi được phép |
-| `RESTARTING` | Như trên, riêng dòng `failed` vì im lặng thì vẫn cho: Máy chỉ tắt giữa chừng | true khi được phép |
+| `FAILED` | Ghi `failed` kèm lý do; `counted` theo mục 5.1. Dòng đã `failed` thì chỉ sửa lý do, để báo lại không đếm hai lần | false |
+| `DOWNLOADING`, `RESTARTING` được phép | Phiên bản là đích; `version` trong nội dung không rỗng; bản đang chạy thấp hơn đích, hoặc có xác nhận áp dụng cho Agent này; dòng không phải `failed`, trừ lý do `silent`. Ghi trạng thái, `retry_at`, `from_version`, `reported_at`, xoá `finished_at` | true |
+| `DOWNLOADING`, `RESTARTING` không được phép | Dòng đang `downloading` hay `restarting` thì về `waiting`, vì Agent còn đang hỏi nên chưa làm bước đó. Còn lại không ghi | false |
 
-Không được phép thì không ghi gì. Dòng `failed` chặn `DOWNLOADING` là lớp thứ hai của luật "không tự thử lại": Agent mất trí nhớ về lần lỗi thì server vẫn nhớ.
+Dòng `failed` chặn việc tải là lớp thứ hai của luật "không tự thử lại". Lỗi vì im lặng thì không chặn: Agent nối lại và hỏi tiếp nghĩa là Máy chỉ tắt giữa chừng, chưa hề chạy bản mới.
 
 `detail` là chữ của Agent, làm sạch và cắt như `detail` của policy.
 
@@ -279,9 +292,9 @@ Không được phép thì không ghi gì. Dòng `failed` chặn `DOWNLOADING` l
 
 Sau khi `OpenSession` ghi `agent_version`, trong cùng giao dịch:
 
-1. Dòng có phiên bản bằng bản vừa khai thì thành `upgraded`, `finished_at` là lúc này. Đây là nơi duy nhất ghi "Đã lên". Máy từng bị tính im lặng được sửa ở đây.
-2. `Hello.upgrade` mang việc gần nhất Agent nhớ; xử lý như một báo cáo ở mục 7.2, không trả lời. Nhờ vậy Agent quay về bản cũ báo được lỗi ngay ở phiên đầu, và database lùi thì có lại các Máy lỗi.
-3. Dòng `downloading` hay `restarting` mà `Hello.upgrade` không nhắc tới thì về `waiting`.
+1. Dòng có phiên bản bằng bản vừa khai mà **chưa** là `upgraded` thì thành `upgraded`, `finished_at` là lúc này. Đã là `upgraded` thì không đụng, nếu không mỗi lần nối lại sẽ thành một lần thành công mới và che mất các Máy lỗi. Đây là nơi duy nhất ghi "Đã lên", và cũng là nơi sửa Máy từng bị tính im lặng.
+2. `Hello.upgrade` mang việc gần nhất Agent nhớ; xử lý như một báo cáo ở mục 7.2, không trả lời. Nhờ vậy Agent quay về bản cũ báo được lỗi ngay ở phiên đầu.
+3. Dòng khác mà `Hello.upgrade` không nhắc tới: `downloading` về `waiting`. `restarting` thì Agent đã quên lần đó (đĩa của Máy bị trả về trạng thái cũ sau mỗi lần bật): thành `failed`, lý do `other`, có đếm, nếu phiên bản vẫn là đích; không còn là đích thì về `waiting`. Không có luật này thì Máy như vậy tải và cài lại mãi.
 
 Dữ liệu sai trong `Hello.upgrade` không bao giờ làm hỏng việc mở phiên: bỏ qua và tăng số đo. `agent_version` cũng vậy, như đang làm.
 
@@ -291,32 +304,36 @@ Phần này là hợp đồng cho EDR Agent thật và là việc của `agent-s
 
 ### 8.1 Ghi trên đĩa
 
-Ngoài hai ngăn, để cả bản cũ lẫn bản mới cùng đọc: danh tính, hàng đợi gửi, mốc đã `Ack`, và tệp tiến độ. Bản mới không được đổi khuôn của các tệp này trước khi được coi là chạy tốt, nếu không bản cũ quay về sẽ không đọc được.
+Ngoài hai ngăn, để cả bản cũ lẫn bản mới cùng đọc: danh tính, hàng đợi gửi, mốc đã `Ack`, và tệp tiến độ. Mọi bản phát hành chỉ ghi khuôn mà bản phát hành liền trước còn đọc được, kể cả sau khi đã chạy tốt, vì Administrator có thể hạ bất cứ lúc nào. Muốn bỏ khuôn cũ thì cần hai bản phát hành. Hạ xuống xa hơn một bản thì ghi chú phát hành phải nói có được không.
 
 | Trong tệp tiến độ | Dùng để |
 | --- | --- |
 | Nội dung `AgentVersionV1` gần nhất | Làm tiếp khi chưa nối được server |
-| `seen_at`: `decided_at` lớn nhất từng thấy | Nhận ra đích cũ hơn sau khôi phục database (mục 10) |
+| `seen_at`: `decided_at` lớn nhất từng thấy, kể cả khi `version` rỗng | Nhận ra đích cũ hơn sau khôi phục database (mục 10) |
 | `used_confirm_at`: dấu xác nhận hạ gần nhất đã dùng | Không dùng lại |
 | Lịch: phiên bản, `retry_at`, giờ bắt đầu | Nối lại không chọn giờ khác |
 | Các phiên bản đã lỗi, tối đa 16, kèm `retry_at` và lý do | Không tự thử lại |
 | Việc gần nhất: trạng thái, lỗi | Điền `Hello.upgrade` |
 
-Ghi tệp tạm, `fsync`, rồi đổi tên. Ghi không được thì không bắt đầu, báo `FAILED` với `STORAGE`.
+Agent tạo tệp này ở phiên đầu tiên nó khai mục 5. Chưa có tệp mà nội dung đầu tiên đã mang dấu xác nhận hạ thì coi dấu đó là đã dùng: dấu có trước khi bản này biết tự nâng cấp, và người cài tay bản đang chạy không muốn nó bị hạ.
 
-### 8.2 Quyết định khi có nội dung mới
+Một phiên bản chạy tốt thì ra khỏi danh sách đã lỗi. Ghi tệp tạm, `fsync`, rồi đổi tên. Ghi không được thì không bắt đầu, báo `FAILED` với `STORAGE`.
+
+### 8.2 Quyết định
+
+Chạy khi có nội dung mới, và mỗi lần Agent khởi động xong. Trước hết `seen_at` lấy giá trị lớn hơn giữa nó và `decided_at`. Rồi xét `version`:
 
 1. Rỗng: bỏ lịch, dừng tải nếu đang tải và báo `WAITING`. Giữ phần đã tải.
 2. Bằng bản đang chạy: xong. Có dấu xác nhận hạ thì ghi vào `used_confirm_at`, để dấu đó không còn dùng được khi có người cài tay một bản cao hơn.
 3. Thấp hơn bản đang chạy: theo mục 10. Không được hạ thì báo `HELD`.
-4. Phiên bản này đã lỗi và `retry_at` không lớn hơn của lần lỗi: không làm gì.
+4. Đã lỗi, và `retry_at` không lớn hơn của lần lỗi: báo lại `FAILED` với lý do đã nhớ. Server có thể đã mất dòng đó, và không có dòng `failed` thì trang không cho bấm Thử lại.
 5. Còn lại: đã có lịch cho đúng phiên bản và `retry_at` này thì giữ. Chưa có thì chọn giờ ngẫu nhiên trong `jitter_seconds`; lần thử lại thì bắt đầu ngay.
 
 Khi khởi động mà giờ bắt đầu đã qua hơn 5 phút và chưa tải gì, Agent chọn lại trong 5 phút tới. Không có luật này thì cả văn phòng nhận đích lúc 17:55, tắt máy, rồi cùng tải lúc 8 giờ sáng.
 
 ### 8.3 Tải và cài
 
-1. Hỏi `DOWNLOADING`. Được thì làm các bước kiểm ở [06.20 mục 4.3](20-update-service.md#43-agent-kiểm-những-gì). `manifest_sha256` trong nội dung phải khớp với `package.manifest` vừa tải.
+1. Hỏi `DOWNLOADING`. Được thì làm các bước kiểm ở [06.20 mục 4.3](20-update-service.md#43-agent-kiểm-những-gì). `manifest_sha256` là **mã nội dung** của gói: SHA-256 của phần manifest nằm bên trong `package.manifest`, không phải của cả tệp, vì cả tệp còn có các chữ ký số và đổi khi gói được ký thêm.
 2. Mất mạng, 5xx, 404: thử lại, chờ 5 giây rồi tăng dần tới 5 phút, có xê dịch ngẫu nhiên. 503 có `Retry-After`: chờ đúng số đó, **không** nhân đôi (mục 11). Các lỗi này không bao giờ thành `FAILED`; trang vẫn hiện Đang tải.
 3. Sai chữ ký số, sai mã băm sau hai lần tải lại từ đầu, hoặc `manifest_sha256` không khớp: xoá phần đã tải, báo `FAILED` với `PACKAGE_INVALID`. Bản đang chạy không bị đụng tới.
 4. Cài vào ngăn trống. Không được thì `INSTALL_FAILED`.
@@ -330,7 +347,7 @@ Bản mới được coi là chạy tốt khi đọc được danh tính, hàng 
 
 Quay về ngăn cũ khi:
 
-- tiến trình tắt 3 lần trước khi chạy tốt;
+- tiến trình tắt bất thường 3 lần trước khi chạy tốt. Tắt máy, khởi động lại Windows hay dừng dịch vụ thì không tính: laptop mang về nhà có thể tắt nhiều lần trước khi gặp lại server;
 - server đóng phiên với `PROTOCOL_ERROR`;
 - nối TCP được mà 10 phút liền không nhận được `HelloResult`, trừ khi server trả `SERVER_UNAVAILABLE` hay `SERVER_SHUTDOWN`: lúc đó lỗi ở server, tiếp tục chờ.
 
@@ -347,15 +364,16 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
-Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, làm bốn việc dưới đây theo thứ tự. Việc này lỗi không chặn việc sau.
+Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau.
 
 ### 9.1 Máy im lặng
 
-Dòng `restarting` quá 30 phút kể từ lần được phép gần nhất thì thành `failed`, lý do `silent`. Chỉ chạy khi chính bản Agent Management này đã nhận `ListRevokedCertificates` từ Gateway đều đặn 30 phút liền, không khoảng nào quá 2 phút (Đ4). Gateway hỏi câu đó mỗi 10 giây, nên nó là dấu hiệu Gateway còn sống và còn nói chuyện được. Khoảng này nằm trong bộ nhớ, khởi động lại thì đếm lại từ đầu. Có hai bản Agent Management thì bản nào được Gateway hỏi sẽ làm.
+Dòng `restarting` quá 30 phút kể từ lần được phép gần nhất thì thành `failed`, lý do `silent`. Chỉ chạy khi chính bản Agent Management này đã nhận `ListRevokedCertificates` từ Gateway đều đặn 30 phút liền, không khoảng nào quá 2 phút (Đ4). Gateway hỏi câu đó mỗi 10 giây, nên nó là dấu hiệu Gateway còn sống và còn nói chuyện được. Khoảng này nằm trong bộ nhớ, khởi động lại thì đếm lại từ đầu. Có hai bản Agent Management thì bản nào được Gateway hỏi sẽ làm. Người vận hành đặt chu kỳ hỏi của Gateway quá 2 phút thì việc này không bao giờ chạy; số đo `…_upgrade_silence_watch_seconds` ở mục 17 cho thấy điều đó.
 
 ```sql
 UPDATE agent_upgrade u
 SET state = 'failed', reason = 'silent', detail = NULL, -- Không có lời giải thích nào từ Agent.
+    counted = true, -- Server đã cho phép lần này, và nó không ra kết quả.
     finished_at = statement_timestamp(), changed_at = statement_timestamp()
 FROM (SELECT agent_id, version FROM agent_upgrade
       WHERE state = 'restarting' AND reported_at < statement_timestamp() - interval '30 minutes'
@@ -376,6 +394,7 @@ FROM (
   FROM agent_upgrade u
   JOIN agent a ON a.agent_id = u.agent_id AND a.lifecycle IN ('active', 'lost') -- Mỗi Máy chỉ có một bản cài hiện hành.
   WHERE u.finished_at > statement_timestamp() - interval '24 hours' -- Chỉ upgraded và failed có finished_at.
+    AND u.counted -- Bỏ lỗi cũ Agent nhắc lại và bản cài tay (mục 5.1).
     AND u.finished_at > COALESCE((SELECT max(p.resumed_at) FROM agent_version_halt p WHERE p.version = u.version), '-infinity')
   GROUP BY u.version
 ) AS r
@@ -394,7 +413,7 @@ Máy đã được phép chuyển ngăn trước đó thì đi tới cùng. Kế
 
 **Cảnh báo.** Dòng có `alert_published_at` trống là một cảnh báo chờ gửi. Bộ gửi khoá dòng bằng `FOR UPDATE SKIP LOCKED`, ghi `alert.raw`, đợi broker xác nhận rồi điền cột. Dừng giữa hai bước thì gửi lại với cùng `occurrence_id` là `halt_id`, Alert Management bỏ trùng. Không dùng `agent_alert_outbox` vì bảng đó buộc có Máy, và bản Agent Management cũ gặp dòng không có Máy thì kẹt cả hàng.
 
-Cảnh báo loại `agent.upgrade_halted`, mức Cao, điểm 70, thực thể `edr.agent_version`, không gắn Máy. Rule ID cố định của nó vào `GlobalRuleIDs()` để tài khoản chỉ có phạm vi một nhóm cũng thấy.
+Cảnh báo loại `agent.upgrade_halted`, tên "Phiên bản Agent bị ngừng vì nhiều Máy lỗi", mô tả "Từ 5 Máy và hơn 20% số Máy đã thử bị lỗi trong 24 giờ, nên server không đưa phiên bản này xuống nữa. Các Máy lỗi vẫn chạy bản cũ, trừ Máy không nối lại. Mở trang Gói cập nhật để xem lý do của từng Máy rồi mới cho chạy tiếp." Mức Cao, điểm 70, thực thể `edr.agent_version` có giá trị `1.1.0 (lần 2)`, số lần là số dòng ngừng của phiên bản đó tính tới dòng này, không gắn Máy. Phải có số lần: Alert Management gộp cảnh báo cùng luật, cùng thực thể trong 24 giờ, nên lần ngừng thứ hai trong ngày sẽ nhập vào cảnh báo mà SOC đã đóng. Rule ID cố định của nó vào `GlobalRuleIDs()` để tài khoản chỉ có phạm vi một nhóm cũng thấy.
 
 ### 9.3 Cho chạy tiếp
 
@@ -404,7 +423,7 @@ Nội dung trở lại như trước khi ngừng. Agent đã bỏ lịch nên ch
 
 ### 9.4 Thử lại một Máy
 
-`RetryUpgrade(machine_id, agent_id, version)`: khoá dòng, đòi trạng thái `failed` và phiên bản vẫn là đích còn trong danh mục, nếu không thì `UPGRADE_NOT_FAILED` hoặc `AGENT_VERSION_UNAVAILABLE`. Đặt `retry_at` là giờ PostgreSQL cắt tới mili giây, và lớn hơn cả giá trị cũ lẫn `halted_at` đang mở ít nhất 1 ms, phòng khi đồng hồ PostgreSQL vừa lùi; ghi `retry_content`; về `waiting`; xoá `finished_at` nên lần lỗi cũ không còn bị đếm. Ghi kiểm toán rồi phát `POLICY_CHANGED` cho đúng Agent đó.
+`RetryUpgrade(machine_id, agent_id, version)`: khoá dòng, đòi trạng thái `failed` và phiên bản vẫn là đích còn trong danh mục, nếu không thì `UPGRADE_NOT_FAILED` hoặc `AGENT_VERSION_UNAVAILABLE`. Đặt `retry_at` là giờ PostgreSQL cắt tới mili giây, và lớn hơn cả giá trị cũ lẫn `halted_at` đang mở ít nhất 1 ms, phòng khi đồng hồ PostgreSQL vừa lùi; ghi `retry_content`; về `waiting`; xoá `finished_at` và `counted` nên lần lỗi cũ không còn bị đếm. Ghi kiểm toán rồi phát `POLICY_CHANGED` cho đúng Agent đó.
 
 Chỉ nội dung của Agent này đổi, nên Máy khác không nhận gì mới. Thử lại được cả khi phiên bản đang ngừng (Đ5), vì `retry_at` mới muộn hơn `halted_at`.
 
@@ -423,7 +442,7 @@ Hạ phiên bản chỉ xảy ra khi **cả hai** bên đồng ý.
 - `c.downgrade_confirmed_at` lớn hơn `used_confirm_at`: dấu này chưa dùng;
 - `c.downgrade_confirmed_at` không nhỏ hơn `seen_at` (đã tính cả `c.decided_at`): không có quyết định nào mới hơn dấu này.
 
-Mọi giờ ở đây do PostgreSQL ghi, cắt tới mili giây, nên so thẳng được. Khôi phục database sang máy có đồng hồ khác thì có thể còn dấu nằm ở tương lai: lúc nhận `HelloResult`, Agent kéo `seen_at` và `used_confirm_at` về giờ server nếu chúng vượt quá 5 phút.
+**Khôi phục.** Lệnh `command restored` chạy khi dịch vụ còn dừng ([LLD 9.3](09-03-gui-xuong-agent.md)). Nó làm thêm hai việc trong cùng giao dịch: xoá mọi `downgrade_confirmed_at`, và đưa mọi dòng `downloading`, `restarting` về `waiting` để Máy đang tắt không bị tính im lặng oan. Xoá thẳng thay vì so giờ, vì máy chủ mới có thể có đồng hồ khác.
 
 | Tình huống | Kết quả |
 | --- | --- |
@@ -431,13 +450,18 @@ Mọi giờ ở đây do PostgreSQL ghi, cắt tới mili giây, nên so thẳng
 | Chuyển Máy chạy 1.1.0 vào nhóm có đích 1.0.0 đã xác nhận từ trước | Server không gửi dấu, vì `group_changed_at` muộn hơn. "Cao hơn đích" |
 | Dời cả nhóm sang nhóm cha có đích thấp hơn | Đích đổi nên dấu bị xoá. "Cao hơn đích" |
 | Đã hạ, rồi có người cài tay 1.1.0 | Agent đã dùng dấu đó. `HELD`, "Cao hơn đích" |
-| Khôi phục database về lúc đích là 1.0.0, có chạy lệnh `restored` | Server không gửi dấu nào có trước lần khôi phục. "Cao hơn đích" |
-| Như trên nhưng quên chạy lệnh, và bản sao có dấu xác nhận cũ | Agent thấy `seen_at` muộn hơn dấu. `HELD`, "Cao hơn đích" |
+| Khôi phục database về lúc đích là 1.0.0, có chạy lệnh `restored` | Không còn dấu nào. "Cao hơn đích" |
+| Như trên nhưng quên chạy lệnh, và bản sao có dấu xác nhận cũ | Agent đã thấy một quyết định muộn hơn, kể cả "Giữ nguyên" hay một đích đang ngừng, thì `HELD`. Agent tắt suốt từ lúc xác nhận nên chưa thấy quyết định nào sau đó thì **vẫn hạ**: chỉ lệnh `restored` chặn được |
 | Khôi phục lúc một lần hạ đang dở | Máy chưa hạ thì dừng lại, hiện "Cao hơn đích"; Administrator xác nhận lại |
+
+**Đồng hồ.** Mọi giờ ở đây do PostgreSQL ghi và so, cắt tới mili giây. Đồng hồ sai thì chỉ được dẫn tới **không hạ**:
+
+- Dấu nằm ở tương lai thì câu ở mục 4.2 chưa dùng. Quá 5 phút ở tương lai thì vòng quét, và lần tính lại lúc khởi động, xoá dấu đó và kéo `decided_at` về hiện tại, sau khi lấy khoá cây nhóm. Không để nó tự có hiệu lực khi giờ thật tới nơi.
+- Agent không kéo `seen_at` và `used_confirm_at` theo đồng hồ nào cả. Đồng hồ PostgreSQL từng chạy trước một ngày rồi được chỉnh lại thì Máy nào đã thấy mốc đó sẽ không hạ trong một ngày. Cần gấp thì cài tay.
 
 **Khôi phục về lúc đích còn cao hơn** là chiều ngược lại: hôm nay đã hạ từ 1.1.0 về 1.0.0, khôi phục bản sao hôm qua thì đích lại là 1.1.0 và Máy lên lại 1.1.0. Đó là nâng cấp theo đúng đích đang ghi, spec không cấm. Hướng dẫn khôi phục phải nhắc xem lại đích của các nhóm trước khi mở Gateway; xem việc mở 2.
 
-Lần khôi phục cũng làm mất các lần ngừng sau bản sao. Agent lỗi khai lại lỗi ở `Hello`, đủ ngưỡng thì phiên bản lại bị ngừng trong 15 giây. Máy im lặng không khai được nên không đếm lại.
+Lần khôi phục cũng làm mất các lần ngừng sau bản sao. Agent lỗi khai lại lỗi ở `Hello` nên trang có lại danh sách và nút Thử lại, nhưng các lỗi đó không được đếm: server không còn biết bao nhiêu Máy đã lên, đếm riêng Máy lỗi sẽ ngừng nhầm một bản tốt. Bản hỏng thật thì lại bị ngừng sau 5 Máy lỗi mới.
 
 ## 11. Giới hạn lượt tải của Gateway
 
@@ -445,7 +469,7 @@ Lần khôi phục cũng làm mất các lần ngừng sau bản sao. Agent lỗ
 
 - Chỗ đếm sau khi đã kiểm chứng chỉ và đường dẫn, ngay trước khi gửi tệp. `HEAD` và 404 không tính.
 - Hết chỗ thì 503 kèm `Retry-After` ngẫu nhiên 10–30 giây. Ngẫu nhiên ở phía server để cả Agent bản sau không phải nhớ tự làm; Agent chờ đúng số đó.
-- Mỗi Agent một chỗ. Yêu cầu mới của cùng Agent huỷ yêu cầu cũ và nhận chỗ của nó: kết nối cũ thường đã chết mà Gateway chưa biết.
+- Mỗi Agent một chỗ cho mỗi loại gói. Yêu cầu mới của cùng Agent và cùng loại huỷ yêu cầu cũ và nhận chỗ của nó: kết nối cũ thường đã chết mà Gateway chưa biết.
 - Mỗi lần ghi có hạn 30 giây, gia hạn khi ghi được. Agent mất mạng thì chỗ được trả sau tối đa 30 giây.
 - Một yêu cầu giữ chỗ tối đa 5 phút, sau đó Gateway cắt. Agent tải tiếp bằng `Range` ngay. Không có luật này thì 32 Máy có đường truyền rất chậm chặn mọi Máy khác.
 - Trả chỗ bằng `defer`, cả khi `http.ServeContent` hỏng giữa chừng.
@@ -497,12 +521,12 @@ Bản gốc của tệp này vẫn là [06.1](01-giao-tiep-agent-server.md); tic
 
 // Các khai báo mới:
 
-// Nội dung của POLICY_SECTION_AGENT_VERSION. Nội dung rỗng là không có đích, hoặc server chưa cho cài.
+// Nội dung của POLICY_SECTION_AGENT_VERSION. Rỗng cả nội dung là nhóm chưa từng có quyết định nào.
 message AgentVersionV1 {
-  string version = 1; // Phiên bản phải chạy, ba số "1.1.0".
-  bytes manifest_sha256 = 2; // SHA-256 của package.manifest, 32 byte. Khác với tệp tải về thì từ chối gói.
+  string version = 1; // Phiên bản phải chạy, ba số "1.1.0". Rỗng là không có việc gì; khi đó chỉ có decided_at_unix_ms.
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte: băm phần manifest bên trong package.manifest, không băm cả tệp.
   uint32 jitter_seconds = 3; // Agent chọn giờ bắt đầu ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
-  int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
+  int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
   int64 downgrade_confirmed_at_unix_ms = 5; // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
   int64 retry_at_unix_ms = 6; // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
 }
@@ -844,13 +868,16 @@ CREATE TABLE agent_group_policy_agent_version (
 CREATE TABLE agent_group_version_target (
   group_id               uuid PRIMARY KEY REFERENCES agent_group(group_id), -- Nhóm chứa Máy.
   target                 text CHECK (target ~ '^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}$'), -- NULL: không có đích.
-  content                bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: version, jitter_seconds, decided_at. Rỗng khi không có đích.
-  downgrade_content      bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: downgrade_confirmed_at. Rỗng khi chưa ai xác nhận.
+  decided_at             timestamptz, -- Lúc có đích này hoặc bỏ đích (mục 4.1); NULL khi chưa từng có quyết định nào.
+  decided_content        bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: decided_at. Gửi cả khi không có đích.
+  target_content         bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: version, jitter_seconds.
+  downgrade_confirmed_at timestamptz, -- Lần xác nhận hạ về đúng đích này; NULL khi chưa có.
+  downgrade_content      bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: downgrade_confirmed_at.
   source_group_id        uuid REFERENCES agent_group(group_id), -- Nhóm đã đặt; NULL khi chưa nhóm nào đặt.
   locked_by              uuid REFERENCES agent_group(group_id), -- Nhóm đang khoá mục này; NULL khi không khoá.
-  decided_at             timestamptz NOT NULL DEFAULT date_trunc('milliseconds', statement_timestamp()), -- Lúc nhóm có đích này (mục 4.1).
-  downgrade_confirmed_at timestamptz, -- Lần xác nhận hạ về đúng đích này; NULL khi chưa có.
-  CHECK ((target IS NULL) = (content = '')), -- Có đích thì phải có nội dung để gửi.
+  CHECK (target IS NULL OR decided_at IS NOT NULL), -- Có đích thì phải biết có từ lúc nào.
+  CHECK ((decided_at IS NULL) = (decided_content = '')), -- Mảnh và cột gốc luôn đi cùng nhau.
+  CHECK ((target IS NULL) = (target_content = '')),
   CHECK ((downgrade_confirmed_at IS NULL) = (downgrade_content = '')),
   CHECK (downgrade_confirmed_at IS NULL OR target IS NOT NULL)
 );
@@ -869,13 +896,15 @@ CREATE TABLE agent_upgrade (
   retry_content bytea NOT NULL DEFAULT '', -- Mảnh AgentVersionV1: retry_at. Rỗng khi chưa thử lại.
   reported_at   timestamptz NOT NULL DEFAULT statement_timestamp(), -- Báo cáo gần nhất; mốc tính im lặng.
   finished_at   timestamptz, -- Lúc có kết quả; mốc đếm của tự ngừng.
+  counted       boolean NOT NULL DEFAULT false, -- Kết quả của một lần thử server đã cho phép; chỉ những dòng này vào bộ đếm tự ngừng.
   changed_at    timestamptz NOT NULL DEFAULT statement_timestamp(), -- Lần đổi trạng thái gần nhất.
   PRIMARY KEY (agent_id, version),
   CHECK ((state IN ('upgraded', 'failed')) = (finished_at IS NOT NULL)),
+  CHECK (NOT counted OR finished_at IS NOT NULL), -- Chưa có kết quả thì không có gì để đếm.
   CHECK ((state = 'failed') = (reason IS NOT NULL)),
   CHECK ((retry_at IS NULL) = (retry_content = ''))
 );
-CREATE INDEX agent_upgrade_finished ON agent_upgrade (finished_at) WHERE finished_at IS NOT NULL; -- Đếm kết quả 24 giờ.
+CREATE INDEX agent_upgrade_finished ON agent_upgrade (finished_at) WHERE counted; -- Đếm kết quả 24 giờ.
 CREATE INDEX agent_upgrade_restarting ON agent_upgrade (reported_at) WHERE state = 'restarting'; -- Tìm Máy im lặng.
 CREATE INDEX agent_upgrade_failed ON agent_upgrade (version, finished_at DESC, agent_id) WHERE state = 'failed'; -- Danh sách Máy lỗi.
 
@@ -958,7 +987,7 @@ Phiên bản đang ngừng mà gói đã bị khoá hoặc xoá thì vẫn có m
 | PostgreSQL dừng | Như Agent Management dừng | Như trên |
 | Alert Management bản cũ | Cảnh báo loại lạ vẫn được nhận nhưng tài khoản chỉ có phạm vi một nhóm không thấy; vì vậy nâng nó trước (mục 17) | Như mô tả |
 | Update Service dừng | Không ảnh hưởng: danh mục ở Agent Management, tệp ở volume của Gateway | Không đổi |
-| Gói đang là đích bị khoá vì gỡ khoá công khai | Nội dung thành rỗng, Agent dừng tải. Trở lại khi nhập gói ký lại | "Gói không còn trong kho" |
+| Gói đang là đích bị khoá vì gỡ khoá công khai | `version` thành rỗng, Agent dừng tải. Trở lại khi nhập gói ký lại | "Gói không còn trong kho" |
 | Tệp trong kho bị tráo | Agent từ chối, `PACKAGE_INVALID`. Đủ 5 Máy và quá 20% thì tự ngừng | Lỗi, kèm lý do |
 | Đĩa của Máy đầy | `STORAGE`, không tự thử lại | Lỗi; dọn đĩa rồi bấm Thử lại |
 | Máy tắt nguồn giữa lúc ghi ngăn trống | Ngăn đang dùng không bị đụng. Bật lại thì Agent cài lại từ phần đã tải | Đang tải, rồi đi tiếp |
@@ -982,6 +1011,7 @@ Các hằng số 30 phút, 5 Máy, 20% và 24 giờ là quyết định của ng
 | --- | --- |
 | `edr_agent_management_upgrade_results_total{result}` | `failed` tăng nhanh |
 | `edr_agent_management_agent_versions_halted` | Khác 0 |
+| `edr_agent_management_upgrade_silence_watch_seconds` | Dưới 1.800 quá một giờ: chưa tính được Máy im lặng (mục 9.1) |
 | `edr_agent_management_upgrade_reports_ignored_total{reason}` | Tăng đều: Agent và server hiểu khác nhau |
 | `edr_agent_gateway_downloads_running` | Bằng trần liên tục quá một giờ |
 | `edr_agent_gateway_downloads_rejected_total` | Tăng khi `downloads_running` thấp hơn trần: chỗ bị rò |
@@ -994,7 +1024,7 @@ Không số đo nào có nhãn phiên bản hay Agent.
 
 **Đường lùi.** Trả từng bản về theo chiều ngược lại; bảng mới giữ nguyên vì bản cũ không đọc. Từ lúc Agent Management lùi, không Agent nào bắt đầu tải hay chuyển ngăn. Agent đã lên bản mới thì ở lại bản mới. Nâng lại thì đích, tiến độ và các lần ngừng vẫn còn; Máy đang `restarting` được xử lý sau 30 phút.
 
-**Khôi phục database.** `scripts/lab-restore.sh` đã chạy lệnh ghi `agent_restore_mark` khi dịch vụ còn dừng; không cần thêm bước. Người vận hành xem lại đích của các nhóm trước khi mở Gateway (mục 10).
+**Khôi phục database.** `scripts/lab-restore.sh` đã chạy `command restored` khi dịch vụ còn dừng; lệnh này làm thêm hai việc ở mục 10, không cần thêm bước. Người vận hành xem lại đích của các nhóm trước khi mở Gateway (mục 10).
 
 ## 18. Kiểm thử
 
@@ -1002,35 +1032,42 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | --- | --- | --- |
 | 1 | Kế thừa, ghi đè, khoá, mở khoá, dời nhóm, xoá nhóm cho mục đích; "Giữ nguyên" chặn đích của nhóm cha (Đ1) | Tích hợp PostgreSQL |
 | 2 | Sau migration không nhóm nào có đích; Agent hỗ trợ nhận nội dung rỗng và không làm gì | Tích hợp |
-| 3 | Đặt phiên bản không có trong danh mục, phiên bản đang ngừng, khuôn sai, xác nhận hạ với "Giữ nguyên": đúng mã lỗi | Tích hợp |
+| 3 | Gói đang là đích bị khoá: vẫn lưu được lịch quét và ổ khoá. Đặt phiên bản không có trong danh mục, phiên bản đang ngừng, khuôn sai, xác nhận hạ với "Giữ nguyên": đúng mã lỗi | Tích hợp |
 | 4 | Lưu lịch quét, và lưu bằng Console cũ, không đổi đích, không đổi `decided_at`, không mất dấu xác nhận | Tích hợp |
-| 5 | Bản cũ lưu một phiên bản policy rồi bản mới chạy lại: đích còn nguyên; quay về phiên bản đó cũng không đổi đích | Tích hợp |
-| 6 | Hai mảnh nối trong SQL giải mã giống hệt mã hoá một lần, cho mọi tổ hợp có/không xác nhận, thử lại | Go |
+| 5 | Bản cũ lưu một phiên bản policy rồi bản mới chạy lại: đích còn nguyên; quay về phiên bản đó cũng không đổi đích. Bản cũ xoá nhóm, bản mới dựng lại: nhóm không có đích | Tích hợp |
+| 6 | Các mảnh nối trong SQL giải mã giống hệt mã hoá một lần, cho mọi tổ hợp có/không đích, xác nhận, thử lại | Go |
 | 7 | Agent chưa khai mục 5: không nhận, "Agent chưa hỗ trợ". Khai mục 5 với phiên bản sai khuôn: như chưa hỗ trợ. Trạng thái policy chung và cờ chậm không đổi trong cả hai ca | Tích hợp |
 | 8 | Xoá gói đang là đích, trực tiếp hoặc do nhóm con kế thừa: `PACKAGE_IN_USE`. Đặt đích và xoá cùng lúc, 200 lượt: đúng một bên thắng | Tích hợp |
 | 9 | KT-05 từ 1.0.0 lên 1.1.0: đủ bốn trạng thái, danh tính và `queue_epoch` không đổi, không mất hay trùng sự kiện | `lab-smoke` |
 | 10 | Gửi lại policy, đứt phiên, khởi động lại Agent Management ở từng trạng thái: tiến độ không lùi, giờ bắt đầu không đổi | Go, `agent-sim` |
 | 11 | Đứt mạng và giết Gateway giữa lúc tải: tải tiếp bằng `Range`, mã băm đúng | `lab-smoke` |
-| 12 | Tráo một tệp trong kho: `package_invalid`, bản đang chạy còn nguyên | `lab-smoke` |
+| 12 | Tráo một tệp trong kho: `package_invalid`, bản đang chạy còn nguyên. Gói được ký thêm một chữ ký số sau khi đặt đích: Agent vẫn nhận | `lab-smoke`, Go |
 | 13 | Mất `UpgradeAck`; Gateway trả lời chậm hơn 30 giây; `proceed = false` rồi true (Đ2) | Go, đồng hồ giả |
-| 14 | Mỗi dòng của bảng mục 7.2, gồm báo cáo có `retry_at` cũ, `DOWNLOADING` khi dòng là `failed`, `RESTARTING` khi lỗi vì im lặng | Go, bảng ca |
+| 14 | Mỗi dòng của bảng mục 7.2, gồm báo cáo có `retry_at` cũ, xin tải khi dòng là `failed` và khi lỗi vì im lặng, xin mà bị từ chối thì dòng về `waiting` | Go, bảng ca |
+| 14a | Mỗi bước của mục 7.3: 1.000 Máy đã lên nối lại không đổi `finished_at`; `restarting` mà Agent quên thì thành lỗi, không lặp | Tích hợp |
 | 15 | `Hello.upgrade` sai mọi kiểu: phiên vẫn mở | Go |
 | 16 | Agent cũ với server mới, Agent mới với Gateway cũ, Gateway mới với Agent Management cũ | Go, bufconn |
 | 17 | 100 Agent, gói 100 MB, chờ 1 phút: xong trong 10 phút; `Ack` p95 so với tải đều; đo ở 16, 32, 64 (Đ8) | `lab-load` |
-| 18 | Quá trần thì 503 và `Retry-After` 10–30; `HEAD` không tính; Agent thứ hai cùng danh tính thay chỗ; client đọc rất chậm bị cắt sau 5 phút và tải tiếp; kết nối chết trả chỗ trong 30 giây; huỷ giữa chừng 1.000 lần không rò chỗ | Go, đồng hồ giả |
+| 18 | Quá trần thì 503 và `Retry-After` 10–30; `HEAD` không tính; yêu cầu thứ hai cùng Agent, cùng loại thay chỗ, khác loại thì không; client đọc rất chậm bị cắt sau 5 phút và tải tiếp; kết nối chết trả chỗ trong 30 giây; huỷ giữa chừng 1.000 lần không rò chỗ | Go, đồng hồ giả |
 | 19 | Gói `crash`: về bản cũ, gửi tiếp sự kiện, "Lỗi" kèm lý do; khởi động lại Agent vẫn không thử lại | `lab-smoke` |
+| 19a | Bản mới chưa gặp server mà Máy tắt bình thường 5 lần: không quay về. Tắt bất thường 3 lần: quay về | Go |
 | 20 | Server đóng phiên `SERVER_UNAVAILABLE` suốt 10 phút lúc chạy thử bản mới: không quay về. `PROTOCOL_ERROR`: quay về | Go, đồng hồ giả |
 | 21 | Gói `silent`: Lỗi sau 30 phút; nối lại với bản mới thì Đã lên, với bản cũ thì giữ Lỗi kèm lý do thật | Go, đồng hồ giả |
 | 22 | Gateway không hỏi trong 20 phút rồi hỏi lại: không Máy nào bị tính im lặng trước khi đủ 30 phút mới (Đ4) | Go, đồng hồ giả |
 | 23 | Thử lại KT-07: chỉ nội dung của KT-07 đổi; thử lại khi không lỗi, khi đích đã đổi, khi ngoài phạm vi; có kiểm toán (Đ9) | Tích hợp |
-| 24 | Ngưỡng: 4 trên 4 không ngừng; 5 trên 25 không ngừng; 5 trên 24 ngừng; kết quả quá 24 giờ, Máy đã kết thúc và phiên bản không còn là đích thì không tính | Tích hợp |
-| 25 | Hai vòng quét cùng lúc, 100 lượt: một dòng ngừng. Giết giữa lúc ngừng và lúc gửi cảnh báo: một cảnh báo ở Alert Management | Tích hợp |
+| 24 | Ngưỡng: 4 trên 4 không ngừng; 5 trên 25 không ngừng; 5 trên 24 ngừng; kết quả quá 24 giờ, Máy đã kết thúc, phiên bản không còn là đích và dòng không `counted` thì không tính | Tích hợp |
+| 24a | 200 Máy, 195 lên, 5 lỗi; khôi phục về trước lúc nâng: năm Máy khai lại lỗi, trang có đủ, phiên bản không bị ngừng; Máy đang tắt không bị tính im lặng | Tích hợp |
+| 24b | Lỗi 1.1.0, cài tay 1.1.0, hạ về 1.0.0, đặt lại 1.1.0: Agent nâng cấp. Server mất dòng lỗi: Agent báo lại, nút Thử lại dùng được | Go, `agent-sim` |
+| 25 | Hai vòng quét cùng lúc, 100 lượt: một dòng ngừng. Giết giữa lúc ngừng và lúc gửi cảnh báo: một cảnh báo ở Alert Management. Ngừng, SOC đóng cảnh báo, chạy tiếp, ngừng lại trong ngày: một cảnh báo mới | Tích hợp |
 | 26 | Ngừng rồi: Máy đang chờ, Máy đã nhận policy mà chưa tải và Máy tải xong đều nhận `proceed = false`; không Máy nào chuyển ngăn sau lúc commit | Go, `agent-sim` |
 | 27 | Cho chạy tiếp: đếm lại từ 0, Máy lỗi không tự thử lại (Đ6); `halt_id` cũ bị từ chối; cùng lúc với vòng quét không bị ngừng lại bằng số cũ | Tích hợp |
 | 28 | Thử lại lúc đang ngừng: chỉ Máy đó đi (Đ5) | Tích hợp |
 | 29 | Xác nhận hạ "Kế toán": nhóm đó và nhóm con kế thừa hạ, nhóm khác không | `lab-smoke` |
 | 30 | Mỗi dòng của bảng mục 10 | Go và tích hợp |
-| 31 | Khôi phục database về lúc đích là 1.0.0, có và không chạy lệnh `restored`, bản sao có và không có dấu xác nhận cũ: không Máy nào hạ (Đ3) | `lab-smoke` cho một ca, Go cho phần còn lại |
+| 31 | Khôi phục database về lúc đích là 1.0.0: có chạy `restored` thì không Máy nào hạ. Không chạy, bản sao có dấu cũ, quyết định sau đó là 1.1.0, "Giữ nguyên" hay một đích đang ngừng: Máy đã thấy quyết định sau không hạ (Đ3) | `lab-smoke` cho ca đầu, Go cho phần còn lại |
+| 31a | Đồng hồ PostgreSQL chạy trước một ngày rồi chỉnh lại, có và không kèm khôi phục: dấu ở tương lai bị xoá, không Máy nào hạ, kể cả khi giờ thật tới mốc đó | Tích hợp, Go |
+| 31b | Agent chưa có tệp tiến độ gặp dấu xác nhận có sẵn; Agent hạ xong rồi được cài tay bản cao hơn: không hạ | Go |
+| 31c | Đang "Cao hơn đích", xác nhận hạ: trang chuyển sang Đang chờ ngay, không đợi Agent | Tích hợp |
 | 32 | Quay về phiên bản policy có đích thấp hơn, không kèm xác nhận: không Máy nào hạ (Đ7) | Tích hợp |
 | 33 | Quyền: từng thao tác của mục 13 với ba vai trò, phạm vi toàn bộ và một nhóm; tên Máy ngoài phạm vi không lộ | Tích hợp |
 | 34 | Trang: ba lựa chọn, hộp hạ phiên bản, mọi trạng thái, lý do, đang ngừng, trống, lỗi tải; bàn phím và nhãn | vitest |
@@ -1055,11 +1092,11 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | [Ticket](../../.scratch/phase-6-cap-nhat-bao-cao/issues/) | Phần | Ca kiểm thử |
 | --- | --- | --- |
 | 09 | Migration; mục policy và đích của nhóm; câu ở mục 4.2; trạng thái suy ra được mà chưa cần báo cáo (Đã lên, Đang chờ, Cao hơn đích, Agent chưa hỗ trợ); `RetirePackage`, `SyncPackages`; trang Nhóm | 1–8, 32 (từ chối), 33 (đặt đích), 34 (Nhóm), 36 |
-| 10 | `UpgradeReport`, `UpgradeAck`, `ReportUpgrade`, phần mở phiên; hai ngăn của `agent-sim`; trang Máy | 9–16, 34 (Máy), 35 |
+| 10 | `UpgradeReport`, `UpgradeAck`, `ReportUpgrade`, phần mở phiên; hai ngăn của `agent-sim`; trang Máy | 9–16, 14a, 34 (Máy), 35 |
 | 11 | Giới hạn lượt tải; đo `Ack` | 17, 18 |
-| 12 | Quay về bản cũ; im lặng; Thử lại; thao tác quyền mới | 19–23, 33 (thử lại), 34 (Thử lại) |
-| 13 | Tự ngừng, cảnh báo, cho chạy tiếp; phần phiên bản của trang Gói cập nhật | 3 (đang ngừng), 24–28, 33 (chạy tiếp), 34 (Gói cập nhật) |
-| 14 | Dấu xác nhận hạ ở server và Agent; hộp xác nhận | 3 (xác nhận hạ), 29–32, 34 (hộp hạ) |
+| 12 | Quay về bản cũ; im lặng; Thử lại; thao tác quyền mới; `command restored` đưa việc dở về `waiting` | 19–23, 19a, 33 (thử lại), 34 (Thử lại) |
+| 13 | Tự ngừng, cảnh báo, cho chạy tiếp; phần phiên bản của trang Gói cập nhật | 3 (đang ngừng), 24, 24a, 25–28, 33 (chạy tiếp), 34 (Gói cập nhật) |
+| 14 | Dấu xác nhận hạ ở server và Agent; `command restored` xoá dấu; sửa mốc ở tương lai; hộp xác nhận | 3 (xác nhận hạ), 24b, 29–32, 31a–31c, 34 (hộp hạ) |
 
 Ticket 09 tạo mọi bảng trong một migration, nên các ticket sau không đụng lược đồ. Trước ticket 14, server không nhận `confirm_downgrade`, nên đích thấp hơn luôn là "Cao hơn đích".
 
@@ -1076,12 +1113,12 @@ Ticket 09 tạo mọi bảng trong một migration, nên các ticket sau không 
 
 Ngày 30/12/2026, bằng container tạm. SQL và Protobuf trích thẳng từ tài liệu này.
 
-- **SQL, PostgreSQL 16.16.** Chạy 27 migration đang có, bảng `package_catalog` của 06.20, rồi migration ở mục 14: lên, xuống, lên lại. 47 ca ràng buộc và quyền chạy bằng role runtime đều đạt.
-- **Nội dung ghép trong SQL (mục 4.2).** Bốn tổ hợp có hoặc không có xác nhận và thử lại, giải mã bằng descriptor của chính các khối Protobuf trên: giống hệt mã hoá một lần. 11 ca điều kiện đạt: vào nhóm, đăng ký, khôi phục trước và sau xác nhận; gói không còn; đang ngừng; thử lại trước và sau khi ngừng; không có đích; nhóm thiếu dòng.
-- **Tự ngừng (mục 9.2).** 9 ca ngưỡng đạt. 100 lượt hai vòng quét cùng lúc: luôn đúng một dòng. 200 lượt chạy tiếp cùng lúc với vòng quét: không lần nào bị ngừng lại; bỏ khoá chung thì 174 lần bị ngừng lại bằng số cũ.
+- **SQL, PostgreSQL 16.16.** Chạy 27 migration đang có, bảng `package_catalog` của 06.20, rồi migration ở mục 14: lên, xuống, lên lại. 51 ca ràng buộc và quyền chạy bằng role runtime đều đạt.
+- **Nội dung ghép trong SQL (mục 4.2).** Bốn tổ hợp có hoặc không có xác nhận và thử lại, giải mã bằng descriptor của chính các khối Protobuf trên: giống hệt mã hoá một lần. 11 ca điều kiện đạt: xác nhận áp dụng được; vào nhóm và đăng ký sau xác nhận; dấu ở tương lai; gói không còn; đang ngừng; thử lại trước và sau khi ngừng; bỏ đích; chưa từng có quyết định; nhóm thiếu dòng.
+- **Tự ngừng (mục 9.2).** 11 ca ngưỡng đạt, gồm lỗi không `counted` và Máy đã kết thúc. 100 lượt hai vòng quét cùng lúc: luôn đúng một dòng. 200 lượt chạy tiếp cùng lúc với vòng quét: không lần nào bị ngừng lại; bỏ khoá chung thì hơn 160 lần bị ngừng lại bằng số cũ.
 - **Im lặng đua với mở phiên (mục 9.1).** 200 lượt, luôn kết thúc ở `upgraded`.
 - **Đặt đích đua với xoá gói (mục 6.4).** 200 lượt, luôn đúng một bên thắng.
-- **10.000 Agent, 41 nhóm:** tính đích và chuỗi băm của mọi Agent 51 ms; đếm theo nhóm 52 ms; lượt quét ngừng 50 ms.
+- **10.000 Agent, 41 nhóm:** tính đích và chuỗi băm của mọi Agent 48 ms; đếm theo nhóm 53 ms; vòng quét ngừng 63 ms.
 - **Protobuf.** Bốn khối ghép vào bản chép của `proto/`: `buf lint` và `buf build` đạt. `buf breaking` chỉ báo dải `reserved` của `AgentFrame` và `GatewayFrame` thu hẹp, là loại `buf.yaml` đã miễn cho `uplink.proto`.
 - **Giới hạn lượt tải:** mục 11.
 
