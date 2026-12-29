@@ -79,11 +79,13 @@ func (r Ref) URLPath() string {
 // Update Service ghi, Agent Gateway đọc, nên cả hai lấy đường dẫn ở đây.
 //
 // kind: loại gói. name: tên gói luật (Manifest.Name); rỗng ở hai loại kia.
-// version: phiên bản của gói.
+// version: dạng chữ của phiên bản (Version.String). Là chuỗi vì Update Service giữ
+// phiên bản ở dạng chữ trong database.
 //
-// Tham số phải lấy từ một manifest đã qua Header.Verify, hoặc là hằng và giá trị
-// của ParseVersion: hàm chỉ nối chuỗi, không kiểm tên.
-func StoreDir(kind Kind, name string, version Version) string {
+// Hàm chỉ nối chuỗi, không kiểm: "../x" ở name hay version cho ra đường dẫn ở chỗ
+// khác. Tham số vì vậy phải lấy từ một manifest đã qua Header.Verify, từ dòng database
+// do manifest đó sinh ra, hoặc từ giá trị của ParseVersion.
+func StoreDir(kind Kind, name, version string) string {
 	// path.Join bỏ đoạn rỗng, nên name rỗng không để lại "//".
-	return path.Join(string(kind), name, version.String())
+	return path.Join(string(kind), name, version)
 }

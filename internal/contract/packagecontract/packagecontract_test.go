@@ -45,7 +45,7 @@ func TestServedKindsLeaveOutRules(t *testing.T) {
 // TestStoreDirFollowsTheDocumentedLayout: kho là chỗ hai container cùng đọc ghi, nên
 // đường dẫn được so với chữ viết tay ở 06.20 mục 3.
 func TestStoreDirFollowsTheDocumentedLayout(t *testing.T) {
-	require.Equal(t, "agent/1.1.0", StoreDir(KindAgent, "", Version{1, 1, 0}))
-	require.Equal(t, "content/2026.112.1", StoreDir(KindContent, "", Version{2026, 112, 1}))
-	require.Equal(t, "rules/windows-co-ban/3.0.0", StoreDir(KindRules, "windows-co-ban", Version{3, 0, 0}))
+	require.Equal(t, "agent/1.1.0", StoreDir(KindAgent, "", "1.1.0"))
+	require.Equal(t, "content/2026.112.1", StoreDir(KindContent, "", "2026.112.1"))
+	require.Equal(t, "rules/windows-co-ban/3.0.0", StoreDir(KindRules, "windows-co-ban", "3.0.0"))
 }

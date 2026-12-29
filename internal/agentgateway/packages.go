@@ -139,7 +139,8 @@ func (h *packageHandler) open(kind packagecontract.Kind, version, file string) (
 	if err != nil || !validSegment(file) {
 		return "", nil, nil, fs.ErrNotExist
 	}
-	dir := packagecontract.StoreDir(kind, "", parsed)
+	// Dựng từ bản đã đọc thành số, không từ chữ trong URL.
+	dir := packagecontract.StoreDir(kind, "", parsed.String())
 	name := path.Join(dir, file)
 	// os.Root chặn đường ra ngoài kho nhưng vẫn đi theo liên kết mềm trỏ vào chỗ khác
 	// trong kho, ví dụ agent/9.9.9 → .locked/<id>. Lstat xem chính cái tên chứ không đi

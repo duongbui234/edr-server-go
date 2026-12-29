@@ -46,12 +46,13 @@ const manifestDraft = "." + packagecontract.ManifestFileName + ".new"
 type Dir string
 
 // PackageDir là chỗ Agent tải gói: <loại>/<phiên bản>, riêng gói luật là
-// rules/<tên>/<phiên bản> và Agent Gateway không phục vụ.
+// rules/<tên>/<phiên bản> và Agent Gateway không phục vụ. Đường dẫn lấy từ
+// packagecontract.StoreDir, cùng hàm mà Agent Gateway dùng để đọc.
 //
 // Các tham số lấy từ manifest đã kiểm chữ ký số, hoặc từ dòng database do manifest đó sinh
 // ra, nên chỉ có chữ, số, chấm và gạch ngang.
 func PackageDir(kind packagecontract.Kind, name, version string) Dir {
-	return Dir(path.Join(string(kind), name, version)) // Join bỏ qua name rỗng.
+	return Dir(packagecontract.StoreDir(kind, name, version))
 }
 
 // Staging là chỗ nhận dần của lượt tải lên upload.

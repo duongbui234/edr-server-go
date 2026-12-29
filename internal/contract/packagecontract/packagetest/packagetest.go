@@ -102,7 +102,7 @@ func (p *Publisher) Publish(t testing.TB, store string, manifest packagecontract
 // Trả thư mục của gói.
 func Put(t testing.TB, store string, manifest packagecontract.Manifest, header packagecontract.Header, files ...Content) string {
 	t.Helper()
-	dir := filepath.Join(store, filepath.FromSlash(packagecontract.StoreDir(manifest.Kind, manifest.Name, manifest.Version)))
+	dir := filepath.Join(store, filepath.FromSlash(packagecontract.StoreDir(manifest.Kind, manifest.Name, manifest.Version.String())))
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	data, err := header.Encode()
 	require.NoError(t, err)
