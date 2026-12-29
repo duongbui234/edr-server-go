@@ -1,9 +1,29 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { compose, login, newUser, tabTo } from "./lab";
 
 // Ca Web Console của Phase 6 trên lab thật, chạy qua make lab-console, sau phase5.spec.ts.
 
 const env = process.env;
+
+// Update Service vừa dừng thì địa chỉ của nó không còn ai trả lời: API Gateway chờ hết hạn 5 giây rồi mới trả 503.
+const gatewayWait = 15_000;
+// Mã lỗi của Chromium khi một container bất kỳ trên máy bật hay dừng lúc yêu cầu đang chạy (xem network.ts). Lần gọi
+// kéo dài 5 giây nên container của project khác cũng rơi vào đây, mà networkSettled chỉ chờ được lệnh của chính ca này.
+const networkChanged = "net::ERR_NETWORK_CHANGED";
+
+// storeCall chạy action, thao tác làm trang gọi GET /packages, rồi trả kết quả của lần gọi đó: mã HTTP dạng chữ, hoặc
+// mã lỗi của Chromium khi không có phản hồi. Quá gatewayWait mà chưa xong thì báo lỗi.
+async function storeCall(page: Page, action: () => Promise<unknown>): Promise<string> {
+  const options = { predicate: (request: Request) => request.url().endsWith("/api/v1/packages"), timeout: gatewayWait };
+  const [result] = await Promise.all([
+    Promise.race([
+      page.waitForEvent("requestfinished", options).then(async (request) => String((await request.response())!.status())),
+      page.waitForEvent("requestfailed", options).then((request) => request.failure()!.errorText),
+    ]),
+    action(), // Chạy sau khi hai bộ chờ đã gắn, để không lỡ sự kiện tới sớm.
+  ]);
+  return result;
+}
 
 // Phiếu 03: kho còn trống. Đi hết đường Console → API Gateway → Update Service, với khoá công khai do lab tự sinh.
 test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím, Update Service dừng chỉ hỏng trang này", async ({ page, context, browser, baseURL }) => {
@@ -36,19 +56,20 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
       await expect(each.getByRole("main")).not.toContainText("khoá công khai");
     }
 
+    const retry = page.getByRole("button", { name: "Thử lại", exact: true }); // Đang thử lại thì nút mang tên khác.
     await compose(["stop", "update-service"]);
-    await page.reload();
-    // Địa chỉ của container vừa dừng không còn ai trả lời, nên API Gateway chờ hết hạn 5 giây rồi mới trả 503.
-    const outage = { timeout: 15_000 };
-    await expect(page.getByRole("alert")).toHaveText("Trang Gói cập nhật tạm thời không dùng được. Các trang khác vẫn hoạt động.", outage);
+    let result = await storeCall(page, () => page.reload());
+    // Chỉ thử lại khi chính mạng của máy chạy test đổi. Mọi kết quả khác để câu kiểm bên dưới báo hỏng.
+    for (let left = 5; left > 0 && result === networkChanged; left--) result = await storeCall(page, () => retry.click());
+    expect(result).toBe("503");
+    await expect(page.getByRole("alert")).toHaveText("Trang Gói cập nhật tạm thời không dùng được. Các trang khác vẫn hoạt động.");
     for (const name of ["Máy", "Luật", "Tích hợp", "Người dùng"]) {
       await page.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
       await expect(page.getByRole("alert")).toHaveCount(0);
     }
     await page.getByRole("link", { name: "Gói cập nhật", exact: true }).click();
-    const retry = page.getByRole("button", { name: "Thử lại" });
-    await expect(retry).toBeVisible(outage);
+    await expect(retry).toBeVisible({ timeout: gatewayWait });
     await compose(["start", "update-service"]);
     // Dịch vụ cần vài giây để mở cổng, nên bấm lại tới khi được như người dùng.
     await expect(async () => {
