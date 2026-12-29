@@ -23,8 +23,9 @@ import (
 // parseConfig đọc cấu hình từ các biến bắt buộc cộng extra, như khi dịch vụ khởi động.
 func parseConfig(extra map[string]string) (Config, error) {
 	vars := map[string]string{
-		"EDR_UPDATE_SERVICE_DATABASE_URL":  "x",
-		"EDR_UPDATE_SERVICE_KAFKA_BROKERS": "x",
+		"EDR_UPDATE_SERVICE_DATABASE_URL":          "x",
+		"EDR_UPDATE_SERVICE_KAFKA_BROKERS":         "x",
+		"EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR": "x",
 	}
 	for name, value := range extra {
 		vars[name] = value

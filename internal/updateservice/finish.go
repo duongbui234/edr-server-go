@@ -46,7 +46,8 @@ var errTargetTaken = errors.New("chỗ đích đang có một thư mục không 
 
 // Run đưa các lượt đã nhận đủ vào kho và soát kho, lần lượt, tới khi ctx bị huỷ. Chỉ một
 // goroutine chạy hàm này, một lần cho mỗi Importer: nó là nơi duy nhất đổi chỗ thư mục trong
-// kho, nên hai việc không bao giờ chen nhau.
+// kho, nên hai việc không bao giờ chen nhau. Ngoại lệ là dropDamaged của vòng báo gói luật: nó dời
+// một tệp hỏng, trong khoá kho.
 //
 // Lúc khởi động, tình trạng các gói được tính lại trước rồi mới đóng Ready. Sau đó lượt đang
 // chờ được xét mỗi khi có người đánh thức và mỗi 30 giây; kho được soát ngay, mỗi 60 giây và
@@ -270,7 +271,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 		done, err = i.record(ctx, tx, current, p, accepted.Stored)
 		return err
 	}
-	err = i.packages.inStoreLock(ctx, commit)
+	err = i.inStoreLock(ctx, commit)
 	if errors.Is(err, errTargetTaken) {
 		// Có thể phải băm trọn thư mục đó, nên làm khi không giữ khoá kho. Chỉ một lần: lần sau
 		// chỗ đích vẫn bị chiếm thì swap dời nó đi mà không đọc gì.
@@ -278,7 +279,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 			return err
 		}
 		examined, trash = true, nil
-		err = i.packages.inStoreLock(ctx, commit)
+		err = i.inStoreLock(ctx, commit)
 	}
 	if err != nil || done.State != uploadDone {
 		return err
@@ -485,7 +486,7 @@ func (i *Importer) confirmStored(ctx context.Context, u upload) error {
 	i.metrics.verify.Observe(i.now().Sub(started).Seconds())
 	out := u
 	trash := store.Trash(uuid.New()) // Chỗ cất tệp hỏng, xoá hẳn sau commit.
-	err = i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err = i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		current, err := lockUpload(ctx, tx, u.ID)
 		if err != nil {
 			return err
@@ -608,7 +609,7 @@ func (i *Importer) moveDamaged(target store.Dir, file string, to store.Dir) erro
 func (i *Importer) abandon(ctx context.Context, id uuid.UUID, why *packagecontract.RejectError) error {
 	var out upload
 	aside := store.Trash(uuid.New())
-	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		u, err := lockUpload(ctx, tx, id)
 		if err != nil {
 			return err

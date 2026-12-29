@@ -5,6 +5,7 @@ package store
 // chỗ và ghi dòng, cùng khoá kho, là việc của bên gọi.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -197,12 +198,18 @@ func (s *Store) Check(ctx context.Context, dir Dir, files []packagecontract.File
 
 // checkFile là Check cho một tệp.
 func (s *Store) checkFile(ctx context.Context, dir Dir, want packagecontract.File) error {
+	return s.readFile(ctx, dir, want, io.Discard)
+}
+
+// readFile đọc tệp want trong dir, vừa kiểm cỡ và mã băm vừa chép các byte đã đọc vào to. Nội dung ở to chỉ dùng được
+// khi hàm trả nil. Lỗi như Check.
+func (s *Store) readFile(ctx context.Context, dir Dir, want packagecontract.File, to io.Writer) error {
 	file, err := s.root.Open(dir.file(want.Name))
 	if err != nil {
 		return &Error{Op: "mở", File: want.Name, Err: err}
 	}
 	defer func() { _ = file.Close() }() // Chỉ đọc.
-	err = want.CheckContent(contextReader{ctx: ctx, r: file})
+	err = want.CheckContent(io.TeeReader(contextReader{ctx: ctx, r: file}, to))
 	if err == nil {
 		return nil
 	}
@@ -215,9 +222,25 @@ func (s *Store) checkFile(ctx context.Context, dir Dir, want packagecontract.Fil
 	return &Error{Op: "đọc", File: want.Name, Err: err}
 }
 
+// Read đọc trọn một tệp nhỏ của gói và kiểm chính các byte đã đọc, để nội dung đem dùng đúng là nội dung vừa băm.
+//
+// Tham số:
+//   - ctx:  huỷ khi dịch vụ dừng.
+//   - dir:  thư mục của gói.
+//   - want: tệp cần đọc, lấy từ manifest đã kiểm. Cả tệp nằm trong bộ nhớ, nên chỉ dùng cho rules.json (tối đa 20 MiB).
+//
+// Trả các byte của tệp. Lỗi như Check.
+func (s *Store) Read(ctx context.Context, dir Dir, want packagecontract.File) ([]byte, error) {
+	content := bytes.NewBuffer(make([]byte, 0, want.Size)) // Manifest đã chặn cỡ, nên không ai bắt cấp phát quá trần.
+	if err := s.readFile(ctx, dir, want, content); err != nil {
+		return nil, err
+	}
+	return content.Bytes(), nil
+}
+
 // contextReader dừng việc đọc một tệp dài khi ctx bị huỷ.
 type contextReader struct {
-	ctx context.Context // Chỉ sống trong một lần gọi checkFile.
+	ctx context.Context // Chỉ sống trong một lần gọi readFile.
 	r   io.Reader       // Tệp đang băm.
 }
 
@@ -383,7 +406,10 @@ func (s *Store) MoveFile(from Dir, name string, to Dir) error {
 	}
 	err := s.root.Rename(from.file(name), to.file(name))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		if _, still := s.root.Lstat(from.file(name)); still != nil {
+			return nil
+		}
+		// Tệp còn đó, vậy chỗ cất vừa bị lượt dọn .trash xoá mất. Báo lỗi để bên gọi không tưởng đã dời xong.
 	}
 	if err == nil {
 		err = s.sync(string(from))

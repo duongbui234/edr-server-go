@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/updateservice/store"
 )
 
@@ -27,8 +28,8 @@ const (
 // importedBySystem là tên người nhập của gói mà lượt soát nhận lại từ kho.
 const importedBySystem = "Hệ thống"
 
-// storedPackage là một dòng của bảng package, đủ cho trang Gói cập nhật. Các cột về việc
-// dùng gói và về Detection engine được đọc thêm khi có phần ghi chúng.
+// storedPackage là một dòng của bảng package, đủ cho trang Gói cập nhật. Các cột về việc dùng gói
+// được đọc thêm khi có phần ghi chúng.
 type storedPackage struct {
 	ID               uuid.UUID            // Mã của lần nhập.
 	Kind             packagecontract.Kind // Loại gói.
@@ -44,6 +45,7 @@ type storedPackage struct {
 	ImportedByName   string               // Người nhập, tên lúc đó.
 	ImportedAt       time.Time            // Giờ vào kho.
 	State            packageState         // Tình trạng trong kho.
+	Review           ruleReview           // Tình trạng ở Detection engine; State rỗng ở hai loại kia.
 }
 
 // Packages là phần kho nằm trong PostgreSQL: kho đang có gói nào, tình trạng của chúng, và
@@ -64,7 +66,8 @@ func (p *Packages) list(ctx context.Context) ([]storedPackage, error) {
 	// đảm version luôn là ba số nên phép đổi sang int không lỗi.
 	rows, err := p.db.QueryContext(ctx, `
 		SELECT package_id, kind, name, title, version, min_server_version, released_at,
-		       file_count, total_bytes, manifest_sha256, to_json(key_ids), imported_by_name, imported_at, state
+		       file_count, total_bytes, manifest_sha256, to_json(key_ids), imported_by_name, imported_at, state,
+		       COALESCE(rule_review, ''), rule_problems, rule_problem_count
 		FROM package
 		WHERE state <> 'removed'
 		ORDER BY kind, name, string_to_array(version, '.')::int[] DESC`)
@@ -76,7 +79,8 @@ func (p *Packages) list(ctx context.Context) ([]storedPackage, error) {
 	for rows.Next() {
 		var row storedPackage
 		if err := rows.Scan(&row.ID, &row.Kind, &row.Name, &row.Title, &row.Version, &row.MinServerVersion, &row.ReleasedAt,
-			&row.FileCount, &row.TotalBytes, &row.ManifestSHA256, &row.KeyIDs, &row.ImportedByName, &row.ImportedAt, &row.State); err != nil {
+			&row.FileCount, &row.TotalBytes, &row.ManifestSHA256, &row.KeyIDs, &row.ImportedByName, &row.ImportedAt, &row.State,
+			&row.Review.State, &row.Review.Problems, &row.Review.Count); err != nil {
 			return nil, fmt.Errorf("đọc một dòng của bảng package: %w", err)
 		}
 		out = append(out, row)
@@ -208,7 +212,7 @@ func insertPackage(ctx context.Context, tx *sql.Tx, a arrival) error {
 	m, id := a.Package.Manifest, a.Package.Header.ContentID()
 	var review any // Gói luật bắt đầu ở "chờ giao cho Detection engine"; hai loại kia không có cột này.
 	if m.Kind == packagecontract.KindRules {
-		review = "waiting"
+		review = contract.ReviewWaiting
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO package (package_id, kind, name, title, version, manifest_sha256, key_ids, min_server_version, released_at,

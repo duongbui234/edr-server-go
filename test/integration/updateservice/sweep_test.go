@@ -614,32 +614,45 @@ func TestFailedUploadIsNotTakenBack(t *testing.T) {
 // nhưng phải đang rảnh.
 func (l *lab) snapshot(t *testing.T) string {
 	t.Helper()
-	name := "backup_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	l.copyDatabase(t, l.database, name)
-	return name
+	return snapshotDatabase(t, l.database, "update_service_migration", l.runtime, l.admin)
 }
 
 // restore thay database của lab bằng bản sao lưu name, giữ nguyên tên để dịch vụ đang chạy nối
 // lại được.
 func (l *lab) restore(t *testing.T, name string) {
 	t.Helper()
-	l.disconnect()
-	_, err := serverDB.ExecContext(t.Context(), "DROP DATABASE "+l.database+" WITH (FORCE)")
+	restoreDatabase(t, name, l.database, "update_service_migration", l.runtime, l.admin)
+}
+
+// snapshotDatabase chép database ra một bản sao lưu và trả tên bản đó. owner là role migration của
+// dịch vụ, pools là các pool của test đang nối vào database.
+func snapshotDatabase(t *testing.T, database, owner string, pools ...*sql.DB) string {
+	t.Helper()
+	name := "backup_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	copyDatabase(t, database, name, owner, pools)
+	return name
+}
+
+// restoreDatabase thay database bằng bản sao lưu backup. Tham số như snapshotDatabase.
+func restoreDatabase(t *testing.T, backup, database, owner string, pools ...*sql.DB) {
+	t.Helper()
+	disconnect(pools)
+	_, err := serverDB.ExecContext(t.Context(), "DROP DATABASE "+database+" WITH (FORCE)")
 	require.NoError(t, err)
-	l.copyDatabase(t, name, l.database)
+	copyDatabase(t, backup, database, owner, pools)
 }
 
 // copyDatabase chép database from thành to. PostgreSQL đòi không ai đang nối vào from.
-func (l *lab) copyDatabase(t *testing.T, from, to string) {
+func copyDatabase(t *testing.T, from, to, owner string, pools []*sql.DB) {
 	t.Helper()
-	l.disconnect()
-	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+to+" TEMPLATE "+from+" OWNER update_service_migration")
+	disconnect(pools)
+	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+to+" TEMPLATE "+from+" OWNER "+owner)
 	require.NoError(t, err)
 }
 
-// disconnect đóng các kết nối đang rảnh của dịch vụ và của test.
-func (l *lab) disconnect() {
-	for _, db := range []*sql.DB{l.runtime, l.admin} {
+// disconnect đóng các kết nối đang rảnh trong pools, là pool của dịch vụ và của test.
+func disconnect(pools []*sql.DB) {
+	for _, db := range pools {
 		db.SetMaxIdleConns(0) // Đóng ngay các kết nối đang rảnh; từ đây mỗi câu mở một kết nối mới.
 	}
 }

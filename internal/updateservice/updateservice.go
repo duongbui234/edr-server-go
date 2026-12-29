@@ -2,9 +2,9 @@
 // Agent, bộ nhận diện, gói luật) và khoá công khai để kiểm gói. API Gateway gọi nó qua
 // gRPC; Agent tải gói thẳng từ Agent Gateway, không qua đây.
 //
-// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói và
-// soát kho. Khoá gói khi gỡ khoá ký, xoá gói và báo cho Agent Management, Detection engine là
-// các phần sau.
+// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói, soát
+// kho và giao gói luật cho Detection engine. Khoá gói khi gỡ khoá ký, xoá gói và báo cho Agent
+// Management là các phần sau.
 package updateservice
 
 import (
@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
@@ -63,6 +64,13 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_UPDATE_SERVICE_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_UPDATE_SERVICE_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_UPDATE_SERVICE_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// InternalClientCertFile, InternalClientKeyFile: cặp khoá để GỌI Detection engine; cặp ở trên chỉ
+	// dùng làm server.
+	InternalClientCertFile string `env:"EDR_UPDATE_SERVICE_INTERNAL_CLIENT_CERT_FILE" envDefault:"/etc/edr/internal-tls/client/tls.crt"`
+	InternalClientKeyFile  string `env:"EDR_UPDATE_SERVICE_INTERNAL_CLIENT_KEY_FILE" envDefault:"/etc/edr/internal-tls/client/tls.key"`
+	// DetectionEngineAddr: địa chỉ gRPC của Detection engine, nơi kiểm và áp dụng gói luật. Bắt buộc: thiếu
+	// nó thì gói luật nhập vào không bao giờ xem trước được.
+	DetectionEngineAddr string `env:"EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR,required"`
 	// StoreDir: gốc của kho gói, là volume package-store. Không ghi được thì không khởi động.
 	StoreDir string `env:"EDR_UPDATE_SERVICE_STORE_DIR" envDefault:"/srv/edr/packages"`
 	// TrustedKeysDir: thư mục khoá công khai, có ba thư mục con agent, content, rules (mục 5).
@@ -84,9 +92,9 @@ func (cfg Config) validate() error {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → đọc khoá công
-// khai → mở kho gói → nạp danh tính mTLS → mở PostgreSQL → dựng client Redpanda và vòng
-// gửi kiểm toán → giữ cổng gRPC → đăng ký kiểm tra sẵn sàng → tính lại tình trạng các gói →
-// chạy cổng gRPC tới khi có tín hiệu dừng. Lượt nhận dở và thư mục cần băm được làm nốt sau
+// khai → mở kho gói → nạp danh tính mTLS và kết nối tới Detection engine → mở PostgreSQL → dựng
+// client Redpanda và vòng gửi kiểm toán → giữ cổng gRPC → đăng ký kiểm tra sẵn sàng → tính lại
+// tình trạng các gói → chạy cổng gRPC tới khi có tín hiệu dừng. Lượt nhận dở và thư mục cần băm được làm nốt sau
 // khi cổng đã mở (06.20 mục 7.4).
 //
 // Tham số:
@@ -97,8 +105,8 @@ func (cfg Config) validate() error {
 //
 // Trả lỗi khi một biến cấu hình sai, không có thư mục khoá, kho không ghi được, chứng chỉ
 // nội bộ không dùng được, không mở được PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai.
-// Tệp khoá hỏng, loại gói chưa có khoá, hay Redpanda chưa tới được không làm dịch vụ
-// thoát. Sau khi đã chạy, chỉ cổng gRPC dừng bất thường mới trả lỗi, để tiến trình được
+// Tệp khoá hỏng, loại gói chưa có khoá, hay Redpanda và Detection engine chưa tới được không làm
+// dịch vụ thoát. Sau khi đã chạy, chỉ cổng gRPC dừng bất thường mới trả lỗi, để tiến trình được
 // khởi động lại.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if err := cfg.validate(); err != nil {
@@ -124,6 +132,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	caller, err := mtls.Load(cfg.InternalCAFile, cfg.InternalClientCertFile, cfg.InternalClientKeyFile, Name)
+	if err != nil {
+		return fmt.Errorf("cặp khoá gọi Detection engine (ca provision-internal cấp): %w", err)
+	}
+	// Chưa nối ngay: Detection engine chưa lên thì trang vẫn mở được và vẫn nhập được gói.
+	detectionEngine, err := caller.Dial(cfg.DetectionEngineAddr, mtls.DetectionEngine)
+	if err != nil {
+		return fmt.Errorf("EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR: %w", err)
+	}
+	defer func() { _ = detectionEngine.Close() }() // Chạy sau khi vòng báo đã dừng.
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -156,6 +174,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
 	packages := NewPackages(db)
+	ruleSync := NewRuleSync(packages, dev1.NewRulePackageServiceClient(detectionEngine), RuleSyncOptions{
+		Log:     rt.Log,     // Logger đã gắn tên dịch vụ.
+		Metrics: rt.Metrics, // Registry của tiến trình.
+		Now:     time.Now,   // Đồng hồ thật.
+	})
 	importer, err := NewImporter(packages, files, ImporterOptions{
 		Log:          rt.Log,                              // Logger đã gắn tên dịch vụ.
 		Metrics:      rt.Metrics,                          // Registry của tiến trình.
@@ -163,6 +186,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		TrustedKeys:  keys,                                // Khoá đọc ở trên.
 		MinFreeBytes: cfg.MinFreeBytes,                    // Kiểm trước mỗi phần.
 		Now:          time.Now,                            // Đồng hồ thật; test tiêm đồng hồ riêng.
+		Changed:      func() { ruleSync.Wake() },          // Đánh thức mọi vòng báo.
 	})
 	if err != nil {
 		return err
@@ -171,14 +195,15 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		Log:          rt.Log,           // Logger đã gắn tên dịch vụ.
 		TrustedKeys:  keys,             // Khoá đọc ở trên; giữ nguyên tới khi khởi động lại.
 		MinFreeBytes: cfg.MinFreeBytes, // Trang so với chỗ trống.
+		Rules:        ruleSync,         // Trang cảnh báo khi quá lâu chưa báo được.
 	})
 	observeStore(rt.Metrics, files)
 
 	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics)
-	rt.Health.Add("postgres", db.PingContext) // Không đọc được kho thì không phục vụ được gì (mục 13).
+	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics, caller) // Báo cặp khoá nào hết hạn sớm nhất.
+	rt.Health.Add("postgres", db.PingContext)               // Không đọc được kho thì không phục vụ được gì (mục 13).
 
 	// Các việc nền cùng dừng khi ctx bị huỷ. Chờ tất cả xong rồi mới đóng client và pool ở
 	// các defer phía trên.
@@ -187,6 +212,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ trong database, không ảnh hưởng trang.
 	workers.Go(func() { auditCopies.Run(ctx) })
 	workers.Go(func() { importer.Run(ctx) })
+	workers.Go(func() { ruleSync.Run(ctx, importer) })
 	workers.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout())

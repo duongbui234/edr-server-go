@@ -40,10 +40,14 @@ type ImporterOptions struct {
 	TrustedKeys  packagecontract.TrustedKeys // Khoá đọc lúc khởi động; không đổi khi đang chạy.
 	MinFreeBytes uint64                      // Chỗ phải còn trống trên volume sau khi nhận hết gói.
 	Now          func() time.Time            // Đồng hồ: các mốc của lượt và phép kiểm giờ phát hành.
+	// Changed được gọi sau mỗi lần commit có đổi dòng nào của bảng package, để các vòng báo chạy ngay
+	// thay vì chờ tới phút sau. Hàm này không được chờ: nó có thể chạy trong goroutine Run mà chính vòng
+	// báo đang nhờ. nil thì không ai được báo.
+	Changed func()
 }
 
 // Importer nhận gói từ API Gateway, đưa vào kho, và giữ cho kho khớp với database. Các hàm
-// nhận gói chạy trong yêu cầu gRPC; Run là goroutine duy nhất đổi chỗ thư mục trong kho.
+// nhận gói chạy trong yêu cầu gRPC; Run là goroutine đổi chỗ thư mục trong kho (một ngoại lệ ghi ở Run).
 type Importer struct {
 	packages *Packages                   // Dòng của gói và của lượt trong PostgreSQL.
 	files    *store.Store                // Volume package-store.
@@ -57,6 +61,7 @@ type Importer struct {
 	wake     chan struct{}               // Đánh thức Run. Đệm một phần tử: nhiều lần gọi gộp thành một lượt xét.
 	ready    chan struct{}               // Run đóng khi tình trạng các gói đã được tính lại lúc khởi động.
 	asks     chan chan<- error           // Lời nhờ soát kho ngay, từ Sweep. Không đệm: Run đang bận thì bên nhờ chờ.
+	changed  func()                      // ImporterOptions.Changed; không bao giờ nil.
 
 	// Hai trường dưới chỉ goroutine Run dùng nên không cần khoá.
 	unowned map[store.Dir]string    // Thư mục còn lại sau lượt soát trước và vì sao, để mỗi cái chỉ ghi log một lần.
@@ -73,6 +78,10 @@ func NewImporter(packages *Packages, files *store.Store, options ImporterOptions
 	if err != nil {
 		return nil, fmt.Errorf("phiên bản của EDR Server: %w", err)
 	}
+	changed := options.Changed
+	if changed == nil {
+		changed = func() {}
+	}
 	return &Importer{
 		packages: packages,
 		files:    files,
@@ -86,8 +95,42 @@ func NewImporter(packages *Packages, files *store.Store, options ImporterOptions
 		wake:     make(chan struct{}, 1),
 		ready:    make(chan struct{}),
 		asks:     make(chan chan<- error),
+		changed:  changed,
 		judged:   map[store.Dir]judgement{},
 	}, nil
+}
+
+// TrustedRuleKeys trả mã các khoá đang tin của gói luật, dạng 16 ký tự hex, rỗng khi không có
+// khoá nào. Vòng báo Detection engine (ticket 22) gửi danh sách này ở mọi lượt, để bên đó không
+// áp dụng một gói đã nhận mà khoá ký vừa bị gỡ (06.20 mục 7.3 và 8.3). Không đổi khi dịch vụ
+// đang chạy, nên gọi từ goroutine nào cũng được.
+func (i *Importer) TrustedRuleKeys() []string {
+	return keyIDs(i.keys, packagecontract.KindRules)
+}
+
+// inStoreLock là Packages.inStoreLock, cộng việc gọi Changed khi giao dịch có đổi gói nào. Mọi thay đổi
+// của bảng package đi qua đây, nên chỗ mới thêm về sau cũng tự báo mà không phải nhớ gọi. Trả lỗi như
+// Packages.inStoreLock.
+func (i *Importer) inStoreLock(ctx context.Context, work func(tx *sql.Tx) error) error {
+	changed := false
+	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+		if err := work(tx); err != nil {
+			return err
+		}
+		// xmin là mã của giao dịch đã ghi ra dòng, nên câu này hỏi: giao dịch này có ghi dòng nào không.
+		// Giao dịch chưa ghi gì thì chưa có mã, và phép so với NULL không khớp dòng nào.
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM package WHERE xmin = pg_current_xact_id_if_assigned()::xid)`).
+			Scan(&changed); err != nil {
+			return fmt.Errorf("xem giao dịch có đổi gói nào: %w", err)
+		}
+		return nil
+	})
+	// Báo cả khi commit trả lỗi: đứt kết nối đúng lúc đó thì không biết đã ghi hay chưa, và một lượt báo
+	// thừa thì vô hại.
+	if changed {
+		i.changed()
+	}
+	return err
 }
 
 // caller là người gọi đã kiểm: đúng Administrator, có phạm vi toàn bộ nhóm.

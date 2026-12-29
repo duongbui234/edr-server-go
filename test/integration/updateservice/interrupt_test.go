@@ -95,22 +95,22 @@ func serveChild(raw string) error {
 	if err != nil {
 		return err
 	}
-	importer, server, err := assembly{db: db, files: files, keysDir: cfg.KeysDir, identity: identity, minFree: minFree, now: time.Now,
+	service, err := assembly{db: db, files: files, keysDir: cfg.KeysDir, identity: identity, minFree: minFree, now: time.Now,
 		log: slog.New(slog.NewTextHandler(os.Stderr, nil)), metrics: prometheus.NewRegistry()}.build()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background() // Tiến trình thoát là dừng mọi thứ.
-	go importer.Run(ctx)
-	<-importer.Ready()
+	go service.importer.Run(ctx)
+	<-service.importer.Ready()
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
-	go func() { _ = server.Serve(listener) }()
+	go func() { _ = service.server.Serve(listener) }()
 	fmt.Println(listener.Addr())
 	for asks := bufio.NewScanner(os.Stdin); asks.Scan(); {
-		if err := importer.Sweep(ctx); err != nil {
+		if err := service.importer.Sweep(ctx); err != nil {
 			return err
 		}
 		fmt.Println("đã soát")
