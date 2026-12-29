@@ -61,6 +61,7 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 		{mtls.DetectionEngine, x509.ExtKeyUsageClientAuth}, // Gọi Agent Management lấy phạm vi bị chặn.
 		// Nhận RPC từ API Gateway và Alert Management; cặp để gọi Detection engine nằm ở client/ bên dưới.
 		{mtls.IntegrationService, x509.ExtKeyUsageServerAuth},
+		{mtls.UpdateService, x509.ExtKeyUsageServerAuth}, // Chỉ nhận RPC từ API Gateway (06.20 mục 3).
 	} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, service.name), service.name, service.usage, now); err != nil {
 			return fmt.Errorf("cấp danh tính nội bộ %s: %w", service.name, err)

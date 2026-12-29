@@ -238,3 +238,24 @@ func TestIntegrationPermissions(t *testing.T) {
 		})
 	}
 }
+
+// TestPackagePermissions: cả ba vai trò xem được kho gói cập nhật; chỉ Administrator nhập
+// và xoá (06.20 mục 10, quyết định 13 của Phase 6).
+func TestPackagePermissions(t *testing.T) {
+	action, ok := routeAction("GET", "/api/v1/packages")
+	require.True(t, ok)
+	require.Equal(t, "packages.read", action)
+	for _, tt := range []struct {
+		action          string // Tên hành động, đúng chuỗi của LLD.
+		analyst, reader bool   // SOC Analyst, Read-only có được làm không; Administrator luôn được.
+	}{
+		{action: "packages.read", analyst: true, reader: true},
+		{action: "packages.write"},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			require.True(t, roleAllowed(contract.RoleAdministrator, tt.action))
+			require.Equal(t, tt.analyst, roleAllowed(contract.RoleSOCAnalyst, tt.action))
+			require.Equal(t, tt.reader, roleAllowed(contract.RoleReadOnly, tt.action))
+		})
+	}
+}

@@ -57,6 +57,7 @@ export const serviceLabels: Readonly<Record<string, string>> = {
   "alert-management": "Alert Management",
   "event-search": "Event Search",
   "integration-service": "Integration Service",
+  "update-service": "Update Service",
   "edr-dlq": "Công cụ DLQ",
 };
 

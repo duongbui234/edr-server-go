@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có chạy thử trên dữ liệu cũ, khoảng trống phát hiện (quét bù, bỏ qua, quét lại), dọn dữ liệu cũ và đọc gọn khi lát quá nặng, và cảnh báo hệ thống của mục 8.3. Của bước 9 đã có hai luật chuyển thẳng, ba luật mẫu và phần đo tải (mục 4.7).
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có chạy thử trên dữ liệu cũ, khoảng trống phát hiện (quét bù, bỏ qua, quét lại), dọn dữ liệu cũ và đọc gọn khi lát quá nặng, và cảnh báo hệ thống của mục 8.3. Của bước 9 đã có hai luật chuyển thẳng, ba luật mẫu và phần đo tải (mục 4.7). Phần gói luật của Phase 6 (mục 16 tới 31) đã duyệt (tự duyệt, 30/12/2026), chưa có mã.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -84,6 +84,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 8.3 và 9.4](20-update-service.md#83-gói-luật-sang-detection-engine) (tự duyệt, 30/12/2026): Detection engine nhận gói luật qua `RulePackageService`, và trần nhận thông điệp gRPC tăng từ 17 MiB lên 21 MiB. Chưa sửa theo: bộ xử lý hai RPC, thứ tự xét tình trạng của gói, và chú thích "server nhận 17 MiB" ở mục 10; viết ở phần gói luật của LLD này (ticket 21) và sửa cùng mã của ticket 22.
 
+**Thay đổi 30/12/2026** Thêm phần gói luật (tự duyệt, 30/12/2026, sau ba vòng review độc lập; ticket 21 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md)); chưa có mã. (1) Khuôn `rules.json`, bản xem trước, áp dụng và gỡ gói; bảy điểm Đ ở mục 16.2. (2) Migration `00008` bỏ giá trị `sql` khỏi `rule_version` (Q7). (3) Trang Luật phân trang. Sửa theo: mục 1.2, 3.2, 5, 16–31; 04.3 v1.43, 06.20, 06.23, README của thư mục, ticket 22, 23, 24, 35. Dòng này giải quyết phần "Chưa sửa theo" của hai dòng 29/12 và 30/12 ở trên về giá trị `sql`, phần nhập gói, bộ xử lý hai RPC và thứ tự xét tình trạng. Chưa sửa theo: chú thích "server nhận 17 MiB" và khối Protobuf đầu ở mục 10, sửa cùng mã của ticket 22–24.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -110,6 +112,7 @@ Việc khó không nằm ở câu so khớp. Nó nằm ở chỗ **không bỏ s
 | Chuyển thẳng cảnh báo tại máy và `TamperEvent` | Nhập và đối chiếu IoC: 06.17, cũng trong Phase 3. IoC đi cùng đường quét với luật lọc; mục 7 chừa sẵn chỗ cho đối chiếu lùi |
 | Gộp, cooldown, bản tin trên topic `alert` | Lưu cảnh báo, trạng thái, email, STIX/CEF: 06.19. Luật chuỗi "việc A rồi tới việc B trên cùng một Máy": chưa làm ở Phase 3 (Q3) |
 | gRPC cho trang Luật | Luật SQL: đã bỏ, gói luật có ký chỉ dùng pipe (việc mở 4) |
+| Nhận, xem trước, áp dụng và gỡ gói luật có ký (Phase 6, mục 16 trở đi) | Ký, nhập và cất gói: [06.20](20-update-service.md) |
 
 ### 1.3 Thay đổi 04.3 đi kèm
 
@@ -212,7 +215,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
   - Lượt **xong** khi đọc hết khoảng hoặc chạm 10.000 kết quả. Lát đã ngắn 1 giây mà vẫn quá nặng thì đọc gọn (mục 4.2) rồi chạy tiếp, lượt đánh dấu `partial`. Chạm trần hay dừng sớm cũng đánh dấu `partial`. Lượt xong, kể cả không khớp gì, ghi `trialled_at`.
   - Lượt **bị bỏ** (`skipped`) khi người dùng huỷ, hoặc khi luật lỗi 10 lần liên tiếp (chờ tăng dần, tối đa 5 phút); trường hợp sau giữ `last_error`. Cả hai không ghi `trialled_at`. Lỗi hạ tầng chỉ trả việc, lượt chạy tiếp từ lát đang dở.
   - Xoá luật thì lượt thử của nó không được nhận nữa.
-- Luật nguồn `system` và `vendor` chỉ đổi được chế độ. Muốn sửa thì nhân bản thành luật SOC (04.3 mục 9.10 bước 3).
+- Luật nguồn `system` và `vendor` chỉ đổi được chế độ. Muốn sửa thì nhân bản thành luật SOC (04.3 mục 9.10 bước 3). Áp dụng hay gỡ gói luật cũng đổi chế độ luật `vendor`: mục 21.2 và 23.
 
 ### 3.3 Phần pipe luật được dùng
 
@@ -716,7 +719,7 @@ Từ số này, trần đề xuất cho M1 là 200 luật lọc và 50 luật đ
 
 Database riêng `edr_detection_engine`, role migration `detection_engine_migration` và role runtime `detection_engine_runtime` theo ADR 0002 và 0009.
 
-Bảng của IoC (`ioc_list`, `ioc_entry`, `ioc_exclusion`, `ioc_retro`), cột `alert_group.ioc` và ngôn ngữ `ioc` của `rule_version` nằm ở migration `00006_ioc.sql` ([LLD 17 mục 3.3](17-ioc.md#33-lược-đồ)).
+Bảng của IoC (`ioc_list`, `ioc_entry`, `ioc_exclusion`, `ioc_retro`), cột `alert_group.ioc` và ngôn ngữ `ioc` của `rule_version` nằm ở migration `00006_ioc.sql` ([LLD 17 mục 3.3](17-ioc.md#33-lược-đồ)). Bảng, cột của gói luật và việc bỏ ngôn ngữ `sql` nằm ở migration `00008_goi_luat.sql` (mục 19).
 
 ```sql
 -- Luật: phần thay đổi được. Nội dung nằm ở rule_version, không sửa sau khi tạo.
@@ -2263,3 +2266,712 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 19 | **Tài khoản bị giới hạn nhóm không thấy cảnh báo tình trạng.** Cảnh báo tình trạng không có Máy, nên theo phạm vi của cảnh báo "Hệ thống" chỉ tài khoản xem mọi nhóm thấy. Người trực bị giới hạn nhóm không biết luật đang lỗi hay chậm. Đề xuất: tài khoản có `rules.read` xem được cảnh báo tình trạng, vì chúng không mang dữ liệu của Máy nào. **Đã chốt** (người dùng, 24/12/2026): xem được, không đổi được trạng thái; mục 8.3. | Mục 8.3 · [06.19](19-alert-management.md) · review đợt 2 | Người dùng | Trước khi giới hạn nhóm cho tài khoản thật |
 | 20 | **Đổi sang Chạy thử lúc còn phần chưa đọc.** Khoảng trống `failed` chỉ có sau 10 lần lỗi liên tiếp (chừng 4 đến 8 phút). Người trực chuyển luật đang lỗi, hoặc đang chậm lịch, từ Bật sang Chạy thử trước lúc đó thì phần chưa đọc được đọc ở chế độ Chạy thử: không có cảnh báo, không có khoảng trống. **Đề xuất của người viết, chưa chốt:** lúc đổi Bật sang Chạy thử mà mốc của luật còn chậm hơn mốc an toàn quá một chu kỳ cộng 60 giây thì ghi phần đó thành khoảng trống `alert_only` rồi đưa mốc tới hiện tại. | Mục 7 · khi làm việc mở 17 | Người dùng | Trước khi bật luật thật |
 | 21 | **Vòng tạo hai luật chuyển thẳng thử lại không giới hạn.** `CODING_STANDARDS.md` đòi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. Dừng vòng này thì tới lần khởi động sau không phát hiện nào của Agent thành cảnh báo, và nó không xử lý bản ghi nào để một bản hỏng chặn lại. Đề xuất: ghi thành ngoại lệ thứ năm. **Đã chốt** (người dùng, 24/12/2026): theo đề xuất, đã thêm vào `CODING_STANDARDS.md`. | Mục 3.4 · review đợt 3 | Người dùng | Khi duyệt đợt 3 |
+
+## 16. Gói luật (Phase 6): mục tiêu và ranh giới
+
+**Trạng thái của mục 16–31:** đã duyệt (tự duyệt, 30/12/2026), chưa có mã. Làm ở ticket 22–24 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md).
+
+Gói luật là một tệp do bên phát hành ký, chứa nhiều luật. Update Service nhận, kiểm chữ ký số và cất tệp ([06.20](20-update-service.md)). Từ mục này là phần của Detection engine:
+
+- Administrator xem trước luật nào thêm, đổi, bỏ, rồi mới bấm **Áp dụng**.
+- Lên phiên bản mới thì luật đang chạy vẫn chạy, không hở đoạn nào.
+- Gỡ cả gói bằng một thao tác. SOC Analyst nhân bản luật trong gói để sửa.
+
+**Phần dễ sai nhất** là áp dụng khi người khác cũng đang đổi luật (mục 21, 22), và biết ai đã tạm dừng một luật để lần nhập sau xử lý đúng (mục 21.2).
+
+**Ngoài phần này:** ký và nhập gói, xoá gói Detection engine chưa giữ (06.20); chuyển cả loạt luật từ Chạy thử sang Bật (việc mở ở mục 30).
+
+### 16.1 Quyết định đã chốt
+
+**Đã chốt** (người dùng, 29/12/2026).
+
+| Q | Nội dung dùng ở đây | Mục |
+| --- | --- | --- |
+| 7 | Gói chỉ dùng ngôn ngữ pipe, không có luật SQL | 18, 19 |
+| 8 | Luật mới vào Chạy thử, luật có sẵn giữ chế độ, luật bị bỏ thì Tạm dừng. Xem trước ba danh sách rồi mới áp dụng | 21 |
+| 13 | Chỉ Administrator nhập và áp dụng. SOC Analyst vẫn đổi chế độ luật trong gói. Cả ba vai trò xem được | 24 |
+| 23 | Nhiều gói, mỗi gói có tên. Luật mới lấy chỗ theo thứ tự trong gói, hết chỗ thì vào Nháp, bản xem trước nói rõ số này | 21 |
+| 33 | Gói luật tối đa 20 MB. Gỡ gói thì mọi luật của gói Tạm dừng | 18, 23 |
+| 35 | Áp dụng 200 luật trong 1 phút, luật đang chạy không hở đoạn nào | 22 |
+
+### 16.2 Các điểm duyệt cùng LLD
+
+**Đã chốt** (tự duyệt, 30/12/2026): cả bảy điểm, theo cột Đề xuất.
+
+| # | Đề xuất | Nếu không theo |
+| --- | --- | --- |
+| Đ1 | Luật **mới** là luật không có trong phiên bản đang áp dụng. Luật từng bị bỏ nay trở lại, hay luật của gói đã gỡ rồi nhập lại, cũng vào Chạy thử như luật mới, và đoạn lúc nó nằm ngoài gói ghi là đã bỏ qua. Riêng luật do SOC tạm dừng thì vẫn Tạm dừng (mục 21.2) | Gỡ rồi nhập lại thì cả gói nằm im ở Tạm dừng, SOC phải chạy lại từng luật. Để đoạn đó chờ người quyết thì gói 250 luật nhập lại sau một tuần sinh 250 cảnh báo "dữ liệu hết hạn" mỗi ngày (mục 7) |
+| Đ2 | Luật **Nháp** không còn trong gói thì vẫn là Nháp: nó chưa từng chạy và không tạm dừng được (mục 3.2). Trang Luật mặc định không liệt kê các luật này, mà ghi có bao nhiêu luật như vậy kèm nút hiện ra (mục 24.2) | Mỗi gói bị gỡ để lại tới hàng nghìn luật Nháp, lẫn vào luật đang dùng trên trang Luật |
+| Đ3 | Luật đang chạy mà bản mới đổi loại (lọc thành đếm) khi loại mới đã hết chỗ thì Tạm dừng, và tự về chế độ cũ ở lần áp dụng có chỗ, nếu từ đó vẫn ở trong gói. Bản xem trước nêu tên từng luật như vậy | Hoặc vượt trần và mọi luật cùng trễ, hoặc cả gói không áp dụng được |
+| Đ4 | Luật có nội dung không đổi thì không thêm phiên bản và không bị đụng tới | Mỗi lần nhập làm mọi luật đọc lại lát đang dở, và lịch sử phiên bản đầy bản giống nhau |
+| Đ5 | Bất kỳ luật nào có câu truy vấn được thêm hay đổi thì bản xem trước thành cũ. Danh sách IoC đổi thì không tính | Nguồn IoC cập nhật liên tục, nên bản xem trước luôn cũ và không bao giờ áp dụng được |
+| Đ6 | Mỗi gói tối đa 2.000 luật. Trang Luật chuyển sang phân trang, 100 luật mỗi trang (mục 24.2) | `ListRules` đang trả mọi luật trong một phản hồi. Khoảng 2.700 luật cỡ thường là vượt 4 MiB của gRPC và cả trang không mở được |
+| Đ7 | Mỗi lần áp dụng hay gỡ ghi **một** dòng kiểm toán, kèm danh sách luật đã bắt đầu chạy và luật bị dừng (mục 24.3) | Một lần nhập ghi tới 2.000 dòng, che mọi việc khác trên trang Kiểm toán |
+
+## 17. Ví dụ xuyên suốt của gói luật
+
+Ngày 12/01, giờ Việt Nam, nối tiếp ví dụ của [06.20 mục 2](20-update-service.md#2-ví-dụ-xuyên-suốt). Đang chạy 150 luật lọc và 10 luật đếm của SOC.
+
+1. 09:50 Detection engine nhận gói `windows-co-ban` 3.0.0 gồm 200 luật lọc. Trang ghi "Chờ xem trước".
+2. 09:55 `quantri` bấm **Xem trước**: thêm 200 luật, trong đó 50 luật đầu Chạy thử và 150 luật Nháp vì chỉ còn 50 chỗ.
+3. 09:58 `phantich` bật một luật SOC. `quantri` bấm **Áp dụng** thì trang báo "Luật đã đổi từ lúc xem" và tải lại bản xem trước: nay 49 Chạy thử, 151 Nháp.
+4. 10:00 `quantri` bấm **Áp dụng**. Vài giây sau trang ghi "Đang dùng".
+5. Hai tuần sau, `phantich` đã bật 30 luật, tạm dừng luật `rdp-lien-tuc`, và nhân bản `certutil-tai-tep` ra một luật SOC.
+6. 10:00 ngày 26/01, 3.1.0 tới: thêm 5 luật, đổi 12, bỏ 3. Luật đang Bật vẫn Bật, `rdp-lien-tuc` vẫn Tạm dừng dù nội dung mới, 3 luật bị bỏ thành Tạm dừng, bản nhân bản không đổi. 3.0.0 tự rời kho.
+7. Tháng 3, `quantri` gỡ gói. Mọi luật của gói đang chạy thành Tạm dừng, cảnh báo cũ vẫn mở được luật.
+
+## 18. Tệp `rules.json` và danh tính của luật
+
+```json
+{
+  "format": 1,
+  "rules": [
+    {
+      "key": "certutil-tai-tep",
+      "name": "Tải tệp bằng certutil",
+      "description": "Xem dòng lệnh và tiến trình cha.",
+      "query": "class_uid=1007 activity_id=1 process.cmd_line=\"*certutil*\" process.cmd_line=\"*urlcache*\"",
+      "every_seconds": 1,
+      "window_seconds": 0,
+      "alert_per_event": false,
+      "entity_fields": [],
+      "group_seconds": 86400,
+      "cooldown_seconds": 300,
+      "severity_id": 4,
+      "risk_score": 70,
+      "attack": ["T1105"]
+    }
+  ]
+}
+```
+
+- `key` là mã luật do bên phát hành đặt, dạng `[a-z0-9][a-z0-9-]{0,63}`, không trùng trong tệp. **Tên gói cộng mã luật là danh tính của luật qua mọi phiên bản**: đổi `key` là bỏ luật cũ và thêm luật mới.
+- Mười hai trường còn lại cùng tên và cùng luật kiểm với thân REST tạo luật (mục 10), nên đi qua đúng hàm `checkContent`. **Phải có đủ cả mười ba trường**: thiếu một số mà server tự điền thì luật chạy khác ý bên phát hành.
+- Thứ tự trong `rules` là thứ tự lấy chỗ (mục 21.3).
+- Khuôn đổi thì tăng `format`. Server cũ gặp số lạ thì từ chối cả gói, không đoán.
+
+**`rule_id`** là UUIDv5 của chuỗi `<tên gói>/<key>`, với namespace là một hằng số trong mã. Vì vậy khôi phục database, hay gỡ rồi nhập lại, vẫn cho cùng ID, và cảnh báo cũ vẫn mở đúng luật. Tên gói không chứa `/` nên hai cặp khác nhau không ra cùng một chuỗi.
+
+**Cách đọc tệp**
+
+1. Kiểm toàn tệp là UTF-8, rồi đọc lướt một lượt lấy `format`, nằm trước hay sau `rules` đều được. Ngoài hai trường này, tệp không được có trường nào khác ở ngoài cùng.
+2. Đọc mảng `rules` từng phần tử một và dừng ở phần tử thứ 2.001. Đọc cả mảng một lần thì tệp 20 MiB toàn `{}` thành hàng triệu luật trong RAM.
+3. Mỗi luật đọc từng cặp tên và giá trị. Bộ đọc JSON của Go vào struct thì coi `Query` và `query` là một, còn vào map thì lặng lẽ lấy giá trị sau cùng của trường viết hai lần. `null` cũng phải bắt riêng: Go coi nó là giá trị rỗng, nên `"severity_id": null` sẽ thành "lấy mức độ từ sự kiện".
+
+Một luật sai thì **từ chối cả gói**, nhưng vẫn kiểm hết các luật để liệt kê đủ lỗi:
+
+| `code` | `rule_key` | Khi nào |
+| --- | --- | --- |
+| `RULES_FILE_INVALID` | rỗng | Không phải UTF-8 hay JSON, thiếu, thừa hoặc trùng trường ở ngoài cùng, sai kiểu, có chữ thừa ở cuối |
+| `RULES_FORMAT_UNSUPPORTED` | rỗng | `format` khác 1 |
+| `RULES_EMPTY`, `RULES_TOO_MANY` | rỗng | Không có luật nào; quá 2.000 luật (Đ6) |
+| `KEY_INVALID` | rỗng, `detail` ghi "luật thứ 17" | Thiếu `key` hoặc sai khuôn |
+| `KEY_DUPLICATE` | mã luật | Mã đã có ở một luật đứng trước |
+| `FIELD_UNKNOWN`, `FIELD_DUPLICATE`, `FIELD_TYPE` | mã luật | Có trường lạ; một trường viết hai lần; giá trị sai kiểu, `null`, số âm, số lẻ hoặc số quá 32 bit |
+| `REQUIRED`, `TOO_LONG`, `OUT_OF_RANGE`… | mã luật | Mã của `checkContent`, `detail` bắt đầu bằng tên trường |
+| Mã của `pipe`, ví dụ `CHARACTER_INVALID` | mã luật | Câu truy vấn sai, `detail` ghi vị trí |
+
+`problem_count` đếm **số luật sai**, không đếm số lỗi. Lỗi của cả tệp (bốn mã có `rule_key` rỗng ở ba dòng đầu) thì chỉ trả đúng một dòng đó, `problem_count` là 1 và `rule_count` là 0. Danh sách cắt theo 06.20: 100 dòng, 32 KiB, `detail` 200 ký tự. `detail` có thể nhắc tên trường lạ trong tệp, nên ký tự điều khiển được thay bằng `?`: PostgreSQL không lưu được ký tự NUL.
+
+## 19. Dữ liệu của gói luật
+
+Migration `00008_goi_luat.sql`.
+
+```sql
+-- Gói luật có ký của Phase 6 (LLD 06.16 mục 16 tới 31): gói đang giữ, khoá đang tin, và luật nào thuộc gói nào.
+-- +goose Up
+-- ALTER chờ khoá độc quyền; quá 5 giây thì bỏ, không chặn các lượt quét đang xếp hàng sau.
+SET LOCAL lock_timeout = '5s';
+
+-- Gói luật Detection engine đang giữ. Một dòng cho mỗi nội dung: tên, phiên bản và mã nội dung cùng định danh.
+CREATE TABLE rule_package (
+  name             text NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9-]{0,63}$'), -- Tên gói, ví dụ windows-co-ban.
+  version          integer[] NOT NULL CHECK (cardinality(version) = 3 AND 0 <= ALL (version) AND 999999 >= ALL (version)), -- Ba số. Dạng mảng thì PostgreSQL so 3.10.0 lớn hơn 3.9.0; dạng chữ thì ngược lại.
+  manifest_sha256  bytea NOT NULL CHECK (octet_length(manifest_sha256) = 32), -- Mã nội dung.
+  package_id       uuid NOT NULL UNIQUE, -- Lần nhập gần nhất ở Update Service. Đổi khi gói được nhập lại, nên không làm khoá chính.
+  key_ids          text[] NOT NULL CHECK (cardinality(key_ids) > 0), -- Mã khoá đã ký gói, theo lần báo gần nhất.
+  title            text NOT NULL, -- Tên cho người đọc.
+  released_at      timestamptz NOT NULL, -- Giờ phát hành trong manifest.
+  imported_by_name text NOT NULL, -- Người nhập ở lần giao nội dung; rỗng khi Update Service nhận lại gói từ kho.
+  received_at      timestamptz NOT NULL DEFAULT now(), -- Lúc Detection engine nhận nội dung.
+  state            text NOT NULL CHECK (state IN ('pending', 'rejected', 'applied')), -- Chờ xem trước, bị từ chối, đang dùng.
+  rules_json       bytea, -- Nguyên tệp rules.json. Chỉ giữ khi chờ xem trước: áp dụng xong thì nội dung nằm ở rule_version.
+  rule_count       integer NOT NULL CHECK (rule_count >= 0), -- Số luật trong tệp; 0 khi không đọc được tệp.
+  problems         jsonb NOT NULL DEFAULT '[]', -- Mảng {rule_key, code, detail} của các luật sai, đã cắt ở 100 dòng và 32 KiB.
+  problem_count    integer NOT NULL DEFAULT 0, -- Tổng số luật sai trước khi cắt.
+  applied_at       timestamptz, -- Lúc áp dụng.
+  applied_by_name  text, -- Người áp dụng, để hiện trên trang. ID người đó nằm ở kiểm toán.
+  PRIMARY KEY (name, version, manifest_sha256),
+  CHECK ((state = 'pending') = (rules_json IS NOT NULL)),
+  CHECK ((state = 'rejected') = (problem_count > 0)),
+  CHECK ((state = 'applied') = (applied_at IS NOT NULL)),
+  CHECK ((applied_at IS NULL) = (applied_by_name IS NULL))
+);
+-- Mỗi tên nhiều nhất một phiên bản đang dùng.
+CREATE UNIQUE INDEX rule_package_one_applied ON rule_package (name) WHERE state = 'applied';
+
+-- Các lần nhập đã bị gỡ hoặc bị bản khác thay. Update Service hỏi tới thì trả REMOVED để nó xoá tệp.
+CREATE TABLE rule_package_removed (
+  package_id uuid PRIMARY KEY, -- Nhập lại là một mã mới. Mã cũ vẫn có thể tới lần nữa khi database Update Service bị lùi, nên mọi câu ghi vào đây dùng ON CONFLICT DO NOTHING.
+  removed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Các khoá gói luật đang tin, theo lần báo gần nhất. Đúng một dòng. Mọi giao dịch ghi về gói luật khoá dòng này,
+-- nên nhận, áp dụng, gỡ và báo tình trạng không chạy chồng nhau.
+CREATE TABLE rule_package_trust (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row), -- Khoá chính chỉ nhận true, nên không có dòng thứ hai.
+  key_ids  text[] NOT NULL DEFAULT '{}' -- Rỗng: chưa lần báo nào, hoặc server không còn khoá nào. Cả hai đều không cho áp dụng.
+);
+INSERT INTO rule_package_trust DEFAULT VALUES;
+
+ALTER TABLE rule
+  ADD COLUMN package_name      text, -- Gói sinh ra luật; NULL với luật SOC và luật hệ thống. Giữ nguyên khi gói bị gỡ.
+  ADD COLUMN package_key       text, -- Mã luật trong gói.
+  ADD COLUMN package_version   text, -- Phiên bản gói gần nhất có luật này.
+  ADD COLUMN package_present   boolean NOT NULL DEFAULT false, -- Phiên bản đang áp dụng còn luật này. false: đã bị bỏ, hoặc gói đã gỡ.
+  ADD COLUMN package_pause     text CHECK (package_pause IN ('no_slot', 'left')), -- Vì sao hệ thống tạm dừng luật. no_slot: đổi loại mà hết chỗ. left: bị bỏ khỏi gói, hoặc gói bị gỡ.
+  ADD COLUMN package_pause_seq bigint, -- change_seq ngay sau lần tạm dừng đó. Còn bằng change_seq nghĩa là từ đó chưa ai đổi luật.
+  ADD CONSTRAINT rule_package_columns_check CHECK (
+    (package_name IS NULL) = (package_key IS NULL) AND (package_name IS NULL) = (package_version IS NULL)
+    AND (package_name IS NULL OR source = 'vendor') AND (package_name IS NOT NULL OR NOT package_present)
+    AND (package_pause IS NULL) = (package_pause_seq IS NULL));
+-- Đọc mọi luật của một gói, và lọc trang Luật theo gói.
+CREATE UNIQUE INDEX rule_in_package ON rule (package_name, package_key) WHERE package_name IS NOT NULL;
+
+-- Trang Luật đếm khoảng trống của từng luật. Không có chỉ mục này thì mỗi luật đọc cả bảng: 10.000 luật mất hơn 2 giây.
+CREATE INDEX scan_task_gaps ON scan_task (rule_id) WHERE kind = 'gap';
+
+-- Phiên bản gói đã mang nội dung này tới; NULL với phiên bản do SOC tạo.
+ALTER TABLE rule_version ADD COLUMN package_version text;
+-- Bỏ giá trị sql (Q7). Chưa mã nào từng ghi giá trị này.
+ALTER TABLE rule_version DROP CONSTRAINT rule_version_language_check;
+ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_check CHECK (language IN ('pipe', 'none', 'ioc'));
+
+REVOKE ALL ON rule_package, rule_package_removed, rule_package_trust FROM PUBLIC, detection_engine_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON rule_package TO detection_engine_runtime;
+GRANT SELECT, INSERT ON rule_package_removed TO detection_engine_runtime; -- Không sửa, không xoá: quên một lần gỡ thì gói đã gỡ quay lại.
+GRANT SELECT, UPDATE ON rule_package_trust TO detection_engine_runtime;
+
+-- +goose Down
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE rule_version DROP CONSTRAINT rule_version_language_check;
+ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_check CHECK (language IN ('pipe', 'sql', 'none', 'ioc'));
+ALTER TABLE rule_version DROP COLUMN package_version;
+-- Luật của gói ở lại như luật vendor thường và vẫn chạy. Nâng lại rồi áp dụng gói thì chúng được nhận ra theo rule_id.
+-- Phải áp dụng lại đúng phiên bản đã dùng trước, rồi mới lên bản mới: luật mà bản mới đã bỏ thì không còn gì cho biết nó
+-- từng thuộc gói, nên sẽ chạy mãi. Dấu "hệ thống tạm dừng" cũng mất: luật như vậy đứng Tạm dừng tới khi SOC chạy lại,
+-- còn luật Nháp thì vào Chạy thử nếu có chỗ, như luật mới. Vì vậy lùi bản thật thì không chạy Down (mục 27).
+ALTER TABLE rule DROP CONSTRAINT rule_package_columns_check;
+DROP INDEX rule_in_package;
+ALTER TABLE rule DROP COLUMN package_name, DROP COLUMN package_key, DROP COLUMN package_version,
+  DROP COLUMN package_present, DROP COLUMN package_pause, DROP COLUMN package_pause_seq;
+DROP INDEX scan_task_gaps;
+DROP TABLE rule_package_trust, rule_package_removed, rule_package;
+```
+
+- **Ai đã tạm dừng luật.** "Hệ thống tạm dừng" nghĩa là `mode = 'paused'` và `package_pause_seq = change_seq`; `package_pause` nói lý do. Mọi lần đổi luật đều tăng `change_seq`, nên SOC đụng vào luật là dấu này tự hết hiệu lực. `SetMode` không phải sửa, và bản Detection engine cũ cũng không làm sai dấu.
+- **Dọn dữ liệu.** Áp dụng thì xoá các bản cũ hơn của cùng tên (mục 22). `rule_package_removed` giữ mãi, mỗi năm vài trăm dòng. Luật của gói không bao giờ bị xoá.
+- Cột mới có giá trị mặc định hằng số nên PostgreSQL không ghi lại bảng. Các `CHECK` mới và chỉ mục mới quét `rule`, `rule_version` và `scan_task`, mỗi bảng chỉ vài nghìn dòng, nên không cần tệp `CONCURRENTLY` riêng.
+
+## 20. Nhận gói từ Update Service
+
+Hai RPC và thông điệp nằm ở [06.20 mục 9.4](20-update-service.md#94-update-service--detection-engine-rule_packageproto). Cả hai kiểm yêu cầu trước: UUID, tên, ba số, mã nội dung 32 byte, mỗi gói có 1 tới 4 mã khoá dạng 16 ký tự hex, trùng tên và phiên bản, trùng `package_id`, quá 200 gói; `PutRulePackage` kiểm thêm `title`, `released_at`, `rules_json` rỗng hay quá 20 MiB. Sai, hoặc PostgreSQL trả lỗi lớp 22 hay 23, thì trả `INVALID_ARGUMENT` và không ghi gì: gửi lại cũng vô ích.
+
+**`SyncRulePackages`** chạy bốn câu trong một giao dịch. `$1` là danh sách gói dạng JSON, `$2` là các mã khoá đang tin. Cả hai đều có thể rỗng: kho chưa có gói, hoặc khoá cuối cùng vừa bị gỡ. Go nhận danh sách rỗng thành `nil`, tức `null` của JSON và `NULL` của SQL; các câu dưới đây chịu được cả hai. Nếu lỗi ở đây thì khoá đã lộ vẫn được tin.
+
+```sql
+-- Khoá cửa chung của mọi giao dịch về gói luật.
+SELECT key_ids FROM rule_package_trust FOR UPDATE;
+
+-- Lưu danh sách khoá đang tin; giống bản đang có thì không ghi, vì câu này chạy mỗi phút.
+UPDATE rule_package_trust SET key_ids = coalesce($2::text[], '{}') WHERE key_ids IS DISTINCT FROM coalesce($2::text[], '{}');
+
+-- Gói đang giữ nhận mã lần nhập và mã khoá mới nhất. Nhờ vậy nút Gỡ gắn đúng lần nhập hiện tại, và gói được ký thêm
+-- bằng khoá mới lại áp dụng được. Gói vắng trong danh sách thì không đổi.
+UPDATE rule_package p SET package_id = s.package_id, key_ids = s.key_ids
+FROM jsonb_to_recordset(coalesce(NULLIF($1::jsonb, 'null'), '[]')) AS s(package_id uuid, name text, version integer[], manifest_sha256 text, key_ids text[])
+WHERE p.name = s.name AND p.version = s.version AND p.manifest_sha256 = decode(s.manifest_sha256, 'hex')
+  AND (p.package_id, p.key_ids) IS DISTINCT FROM (s.package_id, s.key_ids);
+
+-- Tình trạng từng gói. Thứ tự các nhánh WHEN đúng bằng năm bước ở 06.20 mục 8.3; đổi thứ tự là xoá nhầm gói.
+SELECT s.package_id,
+  CASE
+    WHEN held.state = 'applied' THEN 'applied'                                        -- Bước 1: đang dùng đúng nội dung này.
+    WHEN used.version > s.version AND used.key_ids && trust.key_ids THEN 'removed'     -- Bước 2: đã có bản mới hơn, khoá còn tin.
+    WHEN held.state IS NOT NULL THEN held.state                                        -- Bước 3: pending hoặc rejected.
+    WHEN gone.package_id IS NOT NULL THEN 'removed'                                    -- Bước 4: lần nhập này đã bị gỡ hay bị thay.
+    ELSE 'needed'                                                                      -- Bước 5: chưa có nội dung.
+  END AS state,
+  coalesce(held.problems, '[]') AS problems, coalesce(held.problem_count, 0) AS problem_count
+FROM jsonb_to_recordset(coalesce(NULLIF($1::jsonb, 'null'), '[]')) AS s(package_id uuid, name text, version integer[], manifest_sha256 text)
+CROSS JOIN rule_package_trust trust
+LEFT JOIN rule_package held ON held.name = s.name AND held.version = s.version AND held.manifest_sha256 = decode(s.manifest_sha256, 'hex')
+LEFT JOIN rule_package used ON used.name = s.name AND used.state = 'applied'
+LEFT JOIN rule_package_removed gone ON gone.package_id = s.package_id;
+```
+
+**`PutRulePackage`**
+
+1. Đọc và kiểm tệp (mục 18) ngoài giao dịch.
+2. Mở giao dịch, khoá `rule_package_trust`, rồi chạy câu nhận mã lần nhập và câu tình trạng ở trên cho riêng gói này. Khác `needed` thì trả luôn tình trạng đó và không ghi. Nhờ vậy gửi lại cho cùng kết quả, và lần gửi tới muộn không làm sống lại gói vừa bị gỡ.
+3. Xoá các bản **bị từ chối** cũ hơn của cùng tên, và ghi `package_id` của chúng vào `rule_package_removed` (`ON CONFLICT DO NOTHING`). Không ai dùng được chúng nữa, giữ lại thì danh sách dài mãi; không ghi thì lượt báo sau chúng lại được giao tới.
+4. Thêm dòng `pending` kèm `rules_json`, hoặc dòng `rejected` kèm danh sách luật sai.
+
+Bị từ chối thì các bản khác của cùng tên, kể cả bản đang dùng, không đổi.
+
+Đọc tệp là việc tốn RAM nhất, nên mỗi tiến trình chỉ có **hai chỗ đọc tệp**: một cho xem trước, một chung cho `PutRulePackage` và áp dụng. Tách ra để người chỉ được xem không làm chậm việc áp dụng. Lấy chỗ rồi mới đọc `rules_json`; lượt sau chờ tới hết hạn của chính nó rồi nhận `UNAVAILABLE`. Mỗi người chỉ có một lượt xem trước đang chạy hay đang chờ, lượt thứ hai nhận `RULE_PACKAGE_PREVIEW_BUSY`: không thì một người bấm liên tục là không ai khác xem trước được, mà không xem trước thì không áp dụng được.
+
+## 21. Xem trước
+
+Xem trước và áp dụng dùng chung **một hàm thuần** `planPackage`: vào là các luật trong gói và trạng thái luật hiện có, ra là việc sẽ làm với từng luật. Hàm không đọc database, nên hai bên không thể tính lệch nhau và so được bằng unit test.
+
+### 21.1 Đọc trạng thái luật
+
+Xem trước đọc trong một giao dịch chỉ đọc `REPEATABLE READ`, để luật, nội dung và gói đang dùng thuộc cùng một thời điểm. Áp dụng đọc sau khi đã khoá (mục 22) nên không cần.
+
+```sql
+-- Mọi luật có câu truy vấn. $1: tên gói; $2: rule_id tính từ các luật trong tệp.
+-- Luật "Đối chiếu IoC" và luật không quét kho không có câu truy vấn: chúng không chiếm chỗ, và change_seq của luật IoC
+-- tăng mỗi lần danh sách IoC đổi (Đ5).
+SELECT r.rule_id, r.change_seq, r.mode, r.resume_mode,
+  r.rule_id = ANY ($2::uuid[]) OR r.package_name IS NOT DISTINCT FROM $1 AS ours,          -- Luật của gói này, còn hay đã bỏ.
+  r.package_present,                                                                       -- Có trong phiên bản đang áp dụng.
+  CASE WHEN r.mode = 'paused' AND r.package_pause_seq = r.change_seq THEN r.package_pause END AS system_paused, -- Lý do hệ thống tạm dừng; NULL: không phải hệ thống, hoặc SOC đã đụng vào.
+  v.window_seconds, v.every_seconds                                                        -- Loại luật, để tính chỗ.
+FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+-- Luật Nháp của gói mà người vận hành giấu khi lùi bản (mục 27) vẫn được tính, nếu không lần áp dụng sau thêm trùng rule_id.
+WHERE v.language = 'pipe' AND (r.deleted_at IS NULL OR r.package_name = $1 OR r.rule_id = ANY ($2::uuid[]))
+ORDER BY r.rule_id;
+```
+
+Nội dung hiện tại của các luật `ours` đọc bằng `r.name` và `contentColumns` như trang Luật, để biết nội dung có đổi không. "Đổi" là khác một trong mười hai trường ở mục 18, sau khi chuẩn hoá.
+
+### 21.2 Mỗi luật ra sao
+
+"Có chỗ" nghĩa là còn dưới các trần ở mục 4.7: 200 luật lọc, 50 luật đếm, trong đó 10 luật đếm chạy dày.
+
+| # | Luật | Sau khi áp dụng |
+| --- | --- | --- |
+| 1 | Có trong bản mới; chưa có dòng nào, hoặc đang Nháp mà bản đang dùng không có | Có chỗ: **Chạy thử**. Hết chỗ: **Nháp** |
+| 2 | Có trong cả hai bản, đang Nháp | Giữ Nháp, kể cả khi nay còn chỗ; nội dung mới |
+| 3 | Có trong bản mới, đang Chạy thử hoặc Bật, cùng loại | Giữ chế độ, nội dung mới. Không xin chỗ nên trần không chặn |
+| 4 | Như dòng 3 nhưng cần một loại chỗ mà nó chưa giữ (lọc ↔ đếm, hoặc thành đếm chạy dày) | Có chỗ: giữ chế độ. Hết chỗ: hệ thống **Tạm dừng**, lý do `no_slot` (Đ3) |
+| 5 | Có trong bản mới, SOC đã Tạm dừng | Giữ Tạm dừng, nội dung mới |
+| 6 | Có trong bản mới, hệ thống đã tạm dừng với lý do `no_slot` | Có chỗ: chạy lại ở chế độ trước khi dừng (`resume_mode`), vì luật có sẵn thì giữ chế độ (Q8). Hết chỗ: vẫn Tạm dừng |
+| 7 | Có trong bản mới, hệ thống đã tạm dừng với lý do `left` | Như luật mới (Đ1). Có chỗ: **Chạy thử**. Hết chỗ: vẫn Tạm dừng và giữ lý do `left`, nên lần sau có chỗ cũng theo dòng này |
+| 8 | Có trong bản mới, nội dung không đổi | Chế độ theo dòng 1–7; không thêm phiên bản luật (Đ4) |
+| 9 | Có trong bản đang dùng, không có trong bản mới, đang Chạy thử hoặc Bật | Hệ thống **Tạm dừng**, lý do `left` |
+| 10 | Như dòng 9, đang Tạm dừng | Giữ nguyên. Nếu là hệ thống tạm dừng thì lý do thành `left` |
+| 11 | Như dòng 9, đang Nháp | Giữ Nháp; trang Luật mặc định không liệt kê (Đ2) |
+| 12 | Đã bị bỏ ở một bản trước rồi SOC cho chạy lại, bản mới vẫn không có | Không đụng tới |
+| 13 | Luật SOC nhân bản từ luật trong gói | Không đụng tới: nó là luật nguồn `soc`, không mang tên gói |
+
+- Luật bị bỏ vẫn mở được từ cảnh báo cũ, và SOC vẫn cho chạy lại được như mọi luật Tạm dừng. Trang ghi "Không còn trong gói".
+- Dòng 6 chạy lại thì đoạn đã nghỉ thành khoảng trống chờ người quyết, như khi SOC bấm Chạy lại (mục 3.2, cam kết C4). Dòng 7 thì đoạn đó ghi thẳng là khoảng trống đã bỏ qua: Administrator đã chủ động ngừng dùng luật. Người trực vẫn thấy nó ở danh sách việc quét của luật và quét lại được bằng tay (mục 7). Luật từng hết chỗ rồi mới bị bỏ thì cả đoạn từ lúc hết chỗ cũng ghi như vậy; bản xem trước lần đó đã nêu tên nó.
+
+### 21.3 Lấy chỗ
+
+1. Đếm chỗ đang bị chiếm bởi mọi luật đang chạy, trừ luật ở dòng 9. Luật đang chạy có trong tệp chỉ trả loại chỗ mà nội dung mới không cần nữa: lọc thành đếm thì trả chỗ lọc, đếm chạy dày thành thưa thì trả chỗ chạy dày và vẫn giữ chỗ đếm.
+2. Luật ở dòng 4 xin loại chỗ còn thiếu, theo thứ tự trong gói. Luật đếm thành chạy dày xét trước luật đổi loại, vì nếu bị dừng thì nó trả thêm một chỗ đếm. Luật không được chỗ thì trả mọi chỗ đang giữ.
+3. Luật ở dòng 1, 6, 7 lấy chỗ sau cùng, theo thứ tự trong gói: luật đang chạy không nên mất chỗ vào tay luật mới. Luật nào hết chỗ thì bỏ qua và xét tiếp luật sau: hết chỗ luật lọc thì luật đếm đứng sau vẫn vào được.
+
+Đang chạy nhiều hơn trần (sau khi trần bị hạ) thì coi như còn 0 chỗ, không tạm dừng luật nào để bù.
+
+### 21.4 Mã bản xem trước
+
+`preview_token` là SHA-256 của các dòng sau, nối bằng ký tự xuống dòng: tên, phiên bản và mã nội dung của gói; phiên bản, mã nội dung và tình trạng của mọi bản cùng tên đang giữ; rồi `rule_id` và `change_seq` của mọi dòng mà câu ở mục 21.1 trả, theo đúng thứ tự.
+
+Áp dụng tính lại mã này trong giao dịch và so. Khác nghĩa là từ lúc xem có người thêm, sửa hay đổi chế độ một luật, áp dụng hay gỡ một gói, hoặc một phiên bản khác của gói này vừa tới; trang tải lại bản xem trước. Không lưu bản xem trước nào, nên nó không hết hạn và không phải dọn. Mã không phải bí mật: ai được xem gói đều nhận nó, còn quyền áp dụng xét riêng.
+
+## 22. Áp dụng
+
+Một giao dịch, tất cả hoặc không gì cả:
+
+1. **Ngoài giao dịch:** đọc `rules_json` theo `package_id` rồi đọc tệp như mục 18. Bản server mới hơn có thể không nhận một luật mà bản cũ đã nhận; khi đó trả `RULE_PACKAGE_INVALID`.
+2. Lấy khoá trần (`lockCaps`, mục 4.7), rồi khoá `rule_package_trust`. Từ đây không ai đổi chế độ, sửa luật, nhận gói hay gỡ gói được.
+3. Đọc lại gói theo `package_id`. Phải còn `pending`, có ít nhất một khoá đang tin, và mới hơn bản đang dùng. **Bản đang dùng mà không khoá nào còn tin thì bỏ qua khi so**, để gói giả `999999.0.0` không chặn gói thật.
+4. Đọc trạng thái luật, chạy `planPackage`, so `preview_token`. Rồi thêm ngay các dòng chưa ai đọc tới: `rule` mới (Nháp) và `rule_version` của mọi nội dung mới. Phần này chiếm gần hết thời gian và không chặn lượt quét nào, nên phải xong **trước** bước 5.
+5. Khoá theo `rule_id` (`FOR NO KEY UPDATE`) **mọi** dòng `rule` có trong tệp hoặc bị bỏ, kể cả luật chỉ ghi lại `package_version`.
+6. Có luật bắt đầu hay chạy lại (dòng 1, 6, 7) thì đọc mốc an toàn bằng `safeMark`, hạn 3 giây. Mọi luật dùng chung một mốc, nên chúng vào cùng một lô quét. Đồng hồ kho đã lùi thì xử lý và báo như khi đổi chế độ (mục 6.4). Không có luật nào như vậy thì không cần ClickHouse.
+7. Khoá bằng **một câu**, theo `task_id`, dòng `live` và các khoảng trống `active`, `waiting` của mọi luật ở bước 5. Khoá dần từng luật thì khoá chéo với `rewind` và lượt đổi phạm vi chặn. Không khoá dòng đã đóng, vì lượt dọn xoá chúng không theo thứ tự nào. Rồi ghi theo bảng dưới; hai việc "Nội dung mới" và "Mọi luật trong tệp" mỗi việc một câu cho tất cả luật.
+8. Xoá bản đang dùng cũ và mọi bản nhỏ hơn của cùng tên, ghi `package_id` của chúng vào `rule_package_removed` (`ON CONFLICT DO NOTHING`). Đổi gói này sang `applied`, bỏ `rules_json`.
+9. Ghi kiểm toán, commit.
+
+| Việc | `rule` | `scan_task` |
+| --- | --- | --- |
+| Luật chưa có dòng | Thêm dòng nguồn `vendor`, Nháp, phiên bản 1 kèm nội dung và `package_version` | Không có |
+| Nội dung mới | Thêm `rule_version` kèm `package_version`; đổi `name`, `version` | Như `AddVersion`: `version_since` bằng mốc, đến hạn ngay, xoá số lần lỗi; khoảng trống đang quét cũng vậy |
+| Bắt đầu chạy (dòng 1) | `mode = 'trial'`, `trialled_at` | Như `startRule`: thêm dòng `live` từ mốc an toàn |
+| Chạy lại (dòng 6, 7) | Dòng 6: `mode = resume_mode`. Dòng 7: `mode = 'trial'` | Như `resumeRule`: mốc mới. Đoạn đã nghỉ thành khoảng trống `paused`: `waiting` ở dòng 6; ở dòng 7 là một dòng mới `skipped` kèm `finished_at`, không nối vào khoảng có sẵn. `extendGap` nay chỉ ghi `finished_at` cho `lost`, nên phải sửa |
+| Tạm dừng (dòng 4, 9) | Như `pauseRule` | `stopped`, mốc đứng yên |
+| Dòng 10 bởi hệ thống | `package_pause = 'left'` | |
+| Mọi luật trong tệp | `package_name`, `package_key`, `package_version`, `package_present = true`, `deleted_at = NULL` | |
+| Luật không còn trong tệp | `package_present = false`, `deleted_at = NULL` | |
+
+"Nội dung mới", "Bắt đầu chạy", "Chạy lại" và "Tạm dừng" tăng `change_seq` như khi người dùng làm; các dòng khác thì không. Cuối cùng, mọi luật mà hệ thống đang tạm dừng theo kế hoạch được ghi lại `package_pause` và `package_pause_seq = change_seq`.
+
+**Vì sao không hở đoạn nào.** Luật đang chạy lên phiên bản mới thì `scan_from` đứng yên. Lượt quét đang đọc bằng nội dung cũ không ghi được vì `change_seq` đã đổi (mục 6.2), nên lát đó được đọc lại bằng nội dung mới. Luật không đổi nội dung thì không bị đụng.
+
+**Thứ tự khoá** nối tiếp thứ tự đang có: khoá trần → `rule_package_trust` → `rule` → `hold_snapshot` → `scan_task`. Bước 5 phải khoá đủ: khoá thêm một dòng `rule` sau khi đã giữ `scan_task` thì khoá chéo với lần ghi kết quả quét và lần đổi phạm vi chặn (mục 4.6, 6.2); bản mẫu bỏ sót chỗ này đã gặp lỗi đó. `safeMark` có thể lùi mốc của mọi luật, tức khoá mọi dòng `live`, nên phải chạy trước bước 7.
+
+Trong lúc áp dụng, việc đổi chế độ và sửa luật phải chờ vài giây. **Từ bước 5 tới commit thì gần như mọi luật ngừng ghi kết quả**, kể cả luật SOC: mỗi lô quét trộn luật của nhiều nguồn, và chỉ có ba lượt quét chạy cùng lúc. Vì vậy phải ghi phần nặng ở bước 4. Đo với 2.000 luật đổi nội dung, trong đó 200 luật đang chạy: đoạn này dưới 0,1 giây. Mốc không mất nên chỉ là cảnh báo tới chậm hơn.
+
+API Gateway chờ RPC này 45 giây. Quá hạn thì giao dịch bị huỷ, trừ khi nó vừa kịp commit; trang ghi "Chưa biết đã áp dụng xong chưa" rồi tải lại tình trạng gói.
+
+## 23. Gỡ gói
+
+| Gói đang | Gỡ ở đâu | Làm gì |
+| --- | --- | --- |
+| Chưa tới Detection engine | Trang Gói cập nhật (06.20 mục 7.2) | Detection engine không giữ gì để gỡ |
+| `pending`, `rejected` | Trang Gói luật | Xoá dòng. Không luật nào đổi |
+| `applied` | Trang Gói luật | Xoá dòng, và **mọi** luật mang tên gói: đang chạy thì hệ thống Tạm dừng với lý do `left`; đang Tạm dừng và Nháp thì giữ nguyên, như dòng 10 và 11 ở mục 21.2. `package_present = false` |
+
+- Cả ba trường hợp ghi `package_id` vào `rule_package_removed` (`ON CONFLICT DO NOTHING`) trong cùng giao dịch, và khoá theo thứ tự ở mục 22. Lượt báo kế tiếp, Update Service nhận `REMOVED` và tự xoá tệp.
+- "Mọi luật" gồm cả luật ở dòng 12 của mục 21.2: người bấm muốn ngừng dùng cả gói (Q33).
+- Yêu cầu kèm tình trạng người bấm đang thấy. Khác thì trả `RULE_PACKAGE_CHANGED`: không để người định bỏ một gói "Chờ xem trước" lại dừng cả bộ luật mà người khác vừa áp dụng.
+- Phiên bản khác của cùng tên đang chờ thì vẫn chờ, và áp dụng được như lần đầu.
+- Gói được gỡ rồi nhập lại có `package_id` mới, nên không nằm trong bảng đã gỡ và được xem trước lại từ đầu. Áp dụng thì luật chạy lại theo dòng 7.
+- Khoá ký đã bị gỡ không cản việc gỡ gói.
+
+## 24. Gói luật: hợp đồng, quyền và kiểm toán
+
+### 24.1 gRPC cho API Gateway: `rule_package_admin.proto`
+
+Tệp mới `proto/edr/internal/detectionengine/v1/rule_package_admin.proto`, tách khỏi `rule_package.proto` vì bên gọi khác nhau. LLD này giữ bản chép.
+
+```proto
+// Hợp đồng nội bộ API Gateway → Detection engine về gói luật ở trang Luật (06.16 mục 24). Chỉ danh tính api-gateway
+// được gọi.
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/detectionengine/v1/detection_engine.proto";
+import "edr/internal/detectionengine/v1/rule_package.proto";
+import "google/protobuf/timestamp.proto";
+
+service RulePackageAdminService {
+  // ListRulePackages trả mọi gói Detection engine đang giữ, sắp theo tên rồi phiên bản mới trước. Lỗi: PERMISSION_DENIED,
+  // UNAVAILABLE.
+  rpc ListRulePackages(ListRulePackagesRequest) returns (ListRulePackagesResponse);
+  // PreviewRulePackage tính việc sẽ làm nếu áp dụng ngay bây giờ. Không ghi gì. Lỗi: NOT_FOUND, ABORTED
+  // (RULE_PACKAGE_CHANGED), FAILED_PRECONDITION (RULE_PACKAGE_INVALID), RESOURCE_EXHAUSTED (RULE_PACKAGE_PREVIEW_BUSY),
+  // UNAVAILABLE.
+  rpc PreviewRulePackage(PreviewRulePackageRequest) returns (PreviewRulePackageResponse);
+  // ApplyRulePackage áp dụng đúng bản đã xem trước, tất cả hoặc không gì cả. Lỗi: PERMISSION_DENIED, NOT_FOUND, ABORTED
+  // (RULE_PACKAGE_CHANGED, RULE_PACKAGE_PREVIEW_STALE), FAILED_PRECONDITION (RULE_PACKAGE_KEY_REMOVED,
+  // RULE_PACKAGE_NOT_NEWER, RULE_PACKAGE_INVALID), UNAVAILABLE.
+  rpc ApplyRulePackage(ApplyRulePackageRequest) returns (ApplyRulePackageResponse);
+  // RemoveRulePackage gỡ một gói ở tình trạng bất kỳ. Lỗi: PERMISSION_DENIED, NOT_FOUND, ABORTED (RULE_PACKAGE_CHANGED),
+  // UNAVAILABLE.
+  rpc RemoveRulePackage(RemoveRulePackageRequest) returns (RemoveRulePackageResponse);
+}
+
+// Vì sao gói không áp dụng được lúc này.
+enum RulePackageBlock {
+  RULE_PACKAGE_BLOCK_UNSPECIFIED = 0; // Không bị chặn.
+  RULE_PACKAGE_BLOCK_KEY_REMOVED = 1; // Không khoá nào của gói còn được tin. Với gói đang dùng: luật vẫn chạy, trang ghi rõ.
+  RULE_PACKAGE_BLOCK_NOT_NEWER = 2; // Đang dùng một phiên bản bằng hoặc mới hơn, khoá còn tin.
+}
+
+message RulePackage {
+  string package_id = 1; // Lần nhập hiện tại; dùng để xem trước, áp dụng và gỡ.
+  string name = 2; // Tên gói.
+  string title = 3; // Tên cho người đọc.
+  string version = 4; // Ba số.
+  google.protobuf.Timestamp released_at = 5; // Giờ phát hành.
+  string imported_by_name = 6; // Người nhập; rỗng khi nhận lại từ kho.
+  google.protobuf.Timestamp received_at = 7; // Lúc Detection engine nhận nội dung.
+  RulePackageState state = 8; // PENDING_REVIEW, REJECTED hoặc APPLIED.
+  uint32 rule_count = 9; // Số luật trong tệp.
+  RulePackageBlock blocked = 10; // Vì sao không áp dụng được; bên gọi cũ gặp giá trị lạ thì coi là bị chặn.
+  repeated RuleProblem problems = 11; // Khi REJECTED; tối đa 100 dòng và 32 KiB.
+  uint32 problem_count = 12; // Tổng số luật sai.
+  google.protobuf.Timestamp applied_at = 13; // Khi APPLIED.
+  string applied_by_name = 14; // Khi APPLIED.
+  uint32 running_count = 15; // Khi APPLIED: số luật mang tên gói đang chạy, tức số luật sẽ Tạm dừng nếu gỡ.
+}
+
+message ListRulePackagesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+}
+
+message ListRulePackagesResponse {
+  repeated RulePackage packages = 1; // Mọi gói đang giữ.
+}
+
+message PreviewRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string package_id = 2; // Gói đang chờ xem trước.
+}
+
+message PreviewRulePackageResponse {
+  RulePackage package = 1; // Gói đang xem.
+  string preview_token = 2; // 64 chữ số hex; gửi lại khi áp dụng.
+  string replaces_version = 3; // Phiên bản đang dùng sẽ bị thay; rỗng khi áp dụng lần đầu.
+  repeated RuleChange changes = 4; // Theo thứ tự trong gói, rồi tới luật bị bỏ theo mã luật.
+  uint32 unchanged = 5; // Số luật còn lại: có trong bản đang dùng, không đổi nội dung lẫn chế độ, không thiếu chỗ.
+  repeated string drops_versions = 6; // Các phiên bản nhỏ hơn đang chờ hay bị từ chối, sẽ rời kho cùng lúc.
+}
+
+enum RuleChangeKind {
+  RULE_CHANGE_KIND_UNSPECIFIED = 0; // Không dùng.
+  RULE_CHANGE_KIND_ADDED = 1; // Bản đang dùng không có, kể cả luật từng bị bỏ nay trở lại.
+  RULE_CHANGE_KIND_CHANGED = 2; // Có trong cả hai bản: đổi nội dung, đổi chế độ, hoặc vẫn Tạm dừng vì hết chỗ.
+  RULE_CHANGE_KIND_DROPPED = 3; // Có trong bản đang dùng, bản mới không có.
+}
+
+message RuleChange {
+  RuleChangeKind kind = 1; // Danh sách mà luật này nằm trong.
+  string rule_key = 2; // Mã luật trong gói.
+  string rule_id = 3; // Để mở luật đang có; với luật mới là ID nó sẽ có.
+  string name = 4; // Tên trong bản mới; luật bị bỏ thì tên hiện tại.
+  bool counting = 5; // true: luật đếm.
+  RuleMode mode_before = 6; // UNSPECIFIED khi luật chưa có.
+  RuleMode mode_after = 7; // Chế độ sau khi áp dụng.
+  bool no_slot = 8; // Hết chỗ nên vào Nháp, bị Tạm dừng, hoặc không chạy lại được.
+  RuleMode mode_remembered = 9; // Khi mode_before là PAUSED: chế độ trước lúc tạm dừng.
+  bool rest_skipped = 10; // Luật chạy lại và đoạn đã nghỉ ghi là đã bỏ qua (dòng 7 mục 21.2). Chạy lại mà false: đoạn đó chờ người quyết.
+}
+
+message ApplyRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người áp dụng, ghi vào kiểm toán.
+  string package_id = 2; // Gói đã xem trước.
+  string preview_token = 3; // Mã của bản xem trước người dùng vừa đọc.
+}
+
+message ApplyRulePackageResponse {
+  RulePackage package = 1; // Gói sau khi áp dụng.
+}
+
+message RemoveRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gỡ, ghi vào kiểm toán.
+  string package_id = 2; // Gói cần gỡ.
+  RulePackageState expected_state = 3; // Tình trạng người gỡ đang thấy (mục 23).
+}
+
+message RemoveRulePackageResponse {
+  uint32 paused = 1; // Số luật vừa bị Tạm dừng.
+}
+```
+
+### 24.2 Thêm vào `detection_engine.proto`
+
+Thêm cùng mã với đúng số trường dưới đây, rồi chuyển sang khối đầu của mục 10: `RulePackageLink` và `RuleVersion` ở ticket 23, hai thông điệp `ListRules` ở ticket 24.
+
+```proto
+message Rule {
+  // Gói sinh ra luật; vắng với luật SOC và luật hệ thống.
+  RulePackageLink package = 10;
+}
+
+message RulePackageLink {
+  string name = 1; // Tên gói.
+  string rule_key = 2; // Mã luật trong gói.
+  string version = 3; // Phiên bản gói gần nhất có luật này.
+  bool present = 4; // false: đã bị bỏ khỏi gói, hoặc gói đã gỡ.
+  bool key_removed = 5; // Gói đang dùng nhưng khoá ký đã bị gỡ; luật vẫn chạy.
+  bool paused_by_package = 6; // Gói tạm dừng luật và chưa ai đổi từ đó: vì hết chỗ khi present, vì rời gói khi không.
+}
+
+message RuleVersion {
+  string package_version = 5; // Phiên bản gói mang nội dung này tới; rỗng với phiên bản do SOC tạo.
+}
+
+message ListRulesRequest {
+  uint32 page_size = 2; // 1 tới 100; lớn hơn thì INVALID_ARGUMENT. 0: trả mọi luật như trước, cho API Gateway bản cũ.
+  string page_token = 3; // Lấy từ next_page_token; rỗng là trang đầu. Sai khuôn thì INVALID_ARGUMENT.
+  string package_name = 4; // Chỉ luật của gói này, kể cả gói đã gỡ. Rỗng: mọi luật.
+  string name_contains = 5; // Chỉ luật có tên chứa chuỗi này, không phân biệt hoa thường; tối đa 200 ký tự.
+  bool with_dropped_drafts = 6; // Kể cả luật Nháp không còn trong gói (Đ2). Bỏ qua khi có package_name hoặc page_size = 0: luôn trả.
+}
+
+message ListRulesResponse {
+  string next_page_token = 2; // Rỗng khi hết.
+  uint32 total = 3; // Số luật được liệt kê, mọi trang.
+  uint32 failing = 4; // Trong đó đang lỗi, tính như ruleState của Web Console: luật Tạm dừng không tính.
+  uint32 behind = 5; // Trong đó chậm lịch, tính như trên.
+  repeated string package_names = 6; // Mọi tên gói có luật, kể cả gói đã gỡ, để dựng bộ lọc.
+  uint32 dropped_drafts = 7; // Số luật Nháp không còn trong gói đã không liệt kê.
+}
+```
+
+Thứ tự khi phân trang vẫn như trang Luật hiện nay: đang lỗi, rồi chậm lịch, rồi theo tên và `rule_id`. `page_token` giữ khoá của dòng cuối cùng giờ kho của trang đầu, để "chậm lịch" tính như nhau ở mọi trang. Luật đổi tình trạng giữa hai trang có thể hiện lặp hoặc vắng; ba số đếm luôn tính trên toàn bộ bộ lọc.
+
+### 24.3 REST, quyền và kiểm toán
+
+| Tuyến | Quyền | Trả | Lỗi riêng |
+| --- | --- | --- | --- |
+| `GET /api/v1/rule-packages` | `packages.read` | `{packages}` | — |
+| `GET /api/v1/rule-packages/{package_id}/preview` | `packages.read` | Như `PreviewRulePackageResponse` | 404, 409 `RULE_PACKAGE_CHANGED`, `RULE_PACKAGE_INVALID`, 429 `RULE_PACKAGE_PREVIEW_BUSY` |
+| `POST /api/v1/rule-packages/{package_id}/apply` (`{preview_token}`) | `packages.write` | `{package}` | 404, 409 `RULE_PACKAGE_PREVIEW_STALE`, `RULE_PACKAGE_CHANGED`, `RULE_PACKAGE_KEY_REMOVED`, `RULE_PACKAGE_NOT_NEWER`, `RULE_PACKAGE_INVALID` |
+| `POST /api/v1/rule-packages/{package_id}/remove` (`{expected_state}`) | `packages.write` | `{paused}` | 404, 409 `RULE_PACKAGE_CHANGED` |
+| `GET /api/v1/rules?package=&name=&dropped_drafts=&page_token=` | `rules.read` | Thêm các trường ở mục 24.2; luôn 100 luật mỗi trang | 400 khi tham số sai |
+
+Tên trường JSON như trong proto. `state` và `expected_state` là `pending`, `rejected`, `applied`; `blocked` là `none`, `key_removed`, `not_newer`; `kind` là `added`, `changed`, `dropped`; chế độ như tuyến luật hiện có.
+
+404 là `RULE_PACKAGE_NOT_FOUND`: gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã. Trang tải lại danh sách. Hai tuyến ghi đòi Origin và CSRF như mọi tuyến ghi.
+
+| Thao tác | Administrator | SOC Analyst | Read-only | Kiểm toán |
+| --- | --- | --- | --- | --- |
+| Xem gói, xem trước (`packages.read`) | Có | Có | Có | Không |
+| Áp dụng, gỡ (`packages.write`, cần phạm vi toàn bộ nhóm) | Có | Không | Không | Có |
+| Đổi chế độ luật trong gói, chạy thử, nhân bản (`rules.write`) | Có | Có | Không | Như mục 10 |
+| Sửa thẳng luật trong gói | Không | Không | Không | `not_editable`, như mục 10 |
+
+- Hai quyền `packages.*` khai ở [06.23 mục 1.2](23-danh-tinh-va-quan-tri.md). Detection engine kiểm lại vai trò Administrator, `all_groups` và IP, không dựa vào việc API Gateway đã kiểm. Luật chạy trên mọi nhóm, nên Administrator chỉ có một nhóm không được áp dụng.
+- Kiểm toán: `rule_package.apply` và `rule_package.remove`, `event_type` là `rule_change`, `object_type` là `package`, `object_id` là `package_id`, để tìm theo mã này thấy cả dòng `package.import` của Update Service.
+- `details` của áp dụng gồm `name`, `version`, `replaced_version`, `manifest_sha256`, bốn số `added`, `changed`, `dropped`, `unchanged`, và hai danh sách `rule_id`: `started` (bắt đầu hoặc chạy lại), `paused`. Của gỡ gồm `name`, `version`, `state`, `paused`. Mỗi danh sách nhiều nhất 250 phần tử vì trần luật đang chạy là 250, nên một dòng dưới 25 KB. Luật chỉ đổi nội dung thì tra ở `rule_version`: người áp dụng, giờ và `package_version`.
+- Bị từ chối thì ghi cùng `action`, kết quả `failure`, lý do `forbidden`, `package_not_found`, `package_changed`, `preview_stale`, `key_removed`, `not_newer`, `package_invalid` hoặc `store_unavailable`.
+- Detection engine nhận thêm danh tính `update-service`, chỉ cho hai RPC của `RulePackageService`. Bốn RPC ở mục 24.1 chỉ cho `api-gateway`.
+
+## 25. Trang Gói luật và trang Luật
+
+Trang Luật có hai thẻ: **Luật** (`/rules`) và **Gói luật** (`/rules/packages`).
+
+| Phần | Nội dung |
+| --- | --- |
+| Gói luật | Theo tên gói: phiên bản đang dùng, áp dụng lúc nào, bởi ai; dưới đó là phiên bản đang chờ hoặc bị từ chối. Nút **Xem trước** ở gói chờ (mọi vai trò), nút **Gỡ** ở mọi gói (chỉ Administrator) |
+| Xem trước (`/rules/packages/{package_id}`) | Một dòng tóm tắt: "Thêm 200 luật: 50 Chạy thử, 150 Nháp vì hết chỗ. Đổi 0. Bỏ 0". Ba danh sách Thêm, Đổi, Bỏ; mỗi luật ghi tên, loại, chế độ trước và sau ("Tạm dừng, trước đây Bật → Chạy thử"), và đoạn đã nghỉ được bỏ qua hay chờ quyết. Phiên bản nhỏ hơn đang chờ thì ghi "3.0.1 đang chờ cũng sẽ rời kho". Luật hết chỗ hoặc sẽ bị Tạm dừng có nhãn riêng và đứng đầu danh sách. Nút **Áp dụng** |
+| Trang Luật | Cột nguồn ghi tên gói và phiên bản; nhãn "Không còn trong gói", "Gói tạm dừng vì hết chỗ", "Khoá ký đã gỡ". Cuối trang ghi "1.800 luật Nháp không còn trong gói đang ẩn" kèm nút **Hiện**. Bộ lọc theo gói, ô tìm theo tên, nút **Xem thêm** |
+| Chi tiết luật trong gói | Không có nút Sửa; có **Nhân bản** và các nút chế độ như luật hệ thống. Lịch sử phiên bản ghi phiên bản gói |
+
+- **Trống:** "Chưa có gói luật nào. Administrator nhập gói ở trang Gói cập nhật", kèm liên kết.
+- **Gói bị chặn:** nút Áp dụng tắt, kèm lý do "Khoá ký gói này đã bị gỡ khỏi server" hoặc "Đang dùng phiên bản bằng hoặc mới hơn".
+- **Gói đang dùng có khoá đã gỡ:** "Khoá ký đã bị gỡ. Luật vẫn chạy. Gỡ gói nếu không còn tin bên phát hành".
+- **Bị từ chối:** số luật sai và danh sách theo bảng mã ở mục 18; danh sách đủ 100 dòng hoặc ít hơn số luật sai thì ghi "Danh sách chỉ hiện các lỗi đầu tiên". Kèm câu "Nếu server vừa nâng cấp, hãy gỡ rồi nhập lại để kiểm lại": kết quả kiểm không tự tính lại.
+- **`RULE_PACKAGE_PREVIEW_STALE`:** trang tự tải lại bản xem trước và ghi "Luật đã đổi từ lúc bạn xem. Hãy xem lại rồi áp dụng". Không tự áp dụng.
+- **`RULE_PACKAGE_INVALID`:** "Bản server này không nhận một luật trong gói. Gỡ gói rồi nhập lại để xem luật nào".
+- **Đang áp dụng:** nút tắt và ghi "Đang áp dụng, có thể mất tới một phút". Mất kết nối hay quá hạn thì trang tự tải lại tình trạng gói, không ghi là đã hỏng.
+- **`RULE_PACKAGE_PREVIEW_BUSY`:** "Bạn đang có một lượt xem trước khác. Chờ nó xong rồi thử lại".
+- **Gỡ:** hộp xác nhận của gói đang dùng nêu số luật sẽ Tạm dừng và câu "Muốn dùng lại phải nhập lại tệp"; của gói chờ hay bị từ chối ghi "Không luật nào thay đổi".
+- **Nhân bản một luật đang chạy:** nhắc "Luật gốc vẫn chạy. Tạm dừng nó nếu không muốn hai cảnh báo cho cùng một việc".
+- **Không đủ quyền:** SOC Analyst và Read-only không thấy nút Áp dụng và Gỡ; gọi thẳng thì 403. Phiên ở trình duyệt chỉ có vai trò, không có phạm vi nhóm, nên Administrator chỉ có một nhóm vẫn thấy nút và nhận câu "Bạn không có quyền thực hiện thao tác này" như ở trang Tích hợp.
+
+## 26. Gói luật: hành vi khi lỗi
+
+| Tình huống | Hệ thống làm gì | Người dùng thấy |
+| --- | --- | --- |
+| Update Service dừng | Xem trước, áp dụng, gỡ gói đã nhận vẫn được, theo danh sách khoá của lần báo cuối | Không thấy gì. Tệp của gói đã gỡ rời kho khi nó chạy lại |
+| Detection engine dừng lúc nhập gói | Update Service giữ gói, giao lại sau khi nó chạy | "Đang chờ Detection engine", rồi "Chờ xem trước" |
+| Detection engine chết khi đang áp dụng | Giao dịch không commit: không luật nào đổi, gói vẫn chờ. Mất điện thì PostgreSQL huỷ sau 30 giây | Trang báo lỗi; tải lại rồi áp dụng lại |
+| Áp dụng xong nhưng câu trả lời bị mất, hay quá hạn đúng lúc commit | Đã commit. Bấm lại nhận `RULE_PACKAGE_CHANGED` | Trang tự tải lại, thấy "Đang dùng" |
+| PostgreSQL dừng | Mọi thao tác trả `UNAVAILABLE` | "Chưa thể kết nối với EDR Server" |
+| ClickHouse dừng | Áp dụng cần cho luật bắt đầu chạy thì không đổi gì, trả `UNAVAILABLE`. Áp dụng không có luật nào bắt đầu chạy, xem trước và gỡ vẫn được | Như trên |
+| Redpanda dừng | Bản sao kiểm toán nằm chờ trong database | Không thấy gì |
+| Identity & Access dừng | Không yêu cầu nào qua được; luật vẫn chạy | Trang báo lỗi như mọi trang |
+| Hai Administrator cùng áp dụng | Người sau nhận `RULE_PACKAGE_CHANGED`, hoặc `RULE_PACKAGE_PREVIEW_STALE` khi là hai gói khác nhau | Trang tải lại |
+| SOC Analyst đổi chế độ một luật lúc đang áp dụng | Chờ áp dụng xong. Luật vừa bị gói đổi thì nhận `RULE_CHANGED`, luật khác thì đổi được; quá 5 giây thì lỗi hết hạn | "Luật vừa được người khác sửa" |
+| Khoá bị gỡ khi gói đang chờ | Từ lần báo kế tiếp thì không áp dụng được. Đặt lại khoá, hoặc ký thêm rồi nhập lại, thì áp dụng được | "Khoá ký gói này đã bị gỡ khỏi server" |
+| Khoá cuối cùng bị gỡ | Danh sách khoá thành rỗng ở lần báo kế tiếp: không gói nào áp dụng được | Mọi gói đang chờ ghi "Khoá ký gói này đã bị gỡ khỏi server" |
+| Khoá bị gỡ khi gói đang dùng | Luật vẫn chạy. Bản thật có số nhỏ hơn vẫn áp dụng được | Nhãn "Khoá ký đã gỡ" |
+| Nhập lại gói đã gỡ từ lâu | Luật vào Chạy thử từ lúc áp dụng; đoạn đã nghỉ ghi là đã bỏ qua nên không sinh cảnh báo dữ liệu hết hạn. Khoảng trống có từ trước lúc gỡ thì vẫn theo mục 7 | Danh sách việc quét của luật có dòng "Đã bỏ qua" |
+| Khôi phục database Update Service về trước lúc gỡ rồi nhập lại | Gói đang dùng nhận lại mã lần nhập cũ, là mã đã nằm trong bảng đã gỡ. Gỡ và thay phiên bản vẫn được | Không thấy gì |
+| Gói bị từ chối | Không luật nào đổi, bản đang dùng còn nguyên | Danh sách luật sai ở cả hai trang |
+| Khôi phục database về trước lúc nhận gói | Trả `NEEDED`, Update Service giao lại | "Chờ xem trước" sau một phút |
+| Khôi phục database về trước lúc áp dụng | Luật và gói cùng lùi. Gói mới lại chờ xem trước; bản cũ hơn lại là bản đang dùng dù tệp đã rời kho. `rule_id` không đổi nên cảnh báo cũ vẫn mở đúng luật; số phiên bản luật có thể bị dùng lại, như luật SOC | Áp dụng lại |
+| Khôi phục database về trước lúc gỡ | Gói lại đang dùng, luật lại chạy | Gỡ lại |
+| Khôi phục database về trước lúc một khoá bị gỡ | Danh sách khoá cũ có hiệu lực tới lần báo kế tiếp, thường dưới một phút | Quy trình khôi phục nhắc: chờ Update Service báo xong rồi mới áp dụng |
+
+## 27. Gói luật: cấu hình, số đo, triển khai
+
+Không có biến môi trường mới. Các giới hạn là hằng số ở `detectionenginecontract`:
+
+| Giới hạn | Giá trị |
+| --- | --- |
+| Trần nhận thông điệp gRPC của Detection engine | 21 MiB (06.20 mục 9.4) |
+| Trần API Gateway nhận ở `ListRules`, `ListRulePackages`, `PreviewRulePackage` | 8 MiB. Một trang 100 luật dài hết cỡ khoảng 4 MiB, 100 gói bị từ chối khoảng 3,2 MiB |
+| Nội dung gói chờ trong PostgreSQL | Tối đa 100 gói (20 tên, 5 phiên bản) × 20 MiB, khoảng 2 GB, và ngần ấy trong mỗi bản sao lưu. Gói 200 luật chỉ khoảng 0,2 MB. Áp dụng hay gỡ thì phần này mất |
+| Hạn RPC ở API Gateway | Áp dụng 45 giây, xem trước và gỡ 15 giây, còn lại 5 giây. Đều ngắn hơn `WriteTimeout` 60 giây |
+
+| Số đo | Cần chú ý khi |
+| --- | --- |
+| `edr_detection_rule_packages{state}` | `rejected` khác 0 |
+| `edr_detection_rule_packages_untrusted` | Khác 0: có gói đang dùng mà khoá đã gỡ |
+| `edr_detection_rule_package_apply_seconds` | Quá 30 giây |
+
+**Thứ tự nâng cấp** theo [06.20 mục 14](20-update-service.md#14-cấu-hình-số-đo-triển-khai): Detection engine trước Update Service và API Gateway. Migration chỉ thêm bảng, cột và siết một `CHECK`. Bản cũ của Detection engine chạy được trên lược đồ mới. Thẻ trình duyệt mở từ trước khi nâng cấp chỉ hiện 100 luật đầu cho tới khi tải lại.
+
+**Đường lùi.** Trả Detection engine về bản cũ mà không chạy `Down`: luật của gói vẫn chạy và vẫn đổi chế độ được, vì chúng là luật `vendor` như thiết kế cũ. Bản cũ từ chối kết nối của Update Service, nên các gói đứng ở "Đang chờ Detection engine" và được giao lại sau khi nâng ([06.20 mục 14](20-update-service.md#14-cấu-hình-số-đo-triển-khai)). Lùi API Gateway và Web Console trước, rồi mới lùi Detection engine: trang mới đọc số luật lỗi từ các trường mà bản cũ không gửi, nên sẽ báo nhầm là không luật nào lỗi.
+
+Trang Luật bản cũ đọc mọi luật một lần, nên quá khoảng 2.700 luật thì không mở được; luật vẫn chạy. Gỡ gói không làm bớt dòng. Người vận hành giấu tạm luật Nháp của gói, rồi bỏ giấu sau khi nâng lại. Quên thì các luật đó vắng trên trang Luật tới lần áp dụng hay gỡ kế tiếp của gói; khi đó chúng tự hiện lại (mục 21.1, 22).
+
+```sql
+-- Trước khi lùi: giấu luật Nháp của gói. Chúng chưa từng chạy nên không mất cảnh báo nào.
+UPDATE rule SET deleted_at = now() WHERE package_name IS NOT NULL AND mode = 'draft' AND deleted_at IS NULL;
+-- Sau khi nâng lại: bỏ giấu. Luật của gói không bao giờ bị xoá theo cách khác, nên câu này không làm sống lại nhầm luật nào.
+UPDATE rule SET deleted_at = NULL WHERE package_name IS NOT NULL AND deleted_at IS NOT NULL;
+```
+
+## 28. Gói luật: kiểm thử
+
+Seam: **1** unit test hàm thuần; **2** `internal/detectionengine/ledger` trên PostgreSQL thật; **3** service thật qua gRPC và API Gateway; **4** lab; **5** test của Web Console.
+
+| # | Seam | Kịch bản | Dấu hiệu đúng | Ticket |
+| --- | --- | --- | --- | --- |
+| G1 | 1 | Mỗi mã lỗi ở mục 18 một tệp; tệp có luật thứ 3 và 17 cùng sai; trường `Query` viết hoa, trường viết hai lần, tên trường có NUL; giá trị `null`, số âm, số lẻ; `format` nằm sau `rules`; chữ thừa sau `}`; `rules` có 2.001 luật; tệp 20 MiB toàn `{}` | Đúng mã, đúng luật, liệt kê đủ; lỗi của cả tệp chỉ một dòng. Tệp cuối chỉ đọc tới phần tử 2.001, RAM không quá vài lần cỡ tệp | 22 |
+| G2 | 1 | `rule_id` của một cặp tên gói và `key` cho trước | Đúng một hằng số ghi trong test, để không ai đổi cách tính | 22 |
+| G3 | 1 | Mười ba dòng ở mục 21.2; lấy chỗ ở mục 21.3 với cả ba trần, kể cả đang chạy vượt trần; đủ 50 luật đếm mà bản mới đổi R1 từ lọc thành đếm và R2 từ đếm thưa thành đếm dày | Đúng bảng. Luật đếm đứng sau vẫn vào được khi luật lọc hết chỗ. R2 giữ chế độ khi còn chỗ chạy dày, R1 Tạm dừng | 22, 23 |
+| G4 | 2 | 150 luật lọc đang chạy, áp dụng gói 200 luật lọc | 50 luật đầu Chạy thử, 150 Nháp, khớp bản xem trước từng luật, dưới 1 phút | 22 |
+| G5 | 2 | Năm bước ở 06.20 mục 8.3; danh sách gói rỗng (`nil`) kèm gỡ khoá cuối cùng khi một gói đang chờ; 3.10.0 so với 3.9.0; database Update Service lùi về mã đã gỡ | Đúng tình trạng. Lưu được danh sách khoá rỗng và gói đang chờ bị chặn. Bản sau lớn hơn bản trước | 22 |
+| G6 | 2 | Sau khi xem trước: tạo, sửa, đổi chế độ một luật; áp dụng gói khác; bản nhỏ hơn của gói này vừa tới; danh sách IoC đổi (Đ5) | Mọi việc trừ IoC cho `RULE_PACKAGE_PREVIEW_STALE`; IoC thì vẫn áp dụng được | 22 |
+| G7 | 2 | Phiên PostgreSQL bị giết sau khi đã ghi hết luật, trước commit; gọi áp dụng lần hai sau khi lần một đã commit | Không luật nào đổi, gói vẫn chờ, áp dụng lại được. Lần hai nhận `RULE_PACKAGE_CHANGED` | 22 |
+| G8 | 2 | Lên phiên bản có luật giữ nguyên, đổi, bỏ, thêm; SOC đã Bật, Tạm dừng, cho luật bị bỏ chạy lại; luật bị bỏ trở lại (Đ1, Đ4) | Đúng mục 21.2. Luật không đổi nội dung giữ `change_seq`; mốc quét của luật đang chạy đứng yên | 23 |
+| G9 | 2 | Luật Nháp bị bỏ, rồi trở lại khi hết chỗ và khi còn chỗ (Đ2); luật đang Bật đổi loại khi loại mới hết chỗ, rồi có chỗ (Đ3); luật từng Bật của gói đã gỡ, nhập lại khi hết chỗ, rồi có chỗ; luật hết chỗ rồi bị bỏ rồi trở lại | Vẫn Nháp, rồi Chạy thử; Tạm dừng rồi về Bật, khoảng trống `waiting`; hai ca cuối vào Chạy thử, khoảng trống `skipped`. Bản xem trước luôn liệt kê luật thiếu chỗ | 23 |
+| G10 | 2 | Mô phỏng như `TestModel`: áp dụng, bỏ luật, gỡ, nhập lại, xen với nhiều tiến trình quét, sửa, tạm dừng, chạy lại, đổi phạm vi chặn và lùi đồng hồ kho | Mỗi luật có đủ mọi sự kiện đúng một lần sau khi quét bù. Không lỗi khoá chéo nào | 23 |
+| G11 | 2 | Gỡ gói chờ, bị từ chối, đang dùng; `expected_state` sai; gỡ rồi `PutRulePackage` cũ tới muộn; gỡ rồi nhập lại ngay; nhập lại sau 10 ngày rồi chạy lượt dọn mỗi giờ; gỡ, nhập lại, áp dụng, database Update Service lùi về mã cũ, rồi gỡ hoặc lên phiên bản | Đúng mục 23. Lần gửi muộn nhận `REMOVED`; bản nhập lại chờ xem trước, áp dụng thì luật chạy lại. Không có cảnh báo dữ liệu hết hạn cho đoạn đã nghỉ. Hai việc cuối đều được | 24 |
+| G12 | 2 | Gói giả `999999.0.0` được áp dụng, rồi gỡ khoá, rồi nhập 3.1.0; bản mới bị từ chối khi bản cũ đang dùng; khoá bị gỡ khi gói đang chờ rồi ký thêm khoá khác | 3.1.0 áp dụng được; bản cũ vẫn `APPLIED`; bị chặn rồi áp dụng được | 23 |
+| G13 | 2 | Migration: `Up`, `Down`, `Up` lại khi luật của gói đang chạy, rồi áp dụng lại đúng bản cũ và lên bản mới có bỏ luật; role runtime sửa `rule_package_removed` | Luật vẫn chạy; áp dụng lại nhận ra luật cũ, không tạo luật trùng; luật bị bỏ thì Tạm dừng. Bị từ chối | 22 |
+| G14 | 2 | Gói 2.000 luật, mỗi luật mô tả 1.500 ký tự: áp dụng lần đầu, đổi cả 2.000, gỡ (Đ6); cùng lúc một luật SOC nằm chung lô với luật của gói đang ghi kết quả quét | Mỗi lần dưới 30 giây. Luật SOC không chờ quá 2 giây | 23 |
+| G15 | 3 | Ba vai trò và Administrator chỉ có một nhóm gọi từng tuyến ở mục 24.3; danh tính `api-gateway` gọi `RulePackageService` và ngược lại | Đúng bảng quyền; từ chối có dòng kiểm toán. Một dòng kiểm toán cho mỗi lần áp dụng, có đủ hai danh sách (Đ7) | 22, 24 |
+| G16 | 3 | Dừng PostgreSQL, ClickHouse, Redpanda, Identity & Access, Update Service khi xem trước, áp dụng, gỡ; mất câu trả lời sau commit; hai Administrator cùng áp dụng; SOC Analyst đổi luật khác lúc đang áp dụng; người chỉ được xem bấm xem trước liên tục | Đúng bảng ở mục 26. Việc áp dụng và lượt xem trước của người khác không bị chậm; người bấm nhận 429 | 22, phần gỡ 24 |
+| G17 | 3 | `ListRules` với 10.000 luật dài hết cỡ và 3.500 khoảng trống, trong đó 1.800 luật Nháp không còn trong gói (Đ2); lật trang khi có luật lỗi và chậm lịch; lọc gói, tìm tên; gọi kiểu cũ `page_size = 0` | Mỗi trang dưới 2 giây, không lặp không sót khi luật đứng yên, số đếm đúng cả bộ lọc. 1.800 luật kia chỉ hiện khi bấm Hiện hoặc lọc theo gói | 24 |
+| G18 | 3 | Khôi phục database Detection engine về trước lúc nhận, lúc áp dụng, lúc gỡ, lúc gỡ khoá; lùi bản rồi nâng lại theo mục 27 khi có 3.000 luật, có và không bỏ giấu | Đúng bốn dòng cuối ở mục 26; cảnh báo cũ vẫn mở đúng luật; trang Luật bản cũ mở được; quên bỏ giấu thì lần áp dụng sau vẫn được | 35 |
+| G19 | 4 | Nhập, xem trước, áp dụng 3.0.0 rồi 3.1.0 trong lúc sự kiện vẫn về; dừng Detection engine lúc nhập | Không có khoảng trống phát hiện mới; tệp 3.0.0 rời kho; gói chờ rồi tự tới | 22, 23 |
+| G20 | 5 | Các trạng thái ở mục 25: trống, bị chặn, bị từ chối, bản xem trước cũ, quá hạn khi áp dụng, không đủ quyền | Đúng chữ, không có nút thừa | 22, 24 |
+
+## 29. Gói luật: tài liệu sửa sau khi duyệt và thứ tự làm
+
+| Tài liệu | Sửa gì |
+| --- | --- |
+| Tệp này | Mục 1.2, 3.2, 5, 10: bỏ `sql`, trỏ sang mục 16 trở đi |
+| [06.20](20-update-service.md) mục 8.3 | Bước 4 gồm cả bản đã bị thay; trỏ sang mục 20, 22, 23 |
+| [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2 | Hai quyền `packages.*` dùng thêm cho bốn tuyến ở mục 24.3 |
+| 06.23 mục 3 và OpenAPI nháp | Bốn tuyến mới và tham số mới của `GET /rules`; sửa cùng mã của ticket 22 và 24. Tuyến thiếu trong `internal/identityaccess/routes.go` thì mọi lượt gọi nhận 503 |
+| [04.3](../03-kien-truc-backend.md) mục 9.10, 18 | Phần gói luật đã có thiết kế |
+| [README của thư mục](README.md) | Dòng 06.16 và cách chạy lại phần kiểm |
+| Ticket 22, 23, 24, 35 | Các yêu cầu do LLD này thêm. Ticket 35 ghi thêm câu "chờ Update Service báo xong rồi mới áp dụng" vào quy trình khôi phục |
+
+| Bước | Làm gì | Ticket |
+| --- | --- | --- |
+| 1 | Migration, `rule_package.proto`, bộ đọc tệp, hai RPC nhận gói | 22 |
+| 2 | `planPackage`, xem trước, áp dụng (viết đủ mười ba dòng ngay từ đầu), thẻ Gói luật | 22 |
+| 3 | Kiểm lên phiên bản: G8, G9, G10, G12; tên gói, phiên bản, khoá bị gỡ và lý do Tạm dừng hiện trên trang Luật | 23 |
+| 4 | Gỡ gói; phân trang, lọc theo gói, tìm theo tên trên trang Luật | 24 |
+
+`rules.json` được `edr-package` (ticket 02) đóng vào gói mà không kiểm nội dung: bộ kiểm nằm ở Detection engine và đi theo phiên bản server.
+
+## 30. Gói luật: việc còn mở
+
+| # | Việc | Căn cứ | Ai quyết | Khi nào |
+| --- | --- | --- | --- | --- |
+| 22 | **Bật nhiều luật một lúc.** Sau khi thử, SOC phải bật từng luật; gói 200 luật là 200 lần bấm. Đề xuất: chọn nhiều luật rồi đổi chế độ, sau khi có người dùng thật | Mục 16 · nhu cầu 49 | Người dùng | Sau Phase 6 |
+| 23 | **Không giữ tắt được luật mà hệ thống đã tạm dừng.** SOC không bấm Tạm dừng được trên luật đang Tạm dừng, nên lần áp dụng sau luật vẫn chạy lại; bản xem trước có nêu. Muốn giữ tắt thì cho chạy lại rồi Tạm dừng. Đề xuất: thêm nút "Giữ tạm dừng" chỉ tăng `change_seq` | Mục 21.2 dòng 6, 7 | Người dùng | Khi có người gặp |
+
+## 31. Gói luật: kiểm tra bản nháp
+
+Ngày 30/12/2026, trích thẳng từ tài liệu rồi chạy:
+
+| Phần | Cách chạy | Kết quả |
+| --- | --- | --- |
+| Migration, mục 19 | goose trên `postgres:16.16-alpine` bằng role migration của lab, mọi câu sau đó chạy bằng `detection_engine_runtime` | `Up`, `Down`, `Up` lại đều đạt khi luật của gói đang chạy; áp dụng lại nhận ra luật cũ. Role runtime không xoá được `rule_package_removed` |
+| SQL, mục 20 và 21.1 | Bản mẫu Go tạm gọi nguyên văn các câu trong tài liệu | Đúng năm bước của 06.20 mục 8.3; 3.10.0 lớn hơn 3.9.0; gói giả `999999.0.0` không chặn bản thật khi khoá đã gỡ. Danh sách gói và danh sách khoá đều `nil`: lưu được, gói đang chờ bị chặn |
+| Áp dụng, gỡ; mục 21–23 | Cùng bản mẫu, trên `ledger` thật | Mười hai dòng đầu của mục 21.2, hai lý do tạm dừng, cả ba trần, luật Nháp bị giấu, bị giết trước commit: đúng. Dòng 13 không cần chạy: câu ở mục 21.1 không coi luật SOC là luật của gói |
+| Tranh chấp (G10) | `TestModel` chép ra, thêm áp dụng, bỏ luật, gỡ và nhập lại | Lần đầu gặp khoá chéo vì khoá thiếu dòng `rule`; mục 22 bước 5 đã sửa. Bản cuối đạt 20 lượt liên tiếp (460 lần áp dụng, 39 lần gỡ), và một lượt gây rối dài gấp ba: không khoá chéo, không sót và không lặp sự kiện nào. Một lượt gây rối 1 phút thì không kết luận được: phần quét bù chưa xong sau 25 phút, vì đồng hồ giả của bộ thử chạy quá thời hạn lưu; lượt đối chứng không có gói cũng không xong |
+| Tốc độ (G14, G17) | 2.000 luật, mô tả 1.500 ký tự, máy đang bận việc khác, `fsync` tắt | Xem trước 0,1 giây; áp dụng lần đầu khoảng 3 giây, đổi cả 2.000 luật 2 giây, gỡ 0,2 giây. Lượt quét của luật khác chờ nhiều nhất 0,12 giây. Câu đọc trang Luật với 10.000 luật và 3.500 khoảng trống: dưới 1 giây, bỏ chỉ mục `scan_task_gaps` thì 10 đến 13 giây |
+| Protobuf, mục 24.1 và 24.2 | Ghép vào bản chép của `proto/` cùng `rule_package.proto` của 06.20 | `buf lint`, `buf build`, `buf breaking` so với `main` đều đạt |
+
+**Review độc lập:** ba vòng. Vòng 1 có một lỗi chặn (gỡ gói hỏng sau khi khôi phục database Update Service) và 5 lỗi lớn; vòng 2 có 4 lỗi lớn; vòng 3 không còn lỗi mất dữ liệu, sai quyền hay kẹt, còn 2 lỗi lớn. Mọi điểm đã sửa và có ca ở mục 28. Phần sửa sau vòng 3 (thứ tự ghi ở mục 22, luật Nháp bị giấu, mã bản xem trước) chỉ kiểm bằng bản mẫu, không có vòng review nữa.
+
+**Chưa chạy:** bộ đọc `rules.json` trên tệp 20 MiB, RPC và tuyến REST thật, `ListRules` phân trang, trang Web Console. Bản mẫu không commit; ticket 22–24 viết lại các ca này theo mục 28.

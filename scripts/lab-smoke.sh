@@ -226,6 +226,7 @@ wait_ready() {
     "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T integration-service /app/edr-integration-service healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T update-service /app/edr-update-service healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -270,6 +271,8 @@ check "Detection engine /readyz đạt (gồm đọc được mốc của kho v�
   "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck
 check "Integration Service /readyz đạt (gồm ping database riêng)" \
   "${compose[@]}" exec -T integration-service /app/edr-integration-service healthcheck
+check "Update Service /readyz đạt (gồm ping database riêng)" \
+  "${compose[@]}" exec -T update-service /app/edr-update-service healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
@@ -385,6 +388,11 @@ check "Detection engine không được ghi sự kiện" fails_with 'TOPIC_AUTHO
 # gì. Sai mật khẩu hay chưa tạo tài khoản thì lỗi là SASL chứ không phải quyền topic, nên bước này đỏ.
 check "Integration Service không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as integration-service "$EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD" topic consume agent.events.raw -n 1
+# Update Service (LLD 06.20 mục 14) chỉ được ghi topic audit: không ghi topic nào khác, và không đọc gì, kể cả audit.
+check "Update Service không được ghi topic alert" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as update-service "$EDR_KAFKA_UPDATE_SERVICE_PASSWORD" topic produce alert <<<"edr-smoke"
+check "Update Service không đọc được topic nó ghi" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as update-service "$EDR_KAFKA_UPDATE_SERVICE_PASSWORD" topic consume audit -n 1
 # 06.22 Đ8: giờ của bản ghi trên alert là giờ broker nhận, để tuổi bản chờ không theo đồng hồ của bên phát.
 check "topic alert ghi giờ của broker (LogAppendTime)" \
   grep -Eq '^message\.timestamp\.type[[:space:]]+LogAppendTime' <(redpanda_rpk topic describe alert -c)
@@ -447,10 +455,10 @@ check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
 for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management detection-engine \
-  integration-service; do
+  integration-service update-service; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway event-search alert-management detection-engine integration-service; do
+for svc in identity-access api-gateway event-search alert-management detection-engine integration-service update-service; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 # Detection engine vừa gọi vừa nhận nên có hai cặp khoá (06.16 việc mở 12). docker
@@ -464,6 +472,29 @@ check "event-search có cặp khoá gọi Agent Management riêng trong volume c
 # Alert Management cũng vậy: giao cảnh báo khớp quy tắc email sang Integration Service (LLD 06.19 mục 23).
 check "alert-management có cặp khoá gọi Integration Service riêng trong volume của nó" \
   docker cp "$(container_id alert-management):/etc/edr/internal-tls/client/tls.crt" -
+
+echo "Khoá ký gói cập nhật (LLD 06.20 mục 5 và 14, ADR 0018)"
+package_keys="$(realpath "${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/../package-keys")"
+# private_key_mounts in mọi thư mục trên máy mà một container của lab đang mount và từ đó đọc được khoá bí mật: chính
+# thư mục private, thứ gì bên trong nó, hoặc một thư mục cha của nó. Không in gì là không container nào thấy khoá.
+private_key_mounts() {
+  local source
+  "${compose[@]}" ps -aq | xargs docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' | sort -u |
+    while read -r source; do
+      if [[ -n "$source" && ("$package_keys/private/" == "${source%/}/"* || "$source" == "$package_keys/private/"*) ]]; then
+        echo "$source"
+      fi
+    done
+}
+check "lab có khoá bí mật để ký gói, và chỉ người chạy lab đọc được thư mục đó" \
+  test "$(stat -c %a "$package_keys/private")" = 700
+check "không container nào mount khoá bí mật ký gói" test -z "$(private_key_mounts)"
+check "update-service mount thư mục khoá công khai" grep -qx "$package_keys/public" \
+  <(docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$(container_id update-service)")
+check "khoá của lab không lọt vào git" git -C "$root" check-ignore -q "$root/deploy/compose/package-keys/private/agent.key"
+check "Update Service không khởi động khi thiếu thư mục khoá, và nêu đường dẫn" \
+  fails_with 'EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR.*/khong-co' \
+    "${compose[@]}" run --rm -T --no-deps -e EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR=/khong-co update-service
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".
@@ -657,7 +688,7 @@ check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
   test "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/agent/0.0.0-lab/edr-agent-lab.bin")" = 401
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
-for db in agent_management agent_gateway identity_access dlq integration_service; do
+for db in agent_management agent_gateway identity_access dlq integration_service update_service; do
   pw_var="EDR_${db^^}_DB_RUNTIME_PASSWORD"
   psql_runtime=(psql_as "${db}_runtime" "${!pw_var}" "edr_$db")
   check "${db}_runtime kết nối được database của mình" "${psql_runtime[@]}" "SELECT 1"
@@ -665,7 +696,7 @@ for db in agent_management agent_gateway identity_access dlq integration_service
     fails_with 'permission denied for schema public' "${psql_runtime[@]}" 'CREATE TABLE forbidden_ddl(id int)'
   check "${db}_runtime bị chặn đổi sang role migration" \
     fails_with 'permission denied to set role' "${psql_runtime[@]}" "SET ROLE ${db}_migration"
-  for other in agent_management agent_gateway identity_access dlq integration_service; do
+  for other in agent_management agent_gateway identity_access dlq integration_service update_service; do
     [[ "$db" != "$other" ]] || continue
     check "${db}_runtime bị chặn kết nối edr_$other" \
       fails_with "$pg_connect_denied" psql_as "${db}_runtime" "${!pw_var}" "edr_$other" 'SELECT 1'
@@ -694,6 +725,8 @@ check "API cần phiên trả 401 SESSION_INVALID khi không có cookie" \
   grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/users")
 check "tình trạng tích hợp cũng đòi phiên" \
   grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/integrations")
+check "kho gói cập nhật cũng đòi phiên" \
+  grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/packages")
 check "đăng nhập sai trả 401 LOGIN_DENIED với thông báo chung" \
   grep -q '"code":"LOGIN_DENIED"' <(console_curl -H 'Content-Type: application/json' \
     -d '{"username":"edr-smoke-khong-ton-tai","password":"sai-mat-khau"}' "$console_base/api/v1/auth/login")
@@ -731,6 +764,32 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # Đường của trang Tích hợp trong lab thật: Gateway → mTLS → Integration Service → PostgreSQL.
   check "tình trạng tích hợp qua HTTPS báo chưa khai SIEM" \
     grep -q '"siem":{"state":"not_configured"' <(console_curl -b "$jar" "$console_base/api/v1/integrations")
+  # Đường của trang Gói cập nhật: Gateway → mTLS → Update Service → PostgreSQL và volume kho gói. Lab tự sinh một khoá
+  # cho mỗi loại gói, tên tệp là mã khoá.
+  # packages_page in thân GET /api/v1/packages; package_page_code in riêng mã HTTP.
+  packages_page() { console_curl -b "$jar" "$console_base/api/v1/packages"; }
+  package_page_code() { console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$console_base/api/v1/$1"; }
+  # package_store_empty đạt khi trang thấy kho trống, còn chỗ, và mỗi loại tin đúng khoá công khai của lab.
+  package_store_empty() {
+    local expected
+    expected="$(for kind in agent content rules; do
+      echo "$kind=$(basename "$(find "$package_keys/public/$kind" -name '*.pem')" .pem)"
+    done | paste -sd' ' -)"
+    packages_page | jq -e --arg keys "$expected" '.packages == [] and .free_bytes > 0 and .min_free_bytes > 0
+      and (.server_version | test("^[0-9]+[.][0-9]+[.][0-9]+$"))
+      and ([.trusted_keys[] | .kind + "=" + (.key_ids | join(","))] | join(" ")) == $keys
+      and all(.trusted_keys[]; .rejected_files == [])'
+  }
+  check "kho gói cập nhật qua HTTPS trống, tin đúng ba khoá của lab" package_store_empty
+  # Update Service dừng chỉ làm hỏng trang của nó (LLD 06.20 mục 13).
+  "${compose[@]}" stop update-service
+  check "Update Service dừng: trang Gói cập nhật trả 503" test "$(package_page_code packages)" = 503
+  for page in users integrations machines rules; do
+    check "Update Service dừng: /api/v1/$page vẫn trả 200" test "$(package_page_code "$page")" = 200
+  done
+  "${compose[@]}" start update-service
+  check "Update Service chạy lại: trang Gói cập nhật dùng được, không phải khởi động lại API Gateway" \
+    eventually 60 package_store_empty
 
   # Bản thử SIEM đi hết đường (LLD 06.22 mục 7.4 và 13): khai bộ nhận Filebeat của lab qua đúng API mà trang
   # Tích hợp dùng, gửi bản thử, rồi tìm nó trong thứ Filebeat đã nhận và tự đọc.
@@ -1110,7 +1169,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     dir="$(mktemp -d)"
     # Chỉ log của dịch vụ EDR: máy chủ thư giả và server TAXII giả là phần mềm ngoài.
     "${compose[@]}" logs --no-color agent-management agent-gateway identity-access api-gateway event-search \
-      alert-management detection-engine integration-service event-normalize event-sink >"$dir/log" 2>&1
+      alert-management detection-engine integration-service update-service event-normalize event-sink >"$dir/log" 2>&1
     redpanda_rpk topic consume audit --offset :end --format '%v\n' >"$dir/bus" || true
     redpanda_rpk topic consume alert --offset :end --format '%v\n' >>"$dir/bus" || true
     "${compose[@]}" exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres edr_identity_access' \
@@ -1763,6 +1822,13 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
     edr-dlq; do
     check "trang Kiểm toán có bản ghi của $service" eventually 60 audit_has "$service"
   done
+  # Update Service chưa có thao tác nào để ghi kiểm toán, nhưng đã gửi mốc đầy đủ qua cùng topic audit: có mốc nghĩa là
+  # tài khoản bus của nó ghi được và Identity & Access nhận nó là một nơi ghi.
+  update_service_watermark() {
+    console_curl -b "$jar" "$console_base/api/v1/audit?limit=1" |
+      jq -e 'any(.sources[]; .service == "update-service" and .complete_until != null)'
+  }
+  check "trang Kiểm toán nhận mốc đầy đủ của update-service" eventually 60 update_service_watermark
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"
@@ -1808,6 +1874,7 @@ eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_ev
 alertmanagement alert_management_migration EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_alert_management
 detectionengine detection_engine_migration EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD edr_detection_engine
 integrationservice integration_service_migration EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD edr_integration_service
+updateservice update_service_migration EDR_UPDATE_SERVICE_DB_MIGRATION_PASSWORD edr_update_service
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
@@ -1879,6 +1946,7 @@ check "Prometheus scrape số đo xuất tệp của Event Search" eventually 60
 # Integration Service (LLD 06.22 mục 13) trước khi service có số đo riêng.
 check "Prometheus thu được số đo của Integration Service" \
   eventually 60 prom_has 'up{job="integration-service"}==1'
+check "Prometheus thu được chỗ trống của kho gói cập nhật" eventually 60 prom_has 'edr_update_store_free_bytes>0'
 backup_dir="$(mktemp -d)"
 # Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
 # set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.

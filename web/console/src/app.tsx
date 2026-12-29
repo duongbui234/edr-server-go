@@ -18,6 +18,7 @@ import { IntegrationsPage } from "./pages/integrations";
 import { IocPage } from "./pages/ioc";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
+import { PackagesPage } from "./pages/packages";
 import { RulesPage } from "./pages/rules";
 
 function RequireFullSession() {
@@ -87,6 +88,8 @@ export function App() {
               <Route path="/collection" element={<CollectionPage />} />
               {/* Trang Tích hợp mở cho cả ba vai trò (06.22 mục 11); quyền ghi do API Gateway kiểm. */}
               <Route path="/integrations" element={<IntegrationsPage />} />
+              {/* Trang Gói cập nhật mở cho cả ba vai trò (06.20 mục 12). */}
+              <Route path="/packages" element={<PackagesPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}
               </Route>

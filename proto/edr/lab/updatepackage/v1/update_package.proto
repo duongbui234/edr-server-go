@@ -1,0 +1,31 @@
+// Manifest của một gói cập nhật (06.20 mục 4): phần được ký của tệp .edrpkg. Agent và
+// EDR Server chỉ đọc message này sau khi chữ ký số trên đúng các byte của nó đã đúng.
+syntax = "proto3";
+
+package edr.lab.updatepackage.v1;
+
+// Loại gói. Mỗi loại có cặp khoá ký riêng (ADR 0018).
+enum PackageKind {
+  PACKAGE_KIND_UNSPECIFIED = 0; // Không hợp lệ; gói mang giá trị này bị từ chối.
+  PACKAGE_KIND_AGENT = 1; // Phần mềm EDR Agent.
+  PACKAGE_KIND_CONTENT = 2; // Bộ nhận diện mã độc.
+  PACKAGE_KIND_RULES = 3; // Luật phát hiện; chỉ dùng ở server, không xuống Agent.
+}
+
+// Nội dung được ký.
+message PackageManifest {
+  PackageKind kind = 1; // Phải trùng loại của khoá đã ký.
+  string name = 2; // Tên gói luật, ví dụ windows-co-ban. Rỗng ở hai loại kia.
+  string title = 3; // Tên gói luật cho người đọc. Rỗng ở hai loại kia.
+  string version = 4; // Ba số, ví dụ 1.1.0 hay 2026.112.1. Gắn mãi với một nội dung.
+  string min_server_version = 5; // EDR Server cũ hơn số này thì không nhận gói.
+  int64 released_at_unix = 6; // Giờ phát hành, giây Unix. Cũng là giờ sửa của tệp trong kho.
+  repeated PackageFile files = 7; // Theo đúng thứ tự nội dung nối trong tệp .edrpkg.
+}
+
+// Một tệp trong gói.
+message PackageFile {
+  string name = 1; // Tên một đoạn, không có thư mục.
+  uint64 size_bytes = 2; // Cỡ tệp, để tách nội dung và biết khi nào tải đủ.
+  bytes sha256 = 3; // 32 byte. Agent dùng để biết tệp nào đã đổi và tệp tải về có đúng không.
+}

@@ -1,0 +1,142 @@
+package apigateway
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	packages "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
+)
+
+// packageRPCTimeout là hạn của RPC đọc kho gói: nó chỉ đụng PostgreSQL và hỏi chỗ trống của
+// volume, nên quá hạn này là dịch vụ treo.
+const packageRPCTimeout = 5 * time.Second
+
+// WithUpdateService gắn client mTLS của Update Service. Không gắn, hoặc gắn nil, thì tuyến
+// Gói cập nhật trả 503.
+func WithUpdateService(client updatev1.PackageAdminServiceClient) Option {
+	return func(g *gateway) { g.packages = client }
+}
+
+// registerPackages nối tuyến kho gói (06.20 mục 9.5) với hành động mà Identity & Access phải
+// trả về cho đúng mẫu tuyến đó.
+func (g *gateway) registerPackages() {
+	g.protected(http.MethodGet, packages.PackagesPath, packages.PackagesRead, g.listPackages)
+}
+
+// packagesJSON là thân GET /api/v1/packages.
+type packagesJSON struct {
+	ServerVersion string            `json:"server_version"` // Phiên bản EDR Server, để so với min_server_version của gói.
+	FreeBytes     uint64            `json:"free_bytes"`     // Chỗ trống của kho gói.
+	MinFreeBytes  uint64            `json:"min_free_bytes"` // Phải còn trống ít nhất chừng này sau khi nhập.
+	TrustedKeys   []trustedKeysJSON `json:"trusted_keys"`   // Một phần tử cho mỗi loại gói.
+	Packages      []packageJSON     `json:"packages"`       // Gói chưa xoá; [] khi kho trống.
+}
+
+// trustedKeysJSON là khoá công khai server đang tin cho một loại gói.
+type trustedKeysJSON struct {
+	Kind          string   `json:"kind"`           // agent, content hoặc rules; cũng là tên thư mục khoá.
+	KeyIDs        []string `json:"key_ids"`        // Mã khoá; [] là chưa nhập được gói loại này.
+	RejectedFiles []string `json:"rejected_files"` // Tệp khoá bị bỏ qua, ví dụ agent/K2.pem; [] khi không có.
+}
+
+// packageJSON là một gói trong kho.
+type packageJSON struct {
+	ID               string   `json:"id"`                 // UUID của lần nhập.
+	Kind             string   `json:"kind"`               // agent, content hoặc rules.
+	Name             string   `json:"name"`               // Tên gói luật; rỗng ở hai loại kia.
+	Title            string   `json:"title"`              // Tên gói luật cho người đọc.
+	Version          string   `json:"version"`            // Ba số.
+	MinServerVersion string   `json:"min_server_version"` // Phiên bản EDR Server tối thiểu.
+	ReleasedAt       *string  `json:"released_at"`        // Giờ phát hành ghi trong gói.
+	FileCount        uint32   `json:"file_count"`         // Số tệp.
+	TotalBytes       uint64   `json:"total_bytes"`        // Tổng cỡ các tệp.
+	ManifestSHA256   string   `json:"manifest_sha256"`    // Mã nội dung, để đối chiếu với bên phát hành.
+	KeyIDs           []string `json:"key_ids"`            // Mã khoá của các chữ ký số đã kiểm đúng.
+	ImportedByName   string   `json:"imported_by_name"`   // Người nhập.
+	ImportedAt       *string  `json:"imported_at"`        // Giờ vào kho.
+	State            string   `json:"state"`              // Tên ở contract.StateName.
+}
+
+// listPackages trả kho gói cập nhật cho cả ba vai trò. Tham số truy vấn nào cũng là 400;
+// chưa gắn client, hoặc Update Service không trả lời được, là 503.
+//
+// Tham số:
+//   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
+//   - actor:   danh tính do Check trả, không lấy gì từ trình duyệt.
+func (g *gateway) listPackages(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	if r.URL.RawQuery != "" {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	if g.packages == nil {
+		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), packageRPCTimeout)
+	defer cancel()
+	out, err := g.packages.ListPackages(ctx, &updatev1.ListPackagesRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(),
+	})
+	if err != nil {
+		// Mọi lỗi của lượt đọc này đều là phía server: Gateway đã kiểm quyền ở trên.
+		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+		return
+	}
+	body, ok := toPackagesJSON(out)
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// toPackagesJSON đổi câu trả lời của Update Service sang khuôn REST.
+//
+// Trả false khi gặp loại gói hay tình trạng Gateway chưa biết, tức Update Service là bản mới
+// hơn: báo tạm thời không dùng được thay vì hiện một gói với tình trạng sai.
+func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
+	body := packagesJSON{
+		ServerVersion: in.GetServerVersion(),
+		FreeBytes:     in.GetFreeBytes(),
+		MinFreeBytes:  in.GetMinFreeBytes(),
+		TrustedKeys:   make([]trustedKeysJSON, 0, len(in.GetTrustedKeys())), // make thay vì nil để JSON là [] chứ không phải null.
+		Packages:      make([]packageJSON, 0, len(in.GetPackages())),        // Như trên.
+	}
+	for _, keys := range in.GetTrustedKeys() {
+		kind := packages.KindName(keys.GetKind())
+		if kind == "" {
+			return packagesJSON{}, false
+		}
+		body.TrustedKeys = append(body.TrustedKeys, trustedKeysJSON{
+			// Bắt đầu từ mảng rỗng để JSON là [] khi loại này chưa có khoá, hoặc không tệp nào bị bỏ qua.
+			Kind: kind, KeyIDs: append([]string{}, keys.GetKeyIds()...), RejectedFiles: append([]string{}, keys.GetRejectedFiles()...),
+		})
+	}
+	for _, p := range in.GetPackages() {
+		kind, state := packages.KindName(p.GetKind()), packages.StateName(p.GetState())
+		if kind == "" || state == "" {
+			return packagesJSON{}, false
+		}
+		body.Packages = append(body.Packages, packageJSON{
+			ID:               p.GetPackageId(),
+			Kind:             kind,
+			Name:             p.GetName(),
+			Title:            p.GetTitle(),
+			Version:          p.GetVersion(),
+			MinServerVersion: p.GetMinServerVersion(),
+			ReleasedAt:       optionalEventTime(p.GetReleasedAt()),
+			FileCount:        p.GetFileCount(),
+			TotalBytes:       p.GetTotalBytes(),
+			ManifestSHA256:   p.GetManifestSha256(),
+			KeyIDs:           append([]string{}, p.GetKeyIds()...),
+			ImportedByName:   p.GetImportedByName(),
+			ImportedAt:       optionalEventTime(p.GetImportedAt()),
+			State:            state,
+		})
+	}
+	return body, true
+}

@@ -136,6 +136,10 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): giữ tên `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Update Service. Bảng quyền ở mục 1.2 đã đúng. Chưa sửa theo: tuyến REST của gói ở mục 3 và OpenAPI nháp, nơi gửi kiểm toán thứ sáu ở mục 8, sửa cùng mã của ticket 03 và 04; tên hành động của dashboard và báo cáo.
 
+**Thay đổi 30/12/2026** Theo [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 21): xem, xem trước, áp dụng và gỡ gói luật dùng `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Detection engine. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến gói luật và tham số mới của `GET /rules` ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 22 và 24.
+
+**Thay đổi 30/12/2026** Ticket 03 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán)). (1) Thêm tuyến `GET /packages` với `packages.read`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. (2) Update Service là nơi thứ sáu gửi bản sao kiểm toán và mốc đầy đủ; Identity & Access phải nâng cấp trước nó. Sửa theo: mục 8.2, 8.3, 8.5, 8.9 và khối Protobuf ở mục 3. Hai mục của dòng ở trên về việc này đã xong, trừ các tuyến ghi. Chưa sửa theo: các tuyến ghi của gói (ticket 04, 07); tên hành động của dashboard và báo cáo.
+
 **Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
 
 ## 1. Từ Web Console đến nơi kiểm quyền
@@ -218,8 +222,8 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
-| Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp | `packages.read` | Có | Có | Có |
-| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp; xem và xem trước gói luật | `packages.read` | Có | Có | Có |
+| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
 | Phase 6 · Thử lại việc nâng cấp Agent trên một Máy | `agents.retry_upgrade` | Có, Máy trong phạm vi | Không | Không |
 | Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |
@@ -1085,9 +1089,9 @@ message AuditSource {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
   string next_cursor = 2;                       // Rỗng khi hết.
-  repeated AuditSource sources = 3;             // Năm nơi gửi mốc, theo thứ tự tên.
+  repeated AuditSource sources = 3;             // Mỗi service gửi mốc một dòng, theo thứ tự tên.
   int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
-  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của các nơi đó; vắng khi còn nơi chưa gửi mốc.
 }
 
 message ExportAuditRecordsRequest {
@@ -1119,6 +1123,14 @@ Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223
 | `POST /email-history/search` | `email_rules.write` | Lịch sử gửi 30 ngày. Dùng `POST` để địa chỉ người nhận không nằm trong URL. |
 | `GET /email-history/{entry_id}` | `email_rules.write` | Cảnh báo của một thư, 100 mục một trang. |
 | `GET /email-history/rule-health` | `email_rules.write` | Số thư chờ, hỏng và bị từ chối theo quy tắc. |
+
+### Phần bổ sung Phase 6
+
+Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Các tuyến nhập và xoá gói thêm cùng mã của ticket 04 và 07, theo [06.20 mục 9.5](20-update-service.md#95-rest).
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
+| --- | --- | --- |
+| `GET /packages` | `packages.read` (ba vai trò) | Gói trong kho, mã khoá công khai server đang tin, tệp khoá bị bỏ qua, chỗ trống của kho và phiên bản EDR Server. Không nhận tham số nào. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 
@@ -1233,7 +1245,7 @@ Topic `audit` có 1 partition, giữ 7 ngày, `segment.ms` 1 ngày như `alert`.
 
 `details` đi theo bản sao. Hiện nó chỉ giữ ID, mã, trạng thái, số đếm, khoảng và bộ lọc đã kiểm, không có nội dung sự kiện. Đợt 5 thêm câu truy vấn vào bộ lọc thì xét lại điểm này. `operation_reason` có thể là chữ người dùng gõ (lý do bỏ qua một khoảng trống phát hiện), nên tệp CSV chặn công thức (mục 8.7).
 
-Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không phải UUID, thiếu trường bắt buộc, hoặc `service` ngoài năm service gửi (Agent Management, Detection engine, Alert Management, Event Search, Integration Service) và `edr-dlq`. `identity-access` cũng bị từ chối: nó không gửi qua topic, nên bản tin mang tên đó là giả. Khoá JSON lạ được bỏ qua. Thêm cột ở bảng gốc thì nâng cấp kho gom trước.
+Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không phải UUID, thiếu trường bắt buộc, hoặc `service` ngoài sáu service gửi (Agent Management, Detection engine, Alert Management, Event Search, Integration Service, Update Service) và `edr-dlq`. `identity-access` cũng bị từ chối: nó không gửi qua topic, nên bản tin mang tên đó là giả. Khoá JSON lạ được bỏ qua. Thêm cột ở bảng gốc thì nâng cấp kho gom trước.
 
 Tên topic, header và khuôn nằm ở `internal/contract/auditcontract`. Vòng gửi dùng chung nằm ở `internal/platform/audit` và nhận hàm dựng bản ghi từ bên gọi, vì `depguard` cấm `platform` import `contract`.
 
@@ -1252,7 +1264,7 @@ Hai loại đầu cách trần rất xa. Đối soát từ khoảng 9.100 khoả
 
 ### 8.3. Lược đồ ở nơi gửi
 
-Năm database nguồn (Agent Management, Detection engine, Alert Management, Event Search, DLQ) thêm cùng một migration; tên role runtime đổi theo service. Database của Integration Service (Phase 5) có hàng chờ này ngay từ migration `00001` ([06.22 mục 5](22-integration-service.md#5-dữ-liệu)).
+Năm database nguồn (Agent Management, Detection engine, Alert Management, Event Search, DLQ) thêm cùng một migration; tên role runtime đổi theo service. Database của Integration Service (Phase 5) và Update Service (Phase 6) có hàng chờ này ngay từ migration `00001` ([06.22 mục 5](22-integration-service.md#5-dữ-liệu), [06.20 mục 11.1](20-update-service.md#111-update-service)).
 
 ```sql
 -- Hàng chờ gửi bản sao kiểm toán lên topic audit. Gửi xong thì xoá; bản gốc vẫn ở audit_events.
@@ -1307,7 +1319,7 @@ Event Search chỉ chạy vòng gửi khi bật kiểm toán; tắt thì dòng �
 
 ### 8.5. Dữ liệu đầy đủ tới lúc nào
 
-Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của năm service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
+Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của sáu service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
 
 ```sql
 -- 1. as_of.
@@ -1323,7 +1335,7 @@ Ba câu chạy riêng, đúng thứ tự này, mỗi câu một snapshot. Gộp 
 
 Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên giao dịch của role khác (lệnh phục hồi sau khôi phục) không tính; bản ghi của nó hiện ra khi đã gửi. Mốc được tính sau khi lô trước đã commit, và topic có một partition, nên mọi bản ghi xếp hàng trước mốc đứng trước bản tin mốc trên topic. Lượt gửi lỗi thì không có mốc.
 
-Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của năm service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
+Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của sáu service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
 
 Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau. Bản ghi cũ chép lúc nâng cấp mang giờ xếp hàng bằng `occurred_at` (mục 8.3), nên tới khi gửi bù xong, nơi đó hiện đang trễ với mốc bằng giờ của bản ghi cũ nhất chưa gửi. **Đề xuất của người viết, chưa chốt** (ticket 28).
 
@@ -1524,9 +1536,9 @@ message ListAuditRecordsRequest {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1;
   string next_cursor = 2;            // Rỗng khi hết.
-  repeated AuditSource sources = 3;  // Năm nơi gửi mốc.
+  repeated AuditSource sources = 3;  // Mỗi service gửi mốc một dòng.
   int64 rejected_count = 4;          // Số bản tin kho gom đã từ chối.
-  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của các nơi đó; vắng khi còn nơi chưa gửi mốc.
 }
 
 message ExportAuditRecordsRequest {
@@ -1583,6 +1595,7 @@ Thứ tự: `make lab-env` (thêm `EDR_KAFKA_EVENT_SEARCH_PASSWORD`), `redpanda-
 | `dlq-rewind`, `alert-management` | ghi `audit`, `idempotentwrite` |
 | `event-search` (mới) | ghi `audit`, `idempotentwrite` |
 | `integration-service` (Phase 5) | ghi `audit`, `idempotentwrite` |
+| `update-service` (Phase 6) | ghi `audit`, `idempotentwrite`; không có quyền nào khác trên bus |
 | `identity-access` | đọc `audit` và group `edr-identity-access-audit-v1` |
 
 Event Search thêm `EDR_EVENT_SEARCH_KAFKA_BROKERS`, `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE`; nó đã ở mạng `data`. Redpanda dừng không làm Event Search ngừng trả kết quả tra cứu.

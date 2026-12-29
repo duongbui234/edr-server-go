@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 | --- | --- |
 | Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã. Bốn chỗ chờ người dùng trả lời: phần 2 giờ của Đ4, Đ10, lỗi vì im lặng ở mục 7.2, việc mở 2 |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 9.5 bước 4–12, 11.2, 11.3, 11.6 |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.45, mục 9.5 bước 4–12, 11.2, 11.3, 11.6 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q35 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 ## 1. Mục tiêu và ranh giới

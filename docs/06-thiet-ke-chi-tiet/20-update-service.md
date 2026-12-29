@@ -2,11 +2,17 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026). Mã đang viết theo mục 17 |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [kế hoạch, quyết định Q1–Q35 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** (người dùng, 30/12/2026): chia lại ticket. (1) Phần Agent tải gói tách khỏi ticket 04 thành ticket 37; ticket 06 và 07 cần thêm ticket 37. (2) Ba tiêu chí của ticket 22 chuyển sang ticket 23 và 24, ca kiểm thử chia theo. Sửa theo: mục 17, các ticket. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 02): làm rõ những chỗ mà mã phải chọn. Không điểm nào đổi định dạng gói hay điều người dùng đã chốt. (1) Độ dài chữ ký số là big-endian; `package.manifest` đứng riêng thì không được thừa byte. (2) Hai luật phụ thuộc đồng hồ và phiên bản server tách khỏi các luật còn lại, vì nhận lại gói từ kho không xét chúng (mục 7.4). (3) `package.manifest` bị cấm làm tên tệp ở mọi cách viết hoa thường, và liệt kê đủ tên Windows giữ riêng. (4) `keygen` ghi loại gói vào `private.pem` để `build` và `sign` từ chối khoá của loại khác. (5) `build` không ghi đè gói đã có; `sign` kiểm nội dung nhưng không kiểm chữ ký số cũ, nên phải chạy `verify` trước; `verify` không xét phiên bản server tối thiểu. (6) Mã từ chối do bản thân gói quyết định nằm ở `packagecontract`. Sửa theo: mục 3, 4.1, 4.2, 4.5, 19, ADR 0001, AGENTS.md. Chưa sửa theo: `internal/updateservice` của ticket 03 còn hằng phiên bản server riêng, đổi sang `packagecontract.ServerVersion` khi gộp hai nhánh.
+
+**Thay đổi 30/12/2026** Theo [06.16 mục 16 tới 31](16-detection-engine-va-luat.md#16-gói-luật-phase-6-mục-tiêu-và-ranh-giới) (tự duyệt, 30/12/2026; ticket 21). Hành vi của Update Service không đổi. (1) Bước 4 của thứ tự xét tình trạng gồm cả bản đã bị một bản khác thay. (2) Bộ xử lý hai RPC đã có thiết kế. Sửa theo: mục 8.3. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 03): container Update Service đã chạy trong lab, kho còn trống. (1) Khối Protobuf ở mục 9.2 tách làm hai: phần đã có trong mã, và phần của ticket 04, 07 chưa viết. Trường `rejected_files` ghi đường dẫn trong thư mục khoá, vì tên tệp không đủ để biết khoá nằm ở loại nào. Sửa theo: mục 9.2. (2) Bảng `package_upload` và `package_sync` vào migration của ticket 04 và 07; migration `00001` chỉ có bảng `package` và khối kiểm toán. Sửa theo: mục 11.1. (3) Hai biến địa chỉ của bên nhận và cặp chứng chỉ `client/` thêm cùng ticket có lời gọi đầu tiên (07, 22), vì khai biến bắt buộc mà không dùng thì chỉ làm khó người cài. Sửa theo: mục 3, 14. (4) Khi kho trống, câu trên trang không nhắc nút Nhập gói, vì nút đó tới ở ticket 04. Thanh điều hướng của Administrator bỏ icon để 13 mục vừa một dòng từ 1280px. Sửa theo: mục 12. (5) `lab-env.sh` không sinh lại khoá khi thư mục khoá đã có. Sửa theo: mục 14. (6) Dòng ở trên về hằng phiên bản server đã xong: Update Service trả `packagecontract.ServerVersion`. Sửa theo: 04.3 v1.44, 06.23, ADR 0001, mục 16. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -83,8 +89,8 @@ Container mới `update-service`, một binary `edr-update-service`, database `e
 | `cmd/edr-update-service` | Lệnh `migrate` và chạy dịch vụ |
 | `internal/updateservice` | gRPC, kho PostgreSQL, nhận gói, vòng báo danh sách |
 | `internal/updateservice/store` | Mọi thao tác trên thư mục kho: ghi phần, kiểm, đổi chỗ, xoá. Mở kho bằng `os.Root` nên không đường dẫn nào ra khỏi thư mục đó. Không chỗ nào khác được mở tệp của kho |
-| `internal/contract/packagecontract` | Thêm định dạng gói: đọc phần đầu, kiểm chữ ký số, luật của manifest, dựng gói. Server, Agent giả lập và công cụ ký cùng dùng một mã |
-| `internal/contract/updateservicecontract` | Đường dẫn REST, tên quyền, mã lỗi |
+| `internal/contract/packagecontract` | Thêm định dạng gói: đọc phần đầu, kiểm chữ ký số, luật của manifest, dựng gói, và các mã từ chối mà chỉ cần nhìn gói là biết (từ `PACKAGE_FORMAT` tới `PACKAGE_SERVER_TOO_OLD`, và `PACKAGE_HASH_MISMATCH`, ở mục 9.5). Server, Agent giả lập và công cụ ký cùng dùng một mã |
+| `internal/contract/updateservicecontract` | Đường dẫn REST, tên quyền, tên loại gói và tình trạng trong JSON, các mã lỗi còn lại |
 | `cmd/edr-package`, `internal/packagetool` | Công cụ của bên phát hành: sinh khoá, đóng gói, ký, xem, kiểm. Không phải container, không chạy trên server |
 
 `.golangci.yml` thêm hai luật `depguard`: `update-service` như các container khác; `packagetool` chỉ dùng `internal/contract/packagecontract` và `gen`.
@@ -97,7 +103,7 @@ Ai gọi ai:
 | Update Service | Agent Management | Báo danh sách gói, xin xoá (mục 8) |
 | Update Service | Detection engine | Giao gói luật (mục 8.3) |
 
-Không ai trong hai bên nhận gọi ngược lại Update Service, nên không có vòng. Update Service vừa nhận vừa gọi nên cần hai cặp chứng chỉ như Integration Service: cặp nhận ở gốc volume danh tính, cặp gọi ở `client/`.
+Không ai trong hai bên nhận gọi ngược lại Update Service, nên không có vòng. Update Service vừa nhận vừa gọi nên cần hai cặp chứng chỉ như Integration Service: cặp nhận ở gốc volume danh tính, cặp gọi ở `client/`. Hiện mới có cặp nhận; cặp gọi thêm ở ticket 07, cùng lời gọi đầu tiên sang Agent Management.
 
 **Kho gói** là volume `package-store`, gắn vào `/srv/edr/packages`: Update Service đọc ghi, Agent Gateway chỉ đọc. Volume này thay thư mục `deploy/compose/packages` đang gắn vào Gateway.
 
@@ -127,10 +133,10 @@ Image của cả hai container có sẵn thư mục `/srv/edr/packages` thuộc 
 | 2 | Độ dài manifest | 4 byte, big-endian | 1 tới 262.144 |
 | 3 | Manifest | Theo số trên | Protobuf `PackageManifest` (mục 9.1) |
 | 4 | Số chữ ký số | 1 byte | 1 tới 4 |
-| 5 | Mỗi chữ ký số | 8 + 2 + n byte | Mã khoá, độ dài (8 tới 80), chữ ký số ASN.1 DER |
+| 5 | Mỗi chữ ký số | 8 + 2 + n byte | Mã khoá, độ dài (big-endian, 8 tới 80), chữ ký số ASN.1 DER |
 | 6 | Nội dung các tệp | Theo manifest | Nối liền theo đúng thứ tự trong manifest, không có gì ở giữa hay ở cuối |
 
-Phần 1 tới 5 gọi là **phần đầu**, dài nhất 262.517 byte, luôn nằm gọn trong 4 MB đầu tiên. Nó được chép nguyên thành tệp `package.manifest` trong kho để Agent tải và tự kiểm.
+Phần 1 tới 5 gọi là **phần đầu**, dài nhất 262.517 byte, luôn nằm gọn trong 4 MB đầu tiên. Nó được chép nguyên thành tệp `package.manifest` trong kho để Agent tải và tự kiểm. Tệp đó thừa một byte ở cuối thì cũng bị từ chối với `PACKAGE_FORMAT`.
 
 - **Thứ được ký** là SHA-256 của chuỗi `EDR-PACKAGE-MANIFEST-V1\n` nối với đúng các byte manifest. Chuỗi đứng trước để chữ ký số này không dùng lại được cho việc khác.
 - **Mã khoá** là 8 byte đầu SHA-256 của khoá công khai dạng PKIX DER. Chữ ký số có mã khoá không nằm trong danh sách tin cậy thì bỏ qua.
@@ -152,8 +158,10 @@ Kiểm sau khi chữ ký số đúng. Sai một điều thì từ chối với `
 | `version`, `min_server_version` | Ba số cách nhau bằng dấu chấm, mỗi số 0 tới 999.999, không có số 0 thừa ở đầu |
 | `released_at_unix` | Từ 01/01/2020 tới giờ server cộng 1 ngày |
 | `files` | 1 tới 1.000 tệp. Gói luật đúng một tệp tên `rules.json` |
-| Tên tệp | `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, không kết thúc bằng dấu chấm, không trùng nhau kể cả khi khác hoa thường, không phải `package.manifest`, không phải tên Windows giữ riêng (`CON`, `NUL`, `COM1`…, kể cả có đuôi) |
+| Tên tệp | `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, không kết thúc bằng dấu chấm, không trùng nhau kể cả khi khác hoa thường, không phải `package.manifest` (mọi cách viết hoa thường), không phải tên Windows giữ riêng (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, kể cả có đuôi) |
 | Cỡ tệp | Từ 1 byte. Tổng cả gói: Agent 500 MiB, bộ nhận diện 1 GiB, gói luật 20 MiB; vượt thì `PACKAGE_TOO_LARGE`. Q33 ghi MB và GB; ở đây tính theo MiB và GiB nên rộng hơn một chút |
+
+Hai luật phụ thuộc nơi đang kiểm: giờ phát hành không quá giờ hiện tại cộng 1 ngày, và phiên bản server tối thiểu (mục 4.4). Mã kiểm hai luật này bằng hai hàm riêng. Nhập gói thì gọi cả hai; soát kho và Agent thì không, vì đồng hồ lùi hay server hạ phiên bản không được làm mất một gói đang có (mục 7.4).
 
 Trường lạ trong manifest được bỏ qua, để công cụ ký bản mới dùng được với server cũ. Điều server **phải** hiểu thì đi kèm việc nâng `min_server_version`.
 
@@ -178,13 +186,15 @@ Hiện server không có số phiên bản nào. Thêm hằng `packagecontract.S
 
 | Lệnh | Việc |
 | --- | --- |
-| `keygen --kind agent --out <thư mục>` | Sinh một cặp khoá: `private.pem` quyền `0600`, và `<mã khoá>.pem` là khoá công khai để đặt lên server. Đã có tệp thì từ chối, không ghi đè |
-| `build --kind … --version … --min-server … [--released-at …] [--name … --title …] --key <khoá> [--key …] --out <gói> <tệp>…` | Đóng gói và ký. Không có `--released-at` thì lấy giờ hiện tại |
-| `sign --key <khoá> <gói>` | Thêm một chữ ký số vào gói đã có, khi đổi khoá |
+| `keygen --kind agent --out <thư mục>` | Sinh một cặp khoá: `private.pem` quyền `0600`, và `<mã khoá>.pem` là khoá công khai để đặt lên server. Đã có tệp thì từ chối, không ghi đè. Dòng đầu của `private.pem` ghi loại gói; OpenSSL bỏ qua dòng này |
+| `build --kind … --version … --min-server … [--released-at …] [--name … --title …] --key <khoá> [--key …] --out <gói> <tệp>…` | Đóng gói và ký. Không có `--released-at` thì lấy giờ hiện tại. Đã có tệp `<gói>` thì từ chối, không ghi đè |
+| `sign --key <khoá> <gói>` | Thêm một chữ ký số vào gói đã có, khi đổi khoá. Kiểm nội dung từng tệp trong lúc ghi lại; hỏng giữa chừng thì gói cũ còn nguyên |
 | `inspect <gói>` | In manifest và các mã khoá, kèm dòng "chưa kiểm chữ ký số" |
-| `verify --keys <thư mục khoá công khai> <gói>` | Kiểm như server: chữ ký số, luật của manifest, mã băm từng tệp |
+| `verify --keys <thư mục khoá công khai> <gói>` | Kiểm như server: chữ ký số, luật của manifest, mã băm từng tệp. Phiên bản server tối thiểu chỉ được in ra, vì công cụ không biết server đang chạy bản nào |
 
-`build` chạy lại đúng các luật ở mục 4.2, nên lỗi lộ ra ở máy của bên phát hành chứ không phải lúc nhập.
+`build` chạy lại đúng các luật ở mục 4.2, nên lỗi lộ ra ở máy của bên phát hành chứ không phải lúc nhập. Dùng nhầm khoá của loại khác cũng bị từ chối ngay với `PACKAGE_WRONG_KEY`, dựa vào dòng loại gói trong `private.pem`. Khoá do OpenSSL sinh không có dòng đó thì công cụ vẫn ký và nhắc người ký tự kiểm. `build` và `sign` đọc khoá dạng PKCS #8 và SEC 1; khoá có mật khẩu thì từ chối.
+
+**Chạy `verify` trước khi `sign` một gói cũ.** `sign` không có khoá công khai nên không biết các chữ ký số đang có là thật hay giả. Ký thêm cho một gói đã bị người khác thay là tự đưa gói đó qua cửa kiểm của server.
 
 **Bên phát hành phải giữ tệp `.edrpkg` gốc.** Giờ phát hành nằm trong manifest, nên đóng lại cùng các tệp vào lúc khác thì ra mã nội dung khác, và server từ chối vì trùng số phiên bản. Mất tệp gốc thì đóng lại đúng thứ tự tệp với `--released-at` cũ; `edr-package inspect` và trang Gói cập nhật đều hiện giờ này.
 
@@ -452,7 +462,7 @@ Detection engine nhận ra gói theo tên, phiên bản và mã nội dung, và 
 1. Đang áp dụng chính nội dung này: `APPLIED`.
 2. Đang áp dụng một phiên bản mới hơn của cùng tên, mà khoá của bản đó còn tin: `REMOVED`, vì bản này đã bị thay.
 3. Đang giữ nội dung này: `PENDING_REVIEW` hoặc `REJECTED`.
-4. Mã lần nhập này đã bị gỡ ở trang Luật: `REMOVED`.
+4. Mã lần nhập này đã bị gỡ ở trang Luật, hoặc đã bị một bản khác của cùng tên thay ([06.16 mục 20, 22](16-detection-engine-va-luat.md#22-áp-dụng)): `REMOVED`.
 5. Còn lại: `NEEDED`.
 
 - Gói được nhận lại từ kho hay nhập lại có mã lần nhập mới mà vẫn giữ tình trạng cũ. Gỡ rồi nhập lại thì là lần nhập mới và được xem trước lại từ đầu. Bước 1 và 3 đứng trước bước 4 để database của Update Service lùi về mã lần nhập đã gỡ cũng không làm mất gói đang áp dụng.
@@ -463,7 +473,7 @@ Gói bị `REJECTED` vẫn chiếm số phiên bản của nó. Bên phát hành
 
 `PutRulePackage` trả `INVALID_ARGUMENT` nghĩa là gửi lại cũng vô ích: gói vẫn là "Đang chờ", trang ghi "Detection engine không nhận gói này" (`RULE_PACKAGE_INVALID`), và Update Service không gửi lại nội dung cho tới khi nó khởi động lại. Administrator xoá được gói.
 
-Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này viết ở phần gói luật của 06.16; tới lúc đó Detection engine trả `UNIMPLEMENTED` và gói đứng ở "Đang chờ Detection engine".
+Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này ở [06.16 mục 20](16-detection-engine-va-luat.md#20-nhận-gói-từ-update-service); tới khi có mã (ticket 22), Detection engine trả `UNIMPLEMENTED` và gói đứng ở "Đang chờ Detection engine".
 
 ### 8.4 Vòng báo
 
@@ -542,24 +552,6 @@ service PackageAdminService {
   // ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
   // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
   rpc ListPackages(ListPackagesRequest) returns (ListPackagesResponse);
-  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
-  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
-  // (PACKAGE_UPLOAD_ACTIVE).
-  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
-  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
-  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
-  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED
-  // khi không phải người bắt đầu.
-  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
-  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
-  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
-  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
-  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
-  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
-  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
-  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
-  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
-  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -663,7 +655,7 @@ message PackageUpload {
 message TrustedKeys {
   StoredPackageKind kind = 1; // Loại gói.
   repeated string key_ids = 2; // Rỗng là chưa nhập được gói loại này.
-  repeated string rejected_files = 3; // Tên tệp khoá bị bỏ qua vì hỏng hoặc nằm ở hai loại (mục 5).
+  repeated string rejected_files = 3; // Tệp khoá bị bỏ qua vì hỏng hoặc nằm ở hai loại (mục 5): đường dẫn trong thư mục khoá, ví dụ agent/K2.pem. Chỉ có tên loại là cả thư mục con không đọc được.
 }
 
 message ListPackagesRequest {
@@ -682,6 +674,32 @@ message ListPackagesResponse {
   string server_version = 8; // Để người dùng đối chiếu với min_server_version.
   bool catalog_overdue = 9; // Quá 5 phút chưa báo được Agent Management (mục 8.4).
   bool rules_overdue = 10; // Như trên, với Detection engine.
+}
+```
+
+Khối trên là phần đang có trong mã, `make proto-sync` so từng trường. Khối dưới là phần của ticket 04 (nhập) và 07 (xoá). Ticket nào làm phần nào thì chuyển phần đó lên khối trên.
+
+```proto
+// Thêm vào PackageAdminService:
+service PackageAdminService {
+  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_ACTIVE).
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED
+  // khi không phải người bắt đầu.
+  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
+  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
+  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 message BeginUploadRequest {
@@ -953,7 +971,7 @@ Gói vào kho và gói bị xoá có thể xong sau khi yêu cầu HTTP đã k�
 
 ### 11.1 Update Service
 
-Migration `00001_goi_cap_nhat.sql`. Ba thứ `audit_events`, `audit_outbox` và hàm `audit_enqueue` chép nguyên khối kiểm toán của `internal/integrationservice/migrations/00001_tich_hop.sql`, đổi tên role.
+Bảng `package` nằm ở migration `00001_goi_cap_nhat.sql` (ticket 03). `package_upload` thêm ở ticket 04, `package_sync` ở ticket 07, mỗi bảng một migration kế tiếp cùng dòng `GRANT` của nó: migration đã vào `main` thì không sửa được nữa, nên bảng chỉ vào cùng mã đọc và ghi nó. Ba thứ `audit_events`, `audit_outbox` và hàm `audit_enqueue` chép nguyên khối kiểm toán của `internal/integrationservice/migrations/00001_tich_hop.sql`, đổi tên role.
 
 ```sql
 -- Một dòng cho mỗi lần nhập. Dòng đã xoá giữ lại để biết phiên bản nào đã dùng cho nội dung nào.
@@ -1073,12 +1091,13 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | Chi tiết một dòng | Mã nội dung, mã khoá (gói bị khoá mà có mã khoá đang tin thì ghi "tệp trong kho thiếu chữ ký số này, hãy nhập lại"), số tệp, phiên bản server tối thiểu, danh sách luật sai nếu có |
 | Lượt gần đây | 10 lượt kết thúc gần nhất, kèm lý do bị từ chối. Chỉ Administrator |
 
-- **Trống:** "Chưa có gói nào. Administrator nhập gói do bên phát hành ký ở nút Nhập gói."
-- **Không còn khoá nào:** "Server không đọc được khoá công khai nào nên đã khoá mọi gói. Kiểm tra thư mục khoá trên máy chủ rồi khởi động lại Update Service".
+- **Trống:** "Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký." Từ ticket 04, khi có nút Nhập gói, câu này chỉ tới nút đó.
+- **Không còn khoá nào:** "Server không đọc được khoá công khai nào nên đã khoá mọi gói. Kiểm tra thư mục khoá trên máy chủ rồi khởi động lại Update Service". Kho còn trống thì ghi "nên chưa nhập được gói nào", vì chưa có gói nào để khoá.
 - **Loại chưa có khoá:** một dòng ở đầu bảng của loại đó, ghi tên thư mục người vận hành cần đặt khoá vào.
-- **Có tệp khoá bị bỏ qua:** "Không dùng được tệp khoá `K2.pem`. Xem log của Update Service".
+- **Có tệp khoá bị bỏ qua:** "Không dùng được tệp khoá `agent/K2.pem`. Xem log của Update Service".
 - **Chưa báo được quá 5 phút:** "Agent Management chưa nhận danh sách gói từ 10:05. Gói mới nhập chưa chọn được."
 - **Lỗi tải trang:** như các trang khác, có nút Thử lại.
+- **Thanh điều hướng:** Administrator có 13 mục. Từ 640px trở lên, thanh của vai trò này bỏ icon cạnh chữ; chữ hiệu "EDR" ẩn ở màn hẹp hơn 1400px (trình đọc màn hình vẫn đọc được) và tên vai trò hiện từ 1500px. Hai vai trò kia giữ như cũ. Trang Báo cáo thêm mục thứ 14 thì cách này không còn đủ chỗ ở 1280px, phải gom nhóm mục.
 - **Xoá:** hộp xác nhận nêu loại, phiên bản và câu "Muốn dùng lại phải nhập lại tệp". Bên nhận chưa trả lời thì dòng ghi "Đang xoá, chờ Agent Management", với gói luật là "chờ Detection engine". Về sau bị từ chối thì dòng ghi lý do.
 - Một phần gửi hỏng vì mạng, 429 hay 503 thì Console tự gửi lại sau 1, 2, 4, 8, 16, 30 giây, rồi dừng và hiện nút **Gửi tiếp**. Tổng hơn 60 giây, đủ để API Gateway nhả một phần bị đứt giữa chừng (30 giây).
 - Tiến độ đọc được bằng trình đọc màn hình: `role="progressbar"` kèm phần trăm, và thông báo khi xong hoặc lỗi.
@@ -1115,9 +1134,9 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | `EDR_UPDATE_SERVICE_DATABASE_URL` | bắt buộc | Kết nối bằng role runtime |
 | `EDR_UPDATE_SERVICE_KAFKA_BROKERS` | bắt buộc | Gửi bản sao kiểm toán |
 | `EDR_UPDATE_SERVICE_GRPC_ADDR` | `:8080` | Cổng cho API Gateway |
-| `EDR_UPDATE_SERVICE_INTERNAL_*` | như Integration Service | Hai cặp chứng chỉ |
-| `EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR` | bắt buộc | Báo danh sách và xin xoá |
-| `EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR` | bắt buộc | Giao gói luật |
+| `EDR_UPDATE_SERVICE_INTERNAL_*` | như Integration Service | Chứng chỉ của cổng gRPC; cặp gọi thêm ở ticket 07 |
+| `EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR` | bắt buộc, từ ticket 07 | Báo danh sách và xin xoá |
+| `EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR` | bắt buộc, từ ticket 22 | Giao gói luật |
 | `EDR_UPDATE_SERVICE_STORE_DIR` | `/srv/edr/packages` | Gốc của kho; không ghi được thì không khởi động |
 | `EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR` | `/etc/edr/package-keys` | Khoá công khai (mục 5) |
 | `EDR_UPDATE_SERVICE_MIN_FREE_BYTES` | `5368709120` | Chỗ phải còn trống sau khi nhập; phải dương. Lab đặt 1 GiB |
@@ -1144,7 +1163,7 @@ Từ lúc Identity & Access lên bản mới tới khi Update Service chạy l�
 
 **Sao lưu.** Kho gói không cần sao lưu nếu còn giữ các tệp `.edrpkg` gốc: nhập lại là đủ. Database thì cần, vì nó giữ lịch sử phiên bản. Chép volume vào khi dịch vụ đang chạy cũng không mất gì, nhưng dừng dịch vụ trước thì gói trở lại nhanh hơn.
 
-**Lab.** `scripts/lab-env.sh` sinh ba cặp khoá P-256 bằng OpenSSL vào `package-keys/` cạnh `store-tls/`, không commit. Đường gắn đi theo `EDR_STORE_TLS_DIR` như `receiver-tls`, để bài lab nào dời thư mục chứng chỉ thì khoá dời theo. Script đặt `umask 077`, nên phải cho riêng thư mục khoá công khai quyền `0755` và tệp `0444`; container chạy bằng user khác và cần đọc cả thư mục. Dùng OpenSSL vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go; một bài unit test giữ cho khoá của OpenSSL và của `edr-package keygen` đọc được như nhau. Update Service và `agent-sim` chỉ gắn phần công khai; phần bí mật chỉ gắn vào service `package-tool` (profile `tools`). Gói lab giả `deploy/compose/packages/agent/0.0.0-lab` bỏ đi; `lab-smoke` tự đóng gói với số phiên bản lấy từ giờ chạy, nhập qua API, cho Agent giả lập tải, rồi xoá gói đó, để chạy lại nhiều lần trên cùng một lab không trùng phiên bản và không đầy kho. `agent-sim fetch-package` tải và kiểm như mục 4.3. Thêm `update-service` vào `scripts/lab-restore.sh` và một job trong `deploy/prometheus/prometheus.yaml`.
+**Lab.** `scripts/lab-env.sh` sinh ba cặp khoá P-256 bằng OpenSSL vào `package-keys/` cạnh `store-tls/`, không commit: khoá bí mật ở `private/<loại>.key`, khoá công khai ở `public/<loại>/<mã khoá>.pem`. Thư mục đã có thì script để nguyên, vì khoá mới sẽ khoá lại mọi gói đang ở trong kho; muốn đổi khoá thì xoá thư mục trước. Đường gắn đi theo `EDR_STORE_TLS_DIR` như `receiver-tls`, để bài lab nào dời thư mục chứng chỉ thì khoá dời theo. Script đặt `umask 077`, nên phải cho riêng thư mục khoá công khai quyền `0755` và tệp `0444`; container chạy bằng user khác và cần đọc cả thư mục. Dùng OpenSSL vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go; một bài unit test giữ cho khoá của OpenSSL và của `edr-package keygen` đọc được như nhau. Update Service và `agent-sim` chỉ gắn phần công khai; phần bí mật chỉ gắn vào service `package-tool` (profile `tools`). Gói lab giả `deploy/compose/packages/agent/0.0.0-lab` bỏ đi; `lab-smoke` tự đóng gói với số phiên bản lấy từ giờ chạy, nhập qua API, cho Agent giả lập tải, rồi xoá gói đó, để chạy lại nhiều lần trên cùng một lab không trùng phiên bản và không đầy kho. `agent-sim fetch-package` tải và kiểm như mục 4.3. Thêm `update-service` vào `scripts/lab-restore.sh` và một job trong `deploy/prometheus/prometheus.yaml`.
 
 ## 15. Kiểm thử
 
@@ -1205,9 +1224,9 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 
 | Tài liệu | Mục |
 | --- | --- |
-| [04.3](../03-kien-truc-backend.md) | 8.1, 9.5 bước 1, 3 và 7, 9.6 bước 5, 11.6, 12.2, 18. Sơ đồ của mục 1 và 8, mục 10.3, 16: cùng mã |
+| [04.3](../03-kien-truc-backend.md) | 8.1, 9.5 bước 1, 3 và 7, 9.6 bước 5, 11.6, 12.2, 18. Mục 8, 10.3 và 16 sửa cùng mã của ticket 03. Sơ đồ của mục 1: khi nhập được gói |
 | [06.1](01-giao-tiep-agent-server.md) | Mục "Một cổng cho đăng ký, phiên và tải gói"; việc mở 11 |
-| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: chốt tên `packages.read`, `packages.write`. Mục 3, 8 và OpenAPI nháp: cùng mã |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: chốt tên `packages.read`, `packages.write`. Mục 3, 8 và OpenAPI nháp: `GET /packages` và nơi gửi kiểm toán đã sửa ở ticket 03; các tuyến ghi: cùng mã của ticket 04, 07 |
 | [06.16](16-detection-engine-va-luat.md) | Dòng Thay đổi. Trần nhận thông điệp và `RulePackageService`: viết cùng phần gói luật |
 | [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md) | Đổi sang accepted |
 | README của thư mục | Thêm dòng 06.20 |
@@ -1249,7 +1268,7 @@ Ngày 29 và 30/12/2026, bằng container tạm, SQL và Protobuf trích thẳng
 - **Đua giữa xoá, đặt đích và báo danh sách.** Hai câu ở mục 8.2 trích nguyên văn, phần còn lại là bản mẫu. 800 lượt, một nửa bắt đầu khi danh mục chưa có dòng: luôn đúng một bên thắng, không kẹt, danh mục cuối cùng luôn bằng kho. Bỏ `FOR SHARE` thì cả hai cùng thắng ở 334 trên 400 lượt.
 - **Khôi phục.** Xoá 1.1.0, nhập lại, đặt làm đích, rồi báo lại từ database đã lùi: 1.1.0 vẫn chọn được và vẫn không xoá được. Kho mất tệp của bản đang là đích thì vẫn không xoá được.
 - **Protobuf.** Bốn tệp ghép vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `main` đều đạt.
-- **Định dạng gói, bản mẫu Go** (manifest là JSON, chưa phải Protobuf): 1.200 bản sửa một bit và mọi bản cắt cụt của phần đầu đều bị từ chối; gói hai chữ ký số có một khoá tin cậy được nhận.
+- **Định dạng gói, bản mẫu Go** (manifest là JSON, chưa phải Protobuf): 1.200 bản sửa một bit và mọi bản cắt cụt của phần đầu đều bị từ chối; gói hai chữ ký số có một khoá tin cậy được nhận. Ticket 02 thay bản mẫu bằng mã thật ở `packagecontract`: test sửa từng bit và cắt ở mọi độ dài đều đạt, bộ đọc phần đầu chạy fuzz 14 triệu lượt không lỗi, và OpenSSL 3.0 tự kiểm được chữ ký số mà `edr-package` ghi.
 - **Tốc độ, volume Docker trên NVMe của máy phát triển:** ghi 1 GiB theo phần 4 MiB tách ra 100 tệp hết 0,4 giây, phần chậm nhất 16 ms; băm lại và `fsync` hết 1,1 giây; đổi chỗ thư mục dưới 0,1 ms. Người đang đọc tệp lúc thư mục bị chuyển đi vẫn đọc hết.
 - **Quyền của volume Docker:** volume mới lấy chủ sở hữu từ thư mục có sẵn trong image; Gateway gắn chỉ đọc trước thì Update Service vẫn ghi được.
 - **Mô hình ngẫu nhiên của mục 6, 7, 8** (Python, viết theo câu chữ của LLD, chưa phải mã thật): năm vòng review độc lập, hai vòng cuối và lần kiểm sau khi sửa chạy khoảng 1,9 triệu chuỗi thao tác xen kẽ dừng giữa chừng, khôi phục và gỡ khoá. Vòng cuối không còn lỗi mất dữ liệu, sai quyền hay kẹt; mỗi lỗi tìm ra có một ca ở mục 15.

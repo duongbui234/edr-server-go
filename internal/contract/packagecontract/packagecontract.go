@@ -1,9 +1,14 @@
-// Package packagecontract giữ phần hợp đồng tải gói (agent ↔ Agent Gateway,
-// LLD 06.1, "Một cổng cho đăng ký, phiên và tải gói") mà .proto không mô tả
-// được, vì tải gói là HTTP chứ không phải gRPC: đường dẫn của một gói và ý
-// nghĩa của các mã trả. Agent
-// Gateway phục vụ và agent giả lập gọi theo cùng các giá trị này, nên không
-// bên nào tự khai báo lại (ADR 0003).
+// Package packagecontract giữ phần hợp đồng của gói cập nhật mà .proto không mô
+// tả được. Server, agent giả lập và công cụ ký cùng dùng một mã ở đây, nên
+// không bên nào tự khai báo lại (ADR 0003):
+//
+//   - Tải gói (agent ↔ Agent Gateway, LLD 06.1, "Một cổng cho đăng ký, phiên và
+//     tải gói"): đường dẫn của một gói và ý nghĩa của các mã trả, vì tải gói là
+//     HTTP chứ không phải gRPC. Nằm ở tệp này.
+//   - Tệp .edrpkg (06.20 mục 4): cách tách phần đầu, kiểm chữ ký số và ký ở
+//     format.go; luật của manifest ở manifest.go; lý do từ chối ở reject.go; số
+//     phiên bản ở version.go.
+//   - Khoá công khai đang tin (06.20 mục 5): keys.go.
 package packagecontract
 
 import (
