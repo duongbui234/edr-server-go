@@ -55,7 +55,7 @@ Xong phần này, người dùng làm được:
 | Đ7 | Quay về phiên bản policy cũ cũng là đặt đích: gói phải còn trong kho, và muốn hạ thì xác nhận lại lúc đó (mục 6.3) | Bấm khôi phục một lịch quét cũ làm cả nhóm hạ phiên bản |
 | Đ8 | Gateway cho tối đa 32 lượt tải cùng lúc, mỗi Agent một lượt cho mỗi loại gói, mỗi lượt giữ tối đa 5 phút (mục 11) | Số nhỏ hơn làm đường truyền trống khi Agent chờ; số lớn hơn không nhanh thêm trong phép đo |
 | Đ9 | Quyền mới `agents.retry_upgrade`: Administrator có Máy trong phạm vi. Cho chạy tiếp thì cần `packages.write` phạm vi toàn bộ (mục 13) | Administrator chỉ phụ trách một nhóm không thử lại được Máy của mình, hoặc ngược lại, mở lại được bản lỗi cho cả tổ chức |
-| Đ10 | Bản mới chạy thử thêm 10 phút sau khi nối được server rồi mới chốt. Không nối được server thì thử lại một lần rồi mới tính là lỗi (mục 8.4) | Chốt sớm hơn thì bản tắt ngay sau khi nối không quay về được nữa. Kết luận sau một lần thì mạng hay server hỏng đúng lúc đó làm một bản tốt bị ngừng |
+| Đ10 | Bản mới chạy thử thêm 10 phút sau khi nối được server rồi mới chốt. Dấu hiệu chưa chắc là do bản mới thì Máy tự thử lại một lần rồi mới tính là lỗi (mục 8.4). **Chờ người dùng trả lời (đã hỏi 30/12/2026).** | Chốt sớm hơn thì bản tắt ngay sau khi nối không quay về được nữa. Kết luận sau một lần thì mạng hay server hỏng đúng lúc đó làm một bản tốt bị ngừng |
 | Đ11 | Xác nhận hạ kèm tổng số Máy của các nhóm nhận đích đã cho xem; lúc lưu nhiều hơn thì từ chối (mục 6.1) | Có người vừa chuyển 200 Máy vào nhóm thì 200 Máy đó cũng bị hạ mà không ai biết |
 
 ## 2. Ví dụ xuyên suốt
@@ -334,7 +334,7 @@ Hai luật về khuôn của các tệp đó:
 | `used_confirm_at`: dấu xác nhận hạ gần nhất đã dùng | Không dùng lại |
 | Lịch: phiên bản, `retry_at`, giờ bắt đầu | Nối lại không chọn giờ khác |
 | Các phiên bản đã lỗi, tối đa 16, kèm `retry_at` và lý do | Không tự thử lại |
-| Việc gần nhất: trạng thái, lỗi, số lần cài dở, số lần chạy thử chưa chắc | Điền `Hello.upgrade`; quyết khi nào bỏ (mục 8.4) |
+| Việc gần nhất: trạng thái, lỗi, số lần cài dở, số lần chạy thử | Điền `Hello.upgrade`; quyết khi nào bỏ (mục 8.4) |
 
 Agent tạo tệp này ở phiên đầu tiên nó khai mục 5. Chưa có tệp mà nội dung đầu tiên đã mang dấu xác nhận hạ thì coi dấu đó là đã dùng: dấu có trước khi bản này biết tự nâng cấp, và người cài tay bản đang chạy không muốn nó bị hạ.
 
@@ -350,12 +350,12 @@ Chạy khi có nội dung mới, và mỗi lần Agent khởi động xong. Trư
 4. Đã lỗi, và `retry_at` không lớn hơn của lần lỗi: báo lại `FAILED` với lý do đã nhớ. Server có thể đã mất dòng đó, và không có dòng `failed` thì trang không cho bấm Thử lại.
 5. Còn lại: đã có lịch cho đúng phiên bản và `retry_at` này thì giữ. Chưa có thì chọn giờ ngẫu nhiên trong `jitter_seconds`; lần thử lại thì bắt đầu ngay. Mỗi lần xem lịch mà còn phải chờ lâu hơn `jitter_seconds` thì chọn lại: đồng hồ của Máy từng chạy trước rồi được chỉnh về, không chọn lại thì Máy "Đang chờ" hàng tháng.
 
-Khi khởi động mà giờ bắt đầu đã qua hơn 5 phút và chưa tải gì, Agent chọn lại trong 5 phút tới. Không có luật này thì cả văn phòng nhận đích lúc 17:55, tắt máy, rồi cùng tải lúc 8 giờ sáng.
+Mỗi lần xem lịch mà giờ bắt đầu đã qua hơn 5 phút và chưa tải gì, Agent chọn lại trong 5 phút tới. Không chỉ xét lúc khởi động: Máy ngủ rồi thức dậy thì tiến trình vẫn là tiến trình cũ. Không có luật này thì cả văn phòng nhận đích lúc 17:55, gập máy, rồi cùng tải lúc 8 giờ sáng.
 
 ### 8.3 Tải và cài
 
 1. Hỏi `DOWNLOADING`. Được thì làm các bước kiểm ở [06.20 mục 4.3](20-update-service.md#43-agent-kiểm-gói-thế-nào). `manifest_sha256` là **mã nội dung** của gói: SHA-256 của phần manifest nằm bên trong `package.manifest`, không phải của cả tệp, vì cả tệp còn có các chữ ký số và đổi khi gói được ký thêm.
-   Kiểm xong `package.manifest` thì đã biết cỡ các tệp: chỗ trống phải đủ cho phần chưa tải, cho ngăn trống, và cho hàng đợi gửi đầy tới trần của nó. Không đủ thì `STORAGE`. Bản cập nhật không được chiếm chỗ của sự kiện.
+   Kiểm xong `package.manifest` thì đã biết cỡ các tệp: chỗ trống phải đủ cho phần chưa tải, cho ngăn trống, và cho hàng đợi gửi đầy tới trần của nó. Không đủ thì `STORAGE`. Bản cập nhật không được chiếm chỗ của sự kiện. Tải từng tệp một: Gateway huỷ yêu cầu cũ khi cùng Agent gửi yêu cầu mới cùng loại (mục 11).
 2. Mất mạng, 5xx, 404: thử lại, chờ 5 giây rồi tăng dần tới 5 phút, có xê dịch ngẫu nhiên. 503 có `Retry-After`: chờ đúng số đó, **không** nhân đôi (mục 11). Các lỗi này không bao giờ thành `FAILED`; trang vẫn hiện Đang tải.
 3. Gói không qua được một bước kiểm nào sau lần tải lại mà 06.20 mục 4.3 cho phép: báo `FAILED` với `PACKAGE_INVALID`. Bản đang chạy không bị đụng tới. Mọi `FAILED`, vì lý do nào cũng vậy, đều xoá phần đã tải.
 4. Hỏi `RESTARTING`. Đang quét theo lệnh thì đợi quét xong mới hỏi, tối đa 24 giờ: lần quét bị ngắt không tự chạy lại. Được thì ghi tiến độ và làm tới cùng, không xét policy nữa.
@@ -367,11 +367,19 @@ Tới lúc khởi động lại, Agent vẫn thu thập và gửi sự kiện nh
 
 ### 8.4 Chạy thử bản mới, quay về bản cũ
 
-Bản mới **chạy thử** cho tới khi đủ bốn điều: là đúng phiên bản vừa cài; đọc được danh tính và hàng đợi; nhận được `HelloResult`; rồi chạy trong phiên thêm 10 phút, cộng dồn qua các lần tắt sạch, mà không có dấu hiệu nào ở bảng dưới. Khi đó Agent chốt ngăn mới và xoá việc gần nhất. Chốt ngay lúc nhận `HelloResult` thì quá sớm: bản tắt vì policy đầu tiên, hay gửi tin sai khuôn, sẽ không quay về được nữa.
+Bản mới **chạy thử** cho tới khi đủ năm điều. Khi đó Agent chốt ngăn mới và xoá việc gần nhất.
 
-Trang hiện "Đã lên" từ lúc mở phiên. Bản đó quay về trong 10 phút sau thì dòng thành Lỗi và vẫn chỉ đếm một lần.
+1. Là đúng phiên bản vừa cài.
+2. Đọc được danh tính và hàng đợi.
+3. Nhận được `HelloResult`.
+4. Ghi được xuống đĩa và báo đã áp một `AgentVersionV1` nhận **trong lúc chạy thử**. Để server luôn gửi, `Hello` khai mục 5 với chuỗi băm rỗng cho tới lúc đó. Chỉ bỏ điều này khi bản mới báo `HelloResult.accepts_upgrade_report` là sai: cờ do Agent Management đặt, nên sai nghĩa là server cũ hay vừa lùi và sẽ không gửi mục 5. Khôi phục database không đổi cờ.
+5. Ở trong phiên đủ 10 phút, cộng dồn qua các lần tắt sạch, mà không có dấu hiệu nào ở bảng dưới.
 
-Bộ khởi động nằm ngoài hai ngăn, không đổi khi nâng cấp. Nó quyết định quay về ngăn cũ, vì bản mới có thể hỏng tới mức không tự làm được:
+Chốt ngay lúc nhận `HelloResult` thì quá sớm: bản tắt vì policy đầu tiên, hay gửi tin sai khuôn, sẽ không quay về được nữa. Thiếu điều 4 thì một bản đã hỏng phần tự nâng cấp cũng được chốt, và từ đó Máy chỉ còn cách cài tay.
+
+Trang hiện "Đã lên" từ lúc mở phiên. Bản đó quay về sau đó thì dòng đổi theo `Hello` kế tiếp, và vẫn chỉ đếm một lần.
+
+Bộ khởi động nằm ngoài hai ngăn, không đổi khi nâng cấp. Nó quyết định quay về ngăn cũ, vì bản mới có thể hỏng tới mức không tự làm được. Nó ghi kết luận xuống đĩa **trước** rồi mới trỏ về ngăn cũ; bật lên thấy có kết luận mà chưa trỏ thì trỏ nốt. Làm ngược lại thì mất điện giữa hai bước là bản cũ không biết gì và cài lại bản hỏng.
 
 | Dấu hiệu lúc chạy thử | Kết luận | Vì sao |
 | --- | --- | --- |
@@ -379,11 +387,14 @@ Bộ khởi động nằm ngoài hai ngăn, không đổi khi nâng cấp. Nó q
 | 2 phút sau khi khởi động mà chưa báo đã đọc xong danh tính và hàng đợi | Hỏng | Bản mới treo, hoặc không đọc được tệp dùng chung. Không phụ thuộc mạng |
 | Phiên bản tự khai khác phiên bản vừa cài | Hỏng | Gói dán nhầm số. Không quay về thì Agent cài đi cài lại mãi |
 | Server đóng phiên với `PROTOCOL_ERROR`, hoặc từ chối một lô bằng `INVALID_BATCH` mà trước khi nâng chưa bị | Hỏng | Bản mới nói sai giao thức |
-| Chưa nhận `HelloResult` lần nào, nối TCP được mà 10 phút liền vẫn không nhận được, và server không trả `SERVER_UNAVAILABLE` hay `SERVER_SHUTDOWN` | Chưa chắc | Bản mới có thể hỏng TLS hay phần phiên; cũng có thể chứng chỉ của Gateway vừa hết hạn |
-| Máy bật tổng cộng 2 giờ mà chưa nhận `HelloResult` lần nào, vì bất kỳ lý do gì | Chưa chắc | Bản mới có thể hỏng DNS, proxy hay bộ lọc mạng; cũng có thể Máy đang ở ngoài văn phòng |
+| 10 phút liền không ở trong phiên dù nối TCP được, và server không trả `SERVER_UNAVAILABLE` hay `SERVER_SHUTDOWN` | Chưa chắc | Bản mới có thể hỏng TLS hay phần phiên; cũng có thể chứng chỉ của Gateway vừa hết hạn |
+| Máy bật tổng cộng 2 giờ mà không ở trong phiên, vì bất kỳ lý do gì | Chưa chắc | Bản mới có thể hỏng DNS, proxy, bộ lọc mạng, hoặc thôi nối lại; cũng có thể Máy đang ở ngoài văn phòng |
+| Đã ở trong phiên đủ 10 phút mà điều 4 chưa đạt | Chưa chắc | Bản mới có thể hỏng phần tự nâng cấp; cũng có thể Agent Management vừa dừng, hoặc đĩa đầy |
+
+Hai dòng "không ở trong phiên" đếm từ lúc bắt đầu chạy thử, và **đếm lại từ đầu mỗi khi rời một phiên**, nên bản mất phiên rồi không nối lại được cũng quay về. Bộ khởi động tự đếm theo tin "đang trong phiên" của bản mới; tiến trình đứng im mà không tắt thì cũng hết 2 giờ như vậy.
 
 - **Hỏng:** ghi phiên bản vào danh sách đã lỗi và khai `FAILED`, `START_FAILED` ở `Hello` kế tiếp.
-- **Chưa chắc:** từ trên Máy không phân biệt được bản mới hỏng với server hay mạng đang hỏng, nên một lần chưa đủ để kết luận. Agent về ngăn cũ, giữ gói đã tải, việc thành `WAITING`. Bản cũ nối được thì làm lại từ mục 8.3 bước 1 và chạy thử lần nữa. Lần thứ hai vẫn vậy thì coi là hỏng. Số lần này đếm riêng cho mỗi cặp phiên bản và `retry_at`.
+- **Chưa chắc:** từ trên Máy không phân biệt được bản mới hỏng với server hay mạng đang hỏng, nên một lần chưa đủ để kết luận. Agent về ngăn cũ, giữ gói đã tải, việc thành `WAITING`. Bản cũ nối được thì làm lại từ mục 8.3 bước 1 và chạy thử lần nữa. Lần thứ hai vẫn vậy thì coi là hỏng. Số lần này đếm riêng cho mỗi cặp phiên bản và `retry_at`. **Chờ người dùng trả lời (đã hỏi 30/12/2026).** Q20 nói lỗi thì không tự thử lại; trả lời là giữ đúng như vậy thì mọi dòng "Chưa chắc" ở bảng trên thành "Hỏng" và bỏ đoạn này.
 
 Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agent chưa có thì cài tay (nhu cầu 31).
 
@@ -392,7 +403,7 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 - Phiên bản đọc từ ngăn đang dùng; ngăn đầu tiên lấy từ `EDR_AGENT_SIM_VERSION`, mặc định `1.0.0`, thay hằng số `0.0.0-sim`.
 - Ngăn là hai thư mục cạnh hàng đợi, tệp `active` trỏ tới một trong hai, đổi bằng đổi tên tệp.
 - "Khởi động lại" là đóng phiên, bỏ mọi trạng thái trong bộ nhớ rồi nạp lại từ đĩa, trong cùng tiến trình.
-- Gói lab chứa `behavior.json`: `ok`; `crash` (tắt mỗi lần khởi động); `hang` (không bao giờ báo đã đọc xong); `late_crash` (tắt mỗi lần, một phút sau `HelloResult`); `silent` (chuyển ngăn xong thì không nối lại). Nhờ vậy bản lỗi là một gói ký thật, không phải công tắc trong `agent-sim`.
+- Gói lab chứa `behavior.json`: `ok`; `crash` (tắt mỗi lần khởi động); `hang` (không bao giờ báo đã đọc xong); `late_crash` (tắt mỗi lần, một phút sau `HelloResult`); `silent` (chuyển ngăn xong thì không nối lại); `late_silent` (một phút sau `HelloResult` thì bỏ phiên và không nối lại, tiến trình vẫn sống); `no_upgrade` (chạy tốt nhưng không khai mục 5). Nhờ vậy bản lỗi là một gói ký thật, không phải công tắc trong `agent-sim`.
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
@@ -1055,7 +1066,7 @@ Phiên bản đang ngừng mà gói đã bị khoá hoặc xoá thì vẫn có m
 | Đĩa của Máy đầy | `STORAGE`, không tự thử lại | Lỗi; dọn đĩa rồi bấm Thử lại |
 | Máy tắt nguồn giữa lúc ghi ngăn trống | Ngăn đang dùng không bị đụng. Bật lại thì Agent hỏi lại rồi cài từ phần đã tải; dở 3 lần thì thôi | Đang tải, rồi đi tiếp hoặc Lỗi |
 | Máy tắt ngay sau khi được phép cài, bật lại hôm sau | Lỗi (im lặng) sau 30 phút tới 2 giờ. Đã chuyển ngăn thì nối lại là Đã lên; chưa chuyển thì Agent hỏi lại, bị từ chối nếu phiên bản vừa bị ngừng hay đích đã đổi | Lỗi, rồi Đã lên hoặc đi tiếp |
-| Bản mới không nối được mạng, còn bản cũ thì được | Quay về sau 10 phút hoặc 2 giờ, thử lại một lần, rồi Lỗi | Lỗi (im lặng); sau đó là lý do thật |
+| Bản mới không nối được mạng, còn bản cũ thì được | Quay về sau 10 phút hoặc 2 giờ, rồi theo mục 8.4 | Lỗi (im lặng); sau đó là lý do thật |
 | Hai bản Agent Management | Một dòng ngừng, một cảnh báo; im lặng do bản được Gateway hỏi xử lý | Không khác |
 | Máy bị huỷ đăng ký giữa lúc nâng | Không nối lại được. Dòng còn lại nhưng không bị đếm vì `lifecycle` đã kết thúc | Máy đã kết thúc |
 
@@ -1107,10 +1118,11 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 11 | Đứt mạng và giết Gateway giữa lúc tải: tải tiếp bằng `Range`, mã băm đúng | `lab-smoke` |
 | 12 | Tráo một tệp trong kho: `package_invalid`, bản đang chạy còn nguyên. Gói được ký thêm một chữ ký số sau khi đặt đích: Agent vẫn nhận. Chỗ trống không đủ cho gói và cho hàng đợi gửi, hoặc đĩa đầy lúc ghi tệp tiến độ: `storage`, phần đã tải bị xoá, sự kiện vẫn vào hàng đợi, không tự thử lại | `lab-smoke`, Go |
 | 13 | Mất `UpgradeAck`; Gateway trả lời chậm hơn 30 giây; `proceed = false` rồi true (Đ2) | Go, đồng hồ giả |
-| 14 | Mỗi dòng của bảng mục 7.2, gồm báo cáo có `retry_at` cũ, xin tải khi dòng là `failed` và khi lỗi vì im lặng, xin mà bị từ chối thì dòng về `waiting` | Go, bảng ca |
+| 14 | Mỗi dòng của bảng mục 7.2, gồm báo cáo có `retry_at` cũ, xin tải khi dòng là `failed` và khi lỗi vì im lặng (mục 7.2), xin mà bị từ chối thì dòng về `waiting` | Go, bảng ca |
 | 14b | Mọi cặp (trạng thái đang có, báo cáo) của mục 7.2 ghi được vào PostgreSQL thật, không vi phạm ràng buộc nào; ép một lỗi lớp 23 trong phần nâng cấp của `OpenSession`: phiên vẫn mở | Tích hợp |
 | 14c | Đang tải 1.1.0 thì đích đổi sang 1.2.0 rồi về 1.1.0: dòng 1.1.0 về `waiting`, trang không ghi Đang tải khi Agent đang chờ. Gói đang là đích bị khoá giữa lúc tải: Agent dừng, trang ghi "gói không còn trong kho"; nhập lại gói thì tải tiếp phần còn lại | Go, `agent-sim` |
 | 14a | Mỗi bước của mục 7.3: 1.000 Máy đã lên nối lại không đổi `finished_at`; `restarting` mà Agent quên thì thành lỗi, không lặp; cùng ca đó qua Gateway bản cũ (không có `reads_upgrade`) thì dòng đứng yên, không ngừng | Tích hợp |
+| 14f | Đĩa của Máy về bản 1.0.0 sau mỗi lần bật, đã "Đã lên" 1.1.0: lần bật sau thành Lỗi, không đếm, không tải lại; bật thêm 5 lần cũng vậy. Bấm Thử lại thì tải đúng một lần nữa. Máy thường: đích 1.1.0 rồi hạ về 1.0.0 rồi lại 1.1.0 thì vẫn nâng | Tích hợp, `agent-sim` |
 | 14d | Được phép cài, phiên bản bị ngừng, đứt phiên rồi nối lại khi đang cài: dòng vẫn `restarting`. Máy không bao giờ bật lại: thành Lỗi sau 30 phút | Tích hợp |
 | 14e | Được phép cài rồi mất điện, bật lại ở ngăn cũ sau khi phiên bản bị ngừng, đích bị đổi, hoặc đích hạ bị bỏ: Agent hỏi lại và không cài. Máy ngủ 3 ngày giữa lúc cài: cũng vậy | Go, `agent-sim`, đồng hồ giả |
 | 15 | `Hello.upgrade` sai mọi kiểu, gồm `detail` không phải UTF-8: phiên vẫn mở | Go |
@@ -1120,34 +1132,38 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 19 | Gói `crash`: về bản cũ, gửi tiếp sự kiện, "Lỗi" kèm lý do; khởi động lại Agent vẫn không thử lại | `lab-smoke` |
 | 19a | Bản mới chưa gặp server mà Máy tắt bình thường 5 lần: không quay về. Ba lần không có dấu dừng sạch: quay về. Gói `hang`: quay về sau 2 phút, kể cả khi không có mạng. Gói `late_crash`: Đã lên, quay về, Lỗi, đếm một lần; chạy yên 10 phút thì chốt | Go, đồng hồ giả |
 | 19b | Gói dán số 1.1.0 mà chương trình khai 1.0.0: quay về, Lỗi, không cài lại. Cài dở 3 lần: `INSTALL_FAILED` | Go |
-| 19c | (Đ10) Chứng chỉ Gateway hết hạn 10, 15 và 40 phút lúc chạy thử: quay về, không Lỗi, thử lại và lên được. Bản mới hỏng TLS thật: Lỗi ở lần thứ hai. Bản mới không nối được TCP: quay về sau 2 giờ, Lỗi ở lần thứ hai | Go, đồng hồ giả |
+| 19c | (Đ10) Chứng chỉ Gateway hết hạn 10, 15 và 40 phút lúc chạy thử, trước và sau khi đã vào phiên: quay về, không Lỗi, thử lại và lên được. Bản mới hỏng TLS thật: Lỗi ở lần thứ hai. Bản mới không nối được TCP: quay về sau 2 giờ, Lỗi ở lần thứ hai | Go, đồng hồ giả |
+| 19f | Gói `late_silent`: "Đã lên", rồi quay về sau 2 giờ Máy bật, trang thôi ghi "Đã lên"; lần thứ hai thì Lỗi, đếm một lần (Đ10). Bản mất phiên rồi nối TCP được mà không vào lại được phiên: quay về sau 10 phút. Mất điện đúng giữa lúc ghi kết luận và lúc trỏ về ngăn cũ: bật lên vẫn về bản cũ và không cài lại | Go, `agent-sim`, đồng hồ giả |
+| 19g | Gói `no_upgrade`, và bản nhận `AgentVersionV1` mà không ghi được: không chốt, quay về, Lỗi ở lần thứ hai (Đ10). Bản tốt với Agent Management cũ, với Agent Management vừa lùi giữa lúc chạy thử, và với database vừa khôi phục: vẫn chốt, không Lỗi. Agent Management dừng 15 phút mà phiên vẫn mở: không Lỗi, lên được | Go, `agent-sim`, đồng hồ giả |
 | 19d | Nhảy từ 1.0.0 lên 1.2.0 đổi khuôn tệp rồi quay về lúc chạy thử: 1.0.0 đọc được danh tính và hàng đợi. Sau khi nâng, lệnh cũ không chạy lại, tệp cách ly khôi phục được, mã gỡ còn đúng | Go, `agent-sim` |
 | 19e | Đang quét theo lệnh: đợi quét xong mới xin cài | Go, `agent-sim` |
 | 20 | Server đóng phiên `SERVER_UNAVAILABLE` suốt 10 phút lúc chạy thử bản mới: không quay về. `PROTOCOL_ERROR`: quay về | Go, đồng hồ giả |
-| 21 | Gói `silent`: Lỗi sau 30 phút; nối lại với bản mới thì Đã lên, với bản cũ thì giữ Lỗi kèm lý do thật | Go, đồng hồ giả |
-| 22 | Lần lượt Gateway không hỏi, PostgreSQL trả lỗi, không Agent nào online trong 35 phút rồi trở lại: không Máy nào bị tính im lặng trước khi đủ 30 phút mới (Đ4) | Go, đồng hồ giả |
+| 21 | Gói `silent`, có Máy khác vừa mở phiên: Lỗi sau 30 phút; nối lại với bản mới thì Đã lên, với bản cũ thì giữ Lỗi kèm lý do thật | Go, đồng hồ giả |
+| 22 | Lần lượt Gateway không hỏi, PostgreSQL trả lỗi trong 35 phút, hai vòng quét cách nhau 3 phút, đồng hồ PostgreSQL nhảy tới 40 phút: không Máy nào bị tính im lặng trước khi đủ 30 phút mới (Đ4) | Go, đồng hồ giả |
+| 22b | (Đ4) 26 Máy đang nâng, chứng chỉ Gateway hết hạn 40 phút, các phiên cũ vẫn online, có Máy vừa lên được ngay trước đó: không Máy nào bị tính im lặng, không ngừng. Nửa đêm, bản làm im mọi Máy, không ai mở phiên: Lỗi sau 2 giờ và ngừng. Tổ chức chỉ có một Máy: Lỗi sau 2 giờ | Tích hợp |
 | 22a | Lùi rồi nâng lại Agent Management khi 6 Máy đang `restarting` và lên được trong lúc lùi: không Máy nào thành Lỗi. 45 Máy, 40 lên được và 5 không: đếm 5 trên 45, không ngừng | Tích hợp |
-| 23 | Thử lại KT-07: chỉ nội dung của KT-07 đổi; thử lại khi không lỗi, khi đích đã đổi, khi ngoài phạm vi; có kiểm toán (Đ9) | Tích hợp |
+| 23 | Thử lại KT-07: chỉ nội dung của KT-07 đổi; thử lại khi không lỗi, khi đang chờ ở phiên bản vừa bị ngừng (được), khi đích đã đổi, khi ngoài phạm vi; có kiểm toán (Đ9) | Tích hợp |
 | 24 | Ngưỡng: 4 trên 4 không ngừng; 5 trên 25 không ngừng; 5 trên 24 ngừng; kết quả quá 24 giờ, Máy đã kết thúc, phiên bản không còn là đích và dòng không `counted` thì không tính | Tích hợp |
 | 24a | 200 Máy, 195 lên, 5 lỗi; khôi phục về trước lúc nâng: năm Máy khai lại lỗi, trang có đủ, phiên bản không bị ngừng; Máy đang tắt không bị tính im lặng; bản sao có sẵn 4 lỗi trên 14 rồi thêm một lỗi mới cũng không ngừng | Tích hợp |
 | 24b | Lỗi 1.1.0, cài tay 1.1.0, hạ về 1.0.0, đặt lại 1.1.0: Agent nâng cấp. Server mất dòng lỗi: Agent báo lại, nút Thử lại dùng được | Go, `agent-sim` |
 | 25 | Hai vòng quét cùng lúc, 100 lượt: một dòng ngừng. Giết giữa lúc ngừng và lúc gửi cảnh báo, hoặc Redpanda dừng lúc đó: một cảnh báo ở Alert Management. Ngừng, SOC đóng cảnh báo, chạy tiếp, ngừng lại trong ngày: một cảnh báo mới | Tích hợp |
-| 26 | Ngừng rồi: Máy đang chờ, Máy đã nhận policy mà chưa tải và Máy tải xong đều nhận `proceed = false`; không Máy nào chuyển ngăn sau lúc commit | Go, `agent-sim` |
+| 26 | Ngừng rồi: Máy đang chờ, Máy đã nhận policy mà chưa tải và Máy tải xong đều nhận `proceed = false`; không Máy nào **được phép cài** sau lúc commit. Máy được phép trước đó thì vẫn chuyển ngăn | Go, `agent-sim` |
 | 27 | Cho chạy tiếp: đếm lại từ 0, Máy lỗi không tự thử lại (Đ6); `halt_id` cũ bị từ chối; cùng lúc với vòng quét không bị ngừng lại bằng số cũ | Tích hợp |
 | 28 | Thử lại lúc đang ngừng: chỉ Máy đó đi (Đ5) | Tích hợp |
 | 29 | Xác nhận hạ "Kế toán": nhóm đó và nhóm con kế thừa hạ, nhóm khác không | `lab-smoke` |
 | 30 | Mỗi dòng của bảng mục 10 | Go và tích hợp |
 | 31 | Khôi phục database về lúc đích là 1.0.0: có chạy `restored` thì không Máy nào hạ. Không chạy, bản sao có dấu cũ, quyết định sau đó là 1.1.0, "Giữ nguyên" hay một đích đang ngừng: Máy đã thấy quyết định sau không hạ (Đ3) | `lab-smoke` cho ca đầu, Go cho phần còn lại |
-| 31a | Đồng hồ PostgreSQL chạy trước một ngày rồi chỉnh lại, có và không kèm khôi phục: dấu ở tương lai bị xoá, không Máy nào hạ, kể cả khi giờ thật tới mốc đó. Đồng hồ lùi 2 giây ngay sau lần xác nhận, rồi một Máy chuyển vào hoặc đăng ký vào nhóm: không hạ | Tích hợp, Go |
+| 31a | Đồng hồ PostgreSQL chạy trước một ngày rồi chỉnh lại, có và không kèm khôi phục: dấu ở tương lai bị xoá, không Máy nào hạ, kể cả khi giờ thật tới mốc đó. Đồng hồ lùi 2 giây ngay sau lần xác nhận, rồi một Máy chuyển vào hoặc đăng ký vào nhóm: không hạ. Máy vào nhóm lúc đồng hồ còn chạy trước một ngày: đồng hồ đúng lại thì lần xác nhận kế tiếp có hiệu lực. Đồng hồ lùi giữa hai quyết định: `decided_at` vẫn tăng | Tích hợp, Go |
 | 31b | Agent chưa có tệp tiến độ gặp dấu xác nhận có sẵn; Agent hạ xong rồi được cài tay bản cao hơn: không hạ | Go |
 | 31c | Đang "Cao hơn đích", xác nhận hạ: trang chuyển sang Đang chờ ngay, kể cả khi Agent nối lại sau đó và `Hello` còn nhắc `HELD` | Tích hợp |
-| 31e | (Đ11) Trang cho xem 17 Máy sẽ hạ, có người chuyển thêm 200 Máy vào nhóm rồi mới bấm lưu: `DOWNGRADE_COUNT_CHANGED`, không Máy nào hạ. Xác nhận hạ khi đích không đổi: bản xem trước đếm đúng, lưu có hiệu lực | Tích hợp |
+| 31e | (Đ11) Trang cho xem 17 trên 20 Máy sẽ hạ, có người chuyển thêm 200 Máy vào nhóm rồi mới bấm lưu: `DOWNGRADE_COUNT_CHANGED`, không Máy nào hạ. Trong lúc đang đọc hộp, 3 Máy sẵn trong nhóm lên bản cao: lưu được. Xác nhận hạ khi đích không đổi: bản xem trước đếm đúng, lưu có hiệu lực | Tích hợp |
+| 31g | (Đ11) Lưu có xác nhận hạ cùng lúc với chuyển KT-40 vào nhóm, và với đăng ký vào nhóm, 200 lượt mỗi loại, commit xen kẽ mọi kiểu: hoặc bị từ chối, hoặc KT-40 không hạ | Tích hợp |
 | 31f | Đồng hồ của Máy chạy trước 60 ngày lúc chọn giờ rồi được chỉnh lại: bắt đầu trong `jitter_seconds` | Go, đồng hồ giả |
 | 31d | Hạ mà 1.0.0 không khởi động được, về lại 1.1.0, bấm Thử lại: hạ tiếp được, không phải xác nhận lại | Go |
 | 32 | Quay về phiên bản policy có đích thấp hơn, không kèm xác nhận: không Máy nào hạ (Đ7) | Tích hợp |
 | 33 | Quyền: từng thao tác của mục 13 với ba vai trò, phạm vi toàn bộ và một nhóm; tên Máy ngoài phạm vi không lộ; tài khoản chỉ có một nhóm vẫn thấy cảnh báo ngừng. Mỗi thao tác ghi, và lần server tự ngừng, có đúng một dòng kiểm toán ở bảng mục 13 | Tích hợp |
 | 34 | Trang: ba lựa chọn, hộp hạ phiên bản, mọi trạng thái, lý do, đang ngừng, trống, lỗi tải; Update Service dừng thì phần phiên bản vẫn hiện; bàn phím và nhãn | vitest |
-| 35 | Nhận đích, tắt trước giờ bắt đầu, bật lại sau giờ đó: bắt đầu trong 5 phút, không phải ngay | Go, đồng hồ giả |
+| 35 | Nhận đích, tắt máy hoặc cho ngủ trước giờ bắt đầu, bật lại sau giờ đó: bắt đầu trong 5 phút, không phải ngay | Go, đồng hồ giả |
 | 36 | Mỗi truy vấn của danh sách Máy, cây nhóm và vòng quét ở 10.000 Máy dưới 1 giây | Tích hợp |
 
 ## 19. Tài liệu sửa sau khi duyệt
@@ -1170,11 +1186,11 @@ Phần không cần mã đã ghi vào các tài liệu này dưới nhãn "chưa
 | [Ticket](../../.scratch/phase-6-cap-nhat-bao-cao/issues/) | Phần | Ca kiểm thử |
 | --- | --- | --- |
 | 09 | Migration; mục policy và đích của nhóm; câu ở mục 4.2; trạng thái suy ra được mà chưa cần báo cáo (Đã lên, Đang chờ, Cao hơn đích, Agent chưa hỗ trợ); `RetirePackage`, `SyncPackages`; trang Nhóm | 1–8, 32 (từ chối), 33 (đặt đích), 34 (Nhóm), 36 |
-| 10 | `UpgradeReport`, `UpgradeAck`, `ReportUpgrade`, phần mở phiên; hai ngăn của `agent-sim`; trang Máy | 9–16, 14a–14e, 19e, 31f, 34 (Máy), 35 |
+| 10 | `UpgradeReport`, `UpgradeAck`, `ReportUpgrade`, phần mở phiên; hai ngăn của `agent-sim`; trang Máy | 9–16, 14a–14f, 19e, 31f, 34 (Máy), 35 |
 | 11 | Giới hạn lượt tải; đo `Ack` | 17, 18 |
-| 12 | Quay về bản cũ; im lặng; Thử lại; thao tác quyền mới; `command restored` đưa việc dở về `waiting` | 19–23, 19a–19d, 22a, 33 (thử lại), 34 (Thử lại) |
+| 12 | Quay về bản cũ; im lặng; Thử lại; thao tác quyền mới; `command restored` đưa việc dở về `waiting` | 19–23, 19a–19d, 19f, 19g, 22a, 22b, 33 (thử lại), 34 (Thử lại) |
 | 13 | Tự ngừng, cảnh báo, cho chạy tiếp; phần phiên bản của trang Gói cập nhật | 3 (đang ngừng), 24, 24a, 25–28, 33 (chạy tiếp), 34 (Gói cập nhật) |
-| 14 | Dấu xác nhận hạ ở server và Agent; `command restored` xoá dấu; sửa mốc ở tương lai; hộp xác nhận | 3 (xác nhận hạ), 24b, 29–32, 31a–31e, 34 (hộp hạ) |
+| 14 | Dấu xác nhận hạ ở server và Agent; `command restored` xoá dấu; sửa mốc ở tương lai; hộp xác nhận | 3 (xác nhận hạ), 24b, 29–32, 31a–31e, 31g, 34 (hộp hạ) |
 
 Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và Thử lại. Ticket 09 tạo mọi bảng trong một migration, nên các ticket sau không đụng lược đồ. Trước ticket 14, server không nhận `confirm_downgrade`, nên đích thấp hơn luôn là "Cao hơn đích".
 
