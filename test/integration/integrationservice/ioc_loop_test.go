@@ -35,6 +35,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/integrationservice"
+	"github.com/duongbui234/edr-server-go/internal/integrationservice/outbound/tlstest"
 	"github.com/duongbui234/edr-server-go/internal/iocread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -311,9 +312,15 @@ const sourceName = "CERT nội bộ" // Tên nguồn của iocLab.request.
 // newPullLab khai, kéo thử, bật một nguồn trên server giả chạy scenario, và dựng vòng kéo. Chưa kéo lượt nào.
 func newPullLab(t *testing.T, scenario taxiisim.Scenario, edits ...func(*integrationservice.IocLoopOptions)) *pullLab {
 	t.Helper()
+	return newPullLabOn(t, newLab(t), scenario, edits...)
+}
+
+// newPullLabOn như newPullLab, trên database Integration Service của l.
+func newPullLabOn(t *testing.T, l *lab, scenario taxiisim.Scenario, edits ...func(*integrationservice.IocLoopOptions)) *pullLab {
+	t.Helper()
 	// Detection engine dựng trước: cổng gRPC của Integration Service cũng gọi nó khi Administrator xác nhận bản chờ.
 	engine := newEngine(t)
-	lab := newIOCLab(t, scenario, func(o *integrationservice.ServerOptions) { o.Detection = engine })
+	lab := newIOCLabOn(t, l, scenario, func(o *integrationservice.ServerOptions) { o.Detection = engine })
 	p := &pullLab{iocLab: lab, engine: engine, registry: prometheus.NewRegistry()}
 	options := integrationservice.IocLoopOptions{
 		Log:          slog.New(slog.NewTextHandler(io.MultiWriter(t.Output(), &p.logs), nil)),
@@ -1134,4 +1141,46 @@ func TestIocLoopRunsAtMostTwoPullsAndReleasesThemOnShutdown(t *testing.T) {
 		count(*) FILTER (WHERE failures > 0 OR last_error_code <> '') FROM ioc_source_state`).Scan(&claimed, &failed))
 	require.Zero(t, claimed, "lượt bị cắt phải nhả việc")
 	require.Zero(t, failed, "dừng dịch vụ không phải lỗi của nguồn")
+}
+
+// Hai nguồn đang treo giữa lượt kéo (trần lượt chạy cùng lúc) thì cảnh báo vẫn tới SIEM và thư vẫn đi: ba việc chạy độc
+// lập trên cùng một database (spec Phase 5, "Ranh giới"; 06.22 mục 45).
+func TestHungIocSourceSlowsNeitherSiemNorMail(t *testing.T) {
+	t.Parallel()
+	s := newSendLab(t, nil)
+	e := newEmailLabOn(t, s.lab, emailSetup{})
+	p := newPullLabOn(t, s.lab, hashes(time.Now().Add(-time.Hour), 1))
+	second := p.request()
+	second.Settings.Name = "nguồn thứ hai"
+	p.enabled(second)
+	receiver := tlstest.NewReceiver(t, serverTLS(s.server), tlstest.CloseCleanly)
+	s.enable(0, receiver.Port, 2)
+
+	// Từ đây server TAXII không trả lời trong hạn của bài: cả hai lượt kéo đều treo ở yêu cầu đầu.
+	p.sim.Set(taxiisim.Scenario{DelayMillis: int(waitLimit.Milliseconds())})
+	before := len(p.sim.Requests())
+	p.due()
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		p.loop.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
+	eventually(t, func() bool { return len(p.sim.Requests()) >= before+2 }, "hai lượt kéo đang treo")
+
+	started := time.Now()
+	sent := s.publishFindings(t, 200)
+	delivered(t, sent, receiver)
+	require.Less(t, time.Since(started), 5*time.Second, "SIEM không chờ nguồn IoC")
+	rule := testRule("Kho", "truc@example.test")
+	e.send(t, rule, e.testMatch(rule, 5, "gấp"))
+	e.waitMails(t, 1)
+	// Đối chứng: hai lượt vẫn đang giữ việc, nên các phép trên đã chạy trong lúc nguồn còn treo.
+	var held int
+	require.NoError(t, p.admin.QueryRowContext(t.Context(), `SELECT count(*) FROM ioc_source_state WHERE claim_id IS NOT NULL`).Scan(&held))
+	require.Equal(t, 2, held)
 }

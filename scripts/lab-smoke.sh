@@ -1397,10 +1397,13 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   taxii_old="" ioc_hash=""
   read -r taxii_old ioc_hash <<<"$(ioc_ran taxii-old)" || true
   check "KT-05 chạy một tệp chưa có trong danh sách nào và nhận Ack" test -n "$ioc_hash"
+  # Giờ của các chỉ dấu không đổi trong suốt ca: hôm qua, tính một lần. Ghi cứng một ngày thì sau 90 ngày chỉ dấu hết
+  # hạn sống và lab hỏng.
+  taxii_at="$(date -u -d '1 day ago' +%Y-%m-%dT00:00:00.000000Z)"
   # taxii_indicators in các chỉ dấu của nguồn: bốn giá trị nhận được và bốn chỉ dấu phải bỏ, mỗi cái một lý do. $1 =
-  # "modified" của chỉ dấu số 1, mang mã băm của tệp KT-05 đã chạy; các chỉ dấu khác giữ một giờ cố định.
+  # "modified" của chỉ dấu số 1, mang mã băm của tệp KT-05 đã chạy; các chỉ dấu khác giữ giờ $taxii_at.
   taxii_indicators() {
-    local at=2026-12-01T00:00:00.000000Z
+    local at="$taxii_at"
     printf '%s\t%s\t%s\n' \
       1 "$1" "[file:hashes.'SHA-256' = '$ioc_hash']" \
       2 "$at" "[file:hashes.'SHA-1' = 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3'] OR [file:hashes.MD5 = '098f6bcd4621d373cade4e832627b4f6']" \
@@ -1416,10 +1419,14 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "CA sai: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TLS_UNKNOWN_CA"'
   check "sửa sang tên máy không có trong chứng chỉ" source_saved "$ioc_list" taxii-server "$taxii_ca" "$taxii_password"
   check "sai tên máy: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TLS_HOSTNAME_MISMATCH"'
-  # Server TAXII cũng là kết nối ra ngoài: không nối được vào EDR (LLD 06.22 mục 4.2).
+  # Server TAXII cũng là kết nối ra ngoài: địa chỉ vào chính EDR bị từ chối ngay lúc lưu, không đợi tới lúc nối (LLD 06.22
+  # mục 4.2 và 37.1). Tên đổi sang địa chỉ đó sau khi lưu do test tích hợp kiểm (ioc_source_test.go).
+  # source_refused đạt khi lưu nguồn với máy chủ $1 bị trả 422 ADDRESS_BLOCKED ở ô URL.
+  source_refused() {
+    source_save "$ioc_list" "$1" "$taxii_ca" "$taxii_password" | jq -e '.fields.url == "ADDRESS_BLOCKED"' >/dev/null
+  }
   for target in postgres redpanda api-gateway 127.0.0.1 169.254.169.254; do
-    check "sửa nguồn sang $target" source_saved "$ioc_list" "$target" "$taxii_ca" "$taxii_password"
-    check "kéo thử từ $target bị từ chối vì địa chỉ bị chặn" source_test_is '.error_code == "ADDRESS_BLOCKED"'
+    check "lưu nguồn trỏ tới $target bị từ chối vì địa chỉ bị chặn" source_refused "$target"
   done
   check "sửa nguồn về server của lab với mật khẩu sai" source_saved "$ioc_list" taxii.lab "$taxii_ca" sai-mat-khau
   check "sai mật khẩu: kéo thử bị từ chối đúng lý do" source_test_is '.error_code == "TAXII_AUTH_FAILED"'

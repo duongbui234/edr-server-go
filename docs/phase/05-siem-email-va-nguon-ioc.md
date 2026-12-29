@@ -123,7 +123,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, hỏi ba câu: ai giữ tr
 
 38. SIEM: [`delivery_test.go`](../../test/integration/integrationservice/delivery_test.go) giết bộ nhận và service giữa lúc gửi; [`address_test.go`](../../test/integration/integrationservice/address_test.go) kiểm chứng chỉ và địa chỉ bị chặn; [`resend_test.go`](../../test/integration/integrationservice/resend_test.go), [`gap_test.go`](../../test/integration/integrationservice/gap_test.go).
 39. Email: [`email_send_test.go`](../../test/integration/integrationservice/email_send_test.go), [`email_failure_test.go`](../../test/integration/integrationservice/email_failure_test.go), [`email_process_test.go`](../../test/integration/integrationservice/email_process_test.go); phía quy tắc ở [`email_end_to_end_test.go`](../../test/integration/alertmanagement/email_end_to_end_test.go) và [`email_process_test.go`](../../test/integration/alertmanagement/email_process_test.go).
-40. Nguồn IoC: [`ioc_loop_test.go`](../../test/integration/integrationservice/ioc_loop_test.go), [`ioc_held_test.go`](../../test/integration/integrationservice/ioc_held_test.go), [`ioc_large_source_test.go`](../../test/integration/integrationservice/ioc_large_source_test.go), [`detection_ioc_test.go`](../../test/integration/detection_ioc_test.go).
+40. Nguồn IoC: [`ioc_loop_test.go`](../../test/integration/integrationservice/ioc_loop_test.go), [`ioc_held_test.go`](../../test/integration/integrationservice/ioc_held_test.go), [`ioc_large_source_test.go`](../../test/integration/integrationservice/ioc_large_source_test.go), [`ioc_process_test.go`](../../test/integration/integrationservice/ioc_process_test.go) giết service giữa lượt kéo, [`detection_ioc_test.go`](../../test/integration/detection_ioc_test.go).
 41. [`phase5.spec.ts`](../../web/console/tests/phase5.spec.ts) là ba hành trình trên trình duyệt thật, mỗi loại kết nối một; [`lab-ioc.sh`](../../scripts/lab-ioc.sh) là kịch bản khôi phục và nguồn lớn.
 
 ## 4. Theo dấu kịch bản
@@ -247,7 +247,7 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make test` | Unit, hợp đồng và tích hợp, gồm các tệp ở mục 3.5 | Mọi gói `ok` |
 | `make lab-smoke` | Một ca đầu cuối cho mỗi loại kết nối, khôi phục database Integration Service, tìm bí mật trong log, bus, database | Mọi kiểm in ✔. Ghi dữ liệu thử vào project đang chọn |
 | `make lab-siem` | Độ trễ tới SIEM; SIEM hỏng với 10.000 cảnh báo tồn; giết bộ nhận và Integration Service | Không sót dòng nào |
-| `make lab-ioc` | Nguồn 20.000 IoC, bản kéo chờ xác nhận, khôi phục database, tắt và xoá nguồn | Mọi kiểm in ✔, kèm các dòng `đo:` |
+| `make lab-ioc` | Nguồn 20.000 IoC, bản kéo chờ xác nhận, khôi phục database, tắt và xoá nguồn, nguồn 37.000 IoC cạnh 9.000 IoC nhập tay | Mọi kiểm in ✔, kèm các dòng `đo:` |
 | `make lab-console` | Playwright trên image thật, gồm ba ca Phase 5 | Đủ ba vai trò, gồm lời gọi ngoài quyền bị từ chối và ghi kiểm toán |
 | `make lab-upgrade` | Nâng từ cuối [Phase 4](../../scripts/lab-upgrade-phase5-dot1.sh), [Đợt 1](../../scripts/lab-upgrade-phase5-dot2.sh), [Đợt 2](../../scripts/lab-upgrade-phase5-dot3.sh) lên bản hiện tại, kèm đường lùi | Mọi tích hợp tắt; luật, cảnh báo và danh sách IoC cũ vẫn chạy |
 | `make check` | Toàn bộ CI | Chạy theo thứ tự của đích `check` trong Makefile |
@@ -275,10 +275,10 @@ Bảng theo đúng thứ tự "Ca bắt buộc" của spec. Tìm một hàm test
 | 2 | Khôi phục Alert Management về ba ngày trước | `TestRestoringAlertManagementThreeDaysBackMailsNothingOld` |
 | 2 | Không IP, tài khoản, đường dẫn, mã băm trong thư | `TestMailHidesSensitiveNames`, `TestIoCAlertMailCarriesNoSensitiveValue` |
 | 3 | Nguồn 20.000 IoC, sự kiện 6 ngày trước ra cảnh báo | `make lab-ioc`; `TestIocLoopTakesTwentyThousandIndicatorsInTime`, `TestSourceDeliveryIsSearchedSevenDaysBack` |
-| 3 | Ngắt ở từng trang, giết giữa lần kéo | `TestIocLoopKeepsListAndMarkWhenAPageFails` và [`ioc_loop_recovery_test.go`](../../test/integration/integrationservice/ioc_loop_recovery_test.go) |
+| 3 | Ngắt ở từng trang, giết giữa lần kéo | `TestIocLoopKeepsListAndMarkWhenAPageFails`, `TestKilledIocPullLosesNothing` |
 | 3 | Thu hồi, kéo đêm, rồi phiên bản mới | `TestIocLoopDoesNotBringBackARevokedIndicator` |
 | 3 | Nguồn rỗng và đúng một nửa | `TestIocLoopHoldsAPullThatLosesMoreThanHalf`, `TestIocLoopAppliesExactlyHalf` |
-| 3 | Nguồn 37.000 IoC, danh sách tay 9.000 | `TestIocLoopKeepsTheNewestValuesUpToTheSourceCap` và [`ioc_loop_caps_test.go`](../../test/integration/integrationservice/ioc_loop_caps_test.go) |
+| 3 | Nguồn 37.000 IoC, danh sách tay 9.000 | `make lab-ioc` (ca 5); `TestSourceListsShareTheCaps`, `TestIocLoopCapsEverySourceAndFollowsANewCap` |
 | 3 | Mẫu STIX không hỗ trợ bị bỏ đúng lý do | `internal/iocread` ([`object_test.go`](../../internal/iocread/object_test.go)), [`stixfile_test.go`](../../internal/detectionengine/stixfile_test.go), ca tệp STIX ở `phase5.spec.ts` |
 | 1–3 | Gọi thẳng API ngoài quyền | Ba ca của `phase5.spec.ts`; `TestIOCSourceOnlyAdministratorAndAudited` |
 | 1–3 | Tìm bí mật trong log, bus, kiểm toán, phản hồi API | `make lab-smoke`; `TestIOCSourceSecretNeverLeaves` |

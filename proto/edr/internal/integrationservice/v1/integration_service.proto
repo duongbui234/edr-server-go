@@ -187,12 +187,12 @@ enum IocSourceState {
 
 message IocSourceStatus {
   string source_id = 1; // Để mở cấu hình và nối với danh sách ở trang IoC.
-  string name = 2;
-  IocSourceState state = 3;
+  string name = 2; // Tên nguồn, cũng là tên danh sách IoC của nó.
+  IocSourceState state = 3; // Vòng đời của nguồn; đang hỏng hay chờ xác nhận là tình trạng kèm theo, không nằm ở đây.
   optional google.protobuf.Timestamp last_ok_at = 4; // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
-  optional google.protobuf.Timestamp last_attempt_at = 5;
+  optional google.protobuf.Timestamp last_attempt_at = 5; // Lần gần nhất vòng kéo nhận nguồn này; vắng khi chưa lần nào.
   string last_error_code = 6; // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
-  optional google.protobuf.Timestamp last_error_at = 7;
+  optional google.protobuf.Timestamp last_error_at = 7; // Giờ của lỗi ở last_error_code; vắng khi không có lỗi.
   optional google.protobuf.Timestamp failing_since = 8; // Vắng khi đang khoẻ.
   uint32 indicators = 9; // Số chỉ dấu nguồn đang có.
   uint32 accepted = 10; // Số giá trị chưa hết hạn đã nhận.

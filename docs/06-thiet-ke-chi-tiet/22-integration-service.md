@@ -114,6 +114,8 @@
 
 **Thay đổi 29/12/2026** Theo lần chạy `make lab-ioc` của ticket 27 (tự duyệt, 29/12/2026): khôi phục cả Detection engine và Integration Service thì Integration Service phải làm sau cùng. Sửa theo: mục 44.3, `scripts/lab-restore.sh`, `scripts/lab-ioc.sh`. Chưa sửa theo: không có.
 
+**Thay đổi 29/12/2026** Theo review cả đợt 3 ở ticket 27 (tự duyệt, 29/12/2026): (1) Kéo thử đọc được trang đầu rồi gặp một trần ở mục 37.4 (byte, phần tử hay giá trị) thì không còn tính là được: mọi lượt kéo thật đều hỏng `TAXII_TOO_LARGE` ở đó, nên trước đây nguồn bật được rồi không bao giờ nạp được gì. Sửa theo: mục 39.7. (2) Thêm số đo `edr_ioc_source_redelivery_failures_total`: lượt giao lại hỏng vì lỗi vĩnh viễn trước đây chỉ nằm trong log. Sửa theo: mục 44.1. Chưa sửa theo: không có.
+
 Số Q trong tài liệu này là của Phase 5. Email (Đợt 2, mục 19–32) và nguồn IoC (Đợt 3, mục 33–48) nằm ở cuối tài liệu này; mục 4 (kết nối ra ngoài) dùng chung cho cả ba đợt.
 
 ## 1. Mục tiêu và ranh giới
@@ -3050,7 +3052,7 @@ Ghi việc xoá trước để trạng thái trên trang không nói dối: nế
 
 Thành công (nối được, đăng nhập được, đúng TAXII 2.1, đọc được trang đầu) thì ghi `tested_version` và kiểm toán. Nguồn đang được vòng kéo giữ thì trả `SOURCE_BUSY`, nên mỗi nguồn chỉ có một kết nối đang chạy.
 
-Đọc được trang đầu rồi hỏng ở trang sau (kể cả hết 30 giây hay phân trang lỗi) vẫn là thành công với `partial = true`; mã lỗi vào kiểm toán. Một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc, lượt nữa nhận `SOURCE_BUSY`: mỗi lượt giữ cả trăm nghìn giá trị trong bộ nhớ.
+Đọc được trang đầu rồi hỏng ở trang sau (kể cả hết 30 giây hay phân trang lỗi) vẫn là thành công với `partial = true`; mã lỗi vào kiểm toán. Trừ lỗi vượt một trần ở mục 37.4 (byte, phần tử một trang, hay quá 100.000 giá trị trong phần đã đọc): mọi lượt kéo thật đều hỏng ở đó, nên kéo thử hỏng `TAXII_TOO_LARGE` và nguồn chưa bật được. Một tiến trình chạy tối đa 2 lượt kéo thử cùng lúc, lượt nữa nhận `SOURCE_BUSY`: mỗi lượt giữ cả trăm nghìn giá trị trong bộ nhớ.
 
 ## 40. Nguồn IoC: cảnh báo hệ thống
 
@@ -3382,6 +3384,7 @@ Lab: service `taxii-server` (`cmd/edr-taxii-sim`) nằm trên mạng `external`,
 | `edr_ioc_source_pull_seconds`, `edr_ioc_source_effective_seconds` | `kind`. Số sau tính từ lúc bắt đầu kéo tới khi Detection engine commit; ngưỡng Q40 là 5 phút cho 20.000 IoC |
 | `edr_ioc_source_last_success_age_seconds`, `edr_ioc_source_values`, `edr_ioc_source_held` | `source` = `source_id` (tối đa 20); `values` thêm `state` = `accepted`, `in_list`, `dropped` |
 | `edr_ioc_source_pending_removals` | Không nhãn. Số nguồn đã xoá mà Detection engine chưa xác nhận đã gỡ danh sách |
+| `edr_ioc_source_redelivery_failures_total` | `reason` = mã ở mục 37.5. Lượt giao lại hỏng; lỗi vĩnh viễn (`IOC_LIST_NAME_TAKEN`, `IOC_SOURCE_DELETED`, `DETECTION_REJECTED`) không được thử lại sớm, nên đây là chỗ thấy nó ngoài log |
 
 Log của một lượt ghi ID nguồn, loại, số trang, số đối tượng, thời gian và mã lỗi; không ghi URL đầy đủ, header hay giá trị IoC.
 

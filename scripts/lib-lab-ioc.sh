@@ -60,11 +60,14 @@ source_save() {
     source_api "$method" "$path" -
 }
 
-# source_saved lưu nguồn rồi giữ ID và version mới. Tham số như source_save; đạt khi API nhận.
+# source_saved lưu nguồn rồi giữ ID và version mới. Tham số như source_save; đạt khi API nhận. Bị từ chối thì ID và
+# version giữ nguyên: gán "null" vào source_id làm mọi bước sau gọi nhầm /ioc-sources/null và hỏng theo.
 source_saved() {
-  local saved
+  local saved id version
   saved="$(source_save "$@")"
-  source_id="$(jq -er .source_id <<<"$saved")" && source_version="$(jq -er .version <<<"$saved")"
+  id="$(jq -er .source_id <<<"$saved")" || return 1
+  version="$(jq -er .version <<<"$saved")" || return 1
+  source_id="$id" source_version="$version"
 }
 
 # source_test kéo thử bằng cấu hình đã lưu và in kết quả.

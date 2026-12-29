@@ -187,8 +187,31 @@ func TestIocLoopReportsARedeliveryWorthRetrying(t *testing.T) {
 	require.Error(t, p.loop.Redeliver(t.Context()))
 	require.False(t, p.state().claimed)
 
+	require.Zero(t, p.redeliveryFailures("DETECTION_REJECTED"))
 	p.engine.breakWith(status.Error(codes.InvalidArgument, "bản giao sai"))
 	require.NoError(t, p.loop.Redeliver(t.Context()))
+	// Lỗi vĩnh viễn không được thử lại sớm, nên số đo là chỗ để thấy nó ngoài một dòng log.
+	require.EqualValues(t, 1, p.redeliveryFailures("DETECTION_REJECTED"))
 	p.engine.breakWith(nil)
 	require.NoError(t, p.loop.Redeliver(t.Context()))
+}
+
+// redeliveryFailures đọc số lần giao lại hỏng theo mã ở reason; 0 khi chưa có.
+func (p *pullLab) redeliveryFailures(reason string) float64 {
+	p.t.Helper()
+	families, err := p.registry.Gather()
+	require.NoError(p.t, err)
+	for _, family := range families {
+		if family.GetName() != "edr_ioc_source_redelivery_failures_total" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "reason" && label.GetValue() == reason {
+					return metric.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
 }

@@ -13,6 +13,8 @@
 #      cùng một bản sao: nguồn tự kéo lại IoC phát hành sau bản sao, cảnh báo sau bản sao trở lại với đúng ID và
 #      SIEM nhận lại nó với cùng ID bản tin.
 #   4. Tắt nguồn thì IoC đã nhận còn được đối chiếu; xoá nguồn thì danh sách mất, cảnh báo cũ vẫn mở được.
+#   5. Nguồn 37.000 IoC cạnh 9.000 IoC nhập tay: nguồn giữ 20.000 chỉ dấu mới nhất, trang Tích hợp ghi đã bỏ 17.000, và
+#      nhập tay vẫn được (ngưỡng Q40, ticket 25).
 #
 # Biến môi trường:
 #   EDR_IOC_LAB_PROJECT  tên project Compose tạm (edr-ioc-<pid>). Project này bị xoá cả volume khi script kết thúc,
@@ -284,9 +286,12 @@ require "KT-CU chạy một tệp trước khi có IoC" test -n "$old_agent"
 require "nhập tay một IoC" grep -q '"committed":true' <(printf 'type,value,severity\nsha256,%s,high\n' "$manual" |
   console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: text/csv' --data-binary @- \
     "$base/api/v1/ioc/imports?list=nhap-tay&file=tay.csv&revision=0&dry_run=false")
+# Giờ tạo của mọi chỉ dấu: hôm qua, tính một lần để hai lần nạp ra cùng nội dung. Ghi cứng một ngày thì sau 90 ngày chỉ
+# dấu hết hạn sống và lab hỏng.
+fed_at="$(date -u -d '1 day ago' +%Y-%m-%dT00:00:00.000000Z)"
 # feed in $1 chỉ dấu của nguồn: số 1 và 2 là mã băm của tệp 1 và 4, còn lại là mã băm dựng từ số thứ tự.
 feed() {
-  local at=2026-12-20T00:00:00.000000Z
+  local at="$fed_at"
   printf "%d\t$at\t[file:hashes.'SHA-256' = '%s']\n" 1 "$known" 2 "$quiet"
   seq 3 "$1" | awk -v at="$at" '{ printf "%d\t%s\t[file:hashes.\x27SHA-256\x27 = \x27%064x\x27]\n", $1, at, $1 }'
 }
@@ -328,6 +333,13 @@ clickhouse_sql "SELECT agent_id, toUnixTimestamp64Milli(min(ingest_time)) FROM e
 join <(fresh_alerts | sort) <(alert_topic | sort -k1,1 -k2,2n | awk '!seen[$1]++') | awk '{ print $2, $3 }' | sort |
   join "$tmp/stored" - | awk '{ print $3 - $2 }' | sort -n >"$tmp/latency.ms"
 slowest="$(tail -1 "$tmp/latency.ms")"
+# Số đo trên chỉ nói được điều gì khi có lần chạy rơi đúng vào lúc đang giao. Đếm số Máy của loạt này có sự kiện vào kho
+# trong khoảng từ lúc bấm Bật (began) tới lúc danh sách đủ (began + effective). Giờ của ClickHouse và của shell này là một
+# đồng hồ vì cùng một máy.
+overlapped="$(fresh_alerts | awk '{ print $2 }' | sort -u | join - "$tmp/stored" |
+  awk -v from="$began" -v to="$((began + effective))" '$2 >= from && $2 <= to' | wc -l)"
+echo "  đo: $overlapped trong $fresh lần chạy vào kho đúng lúc đang giao $wave IoC"
+check "có lần chạy rơi vào lúc đang giao $wave IoC" test "$overlapped" -ge 1
 echo "  đo: sự kiện mới trong lúc giao $wave IoC, từ lúc vào kho tới lúc cảnh báo lên topic, $(wc -l <"$tmp/latency.ms") lần:" \
   "p50 $(sed -n "$(((fresh + 1) / 2))p" "$tmp/latency.ms") ms, lớn nhất ${slowest:-?} ms (hạn Phase 3: 10000 ms)"
 check "sự kiện mới thành cảnh báo trong 10 giây" test "$(wc -l <"$tmp/latency.ms")" -eq "$fresh" -a "${slowest:-999999}" -le 10000
@@ -385,6 +397,13 @@ source_id="$kept_source" source_version="$kept_version"
 require "khôi phục Integration Service" lab_restore integration-service restore "$tmp/integration-service.dump"
 # orphan_listed đạt khi Detection engine còn giữ danh sách của nguồn $orphan.
 orphan_listed() { "${compose[@]}" exec -T detection-engine /app/edr-detection-engine ioc-source list | grep -qF "$orphan"; }
+# orphan_gone đạt khi lệnh liệt kê chạy được và không còn nêu $orphan. Không dùng "fails orphan_listed": lệnh exec hỏng
+# (container đang dừng) cũng làm orphan_listed lỗi, và phép thử sẽ đạt dù danh sách vẫn còn.
+orphan_gone() {
+  local listed
+  listed="$("${compose[@]}" exec -T detection-engine /app/edr-detection-engine ioc-source list)" || return 1
+  ! grep -qF "$orphan" <<<"$listed"
+}
 integration_back() { api_get /integrations | jq -e '.ioc_sources | length > 0' >/dev/null; }
 require "trang Tích hợp đọc lại được tình trạng nguồn" eventually 90 integration_back
 check "nguồn khai sau bản sao mất cấu hình nhưng danh sách của nó còn" test \
@@ -392,7 +411,7 @@ check "nguồn khai sau bản sao mất cấu hình nhưng danh sách của nó 
   -a "$(orphan_listed && echo co)" = co
 check "gỡ danh sách mồ côi bằng lệnh vận hành" \
   "${compose[@]}" exec -T detection-engine /app/edr-detection-engine ioc-source delete "$orphan"
-check "danh sách mồ côi đã hết" fails orphan_listed
+check "danh sách mồ côi đã hết" orphan_gone
 # Cả ba về cùng bản sao, theo đúng thứ tự của databases. Integration Service được khôi phục lại lần nữa: lượt kéo
 # toàn bộ sau lần trên đã giao vào Detection engine chưa lùi.
 for service in "${databases[@]}"; do
@@ -425,6 +444,34 @@ check "xoá nguồn gỡ cả $((kept + 1)) IoC" jq -e ".removed_values == $((ke
 check "danh sách của nguồn không còn" test -z "$(active_values "Nguồn lớn")"
 check "danh sách nhập tay không bị đụng tới" active_is nhap-tay 1
 check "cảnh báo cũ từ nguồn đã xoá vẫn mở được" alerted "$known" "$old_agent" "Nguồn lớn"
+
+echo "5. Nguồn 37.000 IoC cạnh 9.000 IoC nhập tay"
+hand=9000 large=37000
+# import_csv nhập tệp CSV ở stdin vào danh sách mới tên $1, và in thân trả lời.
+import_csv() {
+  console_curl --max-time 120 -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: text/csv' --data-binary @- \
+    "$base/api/v1/ioc/imports?list=$1&file=$1.csv&revision=0&dry_run=false"
+}
+# hand_rows in tệp nhập tay: mã băm dựng từ 1.000.000 cộng số thứ tự, không trùng giá trị nào của nguồn.
+hand_rows() { printf 'type,value,severity\n'; seq 1 "$hand" | awk '{ printf "sha256,%064x,high\n", 1000000 + $1 }'; }
+require "nhập tay $hand IoC" grep -q '"committed":true' <(hand_rows | import_csv tay-lon)
+# Chỉ dấu số i có "modified" là 00:00:00 hôm qua cộng i giây, nên số lớn hơn là mới hơn.
+seq 1 "$large" | awk -v day="${fed_at%T*}" \
+  '{ at = sprintf("%sT%02d:%02d:%02d.000000Z", day, $1 / 3600, ($1 / 60) % 60, $1 % 60)
+     printf "%d\t%s\t[file:hashes.\x27SHA-256\x27 = \x27%064x\x27]\n", $1, at, 2000000 + $1 }' >"$tmp/feed.tsv"
+require "server TAXII giả lập có $large chỉ dấu" taxii_publish 1000 <"$tmp/feed.tsv"
+source_id="" source_version=0 # Nguồn mới: source_saved gọi POST.
+require "khai nguồn" source_saved "Nguồn quá trần" taxii.lab "$taxii_ca" "$taxii_password"
+require "kéo thử được" source_test_is '.error_code == "" and .accepted > 0'
+require "bật nguồn" source_toggled enable
+check "trang Tích hợp: nhận $large, trong danh sách $wave, bỏ vì trần $((large - wave))" eventually 300 source_is \
+  ".last_error_code == \"\" and .accepted == $large and .in_list == $wave and .dropped == $((large - wave))"
+check "danh sách của nguồn có đúng $wave giá trị đang hiệu lực" eventually 60 active_is "Nguồn quá trần" "$wave"
+check "chỉ dấu mới nhất được giữ" ioc_state_is "$(printf '%064x' $((2000000 + large)))" active
+check "chỉ dấu cũ nhất bị bỏ" test -z "$(ioc_entry "$(printf '%064x' 2000001)")"
+check "danh sách nhập tay còn đủ $hand IoC" active_is tay-lon "$hand"
+check "nhập tay thêm một IoC khẩn cấp vẫn được" grep -q '"committed":true' \
+  <(printf 'type,value,severity\nsha256,%064x,high\n' 3000000 | import_csv tay-khan)
 
 echo "lab-ioc chạy trong $((SECONDS - started)) giây"
 if ((failed > 0)); then

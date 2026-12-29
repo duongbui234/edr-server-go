@@ -475,9 +475,13 @@ test("Phase 5 · Email: máy chủ thư, quy tắc, liên kết trong thư, lị
   }
 });
 
+// indicatorTime là giờ tạo của mọi chỉ dấu trong tệp: hôm qua, theo dạng STIX có micro giây. Ghi cứng một ngày thì sau
+// 90 ngày chỉ dấu hết hạn sống và ca IoC hỏng.
+const indicatorTime = new Date(Date.now() - 86_400_000).toISOString().replace("Z", "000Z");
+
 // indicator dựng một chỉ dấu STIX 2.1 tối thiểu. number chọn ID; pattern là mẫu STIX.
 function indicator(number: number, pattern: string) {
-  const at = "2026-12-20T00:00:00.000000Z";
+  const at = indicatorTime;
   return {
     type: "indicator", spec_version: "2.1", id: `indicator--00000000-0000-4000-8000-${String(number).padStart(12, "0")}`,
     created: at, modified: at, valid_from: at, pattern_type: "stix", pattern, name: `Chỉ dấu ${number}`,

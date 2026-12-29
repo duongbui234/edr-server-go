@@ -117,11 +117,13 @@ type Result struct {
 type Client struct {
 	dialer *outbound.Dialer // Đường nối ra ngoài duy nhất: chính sách địa chỉ và TLS.
 	limits Limits           // Đã điền mặc định.
+	// Now là đồng hồ dùng khi server trả giờ Retry-After mà không gửi header Date; NewClient đặt time.Now.
+	Now func() time.Time
 }
 
 // NewClient dựng Client nối qua dialer với các trần limits.
 func NewClient(dialer *outbound.Dialer, limits Limits) *Client {
-	return &Client{dialer: dialer, limits: limits.withDefaults()}
+	return &Client{dialer: dialer, limits: limits.withDefaults(), Now: time.Now}
 }
 
 // Read kiểm collection còn đó và đọc được, rồi đọc các trang đối tượng của nó.
@@ -155,6 +157,7 @@ func (c *Client) Read(ctx context.Context, endpoint Endpoint, query Query) (Resu
 		},
 		endpoint: endpoint,
 		limits:   c.limits,
+		now:      c.Now,
 	}
 	if err := session.checkCollection(ctx); err != nil {
 		return Result{}, err
@@ -185,10 +188,11 @@ func (c *Client) dialTLS(roots *x509.CertPool) func(context.Context, string, str
 
 // session là trạng thái của một lượt đọc trên một collection.
 type session struct {
-	client   *http.Client // Không theo chuyển hướng; nối qua outbound.
-	endpoint Endpoint     // Collection đang đọc.
-	limits   Limits       // Trần của lượt này.
-	total    int64        // Số byte thân đã đọc trong lượt.
+	client   *http.Client     // Không theo chuyển hướng; nối qua outbound.
+	endpoint Endpoint         // Collection đang đọc.
+	limits   Limits           // Trần của lượt này.
+	total    int64            // Số byte thân đã đọc trong lượt.
+	now      func() time.Time // Client.Now, cho Retry-After khi server không gửi Date.
 }
 
 // checkCollection gọi GET lên URL collection và đòi nó là một collection đọc được.
@@ -349,7 +353,7 @@ func (s *session) get(ctx context.Context, target string, collection bool) ([]by
 	}
 	defer func() { _ = response.Body.Close() }()
 	// Thân của phản hồi lỗi do bên ngoài viết: không đọc, không ghi lại.
-	if err := statusError(response, collection); err != nil {
+	if err := statusError(response, collection, s.now); err != nil {
 		return nil, nil, err
 	}
 	media, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -402,8 +406,8 @@ func transportError(ctx context.Context, err error) error {
 }
 
 // statusError đổi mã HTTP của response sang mã lỗi của mục 37.5; 200 trả nil. Với 429 lỗi còn mang thời gian server
-// bảo chờ, đọc bằng RetryAfter.
-func statusError(response *http.Response, collection bool) error {
+// bảo chờ, đọc bằng RetryAfter. now là đồng hồ cho Retry-After khi phản hồi không có header Date.
+func statusError(response *http.Response, collection bool, now func() time.Time) error {
 	status := response.StatusCode
 	var code string
 	switch {
@@ -429,7 +433,7 @@ func statusError(response *http.Response, collection bool) error {
 	cause := fmt.Errorf("máy chủ trả mã HTTP %d", status)
 	if status == http.StatusTooManyRequests {
 		// Bọc thêm thời gian server bảo chờ, để vòng kéo đọc bằng RetryAfter.
-		return &outbound.Error{Code: code, Err: &rateLimit{wait: parseRetryAfter(response.Header), err: cause}}
+		return &outbound.Error{Code: code, Err: &rateLimit{wait: parseRetryAfter(response.Header, now), err: cause}}
 	}
 	return &outbound.Error{Code: code, Err: cause}
 }
@@ -455,9 +459,9 @@ func RetryAfter(err error) time.Duration {
 }
 
 // parseRetryAfter đọc header Retry-After: số giây, hoặc một giờ HTTP. Giờ được so với header Date của chính server, để
-// đồng hồ hai máy lệch nhau không làm sai; server không gửi Date thì so với giờ máy này. Trả 0 khi không đọc được, và
-// không quá maxRetryAfter.
-func parseRetryAfter(header http.Header) time.Duration {
+// đồng hồ hai máy lệch nhau không làm sai; server không gửi Date thì so với now(), giờ máy này. Trả 0 khi không đọc
+// được, và không quá maxRetryAfter.
+func parseRetryAfter(header http.Header, now func() time.Time) time.Duration {
 	value := header.Get("Retry-After")
 	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
 		return time.Duration(min(max(seconds, 0), int64(maxRetryAfter/time.Second))) * time.Second
@@ -466,11 +470,11 @@ func parseRetryAfter(header http.Header) time.Duration {
 	if err != nil {
 		return 0
 	}
-	now, err := http.ParseTime(header.Get("Date"))
+	from, err := http.ParseTime(header.Get("Date"))
 	if err != nil {
-		now = time.Now()
+		from = now()
 	}
-	return min(max(at.Sub(now), 0), maxRetryAfter)
+	return min(max(at.Sub(from), 0), maxRetryAfter)
 }
 
 // indicators trả những phần tử của objects là indicator hoặc không đọc được loại (để iocread đếm là hỏng), giữ thứ tự.
