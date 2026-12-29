@@ -6,7 +6,11 @@
 
 **Status:** ready-for-agent
 
+Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) mục 26, 27 và ca G18 ở mục 28.
+
 - [ ] `make lab-upgrade` nâng theo đúng thứ tự trong các LLD: mọi thứ cũ vẫn chạy ở từng bước. Agent cũ hiện "Agent chưa hỗ trợ" và "Chưa biết".
 - [ ] Đã thử đường lùi.
 - [ ] `scripts/lab-restore.sh` có Update Service và Report Service. Khôi phục từng database: kho gói khớp lại, không Máy nào tự hạ phiên bản, bộ nhận diện không lùi.
 - [ ] Hai service mới có trong phần giám sát, sao lưu và danh sách kiểm sức khoẻ của lab.
+- [ ] Khôi phục Detection engine về trước lúc nhận, áp dụng, gỡ gói luật, và gỡ khoá: đúng bốn dòng cuối ở 06.16 mục 26. Quy trình khôi phục nhắc chờ Update Service báo xong rồi mới áp dụng gói.
+- [ ] Lùi bản khi đang có hơn 2.700 luật: API Gateway lùi trước Detection engine, trang Luật cũ vẫn mở được, nâng lại rồi áp dụng gói vẫn được.

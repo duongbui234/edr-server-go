@@ -10,6 +10,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 02): làm rõ những chỗ mà mã phải chọn. Không điểm nào đổi định dạng gói hay điều người dùng đã chốt. (1) Độ dài chữ ký số là big-endian; `package.manifest` đứng riêng thì không được thừa byte. (2) Hai luật phụ thuộc đồng hồ và phiên bản server tách khỏi các luật còn lại, vì nhận lại gói từ kho không xét chúng (mục 7.4). (3) `package.manifest` bị cấm làm tên tệp ở mọi cách viết hoa thường, và liệt kê đủ tên Windows giữ riêng. (4) `keygen` ghi loại gói vào `private.pem` để `build` và `sign` từ chối khoá của loại khác. (5) `build` không ghi đè gói đã có; `sign` kiểm nội dung nhưng không kiểm chữ ký số cũ, nên phải chạy `verify` trước; `verify` không xét phiên bản server tối thiểu. (6) Mã từ chối do bản thân gói quyết định nằm ở `packagecontract`. Sửa theo: mục 3, 4.1, 4.2, 4.5, 19, ADR 0001, AGENTS.md. Chưa sửa theo: `internal/updateservice` của ticket 03 còn hằng phiên bản server riêng, đổi sang `packagecontract.ServerVersion` khi gộp hai nhánh.
 
+**Thay đổi 30/12/2026** Theo [06.16 mục 16 tới 31](16-detection-engine-va-luat.md#16-gói-luật-phase-6-mục-tiêu-và-ranh-giới) (tự duyệt, 30/12/2026; ticket 21). Hành vi của Update Service không đổi. (1) Bước 4 của thứ tự xét tình trạng gồm cả bản đã bị một bản khác thay. (2) Bộ xử lý hai RPC đã có thiết kế. Sửa theo: mục 8.3. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -458,7 +460,7 @@ Detection engine nhận ra gói theo tên, phiên bản và mã nội dung, và 
 1. Đang áp dụng chính nội dung này: `APPLIED`.
 2. Đang áp dụng một phiên bản mới hơn của cùng tên, mà khoá của bản đó còn tin: `REMOVED`, vì bản này đã bị thay.
 3. Đang giữ nội dung này: `PENDING_REVIEW` hoặc `REJECTED`.
-4. Mã lần nhập này đã bị gỡ ở trang Luật: `REMOVED`.
+4. Mã lần nhập này đã bị gỡ ở trang Luật, hoặc đã bị một bản khác của cùng tên thay ([06.16 mục 20, 22](16-detection-engine-va-luat.md#22-áp-dụng)): `REMOVED`.
 5. Còn lại: `NEEDED`.
 
 - Gói được nhận lại từ kho hay nhập lại có mã lần nhập mới mà vẫn giữ tình trạng cũ. Gỡ rồi nhập lại thì là lần nhập mới và được xem trước lại từ đầu. Bước 1 và 3 đứng trước bước 4 để database của Update Service lùi về mã lần nhập đã gỡ cũng không làm mất gói đang áp dụng.
@@ -469,7 +471,7 @@ Gói bị `REJECTED` vẫn chiếm số phiên bản của nó. Bên phát hành
 
 `PutRulePackage` trả `INVALID_ARGUMENT` nghĩa là gửi lại cũng vô ích: gói vẫn là "Đang chờ", trang ghi "Detection engine không nhận gói này" (`RULE_PACKAGE_INVALID`), và Update Service không gửi lại nội dung cho tới khi nó khởi động lại. Administrator xoá được gói.
 
-Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này viết ở phần gói luật của 06.16; tới lúc đó Detection engine trả `UNIMPLEMENTED` và gói đứng ở "Đang chờ Detection engine".
+Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này ở [06.16 mục 20](16-detection-engine-va-luat.md#20-nhận-gói-từ-update-service); tới khi có mã (ticket 22), Detection engine trả `UNIMPLEMENTED` và gói đứng ở "Đang chờ Detection engine".
 
 ### 8.4 Vòng báo
 
