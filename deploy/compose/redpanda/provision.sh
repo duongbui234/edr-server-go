@@ -43,6 +43,7 @@ provision_user alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD"
 provision_user detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD"
 provision_user event-search "$EDR_KAFKA_EVENT_SEARCH_PASSWORD"
 provision_user integration-service "$EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD"
+provision_user update-service "$EDR_KAFKA_UPDATE_SERVICE_PASSWORD"
 
 # Topic alert (LLD 06.19 mục 3.1): bản tin cảnh báo của Agent Management,
 # Identity & Access và Detection engine, Alert Management đọc. Giữ 7 ngày =
@@ -109,7 +110,7 @@ grant() {
 
 # Quyền idempotence chỉ cấp cho producer; quyền ghi vẫn kiểm từng topic.
 for producer in agent-gateway agent-management identity-access detection-engine event-normalize event-sink dlq \
-  dlq-rewind alert-management event-search integration-service; do
+  dlq-rewind alert-management event-search integration-service update-service; do
   grant "$producer" idempotentwrite --cluster
 done
 grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan,agent.cmdresult
@@ -126,7 +127,8 @@ grant identity-access read --topic audit
 grant identity-access read --group edr-identity-access-audit-v1
 # Bản sao kiểm toán của các nơi ghi (06.23 mục 8). dlq và dlq-rewind là hai danh
 # tính của công cụ DLQ: lệnh nào ghi kiểm toán thì gửi luôn hàng chờ.
-for writer in agent-management detection-engine alert-management event-search integration-service dlq dlq-rewind; do
+# Update Service chỉ có đúng quyền này trên bus (LLD 06.20 mục 3).
+for writer in agent-management detection-engine alert-management event-search integration-service update-service dlq dlq-rewind; do
   grant "$writer" write --topic audit
 done
 # Detection engine chỉ ghi cảnh báo. Sự kiện nó đọc từ ClickHouse, không từ topic

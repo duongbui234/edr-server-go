@@ -151,3 +151,27 @@ if [[ ! -d "$dir/taxii-tls" ]]; then
   mv -T "$tls_stage" "$dir/taxii-tls"
   echo "đã cấp chứng chỉ TLS của server TAXII giả lập trong $dir/taxii-tls"
 fi
+
+# Khoá ký gói cập nhật của lab (LLD 06.20 mục 5 và 14): mỗi loại gói một cặp P-256. private/ đóng vai máy của bên
+# phát hành, không container nào của EDR Server được gắn nó (ADR 0018). public/ gắn vào Update Service, tên tệp là mã
+# khoá: 16 ký tự hex đầu của SHA-256 trên khoá công khai dạng DER, đúng tên mà "edr-package keygen" đặt. Dùng OpenSSL
+# vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go.
+if [[ ! -d "$dir/package-keys" ]]; then
+  keys_stage="$(mktemp -d "$dir/.package-keys.XXXXXX")"
+  # Lần chạy lỗi không để lại bộ khoá dở; chạy trọn thì thư mục tạm đã đổi tên, không còn gì xoá.
+  trap 'rm -rf "$keys_stage"' EXIT
+  mkdir "$keys_stage/private" "$keys_stage/public"
+  for kind in agent content rules; do
+    mkdir "$keys_stage/public/$kind"
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve \
+      -out "$keys_stage/private/$kind.key" 2>/dev/null
+    key_id="$(openssl pkey -in "$keys_stage/private/$kind.key" -pubout -outform DER | sha256sum | cut -c1-16)"
+    openssl pkey -in "$keys_stage/private/$kind.key" -pubout -out "$keys_stage/public/$kind/$key_id.pem"
+  done
+  # Update Service chạy bằng user khác và cần liệt kê được cả cây public. Thư mục gốc giữ 0700 như store-tls, nên
+  # user khác trên máy chủ không mở được khoá bí mật dù tệp là 0444.
+  chmod 0444 "$keys_stage"/private/* "$keys_stage"/public/*/*
+  chmod 0755 "$keys_stage/public" "$keys_stage"/public/*
+  mv -T "$keys_stage" "$dir/package-keys"
+  echo "đã sinh khoá ký gói cập nhật trong $dir/package-keys"
+fi
