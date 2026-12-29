@@ -58,7 +58,12 @@ var (
 	serverDB    *sql.DB                       // Superuser trên database postgres: tạo database của test.
 )
 
-func TestMain(m *testing.M) { os.Exit(run(m)) }
+func TestMain(m *testing.M) {
+	if raw := os.Getenv(childEnv); raw != "" {
+		os.Exit(runChild(raw)) // Tiến trình con của interrupt_test.go: chạy dịch vụ, không chạy test.
+	}
+	os.Exit(run(m))
+}
 
 // run dựng PostgreSQL rồi chạy test. Tách khỏi TestMain để defer dọn container chạy trước
 // os.Exit. Trả 1 khi không dựng được.
@@ -221,22 +226,75 @@ func loadIdentity(t *testing.T, dir, name string) *mtls.Identity {
 
 // serving là cách chạy dịch vụ trong một test. Giá trị zero là bình thường.
 type serving struct {
-	caller  string // Danh tính bên gọi; rỗng là API Gateway.
-	minFree uint64 // Mức phải còn trống; 0 là minFree của test.
-	idle    bool   // Không chạy goroutine đưa gói vào kho, để dựng lại lúc dịch vụ chết ngay trước việc đó.
+	caller  string           // Danh tính bên gọi; rỗng là API Gateway.
+	minFree uint64           // Mức phải còn trống; 0 là minFree của test.
+	idle    bool             // Không chạy goroutine của kho, để dựng lại lúc dịch vụ chết ngay trước việc đó.
+	now     func() time.Time // Đồng hồ của dịch vụ; nil là giờ thật.
+	db      *sql.DB          // Pool của dịch vụ; nil là pool role runtime của lab.
+}
+
+// assembly là những thứ cần để dựng dịch vụ. Tiến trình con cũng dựng từ đây nên không có
+// *testing.T.
+type assembly struct {
+	db       *sql.DB              // Role runtime.
+	files    *store.Store         // Kho gói.
+	keysDir  string               // Thư mục khoá, đọc một lần như lúc khởi động.
+	identity *mtls.Identity       // Chứng chỉ server của dịch vụ.
+	minFree  uint64               // Mức phải còn trống.
+	now      func() time.Time     // Đồng hồ.
+	log      *slog.Logger         // Lý do từ chối nằm ở đây.
+	metrics  *prometheus.Registry // Registry riêng của lần chạy này.
+}
+
+// build dựng phần nhập gói và cổng gRPC bằng đúng các hàm của dịch vụ.
+func (a assembly) build() (*updateservice.Importer, *grpc.Server, error) {
+	keys, err := packagecontract.LoadTrustedKeys(a.keysDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	packages := updateservice.NewPackages(a.db)
+	importer, err := updateservice.NewImporter(packages, a.files, updateservice.ImporterOptions{
+		Log:          a.log,                                           // Như bản chạy thật.
+		Metrics:      a.metrics,                                       // Test đọc số đo từ đây.
+		Recorder:     audit.New(updateservice.Name, a.log, a.metrics), // Kiểm toán vào database của test.
+		TrustedKeys:  keys,                                            // Khoá đang có trong thư mục lúc này.
+		MinFreeBytes: a.minFree,                                       // Kiểm trước mỗi phần.
+		Now:          a.now,                                           // Đồng hồ của test.
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return importer, updateservice.NewGRPCServer(packages, a.files, importer, a.identity, updateservice.ServerOptions{
+		Log:          a.log,     // Chi tiết lỗi của kho nằm ở đây.
+		TrustedKeys:  keys,      // Như lúc khởi động.
+		MinFreeBytes: a.minFree, // Hiện cạnh chỗ trống.
+	}), nil
+}
+
+// running là một lần chạy dịch vụ trong tiến trình của test.
+type running struct {
+	client   updatev1.PackageAdminServiceClient // Gọi vào cổng gRPC.
+	importer *updateservice.Importer            // Để nhờ soát kho ngay thay vì chờ một phút.
+	metrics  *prometheus.Registry               // Số đo của lần chạy này.
+	stop     func()                             // Dừng êm và chờ dừng xong; gọi nhiều lần được. Tự gọi khi test xong.
 }
 
 // client mở cổng gRPC của Update Service trên môi trường của test và trả client gọi vào đó
-// bằng chứng chỉ của caller. Không có goroutine đưa gói vào kho; test nhập gói dùng serve.
+// bằng chứng chỉ của caller. Không có goroutine của kho; test nhập gói dùng serve.
 func (l *lab) client(t *testing.T, caller string) updatev1.PackageAdminServiceClient {
 	t.Helper()
 	return l.serve(t, serving{caller: caller, idle: true})
 }
 
-// serve chạy Update Service trên môi trường của test và trả client gọi vào đó. Server dựng
-// bằng đúng hàm của dịch vụ nên mọi lời gọi đi qua mTLS và bảng quyền RPC như chạy thật;
-// bufconn chỉ thay đường mạng.
+// serve như start, cho test chỉ cần client.
 func (l *lab) serve(t *testing.T, how serving) updatev1.PackageAdminServiceClient {
+	t.Helper()
+	return l.start(t, how).client
+}
+
+// start chạy Update Service trên môi trường của test. Mọi lời gọi đi qua mTLS và bảng quyền RPC
+// như chạy thật; bufconn chỉ thay đường mạng.
+func (l *lab) start(t *testing.T, how serving) *running {
 	t.Helper()
 	if how.caller == "" {
 		how.caller = mtls.APIGateway
@@ -244,47 +302,68 @@ func (l *lab) serve(t *testing.T, how serving) updatev1.PackageAdminServiceClien
 	if how.minFree == 0 {
 		how.minFree = minFree
 	}
-	keys, err := packagecontract.LoadTrustedKeys(l.keysDir)
+	if how.now == nil {
+		how.now = time.Now
+	}
+	if how.db == nil {
+		how.db = l.runtime
+	}
+	dir, metrics := identities(t), prometheus.NewRegistry()
+	importer, server, err := assembly{db: how.db, files: l.files, keysDir: l.keysDir, minFree: how.minFree, now: how.now, log: logger(t), metrics: metrics,
+		identity: loadIdentity(t, filepath.Join(dir, mtls.UpdateService), mtls.UpdateService)}.build()
 	require.NoError(t, err)
-	packages, metrics := updateservice.NewPackages(l.runtime), prometheus.NewRegistry()
-	importer, err := updateservice.NewImporter(packages, l.files, updateservice.ImporterOptions{
-		Log:          logger(t),                                         // Lý do từ chối nằm ở đây.
-		Metrics:      metrics,                                           // Registry riêng của test.
-		Recorder:     audit.New(updateservice.Name, logger(t), metrics), // Kiểm toán vào database của test.
-		TrustedKeys:  keys,                                              // Khoá đang có trong thư mục lúc này.
-		MinFreeBytes: how.minFree,                                       // Kiểm trước mỗi phần.
-		Now:          time.Now,                                          // Test không phụ thuộc giờ.
-	})
-	require.NoError(t, err)
-	dir := identities(t)
-	server := updateservice.NewGRPCServer(packages, l.files, importer,
-		loadIdentity(t, filepath.Join(dir, mtls.UpdateService), mtls.UpdateService),
-		updateservice.ServerOptions{
-			Log:          logger(t),   // Chi tiết lỗi của kho nằm ở đây.
-			TrustedKeys:  keys,        // Khoá đang có trong thư mục lúc này, như lúc khởi động.
-			MinFreeBytes: how.minFree, // Hiện cạnh chỗ trống.
-		})
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+	ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
+	var worker sync.WaitGroup
 	if !how.idle {
-		ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
-		var worker sync.WaitGroup
 		worker.Go(func() { importer.Run(ctx) })
-		t.Cleanup(func() { cancel(); worker.Wait() }) // Chờ xong rồi mới đóng kho và database.
+		<-importer.Ready() // Dịch vụ thật cũng chờ rồi mới mở cổng.
 	}
+	stop := func() { server.Stop(); cancel(); worker.Wait() } // Chờ xong rồi mới đóng kho và database.
+	t.Cleanup(stop)
 
-	pair := filepath.Join(dir, how.caller)
+	client := dial(t, dir, how.caller, "update-service",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	return &running{client: client, importer: importer, metrics: metrics, stop: stop}
+}
+
+// dial trả client gọi vào cổng gRPC của Update Service ở address, bằng chứng chỉ của dịch vụ
+// caller. dir là thư mục gốc của các volume danh tính; options thêm cách nối riêng của test.
+func dial(t *testing.T, dir, caller, address string, options ...grpc.DialOption) updatev1.PackageAdminServiceClient {
+	t.Helper()
+	pair := filepath.Join(dir, caller)
 	// Dịch vụ vừa nhận vừa gọi giữ chứng chỉ để gọi ở thư mục con riêng.
 	if _, err := os.Stat(filepath.Join(pair, mtls.ClientPairDir)); err == nil {
 		pair = filepath.Join(pair, mtls.ClientPairDir)
 	}
-	conn, err := grpc.NewClient("passthrough:///update-service",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(credentials.NewTLS(loadIdentity(t, pair, how.caller).ClientTLS(mtls.UpdateService))))
+	secure := grpc.WithTransportCredentials(credentials.NewTLS(loadIdentity(t, pair, caller).ClientTLS(mtls.UpdateService)))
+	conn, err := grpc.NewClient("passthrough:///"+address, append(options, secure)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return updatev1.NewPackageAdminServiceClient(conn)
+}
+
+// sweep nhờ dịch vụ soát kho ngay và chờ xong.
+func (r *running) sweep(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	require.NoError(t, r.importer.Sweep(ctx))
+}
+
+// gauge đọc một số đo không nhãn.
+func (r *running) gauge(t *testing.T, name string) float64 {
+	t.Helper()
+	families, err := r.metrics.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() == name {
+			return family.GetMetric()[0].GetGauge().GetValue()
+		}
+	}
+	require.Fail(t, "không có số đo "+name)
+	return 0
 }
 
 // actor là người gọi hợp lệ với vai trò cho trước, như API Gateway gắn sau khi Check.

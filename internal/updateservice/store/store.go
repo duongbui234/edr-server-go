@@ -2,7 +2,8 @@
 // package-store, gắn vào /srv/edr/packages. Mọi thao tác trên tệp của kho nằm ở đây, qua
 // một os.Root nên không đường dẫn nào, kể cả qua liên kết mềm, ra khỏi thư mục đó.
 //
-// Tệp này mở kho và đọc chỗ trống; package.go nhận, kiểm và đổi chỗ từng gói.
+// Tệp này mở kho và đọc chỗ trống; package.go nhận, kiểm và đổi chỗ từng gói; survey.go nhìn
+// xem kho đang có gì để lượt soát khớp lại với database; disk.go là các lời gọi sửa đĩa.
 package store
 
 import (
@@ -20,7 +21,7 @@ const probeName = ".write-check"
 
 // Store là kho gói đang mở. Nhiều goroutine dùng chung được.
 type Store struct {
-	root *os.Root // Gốc của kho; mọi đường dẫn đều tính từ đây.
+	root disk // Gốc của kho; mọi đường dẫn đều tính từ đây.
 }
 
 // Open mở kho lúc dịch vụ khởi động và thử ghi một tệp vào đó.
@@ -37,8 +38,13 @@ func Open(dir string) (*Store, error) {
 	if err := probe(root); err != nil {
 		return nil, errors.Join(fmt.Errorf("kho gói %s không ghi được: %w", dir, err), root.Close())
 	}
-	return &Store{root: root}, nil
+	return &Store{root: disk{Root: root}}, nil
 }
+
+// OnWrite đặt hàm được gọi ngay trước mỗi lần sửa đĩa, với tên thao tác và đường dẫn. Chỉ
+// test dùng, để giết tiến trình ở đúng từng bước (06.20 mục 15, ca 9); bản chạy thật không
+// gọi. Phải gọi trước khi kho được dùng.
+func (s *Store) OnWrite(step func(op, name string)) { s.root.step = step }
 
 // probe tạo rồi xoá tệp thử. Tệp còn sót từ lần chạy trước được ghi đè. Trả lỗi của bước
 // đầu tiên hỏng.

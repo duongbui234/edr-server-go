@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"math/rand/v2"
@@ -185,14 +186,23 @@ func (i importer) refuse(t *testing.T, file []byte, reason packagecontract.Reaso
 }
 
 // tree trả mã băm của mọi tệp trong kho theo đường dẫn, kể cả chỗ nhận và thùng rác.
+//
+// Dịch vụ dọn .staging và .trash sau khi lượt đã báo kết thúc, nên một tệp có thể biến mất đúng
+// lúc đang duyệt. Tệp như vậy coi như không có; mất cả thư mục gốc thì vẫn là lỗi.
 func (l *lab) tree(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	require.NoError(t, filepath.WalkDir(l.storeDir, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && path != l.storeDir {
+			return nil
+		}
 		if err != nil || entry.IsDir() {
 			return err
 		}
 		data, err := os.ReadFile(path) // #nosec G304 -- thư mục tạm của test
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		sum := sha256.Sum256(data)
 		name, _ := filepath.Rel(l.storeDir, path) // Luôn nằm dưới storeDir.
 		out[name] = hex.EncodeToString(sum[:])
@@ -515,7 +525,7 @@ func TestOneUploadAtATime(t *testing.T) {
 // removeRow đánh dấu một gói đã bị xoá như ticket 07 sẽ làm, và xoá thư mục của nó.
 func (l *lab) removeRow(t *testing.T, packageID, dir string) {
 	t.Helper()
-	_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removed', remove_request_id = gen_random_uuid() WHERE package_id = $1`, packageID)
+	_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removed', state_before = NULL, remove_request_id = gen_random_uuid() WHERE package_id = $1`, packageID)
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(filepath.Join(l.storeDir, dir)))
 }

@@ -12,10 +12,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
@@ -58,13 +60,11 @@ func newRuntime(t *testing.T) *app.Runtime {
 	return &app.Runtime{Log: logger(t), Health: health.New(), Metrics: prometheus.NewRegistry()}
 }
 
-// TestServiceRunsWithBadKeysAndUnreachableRedpanda chạy cả dịch vụ như trong lab, trừ
-// Redpanda trỏ vào cổng không ai nghe và chỉ có một tệp khoá hỏng: dịch vụ vẫn sẵn sàng, vẫn
-// trả trang qua mTLS, có số đo chỗ trống, và dừng êm.
-func TestServiceRunsWithBadKeysAndUnreachableRedpanda(t *testing.T) {
-	t.Parallel()
-	l := newLab(t)
-	l.writeKeyFile(t, "agent/K2.pem", []byte("hỏng"))
+// launch chạy cả dịch vụ như trong lab, trừ Redpanda trỏ vào cổng không ai nghe, và chờ cổng
+// gRPC mở. Trả client của API Gateway và khung chạy, để xem /readyz và số đo. Khi test xong thì
+// dịch vụ phải dừng êm.
+func (l *lab) launch(t *testing.T) (updatev1.PackageAdminServiceClient, *app.Runtime) {
+	t.Helper()
 	dir := identities(t)
 	cfg, rt := l.config(t, dir), newRuntime(t)
 	ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
@@ -79,24 +79,34 @@ func TestServiceRunsWithBadKeysAndUnreachableRedpanda(t *testing.T) {
 			t.Error("dịch vụ không dừng")
 		}
 	})
-
-	gateway := loadIdentity(t, filepath.Join(dir, mtls.APIGateway), mtls.APIGateway)
-	conn, err := grpc.NewClient("passthrough:///"+cfg.GRPCAddr,
-		grpc.WithTransportCredentials(credentials.NewTLS(gateway.ClientTLS(mtls.UpdateService))))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	client := dial(t, dir, mtls.APIGateway, cfg.GRPCAddr)
 	call, stop := context.WithTimeout(t.Context(), waitLimit)
 	defer stop()
-	got, err := updatev1.NewPackageAdminServiceClient(conn).ListPackages(call,
-		&updatev1.ListPackagesRequest{Actor: actor(auth.RoleReadOnly)},
-		grpc.WaitForReady(true)) // Chờ cổng gRPC mở.
+	_, err := client.ListPackages(call, &updatev1.ListPackagesRequest{Actor: actor(auth.RoleReadOnly)}, grpc.WaitForReady(true))
+	require.NoError(t, err)
+	return client, rt
+}
+
+// readyz trả mã HTTP mà Docker và người vận hành thấy ở /readyz.
+func readyz(rt *app.Runtime) int {
+	out := httptest.NewRecorder()
+	rt.Health.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	return out.Code
+}
+
+// TestServiceRunsWithBadKeysAndUnreachableRedpanda chạy cả dịch vụ như trong lab, trừ
+// Redpanda trỏ vào cổng không ai nghe và chỉ có một tệp khoá hỏng: dịch vụ vẫn sẵn sàng, vẫn
+// trả trang qua mTLS, có số đo chỗ trống, và dừng êm.
+func TestServiceRunsWithBadKeysAndUnreachableRedpanda(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.writeKeyFile(t, "agent/K2.pem", []byte("hỏng"))
+	client, rt := l.launch(t)
+	got, err := client.ListPackages(t.Context(), &updatev1.ListPackagesRequest{Actor: actor(auth.RoleReadOnly)})
 	require.NoError(t, err)
 	require.Equal(t, []string{"agent/K2.pem"}, got.GetTrustedKeys()[0].GetRejectedFiles())
 
-	// Cổng gRPC trả lời được nghĩa là MarkReady đã chạy.
-	ready := httptest.NewRecorder()
-	rt.Health.Handler().ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	require.Equal(t, http.StatusOK, ready.Code, ready.Body.String())
+	require.Equal(t, http.StatusOK, readyz(rt)) // Cổng gRPC trả lời được nghĩa là MarkReady đã chạy.
 	families, err := rt.Metrics.Gather()
 	require.NoError(t, err)
 	free := 0.0 // Giá trị của số đo chỗ trống; giữ 0 khi không có số đo này.
@@ -106,6 +116,37 @@ func TestServiceRunsWithBadKeysAndUnreachableRedpanda(t *testing.T) {
 		}
 	}
 	require.Positive(t, free, "Prometheus phải có số đo chỗ trống của kho")
+}
+
+// TestUnfinishedUploadSurvivesStoppedStores (06.20 mục 15, ca 24c): PostgreSQL dừng giữa lúc
+// đang gửi thì /readyz báo 503 và phần đang gửi báo lỗi thử lại được; chạy lại thì gửi tiếp từ
+// chỗ cũ mà không phải khởi động lại dịch vụ. Redpanda dừng suốt thì gói vẫn vào kho, bản sao
+// kiểm toán nằm chờ.
+func TestUnfinishedUploadSurvivesStoppedStores(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	file := newDraft(t, packagecontract.KindAgent, "1.0.0", twoParts()...).sign(t, l.signingKey(t, "agent/k1.pem"))
+	client, rt := l.launch(t)
+	i := newImporter(client)
+	id := i.begin(t, len(file)).GetUploadId()
+	_, err := i.append(t, id, file, 0)
+	require.NoError(t, err)
+
+	l.outage(t, true)
+	require.True(t, l.eventually(t, func() bool { return readyz(rt) == http.StatusServiceUnavailable }), "phải báo chưa sẵn sàng")
+	_, err = i.append(t, id, file, partBytes)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	l.outage(t, false)
+	require.True(t, l.eventually(t, func() bool { return readyz(rt) == http.StatusOK }), "PostgreSQL có lại thì phải tự sẵn sàng lại")
+
+	u := i.settled(t, id)
+	require.EqualValues(t, partBytes, u.GetReceivedBytes(), "lượt dở phải còn nguyên")
+	_, err = i.append(t, id, file, partBytes)
+	require.NoError(t, err)
+	require.Equal(t, updatev1.UploadState_UPLOAD_STATE_DONE, i.settled(t, id).GetState())
+	var waiting int
+	require.NoError(t, l.admin.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_outbox`).Scan(&waiting))
+	require.Equal(t, 1, waiting, "bản sao kiểm toán chờ tới khi Redpanda chạy lại")
 }
 
 // TestServiceRefusesToStart: thiếu thư mục khoá hoặc thư mục kho là lỗi gắn volume. Dịch vụ

@@ -195,3 +195,25 @@ func TestUploadSurvivesALostSession(t *testing.T) {
 	c.settled(t, l, again, id, "done")
 	l.verify(t, "agent/1.0.0")
 }
+
+// TestUploadWaitsForIdentityAccess (06.20 mục 15, ca 24c): Identity & Access dừng thì không yêu
+// cầu nào qua được, kể cả của phiên đang tốt, nhưng lượt dở còn nguyên và gửi tiếp được khi nó
+// chạy lại.
+func TestUploadWaitsForIdentityAccess(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	file := newDraft(t, packagecontract.KindAgent, "1.0.0", twoParts()...).sign(t, l.signingKey(t, "agent/k1.pem"))
+	c := startConsole(t, l.serve(t, serving{}))
+	admin := c.login(t, "primary", "permanent-password")
+	id := c.begin(t, admin, len(file)).ID
+	c.part(t, admin, id, 0, file[:partBytes]).upload(t, http.StatusOK)
+	kept := l.tree(t)
+
+	c.stopIAM()
+	c.part(t, admin, id, partBytes, file[partBytes:]).requireCode(t, http.StatusServiceUnavailable, auth.Unavailable)
+	require.Equal(t, kept, l.tree(t), "chưa kiểm được quyền thì không được ghi gì")
+	c.runIAM()
+	// gRPC chờ một nhịp rồi mới nối lại, nên những lần gửi đầu có thể vẫn bị từ chối.
+	require.True(t, l.eventually(t, func() bool { return c.part(t, admin, id, partBytes, file[partBytes:]).status == http.StatusOK }))
+	c.settled(t, l, admin, id, "done")
+}
