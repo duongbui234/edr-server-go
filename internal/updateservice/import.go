@@ -42,8 +42,8 @@ type ImporterOptions struct {
 	Now          func() time.Time            // Đồng hồ: các mốc của lượt và phép kiểm giờ phát hành.
 }
 
-// Importer nhận gói từ API Gateway và đưa vào kho. Các hàm nhận gói chạy trong yêu cầu
-// gRPC; Run là goroutine duy nhất đổi chỗ thư mục trong kho.
+// Importer nhận gói từ API Gateway, đưa vào kho, và giữ cho kho khớp với database. Các hàm
+// nhận gói chạy trong yêu cầu gRPC; Run là goroutine duy nhất đổi chỗ thư mục trong kho.
 type Importer struct {
 	packages *Packages                   // Dòng của gói và của lượt trong PostgreSQL.
 	files    *store.Store                // Volume package-store.
@@ -55,6 +55,12 @@ type Importer struct {
 	metrics  importMetrics               // Số đo.
 	now      func() time.Time            // Đồng hồ.
 	wake     chan struct{}               // Đánh thức Run. Đệm một phần tử: nhiều lần gọi gộp thành một lượt xét.
+	ready    chan struct{}               // Run đóng khi tình trạng các gói đã được tính lại lúc khởi động.
+	asks     chan chan<- error           // Lời nhờ soát kho ngay, từ Sweep. Không đệm: Run đang bận thì bên nhờ chờ.
+
+	// Hai trường dưới chỉ goroutine Run dùng nên không cần khoá.
+	unowned map[store.Dir]string    // Thư mục còn lại sau lượt soát trước và vì sao, để mỗi cái chỉ ghi log một lần.
+	judged  map[store.Dir]judgement // Thư mục đã băm mà không nhận được, để không băm lại khi chưa ai sửa gì.
 }
 
 // NewImporter dựng phần nhập gói trên hai kho. Bên gọi chạy Run trong một goroutine; không
@@ -78,6 +84,9 @@ func NewImporter(packages *Packages, files *store.Store, options ImporterOptions
 		metrics:  newImportMetrics(options.Metrics),
 		now:      options.Now,
 		wake:     make(chan struct{}, 1),
+		ready:    make(chan struct{}),
+		asks:     make(chan chan<- error),
+		judged:   map[store.Dir]judgement{},
 	}, nil
 }
 
@@ -94,6 +103,10 @@ type caller struct {
 // Trả lượt vừa mở; FAILED_PRECONDITION PACKAGE_UPLOAD_ACTIVE khi đang có lượt khác; lỗi
 // PostgreSQL.
 func (i *Importer) begin(ctx context.Context, who caller, request uuid.UUID, fileName string, size int64) (upload, error) {
+	// Lượt soát chỉ chạy mỗi phút; xét ở đây nữa để lượt bỏ quên không chặn người đang bấm.
+	if err := i.expireIdle(ctx); err != nil {
+		return upload{}, err
+	}
 	now := i.now()
 	u := upload{
 		ID:            uuid.New(),
@@ -357,6 +370,46 @@ func (i *Importer) cancel(ctx context.Context, who caller, request, id uuid.UUID
 	return out, nil
 }
 
+// expireIdle huỷ lượt đã quá uploadIdleLimit không có phần mới, trả lại chỗ trên đĩa và để
+// người khác nhập được. Bản ghi kiểm toán đứng tên người mở lượt, vì đó là kết cục của lần
+// nhập của họ. Trả lỗi của PostgreSQL.
+func (i *Importer) expireIdle(ctx context.Context) error {
+	// Đọc không khoá trước: phần đang ghi giữ khoá dòng tới hết yêu cầu, và lượt như vậy thì
+	// không đứng yên, nên không có gì phải chờ nó.
+	stale, err := i.packages.receiving(ctx)
+	if errors.Is(err, errUploadNotFound) || err == nil && !stale.idle(i.now()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var out upload
+	err = i.packages.inTx(ctx, func(tx *sql.Tx) error {
+		u, err := lockUpload(ctx, tx, stale.ID)
+		if errors.Is(err, errUploadNotFound) || err == nil && !u.idle(i.now()) {
+			return nil // Vừa có phần mới, hoặc bên khác vừa cho hết hạn.
+		}
+		if err != nil {
+			return err
+		}
+		u.State, u.UpdatedAt = uploadExpired, i.now()
+		if err := i.recorder.Write(ctx, tx, uploadAudit(u, nil, packageAudit{})); err != nil {
+			return err
+		}
+		out = u
+		return saveUpload(ctx, tx, u)
+	})
+	if err != nil {
+		return fmt.Errorf("cho lượt %s hết hạn: %w", stale.ID, err)
+	}
+	if out.State == uploadExpired {
+		i.log.InfoContext(ctx, "lượt tải lên hết hạn vì quá lâu không có phần mới", "upload_id", out.ID, "received_bytes", out.Received)
+		i.metrics.finished(out)
+		i.discard(ctx, store.Staging(out.ID))
+	}
+	return nil
+}
+
 // refused ghi kiểm toán một việc bị từ chối vì thiếu quyền mà Identity & Access không thấy
 // được: thiếu phạm vi toàn bộ nhóm, hoặc gửi vào lượt của người khác (06.20 mục 10).
 //
@@ -391,7 +444,7 @@ func (i *Importer) notify() {
 }
 
 // discard xoá thư mục không còn dùng sau khi database đã ghi xong. Xoá lỗi thì chỉ ghi log:
-// thư mục nằm ở chỗ Agent không tải được, chỉ tốn đĩa.
+// thư mục nằm ở chỗ Agent không tải được, và lượt soát xoá lại sau.
 func (i *Importer) discard(ctx context.Context, dirs ...store.Dir) {
 	for _, dir := range dirs {
 		if err := i.files.Remove(dir); err != nil {

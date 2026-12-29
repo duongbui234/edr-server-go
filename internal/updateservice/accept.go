@@ -11,8 +11,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
-
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 )
@@ -25,34 +23,6 @@ const (
 	maxRuleNames       = 20 // Tên gói luật.
 	maxRuleVersions    = 5  // Phiên bản của một tên gói luật.
 )
-
-// livePackage là gói đang sống (chưa removed) cùng loại, tên và phiên bản với gói đang nhập.
-type livePackage struct {
-	ID             uuid.UUID    // Mã của lần nhập trước.
-	ManifestSHA256 []byte       // Mã nội dung.
-	State          packageState // Tình trạng trong kho.
-	KeyIDs         textArray    // Mã khoá đã kiểm đúng lúc nhập.
-}
-
-// findLive tìm gói đang sống theo loại, tên và phiên bản; nil khi không có.
-//
-// lock giữ khoá dòng tới hết giao dịch: đặt true khi sắp đổi trạng thái của gói.
-func findLive(ctx context.Context, tx *sql.Tx, kind packagecontract.Kind, name, version string, lock bool) (*livePackage, error) {
-	query := `SELECT package_id, manifest_sha256, state, to_json(key_ids) FROM package
-		WHERE kind = $1 AND name = $2 AND version = $3 AND state <> 'removed'`
-	if lock {
-		query += ` FOR UPDATE`
-	}
-	var live livePackage
-	err := tx.QueryRowContext(ctx, query, kind, name, version).Scan(&live.ID, &live.ManifestSHA256, &live.State, &live.KeyIDs)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("tìm gói đang có trong kho: %w", err)
-	}
-	return &live, nil
-}
 
 // verdict là kết quả của bảng ở mục 6.3 khi gói được nhận.
 type verdict struct {

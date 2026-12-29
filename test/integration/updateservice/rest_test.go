@@ -36,8 +36,10 @@ const consoleOrigin = "https://console.test" // Origin mà API Gateway của tes
 
 // console là cổng HTTPS thật của API Gateway, nối Identity & Access thật.
 type console struct {
-	http *httptest.Server // Cổng HTTPS mà test gọi như trình duyệt.
-	iam  *sql.DB          // Superuser trên database của Identity & Access: phạm vi nhóm, phiên, kiểm toán.
+	http    *httptest.Server // Cổng HTTPS mà test gọi như trình duyệt.
+	iam     *sql.DB          // Superuser trên database của Identity & Access: phạm vi nhóm, phiên, kiểm toán.
+	stopIAM func()           // Dừng Identity & Access.
+	runIAM  func()           // Chạy lại nó trên cùng database.
 }
 
 // account là một phiên đăng nhập trong test.
@@ -65,15 +67,23 @@ func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) con
 	store := identityaccess.NewStore(openDB(t, database, "identity_access_runtime"), audit.New("identity-access", logger(t), prometheus.NewRegistry()))
 	require.NoError(t, store.InitAdmin(t.Context(), "primary", []byte("permanent-password"), "1000"))
 
-	listener := bufconn.Listen(1 << 20)
-	server := grpc.NewServer()
 	// Bật fixture phạm vi nhóm để thử Administrator chỉ được cấp vài nhóm; không có dòng nào thì
 	// mọi tài khoản có toàn bộ nhóm như sản phẩm.
-	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now, identityaccess.WithGroupScopeFixture()))
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+	access := identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now, identityaccess.WithGroupScopeFixture())
+	var listener atomic.Pointer[bufconn.Listener] // Cổng của lần chạy hiện tại; runIAM thay khi chạy lại.
+	var server *grpc.Server
+	runIAM := func() {
+		opened := bufconn.Listen(1 << 20)
+		listener.Store(opened)
+		server = grpc.NewServer()
+		iam.RegisterIdentityAccessServiceServer(server, access)
+		go func(running *grpc.Server) { _ = running.Serve(opened) }(server)
+	}
+	runIAM()
+	stopIAM := func() { server.Stop() } // Đóng luôn cổng, nên lần nối sau bị từ chối.
+	t.Cleanup(stopIAM)
 	conn, err := grpc.NewClient("passthrough:///identity-access",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.Load().DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials())) // Đường tới IAM không phải thứ đang thử.
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
@@ -89,7 +99,7 @@ func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) con
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
-	return console{http: https, iam: openDB(t, database, "postgres")}
+	return console{http: https, iam: openDB(t, database, "postgres"), stopIAM: stopIAM, runIAM: runIAM}
 }
 
 // call gửi một yêu cầu với phiên đã cho như trình duyệt. body rỗng là không có thân.

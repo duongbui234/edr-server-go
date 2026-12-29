@@ -237,6 +237,9 @@ func (c contextReader) Read(p []byte) (int, error) {
 //   - releasedAt: giờ phát hành trong manifest. Last-Modified lấy từ giờ sửa, nên Agent
 //     đang tải dở vẫn tải tiếp được sau khi gói được nhập lại.
 //
+// Thư mục do người vận hành chép vào có thể thuộc user khác, và khi đó không đổi được quyền
+// hay giờ sửa. Như vậy vẫn được khi mọi user đều đọc được nó.
+//
 // Trả *Error khi một bước không làm được.
 func (s *Store) Seal(dir Dir, files []packagecontract.File, releasedAt time.Time) error {
 	for _, file := range files {
@@ -247,7 +250,7 @@ func (s *Store) Seal(dir Dir, files []packagecontract.File, releasedAt time.Time
 	if err := s.sealFile(dir.file(packagecontract.ManifestFileName), releasedAt); err != nil {
 		return &Error{Op: "hoàn tất", File: packagecontract.ManifestFileName, Err: err}
 	}
-	if err := s.root.Chmod(string(dir), publicDirMode); err != nil {
+	if err := s.owned(string(dir), publicDirMode, s.root.Chmod(string(dir), publicDirMode)); err != nil {
 		return &Error{Op: "đặt quyền thư mục gói", Err: err}
 	}
 	if err := s.sync(string(dir)); err != nil {
@@ -259,13 +262,28 @@ func (s *Store) Seal(dir Dir, files []packagecontract.File, releasedAt time.Time
 // sealFile đặt quyền và giờ sửa của một tệp rồi fsync. fsync đứng cuối để quyền và giờ sửa
 // cũng nằm trên đĩa.
 func (s *Store) sealFile(name string, releasedAt time.Time) error {
-	if err := s.root.Chmod(name, publicFileMode); err != nil {
+	if err := s.owned(name, publicFileMode, s.root.Chmod(name, publicFileMode)); err != nil {
 		return err
 	}
-	if err := s.root.Chtimes(name, releasedAt, releasedAt); err != nil {
+	if err := s.owned(name, publicFileMode, s.root.Chtimes(name, releasedAt, releasedAt)); err != nil {
 		return err
 	}
 	return s.sync(name)
+}
+
+// owned bỏ qua err khi nó chỉ nói name thuộc user khác mà mọi user vẫn đọc được name.
+//
+// want là quyền phải có; chỉ phần dành cho user khác được xét, vì Agent Gateway chạy bằng
+// user khác. Trả nil hoặc đúng err.
+func (s *Store) owned(name string, want fs.FileMode, err error) error {
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	const others = 0o007 // Ba bit quyền của user khác.
+	if info, statErr := s.root.Stat(name); statErr != nil || info.Mode()&want&others != want&others {
+		return err
+	}
+	return nil
 }
 
 // ReplaceManifest thay package.manifest của một thư mục gói, khi gói được thêm chữ ký số.
@@ -332,6 +350,29 @@ func (s *Store) Move(from, to Dir) error {
 		}
 	}
 	return nil
+}
+
+// Evict dời thư mục from khỏi chỗ mà gói khác cần, hoặc khỏi chỗ Agent tải được. Như Move,
+// nhưng thư mục do người vận hành chép vào cũng dời được, kể cả khi dịch vụ không đọc được
+// nó: nếu không, một thư mục như vậy chặn mãi việc nhập gói cùng phiên bản.
+//
+// Linux đòi quyền ghi trên chính thư mục khi nó sang thư mục cha khác, vì phải sửa mục "..".
+// Thư mục của mình thì đặt lại quyền rồi dời. Thư mục của user khác thì chỉ đổi tên tại chỗ
+// được, thành một tên bắt đầu bằng dấu chấm mà Agent Gateway không phục vụ.
+//
+// Trả chỗ thật sự của thư mục sau khi dời; *Error khi không cách nào dời được.
+func (s *Store) Evict(from, to Dir) (Dir, error) {
+	err := s.Move(from, to)
+	if !errors.Is(err, fs.ErrPermission) {
+		return to, err
+	}
+	if s.root.Chmod(string(from), privateDirMode) == nil {
+		if err = s.Move(from, to); !errors.Is(err, fs.ErrPermission) {
+			return to, err
+		}
+	}
+	hidden := Dir(path.Join(path.Dir(string(from)), "."+uuid.NewString()))
+	return hidden, s.Move(from, hidden)
 }
 
 // MoveFile dời một tệp hỏng ra khỏi gói, vào thư mục to. Đổi tên không đọc nội dung nên tệp
