@@ -14,6 +14,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 03): container Update Service đã chạy trong lab, kho còn trống. (1) Khối Protobuf ở mục 9.2 tách làm hai: phần đã có trong mã, và phần của ticket 04, 07 chưa viết. Trường `rejected_files` ghi đường dẫn trong thư mục khoá, vì tên tệp không đủ để biết khoá nằm ở loại nào. Sửa theo: mục 9.2. (2) Bảng `package_upload` và `package_sync` vào migration của ticket 04 và 07; migration `00001` chỉ có bảng `package` và khối kiểm toán. Sửa theo: mục 11.1. (3) Hai biến địa chỉ của bên nhận và cặp chứng chỉ `client/` thêm cùng ticket có lời gọi đầu tiên (07, 22), vì khai biến bắt buộc mà không dùng thì chỉ làm khó người cài. Sửa theo: mục 3, 14. (4) Khi kho trống, câu trên trang không nhắc nút Nhập gói, vì nút đó tới ở ticket 04. Thanh điều hướng của Administrator bỏ icon để 13 mục vừa một dòng từ 1280px. Sửa theo: mục 12. (5) `lab-env.sh` không sinh lại khoá khi thư mục khoá đã có. Sửa theo: mục 14. (6) Dòng ở trên về hằng phiên bản server đã xong: Update Service trả `packagecontract.ServerVersion`. Sửa theo: 04.3 v1.44, 06.23, ADR 0001, mục 16. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 04): nhập gói theo phần, đưa vào kho và phần nhập của trang đã có mã. (1) Bốn RPC nhập gói chuyển sang khối Protobuf đang có trong mã; `PackageUpload` thêm `released_at` và `file_count`, bảng `package_upload` thêm hai cột cùng tên, vì trang phải hiện giờ phát hành và số tệp khi còn đang gửi. Sửa theo: mục 9.2, 11.1. (2) Gói bị từ chối trước khi vào kho không có `package_id`, nên bản ghi kiểm toán của nó mang ID của lượt tải lên. Sửa theo: mục 10. (3) Câu trên trang khi kho trống chỉ tới nút Nhập gói với Administrator; hai vai trò kia giữ câu cũ. Trang tự đọc lại khi có lượt mà tab này không gửi. Sửa theo: mục 2, 12. (4) Số đo bộ nhớ khi nhập gói 1 GiB, và cách chạy service `package-tool`. Sửa theo: mục 14. (5) Phần của mục 6 và 7 chưa có trong mã được liệt kê ở mục 17, để ticket 05 và 06 làm tiếp. Sửa theo: mục 17, 04.3 v1.45, 06.23, OpenAPI nháp. Chưa sửa theo: mũi tên từ kho gói tới Agent Gateway trong sơ đồ của 04.3 mục 1, làm khi Agent tải được gói từ kho (ticket 37).
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -72,7 +74,7 @@ Xong phần này, người dùng làm được:
 Ngày 12/01, giờ Việt Nam.
 
 1. Máy của bên phát hành chạy `edr-package build` rồi ký bằng khoá `3f9a1c…`, ra tệp `edr-agent-1.1.0.edrpkg` cỡ 96 MB gồm 3 tệp.
-2. 09:00:00 `quantri` mở **Gói cập nhật**, chọn tệp. Phần 4 MB đầu tới nơi, server kiểm chữ ký số ngay và trang hiện "Gói Agent 1.1.0, phát hành 11/01, 3 tệp, 96 MB". 09:00:09 đủ 24 phần. 09:00:10 mã băm khớp, gói vào kho.
+2. 09:00:00 `quantri` mở **Gói cập nhật**, chọn tệp. Phần 4 MB đầu tới nơi, server kiểm chữ ký số ngay và trang hiện "Gói Agent 1.1.0, phát hành 11/01/2027, 3 tệp, 96 MB". 09:00:09 đủ 24 phần. 09:00:10 mã băm khớp, gói vào kho.
 3. 09:00:10 Update Service báo Agent Management. Từ lúc này `quantri` chọn được 1.1.0 làm phiên bản Agent đích (06.21).
 4. 09:05 `quantri` chọn nhầm tệp 1.2.0 do đội khác ký. Sau phần đầu tiên, trang báo "Không khoá nào server tin đã ký gói này". 92 MB còn lại không phải gửi.
 5. 09:10 `quantri` nhập bộ nhận diện `2026.112.1` cỡ 300 MB. Tới 120 MB thì mất mạng. 09:40 có mạng, chọn lại đúng tệp đó, trang gửi tiếp từ 120 MB.
@@ -965,7 +967,7 @@ Phạm vi kiểm ở Update Service như `integrations.write` ([06.22 mục 10](
 | `package.remove` | Đã xoá, hoặc không xoá được (kèm mã lý do) |
 | `package.adopt`, `package.missing`, `package.recover`, `package.lock`, `package.unlock` | Hệ thống tự làm khi soát kho; `package.recover` là gói thiếu tệp nay đủ lại |
 
-Chi tiết gồm loại, tên, phiên bản, mã nội dung, mã khoá, tên tệp, cỡ. Từng phần gửi lên không có bản ghi riêng. Thiếu quyền thì Identity & Access ghi như mọi tuyến khác; đủ quyền mà thiếu phạm vi toàn bộ thì chính Update Service ghi, hành động của việc bị từ chối kèm mã `FORBIDDEN`, như Agent Management.
+Chi tiết gồm loại, tên, phiên bản, mã nội dung, mã khoá, tên tệp, cỡ. Đối tượng của bản ghi là gói (`package`, ID là `package_id`) khi gói ở trong kho, và là lượt tải lên (`package_upload`, ID là `upload_id`) khi bị từ chối hay bị huỷ, vì lúc đó chưa có gói nào. Từng phần gửi lên không có bản ghi riêng. Thiếu quyền thì Identity & Access ghi như mọi tuyến khác; đủ quyền mà thiếu phạm vi toàn bộ thì chính Update Service ghi, hành động của việc bị từ chối kèm mã `FORBIDDEN`, như Agent Management.
 
 Gói vào kho và gói bị xoá có thể xong sau khi yêu cầu HTTP đã kết thúc. Vì vậy mã yêu cầu, người làm và IP của họ được lưu ở dòng của lượt và của gói.
 
@@ -1095,7 +1097,10 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | Chi tiết một dòng | Mã nội dung, mã khoá (gói bị khoá mà có mã khoá đang tin thì ghi "tệp trong kho thiếu chữ ký số này, hãy nhập lại"), số tệp, phiên bản server tối thiểu, danh sách luật sai nếu có |
 | Lượt gần đây | 10 lượt kết thúc gần nhất, kèm lý do bị từ chối. Chỉ Administrator |
 
-- **Trống:** "Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký." Từ ticket 04, khi có nút Nhập gói, câu này chỉ tới nút đó.
+- **Trống:** Administrator thấy "Chưa có gói nào. Bấm Nhập gói rồi chọn tệp .edrpkg do bên phát hành ký." Hai vai trò kia thấy "Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký."
+- **Administrator bị giới hạn nhóm** vẫn thấy nút Nhập gói, vì Console không biết phạm vi của tài khoản. Bấm vào thì server từ chối và trang ghi lý do.
+- **Lượt do tab khác hay người khác gửi:** trang tự đọc lại mỗi 5 giây, mỗi giây khi server đang kiểm, tới khi lượt đó kết thúc.
+- **Rời trang khi đang gửi:** việc gửi dừng, lượt thành lượt dở. Đóng tab thì trình duyệt hỏi lại trước.
 - **Không còn khoá nào:** "Server không đọc được khoá công khai nào nên đã khoá mọi gói. Kiểm tra thư mục khoá trên máy chủ rồi khởi động lại Update Service". Kho còn trống thì ghi "nên chưa nhập được gói nào", vì chưa có gói nào để khoá.
 - **Loại chưa có khoá:** một dòng ở đầu bảng của loại đó, ghi tên thư mục người vận hành cần đặt khoá vào.
 - **Có tệp khoá bị bỏ qua:** "Không dùng được tệp khoá `agent/K2.pem`. Xem log của Update Service".
@@ -1157,6 +1162,15 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | `edr_update_sync_age_seconds{receiver}` | Quá 300 |
 | `edr_update_verify_seconds` | Quá 30 giây: đĩa chậm |
 
+**Bộ nhớ khi nhập gói 1 GiB.** Đo ngày 30/12/2026 trên lab: hai container vừa khởi động, một bộ nhận diện 1.073.741.997 byte do `package-tool` ký, gửi đủ 257 phần qua cổng HTTPS của API Gateway. Lượt gửi mất 6,3 giây, kiểm mã băm 0,8 giây.
+
+| Container | RSS lúc nghỉ | RSS cao nhất, gói 1 GiB | RSS cao nhất, gói 300 MiB | Ghi ra đĩa, gói 1 GiB |
+| --- | --- | --- | --- | --- |
+| API Gateway | 21,5 MiB | 68,0 MiB | 60,7 MiB | 0 byte |
+| Update Service | 27,6 MiB | 90,0 MiB | 86,4 MiB | 1,0 GiB, đúng bằng gói |
+
+Gói lớn gấp hơn ba lần mà bộ nhớ gần như không đổi, nên API Gateway không giữ trọn tệp. RSS lấy từ `/proc/<pid>/status` mỗi 50 mili giây trong lúc nhập, lượng ghi lấy từ `io.stat` của cgroup. API Gateway còn chạy với hệ thống tệp chỉ đọc và không có `tmpfs`, nên không có chỗ để ghi.
+
 **Mạng.** Update Service vào mạng `backend` (PostgreSQL, API Gateway, các bên nhận) và `data` (topic `audit`), không vào `ingress` hay `external`.
 
 **Thứ tự nâng cấp.** Identity & Access (nhận `service` mới của kiểm toán và hai quyền) → `postgres-provision`, `redpanda-config`, `internal-ca-init` (cấp database, tài khoản, chứng chỉ) → Agent Management → Detection engine → Agent Gateway (volume mới, tuyến `/pkg/content/`) → Update Service → API Gateway. Sai thứ tự thì bên nhận bản cũ từ chối kết nối của Update Service, vòng báo ghi log và thử lại sau một phút.
@@ -1167,7 +1181,7 @@ Từ lúc Identity & Access lên bản mới tới khi Update Service chạy l�
 
 **Sao lưu.** Kho gói không cần sao lưu nếu còn giữ các tệp `.edrpkg` gốc: nhập lại là đủ. Database thì cần, vì nó giữ lịch sử phiên bản. Chép volume vào khi dịch vụ đang chạy cũng không mất gì, nhưng dừng dịch vụ trước thì gói trở lại nhanh hơn.
 
-**Lab.** `scripts/lab-env.sh` sinh ba cặp khoá P-256 bằng OpenSSL vào `package-keys/` cạnh `store-tls/`, không commit: khoá bí mật ở `private/<loại>.key`, khoá công khai ở `public/<loại>/<mã khoá>.pem`. Thư mục đã có thì script để nguyên, vì khoá mới sẽ khoá lại mọi gói đang ở trong kho; muốn đổi khoá thì xoá thư mục trước. Đường gắn đi theo `EDR_STORE_TLS_DIR` như `receiver-tls`, để bài lab nào dời thư mục chứng chỉ thì khoá dời theo. Script đặt `umask 077`, nên phải cho riêng thư mục khoá công khai quyền `0755` và tệp `0444`; container chạy bằng user khác và cần đọc cả thư mục. Dùng OpenSSL vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go; một bài unit test giữ cho khoá của OpenSSL và của `edr-package keygen` đọc được như nhau. Update Service và `agent-sim` chỉ gắn phần công khai; phần bí mật chỉ gắn vào service `package-tool` (profile `tools`). Gói lab giả `deploy/compose/packages/agent/0.0.0-lab` bỏ đi; `lab-smoke` tự đóng gói với số phiên bản lấy từ giờ chạy, nhập qua API, cho Agent giả lập tải, rồi xoá gói đó, để chạy lại nhiều lần trên cùng một lab không trùng phiên bản và không đầy kho. `agent-sim fetch-package` tải và kiểm như mục 4.3. Thêm `update-service` vào `scripts/lab-restore.sh` và một job trong `deploy/prometheus/prometheus.yaml`.
+**Lab.** `scripts/lab-env.sh` sinh ba cặp khoá P-256 bằng OpenSSL vào `package-keys/` cạnh `store-tls/`, không commit: khoá bí mật ở `private/<loại>.key`, khoá công khai ở `public/<loại>/<mã khoá>.pem`. Thư mục đã có thì script để nguyên, vì khoá mới sẽ khoá lại mọi gói đang ở trong kho; muốn đổi khoá thì xoá thư mục trước. Đường gắn đi theo `EDR_STORE_TLS_DIR` như `receiver-tls`, để bài lab nào dời thư mục chứng chỉ thì khoá dời theo. Script đặt `umask 077`, nên phải cho riêng thư mục khoá công khai quyền `0755` và tệp `0444`; container chạy bằng user khác và cần đọc cả thư mục. Dùng OpenSSL vì nhiều bài lab chép riêng script này sang thư mục tạm, ở đó không có mã Go; một bài unit test giữ cho khoá của OpenSSL và của `edr-package keygen` đọc được như nhau. Update Service và `agent-sim` chỉ gắn phần công khai; phần bí mật chỉ gắn vào service `package-tool` (profile `tools`), nơi chạy `edr-package` trong lab. Service này không có mạng; thư mục chứa tệp vào và gói ra gắn vào `/work` bằng `-v`, khoá nằm ở `/keys/<loại>.key`, và phải chạy bằng `-u "$(id -u):$(id -g)"` để ghi được vào thư mục đó. Lệnh mẫu ở đầu service trong `compose.yaml`. Gói lab giả `deploy/compose/packages/agent/0.0.0-lab` bỏ đi; `lab-smoke` tự đóng gói với số phiên bản lấy từ giờ chạy, nhập qua API, cho Agent giả lập tải, rồi xoá gói đó, để chạy lại nhiều lần trên cùng một lab không trùng phiên bản và không đầy kho. `agent-sim fetch-package` tải và kiểm như mục 4.3. Thêm `update-service` vào `scripts/lab-restore.sh` và một job trong `deploy/prometheus/prometheus.yaml`.
 
 ## 15. Kiểm thử
 
@@ -1228,9 +1242,9 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 
 | Tài liệu | Mục |
 | --- | --- |
-| [04.3](../03-kien-truc-backend.md) | 8.1, 9.5 bước 1, 3 và 7, 9.6 bước 5, 11.6, 12.2, 18. Mục 8, 10.3 và 16 sửa cùng mã của ticket 03. Sơ đồ của mục 1: khi nhập được gói |
+| [04.3](../03-kien-truc-backend.md) | 8.1, 9.5 bước 1, 3 và 7, 9.6 bước 5, 11.6, 12.2, 18. Mục 8, 10.3 và 16 sửa cùng mã của ticket 03. Sơ đồ của mục 1: khối S7 đã sửa ở ticket 04, mũi tên tới S1 sửa khi Agent tải được gói từ kho (ticket 37) |
 | [06.1](01-giao-tiep-agent-server.md) | Mục "Một cổng cho đăng ký, phiên và tải gói"; việc mở 11 |
-| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: chốt tên `packages.read`, `packages.write`. Mục 3, 8 và OpenAPI nháp: `GET /packages` và nơi gửi kiểm toán đã sửa ở ticket 03; các tuyến ghi: cùng mã của ticket 04, 07 |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: chốt tên `packages.read`, `packages.write`. Mục 3, 8 và OpenAPI nháp: `GET /packages` và nơi gửi kiểm toán đã sửa ở ticket 03, các tuyến nhập ở ticket 04; tuyến xoá: cùng mã của ticket 07 |
 | [06.16](16-detection-engine-va-luat.md) | Dòng Thay đổi. Trần nhận thông điệp và `RulePackageService`: viết cùng phần gói luật |
 | [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md) | Đổi sang accepted |
 | README của thư mục | Thêm dòng 06.20 |
@@ -1252,6 +1266,13 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 | 23 | Phiên bản mới của gói luật; khoá đã gỡ ở phía luật; giữ và bỏ bản cũ | 16a, 22a, 22c, 22d (trừ phần gỡ) |
 | 24 | Gỡ gói luật ở trang Luật rồi nhập lại | 22d (phần gỡ) |
 | 35 | `lab-upgrade` | 30 |
+
+**Ticket 04 để lại cho ticket 05.** Mã nhập gói đã theo mục 6.2 và 6.3, trừ bốn việc cần phần soát kho:
+
+- Chưa có hạn 2 giờ: lượt dở đứng yên tới khi có người gửi tiếp hoặc huỷ, và trong lúc đó không ai mở được lượt mới. Lượt đã kết thúc quá 30 ngày cũng chưa bị xoá.
+- Chỗ đích có thư mục không thuộc dòng nào thì bước 5 dời ngay sang `.locked/<tên ngẫu nhiên>`, chưa thử nhận lại theo mục 7.4 trước.
+- `.staging` và `.trash` chỉ được dọn ngay sau commit. Chết đúng lúc đó thì thư mục thừa nằm lại, tốn đĩa nhưng Agent không thấy.
+- Các bước đã viết để làm lại được sau khi dừng giữa chừng, nhưng chưa có bài thử giết tiến trình (ca 9).
 
 Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng phần soát kho và đường tải của Agent; hai ticket này làm song song được.
 

@@ -3559,8 +3559,7 @@ paths:
   /packages:
     get:
       summary: Kho gói cập nhật
-      description: Khuôn theo 06.20 mục 9.5. Phần lượt tải lên và tình trạng ở Detection engine thêm ở ticket 04 và 22 của
-        Phase 6.
+      description: Khuôn theo 06.20 mục 9.5. Tình trạng ở Detection engine thêm ở ticket 22 của Phase 6.
       operationId: listPackages
       x-internal-rpc: ListPackages
       x-edr-action: packages.read
@@ -3578,6 +3577,186 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads:
+    post:
+      summary: Mở lượt nhập gói cập nhật
+      description: Cả hệ thống mỗi lúc một lượt. Cần phạm vi toàn bộ nhóm, Update Service kiểm.
+      operationId: beginPackageUpload
+      x-internal-rpc: BeginUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file_name, size_bytes]
+              properties:
+                file_name: {type: string, minLength: 1, maxLength: 255}
+                size_bytes: {type: integer, minimum: 1, maximum: 1074004341}
+      responses:
+        '201':
+          description: Lượt vừa mở và cỡ mỗi phần.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload, part_bytes]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+                  part_bytes: {type: integer, minimum: 1}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: PACKAGE_UPLOAD_ACTIVE khi đang có lượt khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PACKAGE_TOO_LARGE khi cỡ vượt gói lớn nhất.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}:
+    get:
+      summary: Tiến độ một lượt nhập gói
+      operationId: getPackageUpload
+      x-internal-rpc: GetUpload
+      x-edr-action: packages.write
+      x-edr-activity: none
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+      responses:
+        '200':
+          description: Lượt hiện tại.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}/content:
+    put:
+      summary: Gửi một phần của gói
+      description: Chỉ người mở lượt gửi được. Gửi lại phần vừa nhận không ghi lần hai.
+      operationId: appendPackageUpload
+      x-internal-rpc: AppendUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+        - name: offset
+          in: query
+          required: true
+          description: Vị trí byte đầu của phần trong cả tệp, bằng received_bytes.
+          schema: {type: integer, minimum: 0}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary, description: Đúng 4 MiB trừ phần cuối.}
+      responses:
+        '200':
+          description: Lượt sau khi ghi. Gói bị từ chối cũng trả 200, với state là failed và error_code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          description: Yêu cầu sai dạng, hoặc PACKAGE_PART_SIZE khi phần không đúng cỡ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_UPLOAD_OFFSET kèm received_bytes, PACKAGE_UPLOAD_CLOSED hoặc PACKAGE_STORE_FULL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PACKAGE_TOO_LARGE khi phần quá 4 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: PACKAGE_UPLOAD_BUSY khi API Gateway đang nhận một phần khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}/cancel:
+    post:
+      summary: Huỷ lượt nhập đang nhận
+      operationId: cancelPackageUpload
+      x-internal-rpc: CancelUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+      responses:
+        '200':
+          description: Lượt đã huỷ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_UPLOAD_CLOSED khi lượt đã kết thúc hoặc đang được kiểm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/PackageUnavailable'
   /integrations/smtp:
@@ -3995,10 +4174,40 @@ components:
       required: true
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
+    PackageUploadID:
+      name: upload_id
+      in: path
+      required: true
+      description: Lượt nhập gói.
+      schema: {type: string, format: uuid}
   schemas:
+    PackageUpload:
+      type: object
+      required: [id, file_name, size_bytes, received_bytes, state, kind, name, version, released_at, file_count, package_id,
+        already_stored, signatures_added, error_code, error_detail, created_by, created_by_name, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        file_name: {type: string}
+        size_bytes: {type: integer, minimum: 1}
+        received_bytes: {type: integer, minimum: 0, description: Phần kế tiếp bắt đầu từ đây.}
+        state: {type: string, enum: [receiving, verifying, done, failed, cancelled, expired]}
+        kind: {type: string, enum: ['', agent, content, rules], description: Rỗng khi chưa đọc được gói.}
+        name: {type: string}
+        version: {type: string}
+        released_at: {type: [string, 'null'], format: date-time}
+        file_count: {type: integer, minimum: 0}
+        package_id: {type: string, description: Gói trong kho khi done; rỗng trước đó.}
+        already_stored: {type: boolean}
+        signatures_added: {type: boolean}
+        error_code: {type: string, description: Mã từ chối gói ở 06.20 mục 9.5 khi failed.}
+        error_detail: {type: string}
+        created_by: {type: string, format: uuid}
+        created_by_name: {type: string}
+        created_at: {type: [string, 'null'], format: date-time}
+        updated_at: {type: [string, 'null'], format: date-time}
     PackageStore:
       type: object
-      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages]
+      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads]
       properties:
         server_version: {type: string}
         free_bytes: {type: integer, minimum: 0}
@@ -4041,6 +4250,11 @@ components:
               imported_by_name: {type: string}
               imported_at: {type: [string, 'null'], format: date-time}
               state: {type: string, enum: [available, missing, locked, removing]}
+        uploads:
+          type: array
+          description: Lượt đang chạy và 10 lượt gần nhất; rỗng với người không nhập được gói.
+          items:
+            $ref: '#/components/schemas/PackageUpload'
     SmtpStatus:
       type: object
       required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,
