@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.42 |
+| Phiên bản | 1.43 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0021](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -96,6 +96,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 29/12/2026 (v1.41).** Theo ba vòng hỏi Phase 6 (người dùng, 29/12/2026; bảng Q1–Q35 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6)); chưa có mã. (1) "Chữ ký" theo nghĩa dữ liệu nhận ra mã độc đổi tên thành **bộ nhận diện mã độc**. Sửa theo: mục 1, 3, 8.1, 9.6, 11.6, 12.2, 17, 18. (2) Gói cập nhật chỉ nhập bằng tệp, không tải theo lịch, nên Integration Service vẫn là nơi duy nhất gọi ra ngoài; khoá ký nằm ngoài server ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)). Sửa theo: mục 7, 9.5 bước 3, 8, 9.6 bước 1, 2, 11.6. (3) Bỏ `PackageNotice`; phiên bản Agent đích và bộ nhận diện đi qua đường policy ([ADR 0019](adr/0019-ban-cap-nhat-di-qua-duong-policy.md)). Sửa theo: mục 9.5 bước 4–7, 10, 11 và bước mới 12, 9.6 bước 3, 4, 8, 12.3. (4) Thêm container Report Service; dashboard do từng service tự đếm ([ADR 0020](adr/0020-bao-cao-o-report-service-dashboard-khong-service-rieng.md)). Sửa theo: mục 4, 8, 8.1, 11.5, 12.2. (5) Việc mở 3, 4 và 14 đã chốt. Chưa sửa theo: sơ đồ của mục 1 và 8, mục 10.3, 12.1, 16, sửa khi LLD hoặc mã xong.
 
 **Thay đổi 30/12/2026 (v1.42).** Theo [LLD 06.20](06-thiet-ke-chi-tiet/20-update-service.md) đã duyệt (tự duyệt, 30/12/2026; ticket 01 của [Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md)); chưa có mã. (1) Gói có định dạng riêng, ký bằng ECDSA P-256 ([ADR 0021](adr/0021-dinh-dang-goi-va-thuat-toan-ky.md)). Sửa theo: mục 9.5 bước 1, 7. (2) Update Service báo danh sách gói cho Agent Management và giao gói luật cho Detection engine; Agent Management quyết gói nào xoá được. Sửa theo: mục 8.1, 9.5 bước 3, 11.6. (3) Số gói tối đa của từng loại, gói bị khoá khi gỡ khoá công khai, database `edr_update_service`. Sửa theo: mục 9.6 bước 5, 11.6, 12.2, 18. Mục 12.1 không phải đổi: Update Service chỉ ghi topic `audit` như các service khác. Chưa sửa theo: sơ đồ của mục 1 và 8, mục 10.3, 16, sửa khi mã xong.
+
+**Thay đổi 30/12/2026 (v1.43).** Theo phần gói luật của [LLD 06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) (tự duyệt, 30/12/2026; ticket 21 của [Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md)); chưa có mã. Không đổi container, topic hay luồng. Sửa theo: mục 11.4, 18. Chưa sửa theo: dòng Hiện trạng của mục 9.10, sửa khi có mã.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -624,7 +626,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | --- | --- | --- |
 | Event normalize | Giải mã, tách lô, kiểm, ánh xạ sang OCSF | Đã có |
 | Event sink | Ghi kho theo lô, chỉ dời mốc đọc sau khi ghi xong | Đã có |
-| Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật, chạy thử, khoảng trống và đối chiếu IoC đã có; gói luật có ký ở Phase 6 |
+| Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật, chạy thử, khoảng trống và đối chiếu IoC đã có; gói luật có ký ở Phase 6, đã có thiết kế ([06.16 mục 16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md#16-gói-luật-phase-6-mục-tiêu-và-ranh-giới)) |
 | Danh sách IoC | Phiên bản, loại trừ, đối chiếu khi quét, đối chiếu lùi. Không đẩy xuống Agent | Loại trừ, đối chiếu khi quét và đối chiếu lùi đã có; nguồn ngoài ở Phase 5 |
 | Alert sink | Phần của Integration Service: đổi cảnh báo sang CEF, gửi syslog qua TLS (11.7) | Đã có (Phase 5, Đợt 1) |
 | Topic lỗi | Bản ghi lỗi vào `*.dlq`. Công cụ `edr-dlq` xem, phát lại và lùi mốc đọc bằng **quyền riêng**, có ghi kiểm toán. Công cụ này không có API, nên không có đường nào từ Console tới nó | Đã có |
@@ -847,7 +849,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết, đều thuộc Phase 6: phần bộ nhận diện mã độc nối vào 06.20, 06.21 (nâng cấp Agent), phần gói luật nối vào 06.16, dashboard, báo cáo.
+Chưa viết, đều thuộc Phase 6: phần bộ nhận diện mã độc nối vào 06.20, 06.21 (nâng cấp Agent), dashboard, báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 
