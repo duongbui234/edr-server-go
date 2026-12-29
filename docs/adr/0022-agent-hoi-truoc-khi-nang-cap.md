@@ -1,10 +1,10 @@
 # Agent hỏi server trước khi tải và trước khi cài bản mới
 
-Status: proposed
+Status: proposed (cùng bản nháp LLD 06.21, 30/12/2026)
 
 Phiên bản Agent đích đi xuống qua đường policy ([ADR 0019](0019-ban-cap-nhat-di-qua-duong-policy.md)). Policy chỉ nói đích là gì. Nó không cho biết Agent đang làm tới đâu, và nội dung đã nằm trên Máy thì server không rút lại ngay được: Máy có thể nhận policy lúc 09:00, chờ ngẫu nhiên tới 09:25, còn server đã ngừng phiên bản đó lúc 09:10.
 
-Agent phải xin phép ở hai chỗ: ngay trước khi tải và ngay trước khi cài vào ngăn trống. Nó gửi `UpgradeReport` trong phiên đang mở; server ghi trạng thái xuống database rồi mới trả `UpgradeAck` với `proceed`. Không có trả lời, hoặc trả lời là không, thì Agent giữ bản đang chạy.
+Agent phải xin phép ở hai chỗ: ngay trước khi tải và ngay trước khi cài vào ngăn trống. Nó gửi `UpgradeReport` trong phiên đang mở; server ghi trạng thái xuống database rồi mới trả `UpgradeAck` với `proceed`. Không có trả lời, hoặc trả lời là không, thì Agent giữ bản đang chạy. Giấy phép cài chỉ dùng được trong 10 phút và trong tiến trình vừa nhận nó, để một Máy tắt nhiều ngày không cài bằng giấy phép cũ.
 
 Việc cho thử lại và cho hạ phiên bản cũng là giấy phép, nên mang theo giờ PostgreSQL lúc Administrator bấm. Agent nhớ giấy phép gần nhất đã dùng và không dùng lại cái cũ.
 
