@@ -19,12 +19,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/updateservice/store"
 )
 
-// serverVersion là phiên bản của EDR Server, để người dùng đối chiếu với phiên bản tối
-// thiểu ghi trong gói (06.20 mục 4.4). Số giữa tăng khi xong một phase, số cuối tăng khi
-// phát hành bản sửa. LLD đặt hằng này ở packagecontract.ServerVersion, vì edr-package cũng
-// cần nó; khi phần định dạng gói (ticket 02) vào nhánh chung thì chuyển sang dùng hằng đó.
-const serverVersion = "0.6.0"
-
 // ServerOptions là những thứ cổng gRPC cần ngoài hai kho.
 type ServerOptions struct {
 	Log          *slog.Logger                // Ghi chi tiết lỗi, vì phản hồi gRPC chỉ mang câu chung.
@@ -77,10 +71,10 @@ func (s *server) ListPackages(ctx context.Context, req *updatev1.ListPackagesReq
 		return nil, status.Error(codes.Unavailable, "chưa đọc được kho gói")
 	}
 	out := &updatev1.ListPackagesResponse{
-		TrustedKeys:   s.keys,        // Đủ ba loại, kể cả loại chưa có khoá.
-		FreeBytes:     free,          // Chỗ trống lúc này.
-		MinFreeBytes:  s.minFree,     // Để người dùng biết còn nhập được bao nhiêu.
-		ServerVersion: serverVersion, // Đối chiếu với min_server_version của gói.
+		TrustedKeys:   s.keys,                        // Đủ ba loại, kể cả loại chưa có khoá.
+		FreeBytes:     free,                          // Chỗ trống lúc này.
+		MinFreeBytes:  s.minFree,                     // Để người dùng biết còn nhập được bao nhiêu.
+		ServerVersion: packagecontract.ServerVersion, // Để người dùng đối chiếu với min_server_version của gói (06.20 mục 4.4).
 	}
 	for _, p := range stored {
 		out.Packages = append(out.Packages, packageMessage(p))
