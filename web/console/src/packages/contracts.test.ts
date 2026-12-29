@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isActive, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, sizeText,
+  isActive, keyNote, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, sizeText,
   uploadPackageText, uploadPercent, uploadReplySchema, uploadResultText, type PackageUpload, type StoredPackage,
 } from "./contracts";
 
@@ -66,6 +66,12 @@ describe("câu về khoá công khai", () => {
 it("gói đang xoá nói đúng bên phải chờ", () => {
   expect(packageStateText({ kind: "rules", state: "removing" })).toBe("Đang xoá, chờ Detection engine");
   expect(packageStateText({ kind: "agent", state: "removing" })).toBe("Đang xoá, chờ Agent Management");
+});
+
+it("gói bị khoá dù còn mã khoá đang tin thì nói tệp trong kho thiếu chữ ký số đó", () => {
+  expect(keyNote({ state: "locked" }, "k2", ["k2", "k3"])).toBe("Tệp trong kho thiếu chữ ký số này, hãy nhập lại.");
+  expect(keyNote({ state: "locked" }, "k1", ["k2", "k3"])).toBe(""); // Khoá đã gỡ: tình trạng của gói đã nói rồi.
+  expect(keyNote({ state: "available" }, "k2", ["k2"])).toBe("");
 });
 
 it("đổi cỡ sang chữ theo bậc 1.024", () => {

@@ -121,6 +121,16 @@ export function keyNotices(kind: PackageKind, keys: TrustedKeys | undefined): st
   return notices;
 }
 
+// Câu đứng cạnh một mã khoá trong chi tiết của một gói; rỗng khi không có gì cần nói. Server khoá gói theo chữ ký số nằm
+// trong kho, nên gói vẫn có thể bị khoá dù dòng của nó nhớ một khoá đang tin: ai đó đã thay tệp trong kho bằng bản thiếu
+// chữ ký số ấy. Không nói ra thì người vận hành thấy mã khoá đúng mà không hiểu vì sao gói bị khoá.
+//   state:   tình trạng của gói.
+//   keyId:   mã khoá đang vẽ.
+//   trusted: các mã khoá server đang tin cho loại gói này.
+export function keyNote({ state }: Pick<StoredPackage, "state">, keyId: string, trusted: string[]): string {
+  return state === "locked" && trusted.includes(keyId) ? "Tệp trong kho thiếu chữ ký số này, hãy nhập lại." : "";
+}
+
 // Số gói đang có trên trần của từng loại, tính cả gói không dùng được vì chúng vẫn chiếm chỗ. Loại đã đầy thì nhắc xoá
 // bớt, trừ khi người xem không nhập được gói.
 export function packageCountTexts({ packages }: PackageStore, canImport: boolean): string[] {
@@ -179,7 +189,8 @@ export function uploadResultText(upload: PackageUpload, serverVersion: string): 
     case "done":
       if (!upload.already_stored) return "Đã nhập.";
       if (upload.signatures_added) return "Gói này đã có trong kho, đã thêm chữ ký số mới.";
-      // Nhận đủ byte nghĩa là server đã thay gói trong kho bằng bản vừa gửi (06.20 mục 6.3).
+      // Nhận đủ byte thì người dùng đã gửi trọn gói: server kiểm lại tệp trong kho thấy tốt, hoặc đã
+      // thay gói trong kho bằng bản vừa gửi (06.20 mục 6.3).
       return upload.received_bytes === upload.size_bytes ? "Gói này đã có trong kho, đã nhập lại." : "Gói này đã có trong kho.";
     default: return upload.state === "verifying" ? "Đang kiểm." : "Đang gửi.";
   }

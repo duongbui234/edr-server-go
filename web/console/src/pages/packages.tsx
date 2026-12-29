@@ -9,7 +9,7 @@ import { DetailTable } from "../components/detail-table";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import {
-  isActive, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema, sizeText,
+  isActive, keyNote, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema, sizeText,
   uploadPackageText, uploadResultText, type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
 } from "../packages/contracts";
 import { PackageImport } from "../packages/import";
@@ -143,20 +143,27 @@ function KindSection({ kind, keys, packages }: {
           <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>,
         ],
       }))} />}
-    {open && <PackageDialog item={open} onClose={() => setOpen(null)} />}
+    {open && <PackageDialog item={open} trusted={keys?.key_ids ?? []} onClose={() => setOpen(null)} />}
   </section>;
 }
 
 // Những thứ của một gói mà người vận hành chỉ cần khi đối chiếu với bên phát hành: mã nội dung và mã khoá in ra ở
 // "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu.
-function PackageDialog({ item, onClose }: { item: StoredPackage; onClose: () => void }) {
+function PackageDialog({ item, trusted, onClose }: {
+  item: StoredPackage; // Gói đang xem.
+  trusted: string[]; // Mã khoá server đang tin cho loại này, để nói vì sao gói bị khoá.
+  onClose: () => void; // Đóng hộp thoại.
+}) {
   const headingId = useId();
   return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className="w-full max-w-xl">
     <h2 id={headingId} className="mb-3 text-base font-bold wrap-anywhere">{uploadPackageText(item)}</h2>
     <dl className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
       <dt className="text-muted-foreground">Mã nội dung</dt><dd className="font-mono wrap-anywhere">{item.manifest_sha256}</dd>
       <dt className="text-muted-foreground">Khoá đã ký</dt>
-      <dd className="font-mono">{item.key_ids.map((id) => <span key={id} className="block">{id}</span>)}</dd>
+      <dd>{item.key_ids.map((id) => {
+        const note = keyNote(item, id, trusted);
+        return <span key={id} className="block"><span className="font-mono">{id}</span>{note && <span className="block">{note}</span>}</span>;
+      })}</dd>
       <dt className="text-muted-foreground">Số tệp</dt><dd>{item.file_count}</dd>
       <dt className="text-muted-foreground">Cần EDR Server từ</dt><dd>{item.min_server_version}</dd>
     </dl>
