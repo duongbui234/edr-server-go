@@ -20,6 +20,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 37): Agent Gateway đọc kho, Agent giả lập tải và kiểm gói đã nhập. (1) `If-Range` mang `released_at` đã ký, không phải `Last-Modified` mà Agent tự lưu. Sửa theo: mục 4.3, 06.1. (2) Ghi rõ những gì nhận 404 trên cổng Agent, và Gateway không đi theo liên kết mềm trong kho. Sửa theo: mục 3, 9.6. (3) Đường dẫn của gói trong kho lấy từ `packagecontract.StoreDir`. Hàm nhận phiên bản dạng chữ vì Update Service lưu phiên bản dạng chữ; `store.PackageDir` gọi lại hàm này. Sửa theo: mục 3. (4) Các loại lỗi của hàm tải gói, để ticket 10 dùng lại. Sửa theo: mục 4.3. (5) Biến của `agent-sim fetch-package`. Sửa theo: mục 14. (6) `lab-smoke` tự đóng, ký và nhập một gói 100 MB, gói lab giả bị xoá; cách smoke nhập gói được ở lần chạy sau, và cách nó giết Gateway giữa lúc tải. Sửa theo: mục 3, 14, `scripts/lab-smoke.sh`. (7) Mũi tên từ kho gói tới Agent Gateway trong sơ đồ của 04.3 mục 1 đã vẽ liền, là phần dòng của ticket 04 để lại. Sửa theo: 04.3 v1.47. Chưa sửa theo: bước xoá gói ở cuối `lab-smoke`, làm khi có thao tác xoá gói (ticket 07).
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 06): gỡ khoá đã có mã. Không tuyến, thông điệp hay bảng nào đổi; `package_admin.proto` chỉ sửa một chú thích. (1) Nhập lại một gói đang dùng được thì server luôn kiểm lại tệp trong kho rồi thêm chữ ký số tại chỗ, kể cả khi phần đầu tiên đã là cả tệp. Trước đây gói không quá 4 MiB được thay luôn: thư mục rời chỗ Agent tải trong vài mili giây, và bài thử đổi khoá êm có Agent nhận 404. Sửa theo: mục 6.3, 9.2. (2) Khi khoá một gói có nhiều bản, bản thừa vào `.locked` chứ không vào `.trash`; không dời được thư mục thì trạng thái giữ nguyên; gói mở khoá mà còn thiếu tệp thì thư mục ở lại `.locked/<package_id>`. Sửa theo: mục 7.1. (3) Lượt `verifying` của khoá đã gỡ được kết thúc trước khi mở cổng gRPC, vì gói của nó có thể đã ở chỗ Agent tải. Lượt chưa ghi xong phần đầu tiên thì chưa biết ký bằng khoá gì. Sửa theo: mục 7.3, 7.4. (4) Kiểm toán `package.lock`, `package.unlock` và câu ở chi tiết của gói bị khoá có mã, đúng như mục 10 và 12. (5) Hai việc ticket 05 để lại cho ticket 06 đã xong; chỗ ticket 22 đọc danh sách khoá đang tin. Sửa theo: mục 17, 19, 04.3 v1.49. Chưa sửa theo: ca 16a và việc gửi danh sách khoá đang tin sang Detection engine, làm ở ticket 22 và 23; phần "đích đang đặt" của ca 16, thử khi đặt được đích (ticket 07, 09).
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -292,8 +294,8 @@ Kiểm hai lần: khi có phần đầu, và trong giao dịch cuối. Xét từ
 | Kho đang có | Kết quả |
 | --- | --- |
 | Cùng loại, tên, phiên bản, cùng mã nội dung, đang xoá | `PACKAGE_REMOVING`, thử lại sau |
-| Gói Agent hoặc bộ nhận diện: cùng phiên bản, **cùng** mã nội dung, đang dùng được, lượt chưa nhận đủ byte | Kiểm lại tệp trong kho. Còn tốt thì lượt `done`, trang ghi "Gói này đã có trong kho", không phải gửi phần còn lại (xem dưới bảng) |
-| Cùng loại, tên, phiên bản, **cùng** mã nội dung, nhưng thiếu tệp, khoá đã gỡ, lượt đã nhận đủ byte, hoặc là gói luật | Nhận. Trong giao dịch cuối, dòng cũ thành `removed` và dòng mới có `package_id` mới. Đây là cách cứu gói sau khi mất kho, hoặc sau khi ký lại bằng khoá mới. Gói luật luôn đi đường này, kể cả khi đang dùng được (xem dưới bảng) |
+| Gói Agent hoặc bộ nhận diện: cùng phiên bản, **cùng** mã nội dung, đang dùng được, xét khi có phần đầu | Kiểm lại tệp trong kho. Còn tốt thì lượt `done`, trang ghi "Gói này đã có trong kho", không phải gửi phần còn lại (xem dưới bảng) |
+| Cùng loại, tên, phiên bản, **cùng** mã nội dung, nhưng thiếu tệp, khoá đã gỡ, đã tới lần xét cuối, hoặc là gói luật | Nhận. Trong giao dịch cuối, dòng cũ thành `removed` và dòng mới có `package_id` mới. Đây là cách cứu gói sau khi mất kho, hoặc sau khi ký lại bằng khoá mới. Gói luật luôn đi đường này, kể cả khi đang dùng được (xem dưới bảng) |
 | Cùng loại, tên, phiên bản, **khác** mã nội dung, kể cả bản đã xoá | `PACKAGE_VERSION_REUSED` (Đ4) |
 | Gói luật có phiên bản nhỏ hơn bản lớn nhất từng nhập của cùng tên, tính cả bản đã xoá nhưng bỏ qua bản mà khoá ký đã gỡ hết | `PACKAGE_NOT_NEWER` |
 | Đã đủ 10 gói Agent, 5 bộ nhận diện, 20 tên gói luật, hoặc 5 phiên bản của tên đó, kể cả gói không dùng được | `PACKAGE_LIMIT`, nhắc xoá bớt |
@@ -303,9 +305,9 @@ Bỏ qua bản có khoá đã gỡ, vì gói giả ký bằng khoá lộ có th�
 
 **Gói luật luôn được nhận lại trọn vẹn**, vì nó chỉ tới 20 MiB và mỗi lần nhập phải là một lần nhập mới. Nếu giữ nguyên dòng cũ thì nhập lại ngay sau khi gỡ ở trang Luật sẽ gặp dòng cũ chưa kịp dọn, và lượt báo kế tiếp xoá luôn gói vừa nhập.
 
-**Kiểm lại trước khi nói "đã có".** Tệp trong kho có thể hỏng hay bị tráo mà cỡ không đổi, và lượt soát kho không băm lại. Nếu chỉ trả "đã có" thì Administrator không có cách nào sửa một gói đang là phiên bản đích. Gói không quá 4 MiB thì phần đầu tiên đã là cả tệp, nên thay luôn. Gói lớn hơn thì phần đầu tiên vẫn được ghi trọn vào `.staging`, lượt chuyển sang `verifying` với `already_stored`, và server băm lại tệp trong kho (khoảng 1 giây mỗi GiB trên NVMe):
+**Kiểm lại trước khi nói "đã có".** Tệp trong kho có thể hỏng hay bị tráo mà cỡ không đổi, và lượt soát kho không băm lại. Nếu chỉ trả "đã có" thì Administrator không có cách nào sửa một gói đang là phiên bản đích. Phần đầu tiên được ghi trọn vào `.staging`, lượt chuyển sang `verifying` với `already_stored`, và server băm lại tệp trong kho (khoảng 1 giây mỗi GiB trên NVMe). Gói không quá 4 MiB cũng vậy, dù phần đầu tiên đã là cả tệp: thay thư mục cần hai lần đổi tên, và Agent hỏi đúng lúc ở giữa thì nhận 404.
 
-- Khớp thì `done`, xoá `.staging`.
+- Khớp thì thêm chữ ký số mới nếu có, `done`, xoá `.staging`. Thư mục của gói không đổi chỗ nên Agent đang tải không thấy gì.
 - Sai, hoặc đọc lỗi đủ 3 lần, thì tệp đó được chuyển vào `.trash` và gói thành `missing`. Phải dời tệp đi, vì lượt soát sau chỉ nhìn cỡ và sẽ tính gói thành dùng được trở lại; đổi tên không cần đọc nên sector hỏng cũng dời được. Lượt bỏ `already_stored` và được xử lý như một gói mới.
 - Trong lúc băm mà gói đổi trạng thái (có người xoá, khoá bị gỡ) thì cũng bỏ `already_stored` và xử lý như một gói mới.
 
@@ -347,6 +349,8 @@ Dòng `removed` giữ mãi, vì Đ4 cần biết phiên bản nào đã dùng. M
 
 **Hai chỗ cùng có thư mục** (volume được chép đè từ bản cũ) thì giữ thư mục đúng mã nội dung và đủ tệp. Nhiều thư mục đều đủ thì ưu tiên thư mục có chữ ký số của khoá đang tin, rồi tới bản ở `.locked`, vì nó dời đi sau. Thư mục được giữ thì đặt lại giờ sửa và quyền như bước 2 của mục 6.2 trước khi về chỗ Agent tải. Thư mục kia có cùng nội dung thì vào `.trash` dưới một tên ngẫu nhiên; khác nội dung hay không đọc được phần đầu thì vào `.locked/<tên ngẫu nhiên>`, vì không biết nó là của ai. Không chỗ nào đủ tệp thì để yên cả hai, gói là `missing`: có thể người vận hành đang chép dở. `.locked/<package_id>` chưa đủ tệp cũng không bị dời chỗ, trừ khi phải khoá gói; trong lúc gói vẫn dùng được từ chỗ khác thì nó được đếm vào `edr_update_unowned_dirs`. Thư mục chưa đủ tệp ở chỗ Agent tải thì phải nhường chỗ khi một chỗ khác có đủ. Không bao giờ `rename` lên một thư mục đang có: Linux từ chối và gói sẽ kẹt ở chỗ cũ.
 
+**Khi phải khoá gói** thì chưa bản nào đang dùng được, nên không bản nào bị xoá. Bản tốt nhất về `.locked/<package_id>`: đủ tệp trước, rồi tới bản có phần đầu đúng mã nội dung. Các bản kia vào `.locked/<tên ngẫu nhiên>` dù cùng nội dung, vì mỗi bản có thể mang chữ ký số khác nhau; mở khoá rồi thì lượt soát xoá bản thừa đủ tệp. Không dời được thư mục khỏi chỗ Agent tải (đĩa lỗi) thì trạng thái giữ nguyên và lượt soát sau làm lại: trang không được ghi "Khoá đã gỡ" khi Agent còn tải được. Gói được mở khoá mà thiếu tệp thì thành `missing`, và thư mục ở lại `.locked/<package_id>` vì đưa về cũng chưa dùng được.
+
 ### 7.2 Xoá
 
 1. Giao dịch 1: khoá kho, đổi sang `removing`, ghi người xoá và mã yêu cầu. Đánh thức vòng báo (mục 8.4).
@@ -372,17 +376,18 @@ Yêu cầu HTTP chờ kết quả tối đa 5 giây, quá thì trả 202 và tra
 
 ### 7.3 Gỡ một khoá
 
-Người vận hành xoá tệp khoá rồi khởi động lại Update Service. Trước khi mở cổng gRPC, dịch vụ kiểm lại chữ ký số của mọi gói chưa `removed`, kể cả gói `missing` và `removing`, và của lượt đang nhận dở:
+Người vận hành xoá tệp khoá rồi khởi động lại Update Service. Trước khi mở cổng gRPC, dịch vụ kiểm lại chữ ký số của mọi gói chưa `removed`, kể cả gói `missing` và `removing`, và của lượt đang nhận hay đang kiểm. Việc này chỉ đọc phần đầu của gói, không băm tệp:
 
 - Gói không còn khoá đang tin nào của đúng loại thành `locked`, kể cả gói mất `package.manifest`. Lượt báo kế tiếp không còn gói đó, nên Agent Management ngừng giao nó.
-- Lượt đang nhận hỏng với `PACKAGE_SIGNATURE`.
+- Lượt đang nhận hỏng với `PACKAGE_SIGNATURE`. Lượt chưa ghi xong phần đầu tiên thì server chưa biết gói ký bằng khoá gì; nó bị từ chối khi phần đó được gửi lại.
+- Lượt đang kiểm cũng hỏng với `PACKAGE_SIGNATURE`. Nếu dịch vụ dừng giữa lúc đổi chỗ và commit (mục 6.2) thì gói của lượt đang ở chỗ Agent tải, nên phải dời đi trước khi mở cổng chứ không chờ tới lượt nó được kiểm.
 - Danh sách khoá đang tin của gói luật được gửi sang Detection engine ở mọi lượt báo. Detection engine lưu danh sách đó và mã khoá của từng gói nó giữ, nên chặn được việc áp dụng cả gói đã rời kho của Update Service. Luật đã áp dụng thì vẫn chạy và trang Luật ghi rõ khoá đã gỡ; luật chỉ đọc sự kiện ở server, và tự tắt cả bộ luật sẽ làm hở việc phát hiện.
 
 **Gỡ xong là khi trang ghi "Khoá đã gỡ" ở các gói đó, không phải khi xoá tệp.** Update Service không chạy lại được (ví dụ PostgreSQL đang dừng) thì gói vẫn đang được phát. Cần chặn ngay thì người vận hành tự dời thư mục của gói ra khỏi volume; dịch vụ chạy lại vẫn ghi "Khoá đã gỡ", theo mã khoá lưu trong dòng.
 
 Agent không biết khoá đã bị gỡ và vẫn tin chữ ký số của nó, nên chỉ ngừng nhập là chưa đủ: phải làm cho Agent không tải được nữa. Máy đã cài rồi thì không tự gỡ; đó là việc của bản Agent kế tiếp.
 
-Đặt lại khoá rồi khởi động thì gói tự trở về. Ký thêm bằng khoá mới (`edr-package sign`) rồi nhập lại cũng được, và nhóm đang nhắm phiên bản đó không phải đặt lại đích, vì Agent Management nhận ra gói theo phiên bản và nội dung (mục 8.1).
+Đặt lại khoá rồi khởi động thì gói tự trở về. Ký thêm bằng khoá mới (`edr-package sign`) rồi nhập lại cũng được: gói bị khoá được thay bằng bản vừa gửi. Nhóm đang nhắm phiên bản đó không phải đặt lại đích, vì Agent Management nhận ra gói theo phiên bản và nội dung (mục 8.1).
 
 **Mất cả ba loại khoá cùng lúc** thường là gắn nhầm thư mục, vì Docker tự tạo thư mục trống khi đường dẫn trên máy chủ không có. Dịch vụ vẫn chạy và khoá mọi gói: tạm ngừng phát nhẹ hơn nhiều so với phát tiếp một gói ký bằng khoá đã lộ, và gắn lại đúng thư mục rồi khởi động là mọi gói trở về. Trang hiện một dòng cảnh báo riêng cho ca này. Compose gắn thư mục khoá với `create_host_path: false` để lỗi lộ ra ngay lúc khởi động.
 
@@ -392,7 +397,7 @@ Chạy lúc khởi động rồi **mỗi 60 giây, ngay trước lượt báo ch
 
 Thứ tự lúc khởi động:
 
-1. Tính lại trạng thái của mọi gói, trừ gói ở chỗ đích của lượt đang `verifying`: chỗ đó có thể vừa đổi mà chưa commit, nên để chính lượt đó làm nốt. Xét lượt `receiving` có còn khoá đang tin không (ticket 06), và đọc phần đầu của mọi thư mục không có dòng để dời ngay thư mục mà không khoá nào đang tin đã ký.
+1. Tính lại trạng thái của mọi gói, trừ gói ở chỗ đích của lượt đang `verifying`: chỗ đó có thể vừa đổi mà chưa commit, nên để chính lượt đó làm nốt. Riêng việc khoá thì xét cả gói đó. Lượt `receiving` hay `verifying` không còn khoá đang tin thì kết thúc (mục 7.3). Đọc phần đầu của mọi thư mục không có dòng để dời ngay thư mục mà không khoá nào đang tin đã ký.
 2. Mở cổng gRPC, bắt đầu vòng báo Detection engine (danh sách khoá đang tin không nên chờ).
 3. Làm nốt lượt `verifying`, rồi nhận lại thư mục không có dòng. Có thể phải băm nhiều GB, nên việc này không giữ dịch vụ ở trạng thái chưa sẵn sàng.
 4. Bắt đầu vòng báo Agent Management, để danh sách đầu tiên không thiếu gói.
@@ -694,7 +699,7 @@ message PackageUpload {
   string name = 13; // Như trên; chỉ gói luật.
   string version = 14; // Như trên.
   string package_id = 15; // Gói trong kho khi DONE.
-  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì gói cũ đã được thay bằng bản vừa gửi.
+  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì server đã nhận trọn gói: tệp trong kho vừa được kiểm lại là tốt, hoặc gói cũ đã được thay bằng bản vừa gửi.
   bool signatures_added = 17; // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
   google.protobuf.Timestamp released_at = 18; // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
   uint32 file_count = 19; // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.
@@ -1296,11 +1301,16 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 
 **Ticket 04 để lại cho ticket 05: đã xong cả bốn việc** (30/12/2026). Hạn 2 giờ và việc xoá lượt cũ quá 30 ngày; nhận lại thư mục ở chỗ đích trước khi phải dời nó đi; dọn phần sót trong `.staging` và `.trash`; bài thử giết tiến trình ở từng bước (ca 9).
 
-**Ticket 05 để lại.** Cả phần soát kho nằm ở `internal/updateservice/sweep.go` và `adopt.go`.
+**Ticket 05 để lại: phần của ticket 06 đã xong** (30/12/2026). Cả phần soát kho nằm ở `internal/updateservice/sweep.go` và `adopt.go`.
 
-- Ticket 06: `settlePackage` là chỗ duy nhất tính trạng thái, và chỗ cần thêm `locked` đã đánh dấu bằng chú thích. Lúc này gói không khoá nào đang tin đã ký thì được để nguyên. Khoá gói phải dùng `Evict`, vì `.locked/<package_id>` có thể đang có bản chép dở. Lượt `receiving` mất khoá mới chỉ bị từ chối ở phần kế tiếp, chưa phải lúc khởi động.
+- Ticket 06, đã xong: `settlePackage` tính cả `locked`; lượt `receiving` mất khoá hỏng ngay lúc khởi động.
 - Ticket 07: vòng báo gọi `Importer.Sweep` trước mỗi lượt và chỉ báo khi hàm trả `nil`. Gói `removing` đã được soát theo `state_before`. Phần của ca 21 về danh mục ở Agent Management chưa thử, vì chưa có vòng báo.
 - Ca 27 cần lab và cần đường tải của ticket 37. Phần mất volume rồi gắn lại đã có ở seam 2 (`TestLostVolumeComesBack`).
+
+**Ticket 06 để lại.**
+
+- Ticket 07: gói `removing` mất khoá vẫn được khoá qua `state_before`, nên thư mục của nó có thể ở `.locked/<package_id>`. Bước 3 của mục 7.2 phải tìm thư mục ở cả hai chỗ. Ca này đã thử với một dòng `removing` do bài thử đặt sẵn.
+- Ticket 22: `Importer.TrustedRuleKeys` trả các mã khoá gói luật đang tin, để điền `trusted_key_ids` của `SyncRulePackages`. Danh sách rỗng cũng phải gửi: nó nghĩa là không khoá nào còn được tin.
 
 Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng phần soát kho và đường tải của Agent; hai ticket này làm song song được.
 
@@ -1328,5 +1338,6 @@ Ngày 29 và 30/12/2026, bằng container tạm, SQL và Protobuf trích thẳng
 
 - **Dừng giữa chừng, bằng mã thật (ticket 05).** Một tiến trình con chạy việc nhập với PostgreSQL thật và bị `SIGKILL` trước từng thao tác ghi đĩa, trước từng câu sửa database và trước, sau từng commit, trong bảy tình huống. Lần nào chạy lại cũng ra kết quả như khi không bị giết: đúng một bản ghi kiểm toán, và đúng một gói đủ tệp, hoặc không gói nào khi gói sai hay lượt bị huỷ. Cắt kết nối trước và sau từng commit cũng vậy. Băm tệp không đổi gì trên đĩa hay trong database, nên giết giữa lúc băm giống giết ngay trước đó.
 - **Đĩa đầy (ticket 05).** Binary thật chạy bằng user 65532 trên một `tmpfs` nhỏ: bị từ chối giữa hai phần khi chạm `MIN_FREE`, rồi khi đĩa hết chỗ thật; dọn xong thì gửi tiếp tới cùng.
+- **Gỡ khoá (ticket 06).** Mọi bài hỏi thẳng một Agent Gateway thật đang đọc cùng thư mục kho. Giết dịch vụ ở từng bước của một lượt nhập rồi gỡ khoá, và giết ở từng bước của lúc khoá gói và lúc mở khoá: lần chạy sau vừa mở cổng là gói chỉ ký bằng khoá đã gỡ trả 404, không tệp nào của gói đã nhập bị mất. Đổi khoá êm: bốn Agent hỏi liên tục trong lúc gói được nhập lại 10 lần và dịch vụ khởi động lại, không lần nào khác 200. Trước khi sửa mục 6.3, gói vừa một phần nhận 404 ở 157 trên 3.871 lần hỏi.
 
 Chưa thử: ca 27, và `lab-restore.sh` với database của Update Service, vì cần lab. Đĩa chậm cũng chưa thử.

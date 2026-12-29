@@ -3,8 +3,8 @@
 // gRPC; Agent tải gói thẳng từ Agent Gateway, không qua đây.
 //
 // Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói, soát
-// kho, xoá gói và báo danh mục cho Agent Management. Khoá gói khi gỡ khoá ký và giao gói luật cho
-// Detection engine là các phần sau.
+// kho, khoá gói khi gỡ khoá ký, xoá gói và báo danh mục cho Agent Management. Giao gói luật cho
+// Detection engine là phần sau.
 package updateservice
 
 import (

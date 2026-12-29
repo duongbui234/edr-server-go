@@ -274,7 +274,10 @@ func TestStuckPackageDoesNotDelayOthers(t *testing.T) {
 			if tt.jam != nil {
 				tt.jam(t, l)
 			}
-			require.NoError(t, i.press(t, id))
+			// Vòng báo đang tự chạy, nên câu từ chối có thể tới trước khi press kịp thấy "Đang xoá".
+			if err := i.press(t, id); status.Code(err) != codes.FailedPrecondition {
+				require.NoError(t, err)
+			}
 			i.store(t, fresh)
 			// Trần là hạn 5 giây của một lời gọi, cộng thời gian chạy của máy đang bận.
 			require.Eventually(t, func() bool { _, ok := host.catalog(t)["content/2.0.0"]; return ok }, 15*time.Second, 50*time.Millisecond)
@@ -377,75 +380,203 @@ func TestRemovalMeetsAnOngoingReimport(t *testing.T) {
 	}
 }
 
-// TestRemovalPressedBeforeTheSwapIsFinished (06.20 mục 15, ca 12c): dịch vụ chết sau khi đã đổi chỗ gói
-// nhập lại nhưng trước khi ghi database; chạy lại thì có người bấm Xoá trước khi lượt đó được làm nốt. Gói
-// không được thành "Thiếu tệp".
+// TestRemovalPressedBeforeTheSwapIsFinished (06.20 mục 15, ca 12c): nhập lại một gói, dịch vụ chết sau khi
+// đã đổi chỗ nhưng trước khi ghi database; chạy lại thì gói đã sang "Đang xoá" trước khi lượt đó được làm
+// nốt. Lượt nhập bị từ chối, và kho phải trở về đúng như trước lượt đó: gói đang đủ tệp thì vẫn đủ tệp.
 func TestRemovalPressedBeforeTheSwapIsFinished(t *testing.T) {
 	t.Parallel()
-	reimport := story{
-		name: "nhập lại gói một phần",
-		prepare: func(t *testing.T, s *stage) {
-			// Gói nằm gọn trong một phần thì server nhận trọn rồi thay bản cũ, thay vì chỉ băm lại.
-			_, s.file = agentPackage(t, "1.0.0", 1, s.signingKey(t, "agent/k1.pem"))
-			service := s.start(t, serving{})
-			s.ids = []string{s.sender(service.client).store(t, s.file).GetPackageId()}
-			service.stop()
+	tests := []struct {
+		name  string // Tên ca.
+		dir   string // Thư mục của gói trong kho.
+		state string // Tình trạng của dòng sau khi lượt nhập bị từ chối.
+		// build trả tệp .edrpkg; harm phá gói trong kho trước khi nhập lại, nil là để nguyên.
+		build func(t *testing.T, s *stage) []byte
+		harm  func(t *testing.T, s *stage)
+	}{
+		{
+			// Gói luật là loại duy nhất bị thay trong lúc đang dùng được. Hiện chưa xoá được gói luật nên bài
+			// tự đặt dòng; ticket 23 thêm phần câu trả lời của Detection engine.
+			name: "gói luật đang dùng", dir: "rules/windows-co-ban/3.0.0", state: "removing/available",
+			build: func(t *testing.T, s *stage) []byte {
+				return newDraft(t, packagecontract.KindRules, "3.0.0", part{packagecontract.RulesFileName, []byte("luật")}).sign(t, s.signingKey(t, "rules/k3.pem"))
+			},
 		},
-		drive: deliverAll,
+		{
+			name: "gói Agent đang thiếu tệp", dir: "agent/1.0.0", state: "removing/missing",
+			build: func(t *testing.T, s *stage) []byte {
+				_, file := agentPackage(t, "1.0.0", 1, s.signingKey(t, "agent/k1.pem"))
+				return file
+			},
+			harm: func(t *testing.T, s *stage) { require.NoError(t, os.Remove(s.at("agent/1.0.0/edrdrv.sys"))) },
+		},
 	}
-	s := reimport.newStage(t)
-	kill := 0
-	for n, step := range s.runUntil(t, 0, func(i importer) error { return reimport.drive(t, i, s) }).steps {
-		if strings.Contains(step, "-> agent/1.0.0") {
-			kill = n + 2 // Bước ngay sau lần đổi chỗ, tính từ 1.
-		}
-	}
-	require.NotZero(t, kill)
-
-	for name, inUse := range map[string]bool{"được xoá": false, "đang có nhóm dùng": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s, host := reimport.newStage(t), newCatalogHost(t)
-			whole := s.tree(t)
-			require.True(t, s.runUntil(t, kill, func(i importer) error { return reimport.drive(t, i, s) }).killed)
-			if inUse {
-				host.use(packagecontract.KindAgent, "1.0.0", false, target)
+			reimport := story{
+				prepare: func(t *testing.T, s *stage) {
+					s.file = tt.build(t, s)
+					service := s.start(t, serving{})
+					s.ids = []string{s.sender(service.client).store(t, s.file).GetPackageId()}
+					if tt.harm != nil {
+						tt.harm(t, s)
+						service.sweep(t)
+					}
+					service.stop()
+					s.want = s.tree(t)
+				},
+				drive: deliverAll,
 			}
-			i := s.sender(s.serve(t, serving{idle: true})) // Lượt nhập vẫn đứng ở "đang kiểm".
-			require.NoError(t, i.press(t, s.ids[0]))
+			s, kill := reimport.newStage(t), 0
+			for n, step := range s.runUntil(t, 0, func(i importer) error { return reimport.drive(t, i, s) }).steps {
+				if strings.Contains(step, "-> "+tt.dir) {
+					kill = n + 2 // Bước ngay sau lần đổi chỗ, tính từ 1.
+				}
+			}
+			require.NotZero(t, kill)
 
-			service := s.start(t, serving{catalog: host.client(t), byHand: true})
-			i = s.sender(service.client)
+			s = reimport.newStage(t)
+			lost := len(s.audit(t, "package.missing"))
+			require.True(t, s.runUntil(t, kill, func(i importer) error { return reimport.drive(t, i, s) }).killed)
+			s.startRemoving(t, s.ids[0])
+			service := s.start(t, serving{})
+			i := s.sender(service.client)
+			u := i.settled(t, s.upload)
+			require.Equal(t, string(contract.ReasonRemoving), u.GetErrorCode())
 			service.sweep(t)
-			s.requireTree(t, whole)
-			require.Equal(t, removing, i.find(t, "1.0.0").GetState())
-			service.round(t)
-			require.Empty(t, s.audit(t, "package.missing"), "gói chưa bao giờ thiếu tệp")
-			if inUse {
-				require.Equal(t, available, i.find(t, "1.0.0").GetState())
-				s.requireTree(t, whole)
-				return
-			}
-			require.Empty(t, i.livePackages(t))
-			s.requireTree(t, map[string]string{})
+			s.requireTree(t, s.want)
+			require.Equal(t, tt.state, s.rowState(t, s.ids[0]))
+			require.Len(t, s.audit(t, "package.missing"), lost, "không gói nào mất thêm tệp")
 		})
 	}
 }
 
-// removalStories là các việc xoá mà dịch vụ có thể bị dừng ở giữa. Agent Management chạy suốt.
+// TestLockedPackageCanBeRemoved (06.20 mục 7.2 và 7.3): gói bị khoá nằm ở .locked, không có trong danh mục,
+// và vẫn xoá được. Agent Management nói đang dùng thì gói trở về .locked chứ không về chỗ Agent tải: Agent
+// vẫn tin khoá đã lộ nên không được thấy nó dù chỉ một lúc. Như vậy cả khi khoá bị gỡ giữa lúc đang xoá.
+func TestLockedPackageCanBeRemoved(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string // Tên ca.
+		early bool   // Bấm Xoá trước khi khoá bị gỡ, lúc Agent Management đang dừng.
+		inUse bool   // Gói đang là phiên bản đích.
+	}{
+		{"xoá gói bị khoá", false, false},
+		{"xoá gói bị khoá đang là đích", false, true},
+		{"khoá bị gỡ khi đang xoá", true, false},
+		{"khoá bị gỡ khi đang xoá gói đang là đích", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			l, host := newLab(t), newCatalogHost(t)
+			_, file := agentPackage(t, "1.0.0", 1, l.signingKey(t, "agent/k1.pem"))
+			fresh := newDraft(t, packagecontract.KindAgent, "1.1.0", part{"a.bin", noise(2, 700)}).sign(t, l.signingKey(t, "agent/k2.pem"))
+			how := serving{catalog: host.client(t), byHand: true}
+			service, agent := l.start(t, how), l.startDownloader(t)
+			i := newImporter(service.client)
+			id := i.store(t, file).GetPackageId()
+			i.store(t, fresh)
+			service.round(t)
+			require.True(t, host.has(t, "agent/1.0.0", "agent/1.1.0"))
+			if tt.inUse {
+				host.use(packagecontract.KindAgent, "1.0.0", false, target)
+			}
+			if tt.early {
+				require.NoError(t, i.press(t, id))
+			}
+			service.stop()
+			l.revoke(t, "agent/k1.pem")
+			if tt.early {
+				host.stop()
+			}
+			service = l.start(t, how)
+			i.client = service.client
+			agent.requireGone(t, "1.0.0", "edr-agent.msi", "edrdrv.sys")
+			if tt.early {
+				require.Equal(t, "removing/locked", l.rowState(t, id))
+				host.start(t)
+			}
+			// Báo mà không ai trả lời việc xoá thì phiên bản này cũng phải rời danh mục.
+			if !tt.early {
+				service.round(t)
+				require.True(t, host.has(t, "agent/1.1.0"), "gói bị khoá không chọn làm đích được")
+				require.NoError(t, i.press(t, id))
+			}
+			service.round(t)
+			agent.requireGone(t, "1.0.0", "edr-agent.msi", "edrdrv.sys")
+			agent.requireDownloads(t, "1.1.0")
+			require.True(t, host.has(t, "agent/1.1.0"))
+			rows := l.audit(t, "package.remove")
+			require.Len(t, rows, 1)
+			if !tt.inUse {
+				require.Equal(t, "success", rows[0].Outcome)
+				require.Len(t, i.livePackages(t), 1)
+				require.Len(t, l.tree(t), 2, "chỉ còn gói kia; .locked và .trash đều trống")
+				return
+			}
+			require.Equal(t, contract.ReasonPackageInUse, rows[0].Reason)
+			require.Equal(t, contract.ReasonPackageInUse, i.find(t, "1.0.0").GetRemoveError())
+			require.Equal(t, "locked", l.rowState(t, id))
+			kept := l.tree(t)
+			for _, name := range []string{"edr-agent.msi", "edrdrv.sys", packagecontract.ManifestFileName} {
+				require.Contains(t, kept, ".locked/"+id+"/"+name)
+			}
+			// Đặt lại khoá thì gói trở lại dùng được, đủ tệp.
+			service.stop()
+			l.trust(t, "agent/k1.pem")
+			service = l.start(t, how)
+			i.client = service.client
+			service.round(t)
+			require.Equal(t, available, i.find(t, "1.0.0").GetState())
+			agent.requireDownloads(t, "1.0.0")
+			require.True(t, host.has(t, "agent/1.0.0", "agent/1.1.0"))
+		})
+	}
+}
+
+// TestRemovingALockedPackageSparesStrangers: chỗ Agent tải của một gói bị khoá không thuộc về gói đó. Thứ
+// người vận hành đang chép vào đó mà chưa có phần đầu thì không bị xoá theo gói.
+func TestRemovingALockedPackageSparesStrangers(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newCatalogHost(t)
+	_, file := agentPackage(t, "1.0.0", 1, l.signingKey(t, "agent/k1.pem"))
+	how := serving{catalog: host.client(t), byHand: true}
+	service := l.start(t, how)
+	i := newImporter(service.client)
+	id := i.store(t, file).GetPackageId()
+	service.stop()
+	l.revoke(t, "agent/k1.pem")
+	service = l.start(t, how)
+	i.client = service.client
+	l.put(t, "agent/1.0.0", part{"a.bin", []byte("đang chép dở")})
+	service.removeNow(t, i, "1.0.0")
+	require.Equal(t, map[string]string{"agent/1.0.0/a.bin": hexSum([]byte("đang chép dở"))}, l.tree(t))
+	require.Equal(t, "removed", l.rowState(t, id))
+}
+
+// removalStories là các việc xoá mà dịch vụ có thể bị dừng ở giữa. Agent Management chạy suốt. Mỗi việc chạy
+// với gói đang dùng được và với gói bị khoá, vì thư mục của hai loại nằm ở hai chỗ khác nhau.
 func removalStories() []story {
-	// stored nhập trước hai gói, 1.0.0 sắp bị xoá và 1.1.0 phải còn nguyên.
-	stored := func(t *testing.T, s *stage) {
+	// prepare nhập trước hai gói, 1.0.0 sắp bị xoá và 1.1.0 phải còn nguyên. lockFirst thì gỡ khoá ký của
+	// 1.0.0 trước.
+	prepare := func(t *testing.T, s *stage, lockFirst bool) {
 		t.Helper()
 		s.host = newCatalogHost(t)
-		key := s.signingKey(t, "agent/k1.pem")
+		_, doomed := agentPackage(t, "1.0.0", 1, s.signingKey(t, "agent/k1.pem"))
+		_, other := agentPackage(t, "1.1.0", 2, s.signingKey(t, "agent/k2.pem"))
 		service := s.start(t, s.serving(t))
-		for n, version := range []string{"1.0.0", "1.1.0"} {
-			_, file := agentPackage(t, version, byte(n), key)
+		for _, file := range [][]byte{doomed, other} {
 			s.ids = append(s.ids, s.sender(service.client).store(t, file).GetPackageId())
 		}
 		service.round(t)
 		service.stop()
+		if lockFirst {
+			s.revoke(t, "agent/k1.pem")
+			service = s.start(t, s.serving(t))
+			service.round(t)
+			service.stop()
+		}
 		s.want = s.tree(t)
 	}
 	// press bấm Xoá. Đang xoá, hay đã xoá xong ở lần trước, thì không còn gì để bấm.
@@ -456,14 +587,19 @@ func removalStories() []story {
 		}
 		return i.press(t, s.ids[0])
 	}
-	return []story{
-		{
-			name: "xoá gói",
+	var out []story
+	for name, lockFirst := range map[string]bool{"xoá gói": false, "xoá gói bị khoá": true} {
+		before, catalogued := available, []string{"agent/1.0.0", "agent/1.1.0"} // Khi việc xoá bị từ chối.
+		if lockFirst {
+			before, catalogued = locked, catalogued[1:]
+		}
+		out = append(out, story{
+			name: name,
 			prepare: func(t *testing.T, s *stage) {
-				stored(t, s)
-				for name := range s.want {
-					if strings.HasPrefix(name, "agent/1.0.0/") {
-						delete(s.want, name)
+				prepare(t, s, lockFirst)
+				for file := range s.want {
+					if !strings.HasPrefix(file, "agent/1.1.0/") {
+						delete(s.want, file)
 					}
 				}
 			},
@@ -476,23 +612,23 @@ func removalStories() []story {
 				require.Len(t, rows, 1)
 				require.Equal(t, []string{"success", s.who.GetUserId()}, []string{rows[0].Outcome, rows[0].ActorID})
 			},
-		},
-		{
-			name: "xoá gói đang là đích",
+		}, story{
+			name: name + " đang là đích",
 			prepare: func(t *testing.T, s *stage) {
-				stored(t, s)
+				prepare(t, s, lockFirst)
 				s.host.use(packagecontract.KindAgent, "1.0.0", false, target)
 			},
 			drive: press,
 			check: func(t *testing.T, i importer, s *stage) {
-				require.Equal(t, map[string]updatev1.PackageState{"1.0.0": available, "1.1.0": available}, i.states(t))
-				require.True(t, s.host.has(t, "agent/1.0.0", "agent/1.1.0"))
+				require.Equal(t, map[string]updatev1.PackageState{"1.0.0": before, "1.1.0": available}, i.states(t))
+				require.True(t, s.host.has(t, catalogued...))
 				rows := s.audit(t, "package.remove")
 				require.Len(t, rows, 1)
 				require.Equal(t, contract.ReasonPackageInUse, rows[0].Reason)
 			},
-		},
+		})
 	}
+	return out
 }
 
 // TestRemovalHidesADirectoryItCannotDelete (06.20 mục 7.4): thư mục gói do user khác sở hữu thì dịch vụ chỉ

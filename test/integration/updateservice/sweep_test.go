@@ -168,9 +168,7 @@ func TestUnreadableFileIsReplacedByReimport(t *testing.T) {
 			l.requireTree(t, before)
 			service.sweep(t)
 			require.Equal(t, available, i.states(t)["1.0.0"])
-			if size > partBytes { // Gói vừa một phần đã nằm đủ ở server nên thay luôn, không qua "Thiếu tệp".
-				require.Equal(t, "a.bin", l.audit(t, "package.missing")[0].Details["detail"])
-			}
+			require.Equal(t, "a.bin", l.audit(t, "package.missing")[0].Details["detail"])
 		})
 	}
 }

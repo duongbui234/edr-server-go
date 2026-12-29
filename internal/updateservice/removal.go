@@ -215,13 +215,13 @@ func (i *Importer) finishRemoval(ctx context.Context, r removal, busy store.Dir)
 // Bản chính nhận tên .trash/<package_id>, là chỗ lượt soát tìm khi giao dịch này không commit được.
 // Thư mục ở chỗ Agent tải mà đọc được phần đầu và thấy nội dung khác thì không phải của gói này: để
 // nguyên cho lượt soát xét. Không đọc được phần đầu thì vẫn dời, vì chỗ đó thuộc về gói này và để lại
-// thì không ai dọn.
+// thì không ai dọn; riêng gói bị khoá không có gì ở đó, nên thứ không đọc được là của người khác.
 //
 // Trả các thư mục chờ xoá hẳn; *store.Error khi không dời được.
 func (i *Importer) clearOut(ctx context.Context, live livePackage) ([]store.Dir, error) {
-	from := []store.Dir{live.home(), store.Locked(live.ID)}
-	if live.condition() == stateLocked {
-		from[0], from[1] = from[1], from[0] // Gói bị khoá thì bản chính nằm ở .locked.
+	from, isLocked := []store.Dir{live.home(), store.Locked(live.ID)}, live.condition() == stateLocked
+	if isLocked {
+		from[0], from[1] = from[1], from[0] // Bản chính nằm ở .locked.
 	}
 	main := store.Trash(live.ID)
 	left, err := i.files.Exists(main) // Còn sót từ lần xoá trước; lượt soát thấy nó không đủ tệp nên để yên.
@@ -241,8 +241,8 @@ func (i *Importer) clearOut(ctx context.Context, live livePackage) ([]store.Dir,
 			continue
 		}
 		if dir == live.home() {
-			if header, err := i.files.Header(dir); err == nil && !live.owns(header) {
-				i.log.WarnContext(ctx, "chỗ của gói sắp xoá đang có một gói khác nội dung, để lại cho lượt soát", "dir", string(dir))
+			if header, err := i.files.Header(dir); err == nil && !live.owns(header) || err != nil && isLocked {
+				i.log.WarnContext(ctx, "chỗ của gói sắp xoá đang có một thư mục không phải của nó, để lại cho lượt soát", "dir", string(dir))
 				continue
 			}
 		}

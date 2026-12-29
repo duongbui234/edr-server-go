@@ -155,6 +155,16 @@ test("Chi tiết một gói mở và đóng được bằng bàn phím", async (
   await expect(open).toBeFocused();
 });
 
+// Dòng của gói còn nhớ một khoá đang tin nhưng tệp trong kho không có chữ ký số đó: chỉ khoá ấy được ghi chú.
+test("Chi tiết gói bị khoá nói tệp trong kho thiếu chữ ký số nào", async ({ page }) => {
+  const [trusted] = emptyStore.trusted_keys[0].key_ids, removed = "fedcba9876543210";
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, packages: [stored({ state: "locked", key_ids: [removed, trusted] })] } }));
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Xem chi tiết Gói Agent 1.10.0" }).click();
+  await expect(page.getByRole("dialog", { name: "Gói Agent 1.10.0" }).getByRole("definition").nth(1))
+    .toHaveText(`${removed}${trusted}Tệp trong kho thiếu chữ ký số này, hãy nhập lại.`);
+});
+
 const partBytes = 4 * 1024 ** 2; // Cỡ mỗi phần, 06.20 mục 6.1.
 const uploadId = "0b9b8f0e-3a55-4d4e-9d0a-6f1d3f6a7c11";
 const packageFile = { name: "agent-1.1.0.edrpkg", mimeType: "application/octet-stream", buffer: Buffer.alloc(partBytes * 2 + 100, 7) };

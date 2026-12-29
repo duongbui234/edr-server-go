@@ -537,7 +537,7 @@ func (st story) finish(t *testing.T, service *running, i importer, s *stage) {
 // TestKilledServiceFinishesTheJobAfterRestart giết dịch vụ ở từng bước của từng câu chuyện.
 func TestKilledServiceFinishesTheJobAfterRestart(t *testing.T) {
 	t.Parallel()
-	for _, st := range slices.Concat(stories(), removalStories()) {
+	for _, st := range slices.Concat(stories(), revocationStories(), removalStories()) {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			run := func(t *testing.T, kill int) ending {
@@ -601,7 +601,7 @@ func TestFileDamagedWhileTheServiceIsDown(t *testing.T) {
 // PostgreSQL chưa nhận được COMMIT lẫn khi đã ghi xong. Dịch vụ không khởi động lại.
 func TestLostCommitAnswerDoesNotRepeatTheJob(t *testing.T) {
 	t.Parallel()
-	for _, st := range slices.Concat(stories(), removalStories()) {
+	for _, st := range slices.Concat(stories(), revocationStories(), removalStories()) {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			// run chạy trọn câu chuyện, đứt ở lần commit thứ n theo kiểu how. Trả số lần commit.
