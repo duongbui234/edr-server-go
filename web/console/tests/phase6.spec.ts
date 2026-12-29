@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page, type Request } from "@playwright/test";
-import { auditRows, compose, login, newUser, tabTo } from "./lab";
+import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { auditRows, compose, login, newUser, tabTo, writeHeaders } from "./lab";
 
 // Ca Web Console của Phase 6 trên lab thật, chạy qua make lab-console, sau phase5.spec.ts.
 
@@ -27,6 +27,12 @@ async function storeCall(page: Page, action: () => Promise<unknown>): Promise<st
     action(), // Chạy sau khi hai bộ chờ đã gắn, để không lỡ sự kiện tới sớm.
   ]);
   return result;
+}
+
+// logout đóng phiên Administrator của context: IAM giữ tối đa 3 phiên mỗi tài khoản, nên mỗi ca đăng xuất ở cuối.
+async function logout(context: BrowserContext, baseURL: string) {
+  const headers = await writeHeaders(context, new URL(baseURL).origin);
+  expect((await context.request.post("/api/v1/auth/logout", { headers })).status()).toBe(204);
 }
 
 // Phiếu 03: kho còn trống. Đi hết đường Console → API Gateway → Update Service, với khoá công khai do lab tự sinh.
@@ -84,6 +90,7 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
   } finally {
     await compose(["start", "update-service"]); // Ca hỏng giữa chừng cũng không để dịch vụ dừng cho ca sau.
     for (const { context: own } of people) await own.close();
+    await logout(context, baseURL!);
   }
 });
 
@@ -92,6 +99,8 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
 test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi gửi tiếp, xem bằng Read-only", async ({ page, context, browser, baseURL }) => {
   test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
   test.setTimeout(300_000);
+  await page.clock.install(); // Để chạy nhanh qua các lần chờ gửi lại; ngoài lúc đó đồng hồ chạy như thật.
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
   const work = await mkdtemp(join(tmpdir(), "edr-goi-")); // Tệp vào và gói ra của package-tool.
   // build đóng một gói Agent phiên bản version, ký bằng khoá của loại key, rồi trả đường dẫn tệp trên máy chạy test.
   const build = async (version: string, key: "agent" | "rules") => {
@@ -110,8 +119,6 @@ test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi g�
   try {
     await writeFile(join(work, "agent.exe"), randomBytes(30 * 1024 ** 2)); // Tám phần: đủ để ngắt mạng ở giữa.
     const good = await build("1.1.0", "agent"), wrongKey = await build("1.2.0", "rules"), interrupted = await build("1.3.0", "agent");
-    await page.clock.install(); // Để chạy nhanh qua các lần chờ gửi lại; ngoài lúc đó đồng hồ chạy như thật.
-    await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
     await page.getByRole("link", { name: "Gói cập nhật", exact: true }).click();
 
     await pick("Nhập gói", good);
@@ -165,5 +172,6 @@ test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi g�
   } finally {
     await reader?.context.close();
     await rm(work, { recursive: true, force: true });
+    await logout(context, baseURL!);
   }
 });

@@ -96,7 +96,7 @@ function PackageStoreDetail({ store, reload, onImporting }: {
       <dt className="text-muted-foreground">Phiên bản EDR Server</dt><dd>{store.server_version}</dd>
       <dt className="text-muted-foreground">Chỗ trống của kho</dt>
       <dd>{sizeText(store.free_bytes)} (phải còn ít nhất {sizeText(store.min_free_bytes)} sau khi nhập)</dd>
-      <dt className="text-muted-foreground">Số gói tối đa</dt>
+      <dt className="text-muted-foreground">Số gói</dt>
       <dd>{packageCountTexts(store, canImport).map((text) => <span key={text} className="block">{text}</span>)}</dd>
     </dl>
     {canImport && <PackageImport store={store} reload={reload} onBusy={onImporting} />}

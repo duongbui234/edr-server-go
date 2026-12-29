@@ -167,7 +167,7 @@ function UploadPanel({ upload, title, heading, children }: {
     </p>}
     <div className="flex items-center gap-3 text-sm">
       <div role="progressbar" aria-label="Tiến độ gửi gói" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
-        className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+        className="h-2 flex-1 overflow-hidden rounded-full bg-border">
         <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
       <span className="tabular-nums">{upload.state === "verifying" ? "Đang kiểm" : `${percent}%`}</span>
