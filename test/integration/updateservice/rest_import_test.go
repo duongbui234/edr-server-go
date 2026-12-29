@@ -217,3 +217,73 @@ func TestUploadWaitsForIdentityAccess(t *testing.T) {
 	require.True(t, l.eventually(t, func() bool { return c.part(t, admin, id, partBytes, file[partBytes:]).status == http.StatusOK }))
 	c.settled(t, l, admin, id, "done")
 }
+
+// remove bấm nút Xoá gói id trên Console: một yêu cầu DELETE không có thân.
+func (c console) remove(t *testing.T, who account, id string) reply {
+	t.Helper()
+	return c.call(t, who, http.MethodDelete, "/packages/"+id, "")
+}
+
+// TestPackageRemovalOverHTTP (06.20 mục 15, ca 24 phần xoá) đi hết đường của nút Xoá: HTTPS → quyền ở
+// Identity & Access → Update Service → Agent Management. Hai vai trò kia, Administrator chỉ được cấp vài
+// nhóm và yêu cầu thiếu CSRF đều bị từ chối, và kho không đổi. Rồi mỗi kết quả một mã HTTP: đang dùng 409, Agent
+// Management dừng 202, xoá xong 204, không còn 404, gói luật 409.
+func TestPackageRemovalOverHTTP(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newCatalogHost(t)
+	_, file := agentPackage(t, "1.0.0", 1, l.signingKey(t, "agent/k1.pem"))
+	rules := newDraft(t, packagecontract.KindRules, "3.0.0", part{packagecontract.RulesFileName, []byte("luật")}).sign(t, l.signingKey(t, "rules/k3.pem"))
+	service := l.start(t, serving{catalog: host.client(t)})
+	i := newImporter(service.client)
+	id, ruleID := i.store(t, file).GetPackageId(), i.store(t, rules).GetPackageId()
+	l.requireCatalog(t, host, "agent/1.0.0")
+	kept := l.tree(t)
+	c := startConsole(t, service.client)
+	admin := c.login(t, "primary", "permanent-password")
+
+	for username, role := range map[string]string{"phan-tich": auth.RoleSOCAnalyst, "chi-xem": auth.RoleReadOnly} {
+		c.remove(t, c.createUser(t, admin, username, role), id).requireCode(t, http.StatusForbidden, auth.Forbidden)
+		require.Equal(t, 1, c.denials(t, username), "Identity & Access ghi lần thiếu quyền")
+	}
+	require.Empty(t, l.audit(t, "package.remove"), "hai lần đó không tới Update Service")
+	limited := c.createUser(t, admin, "mot-nhom", auth.RoleAdministrator)
+	_, err := c.iam.ExecContext(t.Context(), `INSERT INTO iam_user_group_scope (user_id, group_id)
+		SELECT id, gen_random_uuid() FROM iam_users WHERE username = 'mot-nhom'`)
+	require.NoError(t, err)
+	c.remove(t, limited, id).requireCode(t, http.StatusForbidden, auth.Forbidden)
+	forged := admin
+	forged.csrf = "sai"
+	c.remove(t, forged, id).requireCode(t, http.StatusForbidden, auth.CSRFInvalid)
+	c.remove(t, account{}, id).requireCode(t, http.StatusUnauthorized, auth.SessionInvalid)
+	c.remove(t, admin, ruleID).requireCode(t, http.StatusConflict, contract.ReasonRemoveUnsupported)
+	host.use(packagecontract.KindAgent, "1.0.0", false, target)
+	c.remove(t, admin, id).requireCode(t, http.StatusConflict, contract.ReasonPackageInUse)
+	page := c.call(t, admin, http.MethodGet, "/packages", "").body
+	require.Contains(t, page, `"remove_error":"`+contract.ReasonPackageInUse+`"`)
+	require.Contains(t, page, `"uses":["target"]`)
+	require.Equal(t, kept, l.tree(t), "mọi lần từ chối ở trên không đụng vào kho")
+
+	host.use(packagecontract.KindAgent, "1.0.0", false)
+	host.stop()
+	waiting := c.remove(t, admin, id)
+	require.Equal(t, http.StatusAccepted, waiting.status, waiting.body)
+	require.JSONEq(t, `{"state":"removing"}`, waiting.body)
+	require.Contains(t, c.call(t, admin, http.MethodGet, "/packages", "").body, `"state":"removing"`)
+	host.start(t)
+	// Bấm lại khi đang xoá là chờ tiếp. gRPC có thể còn đang chờ để nối lại, nên lần bấm đầu vẫn có thể là 202;
+	// vòng báo chạy song song có thể xoá xong trước cả lần bấm, khi đó là 404.
+	require.True(t, l.eventually(t, func() bool {
+		return c.remove(t, admin, id).status != http.StatusAccepted
+	}))
+	c.remove(t, admin, id).requireCode(t, http.StatusNotFound, "NOT_FOUND")
+	// Lượt nhập đã mang gói đó vào thì vẫn nhớ nó ở package_id; chỉ danh sách gói không còn dòng nào.
+	require.NotContains(t, c.call(t, admin, http.MethodGet, "/packages", "").body, `"id":"`+id+`"`)
+	require.NotContains(t, fmt.Sprint(l.tree(t)), "agent/1.0.0")
+	require.False(t, host.has(t, "agent/1.0.0"))
+
+	// Mọi thứ đang chạy thì một lần bấm là xong.
+	again := i.store(t, file).GetPackageId()
+	done := c.remove(t, admin, again)
+	require.Equal(t, http.StatusNoContent, done.status, done.body)
+	require.Empty(t, done.body)
+}

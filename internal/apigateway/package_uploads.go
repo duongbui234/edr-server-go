@@ -232,6 +232,10 @@ var packageConflicts = map[string]string{
 	packages.ReasonUploadClosed: "Lượt nhập này đã kết thúc hoặc đang được kiểm.",
 	packages.ReasonUploadOffset: "Phần vừa gửi không nối tiếp chỗ server đã nhận.",
 	packages.ReasonStoreFull:    "Kho gói không đủ chỗ trống. Dọn đĩa rồi gửi tiếp; phần đã gửi vẫn còn.",
+	// Ba mã của việc xoá gói (packages.go).
+	packages.ReasonPackageInUse:      "Gói đang được dùng nên chưa xoá được.",
+	packages.ReasonCatalogRejected:   "Agent Management không nhận yêu cầu xoá gói này. Xem log của Update Service.",
+	packages.ReasonRemoveUnsupported: "Chưa xoá được gói luật từ trang này.",
 }
 
 // writePackageError đổi lỗi của Update Service sang mã HTTP của mục 9.5. Mã chưa biết và lỗi

@@ -138,6 +138,7 @@ var routeActions = map[string]string{
 	"POST " + integrations.IocSourcePullPath:    integrations.IntegrationsWrite, // Áp hoặc bỏ bản kéo chờ xác nhận.
 	// Kho gói cập nhật (06.20 mục 9.5). Update Service còn đòi phạm vi toàn bộ nhóm ở các tuyến packages.write.
 	"GET " + packages.PackagesPath:             packages.PackagesRead,  // Danh sách gói, khoá đang tin, chỗ trống.
+	"DELETE " + packages.PackagePath:           packages.PackagesWrite, // Xoá một gói; Agent Management quyết có xoá được không.
 	"POST " + packages.PackageUploadsPath:      packages.PackagesWrite, // Mở lượt nhập gói; tuyến ghi nên Check đòi Origin và CSRF.
 	"PUT " + packages.PackageUploadContentPath: packages.PackagesWrite, // Gửi một phần; cũng dời hạn không hoạt động của phiên.
 	"GET " + packages.PackageUploadPath:        packages.PackagesWrite, // Tiến độ một lượt: có tên người và tên tệp nên không cho người chỉ xem.

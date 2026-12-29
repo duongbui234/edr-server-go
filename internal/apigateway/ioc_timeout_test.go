@@ -14,9 +14,11 @@ import (
 )
 
 // Chỉ hai RPC mang tệp lớn được 20 giây: nhập tệp IoC và gửi một phần của gói cập nhật (LLD
-// 06.20 mục 9.5). Mọi RPC khác giữ hạn của kết nối.
+// 06.20 mục 9.5). Xoá gói được 8 giây, vì Update Service chờ kết quả tới 5 giây rồi mới trả lời.
+// Mọi RPC khác giữ hạn của kết nối.
 func TestRPCTimeoutGivesOnlyUploadsLonger(t *testing.T) {
 	require.Equal(t, 20*time.Second, rpcTimeout(updatev1.PackageAdminService_AppendUpload_FullMethodName, packageRPCTimeout))
+	require.Equal(t, 8*time.Second, rpcTimeout(updatev1.PackageAdminService_RemovePackage_FullMethodName, packageRPCTimeout))
 	require.Equal(t, packageRPCTimeout, rpcTimeout(updatev1.PackageAdminService_BeginUpload_FullMethodName, packageRPCTimeout))
 	require.Equal(t, 20*time.Second, rpcTimeout(dev1.DetectionEngineService_ImportIocList_FullMethodName, ruleRPCTimeout))
 	require.Equal(t, ruleRPCTimeout, rpcTimeout(dev1.DetectionEngineService_ListIocLists_FullMethodName, ruleRPCTimeout))
