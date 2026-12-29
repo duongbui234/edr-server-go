@@ -12,6 +12,9 @@ deploy/compose/.env
 /.lab/
 # Lưới an toàn cho khoá riêng ghi nhầm chỗ khác.
 *.key
+# Khoá ký gói do "edr-package keygen" sinh, và các gói nó đóng (tới 1 GB).
+private.pem
+*.edrpkg
 # Tệp trạng thái của agent giả lập: chứa khoá riêng của agent.
 *.db
 *.db-wal
