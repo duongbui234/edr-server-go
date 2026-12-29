@@ -267,8 +267,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 
 	duration, compact, rejected := newScanDuration(), newCompactCounter(), newRejectedCounter()
-	applied := newSourceApplyDuration()
-	for _, c := range append(book.Collectors(), duration, compact, rejected, applied, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
+	sourceApply, packageApply := newSourceApplyDuration(), newPackageApplyDuration()
+	for _, c := range append(book.Collectors(), duration, compact, rejected, sourceApply, packageApply, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
 		if err := rt.Metrics.Register(c); err != nil {
 			return fmt.Errorf("đăng ký số đo: %w", err)
 		}
@@ -303,7 +303,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if created {
 		rt.Log.Info("đã tạo luật Tình trạng phát hiện", "rule_id", ledger.HealthRuleID)
 	}
-	server := NewGRPCServer(book, store.Horizon, time.Now, inbound, recorder, rt.Log, applied)
+	server := NewGRPCServer(book, store.Horizon, time.Now, inbound, recorder, rt.Log, Timings{SourceApply: sourceApply, PackageApply: packageApply})
 	// Cổng gRPC dừng bất thường thì các vòng nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()

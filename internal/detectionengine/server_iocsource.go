@@ -42,7 +42,7 @@ func (s *server) ApplySourceIocList(stream grpc.ClientStreamingServer[dev1.Apply
 	if err != nil {
 		return s.sourceFailure(ctx, delivery.Source, err)
 	}
-	s.applied.Observe(s.now().Sub(started).Seconds())
+	s.timings.SourceApply.Observe(s.now().Sub(started).Seconds())
 	s.log.InfoContext(ctx, "đã nhận danh sách của nguồn IoC", "source_id", delivery.Source, "delivered", len(delivery.Values),
 		"restore_only", delivery.RestoreOnly, "held", done.Held, "added", done.Added, "removed", done.Removed, "dropped", done.Dropped)
 	out := &dev1.ApplySourceIocListResponse{

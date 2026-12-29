@@ -123,10 +123,10 @@ func (l *Ledger) CreateRule(ctx context.Context, rec *audit.Recorder, by Author,
 		if _, err := tx.ExecContext(ctx, `INSERT INTO rule (rule_id, source, name, mode, version) VALUES ($1, 'soc', $2, 'draft', 1)`, id, name); err != nil {
 			return fmt.Errorf("tạo luật: %w", err)
 		}
-		if err := insertVersion(ctx, tx, id, 1, by, c); err != nil {
+		_, err := insertVersions(ctx, tx, by, "", []versionedRule{{ID: id, Name: name, RuleContent: c}})
+		if err != nil {
 			return err
 		}
-		var err error
 		if out, err = l.ruleIn(ctx, tx, id, by.View); err != nil {
 			return err
 		}
@@ -189,61 +189,122 @@ func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author,
 				return err
 			}
 		}
-		var next uint32
-		if err := tx.QueryRowContext(ctx, `SELECT max(version) + 1 FROM rule_version WHERE rule_id = $1`, id).Scan(&next); err != nil {
-			return fmt.Errorf("tìm số phiên bản kế tiếp: %w", err)
-		}
-		if err := insertVersion(ctx, tx, id, next, by, c); err != nil {
+		added, err := insertVersions(ctx, tx, by, "", []versionedRule{{ID: id, Name: name, RuleContent: c}})
+		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE rule SET name = $2, version = $3, change_seq = change_seq + 1 WHERE rule_id = $1`, id, name, next); err != nil {
-			return fmt.Errorf("đổi phiên bản đang chạy: %w", err)
-		}
-		// Thứ tự khoá rule rồi scan_task, cùng thứ tự với lockLot, nên không khoá chéo.
-		if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET version_since = scan_from, next_run_at = clock_timestamp(),
-			failures = 0, last_error = NULL WHERE rule_id = $1 AND kind = 'live'`, id); err != nil {
-			return fmt.Errorf("đặt lại việc quét của luật: %w", err)
-		}
-		// Khoảng trống đang quét bù dùng phiên bản mới ngay. Khoảng lỗi có thể đang hẹn tới
-		// một giờ sau, và người vừa sửa luật lỗi không nên chờ tới lúc đó (mục 7).
-		if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET next_run_at = clock_timestamp(), failures = 0, last_error = NULL
-			WHERE rule_id = $1 AND kind = 'gap' AND state = 'active'`, id); err != nil {
-			return fmt.Errorf("đặt lại khoảng trống của luật: %w", err)
+		if err := useVersions(ctx, tx, added); err != nil {
+			return err
 		}
 		if out, err = l.ruleIn(ctx, tx, id, by.View); err != nil {
 			return err
 		}
 		return by.succeeded(ctx, tx, rec, ActionUpdate, id, auditDetails{
-			VersionBefore: current, VersionAfter: next, ModeBefore: mode, ModeAfter: out.Mode,
+			VersionBefore: current, VersionAfter: out.Version, ModeBefore: mode, ModeAfter: out.Mode,
 		})
 	})
 	return out, err
 }
 
-// insertVersion thêm phiên bản version của luật id. Cách gộp theo nội dung: mỗi sự kiện
-// một cảnh báo là 'event', còn lại 'entity'.
-func insertVersion(ctx context.Context, tx *sql.Tx, id uuid.UUID, version uint32, by Author, c RuleContent) error {
-	fields, err := json.Marshal(append([]string{}, c.EntityFields...)) // Không bao giờ là null: PostgreSQL không tách được null thành mảng.
+// versionedRule là một luật sắp có thêm phiên bản. Tên JSON là tên cột trong insertVersionsSQL; các trường của
+// RuleContent giữ tên Go của chúng.
+type versionedRule struct {
+	ID          uuid.UUID `json:"rule_id"` // Luật nào.
+	Name        string    `json:"name"`    // Tên mới của luật. Tên nằm ở bảng rule, không ở phiên bản.
+	RuleContent           // Nội dung đã kiểm.
+}
+
+// insertVersionsSQL thêm một phiên bản cho mỗi luật của mảng JSON $1, với số kế tiếp của luật đó, rồi trả số vừa dùng.
+// $2: người tạo. $3: phiên bản gói mang nội dung tới, NULL khi SOC tạo.
+//
+// Cách gộp theo nội dung: mỗi sự kiện một cảnh báo là 'event', còn lại 'entity'. NULLIF: mức độ 0 của hợp đồng là "lấy
+// từ sự kiện", database ghi NULL.
+const insertVersionsSQL = `
+WITH added AS (
+  INSERT INTO rule_version (rule_id, version, language, query, every_seconds, window_seconds, group_by, entity_fields,
+    group_seconds, cooldown_seconds, severity_id, risk_score, attack, description, created_by, package_version)
+  SELECT n.rule_id, coalesce((SELECT max(v.version) FROM rule_version v WHERE v.rule_id = n.rule_id), 0) + 1, 'pipe',
+    n."Query", n."EverySeconds", n."WindowSeconds", CASE WHEN n."AlertPerEvent" THEN 'event' ELSE 'entity' END,
+    coalesce(n."EntityFields", '{}'), n."GroupSeconds", n."CooldownSeconds", NULLIF(n."SeverityID", 0), n."RiskScore",
+    coalesce(n."Attack", '{}'), n."Description", $2, $3
+  FROM jsonb_to_recordset($1::jsonb) AS n(rule_id uuid, "Query" text, "Description" text, "EverySeconds" integer,
+    "WindowSeconds" integer, "AlertPerEvent" boolean, "EntityFields" text[], "GroupSeconds" integer,
+    "CooldownSeconds" integer, "SeverityID" integer, "RiskScore" integer, "Attack" text[])
+  RETURNING rule_id, version)
+SELECT rule_id, version FROM added`
+
+// addedVersion là phiên bản sắp chạy của một luật. Tên JSON là tên cột trong useVersions.
+type addedVersion struct {
+	ID      uuid.UUID `json:"rule_id"` // Luật nào.
+	Name    string    `json:"name"`    // Tên mới.
+	Version uint32    `json:"version"` // Số phiên bản vừa thêm.
+}
+
+// insertVersions thêm một phiên bản cho mỗi luật trong rules bằng một câu, để gói 2.000 luật không thành 2.000 lượt đi
+// về. Không đổi phiên bản đang chạy, nên không lượt quét nào phải chờ; việc đó là của useVersions.
+//
+// Tham số:
+//   - by:             người tạo, ghi vào created_by.
+//   - packageVersion: phiên bản gói mang nội dung tới; rỗng khi SOC tạo.
+//   - rules:          mỗi luật một nội dung đã kiểm. Dòng rule của chúng đã có. Rỗng thì không làm gì.
+//
+// Trả số phiên bản vừa thêm của từng luật, hoặc lỗi PostgreSQL.
+func insertVersions(ctx context.Context, tx *sql.Tx, by Author, packageVersion string, rules []versionedRule) ([]addedVersion, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	data, err := json.Marshal(rules)
 	if err != nil {
-		return fmt.Errorf("đóng gói trường thực thể: %w", err)
+		return nil, fmt.Errorf("đóng gói nội dung luật: %w", err)
 	}
-	attack, err := json.Marshal(append([]string{}, c.Attack...))
+	names := make(map[uuid.UUID]string, len(rules)) // Câu SQL không trả tên vì bảng phiên bản không có cột đó.
+	for _, r := range rules {
+		names[r.ID] = r.Name
+	}
+	var added []addedVersion
+	if err := each(ctx, tx, func(rows *sql.Rows) error {
+		var v addedVersion
+		if err := rows.Scan(&v.ID, &v.Version); err != nil {
+			return err
+		}
+		v.Name = names[v.ID]
+		added = append(added, v)
+		return nil
+	}, insertVersionsSQL, string(data), by.UserID.String(), sql.NullString{String: packageVersion, Valid: packageVersion != ""}); err != nil {
+		return nil, fmt.Errorf("tạo phiên bản luật: %w", err)
+	}
+	return added, nil
+}
+
+// useVersions cho các luật dùng ngay phiên bản vừa thêm, và đặt lại việc quét của chúng (06.16 mục 6.2, xem AddVersion).
+// Bên gọi đã khoá các dòng rule. Thứ tự khoá rule rồi scan_task, cùng thứ tự với lockLot, nên không khoá chéo.
+//
+// Trả lỗi PostgreSQL.
+func useVersions(ctx context.Context, tx *sql.Tx, versions []addedVersion) error {
+	if len(versions) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(versions)
 	if err != nil {
-		return fmt.Errorf("đóng gói mã ATT&CK: %w", err)
+		return fmt.Errorf("đóng gói phiên bản luật: %w", err)
 	}
-	groupBy := "entity"
-	if c.AlertPerEvent {
-		groupBy = "event"
+	if _, err := tx.ExecContext(ctx, `UPDATE rule r SET name = n.name, version = n.version, change_seq = r.change_seq + 1
+		FROM jsonb_to_recordset($1::jsonb) AS n(rule_id uuid, name text, version integer) WHERE r.rule_id = n.rule_id`, string(data)); err != nil {
+		return fmt.Errorf("đổi phiên bản đang chạy: %w", err)
 	}
-	// NULLIF: mức độ 0 của hợp đồng là "lấy từ sự kiện", database ghi NULL.
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO rule_version (rule_id, version, language, query, every_seconds, window_seconds, group_by, entity_fields,
-		  group_seconds, cooldown_seconds, severity_id, risk_score, attack, description, created_by)
-		VALUES ($1, $2, 'pipe', $3, $4, $5, $6, ARRAY(SELECT jsonb_array_elements_text($7::jsonb)),
-		  $8, $9, NULLIF($10::integer, 0), $11, ARRAY(SELECT jsonb_array_elements_text($12::jsonb)), $13, $14)`,
-		id, version, c.Query, c.EverySeconds, c.WindowSeconds, groupBy, string(fields),
-		c.GroupSeconds, c.CooldownSeconds, c.SeverityID, c.RiskScore, string(attack), c.Description, by.UserID.String()); err != nil {
-		return fmt.Errorf("tạo phiên bản luật: %w", err)
+	ids := make([]string, len(versions))
+	for i, v := range versions {
+		ids[i] = v.ID.String()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET version_since = scan_from, next_run_at = clock_timestamp(),
+		failures = 0, last_error = NULL WHERE rule_id = ANY($1::uuid[]) AND kind = 'live'`, ids); err != nil {
+		return fmt.Errorf("đặt lại việc quét của luật: %w", err)
+	}
+	// Khoảng trống đang quét bù dùng phiên bản mới ngay. Khoảng lỗi có thể đang hẹn tới một giờ sau, và người vừa sửa luật
+	// lỗi không nên chờ tới lúc đó (mục 7).
+	if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET next_run_at = clock_timestamp(), failures = 0, last_error = NULL
+		WHERE rule_id = ANY($1::uuid[]) AND kind = 'gap' AND state = 'active'`, ids); err != nil {
+		return fmt.Errorf("đặt lại khoảng trống của luật: %w", err)
 	}
 	return nil
 }

@@ -61,7 +61,8 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 		{mtls.DetectionEngine, x509.ExtKeyUsageClientAuth}, // Gọi Agent Management lấy phạm vi bị chặn.
 		// Nhận RPC từ API Gateway và Alert Management; cặp để gọi Detection engine nằm ở client/ bên dưới.
 		{mtls.IntegrationService, x509.ExtKeyUsageServerAuth},
-		{mtls.UpdateService, x509.ExtKeyUsageServerAuth}, // Chỉ nhận RPC từ API Gateway (06.20 mục 3).
+		// Nhận RPC từ API Gateway (06.20 mục 3); cặp để gọi các bên nhận gói nằm ở client/ bên dưới.
+		{mtls.UpdateService, x509.ExtKeyUsageServerAuth},
 	} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, service.name), service.name, service.usage, now); err != nil {
 			return fmt.Errorf("cấp danh tính nội bộ %s: %w", service.name, err)
@@ -75,12 +76,13 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.DetectionEngine, mtls.ServerPairDir), mtls.DetectionEngine, x509.ExtKeyUsageServerAuth, now); err != nil {
 		return fmt.Errorf("cấp danh tính nhận lời gọi của %s: %w", mtls.DetectionEngine, err)
 	}
-	// Ba dịch vụ ngược lại: gốc volume là cặp nhận, và chúng tự gọi dịch vụ khác bằng cặp thứ hai ở
+	// Bốn dịch vụ ngược lại: gốc volume là cặp nhận, và chúng tự gọi dịch vụ khác bằng cặp thứ hai ở
 	// client/. Event Search: worker xuất tệp gọi Agent Management lấy phạm vi bị chặn (LLD 9.9 mục 8.1).
 	// Alert Management: giao cảnh báo khớp quy tắc email sang Integration Service (06.19 mục 21) và lấy cây
 	// nhóm của Agent Management (mục 20). Integration Service: giao danh sách IoC của nguồn tin sang Detection
-	// engine (06.22 mục 39.4). Lộ khoá nhận của chúng không cho ai gọi được dịch vụ kia.
-	for _, name := range []string{mtls.EventSearch, mtls.AlertManagement, mtls.IntegrationService} {
+	// engine (06.22 mục 39.4). Update Service: báo và giao gói cho các bên nhận (06.20 mục 8.4). Lộ khoá nhận
+	// của chúng không cho ai gọi được dịch vụ kia.
+	for _, name := range []string{mtls.EventSearch, mtls.AlertManagement, mtls.IntegrationService, mtls.UpdateService} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, name, mtls.ClientPairDir), name, x509.ExtKeyUsageClientAuth, now); err != nil {
 			return fmt.Errorf("cấp danh tính để gọi của %s: %w", name, err)
 		}

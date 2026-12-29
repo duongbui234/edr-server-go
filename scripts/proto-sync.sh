@@ -15,6 +15,8 @@
 #                                                  ↔ 06.19, mục "9.1 gRPC", khối đầu tiên
 #   - proto/edr/internal/detectionengine/v1/detection_engine.proto
 #                                                  ↔ 06.16, mục "10. Hợp đồng gRPC, quyền và kiểm toán", khối đầu tiên
+#   - rule_package_admin.proto trong cùng package    ↔ 06.16, mục "24.1 gRPC cho API Gateway"
+#   - rule_package.proto trong cùng package          ↔ 06.20, mục "9.4 Update Service → Detection engine"
 #   - agent_command.proto trong cùng package        ↔ LLD 9.3, mục "6.3 Agent Gateway và Agent Management"
 #   - agent_policy.proto trong cùng package         ↔ LLD 9.3, mục "23.2 gRPC của Agent Management"
 #   - agent_quarantine.proto trong cùng package     ↔ LLD 9.4, mục "8.3 Agent Management"
@@ -109,6 +111,11 @@ extract_block "$lld/19-alert-management.md" "### 9.1 gRPC" \
 mkdir -p "$work/doc/edr/internal/detectionengine/v1"
 extract_block "$lld/16-detection-engine-va-luat.md" "## 10. Hợp đồng gRPC, quyền và kiểm toán" \
   > "$work/doc/edr/internal/detectionengine/v1/detection_engine.proto"
+# Gói luật: hợp đồng với API Gateway do 06.16 giữ, hợp đồng với Update Service do 06.20 giữ.
+extract_block "$lld/16-detection-engine-va-luat.md" '### 24.1 gRPC cho API Gateway: `rule_package_admin.proto`' \
+  > "$work/doc/edr/internal/detectionengine/v1/rule_package_admin.proto"
+extract_block "$lld/20-update-service.md" '### 9.4 Update Service → Detection engine: `rule_package.proto`' \
+  > "$work/doc/edr/internal/detectionengine/v1/rule_package.proto"
 # Hợp đồng cấu hình và tình trạng tích hợp giữa API Gateway và Integration Service.
 mkdir -p "$work/doc/edr/internal/integrationservice/v1"
 extract_block "$lld/22-integration-service.md" "### 9.1 gRPC" \
