@@ -8,6 +8,7 @@ import (
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
@@ -24,6 +25,7 @@ const iocImportRPCTimeout = 20 * time.Second
 // method. Context con không nới được hạn của context cha, nên phải chọn ngay ở interceptor.
 var longRPCs = map[string]time.Duration{
 	dev1.DetectionEngineService_ImportIocList_FullMethodName: iocImportRPCTimeout,
+	updatev1.PackageAdminService_AppendUpload_FullMethodName: packagePartRPCTimeout,
 }
 
 // rpcTimeout trả hạn của một lời gọi nội bộ. method là tên đầy đủ do gRPC đưa vào

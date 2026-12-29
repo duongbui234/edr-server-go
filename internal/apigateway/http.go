@@ -81,6 +81,9 @@ type gateway struct {
 
 	// stixUpload bật khi một yêu cầu đang giữ thân tệp STIX (tối đa 16 MiB); lượt khác nhận 429.
 	stixUpload atomic.Bool
+
+	// packagePart bật khi một yêu cầu đang giữ một phần của gói cập nhật (tối đa 4 MiB); phần khác nhận 429.
+	packagePart atomic.Bool
 }
 
 const (
