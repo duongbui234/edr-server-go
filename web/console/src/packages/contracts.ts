@@ -29,13 +29,52 @@ const storedPackageSchema = z.object({
   name: z.string(), // Tên gói luật; rỗng ở hai loại kia.
   title: z.string(), // Tên gói luật cho người đọc.
   version: z.string(), // Ba số.
+  min_server_version: z.string(), // Phiên bản EDR Server tối thiểu.
   released_at: z.iso.datetime().nullable(), // Giờ phát hành ghi trong gói.
+  file_count: z.number().int().nonnegative(), // Số tệp.
   total_bytes: z.number().nonnegative(), // Tổng cỡ các tệp.
+  manifest_sha256: z.string(), // Mã nội dung, để đối chiếu với bên phát hành.
+  key_ids: z.array(z.string()), // Mã khoá của các chữ ký số đã kiểm đúng.
   imported_by_name: z.string(), // Người nhập.
   imported_at: z.iso.datetime().nullable(), // Giờ vào kho.
   state: z.enum(["available", "missing", "locked", "removing"]), // Tình trạng, 06.20 mục 7.1.
 });
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
+
+// Một lượt nhập gói. Loại, phiên bản, giờ phát hành và số tệp có ngay sau phần đầu tiên, khi server đã kiểm chữ ký số.
+export const packageUploadSchema = z.object({
+  id: z.string(), // UUID của lượt.
+  file_name: z.string(), // Tên tệp đã chọn; gửi tiếp phải chọn lại đúng tệp này.
+  size_bytes: z.number().int().positive(), // Cỡ cả tệp.
+  received_bytes: z.number().int().nonnegative(), // Server đã nhận tới đây.
+  state: z.enum(["receiving", "verifying", "done", "failed", "cancelled", "expired"]), // Tình trạng.
+  kind: z.enum([...packageKinds, ""]), // Rỗng khi chưa đọc được gói.
+  name: z.string(), // Tên gói luật; rỗng ở hai loại kia.
+  version: z.string(), // Rỗng khi chưa đọc được gói.
+  released_at: z.iso.datetime().nullable(), // Giờ phát hành ghi trong gói.
+  file_count: z.number().int().nonnegative(), // Số tệp trong gói.
+  already_stored: z.boolean(), // Kho đã có sẵn đúng gói này.
+  signatures_added: z.boolean(), // Gói có sẵn vừa được thêm chữ ký số.
+  error_code: z.string(), // Mã từ chối gói khi failed.
+  error_detail: z.string(), // Phần thay đổi của câu lỗi: tên tệp, phiên bản cần có…
+  created_by: z.string(), // Tài khoản mở lượt; chỉ người này gửi tiếp được.
+  created_by_name: z.string(), // Tên đăng nhập của người đó.
+  created_at: z.iso.datetime().nullable(), // Giờ mở lượt.
+  updated_at: z.iso.datetime().nullable(), // Lần đổi gần nhất.
+});
+export type PackageUpload = z.infer<typeof packageUploadSchema>;
+
+// Thân trả của mọi tuyến /package-uploads.
+export const uploadReplySchema = z.object({ upload: packageUploadSchema });
+
+// Lượt chưa kết thúc; cả hệ thống mỗi lúc nhiều nhất một lượt như vậy.
+export const isActive = ({ state }: PackageUpload) => state === "receiving" || state === "verifying";
+
+// Các số dưới đây trùng với server; đổi thì đổi cả hai bên. Cỡ mỗi phần và cỡ tệp lớn nhất ở
+// internal/contract/updateservicecontract, số gói tối đa ở internal/updateservice/accept.go.
+export const packagePartBytes = 4 * 1024 ** 2; // Mọi phần trừ phần cuối phải dài đúng chừng này.
+export const maxPackageFileBytes = 1024 ** 3 + 262_517; // 1 GiB cộng phần đầu dài nhất của gói.
+const packageLimits: Record<PackageKind, number> = { agent: 10, content: 5, rules: 20 }; // Gói luật đếm theo tên gói.
 
 // Cả kho gói.
 export const packageStoreSchema = z.object({
@@ -44,6 +83,7 @@ export const packageStoreSchema = z.object({
   min_free_bytes: z.number().nonnegative(), // Phải còn trống ít nhất chừng này sau khi nhập.
   trusted_keys: z.array(trustedKeysSchema), // Một phần tử cho mỗi loại.
   packages: z.array(storedPackageSchema), // Gói chưa xoá, đã xếp phiên bản mới trước.
+  uploads: z.array(packageUploadSchema), // Lượt đang chạy và 10 lượt gần nhất, mới trước; rỗng với người không nhập được gói.
 });
 export type PackageStore = z.infer<typeof packageStoreSchema>;
 
@@ -79,6 +119,75 @@ export function keyNotices(kind: PackageKind, keys: TrustedKeys | undefined): st
       + "rồi khởi động lại Update Service.");
   }
   return notices;
+}
+
+// Số gói đang có trên trần của từng loại, tính cả gói không dùng được vì chúng vẫn chiếm chỗ. Loại đã đầy thì nhắc xoá
+// bớt, trừ khi người xem không nhập được gói.
+export function packageCountTexts({ packages }: PackageStore, canImport: boolean): string[] {
+  return packageKinds.map((kind) => {
+    const same = packages.filter((item) => item.kind === kind);
+    const count = kind === "rules" ? new Set(same.map(({ name }) => name)).size : same.length;
+    const text = `${packageKindLabels[kind]} ${count}/${packageLimits[kind]}${kind === "rules" ? " tên" : ""}`;
+    return canImport && count >= packageLimits[kind] ? `${text}, hãy xoá bớt trước khi nhập` : text;
+  });
+}
+
+// So hai phiên bản ba số. Trả số âm khi a cũ hơn b, 0 khi bằng, số dương khi mới hơn.
+function compareVersions(a: string, b: string): number {
+  const left = a.split(".").map(Number), right = b.split(".").map(Number);
+  return left.map((part, index) => part - (right[index] ?? 0)).find((difference) => difference !== 0) ?? 0;
+}
+
+// Vì sao gói bị từ chối (06.20 mục 9.5), theo mã của server. Mã lạ, tức server mới hơn trang, thì hiện chính mã đó để
+// người vận hành còn tra được.
+//   serverVersion: phiên bản EDR Server đang chạy. Lượt cũ có thể bị từ chối trước khi server được nâng cấp, nên chỉ
+//   nhắc tới nó khi nó vẫn chưa đủ mới.
+export function rejectionText({ error_code, error_detail, kind }: Pick<PackageUpload, "error_code" | "error_detail" | "kind">, serverVersion: string): string {
+  switch (error_code) {
+    case "PACKAGE_FORMAT": return "Tệp này không phải gói cập nhật, hoặc bị hỏng ở phần đầu.";
+    case "PACKAGE_SIGNATURE": return "Không khoá nào server tin đã ký gói này.";
+    case "PACKAGE_WRONG_KEY": return "Gói ký bằng khoá của loại gói khác.";
+    case "PACKAGE_MANIFEST": return `Thông tin trong gói không hợp lệ${error_detail && ` (${error_detail})`}.`;
+    case "PACKAGE_SIZE_MISMATCH": return "Cỡ tệp không khớp thông tin trong gói, tệp có thể bị cắt.";
+    case "PACKAGE_TOO_LARGE": return "Gói vượt cỡ cho phép của loại này.";
+    case "PACKAGE_SERVER_TOO_OLD":
+      return `Gói cần EDR Server từ phiên bản ${error_detail}${compareVersions(serverVersion, error_detail) < 0
+        ? `, server đang là ${serverVersion}. Hãy nâng cấp server trước.` : "."}`;
+    case "PACKAGE_VERSION_REUSED": return "Phiên bản này đã dùng cho một nội dung khác. Bên phát hành cần đặt số phiên bản mới.";
+    case "PACKAGE_NOT_NEWER": return "Gói luật phải mới hơn phiên bản đã nhập.";
+    case "PACKAGE_LIMIT":
+      return `Kho đã đủ số gói loại này. ${kind === "rules" ? "Gỡ bớt gói ở trang Luật rồi nhập lại." : "Xoá bớt rồi nhập lại."}`;
+    case "PACKAGE_SIGNATURE_LIMIT": return "Gói đã có đủ 4 chữ ký số của các khoá đang tin, không thêm được nữa.";
+    case "PACKAGE_REMOVING": return "Phiên bản này đang được xoá. Thử lại sau ít phút.";
+    case "PACKAGE_HASH_MISMATCH": return `Tệp ${error_detail} trong gói không đúng mã băm.`;
+    case "PACKAGE_STORE_FAILED": return "Server không ghi được vào kho gói.";
+    default: return `Server từ chối gói (${error_code}).`;
+  }
+}
+
+// Tên ngắn của gói trong một lượt, ví dụ "Gói Agent 1.1.0" hay "Gói luật windows-co-ban 2.0.0"; rỗng khi chưa đọc được.
+export function uploadPackageText({ kind, name, version }: Pick<PackageUpload, "kind" | "name" | "version">): string {
+  return kind && [packageKindLabels[kind], name, version].filter(Boolean).join(" ");
+}
+
+// Kết quả của một lượt đã kết thúc, thành một câu cho dòng báo và cho bảng lượt gần đây.
+export function uploadResultText(upload: PackageUpload, serverVersion: string): string {
+  switch (upload.state) {
+    case "failed": return rejectionText(upload, serverVersion);
+    case "cancelled": return "Đã huỷ.";
+    case "expired": return "Quá lâu không có phần mới nên đã huỷ.";
+    case "done":
+      if (!upload.already_stored) return "Đã nhập.";
+      if (upload.signatures_added) return "Gói này đã có trong kho, đã thêm chữ ký số mới.";
+      // Nhận đủ byte nghĩa là server đã thay gói trong kho bằng bản vừa gửi (06.20 mục 6.3).
+      return upload.received_bytes === upload.size_bytes ? "Gói này đã có trong kho, đã nhập lại." : "Gói này đã có trong kho.";
+    default: return upload.state === "verifying" ? "Đang kiểm." : "Đang gửi.";
+  }
+}
+
+// Phần trăm đã gửi, làm tròn xuống để không hiện 100% khi chưa gửi xong.
+export function uploadPercent({ received_bytes, size_bytes }: Pick<PackageUpload, "received_bytes" | "size_bytes">): number {
+  return Math.floor(received_bytes / size_bytes * 100);
 }
 
 const units = ["byte", "KB", "MB", "GB", "TB"]; // Bậc 1.024, như số khai trong cấu hình.

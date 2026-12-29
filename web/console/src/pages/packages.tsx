@@ -6,16 +6,18 @@ import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
+import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import {
-  keyNotices, noKeysText, packageKindLabels, packageKinds, packageStateText, packageStoreSchema, sizeText,
-  type PackageKind, type PackageStore, type StoredPackage, type TrustedKeys,
+  isActive, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema, sizeText,
+  uploadPackageText, uploadResultText, type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
 } from "../packages/contracts";
+import { PackageImport } from "../packages/import";
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 
 // Trang Gói cập nhật (06.20 mục 12): phiên bản EDR Server, chỗ trống của kho, và gói đang có theo ba loại. Cả ba vai
-// trò xem được. Bản này chỉ đọc: nhập và xoá gói là phần sau.
+// trò xem được; Administrator còn nhập được gói và thấy các lượt nhập gần đây. Xoá gói là phần sau.
 export function PackagesPage() {
   // Bấm nút là người dùng đang thao tác, nên phiên được gia hạn; riêng việc tải trang thì không.
   const { signalActivity } = useSessionActivity();
@@ -33,10 +35,17 @@ export function PackagesPage() {
 // cho thử lại, các trang khác không bị ảnh hưởng.
 function PackageStoreView() {
   const { request } = useAuth();
+  const [importing, setImporting] = useState(false); // Tab này đang gửi một gói.
   const store = useQuery({
     queryKey: ["packages"], // Khoá duy nhất của QueryClient riêng của trang.
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
     queryFn: async ({ signal }) => packageStoreSchema.parse(await request<unknown>("/packages", { signal })),
+    // Có lượt nhập không do tab này gửi thì tự đọc lại để thấy nó tiến và kết thúc: mỗi giây khi server đang kiểm, mỗi
+    // 5 giây khi đang nhận. Tab này đang gửi thì không: đọc lỗi một lần sẽ gỡ khối đang gửi khỏi trang.
+    refetchInterval: ({ state }) => {
+      const active = importing ? undefined : state.data?.uploads.find(isActive);
+      return active ? (active.state === "verifying" ? 1_000 : 5_000) : false;
+    },
   });
   // Đang thử lại sau một lần lỗi thì TanStack Query quay về pending. Vẫn giữ khối báo lỗi, để nút "Thử lại" không
   // biến mất dưới tay người dùng bàn phím.
@@ -58,7 +67,7 @@ function PackageStoreView() {
         {store.isFetching ? "Đang thử lại…" : "Thử lại"}
       </Button>
     </div>}
-    {store.isSuccess && <PackageStoreDetail store={store.data} />}
+    {store.isSuccess && <PackageStoreDetail store={store.data} reload={store.refetch} onImporting={setImporting} />}
   </>;
 }
 
@@ -71,24 +80,34 @@ function loadErrorText(error: Error | null): string {
   return apiErrorMessage(error);
 }
 
-// Nội dung trang khi đã có kho: số liệu đầu trang, cảnh báo về khoá, rồi mỗi loại gói một phần.
-function PackageStoreDetail({ store }: {
+// Nội dung trang khi đã có kho: số liệu đầu trang, phần nhập gói, cảnh báo về khoá, rồi mỗi loại gói một phần.
+function PackageStoreDetail({ store, reload, onImporting }: {
   store: PackageStore; // Đã kiểm bằng zod.
+  reload: () => Promise<unknown>; // Đọc lại kho sau khi nhập.
+  onImporting: (busy: boolean) => void; // Báo tab này đang gửi gói hay không.
 }) {
+  const { session } = useAuth();
+  // Administrator chỉ được cấp vài nhóm vẫn thấy nút; server từ chối và trang nói vì sao, vì Console không biết phạm vi.
+  const canImport = session?.role === "administrator";
   const noKeys = noKeysText(store);
+  const recent = store.uploads.filter((upload) => !isActive(upload));
   return <div className="grid gap-5">
     <dl className="grid w-fit grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
       <dt className="text-muted-foreground">Phiên bản EDR Server</dt><dd>{store.server_version}</dd>
       <dt className="text-muted-foreground">Chỗ trống của kho</dt>
       <dd>{sizeText(store.free_bytes)} (phải còn ít nhất {sizeText(store.min_free_bytes)} sau khi nhập)</dd>
+      <dt className="text-muted-foreground">Số gói tối đa</dt>
+      <dd>{packageCountTexts(store, canImport).map((text) => <span key={text} className="block">{text}</span>)}</dd>
     </dl>
+    {canImport && <PackageImport store={store} reload={reload} onBusy={onImporting} />}
     {noKeys && <Notice text={noKeys} />}
     {store.packages.length === 0 && <p className="text-sm">
-      Chưa có gói nào. Chỉ Administrator nhập được gói do bên phát hành ký.
+      Chưa có gói nào. {canImport ? "Bấm Nhập gói rồi chọn tệp .edrpkg do bên phát hành ký." : "Chỉ Administrator nhập được gói do bên phát hành ký."}
     </p>}
     {packageKinds.map((kind) => <KindSection key={kind} kind={kind}
       keys={store.trusted_keys.find((keys) => keys.kind === kind)}
       packages={store.packages.filter((item) => item.kind === kind)} />)}
+    {recent.length > 0 && <RecentUploads uploads={recent} serverVersion={store.server_version} />}
   </div>;
 }
 
@@ -107,9 +126,10 @@ function KindSection({ kind, keys, packages }: {
   packages: StoredPackage[]; // Gói của loại này, phiên bản mới trước.
 }) {
   const headingId = useId(); // Tên vùng là tiêu đề, để trình đọc màn hình và test tìm đúng phần.
+  const [open, setOpen] = useState<StoredPackage | null>(null); // Gói đang mở chi tiết.
   const label = packageKindLabels[kind];
   // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất.
-  const columns = [...(kind === "rules" ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng"];
+  const columns = [...(kind === "rules" ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng", "Chi tiết"];
   return <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">{label}</h2>
     {keyNotices(kind, keys).map((text) => <Notice key={text} text={text} />)}
@@ -120,8 +140,45 @@ function KindSection({ kind, keys, packages }: {
           ...(kind === "rules" ? [item.title || item.name] : []),
           item.version, <Time value={item.released_at} />, sizeText(item.total_bytes), item.imported_by_name,
           <Time value={item.imported_at} />, packageStateText(item),
+          <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>,
         ],
       }))} />}
+    {open && <PackageDialog item={open} onClose={() => setOpen(null)} />}
+  </section>;
+}
+
+// Những thứ của một gói mà người vận hành chỉ cần khi đối chiếu với bên phát hành: mã nội dung và mã khoá in ra ở
+// "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu.
+function PackageDialog({ item, onClose }: { item: StoredPackage; onClose: () => void }) {
+  const headingId = useId();
+  return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className="w-full max-w-xl">
+    <h2 id={headingId} className="mb-3 text-base font-bold wrap-anywhere">{uploadPackageText(item)}</h2>
+    <dl className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+      <dt className="text-muted-foreground">Mã nội dung</dt><dd className="font-mono wrap-anywhere">{item.manifest_sha256}</dd>
+      <dt className="text-muted-foreground">Khoá đã ký</dt>
+      <dd className="font-mono">{item.key_ids.map((id) => <span key={id} className="block">{id}</span>)}</dd>
+      <dt className="text-muted-foreground">Số tệp</dt><dd>{item.file_count}</dd>
+      <dt className="text-muted-foreground">Cần EDR Server từ</dt><dd>{item.min_server_version}</dd>
+    </dl>
+    <Button variant="outline" onClick={onClose}>Đóng</Button>
+  </ModalDialog>;
+}
+
+// Các lượt nhập đã kết thúc gần nhất, kèm lý do bị từ chối. Server chỉ gửi cho người nhập được gói.
+function RecentUploads({ uploads, serverVersion }: {
+  uploads: PackageUpload[]; // Mới nhất trước.
+  serverVersion: string; // Để câu "cần server mới hơn" so với bản đang chạy.
+}) {
+  const headingId = useId();
+  return <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border border-border bg-card p-4">
+    <h2 id={headingId} className="font-semibold">Lượt nhập gần đây</h2>
+    <DetailTable label="Danh sách lượt nhập gần đây" columns={["Tệp", "Gói", "Người nhập", "Lúc", "Kết quả"]} rows={uploads.map((upload) => ({
+      key: upload.id,
+      cells: [
+        upload.file_name, uploadPackageText(upload) || "—", upload.created_by_name, <Time value={upload.created_at} />,
+        uploadResultText(upload, serverVersion),
+      ],
+    }))} />
   </section>;
 }
 
