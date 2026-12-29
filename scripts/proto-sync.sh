@@ -25,6 +25,8 @@
 #                                                  ↔ 06.19, mục "22.1 gRPC của Alert Management"
 #   - proto/edr/internal/agentmanagement/v1/group_directory.proto
 #                                                  ↔ 06.19, mục "22.2 gRPC của Agent Management"
+#   - proto/edr/internal/updateservice/v1/package_admin.proto
+#                                                  ↔ 06.20, mục "9.2 API Gateway ↔ Update Service", khối đầu tiên
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -118,6 +120,11 @@ extract_block "$lld/19-alert-management.md" "### 22.1 gRPC của Alert Managemen
   > "$work/doc/edr/internal/alertmanagement/v1/email_rule.proto"
 extract_block "$lld/19-alert-management.md" "### 22.2 gRPC của Agent Management" \
   > "$work/doc/edr/internal/agentmanagement/v1/group_directory.proto"
+# Hợp đồng kho gói cập nhật giữa API Gateway và Update Service. Mục này có thêm khối thứ hai cho
+# phần chưa làm; extract_block chỉ lấy khối đầu.
+mkdir -p "$work/doc/edr/internal/updateservice/v1"
+extract_block "$lld/20-update-service.md" "### 9.2 API Gateway ↔ Update Service: \`package_admin.proto\`" \
+  > "$work/doc/edr/internal/updateservice/v1/package_admin.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \
@@ -143,9 +150,9 @@ for pair in repo:doc doc:repo lab:doc-uplink doc-uplink:lab; do
   # ${pair%%:*} = phần trước dấu ":", ${pair#*:} = phần sau.
   a="${pair%%:*}" b="${pair#*:}"
   if ! "${buf[@]}" breaking "$work/$a" --against "$work/$b" --config "$config"; then
-    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.22, 06.23, 9.3, 9.4 và 9.7)" >&2
+    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.20, 06.22, 06.23, 9.3, 9.4 và 9.7)" >&2
     status=1
   fi
 done
-[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.22, 06.23, 9.3, 9.4, 9.7; lab/mtls khớp 06.1"
+[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.20, 06.22, 06.23, 9.3, 9.4, 9.7; lab/mtls khớp 06.1"
 exit $status

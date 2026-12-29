@@ -542,24 +542,6 @@ service PackageAdminService {
   // ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
   // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
   rpc ListPackages(ListPackagesRequest) returns (ListPackagesResponse);
-  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
-  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
-  // (PACKAGE_UPLOAD_ACTIVE).
-  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
-  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
-  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
-  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED
-  // khi không phải người bắt đầu.
-  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
-  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
-  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
-  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
-  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
-  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
-  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
-  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
-  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
-  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -663,7 +645,7 @@ message PackageUpload {
 message TrustedKeys {
   StoredPackageKind kind = 1; // Loại gói.
   repeated string key_ids = 2; // Rỗng là chưa nhập được gói loại này.
-  repeated string rejected_files = 3; // Tên tệp khoá bị bỏ qua vì hỏng hoặc nằm ở hai loại (mục 5).
+  repeated string rejected_files = 3; // Tệp khoá bị bỏ qua vì hỏng hoặc nằm ở hai loại (mục 5): đường dẫn trong thư mục khoá, ví dụ agent/K2.pem. Chỉ có tên loại là cả thư mục con không đọc được.
 }
 
 message ListPackagesRequest {
@@ -682,6 +664,32 @@ message ListPackagesResponse {
   string server_version = 8; // Để người dùng đối chiếu với min_server_version.
   bool catalog_overdue = 9; // Quá 5 phút chưa báo được Agent Management (mục 8.4).
   bool rules_overdue = 10; // Như trên, với Detection engine.
+}
+```
+
+Khối trên là phần đang có trong mã, `make proto-sync` so từng trường. Khối dưới là phần của ticket 04 (nhập) và 07 (xoá). Ticket nào làm phần nào thì chuyển phần đó lên khối trên.
+
+```proto
+// Thêm vào PackageAdminService:
+service PackageAdminService {
+  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_ACTIVE).
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED
+  // khi không phải người bắt đầu.
+  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
+  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
+  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 message BeginUploadRequest {
