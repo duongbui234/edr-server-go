@@ -34,6 +34,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -50,6 +51,8 @@ type gateway struct {
 	emailAdmin integrationv1.EmailAdminServiceClient
 	// iocSources là phần nguồn IoC của cùng dịch vụ đó, vắng khi chưa cấu hình.
 	iocSources integrationv1.IocSourceServiceClient
+	// packages là Update Service (kho gói cập nhật), vắng khi chưa cấu hình.
+	packages updatev1.PackageAdminServiceClient
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
@@ -153,6 +156,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerEmailIntegration()
 	g.registerIocSources()
 	g.registerEmailHistory()
+	g.registerPackages()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")
