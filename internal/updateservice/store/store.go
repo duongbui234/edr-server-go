@@ -2,7 +2,7 @@
 // package-store, gắn vào /srv/edr/packages. Mọi thao tác trên tệp của kho nằm ở đây, qua
 // một os.Root nên không đường dẫn nào, kể cả qua liên kết mềm, ra khỏi thư mục đó.
 //
-// Bản này mới mở kho và đọc chỗ trống. Nhận, đổi chỗ và xoá gói đến cùng phần nhập gói.
+// Tệp này mở kho và đọc chỗ trống; package.go nhận, kiểm và đổi chỗ từng gói.
 package store
 
 import (

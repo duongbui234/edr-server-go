@@ -552,6 +552,20 @@ service PackageAdminService {
   // ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
   // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
   rpc ListPackages(ListPackagesRequest) returns (ListPackagesResponse);
+  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_ACTIVE).
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED khi không phải người bắt đầu.
+  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
+  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -649,6 +663,8 @@ message PackageUpload {
   string package_id = 15; // Gói trong kho khi DONE.
   bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì gói cũ đã được thay bằng bản vừa gửi.
   bool signatures_added = 17; // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
+  google.protobuf.Timestamp released_at = 18; // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
+  uint32 file_count = 19; // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.
 }
 
 // Khoá công khai server đang tin cho một loại gói.
@@ -674,32 +690,6 @@ message ListPackagesResponse {
   string server_version = 8; // Để người dùng đối chiếu với min_server_version.
   bool catalog_overdue = 9; // Quá 5 phút chưa báo được Agent Management (mục 8.4).
   bool rules_overdue = 10; // Như trên, với Detection engine.
-}
-```
-
-Khối trên là phần đang có trong mã, `make proto-sync` so từng trường. Khối dưới là phần của ticket 04 (nhập) và 07 (xoá). Ticket nào làm phần nào thì chuyển phần đó lên khối trên.
-
-```proto
-// Thêm vào PackageAdminService:
-service PackageAdminService {
-  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
-  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
-  // (PACKAGE_UPLOAD_ACTIVE).
-  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
-  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
-  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
-  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED
-  // khi không phải người bắt đầu.
-  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
-  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
-  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
-  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
-  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
-  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
-  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
-  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
-  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
-  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 message BeginUploadRequest {
@@ -744,6 +734,18 @@ message CancelUploadRequest {
 
 message CancelUploadResponse {
   PackageUpload upload = 1; // Đã CANCELLED.
+}
+```
+
+Khối trên là phần đang có trong mã, `make proto-sync` so từng trường. Khối dưới là phần xoá gói của ticket 07; ticket đó chuyển nó lên khối trên.
+
+```proto
+// Thêm vào PackageAdminService:
+service PackageAdminService {
+  // RemovePackage xoá một gói Agent, bộ nhận diện, hoặc gói luật chưa giao. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine
+  // đang giữ, kể cả khi trang còn ghi là đang chờ). Gọi lại khi đang xoá thì chờ tiếp.
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 message RemovePackageRequest {
@@ -1019,10 +1021,12 @@ CREATE TABLE package_upload (
   size_bytes      bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 1074004341), -- 1 GiB cộng phần đầu dài nhất.
   received_bytes  bigint NOT NULL DEFAULT 0, -- Phần kế tiếp bắt đầu ở đây.
   state           text NOT NULL CHECK (state IN ('receiving', 'verifying', 'done', 'failed', 'cancelled', 'expired')),
-  kind            text, -- Bốn cột này có sau khi phần đầu của gói đã kiểm đúng.
+  kind            text CHECK (kind IN ('agent', 'content', 'rules')), -- Sáu cột này có sau khi chữ ký số và manifest ở phần đầu tiên đã kiểm đúng.
   name            text,
   version         text,
   manifest_sha256 bytea CHECK (octet_length(manifest_sha256) = 32),
+  released_at     timestamptz, -- Để trang hiện giờ phát hành khi còn đang gửi.
+  file_count      integer,
   package_id      uuid REFERENCES package(package_id), -- Gói trong kho khi done.
   already_stored  boolean NOT NULL DEFAULT false, -- Đang verifying: băm lại tệp trong kho thay vì .staging. Khi done: kho đã có sẵn đúng gói này.
   signatures_added boolean NOT NULL DEFAULT false, -- Gói có sẵn được thêm chữ ký số mới.

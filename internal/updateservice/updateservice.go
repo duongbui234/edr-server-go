@@ -250,6 +250,10 @@ func checkBus(ctx context.Context, bus *kgo.Client, log *slog.Logger) {
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
 		updatev1.PackageAdminService_ListPackages_FullMethodName: {mtls.APIGateway}, // Trang Gói cập nhật.
+		updatev1.PackageAdminService_BeginUpload_FullMethodName:  {mtls.APIGateway}, // Mở lượt tải lên.
+		updatev1.PackageAdminService_AppendUpload_FullMethodName: {mtls.APIGateway}, // Gửi một phần của gói.
+		updatev1.PackageAdminService_GetUpload_FullMethodName:    {mtls.APIGateway}, // Hỏi tiến độ.
+		updatev1.PackageAdminService_CancelUpload_FullMethodName: {mtls.APIGateway}, // Huỷ lượt đang nhận.
 	}
 }
 
