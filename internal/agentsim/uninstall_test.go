@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,8 @@ type uninstallLab struct {
 	cfg   Config
 	clock *manualClock
 	log   *scanLog
+	// runUntil là giờ của lab mà run cho đồng hồ chạy tới rồi đứng; nil thì đồng hồ còn đứng yên. Bài thử đặt nó.
+	runUntil atomic.Pointer[time.Time]
 }
 
 // newUninstallLab dựng uninstallLab.
@@ -103,22 +106,28 @@ func (l *uninstallLab) authorized() *Uninstaller {
 	return u
 }
 
-// run cho đồng hồ của lab tự chạy nhanh tới khi bài thử xong, cho các ca phải chờ hết 30 giây.
+// run cho đồng hồ của lab tự chạy nhanh tới giờ ở runUntil, cho các ca phải chờ hết 30 giây.
 //
-// Cứ 10ms thật không ai hẹn giờ mới thì đồng hồ nhảy 250ms, nên 30 giây của lab mất khoảng 1,2 giây thật. Không nhảy
-// nhanh hơn: đồng hồ vẫn chạy trong lúc Agent huỷ phiên và ghi kết quả sau hạn, nên bài đòi "quá hạn không quá 5 giây"
-// chỉ chừa cho phần việc đó 20 bước. Bước 1ms là 20ms thật và đã làm CI đỏ; bước 10ms là 200ms thật.
+// Cứ 10ms thật không ai hẹn giờ mới thì đồng hồ nhảy 250ms, nên 30 giây của lab mất khoảng 1,2 giây thật. Tới runUntil thì
+// đồng hồ đứng: phần việc sau hạn (đóng phiên, ghi kết quả) tốn giờ thật, để đồng hồ chạy tiếp thì máy bận đổi vài trăm ms
+// đó thành nhiều giây của lab và làm bài đỏ dù bộ gỡ đúng. Đứng yên quá 10 giây thật là bộ gỡ đang chờ một hẹn giờ mà đồng
+// hồ này không tới: cho nhảy một giờ để bài đỏ ở phép kiểm giờ thay vì treo.
 func (l *uninstallLab) run() {
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
+		idle := 0 // Số nhịp 10ms đồng hồ đã đứng yên.
 		for {
 			select {
 			case <-stop:
 				return
 			case <-l.clock.added:
 			case <-time.After(10 * time.Millisecond):
-				l.clock.advance(250 * time.Millisecond)
+				if end := l.runUntil.Load(); end != nil && l.clock.Now().Before(*end) {
+					l.clock.advance(250 * time.Millisecond)
+				} else if idle++; idle > 1000 {
+					l.clock.advance(time.Hour)
+				}
 			}
 		}
 	}()
@@ -262,7 +271,10 @@ func TestUninstallWaitsAtMostThirtySeconds(t *testing.T) {
 			u.Step = func(at UninstallStep) {
 				switch at {
 				case UninstallQueued:
+					// Đồng hồ đứng yên tới lúc này nên marked cũng là giờ Remove đặt hạn báo.
 					marked = l.clock.Now()
+					deadline := marked.Add(uninstallReportTimeout)
+					l.runUntil.Store(&deadline)
 				case UninstallReported:
 					reported = l.clock.Now()
 				}
@@ -271,7 +283,7 @@ func TestUninstallWaitsAtMostThirtySeconds(t *testing.T) {
 			report, err := u.Remove(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, UninstallTimedOut, report.Outcome)
-			// Đồng hồ của lab nhảy từng bước nên có thể quá hạn một chút.
+			// Bộ gỡ đúng thì reported là đúng hạn; quá 5 giây là nó đã chờ thêm và run đã cho đồng hồ nhảy một giờ.
 			require.WithinRange(t, reported, marked.Add(25*time.Second), marked.Add(uninstallReportTimeout+5*time.Second))
 			requireGone(t, l.st.path)
 		})
