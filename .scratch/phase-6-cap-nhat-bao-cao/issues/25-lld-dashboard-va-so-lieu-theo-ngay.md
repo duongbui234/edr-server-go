@@ -1,0 +1,14 @@
+# 25: LLD dashboard, tiêu chí và số liệu theo ngày
+
+**What to build:** Bản thiết kế chi tiết của sáu tiêu chí Máy không đạt, bốn khối dashboard và số liệu ghi mỗi ngày. LLD được duyệt trước khi viết mã của ticket 26–29. Xem [spec Phase 6](../spec.md), nhu cầu 57–67, mục Máy không đạt và số liệu theo ngày, Dashboard.
+
+**Blocked by:** [08 · LLD nâng cấp Agent](08-lld-nang-cap-agent.md), [15 · LLD bộ nhận diện và tình trạng lớp bảo vệ](15-lld-bo-nhan-dien-va-lop-bao-ve.md)
+
+**Status:** ready-for-agent
+
+- [ ] Có đúng một chỗ định nghĩa sáu tiêu chí, dùng cho dashboard, bộ lọc, số liệu theo ngày và báo cáo.
+- [ ] Có câu đếm chạy thử trên 10.000 Máy và 1 triệu cảnh báo, kèm số đo.
+- [ ] Có cách ghi số liệu 03:00 đúng một lần khi nhiều tiến trình, khi service dừng, khi đồng hồ lùi (phần còn lại của điểm (j)).
+- [ ] Có bảng: mỗi con số dẫn tới danh sách nào, với bộ lọc nào.
+- [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
+- [ ] LLD đã duyệt. Ticket 26–29 sửa lại nếu LLD đổi yêu cầu.

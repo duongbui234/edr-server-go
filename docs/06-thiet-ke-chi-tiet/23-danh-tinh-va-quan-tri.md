@@ -134,6 +134,8 @@
 
 **Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6): thêm quyền cho gói cập nhật, dashboard và báo cáo. Sửa theo: mục 1.2. Chưa sửa theo: tên hành động và tuyến REST, chốt ở LLD của Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): giữ tên `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Update Service. Bảng quyền ở mục 1.2 đã đúng. Chưa sửa theo: tuyến REST của gói ở mục 3 và OpenAPI nháp, nơi gửi kiểm toán thứ sáu ở mục 8, sửa cùng mã của ticket 03 và 04; tên hành động của dashboard và báo cáo.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.

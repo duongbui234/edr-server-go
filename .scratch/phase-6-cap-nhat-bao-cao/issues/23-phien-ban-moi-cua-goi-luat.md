@@ -1,0 +1,13 @@
+# 23: Phiên bản mới của gói giữ nguyên cách luật đang chạy
+
+**What to build:** Nhập phiên bản 3.1.0 có thêm, đổi và bỏ luật trong lúc sự kiện vẫn về. Luật đang bật vẫn bật, luật bị bỏ thì Tạm dừng. Xem [spec Phase 6](../spec.md), nhu cầu 50, 51, mục Gói luật.
+
+**Blocked by:** [22 · Xem trước rồi áp dụng gói luật](22-xem-truoc-va-ap-dung-goi-luat.md)
+
+**Status:** ready-for-agent
+
+- [ ] Luật có từ bản trước lên phiên bản mới và giữ chế độ, kể cả khi SOC đã Tạm dừng nó.
+- [ ] Luật bị bỏ khỏi gói thì Tạm dừng, vẫn mở được cảnh báo cũ của nó.
+- [ ] Không có khoảng thời gian nào sự kiện không được luật đang bật xét tới.
+- [ ] Luật đang chạy lên phiên bản mới cùng loại thì không bị trần chặn.
+- [ ] Nhập phiên bản cũ hơn bị từ chối.

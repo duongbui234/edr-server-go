@@ -82,6 +82,8 @@
 
 **Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026, Q7 Phase 6): gói luật có ký chỉ dùng ngôn ngữ pipe, bỏ luật SQL và hộp cát. Sửa theo: mục 1.2, việc mở 4. Chưa sửa theo: giá trị `sql` ở cột `language` của `rule_version`, phần nhập gói luật; viết ở phần bổ sung của LLD này trong Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.20 mục 8.3 và 9.4](20-update-service.md#83-gói-luật-sang-detection-engine) (tự duyệt, 30/12/2026): Detection engine nhận gói luật qua `RulePackageService`, và trần nhận thông điệp gRPC tăng từ 17 MiB lên 21 MiB. Chưa sửa theo: bộ xử lý hai RPC, thứ tự xét tình trạng của gói, và chú thích "server nhận 17 MiB" ở mục 10; viết ở phần gói luật của LLD này (ticket 21) và sửa cùng mã của ticket 22.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).

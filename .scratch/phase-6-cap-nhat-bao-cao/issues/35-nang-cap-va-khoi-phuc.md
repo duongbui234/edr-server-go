@@ -1,0 +1,12 @@
+# 35: Nâng cấp từ cuối Phase 5 và khôi phục database
+
+**What to build:** Lab dựng từ cuối Phase 5 có dữ liệu và Agent bản cũ đang nối nâng được lên bản này, và quay lui được. Khôi phục database của từng service mới thì mọi thứ khớp lại. Xem [spec Phase 6](../spec.md), ca bắt buộc phần Chung.
+
+**Blocked by:** [05 · Đứt giữa chừng không để lại gói dở](05-dut-giua-chung-khong-de-lai-goi-do.md), [06 · Gỡ khoá bị lộ](06-go-khoa-bi-lo.md), [13 · Server tự ngừng một phiên bản lỗi](13-tu-ngung-phien-ban-loi.md), [19 · Tạm dừng và quay lại bản trước](19-tam-dung-va-quay-lai-ban-truoc.md), [20 · Biết lớp bảo vệ trên Máy có đang bật không](20-tinh-trang-lop-bao-ve.md), [23 · Phiên bản mới của gói giữ nguyên cách luật đang chạy](23-phien-ban-moi-cua-goi-luat.md), [24 · Trang Luật theo gói, nhân bản và gỡ gói](24-trang-luat-theo-goi.md), [33 · Bốn mẫu báo cáo còn lại](33-bon-mau-bao-cao-con-lai.md), [34 · Xoá báo cáo và giới hạn người xem](34-xoa-bao-cao-va-pham-vi-xem.md)
+
+**Status:** ready-for-agent
+
+- [ ] `make lab-upgrade` nâng theo đúng thứ tự trong các LLD: mọi thứ cũ vẫn chạy ở từng bước. Agent cũ hiện "Agent chưa hỗ trợ" và "Chưa biết".
+- [ ] Đã thử đường lùi.
+- [ ] `scripts/lab-restore.sh` có Update Service và Report Service. Khôi phục từng database: kho gói khớp lại, không Máy nào tự hạ phiên bản, bộ nhận diện không lùi.
+- [ ] Hai service mới có trong phần giám sát, sao lưu và danh sách kiểm sức khoẻ của lab.
