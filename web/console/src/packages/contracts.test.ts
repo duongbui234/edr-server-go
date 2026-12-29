@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { keyNotices, noKeysText, packageStateText, packageStoreSchema, sizeText } from "./contracts";
+import {
+  isActive, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, sizeText,
+  uploadPackageText, uploadPercent, uploadReplySchema, uploadResultText, type PackageUpload, type StoredPackage,
+} from "./contracts";
 
 // Thân GET /api/v1/packages đúng như test của API Gateway đòi (internal/apigateway/packages_test.go). Hai bên chép
 // cùng một chuỗi để lệch hợp đồng thì đỏ.
@@ -11,7 +14,15 @@ const body = JSON.parse(`{"server_version":"0.6.0","free_bytes":8589934592,"min_
   "packages":[{"id":"8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90","kind":"rules","name":"windows-co-ban","title":"Luật Windows cơ bản",
     "version":"1.10.0","min_server_version":"0.6.0","released_at":"2026-12-01T02:00:00.000Z","file_count":3,"total_bytes":4096,
     "manifest_sha256":"ab","key_ids":["0123456789abcdef"],"imported_by_name":"quan-tri","imported_at":"2026-12-30T02:00:00.000Z",
-    "state":"locked"}]}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
+    "state":"locked"}],"uploads":[]}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
+
+// Thân của một lượt nhập, cùng chuỗi với receivingJSON ở internal/apigateway/package_uploads_test.go.
+const receiving = uploadReplySchema.parse({ upload: JSON.parse(`{"id":"0b9b8f0e-3a55-4d4e-9d0a-6f1d3f6a7c11",
+  "file_name":"agent-1.1.0.edrpkg","size_bytes":104857600,"received_bytes":4194304,
+  "state":"receiving","kind":"agent","name":"","version":"1.1.0","released_at":"2027-01-11T02:00:00.000Z","file_count":3,
+  "package_id":"","already_stored":false,"signatures_added":false,"error_code":"","error_detail":"",
+  "created_by":"8767b332-a783-46d3-a8b8-1a2755469109","created_by_name":"quan-tri",
+  "created_at":"2027-01-12T02:10:00.000Z","updated_at":"2027-01-12T02:10:05.000Z"}`) }).upload;
 
 describe("hợp đồng kho gói", () => {
   it("đọc được thân của API Gateway", () => {
@@ -60,4 +71,71 @@ it("gói đang xoá nói đúng bên phải chờ", () => {
 it("đổi cỡ sang chữ theo bậc 1.024", () => {
   expect([0, 1023, 1024, 1_610_612_736, 5_368_709_120, 2 ** 50].map(sizeText))
     .toEqual(["0 byte", "1.023 byte", "1 KB", "1,5 GB", "5 GB", "1.024 TB"]);
+});
+
+describe("số gói trên trần", () => {
+  const packages = (count: number, change: (index: number) => object) =>
+    Array.from({ length: count }, (_, index) => ({ kind: "agent", name: "", ...change(index) }) as StoredPackage);
+  const store = packageStoreSchema.parse(body);
+
+  it("đếm gói luật theo tên, không theo phiên bản", () => {
+    const rules = packages(5, () => ({ kind: "rules", name: "windows-co-ban" }));
+    expect(packageCountTexts({ ...store, packages: rules }, true)).toEqual(["Gói Agent 0/10", "Bộ nhận diện 0/5", "Gói luật 1/20 tên"]);
+  });
+
+  it("loại đã đầy thì nhắc xoá bớt, chỉ với người nhập được gói", () => {
+    const full = { ...store, packages: packages(10, () => ({})) };
+    expect(packageCountTexts(full, true)[0]).toBe("Gói Agent 10/10, hãy xoá bớt trước khi nhập");
+    expect(packageCountTexts(full, false)[0]).toBe("Gói Agent 10/10");
+  });
+});
+
+describe("câu của một lượt nhập", () => {
+  const upload = (change: Partial<PackageUpload>): PackageUpload => ({ ...receiving, ...change });
+  const rejected = (error_code: string, error_detail = "", kind: PackageUpload["kind"] = "agent") =>
+    rejectionText({ error_code, error_detail, kind }, "0.6.0");
+
+  // Đủ mọi mã ở internal/contract/packagecontract/reject.go và internal/contract/updateservicecontract. Hai mã chung một
+  // câu thì người vận hành không biết sửa gì, nên mỗi mã một câu riêng.
+  it("mỗi lý do từ chối một câu riêng, không câu nào lộ mã", () => {
+    const codes = [
+      "PACKAGE_FORMAT", "PACKAGE_SIGNATURE", "PACKAGE_WRONG_KEY", "PACKAGE_MANIFEST", "PACKAGE_SIZE_MISMATCH", "PACKAGE_TOO_LARGE",
+      "PACKAGE_SERVER_TOO_OLD", "PACKAGE_VERSION_REUSED", "PACKAGE_NOT_NEWER", "PACKAGE_LIMIT", "PACKAGE_SIGNATURE_LIMIT",
+      "PACKAGE_REMOVING", "PACKAGE_HASH_MISMATCH", "PACKAGE_STORE_FAILED",
+    ];
+    const texts = codes.map((code) => rejected(code, "0.7.0"));
+    expect(new Set(texts).size).toBe(codes.length);
+    for (const text of texts) expect(text).not.toContain("PACKAGE_");
+    expect(rejected("PACKAGE_MOI")).toBe("Server từ chối gói (PACKAGE_MOI).");
+  });
+
+  it("gói cần server mới hơn thì nêu hai phiên bản, và thôi nhắc nâng cấp khi server đã đủ mới", () => {
+    expect(rejected("PACKAGE_SERVER_TOO_OLD", "0.10.0"))
+      .toBe("Gói cần EDR Server từ phiên bản 0.10.0, server đang là 0.6.0. Hãy nâng cấp server trước.");
+    expect(rejected("PACKAGE_SERVER_TOO_OLD", "0.5.9")).toBe("Gói cần EDR Server từ phiên bản 0.5.9.");
+    expect(rejected("PACKAGE_SERVER_TOO_OLD", "0.6.0")).toBe("Gói cần EDR Server từ phiên bản 0.6.0.");
+  });
+
+  it("nêu tệp sai mã băm, và nơi gỡ bớt gói luật", () => {
+    expect(rejected("PACKAGE_HASH_MISMATCH", "payload/agent.exe")).toBe("Tệp payload/agent.exe trong gói không đúng mã băm.");
+    expect(rejected("PACKAGE_LIMIT", "", "rules")).toContain("trang Luật");
+    expect(rejected("PACKAGE_MANIFEST")).toBe("Thông tin trong gói không hợp lệ.");
+  });
+
+  it("gói đã có trong kho thì nói rõ có thêm gì không", () => {
+    const done = { state: "done", already_stored: true } as const;
+    expect(uploadResultText(upload({ state: "done" }), "0.6.0")).toBe("Đã nhập.");
+    expect(uploadResultText(upload(done), "0.6.0")).toBe("Gói này đã có trong kho.");
+    expect(uploadResultText(upload({ ...done, signatures_added: true }), "0.6.0")).toBe("Gói này đã có trong kho, đã thêm chữ ký số mới.");
+    expect(uploadResultText(upload({ ...done, received_bytes: receiving.size_bytes }), "0.6.0")).toBe("Gói này đã có trong kho, đã nhập lại.");
+  });
+
+  it("tên gói, phần trăm và lượt còn chạy", () => {
+    expect(uploadPackageText(receiving)).toBe("Gói Agent 1.1.0");
+    expect(uploadPackageText({ kind: "rules", name: "windows-co-ban", version: "2.0.0" })).toBe("Gói luật windows-co-ban 2.0.0");
+    expect(uploadPackageText({ kind: "", name: "", version: "" })).toBe("");
+    expect(uploadPercent({ received_bytes: 999, size_bytes: 1000 })).toBe(99);
+    expect((["receiving", "verifying", "done", "failed", "cancelled", "expired"] as const).filter((state) => isActive(upload({ state }))))
+      .toEqual(["receiving", "verifying"]);
+  });
 });

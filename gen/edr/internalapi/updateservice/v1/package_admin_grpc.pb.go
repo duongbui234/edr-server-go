@@ -23,6 +23,10 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	PackageAdminService_ListPackages_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/ListPackages"
+	PackageAdminService_BeginUpload_FullMethodName  = "/edr.internal.updateservice.v1.PackageAdminService/BeginUpload"
+	PackageAdminService_AppendUpload_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/AppendUpload"
+	PackageAdminService_GetUpload_FullMethodName    = "/edr.internal.updateservice.v1.PackageAdminService/GetUpload"
+	PackageAdminService_CancelUpload_FullMethodName = "/edr.internal.updateservice.v1.PackageAdminService/CancelUpload"
 )
 
 // PackageAdminServiceClient is the client API for PackageAdminService service.
@@ -32,6 +36,20 @@ type PackageAdminServiceClient interface {
 	// ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
 	// Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
 	ListPackages(ctx context.Context, in *ListPackagesRequest, opts ...grpc.CallOption) (*ListPackagesResponse, error)
+	// BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+	// (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+	// (PACKAGE_UPLOAD_ACTIVE).
+	BeginUpload(ctx context.Context, in *BeginUploadRequest, opts ...grpc.CallOption) (*BeginUploadResponse, error)
+	// AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+	// NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+	// đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION
+	// (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED khi không phải người bắt đầu.
+	AppendUpload(ctx context.Context, in *AppendUploadRequest, opts ...grpc.CallOption) (*AppendUploadResponse, error)
+	// GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+	GetUpload(ctx context.Context, in *GetUploadRequest, opts ...grpc.CallOption) (*GetUploadResponse, error)
+	// CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+	// FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+	CancelUpload(ctx context.Context, in *CancelUploadRequest, opts ...grpc.CallOption) (*CancelUploadResponse, error)
 }
 
 type packageAdminServiceClient struct {
@@ -52,6 +70,46 @@ func (c *packageAdminServiceClient) ListPackages(ctx context.Context, in *ListPa
 	return out, nil
 }
 
+func (c *packageAdminServiceClient) BeginUpload(ctx context.Context, in *BeginUploadRequest, opts ...grpc.CallOption) (*BeginUploadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BeginUploadResponse)
+	err := c.cc.Invoke(ctx, PackageAdminService_BeginUpload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *packageAdminServiceClient) AppendUpload(ctx context.Context, in *AppendUploadRequest, opts ...grpc.CallOption) (*AppendUploadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AppendUploadResponse)
+	err := c.cc.Invoke(ctx, PackageAdminService_AppendUpload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *packageAdminServiceClient) GetUpload(ctx context.Context, in *GetUploadRequest, opts ...grpc.CallOption) (*GetUploadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetUploadResponse)
+	err := c.cc.Invoke(ctx, PackageAdminService_GetUpload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *packageAdminServiceClient) CancelUpload(ctx context.Context, in *CancelUploadRequest, opts ...grpc.CallOption) (*CancelUploadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelUploadResponse)
+	err := c.cc.Invoke(ctx, PackageAdminService_CancelUpload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PackageAdminServiceServer is the server API for PackageAdminService service.
 // All implementations must embed UnimplementedPackageAdminServiceServer
 // for forward compatibility.
@@ -59,6 +117,20 @@ type PackageAdminServiceServer interface {
 	// ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
 	// Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
 	ListPackages(context.Context, *ListPackagesRequest) (*ListPackagesResponse, error)
+	// BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+	// (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+	// (PACKAGE_UPLOAD_ACTIVE).
+	BeginUpload(context.Context, *BeginUploadRequest) (*BeginUploadResponse, error)
+	// AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+	// NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+	// đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION
+	// (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED khi không phải người bắt đầu.
+	AppendUpload(context.Context, *AppendUploadRequest) (*AppendUploadResponse, error)
+	// GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+	GetUpload(context.Context, *GetUploadRequest) (*GetUploadResponse, error)
+	// CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+	// FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+	CancelUpload(context.Context, *CancelUploadRequest) (*CancelUploadResponse, error)
 	mustEmbedUnimplementedPackageAdminServiceServer()
 }
 
@@ -71,6 +143,18 @@ type UnimplementedPackageAdminServiceServer struct{}
 
 func (UnimplementedPackageAdminServiceServer) ListPackages(context.Context, *ListPackagesRequest) (*ListPackagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPackages not implemented")
+}
+func (UnimplementedPackageAdminServiceServer) BeginUpload(context.Context, *BeginUploadRequest) (*BeginUploadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BeginUpload not implemented")
+}
+func (UnimplementedPackageAdminServiceServer) AppendUpload(context.Context, *AppendUploadRequest) (*AppendUploadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AppendUpload not implemented")
+}
+func (UnimplementedPackageAdminServiceServer) GetUpload(context.Context, *GetUploadRequest) (*GetUploadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetUpload not implemented")
+}
+func (UnimplementedPackageAdminServiceServer) CancelUpload(context.Context, *CancelUploadRequest) (*CancelUploadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelUpload not implemented")
 }
 func (UnimplementedPackageAdminServiceServer) mustEmbedUnimplementedPackageAdminServiceServer() {}
 func (UnimplementedPackageAdminServiceServer) testEmbeddedByValue()                             {}
@@ -111,6 +195,78 @@ func _PackageAdminService_ListPackages_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PackageAdminService_BeginUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BeginUploadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PackageAdminServiceServer).BeginUpload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PackageAdminService_BeginUpload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PackageAdminServiceServer).BeginUpload(ctx, req.(*BeginUploadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PackageAdminService_AppendUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AppendUploadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PackageAdminServiceServer).AppendUpload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PackageAdminService_AppendUpload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PackageAdminServiceServer).AppendUpload(ctx, req.(*AppendUploadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PackageAdminService_GetUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUploadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PackageAdminServiceServer).GetUpload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PackageAdminService_GetUpload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PackageAdminServiceServer).GetUpload(ctx, req.(*GetUploadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PackageAdminService_CancelUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelUploadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PackageAdminServiceServer).CancelUpload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PackageAdminService_CancelUpload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PackageAdminServiceServer).CancelUpload(ctx, req.(*CancelUploadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PackageAdminService_ServiceDesc is the grpc.ServiceDesc for PackageAdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -121,6 +277,22 @@ var PackageAdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPackages",
 			Handler:    _PackageAdminService_ListPackages_Handler,
+		},
+		{
+			MethodName: "BeginUpload",
+			Handler:    _PackageAdminService_BeginUpload_Handler,
+		},
+		{
+			MethodName: "AppendUpload",
+			Handler:    _PackageAdminService_AppendUpload_Handler,
+		},
+		{
+			MethodName: "GetUpload",
+			Handler:    _PackageAdminService_GetUpload_Handler,
+		},
+		{
+			MethodName: "CancelUpload",
+			Handler:    _PackageAdminService_CancelUpload_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

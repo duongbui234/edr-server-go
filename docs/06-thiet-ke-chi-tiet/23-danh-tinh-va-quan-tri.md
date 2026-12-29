@@ -142,6 +142,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
 
+**Thay đổi 30/12/2026** Ticket 04 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5](20-update-service.md#95-rest)): thêm bốn tuyến nhập gói với `packages.write`; `GET /packages` trả thêm `uploads`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến xoá gói (ticket 07); tên hành động của dashboard và báo cáo.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1126,11 +1128,15 @@ Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223
 
 ### Phần bổ sung Phase 6
 
-Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Các tuyến nhập và xoá gói thêm cùng mã của ticket 04 và 07, theo [06.20 mục 9.5](20-update-service.md#95-rest).
+Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Tuyến xoá gói thêm cùng mã của ticket 07. Mã lỗi của từng tuyến và mã từ chối gói ở [06.20 mục 9.5](20-update-service.md#95-rest). `packages.write` chỉ Administrator có; Update Service kiểm lại vai trò và đòi phạm vi toàn bộ nhóm. Mọi tuyến `POST` và `PUT` có CSRF.
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `GET /packages` | `packages.read` (ba vai trò) | Gói trong kho, mã khoá công khai server đang tin, tệp khoá bị bỏ qua, chỗ trống của kho và phiên bản EDR Server. Không nhận tham số nào. |
+| `GET /packages` | `packages.read` (ba vai trò) | Gói trong kho, mã khoá công khai server đang tin, tệp khoá bị bỏ qua, chỗ trống của kho và phiên bản EDR Server. `uploads` là lượt nhập đang chạy và 10 lượt gần nhất, rỗng với người không nhập được gói. Không nhận tham số nào. |
+| `POST /package-uploads` | `packages.write` | Mở lượt nhập, thân `{file_name, size_bytes}`, trả 201 `{upload, part_bytes}`. Cả hệ thống mỗi lúc một lượt. |
+| `PUT /package-uploads/{upload_id}/content` | `packages.write` | Gửi một phần, thân `application/octet-stream` đúng 4 MiB trừ phần cuối, vị trí ở `?offset=`. Chỉ người mở lượt gửi được. API Gateway nhận mỗi lúc một phần. Gói bị từ chối vẫn trả 200, với `state` là `failed` và `error_code`. |
+| `GET /package-uploads/{upload_id}` | `packages.write` | Tiến độ của lượt. |
+| `POST /package-uploads/{upload_id}/cancel` | `packages.write` | Huỷ lượt đang nhận, của bất kỳ ai. Không huỷ được khi server đã bắt đầu kiểm. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 

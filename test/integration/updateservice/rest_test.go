@@ -2,6 +2,7 @@ package updateservice_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net"
@@ -36,6 +37,7 @@ const consoleOrigin = "https://console.test" // Origin mà API Gateway của tes
 // console là cổng HTTPS thật của API Gateway, nối Identity & Access thật.
 type console struct {
 	http *httptest.Server // Cổng HTTPS mà test gọi như trình duyệt.
+	iam  *sql.DB          // Superuser trên database của Identity & Access: phạm vi nhóm, phiên, kiểm toán.
 }
 
 // account là một phiên đăng nhập trong test.
@@ -65,7 +67,9 @@ func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) con
 
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()
-	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now))
+	// Bật fixture phạm vi nhóm để thử Administrator chỉ được cấp vài nhóm; không có dòng nào thì
+	// mọi tài khoản có toàn bộ nhóm như sản phẩm.
+	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, consoleOrigin, time.Now, identityaccess.WithGroupScopeFixture()))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///identity-access",
@@ -85,17 +89,28 @@ func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) con
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
-	return console{http: https}
+	return console{http: https, iam: openDB(t, database, "postgres")}
 }
 
 // call gửi một yêu cầu với phiên đã cho như trình duyệt. body rỗng là không có thân.
 func (c console) call(t *testing.T, who account, method, path, body string) reply {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), method, c.http.URL+"/api/v1"+path, strings.NewReader(body))
+	contentType := ""
+	if body != "" {
+		contentType = "application/json"
+	}
+	return c.send(t, who, method, path, contentType, strings.NewReader(body))
+}
+
+// send như call nhưng nhận kiểu và thân bất kỳ, cho phần gói gửi dạng byte thô. contentType
+// rỗng là không khai.
+func (c console) send(t *testing.T, who account, method, path, contentType string, body io.Reader) reply {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), method, c.http.URL+"/api/v1"+path, body)
 	require.NoError(t, err)
 	request.Header.Set("Origin", consoleOrigin)
-	if body != "" {
-		request.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
 	}
 	if who.cookie != nil {
 		request.AddCookie(who.cookie)
