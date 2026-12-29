@@ -19,6 +19,7 @@ import (
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/updateservice/store"
 )
 
 // uploadState là cột package_upload.state.
@@ -73,6 +74,10 @@ type upload struct {
 
 // full cho biết đã nhận đủ byte của cả tệp chưa. Chỉ lượt đã đủ mới được đưa .staging vào kho.
 func (u upload) full() bool { return u.Received == u.Size }
+
+// home là chỗ Agent tải mà gói của lượt này sẽ tới. Chỉ có nghĩa khi đã đọc được manifest, tức là
+// từ khi nhận xong phần đầu tiên.
+func (u upload) home() store.Dir { return store.PackageDir(u.Kind, u.Name, u.Version) }
 
 // active cho biết lượt còn chạy. Cả hệ thống mỗi lúc nhiều nhất một lượt như vậy.
 func (u upload) active() bool { return u.State == uploadReceiving || u.State == uploadVerifying }

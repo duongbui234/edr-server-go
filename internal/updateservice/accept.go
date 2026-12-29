@@ -29,7 +29,8 @@ type verdict struct {
 	// Stored: gói đang sống có cùng nội dung; nil khi kho chưa có. Đưa gói mới vào kho thì
 	// dòng này thành removed.
 	Stored *livePackage
-	// Recheck: không cần gửi phần còn lại, chỉ băm lại tệp đang ở trong kho.
+	// Recheck: chỉ băm lại tệp đang ở trong kho rồi thêm chữ ký số mới, không thay thư mục và
+	// không cần gửi phần còn lại. Chỉ có ở lần xét khi nhận phần đầu tiên.
 	Recheck bool
 }
 
@@ -39,12 +40,11 @@ type verdict struct {
 //   - tx:      giao dịch của bên gọi. Lần xét cuối phải đang giữ khoá kho.
 //   - keys:    khoá đang tin, để bỏ qua bản gói luật mà mọi khoá ký đã gỡ.
 //   - p:       gói đã kiểm chữ ký số.
-//   - full:    lượt đã nhận đủ byte.
 //   - final:   lần xét cuối; khoá luôn dòng của gói đang có vì sắp thay nó.
 //
 // Trả verdict khi được nhận; *packagecontract.RejectError mang mã từ chối khi không; lỗi
 // khác là lỗi PostgreSQL.
-func decide(ctx context.Context, tx *sql.Tx, keys packagecontract.TrustedKeys, p packagecontract.Package, full, final bool) (verdict, error) {
+func decide(ctx context.Context, tx *sql.Tx, keys packagecontract.TrustedKeys, p packagecontract.Package, final bool) (verdict, error) {
 	m := p.Manifest
 	id := p.Header.ContentID()
 	version := m.Version.String()
@@ -58,7 +58,11 @@ func decide(ctx context.Context, tx *sql.Tx, keys packagecontract.TrustedKeys, p
 		}
 		// Gói luật luôn được nhận lại trọn vẹn: mỗi lần nhập phải là một lần nhập mới, nếu
 		// không lượt dọn của lần gỡ trước xoá luôn gói vừa nhập.
-		recheck := m.Kind != packagecontract.KindRules && live.State == stateAvailable && !full
+		//
+		// Gói Agent hay bộ nhận diện đang dùng được thì kiểm lại tại chỗ, kể cả khi phần đầu tiên
+		// đã là cả tệp: thay thư mục làm Agent nhận 404 trong vài mili giây giữa hai lần đổi tên,
+		// mà ký thêm gói đang dùng bằng khoá mới thì không được làm Agent mất gói (mục 7.3).
+		recheck := m.Kind != packagecontract.KindRules && live.State == stateAvailable && !final
 		return verdict{Stored: live, Recheck: recheck}, nil
 	}
 	var reused bool

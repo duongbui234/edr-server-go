@@ -2,9 +2,9 @@
 // Agent, bộ nhận diện, gói luật) và khoá công khai để kiểm gói. API Gateway gọi nó qua
 // gRPC; Agent tải gói thẳng từ Agent Gateway, không qua đây.
 //
-// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói và
-// soát kho. Khoá gói khi gỡ khoá ký, xoá gói và báo cho Agent Management, Detection engine là
-// các phần sau.
+// Bản này mở kho, đọc khoá công khai, trả danh sách gói cho trang Gói cập nhật, nhập gói, soát
+// kho và khoá gói khi gỡ khoá ký. Xoá gói và báo cho Agent Management, Detection engine là các
+// phần sau.
 package updateservice
 
 import (

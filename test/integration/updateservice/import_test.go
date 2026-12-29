@@ -790,10 +790,14 @@ func TestDatabaseRefusalAfterTheSwapWithdrawsThePackage(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
 	key := l.signingKey(t, "agent/k1.pem")
-	i := newImporter(l.serve(t, serving{}))
-	// Gói đang có bị hỏng nên lần nhập lại phải thay nó, tức là cũng phải trả nó về chỗ cũ.
-	file := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("nội dung")}).sign(t, key)
+	service := l.start(t, serving{})
+	i := newImporter(service.client)
+	// Gói đang có thiếu một tệp nên lần nhập lại phải thay nó, tức là cũng phải trả nó về chỗ cũ.
+	file := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("nội dung")}, part{"b.bin", []byte("tệp mất")}).sign(t, key)
 	i.store(t, file)
+	require.NoError(t, os.Remove(l.at("agent/1.0.0/b.bin")))
+	service.sweep(t)
+	require.Equal(t, missing, i.states(t)["1.0.0"])
 	before := l.tree(t)
 	_, err := l.admin.ExecContext(t.Context(), `ALTER TABLE package ADD CONSTRAINT chan CHECK (imported_at < '2000-01-01') NOT VALID`)
 	require.NoError(t, err)

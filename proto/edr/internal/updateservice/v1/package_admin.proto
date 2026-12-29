@@ -120,7 +120,7 @@ message PackageUpload {
   string name = 13; // Như trên; chỉ gói luật.
   string version = 14; // Như trên.
   string package_id = 15; // Gói trong kho khi DONE.
-  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì gói cũ đã được thay bằng bản vừa gửi.
+  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì server đã nhận trọn gói: tệp trong kho vừa được kiểm lại là tốt, hoặc gói cũ đã được thay bằng bản vừa gửi.
   bool signatures_added = 17; // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
   google.protobuf.Timestamp released_at = 18; // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
   uint32 file_count = 19; // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.

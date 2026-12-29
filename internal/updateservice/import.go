@@ -90,6 +90,14 @@ func NewImporter(packages *Packages, files *store.Store, options ImporterOptions
 	}, nil
 }
 
+// TrustedRuleKeys trả mã các khoá đang tin của gói luật, dạng 16 ký tự hex, rỗng khi không có
+// khoá nào. Vòng báo Detection engine (ticket 22) gửi danh sách này ở mọi lượt, để bên đó không
+// áp dụng một gói đã nhận mà khoá ký vừa bị gỡ (06.20 mục 7.3 và 8.3). Không đổi khi dịch vụ
+// đang chạy, nên gọi từ goroutine nào cũng được.
+func (i *Importer) TrustedRuleKeys() []string {
+	return keyIDs(i.keys, packagecontract.KindRules)
+}
+
 // caller là người gọi đã kiểm: đúng Administrator, có phạm vi toàn bộ nhóm.
 type caller struct {
 	ID   uuid.UUID  // Tài khoản, từ phiên đã xác thực.
@@ -267,7 +275,7 @@ func (i *Importer) inspect(ctx context.Context, tx *sql.Tx, u *upload, data []by
 	if want := header.Size() + p.Manifest.ContentSize(); want != u.Size {
 		return p, verdict{}, refuse(packagecontract.ReasonSizeMismatch, "tệp dài %d byte, manifest cho biết phải dài %d", u.Size, want)
 	}
-	accepted, err := decide(ctx, tx, i.keys, p, int64(len(data)) == u.Size, false)
+	accepted, err := decide(ctx, tx, i.keys, p, false)
 	return p, accepted, err
 }
 
@@ -368,6 +376,44 @@ func (i *Importer) cancel(ctx context.Context, who caller, request, id uuid.UUID
 	i.metrics.finished(out)
 	i.discard(ctx, store.Staging(id))
 	return out, nil
+}
+
+// failRevoked kết thúc lượt đang nhận mà không khoá nào còn tin gói của nó, thay vì chờ tới phần
+// kế tiếp (06.20 mục 7.3): lượt như vậy không vào kho được nữa mà vẫn chặn mọi lượt khác. Chỉ có
+// thể xảy ra sau khi dịch vụ chạy lại với một khoá đã gỡ, vì khoá được đọc một lần. Trả lỗi của
+// PostgreSQL.
+func (i *Importer) failRevoked(ctx context.Context) error {
+	u, err := i.packages.receiving(ctx)
+	if errors.Is(err, errUploadNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	why := i.revokedUpload(u) // Đọc trước, không giữ khoá dòng: thường thì không có gì phải làm.
+	if why == nil {
+		return nil
+	}
+	var out upload
+	err = i.packages.inTx(ctx, func(tx *sql.Tx) error {
+		current, err := lockUpload(ctx, tx, u.ID)
+		if errors.Is(err, errUploadNotFound) || err == nil && current.State != uploadReceiving {
+			return nil // Có người vừa huỷ, hoặc phần kế tiếp vừa bị từ chối vì cùng lý do.
+		}
+		if err != nil {
+			return err
+		}
+		out, err = i.fail(ctx, tx, current, nil, why)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("bỏ lượt %s có khoá ký đã gỡ: %w", u.ID, err)
+	}
+	if out.State == uploadFailed {
+		i.metrics.finished(out)
+		i.discard(ctx, store.Staging(out.ID))
+	}
+	return nil
 }
 
 // expireIdle huỷ lượt đã quá uploadIdleLimit không có phần mới, trả lại chỗ trên đĩa và để

@@ -23,6 +23,8 @@ const (
 	auditUploadCancel = "package.upload_cancel" // Huỷ lượt đang nhận.
 	auditMissing      = "package.missing"       // Hệ thống thấy gói trong kho thiếu hoặc hỏng tệp.
 	auditRecover      = "package.recover"       // Gói thiếu tệp nay đủ lại.
+	auditLock         = "package.lock"          // Khoá ký đã bị gỡ khỏi server nên Agent không tải được gói nữa.
+	auditUnlock       = "package.unlock"        // Gói bị khoá nay lại có chữ ký số của khoá đang tin, và đủ tệp.
 	auditAdopt        = "package.adopt"         // Hệ thống nhận lại một gói có thư mục mà không có dòng.
 
 	auditEventType     = "update_package" // Nhóm sự kiện của dịch vụ này.
@@ -95,7 +97,7 @@ func uploadAudit(u upload, keys []packagecontract.KeyID, details packageAudit) a
 // systemAudit dựng bản ghi về việc hệ thống tự làm với một gói trong kho, không ai bấm gì.
 //
 // Tham số:
-//   - action:  auditMissing, auditRecover hoặc auditAdopt.
+//   - action:  auditMissing, auditRecover, auditLock, auditUnlock hoặc auditAdopt.
 //   - id:      package_id của gói.
 //   - request: lượt HTTP đã làm lộ ra; lượt soát tự làm thì truyền một UUID mới, vì cột này
 //     bắt buộc.
