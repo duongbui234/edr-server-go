@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Activity, ChevronDown, Fingerprint, FolderTree, KeyRound, List, ListChecks, LogOut, Monitor, Moon, Plug, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, Fingerprint, FolderTree, KeyRound, List, ListChecks, LogOut, Monitor, Moon, Package, Plug, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -45,7 +45,9 @@ function ThemeButton() {
   );
 }
 
-function Brand() {
+// Tên sản phẩm và liên kết về trang đầu. narrow: thanh có nhiều mục (Administrator), nên từ 640px tới dưới
+// 1400px chỉ còn biểu tượng. Tên truy cập của liên kết không đổi.
+function Brand({ narrow }: { narrow: boolean }) {
   return (
     <Link to="/" className="inline-flex shrink-0 items-center gap-2.5 rounded text-lg font-bold tracking-tight text-white" aria-label="Trang đầu EDR Server">
       <svg aria-hidden="true" width="25" height="29" viewBox="0 0 28 32">
@@ -53,7 +55,7 @@ function Brand() {
         <path fill="#36cbcc" d="M14 1 26 5v10q0 10-12 16Z" />
         <path fill="none" stroke="white" strokeWidth="2.6" d="M8 20V10l12 11V10" />
       </svg>
-      <span>EDR <span className="font-normal text-[#b7d4ff]">EDR</span></span>
+      <span className={narrow ? "sm:max-[1400px]:hidden" : undefined}>EDR <span className="font-normal text-[#b7d4ff]">EDR</span></span>
     </Link>
   );
 }
@@ -87,9 +89,9 @@ function AccountMenu({ role }: { role: Role }) {
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#27416c] text-[#d7e7ff]">
           <UserRound aria-hidden="true" size={15} />
         </span>
-        {/* Administrator có mười hai mục điều hướng: dưới 1616px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
+        {/* Administrator có mười ba mục điều hướng: dưới 1482px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
             cập của nút và đầu menu vẫn nói vai trò. */}
-        <span className={`hidden text-[13px] ${role === "administrator" ? "min-[1680px]:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
+        <span className={`hidden text-[13px] ${role === "administrator" ? "min-[1500px]:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
         <ChevronDown aria-hidden="true" size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -113,10 +115,11 @@ function AccountMenu({ role }: { role: Role }) {
 
 const navClass = "flex min-h-11 items-center gap-1 rounded-t-sm px-1.5 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
 
-// Administrator có mười hai mục. Với phông rộng như DejaVu Sans, thanh cần màn rộng 1506px mới đủ một dòng khi kèm icon,
-// và 1254px khi bỏ icon; vì thế khoảng đệm của mục và khoảng cách giữa các mục, giữa các khối phải giữ hẹp.
-// Icon chỉ để trang trí nên bỏ được; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
-const adminNavClass = `${navClass} sm:max-[1536px]:[&>svg]:hidden`;
+// Administrator có mười ba mục. Với phông rộng như DejaVu Sans, thanh không icon cần màn rộng 1367px mới đủ một dòng, và
+// 1269px khi bỏ thêm chữ EDR EDR (Brand); vì thế khoảng đệm của mục và khoảng cách giữa các mục, giữa các khối phải giữ
+// hẹp. Có cả icon lẫn chữ vai trò thì rộng hơn khung trang (1648px), nên không màn nào đủ. Icon chỉ để trang trí nên
+// bỏ; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
+const adminNavClass = `${navClass} sm:[&>svg]:hidden`;
 
 export function Header() {
   const { session } = useAuth();
@@ -126,7 +129,7 @@ export function Header() {
   return (
     <header className="bg-header text-white">
       <div className="layout-width flex min-h-[62px] flex-wrap items-center gap-x-3 sm:gap-x-4">
-        <Brand />
+        <Brand narrow={role === "administrator"} />
         {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-0.5 sm:order-none sm:w-auto">
           <NavLink to="/alerts" className={itemClass}><ShieldAlert aria-hidden="true" size={16} />Cảnh báo</NavLink>
           <NavLink to="/rules" className={itemClass}><ListChecks aria-hidden="true" size={16} />Luật</NavLink>
@@ -138,6 +141,8 @@ export function Header() {
           <NavLink to="/collection" className={itemClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>
           {/* Tình trạng các kết nối ra ngoài; mọi vai trò xem được (06.22 mục 11). */}
           <NavLink to="/integrations" className={itemClass}><Plug aria-hidden="true" size={16} />Tích hợp</NavLink>
+          {/* Kho gói cập nhật; mọi vai trò xem được (06.20 mục 12). */}
+          <NavLink to="/packages" className={itemClass}><Package aria-hidden="true" size={16} />Gói cập nhật</NavLink>
           {role === "administrator" && adminRoutes.map(({ path, icon: Icon, label }) => Icon && (
             <NavLink key={path} to={path} className={itemClass}><Icon aria-hidden="true" size={16} />{label}</NavLink>
           ))}

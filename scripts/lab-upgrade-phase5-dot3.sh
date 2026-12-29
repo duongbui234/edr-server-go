@@ -24,8 +24,9 @@ source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 # Service mà lab cũ chưa có thì tệp override của thư viện không đổi tên image cho: không khai riêng thì bài thử ghi đè
 # image :dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
 printf 'services:\n' >"$tmp/override-new.yaml"
-for name in integration-service integration-service-migrate integration-key-init taxii-server; do
+for name in integration-service integration-service-migrate integration-key-init taxii-server update-service update-service-migrate; do
   image=edr-integration-service
+  if [[ "$name" == update-service* ]]; then image=edr-update-service; fi
   if [[ "$name" == taxii-server ]]; then image=edr-taxii-sim; fi
   # shellcheck disable=SC2016 # Compose thay biến, không phải bash.
   printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/%s:${UPGRADE_PHASE}\n' "$name" "$image"

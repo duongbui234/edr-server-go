@@ -22,11 +22,13 @@ new_phase=p5d1 # Nhãn image sau nâng cấp.
 source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 
 # Service mà lab cũ chưa có thì tệp override của thư viện không đổi tên image cho: không khai riêng thì bài thử
-# ghi đè image edr-integration-service:dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
+# ghi đè image :dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
 printf 'services:\n' >"$tmp/override-new.yaml"
-for name in integration-service integration-service-migrate integration-key-init; do
+for name in integration-service integration-service-migrate integration-key-init update-service update-service-migrate; do
+  image=edr-integration-service
+  if [[ "$name" == update-service* ]]; then image=edr-update-service; fi
   # shellcheck disable=SC2016 # Compose thay biến, không phải bash.
-  printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/edr-integration-service:${UPGRADE_PHASE}\n' "$name"
+  printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/%s:${UPGRADE_PHASE}\n' "$name" "$image"
 done >>"$tmp/override-new.yaml"
 new+=(-f "$tmp/override-new.yaml")
 
