@@ -292,6 +292,7 @@ func TestAfterABreakTheLastFiveMinutesAndEverythingSinceTheLastCleanCloseAreSent
 
 	old := s.publishFindings(t, 1)
 	delivered(t, old, receiver)
+	s.waitForPosition(t, 1)        // Giờ ghi của dòng này phải được lấy trước khi đẩy đồng hồ.
 	clock.advance(6 * time.Minute) // Đóng theo nhịp: xác nhận và bỏ, vì ghi đã hơn 5 phút.
 	closed := s.waitForCleanClose(t, time.Time{})
 	recent := s.publishFindings(t, 1)
@@ -327,6 +328,7 @@ func TestRepeatedBreaksDoNotKeepResendingTheSameConfirmedLines(t *testing.T) {
 	s.enable(0, siemNetwork.Port, 2)
 	sent := s.publishFindings(t, 5)
 	delivered(t, sent, receiver)
+	s.waitForPosition(t, 5) // Cửa sổ 5 phút bên dưới tính từ giờ ghi này, nên chờ nó được lấy trước khi đẩy đồng hồ.
 
 	var closed time.Time // Giờ của lần đóng sạch gần nhất đã thấy.
 	// closeCleanly đẩy đồng hồ qua nhịp đóng rồi chờ đóng sạch và nối lại.

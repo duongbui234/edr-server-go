@@ -4,6 +4,7 @@ package integrationservice_test
 // TAXII giả lập qua TLS.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -53,7 +54,12 @@ type iocLab struct {
 // newIOCLab dựng server TAXII giả với scenario rồi Integration Service. edits đi thẳng vào l.conn.
 func newIOCLab(t *testing.T, scenario taxiisim.Scenario, edits ...func(*integrationservice.ServerOptions)) *iocLab {
 	t.Helper()
-	l := newLab(t)
+	return newIOCLabOn(t, newLab(t), scenario, edits...)
+}
+
+// newIOCLabOn như newIOCLab, trên database của l, cho ca cần nguồn IoC chạy cạnh luồng SIEM và email.
+func newIOCLabOn(t *testing.T, l *lab, scenario taxiisim.Scenario, edits ...func(*integrationservice.ServerOptions)) *iocLab {
+	t.Helper()
 	ca := tlstest.NewCA(t, "TAXII Lab CA")
 	sim := taxiisim.New(scenario)
 	conn := l.conn(t, mtls.APIGateway, edits...)
@@ -416,6 +422,56 @@ func TestIOCSourceTestPullReadsOnlyTheFirstPages(t *testing.T) {
 	require.True(t, out.GetPartial())
 	require.EqualValues(t, 2, out.GetAccepted())
 	require.LessOrEqual(t, len(s.sim.Requests()), 6) // Dừng sau ba trang liền không có gì mới.
+}
+
+// TestIOCSourceTestPullRefusesWhatEveryRealPullWould: phần đọc được đã quá trần giá trị thì kéo thử không đạt, vì mọi
+// lượt kéo thật đều hỏng ở đó. Cho đạt thì nguồn bật được rồi không bao giờ nạp được gì (06.22 mục 37.4, 39.7).
+func TestIOCSourceTestPullRefusesWhatEveryRealPullWould(t *testing.T) {
+	t.Parallel()
+	at := time.Now() // Một giờ modified cho cả hai bản: cùng id và modified thì hai mẫu được gộp.
+	// pattern dựng một mẫu 600 IP nối bằng OR, bắt đầu từ 11.<second>.0.1.
+	pattern := func(second int) string {
+		comparisons := make([]string, 600)
+		for i := range comparisons {
+			comparisons[i] = fmt.Sprintf("ipv4-addr:value = '11.%d.%d.%d'", second, i/250, i%250+1)
+		}
+		return "[" + strings.Join(comparisons, " OR ") + "]"
+	}
+	// Gộp lại là 1.200 giá trị, quá trần 1.000 của một đối tượng.
+	s := newIOCLab(t, taxiisim.Scenario{Objects: []json.RawMessage{
+		taxiisim.Indicator(1, pattern(0), at), taxiisim.Indicator(1, pattern(10), at),
+	}})
+	saved := s.save(s.request()).GetSource()
+
+	out := s.pull(saved.GetSourceId())
+	require.Equal(t, contract.CodeTAXIITooLarge, out.GetErrorCode())
+	require.Zero(t, out.GetAccepted())
+	_, err := s.toggle(saved.GetSourceId(), saved.GetVersion(), true)
+	require.Error(t, err, "chưa kéo thử đạt thì chưa bật được")
+}
+
+// TestIOCSourceTestPullRefusesAnOversizedLaterPage: trang sau vượt trần byte của một trang cũng là lỗi mà mọi lượt kéo
+// thật đều gặp, nên trang đầu đọc được không đủ cho kéo thử đạt.
+func TestIOCSourceTestPullRefusesAnOversizedLaterPage(t *testing.T) {
+	t.Parallel()
+	s := newIOCLab(t, taxiisim.Scenario{PageSize: 1, Objects: []json.RawMessage{
+		taxiisim.Indicator(1, "[ipv4-addr:value = '203.0.113.1']", time.Now()),
+		taxiisim.Indicator(2, "[ipv4-addr:value = '203.0.113.2']", time.Now()),
+	}})
+	huge := func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("next") == "" {
+			return false // Trang đầu do server giả trả.
+		}
+		w.Header().Set("Content-Type", "application/taxii+json;version=2.1")
+		_, _ = w.Write(bytes.Repeat([]byte(" "), 11<<20)) // Quá trần 10 MiB một trang; client đóng kết nối giữa chừng.
+		return true
+	}
+	s.fault.Store(&huge)
+	id := s.save(s.request()).GetSource().GetSourceId()
+
+	out := s.pull(id)
+	require.Equal(t, contract.CodeTAXIITooLarge, out.GetErrorCode())
+	require.Zero(t, out.GetAccepted())
 }
 
 // TestIOCSourceMovedNeedsTheSecretAgain: đổi máy chủ, cổng, CA, tài khoản hay cách đăng nhập mà

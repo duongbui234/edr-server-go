@@ -3,7 +3,11 @@ package integrationservice
 // Số đo của nguồn IoC (LLD 06.22 mục 44.1). Nhãn source là source_id (tối đa 20 nguồn); không nhãn nào mang URL, tên
 // nguồn hay giá trị IoC.
 
-import "github.com/prometheus/client_golang/prometheus"
+import (
+	"github.com/prometheus/client_golang/prometheus"
+
+	contract "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+)
 
 // Giá trị nhãn kind và result của số đo lượt kéo.
 const (
@@ -25,6 +29,9 @@ type IocMetrics struct {
 	values      *prometheus.GaugeVec     // Số giá trị theo trạng thái của lần giao gần nhất.
 	held        *prometheus.GaugeVec     // 1 khi nguồn đang chờ xác nhận.
 	pending     prometheus.Gauge         // Số nguồn đã xoá còn chờ gỡ danh sách.
+	// redeliveryFailures đếm lần giao lại hỏng theo mã mục 37.5. Lỗi vĩnh viễn không được thử lại sớm, nên đây là chỗ
+	// thấy nó ngoài một dòng log.
+	redeliveryFailures *prometheus.CounterVec
 }
 
 // NewIocMetrics dựng và đăng ký số đo vào registry; nil thì không đăng ký. Gọi một lần cho một registry.
@@ -53,6 +60,9 @@ func NewIocMetrics(registry prometheus.Registerer) *IocMetrics {
 		pending: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "edr_ioc_source_pending_removals", Help: "Số nguồn IoC đã xoá mà danh sách chưa gỡ khỏi Detection engine.",
 		}),
+		redeliveryFailures: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_ioc_source_redelivery_failures_total", Help: "Số lần giao lại danh sách của nguồn IoC bị hỏng, theo mã lỗi.",
+		}, []string{"reason"}),
 	}
 	// Tạo sẵn mọi nhãn để bộ đếm hiện số 0 trước sự kiện đầu.
 	for _, kind := range []string{pullKindTest, pullKindIncremental, pullKindFull} {
@@ -63,8 +73,14 @@ func NewIocMetrics(registry prometheus.Registerer) *IocMetrics {
 			m.pulls.WithLabelValues(kind, pullHeld)
 		}
 	}
+	// Các mã thường gặp của lượt giao lại: ba mã vĩnh viễn và mã Detection engine chưa trả lời.
+	for _, reason := range []string{contract.CodeIocListNameTaken, contract.CodeIocSourceDeleted,
+		contract.CodeDetectionRejected, contract.CodeDetectionUnavailable} {
+		m.redeliveryFailures.WithLabelValues(reason)
+	}
 	if registry != nil {
-		registry.MustRegister(m.pulls, m.pullSeconds, m.effective, m.lastSuccess, m.values, m.held, m.pending)
+		registry.MustRegister(m.pulls, m.pullSeconds, m.effective, m.lastSuccess, m.values, m.held, m.pending,
+			m.redeliveryFailures)
 	}
 	return m
 }

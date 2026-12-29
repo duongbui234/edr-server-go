@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sao lưu và khôi phục một database PostgreSQL của lab theo quy trình bảo trì có
 # kế hoạch: Agent Management (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
-# ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11) hoặc
-# Integration Service (06.22 mục 6.6).
+# ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11),
+# Integration Service (06.22 mục 6.6 và 44.3) hoặc Detection engine (06.16 mục
+# 11; 06.17 mục 27).
 #
 # Dùng:
 #   scripts/lab-restore.sh backup  <tệp.dump> [lệnh compose…]
@@ -12,7 +13,8 @@
 #
 # Biến môi trường:
 #   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định),
-#                        alert-management hoặc integration-service.
+#                        alert-management, integration-service hoặc
+#                        detection-engine.
 #   EDR_RESTORE_COMMANDS bắt buộc khi restore Agent Management (LLD 9.3 mục
 #                        10.3): cancel huỷ mọi lệnh đang chờ trong bản sao, dùng
 #                        khi không chắc; keep gửi tiếp lệnh còn hạn, KỂ CẢ lệnh
@@ -34,6 +36,22 @@
 # nhất 7 ngày). Cấu hình cũng lùi: sau đó soát trang Tích hợp (đích, công tắc,
 # mức tối thiểu). Lần gửi lại đang chạy trong bản sao sẽ chạy tiếp; huỷ nếu
 # không muốn. Tệp khoá mã hoá bí mật nằm ở volume riêng, không nằm trong bản sao.
+# Nguồn IoC khai sau lúc sao lưu mất cấu hình nhưng danh sách của nó còn ở
+# Detection engine: "edr-detection-engine ioc-source list" liệt kê danh sách của
+# mọi nguồn, danh sách nào không còn nguồn trên trang Tích hợp thì gỡ bằng
+# "ioc-source delete <source_id>" (06.17 mục 21.7).
+#
+# restore của Detection engine: cùng các bước đó. Mốc quét, sổ khớp và hàng chờ
+# gửi cùng lùi, nên phần kho sau lúc sao lưu được quét lại: không mất cảnh báo,
+# nhưng số lần của cảnh báo có thể cộng thêm. Luật, danh sách IoC nhập tay, thu
+# hồi và loại trừ làm sau lúc sao lưu thì mất; danh sách của nguồn đang bật được
+# nạp lại ở lần giao kế.
+#
+# Khôi phục cả ba về cùng một lúc thì làm Integration Service SAU CÙNG. Khôi phục
+# nó là bắt mọi nguồn đang bật kéo lại toàn bộ ngay và giao sang Detection engine.
+# Làm trước thì lần giao đó rơi vào Detection engine chưa lùi, rồi bản sao của
+# Detection engine xoá phần vừa giao: IoC nguồn phát hành sau lúc sao lưu vắng
+# tới chu kỳ kéo kế (make lab-ioc đã bắt được đúng lỗi này).
 #
 # restore của Agent Management, theo đúng thứ tự:
 #   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
@@ -83,8 +101,12 @@ case "$service" in
     db=edr_integration_service
     services=(integration-service) # Không dịch vụ nào khác đọc database này.
     ;;
+  detection-engine)
+    db=edr_detection_engine
+    services=(detection-engine) # Không dịch vụ nào khác đọc database này.
+    ;;
   *)
-    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management hoặc integration-service" >&2
+    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management, integration-service hoặc detection-engine" >&2
     exit 2
     ;;
 esac

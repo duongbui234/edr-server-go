@@ -22,7 +22,6 @@ import (
 const (
 	iocTestPages    = 10               // Số trang nhiều nhất của một lần kéo thử.
 	iocTestPull     = 30 * time.Second // Hạn của riêng phần đọc nguồn, khi ServerOptions không đặt.
-	iocTestValues   = 100000           // Số giá trị khác nhau đếm nhiều nhất, bằng trần của một lần giao.
 	iocTestExamples = 20               // Số ví dụ bị bỏ trả về.
 	iocMaxObjectID  = 100              // Độ dài nhiều nhất của ID đối tượng đưa ra trang.
 	// iocWindowSlack nới cửa sổ added_after cho đồng hồ hai máy lệch nhau (mục 39.3).
@@ -73,6 +72,15 @@ func (s iocSourceAdmin) TestIocSource(ctx context.Context, req *integrationv1.Te
 	response := &integrationv1.TestIocSourceResponse{}
 	// Đọc trọn được trang đầu là đủ biết cấu hình đúng; hỏng ở trang sau chỉ làm số đếm thiếu.
 	passed := pullErr == nil || result.Pages > 0
+	// Trừ khi nguồn đã quá một trần của mục 37.4, ở bất kỳ trang nào: trần byte hay phần tử do client báo, trần giá trị do
+	// readMirror đếm trên phần đã đọc. Mọi lượt kéo thật đều hỏng ở đó, nên cho đạt thì nguồn bật được rồi không bao giờ
+	// nạp được gì (mục 39.7).
+	if passed {
+		if _, err := readMirror(result, maxMirrorValues); err != nil {
+			pullErr = &outbound.Error{Code: contract.CodeTAXIITooLarge, Err: err}
+		}
+		passed = pullErr == nil || outbound.Code(pullErr) != contract.CodeTAXIITooLarge
+	}
 	details := iocDetails(source)
 	reason := ""
 	outcome := pullError
@@ -149,7 +157,7 @@ func iocAuthorization(keyDir string, source iocSource) (string, error) {
 }
 
 // summarizeIocPull chạy luật đọc STIX (06.17 mục 18) trên các đối tượng đã kéo và điền số đếm
-// vào response. Đặt response.Partial khi số giá trị vượt trần nên chưa đếm hết.
+// vào response. Người gọi đã kiểm trần giá trị bằng readMirror, nên số giá trị đếm ở đây có giới hạn.
 //
 // Tham số:
 //   - response:     phản hồi đang dựng.
@@ -169,12 +177,7 @@ func summarizeIocPull(response *integrationv1.TestIocSourceResponse, result taxi
 			expires = from.Add(validity)
 		}
 		for _, value := range indicator.Values {
-			alive, seen := live[value.Value]
-			if !seen && len(live) >= iocTestValues {
-				response.Partial = true
-				return false
-			}
-			live[value.Value] = alive || expires.After(now)
+			live[value.Value] = live[value.Value] || expires.After(now)
 		}
 		return true
 	})

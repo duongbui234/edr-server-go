@@ -1414,20 +1414,20 @@ func (x *SmtpStatus) GetUpdatedAt() *timestamppb.Timestamp {
 
 type IocSourceStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"` // Để mở cấu hình và nối với danh sách ở trang IoC.
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	State         IocSourceState         `protobuf:"varint,3,opt,name=state,proto3,enum=edr.internal.integrationservice.v1.IocSourceState" json:"state,omitempty"`
-	LastOkAt      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_ok_at,json=lastOkAt,proto3,oneof" json:"last_ok_at,omitempty"` // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
-	LastAttemptAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_attempt_at,json=lastAttemptAt,proto3,oneof" json:"last_attempt_at,omitempty"`
-	LastErrorCode string                 `protobuf:"bytes,6,opt,name=last_error_code,json=lastErrorCode,proto3" json:"last_error_code,omitempty"` // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
-	LastErrorAt   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_error_at,json=lastErrorAt,proto3,oneof" json:"last_error_at,omitempty"`
-	FailingSince  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=failing_since,json=failingSince,proto3,oneof" json:"failing_since,omitempty"` // Vắng khi đang khoẻ.
-	Indicators    uint32                 `protobuf:"varint,9,opt,name=indicators,proto3" json:"indicators,omitempty"`                              // Số chỉ dấu nguồn đang có.
-	Accepted      uint32                 `protobuf:"varint,10,opt,name=accepted,proto3" json:"accepted,omitempty"`                                 // Số giá trị chưa hết hạn đã nhận.
-	InList        uint32                 `protobuf:"varint,11,opt,name=in_list,json=inList,proto3" json:"in_list,omitempty"`                       // Số đang nằm trong danh sách.
-	Dropped       uint32                 `protobuf:"varint,12,opt,name=dropped,proto3" json:"dropped,omitempty"`                                   // Bị bỏ vì trần.
-	Skipped       []*IocSkipped          `protobuf:"bytes,13,rep,name=skipped,proto3" json:"skipped,omitempty"`                                    // Số bỏ qua theo lý do (06.17 mục 18.2).
-	Held          *IocHeldPull           `protobuf:"bytes,14,opt,name=held,proto3,oneof" json:"held,omitempty"`                                    // Vắng khi không có bản chờ.
+	SourceId      string                 `protobuf:"bytes,1,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`                                   // Để mở cấu hình và nối với danh sách ở trang IoC.
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                                                           // Tên nguồn, cũng là tên danh sách IoC của nó.
+	State         IocSourceState         `protobuf:"varint,3,opt,name=state,proto3,enum=edr.internal.integrationservice.v1.IocSourceState" json:"state,omitempty"` // Vòng đời của nguồn; đang hỏng hay chờ xác nhận là tình trạng kèm theo, không nằm ở đây.
+	LastOkAt      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_ok_at,json=lastOkAt,proto3,oneof" json:"last_ok_at,omitempty"`                           // Lần gần nhất bộ phát hiện đã nhận; vắng khi chưa lần nào.
+	LastAttemptAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_attempt_at,json=lastAttemptAt,proto3,oneof" json:"last_attempt_at,omitempty"`            // Lần gần nhất vòng kéo nhận nguồn này; vắng khi chưa lần nào.
+	LastErrorCode string                 `protobuf:"bytes,6,opt,name=last_error_code,json=lastErrorCode,proto3" json:"last_error_code,omitempty"`                  // Mã ở mục 37.5; rỗng khi lượt gần nhất ổn.
+	LastErrorAt   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_error_at,json=lastErrorAt,proto3,oneof" json:"last_error_at,omitempty"`                  // Giờ của lỗi ở last_error_code; vắng khi không có lỗi.
+	FailingSince  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=failing_since,json=failingSince,proto3,oneof" json:"failing_since,omitempty"`                 // Vắng khi đang khoẻ.
+	Indicators    uint32                 `protobuf:"varint,9,opt,name=indicators,proto3" json:"indicators,omitempty"`                                              // Số chỉ dấu nguồn đang có.
+	Accepted      uint32                 `protobuf:"varint,10,opt,name=accepted,proto3" json:"accepted,omitempty"`                                                 // Số giá trị chưa hết hạn đã nhận.
+	InList        uint32                 `protobuf:"varint,11,opt,name=in_list,json=inList,proto3" json:"in_list,omitempty"`                                       // Số đang nằm trong danh sách.
+	Dropped       uint32                 `protobuf:"varint,12,opt,name=dropped,proto3" json:"dropped,omitempty"`                                                   // Bị bỏ vì trần.
+	Skipped       []*IocSkipped          `protobuf:"bytes,13,rep,name=skipped,proto3" json:"skipped,omitempty"`                                                    // Số bỏ qua theo lý do (06.17 mục 18.2).
+	Held          *IocHeldPull           `protobuf:"bytes,14,opt,name=held,proto3,oneof" json:"held,omitempty"`                                                    // Vắng khi không có bản chờ.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

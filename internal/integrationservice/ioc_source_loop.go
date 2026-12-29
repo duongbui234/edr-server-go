@@ -89,19 +89,19 @@ type IocLoopOptions struct {
 
 // IocLoop kéo các nguồn IoC đang bật. Chạy được nhiều bản cùng lúc: claim_id cho một nguồn đúng một bản.
 type IocLoop struct {
-	store      *Store
-	log        *slog.Logger
-	keyDir     string
-	taxii      *taxii.Client
-	detection  SourceListReceiver
-	location   *time.Location
-	now        func() time.Time
-	metrics    *IocMetrics
-	tick       time.Duration
-	maxValues  int           // Trần giá trị của lượt đọc và của bản chép.
-	maxObjects int           // Trần đối tượng của bản chép; client giữ trần đó cho lượt đọc.
-	stop       time.Duration // Ngân sách dừng.
-	remove     time.Duration // Nhịp gọi lại của vòng xoá.
+	store      *Store             // Cấu hình, việc đang giữ và bản chép của các nguồn.
+	log        *slog.Logger       // Log của vòng kéo; không bao giờ ghi URL đầy đủ, header hay giá trị IoC.
+	keyDir     string             // Thư mục tệp khoá để mở bí mật đăng nhập của nguồn.
+	taxii      *taxii.Client      // Đọc collection TAXII qua đường nối ra ngoài có chặn địa chỉ.
+	detection  SourceListReceiver // Detection engine, nơi nhận trọn danh sách của một nguồn.
+	location   *time.Location     // Múi giờ của giờ kéo đêm (01:00).
+	now        func() time.Time   // Đồng hồ tiêm được; dựng cửa sổ kéo và đo thời gian.
+	metrics    *IocMetrics        // Số đo edr_ioc_source_*, dùng chung với cổng gRPC.
+	tick       time.Duration      // Nhịp hỏi nguồn nào đến hạn.
+	maxValues  int                // Trần giá trị của lượt đọc và của bản chép.
+	maxObjects int                // Trần đối tượng của bản chép; client giữ trần đó cho lượt đọc.
+	stop       time.Duration      // Ngân sách dừng.
+	remove     time.Duration      // Nhịp gọi lại của vòng xoá.
 }
 
 // NewIocLoop dựng vòng kéo trên store.
@@ -127,10 +127,20 @@ func NewIocLoop(store *Store, options IocLoopOptions) *IocLoop {
 		remove = iocRemoveEvery
 	}
 	return &IocLoop{
-		store: store, log: options.Log, keyDir: options.SecretKeyDir,
-		taxii:     taxii.NewClient(dialer, taxii.Limits{Objects: maxObjects}),
-		detection: options.Detection, location: options.Location, now: options.Now, metrics: metrics, tick: tick,
-		maxValues: maxValues, maxObjects: maxObjects, stop: stop, remove: remove,
+		store:  store,                // Thiếu thì không nhận được việc nào.
+		log:    options.Log,          // Chỗ duy nhất thấy lý do một lượt hỏng ngoài trang Tích hợp.
+		keyDir: options.SecretKeyDir, // Sai thư mục thì mọi nguồn có đăng nhập báo SECRET_REQUIRED.
+		// Client giữ trần đối tượng cho lượt đọc, để server xấu không làm đầy bộ nhớ.
+		taxii:      taxii.NewClient(dialer, taxii.Limits{Objects: maxObjects}),
+		detection:  options.Detection, // Thiếu thì IoC kéo về không bao giờ được đối chiếu.
+		location:   options.Location,  // Thiếu thì không tính được giờ kéo đêm.
+		now:        options.Now,       // Test điều khiển giờ qua đây.
+		metrics:    metrics,           // Luôn khác nil để không phải kiểm ở mỗi chỗ đếm.
+		tick:       tick,              // Trễ nhiều nhất từ lúc đến hạn tới lúc nhận việc.
+		maxValues:  maxValues,         // Vượt thì cả lượt hỏng chứ không cắt bớt (mục 37.4).
+		maxObjects: maxObjects,        // Trần đối tượng của bản chép, cùng số client dùng.
+		stop:       stop,              // Giới hạn thời gian dọn dẹp khi service dừng.
+		remove:     remove,            // Nhịp gọi lại Detection engine cho nguồn đã xoá mà chưa gỡ được.
 	}
 }
 
@@ -561,7 +571,7 @@ func sendSourceList(ctx context.Context, receiver SourceListReceiver, source ioc
 // Redeliver giao lại bản chép của mọi nguồn đã từng giao được, kể cả nguồn đang tắt hay đang hỏng, với restore_only:
 // Detection engine chỉ thêm giá trị thiếu và gia hạn. Không đổi mốc hay tình trạng. Nguồn đang có lượt khác giữ thì bỏ
 // qua, lần sau giao lại. Trả lỗi khi còn nguồn hỏng vì lỗi thử lại được; lỗi mà thử lại không khỏi (tên danh sách đã bị
-// dùng, nguồn đã xoá, Detection engine từ chối dữ liệu) chỉ ghi log.
+// dùng, nguồn đã xoá, Detection engine từ chối dữ liệu) chỉ ghi log và đếm vào số đo rồi bỏ qua.
 func (l *IocLoop) Redeliver(ctx context.Context) error {
 	ids, err := l.store.iocRedeliverable(ctx)
 	if err != nil {
@@ -585,7 +595,9 @@ func (l *IocLoop) Redeliver(ctx context.Context) error {
 		cancel()
 		if err != nil && !errors.Is(err, errIocRunDropped) && ctx.Err() == nil {
 			l.log.WarnContext(ctx, "không giao lại được bản chép nguồn IoC", "source_id", id, "err", err)
-			switch iocFailureCode(err) {
+			code := iocFailureCode(err)
+			l.metrics.redeliveryFailures.WithLabelValues(code).Inc()
+			switch code {
 			case contract.CodeIocListNameTaken, contract.CodeIocSourceDeleted, contract.CodeDetectionRejected:
 			default:
 				failed++

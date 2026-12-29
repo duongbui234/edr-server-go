@@ -256,6 +256,14 @@ func (s *sendLab) position(t *testing.T) int64 {
 	return next
 }
 
+// waitForPosition chờ tới khi kho đã ghi là luồng gửi qua mọi bản trước offset next. Gọi trước khi đẩy đồng hồ giả:
+// giờ ghi của một lô được lấy sau khi ghi xong, mà bộ nhận có thể đọc thấy dòng trước lúc đó, nên đẩy đồng hồ sớm thì
+// dòng cũ bị tính là mới và được gửi lại.
+func (s *sendLab) waitForPosition(t *testing.T, next int64) {
+	t.Helper()
+	eventually(t, func() bool { return s.position(t) >= next }, "kho ghi vị trí đã gửi")
+}
+
 // waitFor chờ tới khi trang Tích hợp thấy đúng trạng thái state.
 func (s *sendLab) waitFor(t *testing.T, state integrationv1.ConnectionState) {
 	t.Helper()

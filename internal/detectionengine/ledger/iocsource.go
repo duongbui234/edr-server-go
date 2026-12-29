@@ -484,9 +484,9 @@ func (l *Ledger) DeleteSourceIocList(ctx context.Context, rec *audit.Recorder, a
 
 // SourceList là một danh sách nguồn cho lệnh ioc-source list (06.17 mục 21.7).
 type SourceList struct {
-	Source  uuid.UUID
-	Name    string
-	Entries int // Số dòng, kể cả hết hạn.
+	Source  uuid.UUID // ID nguồn ở Integration Service; khoá để gỡ danh sách.
+	Name    string    // Tên danh sách, là tên nguồn lúc giao gần nhất.
+	Entries int       // Số dòng, kể cả hết hạn.
 }
 
 // SourceLists trả mọi danh sách nguồn theo tên. Trả lỗi PostgreSQL.

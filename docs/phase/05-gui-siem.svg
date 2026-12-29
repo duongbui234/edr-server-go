@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="665" viewBox="0 0 1180 665" role="img" aria-labelledby="p5-gui-siem-title" aria-describedby="p5-gui-siem-desc">
+<title id="p5-gui-siem-title">Một cảnh báo tới SIEM</title>
+<desc id="p5-gui-siem-desc">Detection engine ghi bản tin lên topic alert; Integration Service đọc, dựng dòng CEF, ghi lên kết nối TLS, rồi đóng sạch kết nối theo nhịp mới coi các dòng là xong. Kết nối đứt trước đó thì gửi lại.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  .edge {stroke:var(--axis);stroke-width:1;fill:none;stroke-dasharray:3 4}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p5-gui-siem-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1180" height="665" rx="14"/>
+<text x="590" y="36" class="heading">Một cảnh báo tới SIEM</text>
+<path class="axis" d="M130 104 V651"/>
+<path class="axis" d="M360 104 V651"/>
+<path class="axis" d="M590 104 V651"/>
+<path class="axis" d="M820 104 V651"/>
+<path class="axis" d="M1050 104 V651"/>
+<rect x="30" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="130" y="77" class="head">Detection engine</text>
+<text x="130" y="97" class="small">luật và IoC</text>
+<rect x="260" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="360" y="77" class="head">Redpanda</text>
+<text x="360" y="97" class="small">topic alert</text>
+<rect x="490" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="590" y="77" class="head">Integration Service</text>
+<text x="590" y="97" class="small">bản giữ khoá gửi</text>
+<rect x="720" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="820" y="77" class="head">PostgreSQL</text>
+<text x="820" y="97" class="small">vị trí, tình trạng</text>
+<rect x="950" y="56" width="200" height="50" rx="8" class="head-box"/>
+<text x="1050" y="77" class="head">SIEM</text>
+<text x="1050" y="97" class="small">syslog TLS</text>
+<text x="245" y="166" class="label">bản tin cảnh báo</text>
+<path class="wire" d="M143 174 H357" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="130" cy="174" r="11" class="step"/><text x="130" y="179" class="number">1</text>
+<text x="475" y="210" class="label">một lô bản ghi</text>
+<path class="wire reply" d="M373 218 H587" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="360" cy="218" r="11" class="step"/><text x="360" y="223" class="number">2</text>
+<rect x="478" y="236" width="224" height="54" rx="8" class="note-box"/>
+<text x="590" y="257" class="sub">dựng một dòng CEF</text>
+<text x="590" y="276" class="sub">cho mỗi bản tin</text>
+<circle cx="478" cy="238" r="11" class="step"/><text x="478" y="243" class="number">3</text>
+<text x="820" y="318" class="label">ghi các dòng</text>
+<path class="wire" d="M603 326 H1047" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="590" cy="326" r="11" class="step"/><text x="590" y="331" class="number">4</text>
+<text x="705" y="362" class="label">vị trí đã ghi</text>
+<path class="wire" d="M603 370 H817" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="590" cy="370" r="11" class="step"/><text x="590" y="375" class="number">5</text>
+<text x="820" y="406" class="label">đóng sạch theo nhịp</text>
+<path class="wire" d="M603 414 H1047" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="590" cy="414" r="11" class="step"/><text x="590" y="419" class="number">6</text>
+<text x="820" y="450" class="label">máy chủ đóng phía nó</text>
+<path class="wire reply" d="M1037 458 H593" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="1050" cy="458" r="11" class="step"/><text x="1050" y="463" class="number">7</text>
+<text x="705" y="494" class="label">các dòng là xong</text>
+<path class="wire" d="M603 502 H817" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="590" cy="502" r="11" class="step"/><text x="590" y="507" class="number">8</text>
+<rect x="478" y="520" width="224" height="73" rx="8" class="note-box"/>
+<text x="590" y="541" class="sub">đứt trước bước 7: nối lại,</text>
+<text x="590" y="560" class="sub">gửi lại từ lần đóng sạch</text>
+<text x="590" y="579" class="sub">gần nhất, tối thiểu 5 phút</text>
+<circle cx="478" cy="522" r="11" class="step"/><text x="478" y="527" class="number">9</text>
+<text x="475" y="621" class="label">hỏng quá 15 phút: cảnh báo</text>
+<path class="wire" d="M577 629 H363" marker-end="url(#p5-gui-siem-tip)"/>
+<circle cx="590" cy="629" r="11" class="step"/><text x="590" y="634" class="number">10</text>
+</svg>

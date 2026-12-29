@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,8 +139,12 @@ func (h harness) read(t *testing.T, limits taxii.Limits, query taxii.Query) (tax
 	if query.AddedAfter.IsZero() {
 		query.AddedAfter = time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	}
-	client := taxii.NewClient(outbound.NewDialer(anyAddress{}), limits)
-	return client.Read(t.Context(), h.endpoint, query)
+	return h.client(limits).Read(t.Context(), h.endpoint, query)
+}
+
+// client dựng một client nối tới server giả bằng chính sách cho mọi địa chỉ.
+func (h harness) client(limits taxii.Limits) *taxii.Client {
+	return taxii.NewClient(outbound.NewDialer(anyAddress{}), limits)
 }
 
 func ids(t *testing.T, objects []json.RawMessage) []string {
@@ -532,15 +537,24 @@ func TestReadLeavesNoIdleConnectionForTheServerToWriteOn(t *testing.T) {
 		return logged.Write(p)
 	}))
 	defer log.SetOutput(previous)
+	closed := make(chan error, 1) // Kết quả của việc server đợi client đóng kết nối.
 	reply := func(w http.ResponseWriter, r *http.Request, body string) {
 		conn, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
+			closed <- err
 			return
 		}
 		defer func() { _ = conn.Close() }()
 		_, _ = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/taxii+json;version=2.1\r\nContent-Length: %d\r\n\r\n%sEXTRA %s",
 			len(body), body, r.Header.Get("Authorization"))
-		time.Sleep(100 * time.Millisecond) // Giữ kết nối mở cho phía kia đọc tiếp.
+		// Đợi client đóng kết nối thay cho ngủ một lúc: net/http ghi log (nếu có) trước khi đóng, nên tới đây là chắc.
+		// Client giữ kết nối rỗi thì phép đọc hết hạn và test đỏ.
+		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			closed <- err
+			return
+		}
+		_, err = io.Copy(io.Discard, conn)
+		closed <- err
 	}
 	h := newHarness(t, &fake{page: func(w http.ResponseWriter, r *http.Request, _ int) {
 		reply(w, r, envelope(false, "", indicator(1, day)))
@@ -548,10 +562,11 @@ func TestReadLeavesNoIdleConnectionForTheServerToWriteOn(t *testing.T) {
 	h.endpoint.Authorization = taxii.BasicAuthorization("quantri", []byte("mat-khau-bi-mat"))
 
 	result, err := h.read(t, taxii.Limits{}, taxii.Query{})
-	time.Sleep(200 * time.Millisecond) // Lượt đọc kết nối rỗi (nếu có) chạy ở goroutine khác.
 
 	require.NoError(t, err)
 	require.Len(t, result.Objects, 1)
+	// Đóng bằng EOF hay RST đều được; chỉ hết hạn đọc mới là client còn giữ kết nối.
+	require.NotErrorIs(t, <-closed, os.ErrDeadlineExceeded)
 	mu.Lock()
 	defer mu.Unlock()
 	require.NotContains(t, logged.String(), "EXTRA")
@@ -671,4 +686,20 @@ func TestReadReportsRetryAfter(t *testing.T) {
 		require.Equal(t, want, taxii.RetryAfter(err), header)
 	}
 	require.Zero(t, taxii.RetryAfter(nil))
+}
+
+// Server không gửi header Date thì giờ hẹn được so với đồng hồ của client, là đồng hồ test đặt được.
+func TestReadRetryAfterWithoutDateUsesTheClientClock(t *testing.T) {
+	h := newHarness(t, &fake{collection: func(w http.ResponseWriter, _ *http.Request) {
+		w.Header()["Date"] = nil // Tắt header Date mà net/http tự thêm.
+		w.Header().Set("Retry-After", "Mon, 28 Dec 2026 10:02:00 GMT")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}})
+	client := h.client(taxii.Limits{})
+	client.Now = func() time.Time { return time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC) }
+
+	_, err := client.Read(t.Context(), h.endpoint, taxii.Query{})
+
+	require.Equal(t, contract.CodeTAXIIRateLimited, code(err))
+	require.Equal(t, 2*time.Minute, taxii.RetryAfter(err))
 }
