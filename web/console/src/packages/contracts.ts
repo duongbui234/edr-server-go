@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiError, apiErrorMessage } from "../api";
 
 // Khuôn của GET /api/v1/packages (06.20 mục 9.5). API Gateway dựng thân ở internal/apigateway/packages.go; đổi bên
 // nào phải đổi bên kia.
@@ -12,6 +13,16 @@ export const packageKindLabels: Record<PackageKind, string> = {
   agent: "Gói Agent", // Phần mềm EDR Agent.
   content: "Bộ nhận diện", // Dữ liệu nhận ra mã độc.
   rules: "Gói luật", // Luật phát hiện, chỉ dùng ở server.
+};
+
+// Agent Management đang dùng gói vào việc gì. Kiểu Record buộc thêm chữ khi thêm việc.
+const packageUses = ["target", "released", "trial", "previous", "unknown"] as const;
+const packageUseLabels: Record<(typeof packageUses)[number], string> = {
+  target: "Phiên bản đích", // Ít nhất một nhóm Máy chọn phiên bản Agent này.
+  released: "Đang phát hành", // Bộ nhận diện mà các Máy cần có.
+  trial: "Đang thử", // Mới đưa tới nhóm thử, hoặc đang bị giữ lại.
+  previous: "Bản trước", // Để quay lại khi bản đang phát hành có lỗi.
+  unknown: "Đang dùng", // Agent Management mới hơn API Gateway: biết có dùng, chưa biết vào việc gì.
 };
 
 // Khoá công khai server đang tin cho một loại gói.
@@ -38,6 +49,8 @@ const storedPackageSchema = z.object({
   imported_by_name: z.string(), // Người nhập.
   imported_at: z.iso.datetime().nullable(), // Giờ vào kho.
   state: z.enum(["available", "missing", "locked", "removing"]), // Tình trạng, 06.20 mục 7.1.
+  uses: z.array(z.enum(packageUses)), // Đang dùng vào việc gì, theo lượt báo gần nhất cho Agent Management; rỗng là không ai dùng.
+  remove_error: z.string(), // Mã lý do lần xoá gần nhất bị từ chối; rỗng khi không có.
 });
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
@@ -83,6 +96,8 @@ export const packageStoreSchema = z.object({
   min_free_bytes: z.number().nonnegative(), // Phải còn trống ít nhất chừng này sau khi nhập.
   trusted_keys: z.array(trustedKeysSchema), // Một phần tử cho mỗi loại.
   packages: z.array(storedPackageSchema), // Gói chưa xoá, đã xếp phiên bản mới trước.
+  catalog_synced_at: z.iso.datetime().nullable(), // Lần gần nhất Agent Management nhận danh sách gói; null là chưa lần nào.
+  catalog_overdue: z.boolean(), // Quá 5 phút chưa báo được. Server tính, vì đồng hồ của trình duyệt có thể lệch.
   uploads: z.array(packageUploadSchema), // Lượt đang chạy và 10 lượt gần nhất, mới trước; rỗng với người không nhập được gói.
 });
 export type PackageStore = z.infer<typeof packageStoreSchema>;
@@ -95,6 +110,44 @@ export function packageStateText({ kind, state }: Pick<StoredPackage, "kind" | "
     case "locked": return "Khoá đã gỡ"; // Không khoá nào server tin đã ký gói này.
     case "removing": return kind === "rules" ? "Đang xoá, chờ Detection engine" : "Đang xoá, chờ Agent Management";
   }
+}
+
+// Gói đang dùng vào việc gì, thành chữ cho một ô; "—" khi không ai dùng.
+export function packageUsesText({ uses }: Pick<StoredPackage, "uses">): string {
+  return uses.map((use) => packageUseLabels[use]).join(", ") || "—";
+}
+
+// Vì sao không được xoá, theo mã của server, để ghép sau dấu hai chấm. Mã lạ thì hiện chính mã đó để còn tra được.
+function removeRefusal(code: string): string {
+  switch (code) {
+    case "PACKAGE_IN_USE": return "gói đang được dùng.";
+    case "CATALOG_REJECTED": return "Agent Management không nhận yêu cầu. Xem log của Update Service.";
+    case "PACKAGE_REMOVE_UNSUPPORTED": return "gói luật chưa xoá được từ trang này.";
+    default: return `server từ chối (${code}).`;
+  }
+}
+
+// Câu ở dòng của gói khi lần xoá gần nhất bị từ chối; rỗng khi không có, hoặc khi đang xoá lại. Lời từ chối có thể tới
+// sau khi người bấm đã rời trang, nên phải đọc được ở đây.
+export function removeErrorText({ state, remove_error }: Pick<StoredPackage, "state" | "remove_error">): string {
+  return remove_error && state !== "removing" ? `Lần xoá gần nhất không được: ${removeRefusal(remove_error)}` : "";
+}
+
+// Câu trong hộp xác nhận khi bấm Xoá mà không xong. Mất liên lạc giữa chừng thì server có thể đã nhận yêu cầu, nên câu
+// không nói là chưa xoá; bấm lại là an toàn.
+export function removeProblemText(error: unknown): string {
+  if (!(error instanceof ApiError) || error.status >= 500) {
+    return "Mất liên lạc với EDR Server nên chưa biết gói đã được xoá chưa. Xem lại tình trạng của gói, rồi bấm lần nữa nếu cần.";
+  }
+  if (error.code === "FORBIDDEN") return "Chỉ Administrator có phạm vi toàn bộ nhóm xoá được gói.";
+  return error.status === 409 ? `Không xoá được: ${removeRefusal(error.code)}` : apiErrorMessage(error);
+}
+
+// Cảnh báo đầu trang khi quá 5 phút chưa báo được danh sách gói cho Agent Management; rỗng khi vẫn báo đều.
+//   time: đổi một mốc giờ từ server sang chữ.
+export function catalogOverdueText({ catalog_overdue, catalog_synced_at }: PackageStore, time: (value: string) => string): string {
+  if (!catalog_overdue) return "";
+  return `Agent Management chưa nhận danh sách gói ${catalog_synced_at ? `từ ${time(catalog_synced_at)}` : "lần nào"}. Gói mới nhập chưa chọn được.`;
 }
 
 // Cảnh báo đầu trang khi server không tin khoá nào; rỗng khi còn ít nhất một khoá. Kho trống thì không có gói nào
