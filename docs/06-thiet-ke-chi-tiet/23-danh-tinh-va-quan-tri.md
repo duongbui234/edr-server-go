@@ -140,6 +140,8 @@
 
 **Thay đổi 30/12/2026** Ticket 03 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán)). (1) Thêm tuyến `GET /packages` với `packages.read`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. (2) Update Service là nơi thứ sáu gửi bản sao kiểm toán và mốc đầy đủ; Identity & Access phải nâng cấp trước nó. Sửa theo: mục 8.2, 8.3, 8.5, 8.9 và khối Protobuf ở mục 3. Hai mục của dòng ở trên về việc này đã xong, trừ các tuyến ghi. Chưa sửa theo: các tuyến ghi của gói (ticket 04, 07); tên hành động của dashboard và báo cáo.
 
+**Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -223,6 +225,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp; xem và xem trước gói luật | `packages.read` | Có | Có | Có |
 | Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
+| Phase 6 · Thử lại việc nâng cấp Agent trên một Máy | `agents.retry_upgrade` | Có, Máy trong phạm vi | Không | Không |
 | Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |
 | Phase 6 · Sửa tiêu chí Máy không đạt | `protection_criteria.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Xem báo cáo trên màn hình | `reports.read` | Có | Có | Có |

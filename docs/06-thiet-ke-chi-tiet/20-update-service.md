@@ -1258,7 +1258,7 @@ Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng 
 | 1 | Kho gói khi có nhiều máy chủ: chép thư mục sang từng máy hay kho đối tượng. Thư mục của một phiên bản không đổi nên chép theo kiểu nào cũng được | Spec, điểm (b) | Người viết | Khi có nhiều máy chủ |
 | 2 | Gói cho nhiều hệ điều hành hoặc kiến trúc CPU | Chỉ có Agent Windows x64 | Người dùng | Khi có Agent thứ hai |
 | 3 | Đối chiếu định dạng, thuật toán ký và mục 4.3 với EDR Agent Windows | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
-| 4 | Số giới hạn lượt tải cùng lúc của Gateway | Q19 | Người viết | LLD 06.21 |
+| 4 | Số giới hạn lượt tải cùng lúc của Gateway. **Đã chốt** (tự duyệt, 30/12/2026, [06.21 mục 11](21-nang-cap-agent.md#11-giới-hạn-lượt-tải-của-gateway)): 32; ticket 11 đo lại bằng `lab-load` | Q19 | Người viết | LLD 06.21 |
 
 ## 19. Kiểm tra bản nháp
 
