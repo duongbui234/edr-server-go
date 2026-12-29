@@ -2,8 +2,8 @@
 # Sao lưu và khôi phục một database PostgreSQL của lab theo quy trình bảo trì có
 # kế hoạch: Agent Management (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
 # ADR 0011; ticket 13 Phase 2), Alert Management (06.19 mục 3.4 và 11),
-# Integration Service (06.22 mục 6.6 và 44.3) hoặc Detection engine (06.16 mục
-# 11; 06.17 mục 27).
+# Integration Service (06.22 mục 6.6 và 44.3), Detection engine (06.16 mục 11;
+# 06.17 mục 27) hoặc Update Service (06.20 mục 7.4 và 13).
 #
 # Dùng:
 #   scripts/lab-restore.sh backup  <tệp.dump> [lệnh compose…]
@@ -13,8 +13,8 @@
 #
 # Biến môi trường:
 #   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định),
-#                        alert-management, integration-service hoặc
-#                        detection-engine.
+#                        alert-management, integration-service,
+#                        detection-engine hoặc update-service.
 #   EDR_RESTORE_COMMANDS bắt buộc khi restore Agent Management (LLD 9.3 mục
 #                        10.3): cancel huỷ mọi lệnh đang chờ trong bản sao, dùng
 #                        khi không chắc; keep gửi tiếp lệnh còn hạn, KỂ CẢ lệnh
@@ -47,11 +47,19 @@
 # hồi và loại trừ làm sau lúc sao lưu thì mất; danh sách của nguồn đang bật được
 # nạp lại ở lần giao kế.
 #
-# Khôi phục cả ba về cùng một lúc thì làm Integration Service SAU CÙNG. Khôi phục
-# nó là bắt mọi nguồn đang bật kéo lại toàn bộ ngay và giao sang Detection engine.
-# Làm trước thì lần giao đó rơi vào Detection engine chưa lùi, rồi bản sao của
-# Detection engine xoá phần vừa giao: IoC nguồn phát hành sau lúc sao lưu vắng
-# tới chu kỳ kéo kế (make lab-ioc đã bắt được đúng lỗi này).
+# restore của Update Service: cùng các bước đó. Bản sao chỉ có database, không có
+# tệp của gói; volume package-store giữ nguyên. Dịch vụ chạy lại rồi tự khớp kho với
+# database: gói nhập sau lúc sao lưu được nhận lại từ volume, người nhập ghi "Hệ
+# thống"; gói đã xoá sau lúc sao lưu hiện "Thiếu tệp", xoá lại hoặc nhập lại đúng
+# tệp cũ. Dịch vụ phải có đủ khoá công khai như lúc nhập, nếu không gói bị cất đi
+# tới khi khoá trở lại. Phải khôi phục cả volume thì chép tệp vào sau bước này; chép
+# bằng user của dịch vụ (65532), vì thư mục của root thì dịch vụ không dọn được.
+#
+# Khôi phục nhiều dịch vụ về cùng một lúc thì làm Integration Service SAU CÙNG.
+# Khôi phục nó là bắt mọi nguồn đang bật kéo lại toàn bộ ngay và giao sang Detection
+# engine. Làm trước thì lần giao đó rơi vào Detection engine chưa lùi, rồi bản sao của
+# Detection engine xoá phần vừa giao: IoC nguồn phát hành sau lúc sao lưu vắng tới
+# chu kỳ kéo kế (make lab-ioc đã bắt được đúng lỗi này).
 #
 # restore của Agent Management, theo đúng thứ tự:
 #   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
@@ -105,8 +113,12 @@ case "$service" in
     db=edr_detection_engine
     services=(detection-engine) # Không dịch vụ nào khác đọc database này.
     ;;
+  update-service)
+    db=edr_update_service
+    services=(update-service) # Không dịch vụ nào khác đọc database này. Agent vẫn tải gói từ volume trong lúc đó.
+    ;;
   *)
-    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management, integration-service hoặc detection-engine" >&2
+    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management, alert-management, integration-service, detection-engine hoặc update-service" >&2
     exit 2
     ;;
 esac
