@@ -206,7 +206,7 @@ rewind() {
 wait_ready() {
   local deadline=$((SECONDS + 90)) svc
   for svc in agent-management agent-gateway identity-access event-search alert-management detection-engine \
-    integration-service api-gateway; do
+    integration-service update-service api-gateway; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || return 1
       sleep 1

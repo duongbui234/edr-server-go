@@ -283,9 +283,9 @@ message AuditSource {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
   string next_cursor = 2;                       // Rỗng khi hết.
-  repeated AuditSource sources = 3;             // Năm nơi gửi mốc, theo thứ tự tên.
+  repeated AuditSource sources = 3;             // Mỗi service gửi mốc một dòng, theo thứ tự tên.
   int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
-  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của các nơi đó; vắng khi còn nơi chưa gửi mốc.
 }
 
 message ExportAuditRecordsRequest {

@@ -9,6 +9,7 @@ import (
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+	packages "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 )
 
 // routeActions là bảng phương thức + mẫu tuyến → hành động của 06.23 mục 1.1.
@@ -135,6 +136,8 @@ var routeActions = map[string]string{
 	"POST " + integrations.IocSourceEnablePath:  integrations.IntegrationsWrite, // Bật.
 	"POST " + integrations.IocSourceDisablePath: integrations.IntegrationsWrite, // Tắt.
 	"POST " + integrations.IocSourcePullPath:    integrations.IntegrationsWrite, // Áp hoặc bỏ bản kéo chờ xác nhận.
+	// Kho gói cập nhật (06.20 mục 9.5). Chưa có tuyến nào cần packages.write.
+	"GET " + packages.PackagesPath: packages.PackagesRead, // Danh sách gói, khoá đang tin, chỗ trống.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
@@ -189,6 +192,8 @@ var actionRoles = map[string][]string{
 	integrations.IntegrationsRead:      everyRole,                    // Ba vai trò xem SIEM đang thế nào (06.22 mục 10).
 	integrations.IntegrationsWrite:     {contract.RoleAdministrator}, // Cấu hình quyết định cảnh báo đi tới đâu.
 	integrations.EmailRulesWrite:       {contract.RoleAdministrator}, // Quy tắc email của Đợt 2.
+	packages.PackagesRead:              everyRole,                    // Ba vai trò xem kho đang có gói nào (06.20 mục 10).
+	packages.PackagesWrite:             {contract.RoleAdministrator}, // Gói nhập vào sẽ chạy trên mọi Máy.
 }
 
 // restrictedActions là các hành động phiên hạn chế (mật khẩu tạm hoặc hết

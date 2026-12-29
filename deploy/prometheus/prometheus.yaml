@@ -107,6 +107,16 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_integration_.*|edr_ioc_source_.*
         action: keep
+  # Update Service (LLD 06.20 mục 14): chỗ trống của kho gói, cùng "up" cho biết service còn
+  # sống. Dưới 10 GB trống là cần dọn đĩa.
+  - job_name: update-service
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['update-service:9090']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_update_.*
+        action: keep
   # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn và của từng luật,
   # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi; số IoC đang hiệu lực
   # và số lần khớp theo loại (LLD 06.17 mục 10).

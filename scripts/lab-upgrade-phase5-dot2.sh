@@ -20,6 +20,15 @@ new_phase=p5d2 # Nhãn image sau nâng cấp.
 # shellcheck source=scripts/lib-lab-upgrade-p3.sh
 source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 
+# Update Service (Phase 6) chưa có ở lab cũ, nên tệp override của thư viện không đổi tên image cho: không khai riêng thì
+# bài thử ghi đè image edr-update-service:dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
+printf 'services:\n' >"$tmp/override-new.yaml"
+for name in update-service update-service-migrate; do
+  # shellcheck disable=SC2016 # Compose thay biến, không phải bash.
+  printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/edr-update-service:${UPGRADE_PHASE}\n' "$name"
+done >>"$tmp/override-new.yaml"
+new+=(-f "$tmp/override-new.yaml")
+
 certutil_rule="6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301" # Luật mẫu certutil, ID cố định.
 
 # api in thân của GET $1 bằng phiên đang giữ.
