@@ -2,11 +2,13 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026). Mã đang viết theo mục 17 |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [kế hoạch, quyết định Q1–Q35 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** (người dùng, 30/12/2026): chia lại ticket. (1) Phần Agent tải gói tách khỏi ticket 04 thành ticket 37; ticket 06 và 07 cần thêm ticket 37. (2) Ba tiêu chí của ticket 22 chuyển sang ticket 23 và 24, ca kiểm thử chia theo. Sửa theo: mục 17, các ticket. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 02): làm rõ những chỗ mà mã phải chọn. Không điểm nào đổi định dạng gói hay điều người dùng đã chốt. (1) Độ dài chữ ký số là big-endian; `package.manifest` đứng riêng thì không được thừa byte. (2) Hai luật phụ thuộc đồng hồ và phiên bản server tách khỏi các luật còn lại, vì nhận lại gói từ kho không xét chúng (mục 7.4). (3) `package.manifest` bị cấm làm tên tệp ở mọi cách viết hoa thường, và liệt kê đủ tên Windows giữ riêng. (4) `keygen` ghi loại gói vào `private.pem` để `build` và `sign` từ chối khoá của loại khác. (5) `build` không ghi đè gói đã có; `sign` kiểm nội dung nhưng không kiểm chữ ký số cũ, nên phải chạy `verify` trước; `verify` không xét phiên bản server tối thiểu. (6) Mã từ chối do bản thân gói quyết định nằm ở `packagecontract`. Sửa theo: mục 3, 4.1, 4.2, 4.5, 19, ADR 0001, AGENTS.md. Chưa sửa theo: `internal/updateservice` của ticket 03 còn hằng phiên bản server riêng, đổi sang `packagecontract.ServerVersion` khi gộp hai nhánh.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -83,8 +85,8 @@ Container mới `update-service`, một binary `edr-update-service`, database `e
 | `cmd/edr-update-service` | Lệnh `migrate` và chạy dịch vụ |
 | `internal/updateservice` | gRPC, kho PostgreSQL, nhận gói, vòng báo danh sách |
 | `internal/updateservice/store` | Mọi thao tác trên thư mục kho: ghi phần, kiểm, đổi chỗ, xoá. Mở kho bằng `os.Root` nên không đường dẫn nào ra khỏi thư mục đó. Không chỗ nào khác được mở tệp của kho |
-| `internal/contract/packagecontract` | Thêm định dạng gói: đọc phần đầu, kiểm chữ ký số, luật của manifest, dựng gói. Server, Agent giả lập và công cụ ký cùng dùng một mã |
-| `internal/contract/updateservicecontract` | Đường dẫn REST, tên quyền, mã lỗi |
+| `internal/contract/packagecontract` | Thêm định dạng gói: đọc phần đầu, kiểm chữ ký số, luật của manifest, dựng gói, và các mã từ chối mà chỉ cần nhìn gói là biết (từ `PACKAGE_FORMAT` tới `PACKAGE_SERVER_TOO_OLD`, và `PACKAGE_HASH_MISMATCH`, ở mục 9.5). Server, Agent giả lập và công cụ ký cùng dùng một mã |
+| `internal/contract/updateservicecontract` | Đường dẫn REST, tên quyền, các mã lỗi còn lại |
 | `cmd/edr-package`, `internal/packagetool` | Công cụ của bên phát hành: sinh khoá, đóng gói, ký, xem, kiểm. Không phải container, không chạy trên server |
 
 `.golangci.yml` thêm hai luật `depguard`: `update-service` như các container khác; `packagetool` chỉ dùng `internal/contract/packagecontract` và `gen`.
@@ -127,10 +129,10 @@ Image của cả hai container có sẵn thư mục `/srv/edr/packages` thuộc 
 | 2 | Độ dài manifest | 4 byte, big-endian | 1 tới 262.144 |
 | 3 | Manifest | Theo số trên | Protobuf `PackageManifest` (mục 9.1) |
 | 4 | Số chữ ký số | 1 byte | 1 tới 4 |
-| 5 | Mỗi chữ ký số | 8 + 2 + n byte | Mã khoá, độ dài (8 tới 80), chữ ký số ASN.1 DER |
+| 5 | Mỗi chữ ký số | 8 + 2 + n byte | Mã khoá, độ dài (big-endian, 8 tới 80), chữ ký số ASN.1 DER |
 | 6 | Nội dung các tệp | Theo manifest | Nối liền theo đúng thứ tự trong manifest, không có gì ở giữa hay ở cuối |
 
-Phần 1 tới 5 gọi là **phần đầu**, dài nhất 262.517 byte, luôn nằm gọn trong 4 MB đầu tiên. Nó được chép nguyên thành tệp `package.manifest` trong kho để Agent tải và tự kiểm.
+Phần 1 tới 5 gọi là **phần đầu**, dài nhất 262.517 byte, luôn nằm gọn trong 4 MB đầu tiên. Nó được chép nguyên thành tệp `package.manifest` trong kho để Agent tải và tự kiểm. Tệp đó thừa một byte ở cuối thì cũng bị từ chối với `PACKAGE_FORMAT`.
 
 - **Thứ được ký** là SHA-256 của chuỗi `EDR-PACKAGE-MANIFEST-V1\n` nối với đúng các byte manifest. Chuỗi đứng trước để chữ ký số này không dùng lại được cho việc khác.
 - **Mã khoá** là 8 byte đầu SHA-256 của khoá công khai dạng PKIX DER. Chữ ký số có mã khoá không nằm trong danh sách tin cậy thì bỏ qua.
@@ -152,8 +154,10 @@ Kiểm sau khi chữ ký số đúng. Sai một điều thì từ chối với `
 | `version`, `min_server_version` | Ba số cách nhau bằng dấu chấm, mỗi số 0 tới 999.999, không có số 0 thừa ở đầu |
 | `released_at_unix` | Từ 01/01/2020 tới giờ server cộng 1 ngày |
 | `files` | 1 tới 1.000 tệp. Gói luật đúng một tệp tên `rules.json` |
-| Tên tệp | `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, không kết thúc bằng dấu chấm, không trùng nhau kể cả khi khác hoa thường, không phải `package.manifest`, không phải tên Windows giữ riêng (`CON`, `NUL`, `COM1`…, kể cả có đuôi) |
+| Tên tệp | `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, không kết thúc bằng dấu chấm, không trùng nhau kể cả khi khác hoa thường, không phải `package.manifest` (mọi cách viết hoa thường), không phải tên Windows giữ riêng (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, kể cả có đuôi) |
 | Cỡ tệp | Từ 1 byte. Tổng cả gói: Agent 500 MiB, bộ nhận diện 1 GiB, gói luật 20 MiB; vượt thì `PACKAGE_TOO_LARGE`. Q33 ghi MB và GB; ở đây tính theo MiB và GiB nên rộng hơn một chút |
+
+Hai luật phụ thuộc nơi đang kiểm: giờ phát hành không quá giờ hiện tại cộng 1 ngày, và phiên bản server tối thiểu (mục 4.4). Mã kiểm hai luật này bằng hai hàm riêng. Nhập gói thì gọi cả hai; soát kho và Agent thì không, vì đồng hồ lùi hay server hạ phiên bản không được làm mất một gói đang có (mục 7.4).
 
 Trường lạ trong manifest được bỏ qua, để công cụ ký bản mới dùng được với server cũ. Điều server **phải** hiểu thì đi kèm việc nâng `min_server_version`.
 
@@ -178,13 +182,15 @@ Hiện server không có số phiên bản nào. Thêm hằng `packagecontract.S
 
 | Lệnh | Việc |
 | --- | --- |
-| `keygen --kind agent --out <thư mục>` | Sinh một cặp khoá: `private.pem` quyền `0600`, và `<mã khoá>.pem` là khoá công khai để đặt lên server. Đã có tệp thì từ chối, không ghi đè |
-| `build --kind … --version … --min-server … [--released-at …] [--name … --title …] --key <khoá> [--key …] --out <gói> <tệp>…` | Đóng gói và ký. Không có `--released-at` thì lấy giờ hiện tại |
-| `sign --key <khoá> <gói>` | Thêm một chữ ký số vào gói đã có, khi đổi khoá |
+| `keygen --kind agent --out <thư mục>` | Sinh một cặp khoá: `private.pem` quyền `0600`, và `<mã khoá>.pem` là khoá công khai để đặt lên server. Đã có tệp thì từ chối, không ghi đè. Dòng đầu của `private.pem` ghi loại gói; OpenSSL bỏ qua dòng này |
+| `build --kind … --version … --min-server … [--released-at …] [--name … --title …] --key <khoá> [--key …] --out <gói> <tệp>…` | Đóng gói và ký. Không có `--released-at` thì lấy giờ hiện tại. Đã có tệp `<gói>` thì từ chối, không ghi đè |
+| `sign --key <khoá> <gói>` | Thêm một chữ ký số vào gói đã có, khi đổi khoá. Kiểm nội dung từng tệp trong lúc ghi lại; hỏng giữa chừng thì gói cũ còn nguyên |
 | `inspect <gói>` | In manifest và các mã khoá, kèm dòng "chưa kiểm chữ ký số" |
-| `verify --keys <thư mục khoá công khai> <gói>` | Kiểm như server: chữ ký số, luật của manifest, mã băm từng tệp |
+| `verify --keys <thư mục khoá công khai> <gói>` | Kiểm như server: chữ ký số, luật của manifest, mã băm từng tệp. Phiên bản server tối thiểu chỉ được in ra, vì công cụ không biết server đang chạy bản nào |
 
-`build` chạy lại đúng các luật ở mục 4.2, nên lỗi lộ ra ở máy của bên phát hành chứ không phải lúc nhập.
+`build` chạy lại đúng các luật ở mục 4.2, nên lỗi lộ ra ở máy của bên phát hành chứ không phải lúc nhập. Dùng nhầm khoá của loại khác cũng bị từ chối ngay với `PACKAGE_WRONG_KEY`, dựa vào dòng loại gói trong `private.pem`. Khoá do OpenSSL sinh không có dòng đó thì công cụ vẫn ký và nhắc người ký tự kiểm. `build` và `sign` đọc khoá dạng PKCS #8 và SEC 1; khoá có mật khẩu thì từ chối.
+
+**Chạy `verify` trước khi `sign` một gói cũ.** `sign` không có khoá công khai nên không biết các chữ ký số đang có là thật hay giả. Ký thêm cho một gói đã bị người khác thay là tự đưa gói đó qua cửa kiểm của server.
 
 **Bên phát hành phải giữ tệp `.edrpkg` gốc.** Giờ phát hành nằm trong manifest, nên đóng lại cùng các tệp vào lúc khác thì ra mã nội dung khác, và server từ chối vì trùng số phiên bản. Mất tệp gốc thì đóng lại đúng thứ tự tệp với `--released-at` cũ; `edr-package inspect` và trang Gói cập nhật đều hiện giờ này.
 
@@ -1257,7 +1263,7 @@ Ngày 29 và 30/12/2026, bằng container tạm, SQL và Protobuf trích thẳng
 - **Đua giữa xoá, đặt đích và báo danh sách.** Hai câu ở mục 8.2 trích nguyên văn, phần còn lại là bản mẫu. 800 lượt, một nửa bắt đầu khi danh mục chưa có dòng: luôn đúng một bên thắng, không kẹt, danh mục cuối cùng luôn bằng kho. Bỏ `FOR SHARE` thì cả hai cùng thắng ở 334 trên 400 lượt.
 - **Khôi phục.** Xoá 1.1.0, nhập lại, đặt làm đích, rồi báo lại từ database đã lùi: 1.1.0 vẫn chọn được và vẫn không xoá được. Kho mất tệp của bản đang là đích thì vẫn không xoá được.
 - **Protobuf.** Bốn tệp ghép vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `main` đều đạt.
-- **Định dạng gói, bản mẫu Go** (manifest là JSON, chưa phải Protobuf): 1.200 bản sửa một bit và mọi bản cắt cụt của phần đầu đều bị từ chối; gói hai chữ ký số có một khoá tin cậy được nhận.
+- **Định dạng gói, bản mẫu Go** (manifest là JSON, chưa phải Protobuf): 1.200 bản sửa một bit và mọi bản cắt cụt của phần đầu đều bị từ chối; gói hai chữ ký số có một khoá tin cậy được nhận. Ticket 02 thay bản mẫu bằng mã thật ở `packagecontract`: test sửa từng bit và cắt ở mọi độ dài đều đạt, bộ đọc phần đầu chạy fuzz 14 triệu lượt không lỗi, và OpenSSL 3.0 tự kiểm được chữ ký số mà `edr-package` ghi.
 - **Tốc độ, volume Docker trên NVMe của máy phát triển:** ghi 1 GiB theo phần 4 MiB tách ra 100 tệp hết 0,4 giây, phần chậm nhất 16 ms; băm lại và `fsync` hết 1,1 giây; đổi chỗ thư mục dưới 0,1 ms. Người đang đọc tệp lúc thư mục bị chuyển đi vẫn đọc hết.
 - **Quyền của volume Docker:** volume mới lấy chủ sở hữu từ thư mục có sẵn trong image; Gateway gắn chỉ đọc trước thì Update Service vẫn ghi được.
 - **Mô hình ngẫu nhiên của mục 6, 7, 8** (Python, viết theo câu chữ của LLD, chưa phải mã thật): năm vòng review độc lập, hai vòng cuối và lần kiểm sau khi sửa chạy khoảng 1,9 triệu chuỗi thao tác xen kẽ dừng giữa chừng, khôi phục và gỡ khoá. Vòng cuối không còn lỗi mất dữ liệu, sai quyền hay kẹt; mỗi lỗi tìm ra có một ca ở mục 15.

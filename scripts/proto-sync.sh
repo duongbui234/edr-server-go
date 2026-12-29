@@ -7,6 +7,8 @@
 #   - agent_administration.proto trong cùng package ↔ 06.11, mục "Protobuf: quản trị Agent"
 #   - agent_presence.proto trong cùng package        ↔ 06.1, mục "Protobuf: trạng thái kết nối Agent"
 #   - proto/edr/lab/raw/v1/raw.proto               ↔ 06.4, mục "2. Envelope nội bộ và định danh"
+#   - proto/edr/lab/updatepackage/v1/update_package.proto
+#                                                  ↔ 06.20, mục "9.1 Manifest"
 #   - proto/edr/internal/identityaccess/v1/auth.proto
 #                                                  ↔ 06.23, mục "Protobuf: API Gateway ↔ Identity & Access"
 #   - proto/edr/internal/alertmanagement/v1/alert_management.proto
@@ -133,6 +135,11 @@ extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và địn
 mkdir -p "$work/doc/edr/lab/scan/v1"
 extract_block "$lld/04-luoc-do-su-kien.md" "### Protobuf: lịch sử bảo vệ SCAN" \
   > "$work/doc/edr/lab/scan/v1/scan.proto"
+# Manifest của gói cập nhật (06.20). Tiêu đề có dấu backtick nên phải đặt trong
+# nháy đơn: trong nháy kép bash sẽ chạy phần giữa hai dấu đó như một lệnh.
+mkdir -p "$work/doc/edr/lab/updatepackage/v1"
+extract_block "$lld/20-update-service.md" '### 9.1 Manifest: `update_package.proto`' \
+  > "$work/doc/edr/lab/updatepackage/v1/update_package.proto"
 # repo: bản dùng để sinh code. Chép ra ngoài vì thư mục proto/ thuộc workspace
 # ở gốc repo, buf không nhận nó làm input riêng.
 cp -R "$root/proto" "$work/repo"
