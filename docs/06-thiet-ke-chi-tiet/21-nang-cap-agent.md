@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Bản nháp, chưa duyệt, chưa có mã. Đã qua bốn vòng review độc lập; phần sửa sau vòng bốn chưa có người soát lại (mục 22) |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã. Bốn chỗ chờ người dùng trả lời: phần 2 giờ của Đ4, Đ10, lỗi vì im lặng ở mục 7.2, việc mở 2 |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 9.5 bước 4–12, 11.2, 11.3, 11.6 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q35 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -42,7 +42,7 @@ Xong phần này, người dùng làm được:
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-**Đề xuất của người viết, chưa chốt.**
+**Đã chốt** (tự duyệt, 30/12/2026): cả mười một điểm theo đề xuất, sau năm vòng review độc lập. **Trừ** ba chỗ khác với spec hoặc Q20, đang chờ người dùng trả lời: phần 2 giờ của Đ4, cả Đ10, và lỗi vì im lặng ở mục 7.2. Mỗi chỗ ghi sẵn phải bỏ đoạn nào nếu câu trả lời khác đề xuất, và không viết mã của chỗ đó trước khi có trả lời.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -1202,7 +1202,7 @@ Không số đo nào có nhãn phiên bản hay Agent.
 
 ## 19. Tài liệu sửa sau khi duyệt
 
-Phần không cần mã đã ghi vào các tài liệu này dưới nhãn "chưa chốt". Duyệt xong thì đổi nhãn ở dòng Thay đổi 30/12/2026 của từng tài liệu, ở hai việc mở, ở hai bảng danh mục LLD và ở ADR 0022.
+Phần không cần mã đã sửa ngày 30/12/2026. Phần còn lại sửa cùng mã của ticket ghi trong bảng.
 
 | Tài liệu | Mục |
 | --- | --- |
@@ -1270,7 +1270,8 @@ Ngày 30/12/2026, bằng container tạm. SQL và Protobuf trích thẳng từ t
 | Hai | 1 | 15 | 8.4, 10, 11 |
 | Ba, hai người chia phần server và phần Agent | 6 | 16 | 7.2, 8.3, 8.4, 11 |
 | Bốn | 2 | 4 vừa, 9 nhỏ | 6.1, 7.3, 8.4, 9.1 |
+| Năm | 0 | 6 | 7.2, 7.3, 8.4, 10 |
 
-Phần sửa sau vòng bốn mới được người viết tự kiểm bằng các phép ở trên, **chưa có người soát lại**, nên LLD chưa đạt điều kiện tự duyệt ở bước 4 của [hướng dẫn](../agents/lld-guide.md#4-review-độc-lập).
+Vòng năm không còn lỗi chặn, nên LLD đạt điều kiện ở bước 4 của [hướng dẫn](../agents/lld-guide.md#4-review-độc-lập). Phần sửa sau vòng năm do người viết tự kiểm bằng các phép ở trên; mỗi lỗi có một lần chạy đối chứng bằng luật cũ và lỗi hiện lại đúng như người soát mô tả.
 
 Chưa thử bằng mã thật: mọi hành vi của Agent (mục 8), `Ack` thật lúc cả nhóm tải, trang, và khôi phục database. Các ca này ở mục 18.

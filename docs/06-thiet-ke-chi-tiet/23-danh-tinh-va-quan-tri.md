@@ -136,7 +136,7 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): giữ tên `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Update Service. Bảng quyền ở mục 1.2 đã đúng. Chưa sửa theo: tuyến REST của gói ở mục 3 và OpenAPI nháp, nơi gửi kiểm toán thứ sáu ở mục 8, sửa cùng mã của ticket 03 và 04; tên hành động của dashboard và báo cáo.
 
-**Thay đổi 30/12/2026** Theo bản nháp [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán), là **đề xuất của người viết, chưa chốt** tới khi LLD đó được duyệt: thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
+**Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
 
 ## 1. Từ Web Console đến nơi kiểm quyền
 

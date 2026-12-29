@@ -1,6 +1,6 @@
 # Agent hỏi server trước khi tải và trước khi cài bản mới
 
-Status: proposed (cùng bản nháp LLD 06.21, 30/12/2026)
+Status: accepted (tự duyệt, 30/12/2026, cùng LLD 06.21)
 
 Phiên bản Agent đích đi xuống qua đường policy ([ADR 0019](0019-ban-cap-nhat-di-qua-duong-policy.md)). Policy chỉ nói đích là gì. Nó không cho biết Agent đang làm tới đâu, và nội dung đã nằm trên Máy thì server không rút lại ngay được: Máy có thể nhận policy lúc 09:00, chờ ngẫu nhiên tới 09:25, còn server đã ngừng phiên bản đó lúc 09:10.
 

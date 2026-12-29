@@ -4,14 +4,18 @@
 
 **Blocked by:** [01 · LLD Update Service và dạng gói](01-lld-update-service.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Có hợp đồng mới với Agent: khai hỗ trợ, tiến độ, lỗi, dấu xác nhận hạ phiên bản. Nêu Agent cũ gặp server mới và ngược lại thì sao.
 - [x] Có bảng trạng thái của một Máy khi nâng cấp, và của một phiên bản khi bị ngừng rồi chạy tiếp.
 - [x] Nêu cách bám theo phiên bản thật Agent khai, để gửi lại policy không làm mất tiến độ (điểm (c)).
 - [x] Khôi phục database về lúc đích còn thấp hơn thì không Máy nào tự hạ.
 - [x] Chốt con số giới hạn lượt tải cùng lúc từ phép đo (điểm (i)), và phần nâng cấp của điểm (j).
-- [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
-- [ ] LLD đã duyệt. Ticket 09–14 sửa lại nếu LLD đổi yêu cầu.
+- [x] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
+- [x] LLD đã duyệt. Ticket 09–14 sửa lại nếu LLD đổi yêu cầu.
 
-**Tiến độ (30/12/2026):** [06.21](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md) viết xong cùng [ADR 0022](../../../docs/adr/0022-agent-hoi-truoc-khi-nang-cap.md), **chưa duyệt**. Đã qua bốn vòng review; vòng bốn còn 2 lỗi chặn, đã sửa và người viết tự kiểm, nhưng chưa có người soát lại phần sửa. Còn một vòng soát hẹp ở mục 4.1, 4.2, 6.1, 7.2, 7.3, 8.2–8.4, 9.1, 9.4, 10 thì đủ điều kiện duyệt. Ba điểm chờ người dùng trả lời (đã hỏi 30/12/2026): Đ10, lỗi vì im lặng ở mục 7.2, việc mở 2. Sửa theo LLD: ticket 09–14; ticket 14 nay chờ thêm ticket 12. Con số 32 lượt tải đo bằng chương trình tạm, ticket 11 đo lại bằng `lab-load`.
+**Kết quả (30/12/2026):** [06.21](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md), tự duyệt mười một điểm Đ1–Đ11 sau năm vòng review độc lập, cùng [ADR 0022](../../../docs/adr/0022-agent-hoi-truoc-khi-nang-cap.md). Sửa theo LLD: ticket 09–14, 35; ticket 14 nay chờ thêm ticket 12.
+
+- Bốn chỗ chờ người dùng trả lời (đã hỏi 30/12/2026): phần 2 giờ của Đ4, Đ10, lỗi vì im lặng ở mục 7.2 (đều làm ở ticket 12), và việc mở 2 (ticket 35). Ticket 09, 10, 11 không phụ thuộc câu trả lời.
+- Đã chạy thử: migration, SQL và các ca tranh chấp trên PostgreSQL 16.16; Protobuf; mô hình Agent với server, mô hình cả tổ chức và mô hình mất điện giữa mọi lần ghi đĩa. Chưa chạy bằng mã thật: hành vi của Agent, trang, khôi phục database.
+- Con số 32 lượt tải đo bằng chương trình tạm, ticket 11 đo lại bằng `lab-load`.
