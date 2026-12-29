@@ -3,9 +3,12 @@ package updateservice
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -16,6 +19,8 @@ import (
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 	"github.com/duongbui234/edr-server-go/internal/updateservice/store"
 )
 
@@ -30,7 +35,8 @@ type ServerOptions struct {
 // đổi sang thông điệp của hợp đồng. Không có SQL ở đây.
 type server struct {
 	updatev1.UnimplementedPackageAdminServiceServer
-	packages *Packages               // Danh sách gói trong PostgreSQL.
+	packages *Packages               // Danh sách gói và lượt tải lên trong PostgreSQL.
+	importer *Importer               // Nhận gói theo phần.
 	files    *store.Store            // Thư mục kho, để đọc chỗ trống.
 	log      *slog.Logger            // Log của tiến trình.
 	keys     []*updatev1.TrustedKeys // Phần khoá của câu trả lời, dựng một lần vì khoá không đổi khi đang chạy.
@@ -38,9 +44,10 @@ type server struct {
 }
 
 // newServer dựng phần xử lý RPC trên hai kho.
-func newServer(packages *Packages, files *store.Store, options ServerOptions) *server {
+func newServer(packages *Packages, files *store.Store, importer *Importer, options ServerOptions) *server {
 	return &server{
 		packages: packages,                                // Kho PostgreSQL của service.
+		importer: importer,                                // Mọi việc ghi đi qua đây.
 		files:    files,                                   // Volume package-store.
 		log:      options.Log,                             // Chi tiết lỗi chỉ ghi ở đây, không trả cho người gọi.
 		keys:     trustedKeysMessage(options.TrustedKeys), // Dùng lại cho mọi lời gọi; không ai sửa sau đó.
@@ -51,8 +58,8 @@ func newServer(packages *Packages, files *store.Store, options ServerOptions) *s
 // ListPackages trả kho gói, khoá đang tin và chỗ trống cho trang Gói cập nhật. Cả ba vai
 // trò được xem: câu trả lời không có tên nhóm hay Máy nào.
 //
-// Chưa có lượt tải lên, tình trạng ở Detection engine và giờ báo cho hai bên nhận: các
-// trường đó để trống tới khi có phần ghi chúng (ticket 04, 07 và 22).
+// Lượt tải lên chỉ trả cho người nhập được gói. Chưa có tình trạng ở Detection engine và giờ
+// báo cho hai bên nhận: các trường đó để trống tới khi có phần ghi chúng (ticket 07 và 22).
 //
 // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được một
 // trong hai kho.
@@ -79,7 +86,169 @@ func (s *server) ListPackages(ctx context.Context, req *updatev1.ListPackagesReq
 	for _, p := range stored {
 		out.Packages = append(out.Packages, packageMessage(p))
 	}
+	if !mayImport(req.GetActor()) {
+		return out, nil
+	}
+	uploads, err := s.packages.recentUploads(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc các lượt tải lên", "request_id", req.GetRequestId(), "err", err)
+		return nil, status.Error(codes.Unavailable, "chưa đọc được kho gói")
+	}
+	for _, u := range uploads {
+		out.Uploads = append(out.Uploads, u.message())
+	}
 	return out, nil
+}
+
+// BeginUpload mở một lượt tải lên cho Administrator có phạm vi toàn bộ nhóm. Lỗi như ghi ở
+// package_admin.proto.
+func (s *server) BeginUpload(ctx context.Context, req *updatev1.BeginUploadRequest) (*updatev1.BeginUploadResponse, error) {
+	request := requestID(req.GetRequestId())
+	who, err := s.requireImporter(ctx, req.GetActor(), request, auditImport, "")
+	if err != nil {
+		return nil, err
+	}
+	name := req.GetFileName()
+	// Tên chỉ để hiện, không bao giờ thành đường dẫn. Vẫn cấm ký tự điều khiển vì nó đi vào
+	// log và kiểm toán.
+	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n < 1 || n > contract.MaxFileNameRunes || strings.ContainsFunc(name, unicode.IsControl) {
+		return nil, status.Errorf(codes.InvalidArgument, "tên tệp phải gồm 1 tới %d ký tự", contract.MaxFileNameRunes)
+	}
+	switch size := req.GetSizeBytes(); {
+	case size == 0:
+		return nil, status.Error(codes.InvalidArgument, "tệp rỗng")
+	case size > uint64(contract.MaxUploadBytes):
+		return nil, rpcerr.New(codes.InvalidArgument, contract.Domain, string(packagecontract.ReasonTooLarge), "tệp vượt cỡ lớn nhất của mọi loại gói")
+	}
+	u, err := s.importer.begin(ctx, who, request, name, int64(req.GetSizeBytes())) // #nosec G115 -- vừa chặn ở MaxUploadBytes
+	if err != nil {
+		return nil, s.importError(ctx, "mở lượt tải lên", request, err)
+	}
+	return &updatev1.BeginUploadResponse{Upload: u.message(), PartBytes: contract.PartBytes}, nil
+}
+
+// AppendUpload ghi một phần của gói cho người đã mở lượt. Gói bị từ chối vẫn trả OK: lượt ở
+// tình trạng FAILED kèm mã. Lỗi như ghi ở package_admin.proto.
+func (s *server) AppendUpload(ctx context.Context, req *updatev1.AppendUploadRequest) (*updatev1.AppendUploadResponse, error) {
+	request := requestID(req.GetRequestId())
+	who, err := s.requireImporter(ctx, req.GetActor(), request, auditImport, req.GetUploadId())
+	if err != nil {
+		return nil, err
+	}
+	id, err := uploadID(req.GetUploadId())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.importer.append(ctx, who, id, req.GetOffset(), req.GetData())
+	if errors.Is(err, errNotCreator) {
+		s.importer.refused(ctx, who, request, auditImport, id.String())
+	}
+	if err != nil {
+		return nil, s.importError(ctx, "nhận một phần của gói", request, err)
+	}
+	return &updatev1.AppendUploadResponse{Upload: u.message()}, nil
+}
+
+// GetUpload trả tiến độ một lượt; Console hỏi mỗi giây trong lúc server kiểm mã băm. Lỗi:
+// PERMISSION_DENIED, NOT_FOUND, UNAVAILABLE.
+func (s *server) GetUpload(ctx context.Context, req *updatev1.GetUploadRequest) (*updatev1.GetUploadResponse, error) {
+	request := requestID(req.GetRequestId())
+	if _, err := s.requireImporter(ctx, req.GetActor(), request, auditImport, req.GetUploadId()); err != nil {
+		return nil, err
+	}
+	id, err := uploadID(req.GetUploadId())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.packages.upload(ctx, id)
+	if err != nil {
+		return nil, s.importError(ctx, "đọc lượt tải lên", request, err)
+	}
+	return &updatev1.GetUploadResponse{Upload: u.message()}, nil
+}
+
+// CancelUpload huỷ một lượt đang nhận, kể cả lượt do người khác mở. Lỗi như ghi ở
+// package_admin.proto.
+func (s *server) CancelUpload(ctx context.Context, req *updatev1.CancelUploadRequest) (*updatev1.CancelUploadResponse, error) {
+	request := requestID(req.GetRequestId())
+	who, err := s.requireImporter(ctx, req.GetActor(), request, auditUploadCancel, req.GetUploadId())
+	if err != nil {
+		return nil, err
+	}
+	id, err := uploadID(req.GetUploadId())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.importer.cancel(ctx, who, request, id)
+	if err != nil {
+		return nil, s.importError(ctx, "huỷ lượt tải lên", request, err)
+	}
+	return &updatev1.CancelUploadResponse{Upload: u.message()}, nil
+}
+
+// uploadID đọc mã lượt tải lên. Sai khuôn thì trả NOT_FOUND như mã không có thật.
+func uploadID(value string) (uuid.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, status.Error(codes.NotFound, errUploadNotFound.Error())
+	}
+	return id, nil
+}
+
+// requestID đọc mã yêu cầu do API Gateway cấp; không có hoặc sai khuôn thì tự sinh, vì cột
+// request_id của lượt và của kiểm toán không được rỗng.
+func requestID(value string) uuid.UUID {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.New()
+	}
+	return id
+}
+
+// importError đổi lỗi của Importer sang lỗi trả cho API Gateway. Lỗi đã có mã thì giữ
+// nguyên. Lỗi kho chỉ nằm trong log: chi tiết của PostgreSQL và đường dẫn không ra ngoài.
+//
+// op là việc đang làm, để ghi log.
+func (s *server) importError(ctx context.Context, op string, request uuid.UUID, err error) error {
+	switch {
+	case errors.Is(err, errUploadNotFound):
+		return status.Error(codes.NotFound, errUploadNotFound.Error())
+	case errors.Is(err, errNotCreator):
+		return rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, errNotCreator.Error())
+	case isPublic(err):
+		return err
+	case ctx.Err() != nil: // Trình duyệt bỏ yêu cầu, hoặc hết hạn RPC.
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	s.log.ErrorContext(ctx, op, "request_id", request, "err", err)
+	return status.Error(codes.Unavailable, "chưa ghi được vào kho gói")
+}
+
+// mayImport cho biết người gọi nhập được gói: Administrator có phạm vi toàn bộ nhóm. Kho
+// dùng chung cho mọi nhóm, nên người chỉ được cấp vài nhóm không được đổi nó (Đ12).
+func mayImport(actor *am.AdminActor) bool {
+	return actor.GetRole() == auth.RoleAdministrator && actor.GetAllGroups()
+}
+
+// requireImporter là requireViewer cộng phép kiểm của packages.write. Vai trò khác đã bị
+// Identity & Access chặn và ghi kiểm toán, nên ở đây chỉ là lớp thứ hai. Phạm vi nhóm thì
+// chỉ kiểm ở đây, nên lần bị từ chối cũng được ghi ở đây.
+//
+// action và object là việc đã thử và mã lượt tải lên, cho bản ghi kiểm toán. Trả người gọi;
+// PERMISSION_DENIED, kèm reason FORBIDDEN khi là người dùng thiếu quyền.
+func (s *server) requireImporter(ctx context.Context, actor *am.AdminActor, request uuid.UUID, action, object string) (caller, error) {
+	if err := requireViewer(actor); err != nil {
+		return caller{}, err
+	}
+	// requireViewer vừa kiểm hai giá trị này đọc được.
+	who := caller{ID: uuid.MustParse(actor.GetUserId()), Name: actor.GetUsername(), IP: netip.MustParseAddr(actor.GetIp())}
+	if mayImport(actor) {
+		return who, nil
+	}
+	if actor.GetRole() == auth.RoleAdministrator {
+		s.importer.refused(ctx, who, request, action, object)
+	}
+	return caller{}, rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "nhập gói cần Administrator có phạm vi toàn bộ nhóm")
 }
 
 // packageMessage đổi một dòng của kho sang thông điệp.

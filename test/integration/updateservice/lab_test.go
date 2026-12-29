@@ -20,10 +20,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
@@ -36,6 +38,7 @@ import (
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 	"github.com/duongbui234/edr-server-go/internal/updateservice"
@@ -147,20 +150,21 @@ type lab struct {
 	runtime  *sql.DB      // Role runtime, đúng như dịch vụ.
 	admin    *sql.DB      // Superuser trên database này: đặt dữ liệu và xem kết quả.
 	files    *store.Store // Kho gói trên đĩa.
+	storeDir string       // Thư mục thật của kho, để test xem và phá tệp.
 	keysDir  string       // Thư mục khoá, đã có sẵn ba thư mục con rỗng.
 }
 
 // newLab tạo môi trường cho test hiện tại; mọi thứ tự dọn khi test xong.
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	l := &lab{database: "test_" + strings.ReplaceAll(uuid.NewString(), "-", ""), keysDir: t.TempDir()}
+	l := &lab{database: "test_" + strings.ReplaceAll(uuid.NewString(), "-", ""), storeDir: t.TempDir(), keysDir: t.TempDir()}
 	// Chủ database phải là role migration như provision.sh đặt: chủ database mới dùng được
 	// schema public.
 	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+l.database+" TEMPLATE "+templateDB+" OWNER update_service_migration")
 	require.NoError(t, err)
 	l.runtime = openDB(t, l.database, "update_service_runtime")
 	l.admin = openDB(t, l.database, "postgres")
-	l.files, err = store.Open(t.TempDir())
+	l.files, err = store.Open(l.storeDir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = l.files.Close() })
 	for _, kind := range packagecontract.Kinds() {
@@ -172,14 +176,20 @@ func newLab(t *testing.T) *lab {
 // writeKey đặt một khoá công khai P-256 mới vào file trong thư mục khoá và trả mã của nó.
 func (l *lab) writeKey(t *testing.T, file string) string {
 	t.Helper()
+	id, err := packagecontract.KeyIDOf(&l.signingKey(t, file).PublicKey)
+	require.NoError(t, err)
+	return id.String()
+}
+
+// signingKey như writeKey nhưng trả khoá bí mật, để test đóng vai bên phát hành.
+func (l *lab) signingKey(t *testing.T, file string) *ecdsa.PrivateKey {
+	t.Helper()
 	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	der, err := x509.MarshalPKIXPublicKey(&private.PublicKey)
 	require.NoError(t, err)
 	l.writeKeyFile(t, file, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	id, err := packagecontract.KeyIDOf(&private.PublicKey)
-	require.NoError(t, err)
-	return id.String()
+	return private
 }
 
 // writeKeyFile ghi data vào file trong thư mục khoá, để dựng tệp hỏng hoặc bản chép.
@@ -209,33 +219,69 @@ func loadIdentity(t *testing.T, dir, name string) *mtls.Identity {
 	return id
 }
 
+// serving là cách chạy dịch vụ trong một test. Giá trị zero là bình thường.
+type serving struct {
+	caller  string // Danh tính bên gọi; rỗng là API Gateway.
+	minFree uint64 // Mức phải còn trống; 0 là minFree của test.
+	idle    bool   // Không chạy goroutine đưa gói vào kho, để dựng lại lúc dịch vụ chết ngay trước việc đó.
+}
+
 // client mở cổng gRPC của Update Service trên môi trường của test và trả client gọi vào đó
-// bằng chứng chỉ của caller. Server dựng bằng đúng hàm của dịch vụ nên mọi lời gọi đi qua
-// mTLS và bảng quyền RPC như chạy thật; bufconn chỉ thay đường mạng.
+// bằng chứng chỉ của caller. Không có goroutine đưa gói vào kho; test nhập gói dùng serve.
 func (l *lab) client(t *testing.T, caller string) updatev1.PackageAdminServiceClient {
 	t.Helper()
+	return l.serve(t, serving{caller: caller, idle: true})
+}
+
+// serve chạy Update Service trên môi trường của test và trả client gọi vào đó. Server dựng
+// bằng đúng hàm của dịch vụ nên mọi lời gọi đi qua mTLS và bảng quyền RPC như chạy thật;
+// bufconn chỉ thay đường mạng.
+func (l *lab) serve(t *testing.T, how serving) updatev1.PackageAdminServiceClient {
+	t.Helper()
+	if how.caller == "" {
+		how.caller = mtls.APIGateway
+	}
+	if how.minFree == 0 {
+		how.minFree = minFree
+	}
 	keys, err := packagecontract.LoadTrustedKeys(l.keysDir)
 	require.NoError(t, err)
+	packages, metrics := updateservice.NewPackages(l.runtime), prometheus.NewRegistry()
+	importer, err := updateservice.NewImporter(packages, l.files, updateservice.ImporterOptions{
+		Log:          logger(t),                                         // Lý do từ chối nằm ở đây.
+		Metrics:      metrics,                                           // Registry riêng của test.
+		Recorder:     audit.New(updateservice.Name, logger(t), metrics), // Kiểm toán vào database của test.
+		TrustedKeys:  keys,                                              // Khoá đang có trong thư mục lúc này.
+		MinFreeBytes: how.minFree,                                       // Kiểm trước mỗi phần.
+		Now:          time.Now,                                          // Test không phụ thuộc giờ.
+	})
+	require.NoError(t, err)
 	dir := identities(t)
-	server := updateservice.NewGRPCServer(updateservice.NewPackages(l.runtime), l.files,
+	server := updateservice.NewGRPCServer(packages, l.files, importer,
 		loadIdentity(t, filepath.Join(dir, mtls.UpdateService), mtls.UpdateService),
 		updateservice.ServerOptions{
-			Log:          logger(t), // Chi tiết lỗi của kho nằm ở đây.
-			TrustedKeys:  keys,      // Khoá đang có trong thư mục lúc này, như lúc khởi động.
-			MinFreeBytes: minFree,   // Hiện cạnh chỗ trống.
+			Log:          logger(t),   // Chi tiết lỗi của kho nằm ở đây.
+			TrustedKeys:  keys,        // Khoá đang có trong thư mục lúc này, như lúc khởi động.
+			MinFreeBytes: how.minFree, // Hiện cạnh chỗ trống.
 		})
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
+	if !how.idle {
+		ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
+		var worker sync.WaitGroup
+		worker.Go(func() { importer.Run(ctx) })
+		t.Cleanup(func() { cancel(); worker.Wait() }) // Chờ xong rồi mới đóng kho và database.
+	}
 
-	pair := filepath.Join(dir, caller)
+	pair := filepath.Join(dir, how.caller)
 	// Dịch vụ vừa nhận vừa gọi giữ chứng chỉ để gọi ở thư mục con riêng.
 	if _, err := os.Stat(filepath.Join(pair, mtls.ClientPairDir)); err == nil {
 		pair = filepath.Join(pair, mtls.ClientPairDir)
 	}
 	conn, err := grpc.NewClient("passthrough:///update-service",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(credentials.NewTLS(loadIdentity(t, pair, caller).ClientTLS(mtls.UpdateService))))
+		grpc.WithTransportCredentials(credentials.NewTLS(loadIdentity(t, pair, how.caller).ClientTLS(mtls.UpdateService))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return updatev1.NewPackageAdminServiceClient(conn)
@@ -243,5 +289,5 @@ func (l *lab) client(t *testing.T, caller string) updatev1.PackageAdminServiceCl
 
 // actor là người gọi hợp lệ với vai trò cho trước, như API Gateway gắn sau khi Check.
 func actor(role string) *am.AdminActor {
-	return &am.AdminActor{UserId: uuid.NewString(), Role: role, Ip: "192.0.2.7", AllGroups: true}
+	return &am.AdminActor{UserId: uuid.NewString(), Role: role, Ip: "192.0.2.7", AllGroups: true, Username: "quan-tri"}
 }
