@@ -354,7 +354,7 @@ func TestRejectedPackageLeavesTheStoreAlone(t *testing.T) {
 	flipped := next.sign(t, key)
 	flipped[len(flipped)-1] ^= 1 // Byte cuối thuộc tệp thứ hai.
 	badHeader := next.sign(t, key)
-	badHeader[20] ^= 1 // Một byte trong manifest: chữ ký số không còn khớp.
+	badHeader[20] ^= 1         // Một byte trong manifest: chữ ký số không còn khớp.
 	whole := next.sign(t, key) // Ký một lần: độ dài chữ ký số thay đổi giữa các lần ký.
 	newer := next
 	newer.manifest.MinServerVersion = parseVersion(t, "999.0.0")
