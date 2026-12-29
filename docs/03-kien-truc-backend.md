@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.38 |
-| Ngày | 28/12/2026 |
+| Phiên bản | 1.39 |
+| Ngày | 29/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0017](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
@@ -88,6 +88,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 29/12/2026 (v1.37).** Theo ticket 23 của Phase 5: bản kéo làm mất quá nửa danh sách hiện ở trang nguồn, Administrator áp hoặc bỏ, và có một cảnh báo hệ thống. Không thêm container, topic, luồng hay kho. Sơ đồ giữ nguyên. Sửa theo: dòng Hiện trạng của mục 9.11. Chưa sửa theo: không.
 
 **Thay đổi 29/12/2026 (v1.38).** Theo ticket 26 của Phase 5: xoá nguồn IoC cùng danh sách của nó, và cảnh báo hệ thống khi nguồn hỏng quá 24 giờ. Không thêm container, topic, luồng hay kho; đường Integration Service → Detection engine đã có nay thêm lời gỡ danh sách. Sơ đồ giữ nguyên. Sửa theo: dòng Hiện trạng của mục 9.11. Chưa sửa theo: không.
+
+**Thay đổi 29/12/2026 (v1.39).** Theo ticket 24 của Phase 5: thu hồi một IoC ở danh sách của nguồn chỉ có tác dụng ở danh sách đó (người dùng, 29/12/2026; [Đ53 của 06.17](06-thiet-ke-chi-tiet/17-ioc.md#23-thu-hồi-ở-danh-sách-của-nguồn-q10-đ53)), và các lần kéo sau không đưa nó trở lại. Không thêm container, topic, luồng hay kho. Sơ đồ giữ nguyên. Sửa theo: dòng Hiện trạng của mục 9.11. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -469,7 +471,7 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5): đã khai được nguồn TAXII 2.1 và kéo thử, bật, tắt trên trang Tích hợp ([06.22 mục 33–48](06-thiet-ke-chi-tiet/22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới)); Integration Service kéo nguồn đang bật theo chu kỳ đã khai, mỗi đêm kéo lại toàn bộ, và giao trọn danh sách sang bộ phát hiện. Lần giao làm mất quá nửa danh sách đang đối chiếu thì phần gỡ bị giữ còn phần mới vẫn vào; trang nguồn hiện số sẽ mất, Administrator áp hoặc bỏ, và có một cảnh báo hệ thống. Nguồn tắt thì IoC giữ tới hạn; xoá nguồn thì danh sách của nó bị gỡ còn cảnh báo đã tạo vẫn xem được; nguồn đang bật mà hỏng quá 24 giờ thì có một cảnh báo hệ thống cho riêng nó. Còn thiếu của bước 5 và 9: số bỏ vì trần chung trên trang. Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** đã có nhập danh sách từ tệp CSV, và từ Phase 5 thêm tệp STIX 2.1 nhập tay (IoC chưa hỗ trợ thì bỏ qua và đếm); trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5): đã khai được nguồn TAXII 2.1 và kéo thử, bật, tắt trên trang Tích hợp ([06.22 mục 33–48](06-thiet-ke-chi-tiet/22-integration-service.md#33-nguồn-ioc-đợt-3-mục-tiêu-và-ranh-giới)); Integration Service kéo nguồn đang bật theo chu kỳ đã khai, mỗi đêm kéo lại toàn bộ, và giao trọn danh sách sang bộ phát hiện. Lần giao làm mất quá nửa danh sách đang đối chiếu thì phần gỡ bị giữ còn phần mới vẫn vào; trang nguồn hiện số sẽ mất, Administrator áp hoặc bỏ, và có một cảnh báo hệ thống. IoC đã thu hồi ở danh sách của nguồn không quay lại ở các lần kéo sau, trừ khi nguồn phát hành phiên bản mới hơn. Nguồn tắt thì IoC giữ tới hạn; xoá nguồn thì danh sách của nó bị gỡ còn cảnh báo đã tạo vẫn xem được; nguồn đang bật mà hỏng quá 24 giờ thì có một cảnh báo hệ thống cho riêng nó. Còn thiếu của bước 5 và 9: số bỏ vì trần chung trên trang. Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

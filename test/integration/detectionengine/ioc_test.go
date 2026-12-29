@@ -444,6 +444,12 @@ func (a *rulesAPI) revoke(t *testing.T, who *am.AdminActor, value, reason string
 	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
 }
 
+// revokeIn như revoke nhưng bấm ở dòng của danh sách list, như trang IoC gửi lên.
+func (a *rulesAPI) revokeIn(t *testing.T, who *am.AdminActor, list, value, reason string) (*dev1.RevokeIocResponse, error) {
+	t.Helper()
+	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason, ListId: list})
+}
+
 // exclude loại trừ value với lý do reason.
 func (a *rulesAPI) exclude(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.AddIocExclusionResponse, error) {
 	t.Helper()

@@ -51,6 +51,7 @@ const entrySchema = z.object({
   revoke_reason: z.string(),
   revoked_at: utc.nullable(),
   last_match_at: utc.nullable(), // Giờ phát sinh của sự kiện khớp gần nhất người xem được thấy; null khi chưa có.
+  source_id: z.string(), // Nguồn TAXII giữ danh sách của dòng này; rỗng là danh sách nhập từ tệp.
 });
 export type IocEntry = z.infer<typeof entrySchema>;
 export const entriesSchema = z.object({ items: z.array(entrySchema), next_cursor: z.string().nullable() });

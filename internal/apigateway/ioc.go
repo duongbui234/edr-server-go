@@ -51,17 +51,30 @@ func readIocBody(w http.ResponseWriter, r *http.Request, session *iam.SessionReq
 	return true
 }
 
-// iocValueBody là thân của thu hồi và loại trừ.
+// iocValueBody là thân của loại trừ, và phần chung của thân thu hồi.
 type iocValueBody struct {
 	Value  string `json:"value"`  // Mã băm hay IP; Detection engine chuẩn hoá.
 	Reason string `json:"reason"` // Vì sao; bắt buộc.
 }
 
-// revokeIoc thu hồi một giá trị ở mọi danh sách. Trả số danh sách bị đánh dấu. Tham số như
-// listRules.
+// iocRevokeBody là thân của thu hồi. Khác loại trừ ở list_id: loại trừ luôn áp cho mọi danh sách.
+type iocRevokeBody struct {
+	iocValueBody
+
+	// ListID là danh sách của dòng được bấm. Vắng hay rỗng khi bấm từ một cảnh báo. Detection engine xem nó có phải
+	// của một nguồn không rồi quyết thu hồi ở một hay mọi danh sách (06.17 mục 23).
+	ListID string `json:"list_id"`
+}
+
+// revokeIoc thu hồi một giá trị ở danh sách nguồn được bấm, hoặc ở mọi danh sách. Trả số danh sách bị đánh dấu. list_id
+// không phải UUID trả 400; danh sách không còn trả 404 IOC_LIST_NOT_FOUND. Tham số như listRules.
 func (g *gateway) revokeIoc(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	var body iocValueBody
+	var body iocRevokeBody
 	if !readIocBody(w, r, session, &body) {
+		return
+	}
+	if body.ListID != "" && uuid.Validate(body.ListID) != nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
 	out, err := g.rules.RevokeIoc(r.Context(), &dev1.RevokeIocRequest{
@@ -69,6 +82,7 @@ func (g *gateway) revokeIoc(w http.ResponseWriter, r *http.Request, session *iam
 		RequestId: session.GetRequestId(), // Nối bản ghi kiểm toán với lượt HTTP.
 		Value:     body.Value,             // Giá trị cần thu hồi.
 		Reason:    body.Reason,            // Vì sao.
+		ListId:    body.ListID,            // Danh sách của dòng được bấm; rỗng là mọi danh sách.
 	})
 	if err != nil {
 		writeIocError(w, session.GetRequestId(), err)
@@ -219,6 +233,7 @@ type iocEntryJSON struct {
 	RevokeReason string  `json:"revoke_reason"` // Rỗng khi chưa thu hồi.
 	RevokedAt    *string `json:"revoked_at"`    // null khi chưa thu hồi.
 	LastMatchAt  *string `json:"last_match_at"` // Sự kiện khớp gần nhất người xem được thấy; null khi chưa có.
+	SourceID     string  `json:"source_id"`     // Nguồn tin giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp.
 }
 
 // listIocLists trả mọi danh sách IoC. Tuyến này không nhận tham số nào. Tham số như listRules.
@@ -302,6 +317,7 @@ func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session
 			State:        rules.IocStateName(e.GetState()), // Tên tình trạng của REST.
 			RevokedBy:    e.GetRevokedBy(),                 // Ai thu hồi.
 			RevokeReason: e.GetRevokeReason(),              // Vì sao.
+			SourceID:     e.GetSourceId(),                  // Để hộp thoại nói đúng phạm vi thu hồi.
 		}
 		if e.GetRevokedAt() != nil {
 			at := eventTime(e.GetRevokedAt())

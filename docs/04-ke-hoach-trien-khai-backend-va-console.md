@@ -785,7 +785,7 @@ Syslog TLS theo RFC 5425 không cung cấp xác nhận ở tầng ứng dụng. 
 | 7 | Nghiêm trọng gửi ngay. Mức khác gom 5 phút (chỉnh 1–5) thành một email cho mỗi quy tắc. Quá 10 email gửi ngay trong 10 phút thì phần sau cũng gom | LLD Đợt 2 |
 | 8 | Người nhận là địa chỉ gõ vào từng quy tắc, tối đa 20, không gắn với tài khoản EDR. Phạm vi nhóm của tài khoản không áp cho người nhận | LLD Đợt 2 |
 | 9 | Email ghi tên luật, mức độ, Máy, nhóm, số lần, giờ và liên kết mở Console. Không ghi IP, tài khoản, đường dẫn, mã băm. Liên kết dùng `EDR_API_GATEWAY_ORIGIN` đang có | LLD Đợt 2 |
-| 10 | IoC đã thu hồi ở danh sách của nguồn chỉ có hiệu lực lại khi nguồn phát hành phiên bản mới hơn. Danh sách nhập từ tệp giữ quy tắc cũ | [Thuật ngữ](../GLOSSARY.md), 06.17 mục 3.4 |
+| 10 | IoC đã thu hồi ở danh sách của nguồn chỉ có hiệu lực lại khi nguồn phát hành phiên bản mới hơn. Danh sách nhập từ tệp giữ quy tắc cũ. **Làm rõ 29/12/2026 (người dùng):** thu hồi ở dòng của danh sách nguồn chỉ có tác dụng ở danh sách đó | [Thuật ngữ](../GLOSSARY.md), 06.17 mục 3.4, 23 |
 | 11 | Mỗi collection TAXII là một nguồn, giữ một danh sách IoC riêng, không nhập đè bằng tệp được. Vẫn chỉ nhận mã băm và IP đơn; loại khác thì bỏ qua và đếm, không từ chối cả lần kéo | LLD Đợt 3 |
 | 12 | Nhập được tệp STIX 2.1 bằng tay, cho nơi không có Internet | LLD Đợt 3 |
 | 13 | Chỉ Administrator cấu hình SIEM, SMTP, quy tắc email, nguồn IoC và thấy người nhận. Cả ba vai trò xem tình trạng và lỗi gần nhất. Bí mật không xem lại được sau khi lưu. SOC Analyst vẫn nhập tệp, thu hồi, loại trừ IoC | 06.23 mục 1.2 |

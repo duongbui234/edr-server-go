@@ -3219,7 +3219,7 @@ paths:
           $ref: '#/components/responses/RuleUnavailable'
   /ioc/revoke:
     post:
-      summary: Thu hồi một IoC ở mọi danh sách đang có nó
+      summary: Thu hồi một IoC ở danh sách nguồn được chỉ, hoặc ở mọi danh sách đang có nó
       operationId: revokeIoc
       x-internal-rpc: RevokeIoc
       x-edr-action: ioc.write
@@ -3231,7 +3231,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [value, reason], properties: {value: {type: string, maxLength: 64}, reason: {type: string, minLength: 1, maxLength: 500}}}
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value, reason]
+              properties:
+                value: {type: string, maxLength: 64}
+                reason: {type: string, minLength: 1, maxLength: 500}
+                list_id: {type: string, format: uuid, description: 'Danh sách của dòng được bấm. Là danh sách của một nguồn IoC thì chỉ thu hồi ở đó; vắng, hoặc là danh sách nhập từ tệp, thì thu hồi ở mọi danh sách (06.17 mục 23).'}
       responses:
         '200':
           description: Số danh sách vừa bị đánh dấu.
@@ -3245,7 +3252,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          description: IOC_NOT_FOUND, không danh sách nào còn giá trị này ở dạng chưa thu hồi.
+          description: IOC_NOT_FOUND, trong phạm vi thu hồi không còn giá trị này ở dạng chưa thu hồi; IOC_LIST_NOT_FOUND, không còn danh sách list_id.
           content:
             application/json:
               schema:
@@ -4160,7 +4167,7 @@ components:
         source_id: {type: string, description: Nguồn TAXII sở hữu danh sách; rỗng với danh sách nhập từ tệp.}
     IocEntry:
       type: object
-      required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at]
+      required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at, last_match_at, source_id]
       properties:
         list_id: {type: string, format: uuid}
         list_name: {type: string}
@@ -4174,6 +4181,8 @@ components:
         revoked_by: {type: string}
         revoke_reason: {type: string}
         revoked_at: {type: [string, 'null'], format: date-time}
+        last_match_at: {type: [string, 'null'], format: date-time, description: Sự kiện khớp gần nhất người xem được thấy.}
+        source_id: {type: string, description: Nguồn IoC giữ danh sách của dòng này; rỗng với danh sách nhập từ tệp.}
     IocExclusion:
       type: object
       required: [value, kind, reason, created_by, created_at]

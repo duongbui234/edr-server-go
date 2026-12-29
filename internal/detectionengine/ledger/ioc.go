@@ -412,6 +412,8 @@ func iocValueEvent(by Author, action, value string) audit.Event {
 type iocValueDetails struct {
 	Reason         string `json:"reason"`                    // Lý do người làm ghi.
 	Lists          int    `json:"lists,omitempty"`           // Số danh sách bị đánh dấu khi thu hồi.
+	ListID         string `json:"list_id,omitempty"`         // Danh sách nguồn duy nhất bị đánh dấu; vắng khi thu hồi ở mọi danh sách.
+	List           string `json:"list,omitempty"`            // Tên danh sách đó lúc thu hồi: xoá nguồn rồi vẫn đọc được.
 	ExcludedReason string `json:"excluded_reason,omitempty"` // Lý do của loại trừ vừa bỏ, để không mất khi dòng bị xoá.
 }
 
@@ -430,12 +432,13 @@ func (l *Ledger) changeIoc(ctx context.Context, work func(tx *sql.Tx) error) err
 	})
 }
 
-// revokeIocSQL thu hồi giá trị $1 (người $2, lý do $3) ở mọi danh sách, và nhớ lần thu hồi cho từng danh sách nguồn bị
-// đánh dấu. source_version NULL (không xảy ra với danh sách nguồn) thì lấy giờ thu hồi. Trả số dòng bị đánh dấu.
+// revokeIocSQL thu hồi giá trị $1 (người $2, lý do $3) ở danh sách $4, NULL là mọi danh sách, và nhớ lần thu hồi cho
+// từng danh sách nguồn bị đánh dấu. source_version NULL (không xảy ra với danh sách nguồn) thì lấy giờ thu hồi. Trả số
+// dòng bị đánh dấu.
 const revokeIocSQL = `
 WITH hit AS (
   UPDATE ioc_entry AS e SET revoked_at = now(), revoked_by = $2, revoke_reason = $3
-  WHERE e.value = $1 AND e.revoked_at IS NULL
+  WHERE e.value = $1 AND e.revoked_at IS NULL AND ($4::uuid IS NULL OR e.list_id = $4::uuid)
   RETURNING e.list_id, e.value, e.source_version, e.revoked_at),
 memory AS (
   INSERT INTO ioc_source_revocation (list_id, value, revoked_version, revoked_at, revoked_by, revoke_reason)
@@ -445,33 +448,69 @@ memory AS (
     revoked_at = EXCLUDED.revoked_at, revoked_by = EXCLUDED.revoked_by, revoke_reason = EXCLUDED.revoke_reason)
 SELECT count(*) FROM hit`
 
-// RevokeIoc đánh dấu thu hồi value ở mọi danh sách đang có nó (Đ5). Với danh sách tệp, lần nhập kế tiếp có lại value
-// thì dấu của danh sách đó bị xoá. Với danh sách của nguồn, lần thu hồi được nhớ ở ioc_source_revocation kèm phiên bản
-// lúc đó: các lần giao sau giữ nguyên dấu cho tới khi nguồn phát hành phiên bản mới hơn (06.17 mục 23, Q10). Không nhớ
-// thì lần giao kế sửa dòng này sẽ xoá dấu thu hồi của SOC.
+// RevokeIoc đánh dấu thu hồi value. Phạm vi theo dòng người dùng bấm (06.17 mục 23):
+//   - Danh sách của một nguồn: chỉ danh sách đó (Đ53). Một nguồn sai không làm mất giá trị mà SOC tự nhập hay nguồn
+//     khác đang phát hành.
+//   - Danh sách tệp, hoặc uuid.Nil (bấm từ một cảnh báo): mọi danh sách đang có value (Đ5).
+//
+// Với danh sách tệp, lần nhập kế tiếp có lại value thì dấu của danh sách đó bị xoá. Với danh sách của nguồn, lần thu hồi
+// được nhớ ở ioc_source_revocation kèm phiên bản lúc đó: các lần giao sau giữ nguyên dấu cho tới khi nguồn phát hành
+// phiên bản mới hơn (Q10). Không nhớ thì lần giao kế sửa dòng này sẽ xoá dấu thu hồi của SOC.
 //
 // Tham số:
 //   - by, name: người thu hồi và tên đăng nhập lúc này.
+//   - list:     danh sách của dòng được bấm, uuid.Nil khi không có.
 //   - value:    đã chuẩn hoá.
 //   - reason:   đã kiểm, 1 tới 500 ký tự.
 //
-// Trả số danh sách bị đánh dấu. Trả ErrIocNotFound khi không dòng nào còn chưa thu hồi,
-// ErrIocNotReady, audit.ErrWrite hoặc lỗi PostgreSQL.
-func (l *Ledger) RevokeIoc(ctx context.Context, rec *audit.Recorder, by Author, name, value, reason string) (int, error) {
+// Trả số danh sách bị đánh dấu. Trả ErrIocListNotFound khi list không còn, ErrIocNotFound khi trong phạm vi không dòng
+// nào còn chưa thu hồi, ErrIocNotReady, audit.ErrWrite hoặc lỗi PostgreSQL.
+func (l *Ledger) RevokeIoc(ctx context.Context, rec *audit.Recorder, by Author, name string, list uuid.UUID, value, reason string) (int, error) {
 	var lists int64
 	err := l.changeIoc(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, revokeIocSQL, value, name, reason).Scan(&lists); err != nil {
+		details := iocValueDetails{Reason: reason}
+		only, listName, err := sourceScope(ctx, tx, list)
+		if err != nil {
+			return err
+		}
+		if only.Valid {
+			details.ListID, details.List = list.String(), listName
+		}
+		if err := tx.QueryRowContext(ctx, revokeIocSQL, value, name, reason, only).Scan(&lists); err != nil {
 			return fmt.Errorf("thu hồi IoC: %w", err)
 		}
 		if lists == 0 {
 			return ErrIocNotFound
 		}
-		return recordSuccess(ctx, tx, rec, iocValueEvent(by, ActionIocRevoke, value), iocValueDetails{Reason: reason, Lists: int(lists)})
+		details.Lists = int(lists)
+		return recordSuccess(ctx, tx, rec, iocValueEvent(by, ActionIocRevoke, value), details)
 	})
 	if err != nil {
 		return 0, err
 	}
 	return int(lists), nil
+}
+
+// sourceScope trả phạm vi của một lần thu hồi bấm ở danh sách list: chính list kèm tên khi nó là của một nguồn, NULL
+// (mọi danh sách) khi nó nhập từ tệp hoặc list là uuid.Nil. Hỏi trong giao dịch đã khoá luật, nên danh sách không bị
+// xoá giữa câu này và câu thu hồi. Trả ErrIocListNotFound khi không còn list: lặng lẽ mở rộng ra mọi danh sách sẽ tắt
+// nhiều hơn điều người dùng vừa đọc trong hộp thoại. Trả lỗi PostgreSQL.
+func sourceScope(ctx context.Context, tx *sql.Tx, list uuid.UUID) (uuid.NullUUID, string, error) {
+	if list == uuid.Nil {
+		return uuid.NullUUID{}, "", nil
+	}
+	var (
+		name   string
+		source uuid.NullUUID // NULL với danh sách tệp.
+	)
+	err := tx.QueryRowContext(ctx, `SELECT name, source_id FROM ioc_list WHERE list_id = $1`, list).Scan(&name, &source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.NullUUID{}, "", ErrIocListNotFound
+	}
+	if err != nil {
+		return uuid.NullUUID{}, "", fmt.Errorf("tìm danh sách của dòng bị thu hồi: %w", err)
+	}
+	return uuid.NullUUID{UUID: list, Valid: source.Valid}, name, nil
 }
 
 // IocExclusion là một giá trị không bao giờ được đối chiếu.
@@ -727,6 +766,7 @@ type IocFilter struct {
 type IocEntry struct {
 	List         uuid.UUID
 	ListName     string
+	Source       uuid.NullUUID // Nguồn giữ danh sách; không Valid khi danh sách nhập từ tệp.
 	Value        string
 	Kind         string
 	Severity     int
@@ -757,14 +797,14 @@ func (l *Ledger) IocEntries(ctx context.Context, f IocFilter) ([]IocEntry, error
 			revoked sql.NullTime
 		)
 		if err := rows.Scan(&item.List, &item.ListName, &item.Value, &item.Kind, &item.Severity, &item.Description,
-			&item.ExpiresAt, &item.AddedAt, &item.State, &item.RevokedBy, &item.RevokeReason, &revoked); err != nil {
+			&item.ExpiresAt, &item.AddedAt, &item.State, &item.RevokedBy, &item.RevokeReason, &revoked, &item.Source); err != nil {
 			return err
 		}
 		item.RevokedAt = revoked.Time
 		out = append(out, item)
 		return nil
 	}, `SELECT e.list_id, l.name, e.value, e.kind, e.severity_id, e.description, e.expires_at, e.added_at, s.state,
-		  coalesce(e.revoked_by, ''), coalesce(e.revoke_reason, ''), e.revoked_at
+		  coalesce(e.revoked_by, ''), coalesce(e.revoke_reason, ''), e.revoked_at, l.source_id
 		FROM ioc_entry AS e
 		JOIN ioc_list AS l USING (list_id)
 		LEFT JOIN ioc_exclusion AS x ON x.value = e.value

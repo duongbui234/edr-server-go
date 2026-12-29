@@ -170,7 +170,7 @@ Lần kéo đầu của một **nguồn IoC**, cho Administrator xem nhận đư
 Kết quả kéo làm mất quá nửa **danh sách IoC** của nguồn. EDR Server giữ danh sách cũ cho tới khi Administrator xác nhận; Administrator bỏ bản đó thì danh sách cũ ở lại.
 
 **Thu hồi IoC**
-Đánh dấu một **IoC** là sai ở mọi **danh sách IoC** đang có nó. Ở danh sách nhập từ tệp, lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại. Ở danh sách của **nguồn IoC**, chỉ khi nguồn phát hành phiên bản mới hơn của chính IoC đó; kéo lại phiên bản cũ thì vẫn là đã thu hồi.
+Đánh dấu một **IoC** là sai. Thu hồi ở danh sách của một **nguồn IoC** chỉ có tác dụng ở danh sách đó; thu hồi ở danh sách nhập từ tệp, hay từ một cảnh báo, có tác dụng ở mọi **danh sách IoC** đang có nó. Ở danh sách nhập từ tệp, lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại. Ở danh sách của **nguồn IoC**, chỉ khi nguồn phát hành phiên bản mới hơn của chính IoC đó; kéo lại phiên bản cũ thì vẫn là đã thu hồi.
 
 **Loại trừ**
 Khai rằng một giá trị không bao giờ là dấu hiệu xấu với tổ chức, kể cả khi **danh sách IoC** nhập hoặc kéo về sau có nó.
