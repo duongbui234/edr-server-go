@@ -245,7 +245,7 @@ set +a
 echo "Dựng lab…"
 # Profile tools không chạy khi up. Build trước để log build không lẫn vào kết
 # quả Enroll và kết quả của công cụ DLQ (dlq-migrate dùng cùng image edr-dlq).
-"${compose[@]}" build agent-sim dlq
+"${compose[@]}" build agent-sim dlq package-tool
 # --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
 # đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
 "${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
@@ -505,6 +505,11 @@ sim() {
   local cmd="$1"; shift
   "${compose[@]}" run --rm -T -e EDR_AGENT_SIM_STATE_FILE="$sim_state" "$@" agent-sim "$cmd" 2>/dev/null
 }
+# sim_err như sim nhưng chỉ in stderr, nơi agent giả lập ghi lỗi; dùng cho ca mà lệnh phải thất bại.
+sim_err() {
+  local cmd="$1"; shift
+  { "${compose[@]}" run --rm -T -e EDR_AGENT_SIM_STATE_FILE="$sim_state" "$@" agent-sim "$cmd" >/dev/null || true; } 2>&1
+}
 echo "Agent giả lập"
 check "CLI từ chối cấp token cho nhóm chưa tồn tại" \
   fails_with 'Không tìm thấy đối tượng' "${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "smoke-missing-$RANDOM-$RANDOM"
@@ -673,19 +678,17 @@ for sql in "SELECT count(*) FROM audit_events" "UPDATE audit_events SET outcome 
 done
 
 echo "Tải gói trên cùng cổng"
-# Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
-# đã tải, so với băm của chính tệp đó trên máy.
-pkg_sha="$(sha256sum "$root/deploy/compose/packages/agent/0.0.0-lab/edr-agent-lab.bin" | cut -d' ' -f1)"
-fetched="$(sim fetch-package || true)"
-check "agent giả lập tải gói lab qua GET /pkg/… đúng băm (${fetched:-không có kết quả})" \
-  test "${fetched##*sha256=}" = "$pkg_sha"
-# -k: chỉ kiểm Gateway từ chối, không gửi gì nhạy cảm; chứng chỉ Gateway cấp
-# cho tên trong mạng Compose nên không khớp 127.0.0.1.
+# Phần này chạy trên mọi lab; tải một gói thật cần nhập gói trước, ở mục "Gói cập nhật" bên dưới.
 # Đọc cổng công bố của lab đang chạy, kể cả khi smoke dùng override riêng.
 agent_addr="$(docker port "$(container_id agent-gateway)" 8443/tcp | head -1)"
 agent_port="${agent_addr##*:}"
-check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
-  test "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/agent/0.0.0-lab/edr-agent-lab.bin")" = 401
+# package_code in mã HTTP khi máy chủ, không có chứng chỉ agent, GET /pkg/$1. -k: chỉ kiểm Gateway từ chối, không gửi gì
+# nhạy cảm; chứng chỉ Gateway cấp cho tên trong mạng Compose nên không khớp 127.0.0.1. --path-as-is: curl không tự rút gọn
+# đường dẫn trước khi gửi.
+package_code() { curl -sk --path-as-is -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/$1"; }
+for kind in agent content; do
+  check "tải gói loại $kind không chứng chỉ từ máy chủ bị từ chối 401" test "$(package_code "$kind/1.0.0/package.manifest")" = 401
+done
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
 for db in agent_management agent_gateway identity_access dlq integration_service update_service; do
@@ -741,23 +744,31 @@ done
 check "identity_access_runtime bị chặn ALTER bảng kiểm toán" \
   fails_with 'must be owner of table' "${iam_runtime[@]}" 'ALTER TABLE audit_events ADD COLUMN forbidden_ddl int'
 
+# Mật khẩu của edr-smoke-admin, tài khoản do chính smoke tạo. Suy ra từ một mật khẩu ngẫu nhiên trong .env thay vì sinh mới
+# mỗi lần, để lần chạy sau trên cùng lab vẫn nhập được gói; ai đọc được .env thì vốn đã vào được mọi database của lab.
+admin_pw="smoke-$(printf 'edr-smoke-admin:%s' "$EDR_POSTGRES_PASSWORD" | sha256sum | cut -c1-32)"
+# admin_login mở một phiên của edr-smoke-admin: tệp cookie ở jar, token CSRF ở csrf (rỗng khi không đăng nhập được).
+admin_login() {
+  local login
+  jar="$(mktemp)"
+  login="$(console_curl -c "$jar" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"edr-smoke-admin\",\"password\":\"$admin_pw\"}" "$console_base/api/v1/auth/login")"
+  csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
+}
+# admin_logout đóng phiên đó và in mã HTTP. IAM giữ tối đa 3 phiên mỗi tài khoản.
+admin_logout() {
+  console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout"
+  rm -f "$jar"
+}
+
 # Luồng có Administrator chỉ chạy trên lab chưa khởi tạo (như CI sau
-# lab-clean): smoke không biết mật khẩu Administrator của lab đã dùng, và
-# không đặt lại mật khẩu của người dùng thật.
+# lab-clean): nhiều kiểm của nó cần dữ liệu còn trống, và smoke không
+# đụng tới Administrator mà người dùng đã tạo.
 if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin list | wc -l)" -le 1 ]]; then
-  admin_pw="smoke-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
   check "admin init tạo Administrator đầu tiên (mật khẩu qua stdin)" \
     "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username edr-smoke-admin --password-file /dev/stdin <<<"$admin_pw"
   check "admin init lần hai bị từ chối" \
     fails "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username other --password-file /dev/stdin <<<"$admin_pw"
-  # admin_login mở một phiên Administrator: tệp cookie ở jar, token CSRF ở csrf.
-  admin_login() {
-    local login
-    jar="$(mktemp)"
-    login="$(console_curl -c "$jar" -H 'Content-Type: application/json' \
-      -d "{\"username\":\"edr-smoke-admin\",\"password\":\"$admin_pw\"}" "$console_base/api/v1/auth/login")"
-    csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
-  }
   admin_login
   check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
     test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
@@ -1829,11 +1840,133 @@ print("\n".join(sorted(text | {t.encode().hex() for t in text})))' "$@"
       jq -e 'any(.sources[]; .service == "update-service" and .complete_until != null)'
   }
   check "trang Kiểm toán nhận mốc đầy đủ của update-service" eventually 60 update_service_watermark
-  check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
-    -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
-  rm -f "$jar"
+  check "đăng xuất trả 204" test "$(admin_logout)" = 204
 else
   echo "  – bỏ qua luồng Administrator: lab đã có Administrator (chạy make lab-clean để thử từ đầu)"
+fi
+
+echo "Gói cập nhật: đóng, ký, nhập, Agent tải (LLD 06.20 mục 15, ca 26 và 28)"
+# Khác luồng Administrator ở trên, phần này chạy lại được trên lab đã dùng: mỗi lần một phiên bản mới. Gói của lần trước
+# còn trong kho tới khi có bước xoá (ticket 07 Phase 6); kho nhận tối đa 10 gói Agent.
+if ! "${compose[@]}" exec -T identity-access /app/edr-identity-access admin list | grep -F '"edr-smoke-admin"' >/dev/null; then
+  echo "  – bỏ qua nhập và tải gói: Administrator của lab không do smoke tạo (chạy make lab-clean để thử từ đầu)"
+else
+  admin_login
+  check "đăng nhập được bằng tài khoản của smoke (lab do bản smoke cũ tạo thì chạy make lab-clean)" test -n "$csrf"
+  pkg_dir="$(mktemp -d)"
+  # Tên container của ba lần tải; xoá cả khi set -e thoát giữa chừng, vì mỗi container giữ 100 MB trong volume ẩn danh.
+  pkg_downloads=("$project-tai-goi" "$project-tai-goi-dung-us" "$project-tai-goi-dut")
+  trap 'rm -rf "$pkg_dir"; docker rm -fv "${pkg_downloads[@]}" >/dev/null 2>&1' EXIT
+  # Phiên bản lấy từ giờ chạy (số ngày, rồi số giây trong ngày) nên không trùng gói của lần trước.
+  pkg_time="$(date +%s)"
+  pkg_version="1.$((pkg_time / 86400)).$((pkg_time % 86400))"
+  head -c 100000000 /dev/urandom >"$pkg_dir/edr-agent.msi" # 100 MB, cỡ của ca 28.
+  echo "gói thử $pkg_version" >"$pkg_dir/notes.txt"
+  pkg_sha="$(sha256sum "$pkg_dir/edr-agent.msi" | cut -d' ' -f1)"
+  pkg_built="$("${compose[@]}" run --rm -T --no-deps -u "$(id -u):$(id -g)" -v "$pkg_dir:/work" package-tool \
+    build --kind agent --version "$pkg_version" --min-server 0.6.0 --key /keys/agent.key --out goi.edrpkg edr-agent.msi notes.txt 2>/dev/null || true)"
+  pkg_content="$(sed -n 's/^manifest_sha256=//p' <<<"$pkg_built")" # Mã nội dung: SHA-256 của danh sách tệp đã ký.
+  pkg_bytes="$(sed -n 's/^content_bytes=//p' <<<"$pkg_built")"
+  check "package-tool đóng và ký gói Agent $pkg_version" test -n "$pkg_content"
+
+  # upload_api gọi một tuyến của lượt nhập gói như trang Gói cập nhật. $1 = phương thức, $2 = phần đường dẫn sau
+  # /api/v1/package-uploads, phần còn lại = tham số curl.
+  upload_api() {
+    local method="$1" path="$2"; shift 2
+    console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -X "$method" "$@" "$console_base/api/v1/package-uploads$path"
+  }
+  # upload_parts gửi các phần từ số $1 tới trước số $2, đếm từ 0. Đạt khi server nhận hết mà chưa từ chối gói.
+  upload_parts() {
+    local n
+    for ((n = $1; n < $2; n++)); do
+      dd if="$pkg_dir/goi.edrpkg" bs="$pkg_part" skip="$n" count=1 status=none |
+        upload_api PUT "/$upload_id/content?offset=$((n * pkg_part))" -H 'Content-Type: application/octet-stream' --data-binary @- |
+        jq -e '.upload.state == "receiving" or .upload.state == "verifying" or .upload.state == "done"' || return 1
+    done
+  }
+  # upload_state in tình trạng của lượt, kèm mã từ chối nếu có.
+  upload_state() { upload_api GET "/$upload_id" | jq -r '.upload | .state + (if .error_code == "" then "" else " " + .error_code end)'; }
+  # upload_settled đạt khi server đã kết luận, nhận hay từ chối.
+  upload_settled() { [[ "$(upload_state)" =~ ^(done|failed|cancelled|expired) ]]; }
+
+  pkg_size="$(stat -c %s "$pkg_dir/goi.edrpkg" 2>/dev/null || echo 0)"
+  upload="$(jq -cn --argjson size "$pkg_size" '{file_name: "goi.edrpkg", size_bytes: $size}' |
+    upload_api POST "" -H 'Content-Type: application/json' --data-binary @- || true)"
+  upload_id="$(jq -r '.upload.id // empty' <<<"$upload" 2>/dev/null || true)"
+  pkg_part="$(jq -r '.part_bytes // empty' <<<"$upload" 2>/dev/null || true)"
+  pkg_part="${pkg_part:-4194304}"
+  pkg_parts=$(((pkg_size + pkg_part - 1) / pkg_part))
+  check "mở lượt nhập gói qua API (${upload_id:-$upload})" test -n "$upload_id"
+  check "gửi $((pkg_parts - 1)) trên $pkg_parts phần" upload_parts 0 $((pkg_parts - 1))
+  # Chữ ký số đã kiểm đúng từ phần đầu và gần đủ byte, nhưng mã băm chưa kiểm nên Agent chưa được thấy gói.
+  check "gói chưa nhận xong: Agent nhận 404" \
+    grep -q "không có gói này trên Gateway" <<<"$(sim_err fetch-package -e EDR_AGENT_SIM_PACKAGE_VERSION="$pkg_version")"
+  # Lúc này thư mục đầu tiên có thật trong kho. Không tuyến nào khớp nên 404 cho mọi người gọi, có chứng chỉ hay không.
+  for hidden in ".staging/$upload_id/package.manifest" ".locked/$upload_id/package.manifest" ".trash/$upload_id/package.manifest" \
+    rules/windows-co-ban/1.0.0/rules.json; do
+    check "cổng Agent trả 404 cho /pkg/$hidden" test "$(package_code "$hidden")" = 404
+  done
+  check "gửi phần cuối" upload_parts $((pkg_parts - 1)) "$pkg_parts"
+  eventually 60 upload_settled || true
+  upload_end="$(upload_state || true)"
+  check "server kiểm xong và nhận gói (${upload_end:-không có phản hồi}; PACKAGE_LIMIT là kho đủ gói, chạy make lab-clean)" \
+    test "$upload_end" = "done"
+  admin_logout >/dev/null
+
+  # download_start cho Agent giả lập tải gói $pkg_version trong nền, bằng container tên $1. /home/nonroot trong image thuộc
+  # đúng user chạy, nên gắn volume ẩn danh vào đó là có chỗ ghi, trống ở mỗi lần tải, và docker rm -v xoá được.
+  download_start() {
+    "${compose[@]}" run -d -T --no-deps --name "$1" -v /home/nonroot -e EDR_AGENT_SIM_STATE_FILE="$sim_state" \
+      -e EDR_AGENT_SIM_PACKAGE_VERSION="$pkg_version" -e EDR_AGENT_SIM_DOWNLOAD_DIR=/home/nonroot agent-sim fetch-package >/dev/null 2>&1
+  }
+  # downloaded_file ghi tệp $2 trong thư mục gói của container $1 ra stdout dưới dạng tar; chạy được khi container còn
+  # đang tải và cả khi đã dừng.
+  downloaded_file() { docker cp "$1:/home/nonroot/agent/$pkg_version/$2" - 2>/dev/null; }
+  # download_end chờ container $1 dừng, xoá nó, rồi in hai dòng: kết quả Agent in ra, và SHA-256 của tệp chính trên đĩa
+  # của Agent.
+  download_end() {
+    timeout 150 docker wait "$1" >/dev/null || true
+    docker logs "$1" 2>/dev/null
+    downloaded_file "$1" edr-agent.msi | tar -xOf - 2>/dev/null | sha256sum | cut -d' ' -f1
+    docker rm -fv "$1" >/dev/null
+  }
+  # download_whole tải một lượt không bị ngắt. Đạt khi mọi byte đi qua mạng đúng một lần, mã nội dung đúng như công cụ ký
+  # đã in, và tệp giống hệt tệp gốc trên máy này.
+  download_whole() {
+    download_start "$1" &&
+      test "$(download_end "$1")" = "package kind=agent version=$pkg_version content=$pkg_content files=2 bytes=$pkg_bytes downloaded=$pkg_bytes resumed=0 dir=/home/nonroot/agent/$pkg_version
+$pkg_sha"
+  }
+  check "Agent tải gói vừa nhập, đúng chữ ký số và mã băm" download_whole "${pkg_downloads[0]}"
+  check "gói đang tải được vẫn đòi chứng chỉ (401)" test "$(package_code "agent/$pkg_version/package.manifest")" = 401
+  "${compose[@]}" stop update-service
+  check "Update Service dừng: Agent vẫn tải được gói" download_whole "${pkg_downloads[1]}"
+  "${compose[@]}" start update-service
+
+  # Ca 28: giết Gateway giữa lúc tải. Trong lab 100 MB qua mạng chỉ mất khoảng 0,1 giây, nên hãm CPU của Gateway còn 1% cho
+  # lượt tải kéo dài gần 10 giây; gỡ hãm ngay sau khi giết.
+  pkg_gateway="$(container_id agent-gateway)"
+  docker update --cpu-period 100000 --cpu-quota 1000 "$pkg_gateway" >/dev/null
+  # partly_downloaded đạt khi Agent đã ghi ít nhất 1 MB của tệp chính. Tệp tải dở tên ".<tên>.part"; cột 3 của "tar -tv"
+  # là cỡ tệp.
+  partly_downloaded() {
+    local size
+    size="$(downloaded_file "${pkg_downloads[2]}" .edr-agent.msi.part | tar -tvf - 2>/dev/null | awk '{ print $3 }')"
+    ((${size:-0} >= 1000000))
+  }
+  download_start "${pkg_downloads[2]}" || true
+  check "Agent đang tải dở gói 100 MB" eventually 60 partly_downloaded
+  docker kill "$pkg_gateway" >/dev/null # SIGKILL: không kịp đóng kết nối hay gửi hết phần đang gửi.
+  docker update --cpu-quota -1 "$pkg_gateway" >/dev/null
+  "${compose[@]}" start agent-gateway
+  resumed="$(download_end "${pkg_downloads[2]}" || true)"
+  # downloaded bằng đúng cỡ gói: phần đã có trước lúc Gateway chết không phải tải lại.
+  check "Gateway bị giết giữa lúc tải: Agent tải tiếp phần còn lại (${resumed%%$'\n'*})" \
+    grep -qE " downloaded=$pkg_bytes resumed=[1-9][0-9]* " <<<"$resumed"
+  check "tệp ghép từ hai lần tải đúng mã băm" test "${resumed##*$'\n'}" = "$pkg_sha"
+  check "mọi service sẵn sàng lại sau ca giết Gateway" wait_ready
+  rm -rf "$pkg_dir"
+  trap - EXIT
 fi
 
 echo "Chỉ công bố cổng agent và cổng Web Console (không cổng kho dữ liệu hay RPC nội bộ nào)"
@@ -1857,6 +1990,9 @@ done
 for store in "${stores[@]}"; do
   check "dấu $marker còn trong $store" "verify_$store" "$marker"
 done
+if [[ -n "${pkg_version:-}" ]]; then # Chỉ có khi đã nhập được gói ở trên.
+  check "gói đã nhập còn trong kho sau khi dựng lại, Agent tải được" download_whole "${pkg_downloads[0]}"
+fi
 # Mỗi migration ghi đúng một dòng vào goose_db_version; chạy lại thì có dòng
 # trùng. Mỗi dòng của vòng: thư mục code, role, biến mật khẩu, database.
 # Vòng đọc từ fd 3 vì "compose exec" trong psql_as đọc stdin và sẽ nuốt các
@@ -2129,14 +2265,10 @@ echo "Thu hồi chứng chỉ"
 revoked="$("${compose[@]}" exec -T agent-management /app/edr-agent-management cert revoke --agent-id "$agent_id" || true)"
 check "cert revoke thu hồi chứng chỉ của agent $agent_id (${revoked:-không có kết quả})" \
   grep -q "^revoked serial=[0-9a-f]* agent_id=$agent_id " <<<"$revoked"
-# sim_err chạy agent giả lập và chỉ giữ stderr, nơi lệnh in lỗi.
-sim_err() {
-  { "${compose[@]}" run --rm -T -e EDR_AGENT_SIM_STATE_FILE="$sim_state" agent-sim "$1" >/dev/null || true; } 2>&1
-}
 check "KT-05 sau khi thu hồi nhận SessionClosed CERT_REVOKED" \
   grep -q "CERT_REVOKED" <<<"$(sim_err kt05)"
 check "lần chạy sau agent giả lập dừng ngay, không nối lại" \
-  grep -q "đã bị thu hồi" <<<"$(sim_err fetch-package)"
+  grep -q "đã bị thu hồi" <<<"$(sim_err fetch-package -e EDR_AGENT_SIM_PACKAGE_VERSION="${pkg_version:-1.0.0}")"
 
 echo
 echo "Smoke chạy $((SECONDS - started)) giây."
