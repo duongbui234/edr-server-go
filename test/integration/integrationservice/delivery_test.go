@@ -241,7 +241,8 @@ func TestASIEMThatNeverClosesLosesNothingAndKeepsReceivingNewAlerts(t *testing.T
 
 	clock.advance(46 * time.Second) // Nhịp đầu: 45 giây.
 	eventually(t, func() bool { return notClosing() == 1 }, "lần đóng đầu không được đáp")
-	require.Equal(t, "PEER_NOT_CLOSING", s.overview().GetLastErrorCode())
+	// Luồng gửi tăng số đo trước rồi mới ghi tình trạng vào database, nên phải chờ cả mã lỗi.
+	eventually(t, func() bool { return s.overview().GetLastErrorCode() == "PEER_NOT_CLOSING" }, "tình trạng ghi PEER_NOT_CLOSING")
 	eventually(t, func() bool { return len(receiver.Peers()) == 2 }, "nối lại")
 	sent = append(sent, s.publishFindings(t, 2)...)
 	delivered(t, sent, receiver)
