@@ -1387,7 +1387,7 @@ services:
   #   scripts/compose.sh run --rm agent-sim session         (giữ phiên; tự lên phiên bản Agent mà nhóm đặt)
   #   scripts/compose.sh run --rm agent-sim upgrade-state   (in phiên bản đang chạy và việc nâng cấp dở, dạng JSON)
   # Máy mới chạy phiên bản 1.0.0; đổi bằng -e EDR_AGENT_SIM_VERSION=<phiên bản>. Máy đã có ngăn chương trình thì chạy bản
-  # trong ngăn.
+  # trong ngăn. Bản vừa cài chạy thử 10 phút như Agent thật; -e EDR_AGENT_SIM_TRIAL_PERIOD=20s rút ngắn cho lab.
   agent-sim:
     build:
       context: ../..
