@@ -74,6 +74,8 @@
 
 **Thay đổi 30/12/2026** Theo [LLD 9.4 mục 21.1](09-04-ket-qua-bao-ve-tai-may.md#211-với-agent-uplinkproto) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. (1) Thứ tự gửi `Status` so với telemetry, số `Status` chưa được Ack, và `Status` lúc Agent dừng hay Máy ngủ. Sửa theo: đoạn "Nhịp `Status`". (2) `Status` mang thêm tình trạng lớp bảo vệ. Chưa sửa theo: khối "Protobuf tối thiểu cho lab", sửa cùng mã của ticket 20.
 
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6, không đổi quyết định nào. `agent-sim` báo tình trạng lớp bảo vệ và làm ba luật ở đoạn "Nhịp `Status`"; luật "gửi `Status` trước" áp khi telemetry đang chờ dài hơn một lô, vì một lô đi ngay trong một lượt. Sửa theo: khối "Protobuf tối thiểu cho lab", `lab/mtls/uplink.proto`. Giải quyết phần "Chưa sửa theo" của dòng ticket 15 ở trên. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -678,6 +680,51 @@ message StatusV1 {
   optional string hostname = 1;
   // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
   StatusQueueV1 queue = 2;
+  // Lớp bảo vệ của Máy lúc lập Status (LLD 9.4 mục 21.1). Vắng: Agent bản cũ,
+  // hoặc vừa khởi động nên chưa biết; server hiện "Chưa biết" nhưng vẫn nhớ
+  // trạng thái và bộ đếm trước đó.
+  ProtectionStatus protection = 3;
+}
+
+// Lớp bảo vệ: công cụ quét khi có tệp mới, và phần chặn tệp độc.
+enum ProtectionState {
+  // Không hợp lệ: server coi như không khai.
+  PROTECTION_STATE_UNSPECIFIED = 0;
+  // Đang chạy: cả hai phần cùng chạy.
+  PROTECTION_STATE_ON = 1;
+  // Có người tắt.
+  PROTECTION_STATE_OFF = 2;
+  // Không ai tắt mà không chạy được.
+  PROTECTION_STATE_ERROR = 3;
+}
+
+// Vì sao lớp bảo vệ không chạy.
+enum ProtectionReason {
+  // Đang chạy, hoặc không rõ.
+  PROTECTION_REASON_UNSPECIFIED = 0;
+  // Tắt trong phần cài đặt của Agent hoặc của Windows.
+  PROTECTION_REASON_TURNED_OFF = 1;
+  // Dịch vụ quét bị dừng.
+  PROTECTION_REASON_SERVICE_STOPPED = 2;
+  // Công cụ quét báo lỗi.
+  PROTECTION_REASON_ENGINE = 3;
+  // Chưa có bộ nhận diện nào dùng được.
+  PROTECTION_REASON_NO_CONTENT = 4;
+  // Driver không nạp được hoặc bị gỡ.
+  PROTECTION_REASON_DRIVER = 5;
+}
+
+// Đi kèm mỗi Status, và Agent gửi ngay một Status khi trạng thái đổi. Lúc
+// Windows đang tắt hay sắp ngủ, hoặc Agent đang dừng, thì giữ trạng thái trước
+// đó, nhiều nhất 5 phút (Đ22).
+message ProtectionStatus {
+  // Đang bật, bị tắt hay lỗi.
+  ProtectionState state = 1;
+  // Chỉ có khi không bật; đang bật mà vẫn gửi thì server bỏ qua.
+  ProtectionReason reason = 2;
+  // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Là bytes
+  // chứ không phải string để byte sai không làm hỏng cả Status.
+  bytes detail = 3;
 }
 
 // Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ

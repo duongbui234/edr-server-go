@@ -287,7 +287,9 @@ func TestHoldNoticesCloseWhileWaitingToResend(t *testing.T) {
 		closeSession()
 		clock.await(t, 50*time.Second) // Phần còn lại của 60 giây, không phải 5 giây của lần đóng.
 		clock.advance(50 * time.Second)
-		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 1, 2}, receive(t, batches))
+		// Status cũ đi một mình, rồi ngay sau đó một Status mới: mỗi lúc nhiều nhất một Status chờ Ack (LLD 9.4 mục 21.1).
+		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 1, 1}, receive(t, batches))
+		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 2, 1}, receive(t, batches))
 		stop()
 		require.NoError(t, receive(t, done))
 	})
@@ -330,7 +332,8 @@ func TestHoldReconnectsWhenStatusGetsNoReply(t *testing.T) {
 	clock.advance(replyTimeout)
 	clock.await(t, time.Second) // Bước đầu của lịch Q34.
 	clock.advance(time.Second)
-	require.Equal(t, holdBatch{2, status, 2, 2}, receive(t, batches), "gửi lại Status cũ kèm Status mới")
+	require.Equal(t, holdBatch{2, status, 2, 1}, receive(t, batches), "gửi nốt Status cũ")
+	require.Equal(t, holdBatch{2, status, 3, 1}, receive(t, batches), "rồi một Status mới")
 
 	stop()
 	require.NoError(t, receive(t, done))
@@ -442,6 +445,8 @@ func TestHoldReportsCommandsBeforeBacklog(t *testing.T) {
 	report()
 	stop, done := startHold(t, cfg, id, st)
 	require.Equal(t, holdBatch{1, results, 1, 1}, receive(t, batches), "có sẵn kết quả thì gửi trước")
+	// Hàng đợi dài hơn một lô: Status đi trước phần gửi bù (LLD 9.4 mục 21.1).
+	require.Equal(t, holdBatch{1, uplinkv1.Stream_STREAM_STATUS, 1, 1}, receive(t, batches))
 	require.Equal(t, holdBatch{1, telemetry, 1, 256}, receive(t, batches))
 
 	pace := 2560 * time.Millisecond // Nhịp của một lô 256 bản ghi.

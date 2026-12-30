@@ -50,6 +50,8 @@ type State struct {
 	// nhiều lần xếp hàng dồn lại chỉ cần một tín hiệu, và Enqueue không bao
 	// giờ phải chờ khi không có Hold nào nghe.
 	queued chan struct{}
+	// statusChanged: lớp bảo vệ vừa đổi (protectionWatch), để Hold gửi Status ngay. Sức chứa 1, như queued.
+	statusChanged chan struct{}
 	// renewed: NewQueue vừa tạo hàng đợi mới mà bản kê cách ly chưa được xếp lại.
 	renewed atomic.Bool
 }
@@ -127,7 +129,7 @@ func openState(ctx context.Context, path string, migrate bool) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("xem trạng thái %s: %w", path, err)
 	}
-	return &State{db: db, path: path, file: file, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1)}, nil
+	return &State{db: db, path: path, file: file, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1), statusChanged: make(chan struct{}, 1)}, nil
 }
 
 // checkLayout so khuôn của tệp với khuôn mới nhất trong binary mà không đổi khuôn. Trả errStateLayout khi khác, kể cả khi tệp

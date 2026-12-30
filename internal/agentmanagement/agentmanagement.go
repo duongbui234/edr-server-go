@@ -249,6 +249,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	protectionMetrics, err := NewProtectionMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	// Báo Agent Gateway sau khi sửa policy hoặc chuyển Máy (LLD 9.3 mục 19 bước 2).
 	policyNotices := NewPolicyNotices(db, producer, time.Now, rt.Log)
 	commandConsumer := CommandConsumerOptions{
@@ -314,7 +318,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		runAgentAlertPublisher(workerCtx, db, producer, rt.Log, unsendable)
 	})
 	workers.Go(func() {
-		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
+		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, protectionMetrics, rt.Log)
 	})
 	workers.Go(func() { lastScans.Run(workerCtx) })
 	workers.Go(func() { NewCommandSweeper(db, time.Now, rt.Log, commandMetrics, commandResults).Run(workerCtx) })

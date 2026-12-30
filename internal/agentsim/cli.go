@@ -138,6 +138,15 @@ type CLIConfig struct {
 	LinkTarget string `env:"EDR_AGENT_SIM_LINK_TARGET"`
 	// RunTimes: số lần run-program chạy chương trình, liền nhau. Phải dương.
 	RunTimes int `env:"EDR_AGENT_SIM_RUN_TIMES" envDefault:"1"`
+	// Protection, ProtectionReason, ProtectionDetail: lệnh protection-set đặt lớp bảo vệ của Máy (on, off, error, omit), lý do
+	// (turned_off, service_stopped, engine, no_content, driver hoặc rỗng) và lời giải thích.
+	Protection       ProtectionMode `env:"EDR_AGENT_SIM_PROTECTION" envDefault:"on"`
+	ProtectionReason string         `env:"EDR_AGENT_SIM_PROTECTION_REASON"`
+	ProtectionDetail string         `env:"EDR_AGENT_SIM_PROTECTION_DETAIL"`
+	// ProtectionWrong: lệnh protection-stop, protection-sleep, protection-wake đóng vai Agent làm sai Đ22.
+	ProtectionWrong bool `env:"EDR_AGENT_SIM_PROTECTION_WRONG"`
+	// StatusEvery: chu kỳ Status của lệnh session. Mặc định 1 phút như Agent thật; lab rút ngắn để không chờ. Phải dương.
+	StatusEvery time.Duration `env:"EDR_AGENT_SIM_STATUS_EVERY" envDefault:"1m"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -188,11 +197,16 @@ const (
 	cmdInstallState = "install-state"
 	// cmdUpgradeState: in phiên bản đang chạy và tiến độ nâng cấp trên đĩa, không nối Gateway.
 	cmdUpgradeState = "upgrade-state"
+	// cmdProtectionSet, cmdProtectionStop, cmdProtectionSleep, cmdProtectionWake: đổi lớp bảo vệ của Máy (protection_layer.go).
+	cmdProtectionSet   = "protection-set"
+	cmdProtectionStop  = "protection-stop"
+	cmdProtectionSleep = "protection-sleep"
+	cmdProtectionWake  = "protection-wake"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
 		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdPolicyLists +
 		" | " + cmdDiskPut + " | " + cmdDiskLink + " | " + cmdDiskRemove + " | " + cmdDiskList + " | " + cmdQuarantineList +
-		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdUpgradeState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdProtectionSet + " | " + cmdProtectionStop + " | " + cmdProtectionSleep + " | " + cmdProtectionWake + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdUpgradeState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -264,6 +278,11 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdReenroll:     runReenrollCommand,
 	cmdInstallState: runInstallStateCommand,
 	cmdUpgradeState: runUpgradeStateCommand,
+
+	cmdProtectionSet:   runProtectionSetCommand,
+	cmdProtectionStop:  runProtectionStopCommand,
+	cmdProtectionSleep: runProtectionStopCommand, // Ngủ xử như dừng (LLD 9.4 Đ22).
+	cmdProtectionWake:  runProtectionWakeCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -313,6 +332,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	uninstall, reenroll, install-state
 //	         gỡ bằng mã, đăng ký lại và xem tình trạng bản cài; xem "Gỡ và
 //	         đăng ký lại" dưới đây.
+//	protection-set, protection-stop, protection-sleep, protection-wake
+//	         đổi lớp bảo vệ của Máy; xem "Lớp bảo vệ" dưới đây. Không nối Gateway.
 //	upgrade-state
 //	         in phiên bản đang chạy và tiến độ nâng cấp trên đĩa (UpgradeState)
 //	         thành một dòng JSON; xem "Nâng cấp" dưới đây. Chạy được cả khi
@@ -394,6 +415,22 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // EDR_AGENT_SIM_FILES_CRASH_AT dừng tiến trình với mã 3 ở một mốc, ví dụ
 // isolate-moved hay restore-renamed (hằng FileStep); chạy lại không đặt biến này để
 // xem Agent làm tiếp.
+//
+// # Lớp bảo vệ (LLD 9.4 mục 21.1)
+//
+// Mỗi Status của Máy giả lập mang lớp bảo vệ: công cụ quét và phần chặn đang bật, bị tắt hay lỗi. Lệnh session gửi Status mỗi
+// EDR_AGENT_SIM_STATUS_EVERY (mặc định 1m), và ngay khi trạng thái đổi, không dày hơn 10 giây. Các lệnh dưới đây chạy được cả
+// khi lệnh session đang chạy trên cùng tệp trạng thái:
+//
+//	protection-set    đặt EDR_AGENT_SIM_PROTECTION (on, off, error, omit là Agent bản cũ),
+//	                  _REASON (turned_off, service_stopped, engine, no_content, driver) và _DETAIL
+//	protection-stop   Windows bắt đầu tắt, hoặc Agent được yêu cầu dừng: công cụ quét dừng mà Status
+//	                  còn mang trạng thái trước đó trong 5 phút
+//	protection-sleep  Windows sắp ngủ: như protection-stop
+//	protection-wake   Máy vừa thức dậy: Status để trống trường này tới khi công cụ quét chạy, 30 giây
+//
+// EDR_AGENT_SIM_PROTECTION_WRONG=true làm ba lệnh sau đóng vai Agent làm sai Đ22: báo "bị tắt" ngay lúc dừng, và báo "lỗi"
+// trong lúc công cụ quét chưa kịp chạy. Lệnh session khởi động lại thì công cụ quét chạy lại, ở trạng thái đã đặt.
 //
 // # Gỡ và đăng ký lại (LLD 9.7)
 //
@@ -524,6 +561,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if cfg.RunTimes <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_RUN_TIMES = %d, phải dương", cfg.RunTimes)
 	}
+	if cfg.StatusEvery <= 0 { // 0 mà hiểu là mặc định thì người chạy tưởng đã tắt được Status.
+		return fmt.Errorf("EDR_AGENT_SIM_STATUS_EVERY = %s, phải dương", cfg.StatusEvery)
+	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES = %d, phải dương", cfg.QueueLimitBytes)
@@ -574,6 +614,7 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			SupportsUninstallCode:   cfg.SupportsUninstallCode,
 			ClockOffset:             cfg.ClockOffset,
 			TrialPeriod:             cfg.TrialPeriod,    // Chỉ lệnh session dùng.
+			StatusEvery:             cfg.StatusEvery,    // Chỉ lệnh session dùng.
 			DeliverTimeout:          cfg.DeliverTimeout, // Lệnh kt05 không treo khi Gateway hỏng hẳn.
 		},
 		first:  first,

@@ -578,6 +578,51 @@ message StatusV1 {
   optional string hostname = 1;
   // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
   StatusQueueV1 queue = 2;
+  // Lớp bảo vệ của Máy lúc lập Status (LLD 9.4 mục 21.1). Vắng: Agent bản cũ,
+  // hoặc vừa khởi động nên chưa biết; server hiện "Chưa biết" nhưng vẫn nhớ
+  // trạng thái và bộ đếm trước đó.
+  ProtectionStatus protection = 3;
+}
+
+// Lớp bảo vệ: công cụ quét khi có tệp mới, và phần chặn tệp độc.
+enum ProtectionState {
+  // Không hợp lệ: server coi như không khai.
+  PROTECTION_STATE_UNSPECIFIED = 0;
+  // Đang chạy: cả hai phần cùng chạy.
+  PROTECTION_STATE_ON = 1;
+  // Có người tắt.
+  PROTECTION_STATE_OFF = 2;
+  // Không ai tắt mà không chạy được.
+  PROTECTION_STATE_ERROR = 3;
+}
+
+// Vì sao lớp bảo vệ không chạy.
+enum ProtectionReason {
+  // Đang chạy, hoặc không rõ.
+  PROTECTION_REASON_UNSPECIFIED = 0;
+  // Tắt trong phần cài đặt của Agent hoặc của Windows.
+  PROTECTION_REASON_TURNED_OFF = 1;
+  // Dịch vụ quét bị dừng.
+  PROTECTION_REASON_SERVICE_STOPPED = 2;
+  // Công cụ quét báo lỗi.
+  PROTECTION_REASON_ENGINE = 3;
+  // Chưa có bộ nhận diện nào dùng được.
+  PROTECTION_REASON_NO_CONTENT = 4;
+  // Driver không nạp được hoặc bị gỡ.
+  PROTECTION_REASON_DRIVER = 5;
+}
+
+// Đi kèm mỗi Status, và Agent gửi ngay một Status khi trạng thái đổi. Lúc
+// Windows đang tắt hay sắp ngủ, hoặc Agent đang dừng, thì giữ trạng thái trước
+// đó, nhiều nhất 5 phút (Đ22).
+message ProtectionStatus {
+  // Đang bật, bị tắt hay lỗi.
+  ProtectionState state = 1;
+  // Chỉ có khi không bật; đang bật mà vẫn gửi thì server bỏ qua.
+  ProtectionReason reason = 2;
+  // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Là bytes
+  // chứ không phải string để byte sai không làm hỏng cả Status.
+  bytes detail = 3;
 }
 
 // Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
