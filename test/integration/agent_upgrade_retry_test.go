@@ -300,7 +300,7 @@ func TestRestoredDatabaseForgetsUpgradeProgress(t *testing.T) {
 			t.Setenv("EDR_AGENT_MANAGEMENT_DATABASE_URL", engineDSN(t, l.name, "agent_management_runtime"))
 			var out strings.Builder
 			require.NoError(t, agentmanagement.Command(t.Context(), []string{"command", "restored", choice}, &out))
-			require.Equal(t, "command restored "+choice+" commands=0\n", out.String())
+			require.Equal(t, restoredLockNotice+"command restored "+choice+" commands=0\n", out.String())
 
 			for i, want := range []string{"waiting/-/f", "waiting/-/f", "waiting/-/f", "waiting/-/f", "waiting/-/f", "failed/start_failed/f", "held/-/f"} {
 				require.Equal(t, want, list[i].row("1.1.0"), rows[i])

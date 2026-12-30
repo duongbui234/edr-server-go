@@ -258,20 +258,25 @@ func (p policyPlan) writeVersions(ctx context.Context, tx *sql.Tx, jitter time.D
 //   - va.blocked: vì sao chưa gửi đích xuống, NULL là gửi bình thường;
 //   - vw.content: AgentVersionV1 đã ghép; NULL khi nhóm thiếu dòng, rỗng khi chưa từng có quyết định.
 //
-// Khoá nâng cấp sau khi khôi phục database (agent_upgrade_lock, agent_restore_mark.upgrades_locked) chưa được đọc:
-// ticket 13 thêm cùng lúc với lệnh khoá và nút mở, vì đọc sớm hơn thì sau một lần khôi phục không ai mở được.
+// Khoá sau khi khôi phục database (mục 10.1) chặn khi còn một dòng agent_upgrade_lock chưa mở, hoặc một dấu khôi phục mà
+// command restored của bản cũ để lại và bản này chưa kịp khoá. EXISTS không phụ thuộc bản cài nên PostgreSQL tính một lần cho
+// cả câu.
 const agentVersionJoin = `
 	LEFT JOIN agent_group_version_target vt ON vt.group_id = a.group_id
 	LEFT JOIN package_catalog vc ON vc.kind = 'agent' AND vc.version = vt.target -- Vắng khi gói không còn dùng được.
 	LEFT JOIN agent_version_halt vh ON vh.version = vt.target AND vh.resumed_at IS NULL -- Có dòng khi đang ngừng.
 	LEFT JOIN agent_upgrade vu ON vu.agent_id = a.agent_id AND vu.version = vt.target -- Tiến độ với đúng đích này.
+	LEFT JOIN agent_upgrade_lock vl ON vl.released_at IS NULL -- Nhiều nhất một dòng (index agent_upgrade_lock_open).
 	CROSS JOIN LATERAL (SELECT
 		COALESCE(vt.downgrade_confirmed_at > COALESCE(a.group_changed_at, a.enrolled_at)
 			AND vt.downgrade_confirmed_at <= statement_timestamp(), false) AS confirmed,
 		CASE WHEN vt.target IS NULL THEN NULL
 		     WHEN vc.version IS NULL THEN 'package_missing'
 		     -- Lần thử lại bấm sau khi phiên bản bị ngừng vẫn được đi.
-		     WHEN vh.halt_id IS NOT NULL AND COALESCE(vu.retry_at <= vh.halted_at, true) THEN 'halted' END AS blocked
+		     WHEN vh.halt_id IS NOT NULL AND COALESCE(vu.retry_at <= vh.halted_at, true) THEN 'halted'
+		     -- Xét sau cùng, nên Máy đang bị khoá vẫn nói được gói thiếu hay phiên bản đang ngừng.
+		     WHEN vl.lock_id IS NOT NULL OR EXISTS (SELECT 1 FROM agent_restore_mark rm WHERE NOT rm.upgrades_locked)
+		     THEN 'restore_locked' END AS blocked
 	) AS va
 	CROSS JOIN LATERAL (SELECT CASE
 		WHEN vt.group_id IS NULL THEN NULL -- Chưa biết đích: không gửi gì.
@@ -397,27 +402,32 @@ func countUpgrades(ctx context.Context, tx *sql.Tx, scope adminScope, nodes map[
 		if node.Upgrade == nil {
 			node.Upgrade = &am.UpgradeCounts{}
 		}
-		switch state {
-		case contract.UpgradeOnTarget:
-			node.Upgrade.OnTarget = count
-		case contract.UpgradeWaiting:
-			node.Upgrade.Waiting = count
-		case contract.UpgradeDownloading:
-			node.Upgrade.Downloading = count
-		case contract.UpgradeRestarting:
-			node.Upgrade.Restarting = count
-		case contract.UpgradeFailed:
-			node.Upgrade.Failed = count
-		case contract.UpgradeHigher:
-			node.Upgrade.Higher = count
-		case contract.UpgradeUnsupported:
-			node.Upgrade.Unsupported = count
-		}
+		setUpgradeCount(node.Upgrade, state, count)
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("duyệt số Máy theo trạng thái nâng cấp: %w", err)
 	}
 	return nil
+}
+
+// setUpgradeCount đặt số Máy của một trạng thái (06.21 mục 5.2) vào counts. Trạng thái lạ thì bỏ qua.
+func setUpgradeCount(counts *am.UpgradeCounts, state string, count uint32) {
+	switch state {
+	case contract.UpgradeOnTarget:
+		counts.OnTarget = count
+	case contract.UpgradeWaiting:
+		counts.Waiting = count
+	case contract.UpgradeDownloading:
+		counts.Downloading = count
+	case contract.UpgradeRestarting:
+		counts.Restarting = count
+	case contract.UpgradeFailed:
+		counts.Failed = count
+	case contract.UpgradeHigher:
+		counts.Higher = count
+	case contract.UpgradeUnsupported:
+		counts.Unsupported = count
+	}
 }
 
 // effectiveVersionProto dựng phần "đích đang có hiệu lực" của trang Nhóm.
