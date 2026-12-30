@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: **bản nháp**, đã sửa theo review độc lập vòng 1 và 2, chưa duyệt, chưa có mã |
+| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: **bản nháp**, đã sửa theo review độc lập vòng 1, 2 và 3, chưa duyệt, chưa có mã |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -35,6 +35,8 @@
 **Thay đổi 30/12/2026** Sửa bản nháp mục 20 tới 40 theo review độc lập vòng 1 (22 dòng, 5 dòng chặn; bảng từng dòng ở mục 40) và theo Q37, Q39 (người dùng, 30/12/2026). (1) Câu trả lời Q39: Máy thử im lặng sau khi nạp thì bản đó không tự ra mọi Máy, đợi thêm tối đa 24 giờ rồi giữ lại. Điểm chờ ở mục 20.3 và việc mở 5 đã chốt, phương án kia đã bỏ. (2) "Im lặng" thành **chưa ổn**, xét lúc này chứ không xét từng báo hay chưa; bản mới chỉ tự ra khi có Máy báo đều 10 phút, thay cho 10 phút đợi đường báo về thông. Sửa theo: mục 26.2, 26.4. (3) Bản đang bị tạm dừng không bao giờ thành bản trước (Đ28). Sửa theo: mục 22, 26.5, 27.2. (4) Agent có hạn nạp 10 phút, đếm lần chết bằng dấu dừng sạch, nhớ 16 bản đã rời, không tự về bản đã rời, báo lỗi xong mới xin nạp tiếp (Đ22, Đ29, Đ31). Sửa theo: mục 24, ADR 0023. (5) `Status` mang thêm số tệp Agent tự đếm đã cách ly. Sửa theo: mục 25.1, 26.2, 26.3. (6) Cho đi tiếp gửi kèm số lỗi và số tệp đang xem (Đ30). Sửa theo: mục 25.2, 25.3, 26.5. (7) Chín chỗ nói rõ hơn chữ của người dùng được tự duyệt kèm lý do; câu "luôn quay lại được bản trước" sửa lại cho đúng. Sửa theo: mục 20, 20.3, 27.2, 33. (8) Thêm Đ28–Đ32 và ca 79–98. Sửa theo: mục 20.2, 36, 38, ticket 16–19, 35. Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt; dòng của tài liệu này ở [danh mục LLD](README.md) còn ghi chưa review.
 
 **Thay đổi 30/12/2026** Sửa bản nháp mục 20 tới 40 theo review độc lập vòng 2 (15 dòng, 2 dòng kẹt; bảng từng dòng ở mục 40). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Phát hành ngay chính bản đang thử ghi cả cột `mark`; mọi đường phát hành có câu lệnh viết sẵn, kèm bảng thứ tự. Sửa theo: mục 22, 23.2, 26.5, 27.1, 27.2. (2) "Chưa ai cho qua" chỉ còn một câu định nghĩa, dùng chung cho trang, kết luận và Cho đi tiếp; Máy đã gỡ vẫn tính (Đ39). Sửa theo: mục 26.3, 26.4, 34. (3) Lỗi vì lý do khác, hoặc hỏng sau khi đã chạy được, là lỗi mới (Đ33). Sửa theo: mục 26.1, 26.2. (4) Khôi phục database xong thì thử lại đủ giờ (Đ38). Sửa theo: mục 26.4, 27.3. (5) Nội dung kèm danh sách bản đang bị rút, trường `withdrawn` mới (Đ35). Sửa theo: mục 23.2, 23.3, 24.1, 24.2, 25.1, ADR 0023. (6) Khởi động lại khi bản mới chưa ổn thì về bản trước và xin phép lại (Đ36); sổ của Agent tách "lần nạp đang làm" khỏi "lần đổi gần nhất"; đăng ký lại với cùng server thì giữ sổ (Đ37). Câu "Bật lại thì chạy tiếp bản mới và đếm" của bản trước chỉ còn đúng khi bản mới đã chạy ổn 1 phút. Sửa theo: mục 24.1, 24.4, 24.5, 34. (7) Máy đã chết ba lần vì một bản thì không thử lại bản đó dù có dấu mới (Đ34). Sửa theo: mục 24.2, 25.2, 26.1, 26.5, 27.2, 33. (8) Bản đang phát hành bị tạm dừng mà không có bản trước thì không còn là `none`. Sửa theo: mục 23.2, 28, LLD 9.4 mục 20. (9) `quarantined` có trần 100.000. Sửa theo: mục 26.2, 32. (10) Hai giới hạn ghi rõ: bản trước giữ dấu cũ, nhóm thử bị bản cũ xoá. Sửa theo: mục 23.2, 23.3, 25.4. (11) Thêm Đ33–Đ39 và ca 99–113; sửa ca 38, 49, 63, 94. Sửa theo: mục 20.2, 36, 38, ticket 16–19, 26, 35, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt.
+
+**Thay đổi 30/12/2026** Sửa bản nháp mục 20 tới 40 theo review độc lập vòng 3 (9 dòng, 3 dòng chặn; bảng từng dòng ở mục 40). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. Phía Agent viết lại thành ba bảng thay vì thêm luật: sổ, thứ tự ưu tiên, định nghĩa lần chết. (1) Dấu quay lại (`returns`), danh sách bản bị rút (`withdrawn`) và sổ "các bản đã rời" gộp thành **lệnh rút**, một phép so cho mọi câu hỏi. Dòng này thay điểm (5) của dòng vòng 2, và bỏ được giới hạn "bản trước giữ dấu cũ" ở điểm (10) của dòng đó. Sửa theo: mục 22, 23.1 tới 23.3, 25.1, 27.1, 27.2, 28, 32, LLD 9.4 mục 20, ADR 0023. (2) Phải rời thì về bản trước trên đĩa ngay; bản đích từng làm Máy chết vẫn tới được (Đ34, Đ40). Sửa theo: mục 24.2. (3) Tắt máy bình thường không bao giờ là một lần chết, `run_id` chỉ đổi sau một lần chết (Đ22, Đ41); khởi động lại thì chạy tiếp bản đang chạy (Đ36, thay điểm (6) của dòng vòng 2). Sửa theo: mục 24.1, 24.4, 26.1, 34. (4) Gói đã hỏng được thử lại 24 giờ một lần khi Agent nói nó không còn bản nào dùng được, trường `no_usable` (Đ42). Sửa theo: mục 24.4, 25.1, 25.2, 26.1. (5) Máy thử im lặng rồi bị gỡ, cài lại hay rời nhóm vẫn là chưa ổn tới khi có người cho qua; Cho đi tiếp gửi kèm số Máy đó (Đ39, Đ43). Sửa theo: mục 20.3, 25.2, 25.3, 26.3 tới 26.5, 33. (6) Lỗi mới xét theo cột `ran_since_failure`. Sửa theo: mục 26.1, 26.2, 32. (7) `Status` mang thêm `seen_mark`, dấu lớn nhất Máy từng thấy. Sửa theo: mục 23.1, 25.1, 26.4, 27.3, 32. (8) Mốc nằm ở tương lai, và đồng hồ thử sau khi đồng hồ nhảy hay database vừa khôi phục. Sửa theo: mục 26.4, 27.3, 27.4. (9) Thêm mục 20.4, bốn điều phải luôn đúng; Đ40–Đ43 và ca 114–128; sửa Đ14, Đ17, Đ22, Đ23, Đ29, Đ32, Đ34, Đ35, Đ36, Đ39 và ca 32, 49, 62, 63, 87, 94, 100, 103–106, 112. Sửa theo: mục 20.2, 36, 38, ticket 16–19, 35, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1406,7 +1408,7 @@ Chưa thử: đĩa chậm, và `lab-upgrade` với các thay đổi này (ca 30,
 
 # Phần hai · Phát hành bộ nhận diện
 
-Mục 20 tới 40 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md). **Trạng thái: bản nháp, đã sửa theo review độc lập vòng 1 và 2, chưa duyệt, chưa có mã.** Mục 1 tới 19 không đổi.
+Mục 20 tới 40 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md). **Trạng thái: bản nháp, đã sửa theo review độc lập vòng 1, 2 và 3, chưa duyệt, chưa có mã.** Mục 1 tới 19 không đổi.
 
 ## 20. Mục tiêu và ranh giới
 
@@ -1455,42 +1457,47 @@ Xong phần này, người dùng làm được:
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
 | Đ13 | Agent tải xong thì hỏi server ngay trước khi thay bản đang chạy. Server ghi lại rồi mới cho (mục 24.4, [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md)) | Bản làm Agent chết ngay khi nạp không để lại dấu vết nào. Máy đã nhận policy vẫn nạp bản vừa bị tạm dừng |
-| Đ14 | Agent chỉ về bản thấp hơn khi có **dấu quay lại** mà nó chưa theo (mục 23.3) | Khôi phục database là mọi Máy lùi theo. Hoặc Máy tắt lúc bỏ một bản xấu thì ở lại bản đó mãi |
+| Đ14 | Agent chỉ rời một bản khi có **lệnh rút** mới hơn dấu của bản đó: "mọi bản cao hơn X, dùng theo dấu cũ hơn M, thì thôi dùng" (mục 23.3) | Khôi phục database là mọi Máy lùi theo. Hoặc Máy tắt lúc bỏ một bản xấu thì ở lại bản đó mãi |
 | Đ15 | Agent báo bản đang chạy và lỗi gần nhất trong mỗi `Status`, không dùng kết quả áp policy (mục 25.1) | Mỗi lần nội dung mục này được gửi lại, server quên Máy đang chạy bản nào |
 | Đ16 | Tạm dừng bản đang phát hành thì Máy chưa có nó nhận **bản trước** (mục 23.2) | Máy cài mới lúc đang tạm dừng không có bộ nhận diện nào |
-| Đ17 | **Bỏ bản này** ở bản đang thử là đánh dấu lỗi, và Máy thử đã nạp về bản đang phát hành (mục 27.1) | Bỏ rồi mà Máy thử vẫn chạy bản xấu, không có nút nào đưa chúng về |
+| Đ17 | **Bỏ bản này** ở bản đang thử là đánh dấu lỗi và sinh một lệnh rút: Máy thử đã nạp thì rời, về bản trước trên đĩa hoặc bản đang phát hành (mục 23.3, 27.1) | Bỏ rồi mà Máy thử vẫn chạy bản xấu, không có nút nào đưa chúng về |
 | Đ18 | Đồng hồ thử chỉ chạy khi bản đang được thử thật: không tính quãng trước lần bấm, quãng bị giữ, quãng tạm dừng. Một Máy lỗi chỉ giữ một bản lại một lần (mục 26.4, 26.5) | Bị giữ quá 4 giờ rồi bấm Cho đi tiếp là ra mọi Máy ngay. Hoặc bấm Cho đi tiếp xong lại bị giữ vì đúng lỗi vừa xem |
 | Đ19 | Đồng hồ PostgreSQL nhảy thì thử lại từ đầu (mục 27.4). Bản mới chỉ tự ra khi có Máy thử **báo đều 10 phút** tới tận lúc đó (mục 26.4) | Đồng hồ nhanh một ngày là bản mới ra mọi Máy sau vài phút thử. Redpanda dừng qua lúc hết giờ thử, hay Máy thử vừa nối lại mạng, thì tin báo lỗi còn nằm chờ mà bản vẫn ra |
 | Đ20 | `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ người xem (mục 27.3), cùng nguyên tắc với Q37 | Bản đã bị bỏ sau lúc sao lưu tự ra mọi Máy lần nữa |
 | Đ21 | Đếm **sự kiện** cách ly nhận được từ lúc Máy đầu tiên được phép nạp, và số Agent tự đếm trong `Status`; mỗi Máy lấy số lớn hơn. Không đếm bản kê (mục 26.3) | Đếm bản kê thì 200 tệp cách ly từ tháng trước làm bản mới bị giữ oan. Chỉ đếm sự kiện thì đường sự kiện kẹt là bản bắt nhầm hàng loạt vẫn ra |
-| Đ22 | Agent giữ hai bản trên đĩa. Trong 24 giờ sau khi nạp mà Windows, Agent hay công cụ quét chết đột ngột ba lần thì tự về bản cũ và báo lỗi. Nạp quá 10 phút chưa xong cũng là lỗi (mục 24.4) | Một bản hỏng làm Máy mất bảo vệ cho tới khi có người tới tận nơi |
-| Đ23 | Ba lần chạy đã xin nạp cùng một quyết định mà không lần nào có kết quả thì server thôi cho phép và ghi lỗi (mục 26.1) | Máy chết quá sớm để tự đếm thì nạp lại bản hỏng mãi, và server không biết |
+| Đ22 | Agent giữ hai bản trên đĩa. Windows, Agent hay công cụ quét chết đột ngột ba lần trước khi bản đó chạy yên đủ **8 giờ cộng dồn** thì tự về bản cũ và báo lỗi. Tắt máy bình thường không bao giờ tính. Nạp quá 10 phút chưa xong cũng là lỗi (mục 24.4) | Một bản hỏng làm Máy mất bảo vệ cho tới khi có người tới tận nơi. Đếm cả lần tắt bình thường, hay đếm mãi, thì bản tốt bị đuổi oan |
+| Đ23 | Ba **quãng chạy** đã xin nạp cùng một quyết định mà không quãng nào có kết quả thì server thôi cho phép và ghi lỗi. Quãng chạy chỉ đổi sau một lần chết (Đ41). Máy không còn bản nào thì vẫn được thử lại 24 giờ một lần (mục 26.1) | Máy chết quá sớm để tự đếm thì nạp lại bản hỏng mãi, và server không biết |
 | Đ24 | Lúc ra mọi Máy, Agent chờ ngẫu nhiên tối đa 5 phút. Nhóm thử và quay lại thì không chờ (mục 23.2) | Cả tổ chức cùng nạp một lúc. Hoặc chờ cả khi đang gấp |
 | Đ25 | Nhóm thử không được là nhóm gốc. Nhóm đang dùng để thử thì không xoá được (mục 27.1) | Thử trên mọi Máy cùng lúc thì không còn là thử |
 | Đ26 | Bản bị giữ lại là cảnh báo mức Trung bình. Lời nhắc 7 ngày lặp tối đa mỗi 7 ngày (mục 30) | Mức Cao cho việc chưa lan ra ngoài nhóm thử. Hoặc nhắc một lần rồi im cả năm |
 | Đ27 | Dòng theo từng Máy giữ 30 ngày sau khi lần phát hành kết thúc; lần phát hành giữ mãi (mục 32) | Mỗi bản thêm một dòng cho mỗi Máy, một năm hàng triệu dòng |
 | Đ28 | Bản mới ra mọi Máy lúc bản đang phát hành **đang bị tạm dừng** thì bản bị dừng kết thúc, bản trước cũ vẫn là bản trước (mục 26.5) | Tạm dừng bản mới hay bấm Quay lại là mọi Máy được giao đúng bản mà người ta đã dừng vì nghi hỏng |
-| Đ29 | Tự về bản cũ thì không bao giờ về một bản Máy đã rời theo lệnh người. Không còn bản nào để về thì chạy không có bộ nhận diện, sau 24 giờ thử lại một lần (mục 24.4) | Máy tự quay về đúng bản xấu mà người dùng vừa bảo mọi Máy rời |
+| Đ29 | Tự về bản cũ thì không bao giờ về một bản **bị rút**. Không còn bản nào để về thì chạy không có bộ nhận diện, và thử lại bản được giao 24 giờ một lần (mục 24.2) | Máy tự quay về đúng bản xấu mà người dùng vừa bảo mọi Máy rời |
 | Đ30 | Cho đi tiếp gửi kèm số lỗi và số tệp người bấm đang thấy. Tình hình đã xấu hơn thì phải xem lại (mục 26.5) | Người bấm xem 1 lỗi, trong lúc đó thêm 5 Máy lỗi, và một lần bấm cho qua cả 6 |
 | Đ31 | Agent chưa báo được một lần lỗi cho server thì chưa xin nạp gì thêm (mục 24.2) | Máy lỗi lúc mất mạng, nối lại thì nạp ngay bản mới và lỗi cũ bị xoá trước khi ai biết |
-| Đ32 | Máy đã được phép nạp mà vẫn chạy bản khác thì không được tính là ổn (mục 26.4) | Công cụ quét treo lúc nạp ở 9 trên 10 Máy thử, Agent vẫn báo về đều, và bản treo ra mọi Máy |
+| Đ32 | Máy đã được phép nạp mà vẫn chạy bản khác thì không được tính là ổn (mục 26.4). Vừa được phép hay vừa nạp chưa đủ nửa giờ cũng vậy | Công cụ quét treo lúc nạp ở 9 trên 10 Máy thử, Agent vẫn báo về đều, và bản treo ra mọi Máy |
 | Đ33 | Người đã cho qua một lỗi của một Máy, rồi Máy đó hỏng **vì lý do khác**, hoặc chạy được rồi mới hỏng: đó là lỗi mới, bản bị giữ lần nữa (mục 26.2) | Máy được cho qua vì hết đĩa, sau đó chết ba lần vì chính bản này, mà bản vẫn ra mọi Máy |
-| Đ34 | Bản đã làm một Máy chết ba lần thì Máy đó không thử lại, dù có dấu mới. Riêng Máy đang không có bộ nhận diện nào thì sau 24 giờ thử một lần (mục 24.2, 26.1) | Mỗi lần có người bấm Cho đi tiếp là các Máy đó chết thêm ba lần |
-| Đ35 | Nội dung giao cho mọi Máy kèm tối đa 16 bản **đang bị rút**. Agent chép vào sổ và không bao giờ tự về một bản trong đó (mục 23.3, 24.2) | Máy tắt lúc bản 3 bị rút, bật lên thì lên thẳng bản 4. Bản 4 hỏng là nó tự về bản 3 |
-| Đ36 | Agent khởi động lại khi bản mới chưa chạy ổn đủ 1 phút thì về bản trước và **xin phép lại** (mục 24.4) | Tạm dừng hay Bỏ không chặn được Máy đang nạp dở: mỗi lần bật nó lại chạy tiếp bản mới mà không hỏi ai |
+| Đ34 | Bản đã làm một Máy chết ba lần thì Máy đó không thử lại, dù có dấu mới. Riêng Máy **không còn bản nào dùng được** (không có bản nào, hoặc bản đang chạy bị rút mà không có bản trước) thì thử lại 24 giờ một lần (mục 24.2, 26.1) | Mỗi lần có người bấm Cho đi tiếp là các Máy đó chết thêm ba lần |
+| Đ35 | Nội dung giao cho **mọi** Máy kèm tối đa 16 lệnh rút còn hiệu lực. Agent chép vào sổ và dùng một phép so cho cả ba câu hỏi: phải rời không, được tự về không, được nạp không (mục 23.3, 24.2) | Máy tắt lúc bản 3 bị rút, bật lên thì lên thẳng bản 4. Bản 4 hỏng là nó tự về bản 3 |
+| Đ36 | Agent khởi động lại thì **chạy tiếp bản đang chạy**, kể cả khi bản đó vừa nạp vài giây trước. Lần nạp còn dở thì bỏ và xin phép lại (mục 24.4). Đổi ở vòng 3; trước đó bản chưa chạy đủ 1 phút thì về bản trước | Tắt máy đúng phút đầu là về bản trước, mà bản trước có thể đã bị rút: Máy mất bộ nhận diện chỉ vì tắt máy |
 | Đ37 | Đăng ký lại với **cùng server** thì Agent giữ nguyên sổ (mục 24.1) | Sổ mất dấu đã theo, nên một lệnh quay lại cũ làm Máy hạ bản lần nữa |
 | Đ38 | Sau khi khôi phục database, Cho đi tiếp là thử lại **đủ giờ** (mục 27.3) | Bản sao lấy 11 giờ trước thì 11 giờ đó được tính là đã thử, và bản ra mọi Máy sau 10 phút |
-| Đ39 | Máy báo lỗi hay cách ly tệp rồi mới bị gỡ hoặc cài lại thì lỗi và tệp đó **vẫn tính** (mục 26.3) | Máy hỏng được cài lại là lỗi biến mất, và bản tự ra mà không ai xem |
+| Đ39 | Máy báo lỗi, cách ly tệp, hay **im lặng** sau khi nạp rồi mới bị gỡ, cài lại hoặc rời nhóm thử thì **vẫn tính**, tới khi có người xem số đó và bấm Cho đi tiếp (mục 26.3, 26.4) | Máy hỏng được cài lại là bằng chứng biến mất, và bản tự ra mà không ai xem |
+| Đ40 | Máy phải rời bản đang chạy thì về bản trước trên đĩa **ngay**, không tải, không hỏi. Không có bản trước dùng được thì nạp bản được giao, kể cả khi bản đó từng làm Máy này chết (mục 24.2) | Quay lại và Bỏ không tới được đúng những Máy cần nó nhất: Máy mất mạng, đĩa đầy, hay từng chết vì bản đích |
+| Đ41 | `run_id` chỉ đổi sau một lần chết; dừng sạch thì giữ nguyên (mục 24.1) | Tắt máy bình thường ba lần lúc đang nạp là server coi như Máy chết lặng, và từ chối mãi |
+| Đ42 | Agent tự nói trong `ContentLoadRequest` là nó không còn bản nào dùng được (`no_usable`), server không tự suy ra (mục 24.4, 26.1) | Sau khi khôi phục database, server quên lệnh rút mà Máy còn nhớ, nên từ chối đúng Máy đang cần thử lại |
+| Đ43 | Hết giờ thử, một Máy thử đang tốt phải là bản cài **còn dùng**. Máy đã gỡ không được tính là bằng chứng tốt (mục 26.4) | Máy tốt duy nhất đã bị gỡ vài phút trước mà bản vẫn ra nhờ nó |
 
 ### 20.3 Máy thử im lặng, và các chỗ làm rõ quyết định của người dùng
 
-**Đã chốt** (người dùng, 30/12/2026, Q39): Máy thử nạp bản mới rồi im lặng thì bản đó không tự ra mọi Máy. Hết giờ thử thì đợi thêm tối đa 24 giờ; vẫn vậy thì giữ lại và báo. Q21 có ba lý do giữ lại, đây là lý do thứ tư.
+**Đã chốt** (người dùng, 30/12/2026, Q39): Máy thử nạp bản mới rồi im lặng thì bản đó không tự ra mọi Máy. Hết giờ thử thì đợi thêm tối đa 24 giờ; vẫn vậy thì giữ lại và báo. Q21 có ba lý do giữ lại, đây là lý do thứ tư. Gỡ, cài lại hay chuyển nhóm một Máy đang im không làm nó thôi được tính: chỉ một người bấm **Cho đi tiếp** sau khi thấy con số đó mới bỏ qua được (Đ39).
 
-Cách làm ở mục 26.4: hết giờ thử, phải có ít nhất một Máy thử đang chạy bản mới và báo đều, và số Máy **chưa ổn** không quá 20%. Dưới 2 Máy chưa ổn thì bỏ qua, vì một Máy tắt là chuyện hằng ngày. Người dùng nên biết ba hệ quả:
+Cách làm ở mục 26.4: hết giờ thử, phải có ít nhất một Máy thử đang chạy bản mới và báo đều, và số Máy **chưa ổn** không quá 20%. Dưới 2 Máy chưa ổn thì bỏ qua, vì một Máy tắt là chuyện hằng ngày. Người dùng nên biết bốn hệ quả:
 
 - Máy thử tắt vì tan làm cũng tính là chưa ổn, vì server không phân biệt được với Máy chết. Nhóm thử có hơn 20% số Máy tắt lúc hết giờ thử thì bản mới ra muộn hơn, thường là sáng hôm sau. Muốn nhanh thì bấm Phát hành ngay.
 - Nhóm thử lúc nào cũng có hơn 20% số Máy tắt thì bản tốt vẫn bị giữ lại sau 24 giờ. Nên chọn nhóm gồm các Máy bật đều.
 - Chết đúng 1 Máy, hay chết từ 20% trở xuống, thì bản **vẫn ra** mọi Máy.
+- Cài lại từ 2 Máy thử trở lên và quá 20%, dù chúng khoẻ, thì bản cũng bị giữ sau 24 giờ. Server không phân biệt được cài lại vì hỏng với cài lại vì chuyện khác. Người trực xem rồi bấm Cho đi tiếp.
 
 **Chín chỗ phần này nói rõ hơn chữ của người dùng.** **Đã chốt (tự duyệt, 30/12/2026):** không chỗ nào lấy đi điều đã hứa, nên không phải hỏi lại.
 
@@ -1499,7 +1506,7 @@ Cách làm ở mục 26.4: hết giờ thử, phải có ít nhất một Máy t
 | 21 | Thêm hai lý do giữ `package_missing` và `restored`; đồng hồ thử đứng lại khi bản bị giữ hay tạm dừng (Đ18) | Chỉ làm bản mới ra muộn hơn và có người xem, không bao giờ sớm hơn 4 giờ |
 | 22 | Tạm dừng thì Máy chưa nhận được giao **bản trước** (Đ16) | Máy đó vẫn không nhận bản đang dừng, đúng "Máy chưa nhận thì thôi"; nó chỉ không bị bỏ trống |
 | 6 | "Luôn quay lại được bản trước" có bốn lúc **không** làm được: chưa từng có bản trước; vừa Quay lại xong một lần; bản đầu tiên bị dừng rồi bị thay; gói của bản trước không còn trong kho vì mất tệp hay gỡ khoá công khai | Đó là hệ quả của Q17: kho chỉ giữ bản đang phát hành, bản trước và bản đang thử. Trang nói rõ trước khi bấm (mục 33) |
-| 22 | Bỏ bản đang thử khi chưa phát hành bản nào thì Máy thử ở lại bản đó, tới lần phát hành hay lần thử sau (Đ17) | Không có bản nào để về. Có bản mới là chúng rời ngay (mục 23.3) |
+| 22 | Bỏ bản đang thử khi chưa phát hành bản nào thì Máy thử ở lại bản đó, tới lần phát hành hay lần thử sau (Đ17) | Không có bản nào để về. Có bản mới là chúng rời ngay (mục 24.2 dòng 5) |
 | 22, 37 | Sau khi khôi phục database, bản đang thử bị giữ và bản đang phát hành tạm dừng tới khi có người bấm (Đ20) | Cùng nguyên tắc người dùng đã chọn cho phần mềm Agent ở Q37 |
 | 33 | Nhóm thử không được là nhóm gốc (Đ25) | Nhóm gốc là mọi Máy. Muốn ra thẳng thì bỏ chọn nhóm thử, như Q6 đã cho |
 | 28, 33 | "Bộ nhận diện mới" ở lời nhắc 7 ngày là phiên bản **cao hơn**; nhắc lại tối đa mỗi 7 ngày (Đ26) | Nhập lại bản cũ không làm Máy nào được bảo vệ tốt hơn |
@@ -1507,6 +1514,17 @@ Cách làm ở mục 26.4: hết giờ thử, phải có ít nhất một Máy t
 | 22 | Sau Quay lại, trang dẫn tới Máy có tệp bị cách ly bằng hai đường: danh sách Máy của lần thử, và trang Sự kiện đã lọc (mục 33) | Chưa có trang danh sách cách ly cho cả tổ chức; hai đường này tới được đủ Máy |
 
 Phần này không còn câu nào chờ người dùng.
+
+### 20.4 Bốn điều phải luôn đúng
+
+Mọi luật ở mục 23 tới 27 phục vụ bốn điều này. Sửa một luật thì kiểm lại cả bốn; mô hình ở mục 40 soát chúng ở mọi trạng thái nó đi qua.
+
+| Điều phải đúng | Nhờ đâu | Ca |
+| --- | --- | --- |
+| Máy đã nhận lệnh rút không ở lại bản bị rút khi có một bản khác dùng được | Một phép so ở mục 23.3; dòng 4 tới 6 của bảng ở mục 24.2 | 103, 112, 114, 120, 123, 127 |
+| Tắt máy bình thường bao nhiêu lần cũng không làm Máy mất bộ nhận diện, không bị tính là lỗi, không bị từ chối mãi | Một định nghĩa lần chết ở mục 24.4; `run_id` theo quãng chạy | 115, 119, 121 |
+| Gỡ, cài lại hay chuyển nhóm một Máy không làm bản đang bị giữ, hay chưa đủ điều kiện, tự ra mọi Máy | Một câu cho từng Máy thử ở mục 26.4; chỉ nút Cho đi tiếp mới bỏ qua được | 49, 100, 117, 118, 124 |
+| Trạng thái nào cũng có đường ra, bằng thời gian hoặc bằng một nút trên trang | Các hạn 24 giờ ở mục 26.1 và 26.4; các nút ở mục 27; lời nhắc sau khi khôi phục ở mục 33 | 43, 48, 78, 84, 87, 116 |
 
 ## 21. Ví dụ xuyên suốt và thành phần
 
@@ -1520,7 +1538,7 @@ Ngày 14/01, giờ Việt Nam. Đang phát hành `2026.107.1`, bản trước l�
 6. 13:52 cả 10 Máy thử đang chạy bản mới và báo về đều. `2026.112.1` thành **Đang phát hành**, `2026.107.1` thành **Bản trước**, `2026.105.1` không còn ai cần và rời kho sau một giờ. Mỗi Máy còn lại chờ ngẫu nhiên tối đa 5 phút rồi tải 2 tệp.
 7. 14:00 có 300 Máy đã nhận. Phòng Kế toán báo phần mềm của họ bị cách ly. `quantri` bấm **Tạm dừng**: 690 Máy còn lại không nhận nữa, 300 Máy kia vẫn dùng.
 8. 14:05 `quantri` bấm **Quay lại bản trước**, ghi lý do. `2026.107.1` lại là Đang phát hành, `2026.112.1` thành **Đã đánh dấu lỗi**. Máy còn giữ bản trước trên đĩa nên đổi ngay, không tải gì. Tệp đã cách ly nhầm thì `quantri` khôi phục ở trang từng Máy.
-9. KT-20 tắt máy từ 13:58 khi đang chạy `2026.112.1`. Sáng hôm sau bật lên, nó thấy một dấu quay lại mà nó chưa theo, nên cũng về `2026.107.1`.
+9. KT-20 tắt máy từ 13:58 khi đang chạy `2026.112.1`. Sáng hôm sau bật lên, nó nhận lệnh rút "mọi bản cao hơn `2026.107.1`" có dấu mới hơn dấu của bản nó đang chạy, nên về `2026.107.1` ngay, không phải tải.
 
 Không thêm container, topic hay kho.
 
@@ -1558,8 +1576,8 @@ Mỗi lần phát hành là một dòng ở `content_release`. Trạng thái c�
 | Bị giữ lại → Đang thử | Administrator bấm **Cho đi tiếp** | Cấp dấu mới, ghi nhận đúng những lỗi và tệp người bấm đã thấy |
 | Đang phát hành → Bản trước | Có bản mới thành Đang phát hành | Cùng giao dịch đó; bản trước cũ thành `ended`, `replaced` |
 | Đang phát hành, đang tạm dừng → Kết thúc | Như trên | Bản bị dừng thành `ended`, `replaced`; bản trước cũ giữ nguyên chỗ (Đ28) |
-| Đang thử, Bị giữ lại → Đã đánh dấu lỗi | Administrator bấm **Bỏ bản này** | Cấp dấu, ghi `return_mark`, tính lại dấu quay lại (mục 23.3) |
-| Đang phát hành → Đã đánh dấu lỗi | Administrator bấm **Quay lại bản trước**, chỉ khi còn bản trước | Như trên; bản trước được phát hành bằng một dòng mới; bản đang thử thành `stopped`, trở lại kho, và cũng mang dấu đó để Máy thử đang chạy nó phải rời |
+| Đang thử, Bị giữ lại → Đã đánh dấu lỗi | Administrator bấm **Bỏ bản này** | Cấp dấu, ghi lệnh rút vào dòng này (mục 23.3) |
+| Đang phát hành → Đã đánh dấu lỗi | Administrator bấm **Quay lại bản trước**, chỉ khi còn bản trước | Như trên; bản trước được phát hành bằng một dòng mới; bản đang thử thành `stopped`, trở lại kho. Lệnh rút phủ luôn nó, vì nó cũng cao hơn bản trước |
 | Bản trước → Đang phát hành | Cùng thao tác vừa nêu | Cùng giao dịch |
 
 **Một khoá cho mọi quyết định.** Bảng `content_rollout` có đúng một dòng. Mọi nút bấm và lượt quét khoá dòng đó `FOR UPDATE` trước khi đọc gì, nên chúng chạy lần lượt: hai tiến trình Agent Management cùng thấy hết giờ thử thì tiến trình sau không còn bản nào đang thử để chuyển. Người bấm **Bỏ** đúng lúc hết giờ thì ai lấy được khoá trước thắng; mỗi lần trạng thái, nhóm thử hay số giờ thử đổi, `revision` tăng, nên người bấm sau nhận `ROLLOUT_CHANGED` và trang tải lại. `revision` lấy theo giờ (mục 23.1), nên trang mở từ trước lúc khôi phục database cũng không bấm được nữa. Riêng **Tạm dừng** không xét `revision`: lúc gấp thì phải bấm được. Bản vừa bị giữ vừa bị tạm dừng thì chỉ nhận **Cho đi tiếp**, **Bỏ** và **Phát hành ngay**; Cho đi tiếp bỏ cả hai.
@@ -1583,11 +1601,11 @@ Mỗi quyết định của người (phát hành, cho đi tiếp, chạy tiếp
 UPDATE content_rollout SET last_mark = GREATEST(
   (extract(epoch FROM $1::timestamptz) * 1000)::bigint, -- Giờ hiện tại, mili giây.
   last_mark + 1, -- Đồng hồ lùi thì vẫn lớn hơn dấu trước.
-  COALESCE((SELECT max(content_mark) + 1 FROM agent_status_report), 0) -- Database vừa về bản cũ: phải lớn hơn mọi dấu Máy đang theo, nếu không Máy coi đây là quyết định cũ.
+  COALESCE((SELECT max(content_seen) + 1 FROM agent_status_report), 0) -- Database vừa về bản cũ: phải lớn hơn mọi dấu Máy từng thấy, nếu không lệnh rút cũ thắng quyết định này.
 ) RETURNING last_mark
 ```
 
-Vế thứ ba có vì database vừa khôi phục mà quên chạy `command restored`: Máy đã theo một dấu cấp sau bản sao, và nút người bấm lúc này phải thắng dấu đó. Chỗ không bù được: Máy **tắt suốt** từ trước lúc khôi phục tới sau lần bấm thì server chưa biết dấu của nó. Dấu đó chỉ lớn hơn khi đồng hồ của máy chủ mới chậm hơn; lần bấm sau thì Máy theo.
+Vế thứ ba có vì database vừa khôi phục mà quên chạy `command restored`: Máy đã thấy một dấu cấp sau bản sao, có thể là dấu của một lệnh rút, và nút người bấm lúc này phải thắng nó. So với dấu lớn nhất Máy **từng thấy**, không phải dấu của bản nó đang chạy: Máy nhớ lệnh rút mà không đổi bản thì hai số đó khác nhau. Chỗ không bù được: Máy **tắt suốt** từ trước lúc khôi phục tới sau lần bấm thì server chưa biết dấu của nó. Dấu đó chỉ lớn hơn khi đồng hồ của máy chủ mới chậm hơn; lần bấm sau thì Máy theo.
 
 Dấu chỉ dùng để so quyết định nào mới hơn, không bao giờ dùng để tính một khoảng thời gian.
 
@@ -1595,12 +1613,12 @@ Dấu chỉ dùng để so quyết định nào mới hơn, không bao giờ dù
 
 ```sql
 -- Câu cuối của mọi giao dịch làm trạng thái, nhóm thử hay số giờ thử đổi. $1: giờ PostgreSQL.
--- $2: các ContentReturn đã mã hoá, từ những dòng có return_mark theo thứ tự đang phát hành, bản trước, đang thử; rồi các ContentWithdrawn (mục 23.3).
-UPDATE content_rollout SET returns_content = $2,
+-- $2: các ContentWithdrawal đã mã hoá, theo câu ở mục 23.3.
+UPDATE content_rollout SET withdrawals_content = $2,
   revision = GREATEST(revision + 1, (extract(epoch FROM $1::timestamptz) * 1000)::bigint) -- Số đếm thuần thì trùng lại sau khi khôi phục database, và nút trên trang mở từ trước lại có hiệu lực.
 ```
 
-Bản **tự** ra mọi Máy sau khi thử thì giữ dấu của lần thử, vì không ai quyết định thêm gì. Nhờ đó Máy đã rời bản này theo lệnh người thì vẫn nhận ra đây là quyết định cũ và không nạp lại, kể cả khi database bị khôi phục.
+Bản **tự** ra mọi Máy sau khi thử thì giữ dấu của lần thử, vì không ai quyết định thêm gì. Nhờ đó Máy đã rời bản này theo lệnh rút thì vẫn nhận ra đây là quyết định cũ và không nạp lại, kể cả khi database bị khôi phục.
 
 ### 23.2 Máy này phải dùng bản nào
 
@@ -1628,123 +1646,156 @@ LEFT JOIN content_release pick ON pick.release_id = CASE
 LEFT JOIN package_catalog c ON c.kind = 'content' AND c.version = pick.version AND c.manifest_sha256 = pick.manifest_sha256
 CROSS JOIN LATERAL (SELECT CASE
   WHEN c.version IS NULL THEN ''::bytea -- Không có bản nào để nạp, hoặc gói không còn trong danh mục: Agent giữ nguyên bản đang chạy.
-  ELSE pick.content END || (SELECT returns_content FROM content_rollout) AS content -- Phần này thì luôn gửi: Agent cần danh sách bản bị rút để không tự về một bản trong đó (mục 24.4).
+  ELSE pick.content END || (SELECT withdrawals_content FROM content_rollout) AS content -- Lệnh rút thì luôn gửi, kể cả khi không có bản nào để giao.
 ) AS want
 ```
 
 - `content_release.content` là mảnh gồm phiên bản, mã nội dung, dấu và khoảng chờ ngẫu nhiên. Dấu trong mảnh luôn bằng cột `mark` của dòng: Máy xin nạp bằng dấu trong mảnh, và server so nó với cột (mục 26.1). Lệch nhau thì mọi lần xin đều bị từ chối.
-- `content_rollout.returns_content` là mảnh gồm `returns` và `withdrawn`, ghi lại trong mọi giao dịch làm trạng thái đổi. `returns` có tối đa ba dấu: của bản đang phát hành, bản trước và bản đang thử. `withdrawn` có tối đa 16 bản đang bị rút (mục 23.3).
-- Không có bản nào để giao thì `version` rỗng, nhưng `returns` và `withdrawn` **vẫn được gửi**. Ví dụ bản đang phát hành bị tạm dừng mà không có bản trước, hoặc gói mất khỏi kho: Máy vẫn phải biết bản nào đã bị rút, để không tự về bản đó.
+- `content_rollout.withdrawals_content` là mảnh gồm các lệnh rút còn hiệu lực, tối đa 16 (mục 23.3), ghi lại trong mọi giao dịch làm trạng thái đổi.
+- Không có bản nào để giao thì `version` rỗng, nhưng các lệnh rút **vẫn được gửi**. Ví dụ bản đang phát hành bị tạm dừng mà không có bản trước, hoặc gói mất khỏi kho: Máy vẫn phải biết bản nào đã bị rút, để rời nó hoặc không tự về nó.
 - Khoảng chờ là 0 lúc thử và lúc quay lại, 300 giây lúc ra mọi Máy.
-- Máy ra khỏi nhóm thử giữa chừng thì từ đó được giao bản đang phát hành. Nó đã nạp bản đang thử thì ở yên đó, vì không có dấu quay lại nào (mục 24.2). Quay lại nhóm thì lại được giao bản đang thử.
+- Máy ra khỏi nhóm thử giữa chừng thì từ đó được giao bản đang phát hành. Nó đã nạp bản đang thử thì ở yên đó, vì không có lệnh rút nào (mục 24.2). Quay lại nhóm thì lại được giao bản đang thử.
 - Nhóm thử bị một Agent Management bản cũ xoá giữa lúc thử: phép nối ra rỗng, nên không Máy nào **nhận thêm** bản đang thử. Chưa Máy nào nạp thì sau 24 giờ bản đó bị giữ lại. Đã có Máy nạp thì các Máy đó vẫn được xét, và bản vẫn tự ra khi đủ điều kiện ở mục 26.4. Đây là giới hạn đã biết, chỉ có trong lúc hai bản Agent Management cùng chạy.
 
 Mục này chỉ vào **danh sách gửi** của [06.21 mục 4.3](21-nang-cap-agent.md#43-tách-khỏi-trạng-thái-policy-chung), không vào danh sách tính trạng thái policy chung. Máy chưa lên bộ nhận diện mới vì vậy không bị coi là "Đang chờ áp dụng" policy.
 
 Trạng thái đổi thì phát `POLICY_CHANGED` cho mọi Agent sau khi commit, theo nhịp đang có của `policy_notice.go`; mất thông báo thì lượt đối chiếu 60 giây bù.
 
-### 23.3 Dấu quay lại
+### 23.3 Lệnh rút
 
-Agent không bao giờ về bản thấp hơn chỉ vì server giao bản thấp hơn. Nó cần một `ContentReturn`: "Máy ở bản cao hơn X thì phải rời, theo quyết định có dấu M".
+Agent không bao giờ rời một bản chỉ vì server giao bản thấp hơn. Nó cần một **lệnh rút**: "mọi bản cao hơn X mà Máy dùng theo dấu cũ hơn M thì thôi dùng". Mỗi lần bấm Bỏ hay Quay lại sinh đúng một lệnh:
 
-Bản bị đánh dấu lỗi ghi vào `return_mark` dấu của lần bỏ hay lần quay lại đã rời nó. Bản đang thử dừng lại vì có người bấm Quay lại cũng ghi dấu đó, dù nó không bị chê: Máy thử đã nạp nó cũng phải về. Câu sau tính ra dấu cho bản đang phát hành và bản đang thử:
+| Nút | X | M |
+| --- | --- | --- |
+| Bỏ bản đang thử | Bản đang phát hành; chưa phát hành bản nào thì rỗng, tức là mọi bản | Dấu của lần bấm |
+| Quay lại bản trước | Bản trước | Dấu của lần bấm |
 
-```sql
--- Chạy sau mọi thay đổi làm bản đang phát hành hay bản đang thử khác đi, hoặc làm một bản bị đánh dấu lỗi hay thôi thử; trong giao dịch đã khoá content_rollout.
--- Dấu quay lại của một bản là dấu lớn nhất trong các lần rời một bản cao hơn nó: bản xấu, hoặc bản đang thử dừng lại vì có người bấm Quay lại. Bản trước giữ nguyên dấu nó đang có.
-UPDATE content_release AS r SET return_mark = (
-  SELECT max(b.return_mark) FROM content_release b
-  WHERE (b.bad_at IS NOT NULL OR b.ended_reason = 'stopped') AND string_to_array(b.version, '.')::int[] > string_to_array(r.version, '.')::int[] -- So từng số, không so chữ.
-) WHERE r.stage IN ('released', 'trial') -- Bản đang thử cũng cần: chưa phát hành bản nào mà bỏ bản 4 rồi thử bản 3 thì Máy thử phải rời được bản 4.
-```
+Lệnh nằm ở dòng của bản bị rời (`withdraw_above`, `withdraw_mark`). Bản đang thử thì có người bấm Quay lại cũng cao hơn X, nên cùng lệnh đó phủ luôn nó, dù nó không bị chê.
 
-Vì sao tính theo từng bản mà không dùng một dấu chung: bản 3 bị bỏ lúc đang phát hành bản 2. Một dấu chung chỉ nói "có một lần rời", nên Máy đang chạy bản 2, tắt suốt lúc đó, sau này gặp lúc bản 2 tạm dừng sẽ lùi về bản 1 mà không ai bảo. Dấu gắn với "cao hơn bản 2" thì Máy đó không bị đụng tới.
+**Một phép so cho mọi câu hỏi.** Server và Agent dùng cùng một phép:
 
-Bản được phát hành sau vẫn tính lại từ mọi bản đã rời cao hơn nó. Ví dụ bản 4 bị bỏ, rồi bản 3 ra mọi Máy: KT-20 tắt suốt lúc đó, còn đang chạy bản 4, vẫn phải về bản 3. Ca này cũng đúng khi lúc bỏ chưa phát hành bản nào, và khi bản 4 chỉ dừng thử vì có người bấm Quay lại. Bản đang thử cũng mang dấu, vì có lúc chỉ có nó: chưa phát hành bản nào mà bỏ bản 4 rồi thử bản 3 thì Máy thử đang chạy bản 4 phải về được bản 3.
+> Bản B, dùng theo dấu D, là **bị rút** khi có một lệnh mà B cao hơn X của lệnh và M của lệnh lớn hơn D.
 
-**Giới hạn: bản trước giữ dấu cũ.** Câu trên không tính lại dấu cho bản trước, nên có một chuỗi hiếm làm Máy ở lại bản đã bỏ:
+| Câu hỏi | B và D là |
+| --- | --- |
+| Máy có phải rời bản đang chạy không | Bản đang chạy và dấu của nó |
+| Máy có được tự về bản trước trên đĩa không | Bản trước và dấu của nó |
+| Máy có được nạp bản đang được giao không | Bản được giao và `mark` trong nội dung |
 
-1. Bản 2 đang phát hành, bản 1 là bản trước. Bản 4 đang thử thì bị bỏ, đúng lúc một Máy thử tắt. Dấu "rời bản cao hơn 2" nằm ở bản 2.
-2. Bản 2 bị tạm dừng, rồi bản 5 ra mọi Máy. Bản 2 kết thúc cùng dấu của nó, bản 1 vẫn là bản trước (Đ28).
-3. Bản 5 cũng bị tạm dừng. Máy thử nối lại lúc này được giao bản 1 mà không có dấu nào, nên ở lại bản 4.
+Ví dụ KT-20 đang chạy bản 4 thì tắt. Bản 4 bị bỏ lúc đang phát hành bản 2: lệnh là "cao hơn 2, dấu 900". Bản 3 ra mọi Máy với dấu 1.200. KT-20 bật lên: bản 4 có dấu 700, nhỏ hơn 900, nên phải rời; bản 3 có dấu 1.200 nên nạp được. Máy khác vẫn ở bản 2 suốt lúc đó thì không lệnh nào đụng tới nó, vì 2 không cao hơn 2.
 
-Nó rời bản 4 khi bản 5 chạy tiếp, có bản mới hơn, hoặc có người bấm Quay lại. Không tính lại vì dấu "cao hơn bản 1" trúng cả Máy đang ở bản 2 mà tắt suốt lúc bản 4 bị bỏ: nó sẽ lùi về bản 1 dù không ai chê bản 2, trái Q22 ("Máy đã nhận vẫn dùng").
+Phát hành lại một bản từng bị rút thì không phải xoá gì: dấu mới lớn hơn dấu của lệnh, nên bản đó lại dùng được. Máy đang chạy sẵn bản đó thì nâng dấu của nó lên (mục 24.2), không phải nạp lại.
 
-**Các bản đang bị rút.** Dấu quay lại trả lời "Máy có phải rời bản đang chạy không". Nó không trả lời được câu "Máy có được **tự** về bản này không". Ví dụ KT-20 đang chạy bản 3 thì tắt. Bản 3 bị bỏ, bản 4 ra mọi Máy. KT-20 bật lên, lên thẳng bản 4, và trên đĩa còn bản 3 làm bản trước. Bản 4 làm nó chết ba lần thì nó tự về bản 3, đúng bản người dùng đã rút. Vì vậy nội dung của mọi Máy kèm danh sách các bản đang bị rút:
+Nội dung của **mọi** Máy kèm các lệnh còn hiệu lực:
 
 ```sql
--- Các bản đang bị rút, cho ContentTargetV1.withdrawn. Chạy sau câu trên, trong cùng giao dịch.
-SELECT version, return_mark FROM (
-  SELECT DISTINCT ON (version) version, return_mark, bad_at IS NOT NULL OR ended_reason IS NOT DISTINCT FROM 'stopped' AS pulled
-  FROM content_release ORDER BY version, mark DESC -- Lần phát hành gần nhất của mỗi phiên bản: bị rút rồi phát hành lại thì thôi bị rút.
-) x WHERE pulled ORDER BY return_mark DESC LIMIT 16 -- Máy chỉ cần biết về bản nó có thể còn giữ trên đĩa; 16 lần rút gần nhất là đủ.
+-- Các lệnh rút phải gửi cho mọi Máy, mỗi dòng là một ContentWithdrawal: mọi bản cao hơn above_version mà Máy dùng theo dấu cũ hơn mark
+-- thì phải rời. Chỉ nút Bỏ và nút Quay lại sinh lệnh rút. above_version = '' là mọi bản.
+WITH w AS (
+  SELECT COALESCE(withdraw_above, '') AS above_version, max(withdraw_mark) AS mark
+  FROM content_release WHERE withdraw_mark IS NOT NULL GROUP BY 1
+)
+SELECT above_version, mark FROM (
+  SELECT *, string_to_array(above_version, '.')::int[] AS above_key, -- So từng số, không so chữ. '' thành mảng rỗng, thấp hơn mọi phiên bản.
+         min(string_to_array(above_version, '.')::int[]) OVER (ORDER BY mark DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS newer
+  FROM w
+) x
+WHERE newer IS NULL OR above_key < newer -- Một lệnh mới hơn rút từ thấp hơn đã nói hết ý lệnh này.
+ORDER BY mark DESC LIMIT 16 -- Máy tắt qua hơn mười sáu lệnh còn hiệu lực mới thiếu lệnh cũ nhất (giới hạn, mục 23.3).
 ```
 
-- "Bị rút" là lần phát hành gần nhất của phiên bản đó bị đánh dấu lỗi, hoặc dừng thử vì có người bấm Quay lại. Phát hành lại thì bản đó ra khỏi danh sách.
-- 16 bản là đủ: Máy chỉ có thể tự về bản ngay trước còn trên đĩa. Muốn lọt thì phải rút thêm 16 bản khác trong lúc Máy đó tắt.
-- Hai câu của mục này chạy trước câu tăng `revision` ở mục 23.1, là câu ghi cả hai mảnh vào `returns_content`.
+- Câu này chạy trước câu tăng `revision` ở mục 23.1, là câu ghi mảnh vào `withdrawals_content`.
+- Lệnh cũ thôi gửi khi có một lệnh mới hơn rút từ X thấp hơn hoặc bằng: Máy nào phải làm theo lệnh cũ thì cũng phải làm theo lệnh mới.
+- **Giới hạn 16 lệnh.** Muốn có hơn 16 lệnh cùng hiệu lực thì phải bỏ 17 bản, mỗi bản lúc đang phát hành một bản cao hơn lần trước. Khi đó lệnh cũ nhất thôi được gửi. Máy tắt suốt từ trước lệnh đó thường vẫn không sai: bản nó đang chạy cao hơn X của một lệnh còn gửi thì lệnh đó phủ luôn; không cao hơn thì bản đang phát hành đã cao hơn nó, và nó lên bản mới như thường. Nó chỉ ở lại bản xấu khi đúng lúc ấy bản đang phát hành cũng không dùng được trên Máy này.
+
+Trước vòng 3, phần này là hai danh sách: "dấu quay lại" gắn với bản đang mở, và "các bản đang bị rút" theo từng phiên bản. Hai danh sách trả lời hai nửa của cùng một câu hỏi, nên có lúc không cái nào nhắc tới bản Máy đang chạy. Một lệnh rút thay cả hai.
 
 ## 24. Agent phải làm gì
 
-Phần này là hợp đồng cho EDR Agent thật và là việc của `agent-sim`.
+Phần này là hợp đồng cho EDR Agent thật và là việc của `agent-sim`. Mọi quyết định nằm ở ba bảng: sổ (mục 24.1), bảng ưu tiên (mục 24.2) và định nghĩa lần chết (mục 24.4). Mã làm đúng ba bảng đó là đủ; phần chữ chỉ giải thích vì sao.
+
+Viết tắt trong mục này:
+
+| Chữ | Là gì |
+| --- | --- |
+| **R** | Bản đang chạy |
+| **P** | Bản trước, còn trên đĩa |
+| **T** | Bản đang được giao: `version` trong nội dung gần nhất. Có thể rỗng |
+| **Bị rút** | Phép so ở mục 23.3, với các lệnh trong sổ |
+| **Hỏng** | Gói đã làm Máy này chết ba lần (mục 24.4), hoặc công cụ quét đã từ chối nó theo dấu này |
+| **P dùng được** | P còn trên đĩa, không bị rút, chưa chết ba lần |
 
 ### 24.1 Trên đĩa
 
-Bộ nhận diện nằm **ngoài** hai ngăn chương trình của [06.21 mục 8.1](21-nang-cap-agent.md#81-ghi-trên-đĩa), để nâng cấp Agent không làm mất nó. Có tối đa ba thư mục: bản đang dùng, bản ngay trước đó, bản đang dựng. Thư mục chỉ dịch vụ Agent ghi được.
+Bộ nhận diện nằm **ngoài** hai ngăn chương trình của [06.21 mục 8.1](21-nang-cap-agent.md#81-ghi-trên-đĩa), để nâng cấp Agent không làm mất nó. Có tối đa ba thư mục: R, P và bản đang dựng. Thư mục chỉ dịch vụ Agent ghi được.
 
-Sổ của Agent, ghi tệp tạm, `fsync`, rồi đổi tên:
+Sổ là một tệp: ghi tệp tạm, `fsync`, rồi đổi tên. Mọi thay đổi do một sự việc gây ra nằm trong **một lần ghi**.
 
-| Có gì | Để làm gì |
-| --- | --- |
-| Bản đang chạy, bản trước trên đĩa | Mở lại đúng bản sau khi khởi động |
-| `acted_mark` | Dấu lớn nhất trong `mark` và `returns` của nội dung mà bản đang chạy được nạp hay xác nhận theo. Gửi lên trong `Status` |
-| **Các bản không được về**, tối đa 32 mục. Có hai loại: đã rời hoặc đang bị rút, kèm dấu; và đã làm Máy này chết ba lần, kèm mã nội dung | Loại một: không nạp lại theo một quyết định cũ hơn. Nhớ một bản thì không đủ: rời bản 3, rồi rời bản 4, rồi database quay về lúc bản 3 còn phát hành. Loại hai: không thử lại, dù dấu mới (Đ34). Cả hai loại: không bao giờ tự về |
-| Lần lỗi gần nhất: phiên bản, dấu, lý do, đã có `Status` nào mang nó được Ack chưa | Không thử lại cùng quyết định; báo lại trong mỗi `Status`; chưa báo được thì chưa xin nạp (mục 24.2) |
-| **Lần nạp đang làm**, chỉ có từ lúc bảo công cụ quét nạp tới lúc nó trả lời: phiên bản, mã nội dung, `mark`, dấu lớn nhất trong nội dung và dấu lớn nhất trong `returns` **lúc được phép** | Nguồn của `acted_mark` khi nạp xong. Nội dung có thể đã đổi trong lúc nạp, nên phải ghi lại từ trước (mục 24.4) |
-| **Lần đổi gần nhất**, giữ 24 giờ: từ bản nào kèm `acted_mark` của nó, sang bản nào, `mark`, đã ổn chưa, số lần chết đột ngột | Tự về bản trước (mục 24.4) |
-| Số lần chết của bản chưa chạy ổn: phiên bản, mã nội dung, số lần. Giữ tới khi nạp được một bản | Bản mới làm Máy chết ngay lúc nạp thì ba lần là thôi, dù mỗi lần đều xin phép lại (mục 24.4) |
-| Số tệp đã cách ly từ lúc nạp bản đang chạy | `ContentStatus.quarantined`: server đếm được cả khi sự kiện cách ly kẹt trên đường (mục 26.3) |
-| SHA-256 của chứng chỉ CA gốc nhận lúc đăng ký | Biết lần đăng ký sau có phải với cùng server không |
+| Mục trong sổ | Ghi khi nào | Xoá đúng một lúc |
+| --- | --- | --- |
+| **R**: phiên bản, mã nội dung, dấu | Công cụ quét nhận bản mới, hoặc về P. Dấu còn được nâng ở mục 24.2 | R hỏng mà P không dùng được: từ đó chạy không có bộ nhận diện |
+| **P**: như trên | Nạp xong bản mới: R cũ thành P, kèm dấu của nó. R cũ bị rút hay hỏng thì **giữ P đang có** | R đổi mà không phải do nạp bản mới (dòng 2 hoặc 4), hoặc P chính là bản vừa nạp |
+| **Các lệnh rút**, tối đa 16 | Mỗi lần nhận nội dung thì gộp thêm, kể cả khi `version` rỗng | Có lệnh mới hơn với X thấp hơn hoặc bằng. Đầy thì bỏ lệnh có dấu nhỏ nhất |
+| **Dấu lớn nhất từng thấy** | Mỗi lần nhận nội dung, tính cả dấu của các lệnh | Không xoá; chỉ tăng |
+| **Số lần chết theo gói** (phiên bản, mã nội dung), tối đa 32 gói | Mục 24.4, trước khi mở công cụ quét | Gói đó đã chạy yên đủ 8 giờ. Đầy thì bỏ gói có phiên bản thấp nhất, trừ R và P |
+| **Giờ chạy yên** của R, một số duy nhất | Mỗi phút khi R chạy yên | Về 0 khi R đổi, và khi R chết một lần |
+| Cờ **tin được**, của R và của P | R đủ 8 giờ chạy yên | Gói không còn trên đĩa |
+| **Lần lỗi gần nhất**: phiên bản, dấu, lý do, đã có `Status` nào mang nó được Ack chưa | Tải, kiểm hay nạp hỏng; đủ ba lần chết; dòng 7 của mục 24.2 | Được phép nạp một bản |
+| **Lần nạp đang làm**: phiên bản, mã nội dung, `mark`, và dấu lớn nhất trong nội dung **lúc được phép** | Ngay trước khi bảo công cụ quét nạp | Có kết quả, hoặc Agent khởi động lại |
+| **`run_id`**, 16 byte ngẫu nhiên | Sổ chưa có, hoặc Agent khởi động sau một lần chết | Không xoá; chỉ thay. **Dừng sạch thì giữ nguyên** (Đ41) |
+| **Số tệp đã cách ly** từ lúc nạp R | Mỗi tệp cách ly | Về 0 khi R đổi, và khi đăng ký lại |
+| SHA-256 của chứng chỉ CA gốc | Lúc đăng ký | Không xoá; chỉ thay |
 
-Danh sách "không được về" đầy thì bỏ mục loại một có dấu nhỏ nhất; hết loại một mới bỏ loại hai.
-
-**Đăng ký lại với cùng server thì giữ nguyên sổ** (Đ37). Dấu vẫn do server đó cấp nên vẫn so được. Xoá đi thì `acted_mark` về 0, và lệnh quay lại mà Máy đã làm từ tháng trước lại trông như mới: Máy ở bản cao, đúng lúc bản đang phát hành bị tạm dừng, sẽ hạ xuống bản trước dù không ai bảo. Cùng server là khi chứng chỉ cuối của `EnrollResponse.ca_chain_der`, tức CA gốc, giống CA gốc của lần đăng ký trước. Khác thì xoá các dấu, lần lỗi và danh sách, giữ bộ nhận diện: dấu của server cũ không có nghĩa với server mới. Hai giới hạn:
+**Đăng ký lại với cùng server thì giữ nguyên sổ** (Đ37), trừ số tệp đã cách ly. Dấu vẫn do server đó cấp nên vẫn so được. Xoá đi thì dấu của R về 0, và một lệnh rút Máy đã làm theo từ tháng trước lại trông như mới. Cùng server là khi chứng chỉ cuối của `EnrollResponse.ca_chain_der`, tức CA gốc, giống lần đăng ký trước. Khác thì xoá mọi dấu, các lệnh rút và lần lỗi; giữ bộ nhận diện và số lần chết, vì chúng nói về gói và về Máy, không nói về server. Hai giới hạn:
 
 - Đổi CA gốc đúng lúc đăng ký lại thì Agent coi là server khác.
 - Server coi lần đăng ký lại là một Máy mới. Máy mang theo một lỗi đã được cho qua, đúng lúc bản đó đang thử, thì bản bị giữ thêm một lần.
 
 ### 24.2 Có phải đổi không
 
-Xét khi có nội dung mới, khi khởi động xong, và khi hết giờ chờ. `version` là bản được giao, `max` là dấu lớn nhất trong `mark` và `returns`, không tính `withdrawn`.
+Xét lại **mỗi phút**, cùng nhịp với `Status`, và ngay khi: nhận nội dung mới, khởi động xong, hay **một lần nạp vừa có kết quả**. Lý do cuối bắt buộc phải có: nội dung có thể đã đổi trong lúc công cụ quét đang nạp, và không có tin nào tới nữa để nhắc.
 
-**Trước hết, chép `withdrawn` vào danh sách "không được về"**, kể cả khi `version` rỗng. Bản đã có trong danh sách thì lấy dấu lớn hơn. Bỏ qua một mục khi bản đó đang chạy, hoặc là bản trước trên đĩa, mà `acted_mark` của nó không nhỏ hơn dấu của mục: Máy đã nạp nó theo một quyết định mới hơn lần rút, thường là sau khi database quay về bản cũ. Rồi mới xét:
+Trước **mỗi** lần xét, chép nội dung đang giữ vào sổ: gộp các lệnh rút, nâng dấu lớn nhất từng thấy. T chính là R (cùng phiên bản và mã nội dung) thì **nâng dấu của R** lên dấu lớn nhất trong nội dung: server vừa xác nhận Máy nên dùng bản này. Chỉ làm lúc nhận nội dung thì sót: nội dung có thể tới khi bản này còn đang nạp, lúc đó T chưa phải là R, và nạp xong Máy lại rời đúng bản đang được giao.
 
-1. `version` rỗng: xong.
-2. Bằng bản đang chạy: `acted_mark` lấy giá trị lớn hơn giữa nó và `max`. Lần đổi gần nhất còn trong sổ thì dấu của nó thành `mark` vừa nhận, để một lần chết sau đó được báo theo quyết định mới, không theo quyết định cũ mà server đã khép. Xong.
-3. Từng lỗi với bản này thì tuỳ lý do:
-   - `STORAGE`, `PACKAGE_INVALID`: thử lại mỗi giờ, vì đĩa có thể đã dọn, gói có thể đã được nhập lại.
-   - `ENGINE`: đứng yên tới khi có dấu mới.
-   - Đã làm Máy chết ba lần (`CRASH`, còn trong danh sách "không được về"): không thử lại, **dù dấu mới** (Đ34). Dấu mới thì chỉ ghi lại lần lỗi `CRASH` với dấu đó và báo, để trang không hiện Máy này là "đang nạp". Lần lỗi trước đó phải được báo xong đã. Danh sách nhớ bản này cả khi Máy đã nạp tốt một bản khác.
-   - Ngoại lệ cho hai loại sau: Máy đang không có bộ nhận diện nào thì sau 24 giờ thử lại một lần. Lần đó lại hỏng, hay chết dù chỉ một lần, thì chờ 24 giờ nữa.
-4. Cao hơn bản đang chạy: phải đổi. Trừ khi nó là bản đã rời hoặc bị rút trong danh sách, và dấu được giao không lớn hơn dấu đã ghi.
-5. Thấp hơn: chỉ đổi khi có một mục trong `returns` mà bản đang chạy cao hơn `above_version` và `mark` lớn hơn `acted_mark`. Không có thì giữ nguyên.
+Rồi đi từ trên xuống, **dòng nào đúng trước thì làm dòng đó**:
 
-**Chưa báo thì chưa nạp.** Còn một lần lỗi chưa nằm trong `Status` nào được Ack thì Agent tải được nhưng chưa gửi `ContentLoadRequest`. Thiếu luật này thì Máy lỗi lúc mất mạng, nối lại là nạp ngay một bản khác, lần lỗi bị xoá và server không bao giờ biết.
+| # | Khi | Làm |
+| --- | --- | --- |
+| 1 | Đang có lần nạp chưa xong | Chờ. Có kết quả thì xét lại từ đầu |
+| 2 | R **vừa** hỏng trên Máy này: lần chết thứ ba, hoặc công cụ quét vừa thôi nhận R | P dùng được thì về P, không hỏi ai. Không thì chạy không có bộ nhận diện |
+| 3 | T là R | Giữ |
+| 4 | R bị rút, và P dùng được | Về P ngay, không hỏi ai |
+| 5 | T không rỗng, không bị rút, không hỏng; và (không có R, hoặc R bị rút, hoặc T cao hơn R, hoặc cùng số mà khác nội dung) | Tải (mục 24.3), xin phép, nạp T |
+| 6 | Không có R, hoặc R bị rút; và T chỉ vướng vì đã hỏng | Xin nạp lại T với `no_usable = true`. Server cho 24 giờ một lần (mục 26.1) |
+| 7 | Còn lại | Giữ R |
 
-Đổi xong thì `acted_mark` **gán bằng** `max` của nội dung lúc được phép (nằm trong "lần nạp đang làm"), không lấy giá trị lớn hơn với số cũ. Lấy lớn hơn thì Máy bị bỏ bản đang thử đúng lúc nó cầm giấy phép sẽ nạp xong với một dấu đã lớn hơn dấu quay lại, và ở lại bản xấu.
+- **Dòng 2 là một sự việc, không phải một trạng thái.** Nó chỉ đúng trong chính lần ghi sổ tăng số đếm lên ba. Viết thành "số lần chết đã đủ ba" thì bản vừa được thử lại theo dòng 6, đang chạy tốt, bị đuổi ngay.
+- **Dòng 4 đứng trên dòng 5: rời bản xấu là việc phải làm ngay, và không cần gì ngoài Máy** (Đ40). Về P chỉ là đổi thư mục, nên làm được cả khi mất mạng, server đang dừng, đĩa đầy hay gói chưa tải xong. Để dòng 5 lên trước thì các Máy đó ở lại bản xấu dù bản tốt nằm sẵn trên đĩa. Phần lớn trường hợp P chính là T. Không phải thì phút sau dòng 5 nạp T như một lần lên bản thường.
+- **Dòng 4, 5 và 6 cộng lại là chỗ Quay lại và Bỏ tới được mọi Máy.** Không có P thì nạp bản đích; bản đích từng làm Máy này chết thì vẫn xin thử lại nó, vì ở lại bản xấu hay chạy không có gì đều tệ hơn.
+- **Dòng 7 khi T đã làm Máy chết ba lần:** nếu lần lỗi trong sổ chưa nói về T với dấu này thì ghi lại `CRASH` với dấu mới và báo, để trang không hiện Máy này là "đang nạp". Lần lỗi trước đó phải được báo xong đã.
+- `STORAGE`, `PACKAGE_INVALID` không phải là hỏng: dòng 5 vẫn đúng, chỉ là lần tải kế tiếp cách lần lỗi ít nhất một giờ, vì đĩa có thể đã dọn, gói có thể đã được nhập lại. Khởi động lại thì thử ngay.
+- `ENGINE` là hỏng cho tới khi có dấu mới.
 
-Cùng lần ghi đó, danh sách "không được về" đổi theo:
+**Chưa báo thì chưa nạp** (Đ31). Còn một lần lỗi chưa nằm trong `Status` nào được Ack thì Agent tải được nhưng chưa gửi `ContentLoadRequest`. Thiếu luật này thì Máy lỗi lúc mất mạng, nối lại là nạp ngay một bản khác, lần lỗi bị xoá và server không bao giờ biết.
 
-- Đổi xuống theo `returns` thì thêm bản vừa rời, kèm dấu lớn nhất trong `returns` lúc được phép.
-- Bản vừa nạp đang nằm ở loại đã rời hoặc bị rút thì ra khỏi danh sách, vì quyết định cho nạp nó mới hơn lần rút. Nằm ở loại đã làm Máy chết thì vẫn ở đó.
+**Dấu của R sau khi nạp** là dấu lớn nhất trong nội dung **lúc được phép**, lấy từ "lần nạp đang làm". Hai cách khác đều sai:
 
-| Tình huống | Kết quả |
-| --- | --- |
-| Khôi phục database về lúc bản phát hành còn cũ | Máy ở bản cao hơn, không có dấu quay lại mới: giữ nguyên (điểm (d) của spec) |
-| Khôi phục về trước lúc quay lại, bản xấu lại là bản đang phát hành | Máy đã rời nhớ dấu đã rời, nên không nạp lại, dù sau đó nó đã qua mấy bản khác |
-| Người chủ động phát hành lại bản từng bị đánh dấu | Dấu mới lớn hơn dấu đã rời: nạp. Máy từng chết ba lần vì đúng gói đó thì không |
-| Máy tắt lúc bản 3 bị rút, bật lên thì lên thẳng bản 4 | Bản 3 vào danh sách qua `withdrawn`. Bản 4 hỏng thì Máy không tự về bản 3 |
-| Đĩa của Máy về trạng thái cũ sau mỗi lần bật | Sổ và bộ nhận diện cùng cũ, nên Máy tải lại và nạp như lần đầu. Không báo lỗi, không làm bản nào bị giữ |
+- Lấy dấu lúc nạp **xong**: bản đang thử bị bỏ đúng lúc Máy cầm giấy phép, Máy nạp xong với một dấu đã lớn hơn lệnh rút, và ở lại bản xấu.
+- Lấy dấu lớn nhất **từng thấy**: sau khi khôi phục database, Máy nhớ một lệnh rút mà nội dung lúc này không có. Nạp theo nội dung cũ mà ghi dấu của lệnh đó thì lệnh hết tác dụng với Máy này.
+
+| Tình huống | Dòng nào | Kết quả |
+| --- | --- | --- |
+| Khôi phục database về lúc bản phát hành còn cũ | 7 | Máy ở bản cao hơn, không có lệnh rút nào mới: giữ nguyên (điểm (d) của spec) |
+| Khôi phục về trước lúc quay lại, bản xấu lại là bản đang phát hành | 7 | Máy đã rời còn nhớ lệnh rút, dấu của lệnh lớn hơn dấu được giao: không nạp lại, dù sau đó nó đã qua mấy bản khác |
+| Người chủ động phát hành lại bản từng bị rút | 3 hoặc 5 | Dấu mới lớn hơn mọi lệnh: nạp. Máy đang chạy sẵn bản đó thì nâng dấu |
+| Phát hành lại bản đã làm Máy này chết ba lần | 7 | Không nạp, báo `CRASH`. Ở lại bản đang chạy |
+| Bấm Quay lại, mà bản đích từng làm Máy này chết | 4 hoặc 6 | Về P; không có P thì xin thử lại bản đích |
+| Bấm Quay lại, mà Máy đang mất mạng hay đĩa đầy | 4 | Đã nhận lệnh thì về P ngay, không chờ mạng |
+| Đang nạp v3 đang thử, thì có người Quay lại từ v2 về v1 | 1, rồi 4 | Nạp xong v3 thì v2 đã bị rút nên P vẫn là v1. Lệnh đó rút cả v3: về v1 ngay |
+| Máy tắt lúc bản 3 bị rút, bật lên thì lên thẳng bản 4; bản 4 hỏng | 2 | Bản 3 bị rút nên không về. Chạy không có bộ nhận diện, rồi dòng 6 |
+| Lệnh rút tới giữa lúc đang nạp bản đó | 1, rồi 4, 5 hoặc 6 | Nạp xong thì xét lại ngay và rời |
+| Có người bấm phát hành bản cao hơn giữa lúc Máy đang nạp bản thấp hơn vì lệnh rút | 1, rồi 5 | Máy dùng bản thấp hơn vài phút rồi lên bản mới. Chấp nhận: ngắt công cụ quét giữa lúc nạp thì rủi ro hơn |
+| Đĩa của Máy về trạng thái cũ sau mỗi lần bật | 5 | Sổ và bộ nhận diện cùng cũ, nên Máy tải lại và nạp như lần đầu. Không báo lỗi, không làm bản nào bị giữ |
 
 ### 24.3 Tải
 
@@ -1759,41 +1810,48 @@ Cùng lần ghi đó, danh sách "không được về" đổi theo:
 
 Cách hỏi giống [06.21 mục 7.1](21-nang-cap-agent.md#71-agent-hỏi-trước-khi-làm), nhưng chỉ hỏi **một lần**, ngay trước khi thay. Lúc bắt đầu tải thì không hỏi: tải thừa vài tệp không hại gì, và Gateway đã giới hạn lượt tải.
 
-1. Đủ tệp và kiểm xong thì gửi `ContentLoadRequest`. Không có trả lời trong 30 giây, hoặc bị từ chối: giữ bản đang chạy, hỏi lại sau 1, 2, rồi mỗi 5 phút, và hỏi ngay khi có nội dung mới.
-2. Giấy phép dùng được trong 10 phút, trong tiến trình vừa nhận nó. Nhận nội dung mới không còn giao bản đó thì bỏ giấy phép chưa dùng.
-3. Ghi "lần nạp đang làm" vào sổ **trước**, rồi mới bảo công cụ quét nạp thư mục mới. Bản cũ vẫn chạy cho tới khi công cụ quét nhận bản mới.
-4. **Công cụ quét nhận:** một lần ghi sổ làm đủ mọi việc: đổi bản đang chạy và `acted_mark`, ghi "lần đổi gần nhất", xoá "lần nạp đang làm" và lần lỗi, đặt số tệp đã cách ly về 0. Rồi gửi `Status` ngay, không đợi tới phút kế tiếp.
-5. **Công cụ quét từ chối, hoặc quá 10 phút chưa trả lời:** là `ENGINE`. Quá hạn thì Agent khởi động lại nó với bản cũ. Không có hạn này thì Máy bị treo mà Agent vẫn báo về đều, như không có gì xảy ra. Một lần ghi sổ xoá "lần nạp đang làm" và ghi lần lỗi. "Lần đổi gần nhất" của bản đang chạy còn nguyên, nên một lần nạp hỏng không chặn việc nâng cấp Agent.
-6. Chạy ổn 1 phút thì ghi "đã ổn" vào lần đổi đó. Dòng này còn trong sổ đủ 24 giờ, vì phần dưới cần nó.
+1. Đủ tệp và kiểm xong thì gửi `ContentLoadRequest`. `no_usable` là câu trả lời của chính Agent cho "tôi có đang không còn bản nào dùng được không": không có R, hoặc R bị rút theo sổ. Server không tự suy ra được, vì sau khi khôi phục database nó có thể đã quên lệnh rút mà Máy còn nhớ (Đ42).
+2. Không có trả lời trong 30 giây, hoặc bị từ chối: giữ R, hỏi lại sau 1, 2, rồi mỗi 5 phút, và hỏi ngay khi có nội dung mới.
+3. Giấy phép dùng được trong 10 phút, trong tiến trình vừa nhận nó. Nhận nội dung mới không còn giao bản đó thì bỏ giấy phép chưa dùng.
+4. Ghi "lần nạp đang làm" vào sổ **trước**, rồi mới bảo công cụ quét nạp thư mục mới. R vẫn chạy cho tới khi công cụ quét nhận bản mới.
+5. **Công cụ quét nhận:** một lần ghi sổ đổi R, P, số tệp đã cách ly và bỏ "lần nạp đang làm". Gửi `Status` ngay, rồi xét lại mục 24.2.
+6. **Công cụ quét từ chối, tự chết, hoặc quá 10 phút chưa trả lời:** là `ENGINE`. Agent khởi động lại nó với R. Không có hạn này thì Máy bị treo mà Agent vẫn báo về đều, như không có gì xảy ra. Một lần ghi sổ bỏ "lần nạp đang làm" và ghi lần lỗi, rồi xét lại mục 24.2.
 
-**Khởi động lại khi bản mới chưa ổn** (Đ36). Agent khởi động mà sổ còn "lần nạp đang làm", hoặc lần đổi gần nhất chưa "đã ổn":
+**Lần chết: một định nghĩa** (Đ22). Chỉ hai việc sau là một lần chết:
 
-1. Lần chạy trước không để lại dấu dừng sạch thì cộng một vào số lần chết của bản mới. Đủ ba thì làm như `CRASH` ở dưới.
-2. Chạy bản trước, trả `acted_mark` về số đi kèm nó. Bản trước nằm trong danh sách "không được về" thì chạy không có bộ nhận diện.
-3. Thư mục của bản mới giữ lại, không tải lại. Xét lại từ mục 24.2 và **xin phép lại**, với `run_id` mới.
+- Agent khởi động mà lần chạy trước không để lại **dấu dừng sạch** của [06.21 mục 8.4](21-nang-cap-agent.md#84-chạy-thử-bản-mới-quay-về-bản-cũ). Tiến trình Agent chết, Windows sập, hay mất điện.
+- Công cụ quét tự chết khi Agent còn sống và không có lần nạp nào đang làm. Có dòng này vì bộ nhận diện có thể chỉ làm chết công cụ quét khi gặp một loại tệp, vài chục phút sau khi nạp.
 
-Chạy tiếp luôn bản mới thì đỡ một lần nạp, nhưng Máy đang chết đi sống lại sẽ nạp lại mãi mà server không có lần nào để từ chối: người trực bấm Tạm dừng hay Bỏ cũng không tới được nó. Số lần chết sống qua các lần nạp lại **đúng phiên bản và mã nội dung đó**, nếu không thì mỗi lần xin phép lại là đếm lại từ đầu.
+**Dừng sạch không bao giờ là một lần chết**, dù ở giữa lúc nạp hay trong phút đầu. Nó chỉ bỏ "lần nạp đang làm"; bật lên thì chạy R và xét lại mục 24.2. Tắt mở máy bình thường bao nhiêu lần cũng không đổi gì khác trong sổ.
 
-**Tự về bản cũ.** Trong 24 giờ sau khi nạp, Agent đếm số lần **chết đột ngột**. Đủ ba lần, cộng cả hai loại, thì về bản trước, ghi bản vừa bỏ vào danh sách "không được về" và báo `CRASH`:
+| Lần chết xảy ra | Tính cho gói | Ghi trong một lần, **trước khi** mở công cụ quét |
+| --- | --- | --- |
+| Đang có "lần nạp đang làm" | Gói đang nạp | Tăng số lần chết của gói đó, bỏ "lần nạp đang làm", đổi `run_id`. Rồi chạy R và xét lại |
+| Không có, và R chưa "tin được" | R | Tăng số lần chết của R, đặt giờ chạy yên về 0, đổi `run_id`. Đủ ba thì dòng 2 của mục 24.2 nằm trong cùng lần ghi này |
+| Không có, và R đã "tin được" | Không gói nào | Chỉ đổi `run_id` |
 
-- Agent khởi động mà lần chạy trước không để lại **dấu dừng sạch** của [06.21 mục 8.4](21-nang-cap-agent.md#84-chạy-thử-bản-mới-quay-về-bản-cũ). Dấu đó được ghi khi dịch vụ được yêu cầu dừng hay Windows tắt bình thường. Thiếu nó nghĩa là tiến trình Agent chết, Windows sập, hoặc mất điện. Tắt mở máy bình thường bao nhiêu lần cũng không bị tính.
-- Công cụ quét chết khi Agent còn sống. Có dòng này vì bộ nhận diện có thể chỉ làm chết công cụ quét khi gặp một loại tệp, vài chục phút sau khi nạp.
+- Đủ ba lần thì ghi lần lỗi `CRASH`, kèm dấu của R hoặc dấu của "lần nạp đang làm".
+- **Tin được:** gói chạy yên tổng cộng **8 giờ** không có lần chết nào. Cộng dồn qua các lần dừng sạch, đo bằng đồng hồ đơn điệu, không tính lúc Máy ngủ. Đạt rồi thì xoá số lần chết của gói và thôi đếm: từ đó Máy chết là vì chuyện khác. Đo theo lịch thì laptop đóng nắp cả ngày cũng "qua 24 giờ" mà bộ nhận diện chưa chạy được mười phút.
+- Số lần chết **không** về 0 khi nạp được. Nạp được rồi chết sau hai phút là kiểu bản xấu hay gặp nhất, và nó sẽ lặp mãi.
+- Gói đã chết ba lần mà được thử lại theo dòng 6 thì chết thêm **một** lần là thua ngay.
+- Khởi động lại thì **chạy tiếp R**, kể cả khi R vừa nạp vài giây trước (Đ36). Có người bấm Tạm dừng hay Bỏ đúng lúc đó thì nội dung mới tới trong một phút; Máy chết quá nhanh không kịp nhận thì sau tối đa hai lần chết nữa nó tự rời bản đó.
 
-Mất điện ba lần trong 24 giờ đó vì vậy cũng bị tính, dù bản mới không có lỗi: từ trên Máy không phân biệt được với Windows sập. Chấp nhận, vì hai cái sai không ngang nhau. Đếm nhầm thì một Máy dùng bản cũ thêm ít lâu, và ở nhóm thử thì người trực thấy đúng một Máy lỗi rồi bấm Cho đi tiếp. Bỏ sót thì bản làm Windows sập lặp lại ra mọi Máy.
+Mất điện ba lần khi gói chưa chạy yên đủ 8 giờ vì vậy cũng bị tính, dù bản mới không có lỗi: từ trên Máy không phân biệt được với Windows sập. Chấp nhận, vì hai cái sai không ngang nhau. Đếm nhầm thì một Máy dùng bản cũ thêm ít lâu, và ở nhóm thử thì người trực thấy đúng một Máy lỗi rồi bấm Cho đi tiếp. Bỏ sót thì bản làm Windows sập lặp lại ra mọi Máy. Máy lúc nào cũng tắt bằng nút nguồn thì không bao giờ đủ 8 giờ yên, nên cứ ba lần tắt là rời một bản mới.
 
-Trong 24 giờ đó mà công cụ quét ngừng chạy và báo lỗi do bộ nhận diện thì cũng về bản cũ, lý do `ENGINE`. Về bản trước là trả bản đang chạy và `acted_mark` đúng như trước lần đổi, rồi ghi lần lỗi. Đó cũng là một lần đổi, coi như đã ổn: Agent vẫn đếm số lần chết thêm 24 giờ, và không còn bản nào để về nữa.
+Công cụ quét đang chạy R mà báo lỗi do bộ nhận diện thì R hỏng ngay: dòng 2, lý do `ENGINE`.
 
-**Về bản nào.** Bản ngay trước còn trên đĩa, trừ khi nó nằm trong danh sách "không được về": người dùng đã rút nó, hoặc nó đã làm Máy này chết. Không còn bản nào thì Máy chạy **không có bộ nhận diện**, lớp bảo vệ báo `NO_CONTENT`, và sau 24 giờ thử lại một lần. Việc này hiếm nhưng có thật: vừa Quay lại xong mà chính bản được quay lại cũng làm chết Máy.
+**Không còn bản nào.** Máy chạy **không có bộ nhận diện**, lớp bảo vệ báo `NO_CONTENT`, và dòng 6 thử lại bản được giao mỗi 24 giờ. Việc này hiếm nhưng có thật: vừa Quay lại xong mà chính bản được quay lại cũng làm chết Máy.
 
-**Giới hạn.** Máy có đĩa về trạng thái cũ mỗi lần bật thì sổ cũng về trạng thái cũ, nên nó không đếm tới ba được. Bản làm Windows sập trên loại Máy này chỉ lộ ra khi Máy thôi báo về, theo điều kiện "chưa ổn" ở mục 26.4.
+**Giới hạn: sổ không sống qua lần bật.** Máy có đĩa về trạng thái cũ mỗi lần bật thì không đếm tới ba được. Bản làm Windows sập trên loại Máy này chỉ lộ ra khi Máy thôi báo về, theo điều kiện "chưa ổn" ở mục 26.4. Nếu ảnh đĩa của nó không có bộ nhận diện nào thì `no_usable` là `true` mỗi lần bật, và bản hỏng được thử lại 24 giờ một lần.
 
-**Cùng lúc với nâng cấp Agent.** Bản Agent mới đang chạy thử (06.21 mục 8.4) thì không đổi bộ nhận diện, và lần chết lúc đó tính cho bản Agent mới, không tính vào sổ này. Còn "lần nạp đang làm", hoặc lần đổi gần nhất chưa ghi "đã ổn", thì không khởi động lại để nâng cấp. Hai thứ đổi cùng lúc thì không biết thứ nào làm chết Agent.
+**Cùng lúc với nâng cấp Agent.** Bản Agent mới đang chạy thử (06.21 mục 8.4) thì không đổi bộ nhận diện, và lần chết lúc đó tính cho bản Agent mới, không tính vào sổ này. Còn "lần nạp đang làm", hoặc R mới nạp chưa đủ 1 phút, thì không khởi động lại để nâng cấp. Hai thứ đổi cùng lúc thì không biết thứ nào làm chết Agent.
 
 ### 24.5 `agent-sim`
 
-- Bản đang chạy, sổ và thư mục nằm cạnh hàng đợi. "Khởi động lại" như 06.21 mục 8.5.
-- Đếm số tệp và số byte đã tải, để ca 2 trong 100 tệp kiểm được bằng con số.
-- Gói lab chứa `behavior.json`: `ok`; `engine` (từ chối nạp); `hang` (nạp không bao giờ xong, vẫn báo bản cũ); `crash` (tắt ngay khi nạp, sổ còn "lần nạp đang làm"); `early_crash` (chết trong phút đầu, trước khi ghi "đã ổn"); `late_crash` (chết ba lần không để lại dấu dừng sạch, một phút rưỡi sau mỗi lần khởi động); `silent` (báo đã nạp rồi thôi nối); `silent_early` (tắt hẳn trước khi báo); `quarantine:N` (báo cách ly N tệp sau khi nạp, và tăng số tự đếm).
+- R, P, sổ và các thư mục nằm cạnh hàng đợi. "Khởi động lại" như 06.21 mục 8.5, có hai kiểu: dừng sạch và chết.
+- Bảng ở mục 24.2 là **một hàm thuần**: nhận sổ, trả một trong bốn việc (chờ, xin nạp T, về P, chạy không có). Test đi hết các dòng của bảng bằng dữ liệu, không cần chạy Agent.
+- Đếm số tệp và số byte đã tải, để ca 2 trong 100 tệp kiểm được bằng con số. Đồng hồ đo giờ chạy yên tiêm vào được.
+- Gói lab chứa `behavior.json`: `ok`; `engine` (từ chối nạp); `hang` (nạp không bao giờ xong, vẫn báo bản cũ); `crash` (chết ngay khi nạp, sổ còn "lần nạp đang làm"); `early_crash` (chết trong phút đầu sau khi nạp xong); `late_crash` (chết ba lần, một phút rưỡi sau mỗi lần khởi động); `silent` (báo đã nạp rồi thôi nối); `silent_early` (tắt hẳn trước khi báo); `quarantine:N` (báo cách ly N tệp sau khi nạp, và tăng số tự đếm).
 
 ## 25. Hợp đồng
 
@@ -1823,26 +1881,20 @@ Thêm vào [khối của 06.1](01-giao-tiep-agent-server.md), sau phần của [
 
 // Các khai báo mới:
 
-// Nội dung của POLICY_SECTION_CONTENT. version rỗng: không có bản nào để nạp, giữ bản đang chạy; withdrawn thì vẫn phải chép vào sổ.
+// Nội dung của POLICY_SECTION_CONTENT. version rỗng: không có bản nào để nạp; withdrawals thì vẫn phải chép vào sổ và làm theo.
 message ContentTargetV1 {
   string version = 1; // Phiên bản phải dùng, ba số "1.2.0".
   bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte.
   int64 mark = 3; // Dấu của quyết định này (06.20 mục 23.1). Số lớn hơn là quyết định mới hơn. Không phải giờ để tính khoảng.
   uint32 jitter_seconds = 4; // Agent chọn giờ bắt đầu tải ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
-  repeated ContentReturn returns = 5; // Tối đa ba: của bản đang phát hành, bản trước và bản đang thử.
-  repeated ContentWithdrawn withdrawn = 6; // Tối đa 16 bản đang bị rút, lần rút gần nhất trước. Agent không bao giờ tự về một bản trong đó.
+  repeated ContentWithdrawal withdrawals = 5; // Các lệnh rút còn hiệu lực, tối đa 16, mới nhất trước. Agent chép vào sổ và so mọi bản với chúng.
 }
 
-// Một lần người dùng bảo mọi Máy rời các bản cao hơn above_version.
-message ContentReturn {
-  string above_version = 1; // Máy đang chạy bản cao hơn bản này thì phải rời.
-  int64 mark = 2; // Dấu của lần quay lại hoặc lần bỏ. Máy đã theo dấu này rồi thì không theo lại.
-}
-
-// Một phiên bản người dùng đã rút: bị đánh dấu lỗi, hoặc đang thử thì có người bấm Quay lại. Không phải lệnh rời: lệnh rời là ContentReturn.
-message ContentWithdrawn {
-  string version = 1; // Đúng phiên bản này, không phải "cao hơn".
-  int64 mark = 2; // Dấu của lần rút. Máy đã nạp bản này theo quyết định có dấu lớn hơn thì bỏ qua mục này.
+// Một lệnh rút, do một lần bấm Bỏ hoặc Quay lại sinh ra. Bản B mà Máy dùng theo dấu D là bị rút khi B cao hơn above_version và mark
+// lớn hơn D: không được chạy tiếp, không được tự về, không được nạp (06.20 mục 23.3).
+message ContentWithdrawal {
+  string above_version = 1; // Mọi bản cao hơn bản này; rỗng là mọi bản.
+  int64 mark = 2; // Dấu của lần bấm.
 }
 
 // Vì sao một bộ nhận diện không dùng được. Lỗi mạng không nằm ở đây: Agent tự tải lại.
@@ -1851,18 +1903,19 @@ enum ContentFailure {
   CONTENT_FAILURE_PACKAGE_INVALID = 1; // Sai chữ ký số, sai mã băm hoặc không khớp manifest_sha256.
   CONTENT_FAILURE_STORAGE = 2; // Hết chỗ hoặc không ghi được đĩa.
   CONTENT_FAILURE_ENGINE = 3; // Công cụ quét từ chối tệp mẫu, hoặc nạp quá 10 phút chưa xong.
-  CONTENT_FAILURE_CRASH = 4; // Trong lúc nạp hay trong 24 giờ sau đó, Windows, Agent hay công cụ quét chết đột ngột ba lần; đã rời bản này và không thử lại.
+  CONTENT_FAILURE_CRASH = 4; // Windows, Agent hay công cụ quét chết đột ngột ba lần vì gói này trước khi nó chạy yên đủ 8 giờ (06.20 mục 24.4). Tắt máy bình thường không tính.
 }
 
 // Bộ nhận diện của Máy, đi kèm mỗi Status. Mỗi lần gửi là cả trạng thái, nên mất một tin thì tin sau sửa lại.
 message ContentStatus {
   string loaded_version = 1; // Bản đang chạy thật; rỗng là chưa có bản nào.
-  int64 acted_mark = 2; // Số lớn nhất trong mark và returns của nội dung mà bản đang chạy được nạp hay xác nhận theo, không tính withdrawn; 0 là chưa có.
-  string failed_version = 3; // Bản không dùng được gần nhất; rỗng khi không có. Nạp được một bản thì xoá. Chưa có Status nào mang lỗi này được Ack thì Agent chưa xin nạp gì thêm.
+  int64 acted_mark = 2; // Dấu của bản đang chạy: dấu lớn nhất trong nội dung lúc được phép nạp nó, hoặc lúc được giao lại đúng nó; 0 là chưa có.
+  string failed_version = 3; // Bản không dùng được gần nhất; rỗng khi không có. Được phép nạp một bản thì xoá. Chưa có Status nào mang lỗi này được Ack thì Agent chưa xin nạp gì thêm.
   int64 failed_mark = 4; // ContentTargetV1.mark lúc đó, để server nhận ra lỗi của lần trước. Bản đã làm Máy chết mà được giao lại thì là mark mới, dù Agent không thử.
   ContentFailure failure = 5; // Lý do.
   bytes detail = 6; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Kiểu bytes: chuỗi sai UTF-8 không được làm hỏng cả Status.
-  uint32 quarantined = 7; // Số tệp Agent đã cách ly từ lúc nạp bản đang chạy. Sống qua khởi động lại; nạp bản khác thì về 0.
+  uint32 quarantined = 7; // Số tệp Agent đã cách ly từ lúc nạp bản đang chạy. Sống qua khởi động lại; đổi bản hay đăng ký lại thì về 0.
+  int64 seen_mark = 8; // Dấu lớn nhất Agent từng nhận trong một nội dung, kể cả dấu của lệnh rút. Không bao giờ giảm. Server thấy nó lớn hơn mọi dấu đã cấp thì biết database vừa về bản cũ.
 }
 
 // Agent đã tải đủ và kiểm xong, xin thay bản đang chạy. Mỗi lúc chỉ có một tin chờ trả lời.
@@ -1870,7 +1923,8 @@ message ContentLoadRequest {
   uint32 seq = 1; // Agent đếm từ 1 trong mỗi stream.
   string version = 2; // Chép từ ContentTargetV1.
   int64 mark = 3; // Chép từ ContentTargetV1.
-  bytes run_id = 4; // 16 byte ngẫu nhiên, sinh một lần khi tiến trình Agent khởi động. Server đếm số lần chạy đã xin mà không nạp ổn.
+  bytes run_id = 4; // 16 byte ngẫu nhiên, giữ trong sổ. Chỉ đổi khi Agent khởi động lại sau một lần chết; tắt máy bình thường thì giữ nguyên. Server đếm số run_id đã xin mà không có kết quả.
+  bool no_usable = 5; // Agent không còn bản nào dùng được: chưa có bản nào, hoặc bản đang chạy đã bị rút mà không có bản trước. Chỉ khi đó gói từng làm Máy này chết mới được thử lại, 24 giờ một lần.
 }
 
 // Server đã ghi lần xin này. Vắng tin này thì Agent coi như chưa được phép.
@@ -1883,6 +1937,8 @@ message ContentLoadAnswer {
 `ContentStatus` đi trong mỗi `Status`, một phút một lần và ngay khi có đổi. Nhịp một phút từ nay là điều **bắt buộc** của hợp đồng: hôm nay chỉ `agent-sim` tự làm vậy (`holdStatusEvery`), chưa tài liệu nào đòi. Agent gửi thưa hơn 5 phút một lần thì không bao giờ được coi là báo đều, và bản đang thử không tự ra được (mục 26.4). Mỗi lần là cả trạng thái, nên mất một tin hay gửi trùng đều vô hại. Không dùng `applied_digest` của mục policy để biết Máy chạy bản nào: mỗi lần nội dung được giao lại, trường đó bị xoá (điểm (c) của spec), và nó nói Agent đã nhận nội dung chứ không nói công cụ quét đang chạy gì.
 
 `Hello.content_version` có sẵn từ Phase 1, chưa Agent nào điền và server không đọc. Để nguyên như vậy.
+
+Hai dấu trả lời hai câu khác nhau. `acted_mark` nói Máy đang dùng bản của nó theo quyết định nào: so với lệnh rút thì biết nó còn phải rời không (mục 23.3, 28). `seen_mark` nói Máy đã **biết** tới quyết định nào, kể cả khi chưa làm gì theo: nó lớn hơn mọi dấu server đã cấp thì database vừa về bản cũ (mục 27.3).
 
 `quarantined` là số Agent **tự đếm** từ lúc nạp bản đang chạy, giữ trong sổ (mục 24.1). Server cần nó vì sự kiện cách ly đi đường khác với `Status`: đường kia kẹt hay bỏ một lô thì server vẫn biết Máy đã cách ly bao nhiêu tệp.
 
@@ -1945,6 +2001,7 @@ message RequestContentLoadRequest {
   string version = 3; // Chép từ ContentLoadRequest.
   int64 mark = 4; // Như trên.
   bytes run_id = 5; // Như trên.
+  bool no_usable = 6; // Như trên.
 }
 
 message RequestContentLoadResponse {
@@ -1989,7 +2046,7 @@ message ContentRelease {
   uint32 machines = 21; // Số Máy đang được giao bản này.
   uint32 loaded = 22; // Trong đó đã báo đang chạy.
   uint32 failed = 23; // Trong đó báo không nạp được.
-  uint32 silent = 24; // Trong đó chưa ổn: 30 phút nay không báo, vừa nạp chưa đủ 30 phút, hoặc được phép nạp mà vẫn chạy bản khác.
+  uint32 silent = 24; // Trong đó chưa ổn (mục 26.4), kể cả Máy đã gỡ, cài lại hay rời nhóm thử, trừ Máy đã có người cho qua.
   uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử, tính tới khi giữ lại; dừng đếm ở 1.000.
   // Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
   // giờ, hoặc không đang thử.
@@ -1998,6 +2055,7 @@ message ContentRelease {
   uint32 unreviewed_files = 28; // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
   string ended_note = 29; // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
   uint32 not_retrying = 30; // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
+  uint32 unreviewed_lost = 31; // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
 }
 
 message GetContentRolloutRequest {
@@ -2022,7 +2080,7 @@ message ListContentReleasesResponse {
 message ListContentLoadsRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
   string release_id = 2; // Lần phát hành cần xem.
-  string state = 3; // loading, loaded, failed, silent (chưa ổn), hoặc quarantined (có tệp bị cách ly trong lúc thử); rỗng là tất cả.
+  string state = 3; // loading, loaded, failed, silent (chưa ổn), lost (chưa ổn mà đã gỡ, cài lại hay rời nhóm, và chưa ai cho qua), hoặc quarantined (có tệp bị cách ly trong lúc thử); rỗng là tất cả.
   int32 limit = 4; // 1–100, mặc định 50.
   string cursor = 5; // Chép từ next_cursor của trang trước.
 }
@@ -2043,6 +2101,7 @@ message ContentLoad {
   string detail = 6; // Lời của Agent, đã làm sạch.
   google.protobuf.Timestamp changed_at = 7; // Lúc nạp, lỗi, hoặc được phép; vắng khi Máy chưa được phép lần nào.
   uint32 quarantined_files = 8; // Tệp của Máy này đã tính vào giới hạn 10 tệp: số lớn hơn giữa sự kiện nhận được và số Agent tự đếm.
+  bool gone = 9; // Bản cài này đã gỡ, đã được cài lại, hoặc đã rời nhóm thử.
 }
 
 message StartContentReleaseRequest {
@@ -2093,6 +2152,7 @@ message ContinueContentTrialRequest {
   int64 revision = 3; // Như trên.
   uint32 failures_seen = 4; // ContentRelease.unreviewed_failures đang xem.
   uint32 files_seen = 5; // ContentRelease.unreviewed_files đang xem.
+  uint32 lost_seen = 6; // ContentRelease.unreviewed_lost đang xem.
 }
 
 message ContinueContentTrialResponse {
@@ -2170,7 +2230,7 @@ message MachineContent {
 | `POST /api/v1/content-rollout/release-now` `{version, revision, reason, confirm_bad}` | `packages.write` | Như trên; 400 khi lý do không đủ 10–500 ký tự |
 | `POST /api/v1/content-releases/{release_id}/pause` | `packages.write` | 409 `RELEASE_ENDED` |
 | `POST /api/v1/content-releases/{release_id}/resume` `{revision}`, `/drop` `{revision, reason}` | `packages.write` | 409 `RELEASE_ENDED` |
-| `POST /api/v1/content-releases/{release_id}/continue` `{revision, failures_seen, files_seen}` | `packages.write` | 409 `RELEASE_ENDED`; `ROLLOUT_CHANGED` cả khi tình hình đã xấu hơn lúc xem (mục 26.5) |
+| `POST /api/v1/content-releases/{release_id}/continue` `{revision, failures_seen, files_seen, lost_seen}` | `packages.write` | 409 `RELEASE_ENDED`; `ROLLOUT_CHANGED` cả khi tình hình đã xấu hơn lúc xem (mục 26.5) |
 | `POST /api/v1/content-releases/{release_id}/return` `{revision, reason}` | `packages.write` | 409 `NO_PREVIOUS_CONTENT`, `CONTENT_UNAVAILABLE`, `RELEASE_ENDED` |
 | `PUT /api/v1/content-rollout/trial` `{group_id, hours, revision}` | `packages.write` | 400, 404 |
 
@@ -2205,31 +2265,39 @@ ON CONFLICT (agent_id, section) DO UPDATE SET supported = false WHERE p.supporte
 
 ```sql
 -- $1 agent_id, $2 version, $3 dấu quyết định, $4 run_id: chép từ ContentLoadRequest. $5: giờ PostgreSQL đọc đầu giao dịch.
--- Trả một dòng: true là được nạp. Không có dòng nào: quyết định đã đổi, Agent chờ nội dung mới.
+-- $6: ContentLoadRequest.no_usable, Agent nói nó không còn bản nào dùng được.
+-- Trả một dòng: true là được nạp. Không có dòng nào: chưa được, Agent giữ nguyên và một phút sau xét lại.
 INSERT INTO content_load AS l (release_id, agent_id, state, mark, run_id, attempts, first_asked_at, asked_at, failure, failed_at)
 SELECT pick.release_id, a.agent_id, CASE WHEN n.tries > 3 THEN 'failed' ELSE 'loading' END, pick.mark, $4, n.tries, $5, $5,
        CASE WHEN n.tries > 3 THEN 'no_answer' END, CASE WHEN n.tries > 3 THEN $5::timestamptz END
 FROM agent a
 /* mục 23.2 */
 LEFT JOIN content_load o ON o.release_id = pick.release_id AND o.agent_id = a.agent_id -- Lần cho phép trước.
+CROSS JOIN LATERAL (SELECT o.state IS NOT DISTINCT FROM 'failed'
+  AND (o.failure IN ('crash', 'no_answer') OR (o.failure = 'engine' AND o.mark >= pick.mark)) AS broken) b -- Gói này đã hỏng trên Máy này. Dấu mới không xoá chuyện đó, trừ khi công cụ quét chỉ từ chối nạp.
 CROSS JOIN LATERAL (SELECT CASE
-  WHEN o.state = 'failed' AND o.failure = 'no_answer' THEN 4 -- Máy đã chết lặng ở lần phát hành này. Cho đi tiếp không bắt nó chết thêm ba lần nữa.
-  WHEN o.mark IS DISTINCT FROM pick.mark THEN 1 -- Lần đầu, hoặc quyết định mới: đếm lại từ đầu.
-  WHEN o.run_id = $4 THEN o.attempts -- Hỏi lại vì mất câu trả lời: vẫn là một lần.
-  ELSE LEAST(o.attempts + 1, 4) END AS tries) n -- Quá ba lần chạy khác nhau mà không lần nào có kết quả thì thôi cho phép.
+  WHEN b.broken THEN 3 -- Thử lại đúng một lần: chết lần nữa là thôi.
+  WHEN o.mark IS DISTINCT FROM pick.mark OR o.attempts = 0 THEN 1 -- Lần đầu, quyết định mới, hoặc lần trước đã có kết quả: đếm lại từ đầu.
+  WHEN o.run_id = $4 THEN o.attempts -- Cùng một quãng chạy: hỏi lại vì mất câu trả lời, hay vì Máy vừa tắt bình thường.
+  ELSE LEAST(o.attempts + 1, 4) END AS tries) n -- Ba quãng chạy liền chết mà không báo được gì thì thôi cho phép.
 WHERE a.agent_id = $1 AND a.lifecycle IN ('active', 'lost') AND c.version = $2 AND pick.mark = $3
+  -- Gói đã hỏng thì chỉ Máy không còn đường nào khác mới được thử lại, 24 giờ một lần. Mốc cũ nằm ở tương lai (đồng hồ vừa được chỉnh lùi) thì cho luôn.
+  AND (NOT b.broken OR ($6 AND NOT ($5::timestamptz >= o.asked_at AND $5::timestamptz < o.asked_at + interval '24 hours')))
 ON CONFLICT (release_id, agent_id) DO UPDATE SET
   state = EXCLUDED.state, mark = EXCLUDED.mark, run_id = EXCLUDED.run_id, attempts = EXCLUDED.attempts, asked_at = EXCLUDED.asked_at,
   failure = COALESCE(EXCLUDED.failure, l.failure), -- Lỗi cũ còn đó tới khi có người cho qua.
-  -- Chết lặng mà trước đó chưa lỗi, hoặc lỗi vì lý do khác: là lỗi mới, dù lỗi cũ đã được cho qua.
-  failed_at = CASE WHEN EXCLUDED.failure IS DISTINCT FROM l.failure THEN COALESCE(EXCLUDED.failed_at, l.failed_at) ELSE l.failed_at END,
-  acknowledged = l.acknowledged AND (EXCLUDED.failure IS NULL OR EXCLUDED.failure IS NOT DISTINCT FROM l.failure)
+  -- Chết lặng mà trước đó chưa lỗi, lỗi vì lý do khác, hay đã chạy được rồi: là lỗi mới, dù lỗi cũ đã được cho qua.
+  failed_at = CASE WHEN EXCLUDED.failure IS DISTINCT FROM l.failure OR l.ran_since_failure THEN COALESCE(EXCLUDED.failed_at, l.failed_at) ELSE l.failed_at END,
+  acknowledged = l.acknowledged AND (EXCLUDED.failure IS NULL OR (EXCLUDED.failure IS NOT DISTINCT FROM l.failure AND NOT l.ran_since_failure)),
+  ran_since_failure = l.ran_since_failure AND EXCLUDED.failure IS NULL
 RETURNING state = 'loading'
 ```
 
-Đếm theo `run_id`, không đếm theo số lần hỏi: câu trả lời bị mất thì Agent hỏi lại, và đó vẫn là một lần. Máy xin nạp, chết, rồi bật lại là một `run_id` mới; lần thứ tư thì bị từ chối và bản này có một Máy lỗi `no_answer`. Đây là lớp thứ hai cho trường hợp Agent chết sớm tới mức không tự đếm được.
+Đếm theo `run_id`, tức là theo **quãng chạy**, không theo số lần hỏi: câu trả lời bị mất thì Agent hỏi lại, và đó vẫn là một quãng. Máy xin nạp, chết, rồi bật lại là một quãng mới; quãng thứ tư thì bị từ chối và bản này có một Máy lỗi `no_answer`. Đây là lớp thứ hai cho trường hợp Agent chết sớm tới mức không tự đếm được. Tắt máy bình thường thì `run_id` giữ nguyên (Đ41), nên tắt mở bao nhiêu lần lúc đang nạp cũng vẫn là một quãng.
 
-Đã bị ghi `no_answer` thì trong lần phát hành đó Máy không được phép nữa, **dù có dấu mới** (Đ34): Cho đi tiếp là cho những Máy khác thử tiếp, không phải bắt Máy này chết thêm ba lần. Nó chờ bản khác, và trang nói rõ (mục 26.5).
+**Gói đã hỏng trên Máy này** là khi dòng của Máy đang `failed` vì `crash`, `no_answer`, hoặc vì `engine` với dấu không nhỏ hơn dấu lúc này. Khi đó Máy không được phép nữa, **dù có dấu mới** (Đ34): Cho đi tiếp là cho những Máy khác thử tiếp, không phải bắt Máy này chết thêm ba lần. Nó chờ bản khác, và trang nói rõ (mục 26.5). `engine` thì dấu mới là được thử lại, vì công cụ quét từ chối không làm hại Máy.
+
+Một ngoại lệ, và chỉ một: Agent nói nó **không còn bản nào dùng được** (`no_usable`). Khi đó câu trên cho nạp lại, 24 giờ một lần tính từ lần cho phép trước, và chết thêm một quãng là thôi tới 24 giờ sau. Nhờ vậy mọi lời từ chối đều có đường ra bằng thời gian. Máy còn bản dùng được thì ở yên với bản đó, nên không cần ngoại lệ. Server tin lời Agent ở đây được: nói dối thì Máy chỉ tự nạp lại một gói đã ký, đúng bản đang được giao cho nó.
 
 Với Máy chưa tới mức đó, bộ đếm về 0 khi có dấu quyết định mới, và khi Máy báo được **bất kỳ** kết quả nào: đã nạp, hoặc lỗi. Báo được thì không còn là trường hợp chết lặng, và từ đó Agent tự đếm (mục 24.4). Phải là ngay khi báo, không đợi nó sống thêm nửa giờ: Máy có đĩa về trạng thái cũ mỗi lần bật, mỗi lần chỉ bật vài phút, sẽ bị chặn ở lần thứ tư và làm một bản tốt bị giữ.
 
@@ -2241,19 +2309,19 @@ Câu này không khoá `content_rollout`. Có người bấm Tạm dừng đúng
 
 ```sql
 -- Chạy ngay sau khi Status được nhận là mới hơn, trong giao dịch đã khoá dòng agent.
--- $1 agent_id; $2 bản đang chạy, '' là chưa có, NULL là Status không có phần content; $3 acted_mark; $4 quarantined; $5 giờ nhận của Status.
+-- $1 agent_id; $2 bản đang chạy, '' là chưa có, NULL là Status không có phần content; $3 content_mark: dấu của bản đang chạy; $4 quarantined;
+-- $5 giờ nhận của Status; $6 seen_mark: dấu lớn nhất Máy từng thấy.
 -- Trả số tệp cách ly thêm từ Status trước, để chuyển cho câu kế tiếp.
 WITH cu AS MATERIALIZED ( -- Trạng thái ngay trước câu này.
   SELECT content_version, content_quarantined, content_at, content_steady_from,
          LEAST($4::bigint, 100000)::int AS quarantined -- Agent gửi uint32, cột là integer: số lớn hơn thì ghi 100.000, không để câu này lỗi và chặn cả bên đọc agent.status.
   FROM agent_status_report WHERE agent_id = $1
 )
-UPDATE agent_status_report s SET content_version = $2, content_mark = $3, content_quarantined = cu.quarantined,
+UPDATE agent_status_report s SET content_version = $2, content_mark = $3, content_seen = $6, content_quarantined = cu.quarantined,
   content_at = CASE WHEN $2::text IS NOT NULL THEN $5::timestamptz END,
   content_steady_from = CASE
     WHEN $2::text IS NULL THEN NULL
-    WHEN cu.content_version = $2 AND cu.content_steady_from <= cu.content_at
-      AND $5::timestamptz - cu.content_at BETWEEN interval '0' AND interval '5 minutes' THEN cu.content_steady_from -- Vẫn cùng bản, không hụt tin: quãng báo đều kéo dài thêm.
+    WHEN cu.content_version = $2 AND $5::timestamptz - cu.content_at BETWEEN interval '0' AND interval '5 minutes' THEN cu.content_steady_from -- Vẫn cùng bản, không hụt tin: quãng báo đều kéo dài thêm.
     ELSE $5 END -- Đổi bản, vừa mất mạng, hay đồng hồ vừa lùi: tính lại từ đầu.
 FROM cu WHERE s.agent_id = $1
 RETURNING COALESCE(CASE
@@ -2267,8 +2335,8 @@ RETURNING COALESCE(CASE
 
 ```sql
 -- $1 agent_id, $2 bộ nhận diện đang chạy, $3 giờ nhận của Status (received_at), không phải giờ xử lý, $4 số câu trước vừa trả.
-INSERT INTO content_load AS l (release_id, agent_id, state, mark, first_asked_at, asked_at, loaded_at, quarantined)
-SELECT r.release_id, a.agent_id, 'loaded', r.mark, $3, $3, $3, $4
+INSERT INTO content_load AS l (release_id, agent_id, state, mark, first_asked_at, asked_at, loaded_at, ran_since_failure, quarantined)
+SELECT r.release_id, a.agent_id, 'loaded', r.mark, $3, $3, $3, true, $4
 FROM agent a
 /* mục 23.2 */
 JOIN content_release r ON r.stage <> 'ended' AND r.version = $2
@@ -2279,8 +2347,9 @@ WHERE a.agent_id = $1
 ON CONFLICT (release_id, agent_id) DO UPDATE SET
   state = 'loaded', loaded_at = COALESCE(l.loaded_at, EXCLUDED.loaded_at),
   attempts = 0, -- Đã có kết quả nên lần chạy này không phải chết lặng. Chết sau đó thì Agent tự đếm (mục 24.4).
+  ran_since_failure = true, -- Từ đây, hỏng lần nữa là một lỗi mới (câu sau).
   quarantined = LEAST(l.quarantined + EXCLUDED.quarantined, 100000) -- Cộng dồn, nên Agent đếm lại từ 0 thì số cũ không mất. Trần để cộng mãi cũng không tràn integer.
-WHERE l.state <> 'loaded' OR l.attempts > 0 OR EXCLUDED.quarantined > 0 -- Không đổi gì thì không ghi.
+WHERE l.state <> 'loaded' OR NOT l.ran_since_failure OR l.attempts > 0 OR EXCLUDED.quarantined > 0 -- Không đổi gì thì không ghi.
 ```
 
 ```sql
@@ -2289,10 +2358,10 @@ WHERE l.state <> 'loaded' OR l.attempts > 0 OR EXCLUDED.quarantined > 0 -- Khôn
 -- nối lại. Lỗi của lần phát hành khác thì bỏ qua, dù Máy vẫn báo lại mỗi phút. Chưa có dòng thì thêm: tải hỏng hay sai chữ ký xảy
 -- ra trước khi xin phép nạp.
 INSERT INTO content_load AS l (release_id, agent_id, state, mark, first_asked_at, asked_at, failed_at, failure, detail)
-SELECT r.release_id, a.agent_id, 'failed', $3, $6, $6, $6, $4, $5
+SELECT r.release_id, a.agent_id, 'failed', LEAST($3, r.mark), $6, $6, $6, $4, $5 -- Dấu lớn hơn dấu đang có là của một quyết định mà database đã quên (mục 27.3).
 FROM agent a
 /* mục 23.2 */
-JOIN content_release r ON r.stage <> 'ended' AND r.version = $2 AND $3 BETWEEN r.first_mark AND r.mark
+JOIN content_release r ON r.stage <> 'ended' AND r.version = $2 AND $3 >= r.first_mark
 WHERE a.agent_id = $1
   AND (r.stage <> 'trial' OR tg.group_id IS NOT NULL
        OR EXISTS (SELECT 1 FROM content_load x WHERE x.release_id = r.release_id AND x.agent_id = a.agent_id))
@@ -2302,10 +2371,11 @@ ON CONFLICT (release_id, agent_id) DO UPDATE SET
   mark = GREATEST(l.mark, EXCLUDED.mark),
   attempts = CASE WHEN l.mark > EXCLUDED.mark THEN l.attempts ELSE 0 END, -- Máy còn nói được thì không phải trường hợp chết lặng.
   failure = EXCLUDED.failure, detail = EXCLUDED.detail,
-  -- Lỗi mới: trước đó chưa lỗi, hoặc lỗi vì lý do khác, hoặc đã chạy được bản này rồi mới hỏng. Lỗi mới thì chưa ai cho qua, dù
-  -- lỗi cũ của Máy này đã được cho qua. Cùng lý do mà chưa lần nào chạy được thì vẫn là lỗi người ta đã xem.
-  acknowledged = l.acknowledged AND l.state <> 'loaded' AND l.failure IS NOT DISTINCT FROM EXCLUDED.failure,
-  failed_at = CASE WHEN l.state = 'loaded' OR l.failure IS DISTINCT FROM EXCLUDED.failure THEN EXCLUDED.failed_at ELSE l.failed_at END
+  -- Lỗi mới: trước đó chưa lỗi, hoặc lỗi vì lý do khác, hoặc đã báo chạy được bản này sau lần lỗi trước. Lỗi mới thì chưa ai cho
+  -- qua, dù lỗi cũ của Máy này đã được cho qua. Không nhìn state: Máy xin nạp lại là state thôi loaded (review vòng 3, dòng 7).
+  acknowledged = l.acknowledged AND NOT l.ran_since_failure AND l.failure IS NOT DISTINCT FROM EXCLUDED.failure,
+  failed_at = CASE WHEN l.ran_since_failure OR l.failure IS DISTINCT FROM EXCLUDED.failure THEN EXCLUDED.failed_at ELSE l.failed_at END,
+  ran_since_failure = false
 WHERE l.failure IS DISTINCT FROM EXCLUDED.failure OR l.mark < EXCLUDED.mark OR (l.mark = EXCLUDED.mark AND l.state <> 'failed') -- Đã ghi rồi thì thôi.
 ```
 
@@ -2315,9 +2385,11 @@ WHERE l.failure IS DISTINCT FROM EXCLUDED.failure OR l.mark < EXCLUDED.mark OR (
 - lý do khác lần trước: người trực cho qua `storage`, sau đó Máy báo `crash`; hoặc
 - Máy đã chạy được bản này rồi mới hỏng, dù cùng lý do với lần trước.
 
-Cùng lý do mà từ lúc đó Máy chưa lần nào chạy được bản này thì vẫn là lỗi người ta đã xem (Đ18). Lỗi `no_answer` do server tự ghi ở mục 26.1 theo cùng luật.
+Cùng lý do mà từ lúc đó Máy chưa lần nào chạy được bản này thì vẫn là lỗi người ta đã xem (Đ18). Giới hạn: một Máy báo `storage` và `package_invalid` luân phiên thì mỗi lần đổi là một lỗi mới, và bản bị giữ lại mỗi lần; người trực sửa Máy đó, hoặc bấm Phát hành ngay. "Đã chạy được" là một cột riêng, `ran_since_failure`: bật khi Máy báo đang chạy bản này, tắt khi ghi một lỗi. Không đọc nó từ `state`: Máy xin nạp lại thì `state` đã thành `loading`, và lỗi sau đó trông như chưa từng chạy được. Lỗi `no_answer` do server tự ghi ở mục 26.1 theo cùng luật.
 
-Phiên bản sai khuôn, lý do lạ thì không ghi phần đó và tăng số đo; phần còn lại của `Status` vẫn được áp. Lý do lạ của Agent mới hơn thì ghi `other`. `detail` làm sạch và cắt như `detail` của policy. `acted_mark` lớn hơn cả giờ server cộng 2 ngày lẫn `last_mark` thì ghi NULL và tăng số đo: đó là Agent hỏng, và nhận nó thì dấu kế tiếp bị đẩy xa vào tương lai. Phải so với `last_mark` nữa, vì dấu cấp lúc đồng hồ PostgreSQL chạy nhanh là dấu thật của server; bỏ nó thì mất dấu hiệu database cũ ở mục 27.3.
+Lỗi mang dấu lớn hơn dấu đang có vẫn được nhận, và ghi theo dấu đang có. Dấu đó là của một quyết định cấp sau bản sao database, và lỗi thì vẫn là lỗi của đúng gói này.
+
+Phiên bản sai khuôn, lý do lạ thì không ghi phần đó và tăng số đo; phần còn lại của `Status` vẫn được áp. Lý do lạ của Agent mới hơn thì ghi `other`. `detail` làm sạch và cắt như `detail` của policy. `acted_mark` hay `seen_mark` lớn hơn cả giờ server cộng 2 ngày lẫn `last_mark` thì ghi NULL cho cột đó và tăng số đo: đó là Agent hỏng, và nhận nó thì dấu kế tiếp bị đẩy xa vào tương lai. Phải so với `last_mark` nữa, vì dấu cấp lúc đồng hồ PostgreSQL chạy nhanh là dấu thật của server; bỏ nó thì mất dấu hiệu database cũ ở mục 27.3.
 
 ### 26.3 Đếm tệp bị cách ly
 
@@ -2359,16 +2431,23 @@ FULL JOIN (SELECT agent_id, failed_at, acknowledged, quarantined, quarantined_ok
       WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')) l USING (agent_id)
 ```
 
-Câu này là **định nghĩa duy nhất** của "chưa ai cho qua", mỗi Máy một dòng. Ba chỗ dùng nó: kết luận ở mục 26.4, nút Cho đi tiếp ở mục 26.5, và hai con số trên trang:
+Câu này là **định nghĩa duy nhất** của "chưa ai cho qua", mỗi Máy một dòng. Ba chỗ dùng nó: kết luận ở mục 26.4, nút Cho đi tiếp ở mục 26.5, và ba con số trên trang. Số thứ ba là các Máy **chưa ổn mà không chờ được tin gì nữa**, theo mục 26.4:
 
 ```sql
--- ContentRelease.unreviewed_failures và unreviewed_files của bản đang thử. Trang hiện hai số này và gửi lại nguyên ở Cho đi tiếp.
-SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files FROM (
+-- ContentRelease.unreviewed_failures, unreviewed_files và unreviewed_lost của bản đang thử. $1: giờ PostgreSQL. Trang hiện ba số này
+-- và gửi lại nguyên ở Cho đi tiếp.
+SELECT n.failures, n.files, t.lost FROM (
+  SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files FROM (
 /* mục 26.3 */
-) n
+  ) x
+) n CROSS JOIN (
+  SELECT count(*) AS lost FROM (
+/* mục 26.4, từng Máy thử */
+  ) y WHERE y.lost AND NOT y.written_off
+) t
 ```
 
-Trang gửi lại hai số này khi bấm Cho đi tiếp. Mỗi chỗ tự đếm một kiểu thì có lúc trang hiện 1 lỗi mà server đếm 2, và nút đó luôn trả `ROLLOUT_CHANGED`, bấm bao nhiêu lần cũng vậy.
+Trang gửi lại ba số này khi bấm Cho đi tiếp. Mỗi chỗ tự đếm một kiểu thì có lúc trang hiện 1 lỗi mà server đếm 2, và nút đó luôn trả `ROLLOUT_CHANGED`, bấm bao nhiêu lần cũng vậy.
 
 Không lọc theo vòng đời của Máy (Đ39). Máy hỏng rồi được cài lại là chuyện hay gặp nhất sau một bản xấu; lỗi của nó mà biến mất thì bản đó tự ra và không ai xem.
 
@@ -2378,14 +2457,20 @@ Máy có sẵn bản này từ lần thử trước thì số đang có chỉ l�
 
 Lượt quét chạy mỗi 15 giây trong một giao dịch đã khoá `content_rollout`:
 
-1. Đọc giờ, rồi kéo các giờ nhận nằm ở tương lai về lúc này:
+1. Đọc giờ, rồi sửa các mốc nằm ở tương lai:
 
    ```sql
-   -- Bước 1 của lượt quét. $1: giờ PostgreSQL. Giờ nhận nằm ở tương lai là ghi lúc đồng hồ PostgreSQL nhanh. Để yên thì khi giờ thật đi
-   -- tới đó, một Máy đã chết trông như vừa báo về.
-   UPDATE agent_status_report SET received_at = LEAST(received_at, $1),
-     content_at = CASE WHEN content_at > $1 THEN $1 ELSE content_at END -- Không dùng LEAST: nó đổi NULL thành $1. Quãng báo đều thì Status kế tiếp tự tính lại (mục 26.2).
-   WHERE received_at > $1::timestamptz + interval '1 minute' OR content_at > $1::timestamptz + interval '1 minute'
+   -- Bước 1 của lượt quét. $1: giờ PostgreSQL. Giờ nhận nằm ở tương lai là ghi lúc đồng hồ PostgreSQL nhanh. Không biết thật ra Máy báo lúc nào,
+   -- nên coi như nửa giờ nay chưa nghe gì: để yên, hay kéo về đúng lúc này, thì một Máy đã chết trông như vừa báo. Máy còn sống báo lại trong vài phút.
+   UPDATE agent_status_report SET received_at = LEAST(received_at, $1::timestamptz - interval '31 minutes'),
+     content_at = CASE WHEN content_at > $1 THEN $1::timestamptz - interval '31 minutes' ELSE content_at END, -- Không dùng LEAST: nó đổi NULL thành một giờ có thật.
+     content_steady_from = CASE WHEN content_steady_from > $1 THEN $1::timestamptz - interval '31 minutes' ELSE content_steady_from END -- Status kế tiếp cách quá 5 phút nên quãng báo đều tự tính lại.
+   WHERE received_at > $1::timestamptz + interval '1 minute' OR content_at > $1::timestamptz + interval '1 minute';
+   -- Đồng hồ nhảy tới rồi về ngay giữa hai lượt quét thì mục 27.4 không thấy, mà Máy xin nạp đúng lúc đó trông như "vừa được phép" cả ngày.
+   UPDATE content_load SET asked_at = LEAST(asked_at, $1),
+     loaded_at = CASE WHEN loaded_at > $1 THEN $1 ELSE loaded_at END, written_off_at = CASE WHEN written_off_at > $1 THEN $1 ELSE written_off_at END
+   WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')
+     AND GREATEST(asked_at, loaded_at, written_off_at) > $1::timestamptz + interval '1 minute';
    ```
 
 2. Xét đồng hồ nhảy và dịch vụ vừa dừng lâu (mục 27.4). Phải sau bước 1: đường áp `Status` ghi `agent_status_report` rồi mới ghi `content_load`, nên lượt quét cũng phải theo thứ tự đó. Làm ngược thì khoá chéo.
@@ -2400,6 +2485,7 @@ Lượt quét chạy mỗi 15 giây trong một giao dịch đã khoá `content_
      JOIN content_load l ON l.release_id = t.release_id AND l.loaded_at IS NOT NULL
      JOIN agent_status_report s ON s.agent_id = l.agent_id
      WHERE t.stage = 'trial' AND s.content_version = t.version
+       AND s.content_mark >= t.first_mark -- Dấu nhỏ hơn: tin ghi lúc mất mạng, khi Máy còn dùng bản này theo một lần phát hành trước.
        AND s.content_at >= t.waiting_since -- Status server nhận trước lần bấm mà nay mới đọc tới thì chưa chứng minh Máy còn chạy bản này.
    ) x
    WHERE r.stage = 'trial' AND r.clock_from IS NULL AND x.first_loaded IS NOT NULL
@@ -2411,14 +2497,42 @@ Lượt quét chạy mỗi 15 giây trong một giao dịch đã khoá `content_
    ```sql
    -- Giữ bản đang thử lại. $1 giờ PostgreSQL, $2 lý do câu kết luận vừa trả.
    UPDATE content_release SET held_at = $1, held_reason = $2,
-     -- Lý do restored: không biết đã thử thật bao lâu, nên Cho đi tiếp là thử lại từ đầu, như mục 27.4. Để nguyên thì cả quãng từ
-     -- lúc sao lưu tới giờ được tính là đã thử. waiting_since thì Cho đi tiếp tự đặt lại.
-     clock_from = CASE WHEN $2 = 'restored' AND clock_from IS NOT NULL THEN $1 ELSE clock_from END
+     -- Lý do restored: không biết đã thử thật bao lâu, nên Cho đi tiếp là thử lại từ đầu, tính từ lúc có Máy báo đang chạy bản này, như
+     -- mục 27.4. Để nguyên thì cả quãng từ lúc sao lưu tới giờ được tính là đã thử. waiting_since thì Cho đi tiếp tự đặt lại.
+     clock_from = CASE WHEN $2 = 'restored' THEN NULL ELSE clock_from END
    WHERE stage = 'trial'
    ```
 
 5. Xét phiên bản mới nhất và lời nhắc 7 ngày (mục 30).
 6. Ghi `last_sweep_at`.
+
+Kết luận dựa trên **một câu hỏi cho từng Máy thử**: đã nói được gì tốt về nó chưa. Câu này là định nghĩa duy nhất; con số trên trang và nút Cho đi tiếp cũng đọc từ nó:
+
+```sql
+-- Mỗi dòng là một Máy đã được phép nạp bản đang thử và chưa báo lỗi, kèm một câu trả lời duy nhất: đã nói được gì tốt về nó chưa.
+-- $1: giờ PostgreSQL. Câu kết luận, con số trên trang và nút Cho đi tiếp đều đọc từ đây. Không lọc theo vòng đời: gỡ hay cài lại một
+-- Máy đã chết lặng không làm bản này tốt lên.
+SELECT x.agent_id, x.unsure, x.unsure AND x.gone AS lost, -- lost: chưa ổn, mà cũng không chờ được tin gì nữa.
+       x.gone AND x.written_off_at IS NOT NULL AND NOT (x.running AND x.content_at > x.written_off_at) AS written_off, -- Người đã biết và cho qua. Sau đó nó lại báo đang chạy bản này thì xét lại.
+       -- Đang chạy bản này ngay lúc này, và đã báo đều ít nhất 10 phút. Tin cũ gửi bù sau khi mất mạng không đủ điều kiện, nên tin báo lỗi nằm sau nó kịp tới.
+       NOT x.unsure AND x.present AND x.state = 'loaded' AND x.content_at >= $1::timestamptz - interval '5 minutes'
+         AND x.content_at >= x.content_steady_from + interval '10 minutes' AS healthy
+FROM (
+  SELECT l.agent_id, l.state, l.written_off_at, s.content_at, s.content_steady_from,
+         s.content_version IS NOT DISTINCT FROM tr.version AS running,
+         a.lifecycle IN ('active', 'lost') AS present, -- Bản cài còn dùng.
+         a.lifecycle NOT IN ('active', 'lost') OR tg.group_id IS NULL AS gone, -- Đã gỡ, đã cài lại, hoặc đã rời nhóm thử.
+         COALESCE(s.received_at < $1::timestamptz - interval '30 minutes', true) -- Chưa ổn: nửa giờ nay không có tin nào,
+           OR $1 < GREATEST(l.asked_at, l.loaded_at) + interval '30 minutes' -- hoặc vừa được phép hay vừa nạp,
+           OR s.content_version IS DISTINCT FROM tr.version AS unsure -- hoặc được phép nạp mà không chạy bản này.
+  FROM agent a
+/* mục 23.2 */
+  JOIN content_load l ON l.release_id = tr.release_id AND l.agent_id = a.agent_id AND l.state IN ('loading', 'loaded')
+  LEFT JOIN agent_status_report s ON s.agent_id = a.agent_id
+) x
+```
+
+Câu kết luận:
 
 ```sql
 -- $1 giờ PostgreSQL vừa đọc sau khi khoá content_rollout.
@@ -2426,36 +2540,21 @@ Lượt quét chạy mỗi 15 giây trong một giao dịch đã khoá `content_
 WITH cur AS (
   SELECT r.*, r.clock_from + make_interval(hours => r.trial_hours) AS deadline FROM content_release r
   WHERE r.stage = 'trial' AND r.held_at IS NULL AND r.paused_at IS NULL
-), loads AS (
-  SELECT l.state IN ('loading', 'loaded') AS counted, -- Đã được phép nạp và chưa báo lỗi.
-         -- Chưa nói được gì tốt về Máy này: nửa giờ nay không có tin nào,
-         COALESCE(s.received_at < $1::timestamptz - interval '30 minutes', true)
-           OR $1 < GREATEST(l.asked_at, l.loaded_at) + interval '30 minutes' -- hoặc vừa được phép hay vừa nạp,
-           OR (tg.group_id IS NOT NULL AND s.content_version IS DISTINCT FROM tr.version) AS unsure, -- hoặc còn trong nhóm thử mà không chạy bản này.
-         -- Đang chạy bản này ngay lúc này, và đã báo đều ít nhất 10 phút. Tin cũ gửi bù sau khi mất mạng không đủ điều kiện, nên tin báo lỗi nằm sau nó kịp tới.
-         l.state = 'loaded' AND s.content_version = tr.version AND s.content_at >= $1::timestamptz - interval '5 minutes'
-           AND s.content_at >= s.content_steady_from + interval '10 minutes' AS steady
-  FROM agent a
-/* mục 23.2 */
-  JOIN content_load l ON l.release_id = tr.release_id AND l.agent_id = a.agent_id
-  LEFT JOIN agent_status_report s ON s.agent_id = a.agent_id
-  WHERE a.lifecycle IN ('active', 'lost') -- Bản cài đã gỡ hay bị thay thì không xét.
 ), facts AS (
-  SELECT count(*) FILTER (WHERE counted) AS total,
-         count(*) FILTER (WHERE counted AND unsure) AS unsure,
-         count(*) FILTER (WHERE steady AND NOT unsure) AS healthy
-  FROM loads
+  SELECT count(*) AS total, count(*) FILTER (WHERE unsure) AS unsure, count(*) FILTER (WHERE healthy) AS healthy FROM (
+/* mục 26.4, từng Máy thử */
+  ) t WHERE NOT (lost AND written_off) -- Người đã biết Máy này không còn xét được.
 ), fresh AS ( -- Chưa ai cho qua: cùng câu với hai con số trên trang.
   SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files FROM (
 /* mục 26.3 */
   ) n
 )
 SELECT CASE
-  -- Máy thử đang theo một quyết định mà database không có: database vừa quay về bản cũ (mục 27.3).
+  -- Máy thử đã thấy một dấu mà database không có: database vừa quay về bản cũ (mục 27.3). Đã thấy, không cần đã làm theo.
   WHEN EXISTS (SELECT 1 FROM agent a
 /* mục 23.2 */
                JOIN agent_status_report s ON s.agent_id = a.agent_id
-               WHERE s.content_mark > ro.last_mark AND a.lifecycle IN ('active', 'lost')
+               WHERE s.content_seen > ro.last_mark AND a.lifecycle IN ('active', 'lost')
                  AND (tg.group_id IS NOT NULL OR EXISTS (SELECT 1 FROM content_load l WHERE l.release_id = tr.release_id AND l.agent_id = a.agent_id))) THEN 'restored'
   WHEN fresh.failures > 0 THEN 'load_failed'
   WHEN fresh.files > 10 THEN 'quarantine'
@@ -2472,23 +2571,30 @@ LEFT JOIN package_catalog k ON k.kind = 'content' AND k.version = cur.version AN
 
 **Điều kiện để tự ra**, xét khi đã hết giờ thử, cả ba phải đúng:
 
-1. Có ít nhất một Máy thử **khoẻ**: đang chạy bản mới, có tin trong 5 phút gần nhất, đã báo đều ít nhất 10 phút tới tận lúc này, và đã qua 30 phút kể từ khi nạp.
+1. Có ít nhất một Máy thử **khoẻ**: đang chạy bản mới, có tin trong 5 phút gần nhất, đã báo đều ít nhất 10 phút tới tận lúc này, và đã qua 30 phút kể từ khi nạp. Phải là bản cài còn dùng: Máy đã gỡ vài phút trước không chứng minh được gì (Đ43).
 2. Số Máy **chưa ổn** dưới 2, hoặc không quá 20% số Máy đã được phép nạp.
 3. Gói còn trong kho.
 
-**Chưa ổn** là một trong ba điều:
+**Chưa ổn** là một trong ba điều, với mọi Máy đã được phép nạp mà chưa báo lỗi, **dù nay nó ở nhóm nào và bản cài còn hay không**:
 
 - 30 phút nay không có `Status` nào. Xét **lúc này**, không xét "từng báo sau khi nạp": bản xấu có thể chỉ làm chết Máy sau vài giờ, và chín Máy báo đều rồi cùng chết thì không được coi là chín Máy tốt.
 - Vừa được phép hay vừa nạp, chưa đủ 30 phút. Hai Máy nạp sát giờ hết thử rồi chết ngay cũng chưa ai biết gì về chúng.
-- Còn trong nhóm thử, đã được phép nạp, mà vẫn chạy bản khác. Công cụ quét treo lúc nạp thì trông đúng như vậy. Máy vừa rời nhóm thử mà chạy bản khác thì không tính.
+- Đã được phép nạp, mà vẫn chạy bản khác. Công cụ quét treo lúc nạp thì trông đúng như vậy.
+
+**Gỡ, cài lại hay chuyển nhóm một Máy không làm bản này tốt lên** (Đ39). Ví dụ: 10 Máy thử, 9 Máy chết lặng sau khi nạp. Bộ phận hỗ trợ cài lại cả 9. Chín bản cài cũ chuyển sang đã gỡ; nếu bỏ chúng ra khỏi phép tính thì còn 1 Máy tốt trên 1 Máy, và bản làm chết 9 Máy tự ra cả tổ chức. Vì vậy chúng vẫn là chưa ổn. Chỉ có một cách bỏ qua: bản bị giữ sau 24 giờ, người trực thấy "9 Máy đã gỡ hoặc rời nhóm lúc chưa ổn" và bấm **Cho đi tiếp**. Lần bấm ghi `written_off_at` cho đúng 9 Máy đó. Về sau một Máy trong số ấy lại báo đang chạy bản này thì nó được xét như mọi Máy khác.
 
 **Vì sao đòi báo đều 10 phút.** Lỗi của một Máy có thể đã xảy ra mà server chưa biết: nằm chờ trong Redpanda, hoặc còn trên Máy vì mất mạng. Lúc mọi thứ chạy lại, tin tốt cũ tới trước tin báo lỗi, và một lượt quét chen vào giữa sẽ cho bản xấu ra. Agent gửi `Status` theo đúng thứ tự, và topic `agent.status` có một partition. Vì vậy một Máy đã báo đều 10 phút tới tận lúc này thì mọi tin cũ hơn của nó, và của các Máy khác đã tới server trước đó, đều đã được đọc. Sau này tăng số partition của topic đó thì phải xét lại chỗ này.
 
 **Bản tốt có bị kẹt không.** Máy thử duy nhất mất mạng 3 phút trong mỗi 12 phút thì bản vẫn ra trong 20 phút sau khi hết giờ thử. Máy thử duy nhất không bao giờ báo đều nổi 10 phút thì sau 24 giờ bản bị giữ kèm cảnh báo, không kẹt im lặng.
 
-**Đồng hồ thử** chạy từ lúc Máy đầu tiên báo đã nạp (Q21), và chỉ tin một Máy đang chạy bản đó **và** đã có tin nhận sau lần bấm. Bấm thử lại một bản mà vài Máy đang chạy sẵn thì tin cuối cùng của một Máy đã tắt có thể còn nằm chờ; đọc nó sau lần bấm mà cho đồng hồ chạy thì bản có thể ra khi chưa Máy nào thật sự chạy đủ giờ.
+**Đồng hồ thử** chạy từ lúc Máy đầu tiên báo đã nạp (Q21), và chỉ tin một Máy đang chạy bản đó, có tin nhận **sau** lần bấm, và mang dấu của lần phát hành này. Bấm thử lại một bản mà vài Máy đang chạy sẵn thì có hai loại tin cũ:
 
-`received_at` và `content_at` là giờ PostgreSQL lúc server **nhận** `Status` lần đầu (`ReserveUplink`), không phải lúc Agent Management đọc nó. Vì vậy tin cũ của một Máy đã chết, đọc bù sau khi dịch vụ chạy lại, không làm Máy đó trông như còn sống.
+- Tin cuối của một Máy đã tắt, còn nằm chờ trong Redpanda: giờ nhận trước lần bấm.
+- Tin Máy ghi lúc mất mạng, tới server sau lần bấm: dấu vẫn là dấu của lần thử trước, vì Máy chưa biết quyết định mới.
+
+Đọc một trong hai mà cho đồng hồ chạy thì bản có thể ra khi chưa Máy nào thật sự chạy đủ giờ.
+
+`received_at` và `content_at` là giờ PostgreSQL lúc server **nhận** `Status` lần đầu (`ReserveUplink`), không phải lúc Agent Management đọc nó. Vì vậy tin cũ của một Máy đã chết, đọc bù sau khi dịch vụ chạy lại, không làm Máy đó trông như còn sống. Tin nhận lúc đồng hồ PostgreSQL chạy nhanh thì mang một giờ ở tương lai; bước 1 coi như nửa giờ nay chưa nghe gì từ Máy đó, không coi là vừa báo.
 
 | Lý do giữ | Câu trên trang |
 | --- | --- |
@@ -2514,7 +2620,7 @@ Mỗi đường phát hành là một chuỗi câu dựng sẵn, trong một gia
 | Quay lại bản trước | Câu ở mục 27.2, rồi (d) với `origin = 'return'` | Cấp mới |
 | Chạy tiếp bản đang phát hành | (g) | Cấp mới |
 
-Đường nào cũng kết thúc bằng hai câu ở mục 23.3 rồi câu tăng `revision` ở mục 23.1.
+Đường nào cũng kết thúc bằng câu ở mục 23.3 rồi câu tăng `revision` ở mục 23.1.
 
 (a) Bản đang thử thôi thử:
 
@@ -2592,26 +2698,36 @@ Ví dụ của Đ28: bản 2 đang phát hành, bản 1 là bản trước. Bắ
 
 **Cho đi tiếp**, trong một giao dịch:
 
-1. Ghi nhận đúng những gì người bấm đã thấy. Trang gửi kèm số lỗi và số tệp đang hiện:
+1. Ghi nhận đúng những gì người bấm đã thấy. Trang gửi kèm số lỗi, số tệp, và số Máy đã gỡ hoặc rời nhóm lúc chưa ổn:
 
    ```sql
-   -- Nút Cho đi tiếp, sau khi đã khoá content_rollout. $1, $2: unreviewed_failures và unreviewed_files mà trang đang hiện.
-   -- Trả ok, số lỗi, số tệp. ok = false thì chưa ghi gì: tình hình đã xấu hơn, giao dịch dừng với ROLLOUT_CHANGED.
+   -- Nút Cho đi tiếp, sau khi đã khoá content_rollout. $1 giờ PostgreSQL; $2, $3, $4: unreviewed_failures, unreviewed_files và
+   -- unreviewed_lost mà trang đang hiện.
+   -- Trả ok và ba số lúc này. ok = false thì chưa ghi gì: tình hình đã xấu hơn, giao dịch dừng với ROLLOUT_CHANGED.
    WITH x AS MATERIALIZED ( -- Ảnh chụp. Chỉ ghi nhận đúng những gì đếm được ở đây: lỗi tới sau đó vẫn giữ bản lại.
    /* mục 26.3 */
+   ), y AS MATERIALIZED (
+     SELECT agent_id FROM (
+   /* mục 26.4, từng Máy thử */
+     ) t WHERE t.lost AND NOT t.written_off
    ), n AS MATERIALIZED (
-     SELECT f.failures, f.files, f.failures <= $1::bigint AND f.files <= $2::bigint + 10 AS ok -- Máy thử vẫn chạy bản này nên số tệp nhích lên từng chút; thêm tới 10 tệp thì không bắt xem lại.
+     SELECT f.failures, f.files, g.lost,
+            f.failures <= $2::bigint AND g.lost <= $4::bigint
+              AND f.files <= $3::bigint + 10 AS ok -- Máy thử vẫn chạy bản này nên số tệp nhích lên từng chút; thêm tới 10 tệp thì không bắt xem lại.
      FROM (SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files FROM x) f
+     CROSS JOIN (SELECT count(*) AS lost FROM y) g
    ), loads AS (
      UPDATE content_load l SET quarantined_ok = GREATEST(l.quarantined_ok, x.quarantined),
-       acknowledged = l.acknowledged OR (x.new_failure AND l.failed_at = x.failed_at) -- Lỗi mới vừa thay lỗi trong ảnh chụp thì chưa ai thấy.
-     FROM x, n WHERE n.ok AND l.agent_id = x.agent_id AND l.release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')
-       AND (x.new_failure OR x.quarantined > l.quarantined_ok)
+       acknowledged = l.acknowledged OR (x.new_failure AND l.failed_at = x.failed_at), -- Lỗi mới vừa thay lỗi trong ảnh chụp thì chưa ai thấy.
+       written_off_at = CASE WHEN y.agent_id IS NOT NULL THEN $1::timestamptz ELSE l.written_off_at END
+     FROM x LEFT JOIN y USING (agent_id) CROSS JOIN n
+     WHERE n.ok AND l.agent_id = x.agent_id AND l.release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')
+       AND (x.new_failure OR x.quarantined > l.quarantined_ok OR y.agent_id IS NOT NULL)
    ), files AS (
      UPDATE content_trial_file q SET acknowledged = true
      FROM n WHERE n.ok AND NOT q.acknowledged AND q.release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')
    )
-   SELECT ok, failures, files FROM n
+   SELECT ok, failures, files, lost FROM n
    ```
 
    `ok = false` thì dừng với `ROLLOUT_CHANGED`, trang tải lại và hiện con số mới. Ghi nhận bằng cờ chứ không so giờ lỗi với giờ bấm: lỗi ghi lúc đồng hồ nhanh một ngày sẽ giữ bản lại mãi.
@@ -2627,7 +2743,7 @@ Ví dụ của Đ28: bản 2 đang phát hành, bản 1 là bản trước. Bắ
    WHERE stage = 'trial'
    ```
 
-3. Chạy hai câu ở mục 23.3 và câu tăng `revision`.
+3. Chạy câu ở mục 23.3 và câu tăng `revision`.
 
 **Máy nào thử lại.** Dấu mới cho Máy bị `engine`, `storage`, `package_invalid` thử lại. Máy đã chết ba lần (`crash`) hoặc không trả lời ba lần (`no_answer`) thì **không** (Đ34). `ContentRelease.not_retrying` là số Máy đó: dòng `content_load` của bản này có `state = 'failed'` và `failure` là một trong hai lý do ấy. Trang ghi ở hộp xác nhận (mục 33). Nhóm thử chỉ có toàn Máy như vậy thì không còn Máy nào chạy bản này, nên bản không tự ra được và sẽ bị giữ lần nữa: `silent` khi quá giờ thử 24 giờ, hoặc `not_loaded` khi sau 24 giờ đồng hồ thử vẫn chưa chạy. Người trực đã xem và vẫn muốn ra thì bấm **Phát hành ngay**.
 
@@ -2642,14 +2758,15 @@ Ví dụ của Đ28: bản 2 đang phát hành, bản 1 là bản trước. Bắ
 | **Phát hành** | Phiên bản có trong danh mục (`FOR SHARE`), cao hơn bản đang phát hành và cao hơn bản đang thử | Có nhóm thử: thành Đang thử, chép nhóm và số giờ lúc đó vào dòng; bản đang thử cũ thành `superseded`. Không có nhóm thử: ra mọi Máy, trang đã nhắc trước khi bấm |
 | **Phát hành ngay** | Như trên, và nhận cả chính bản đang thử hay đang bị giữ. Lý do 10–500 ký tự | Ra mọi Máy với dấu mới. Là chính bản đang thử thì dòng đó ghi lại nút, lý do, giờ và người của lần bấm này; ai bấm cho thử thì còn trong kiểm toán |
 | **Cho đi tiếp** | Bản đang bị giữ | Mục 26.5 |
-| **Bỏ bản này** | Bản đang thử, kể cả đang bị giữ hay tạm dừng | Đánh dấu lỗi. Máy thử đã nạp về bản đang phát hành. Chưa phát hành bản nào thì chúng ở lại bản này tới lần phát hành hay lần thử sau (mục 23.3). Lời người bấm để lại nằm ở `ended_note`, không đè lý do của lần phát hành. Câu lệnh ở dưới bảng |
+| **Bỏ bản này** | Bản đang thử, kể cả đang bị giữ hay tạm dừng | Đánh dấu lỗi. Lệnh rút của lần bấm làm Máy thử đã nạp phải rời (mục 24.2). Chưa phát hành bản nào, và trên đĩa không có bản trước, thì chúng ở lại bản này tới lần phát hành hay lần thử sau. Lời người bấm để lại nằm ở `ended_note`, không đè lý do của lần phát hành. Câu lệnh ở dưới bảng |
 | **Nhóm thử, thời gian thử** | Nhóm đang dùng, không phải nhóm gốc; 1–72 giờ | Áp dụng từ lần phát hành kế tiếp. Bản đang thử giữ nhóm và số giờ của nó. `revision` cũng tăng, nên người đang mở hộp Phát hành thấy nhóm thử mới trước khi bấm |
 
-Phát hành và Phát hành ngay chạy các câu theo bảng ở mục 26.5. Bỏ thì cấp dấu, chạy câu này, rồi hai câu ở mục 23.3 và câu tăng `revision`:
+Phát hành và Phát hành ngay chạy các câu theo bảng ở mục 26.5. Bỏ thì cấp dấu, chạy câu này, rồi câu ở mục 23.3 và câu tăng `revision`:
 
 ```sql
 -- Bỏ bản đang thử. $1 giờ PostgreSQL, $2 dấu vừa cấp, $3 lời người bấm, NULL khi không ghi.
-UPDATE content_release SET stage = 'ended', ended_at = $1, ended_reason = 'dropped', bad_at = $1, return_mark = $2, ended_note = $3,
+UPDATE content_release SET stage = 'ended', ended_at = $1, ended_reason = 'dropped', bad_at = $1, ended_note = $3,
+  withdraw_mark = $2, withdraw_above = (SELECT version FROM content_release WHERE stage = 'released'), -- Lệnh rút: rời mọi bản cao hơn bản đang phát hành. Chưa phát hành bản nào thì NULL: rời mọi bản.
   held_at = NULL, held_reason = NULL, paused_at = NULL, paused_reason = NULL
 WHERE stage = 'trial' -- Không đổi dòng nào thì trả RELEASE_ENDED.
 ```
@@ -2674,7 +2791,7 @@ SELECT EXISTS (SELECT 1 FROM content_rollout WHERE trial_group_id = $1) -- Nhóm
 **Quay lại bản trước**, trong một giao dịch:
 
 1. Khoá dòng danh mục của bản trước. Không còn thì `CONTENT_UNAVAILABLE`; không có bản trước thì `NO_PREVIOUS_CONTENT`.
-2. Cấp dấu R. Bản đang phát hành kết thúc với `returned`, `bad_at`, `return_mark = R`. Dòng của bản trước kết thúc với `replaced`. Bản đang thử kết thúc với `stopped`, `return_mark = R`, không có `bad_at`, và trở lại kho.
+2. Cấp dấu M. Bản đang phát hành kết thúc với `returned`, `bad_at`, và mang lệnh rút "mọi bản cao hơn bản trước, dấu M". Dòng của bản trước kết thúc với `replaced`. Bản đang thử kết thúc với `stopped`, không có `bad_at`, và trở lại kho; nó cao hơn bản trước nên lệnh rút đó phủ luôn nó.
 
    ```sql
    -- Rời bản đang phát hành để quay lại bản trước. $1 giờ PostgreSQL, $2 dấu vừa cấp, $3 lý do. Kết thúc cả ba dòng đang mở, kể cả
@@ -2683,15 +2800,16 @@ SELECT EXISTS (SELECT 1 FROM content_rollout WHERE trial_group_id = $1) -- Nhóm
      ended_reason = CASE stage WHEN 'released' THEN 'returned' WHEN 'previous' THEN 'replaced' ELSE 'stopped' END,
      bad_at = CASE WHEN stage = 'released' THEN $1::timestamptz END, -- Chỉ bản đang phát hành bị chê; bản đang thử chỉ dừng lại.
      ended_note = CASE WHEN stage = 'released' THEN $3::text END,
-     return_mark = CASE WHEN stage = 'previous' THEN return_mark ELSE $2::bigint END, -- Máy thử đang chạy bản dừng thử cũng phải rời.
+     withdraw_mark = CASE WHEN stage = 'released' THEN $2::bigint END, -- Lệnh rút: rời mọi bản cao hơn bản trước, kể cả bản đang thử vừa dừng.
+     withdraw_above = CASE WHEN stage = 'released' THEN (SELECT version FROM content_release WHERE stage = 'previous') END,
      held_at = NULL, held_reason = NULL, paused_at = NULL, paused_reason = NULL
    WHERE stage <> 'ended'
    ```
 
-3. Thêm dòng mới cho phiên bản của bản trước bằng câu (d) ở mục 26.5, `origin = 'return'`, dấu R, khoảng chờ 0. Từ đây không còn bản trước nào, cho tới lần phát hành sau. Lý do của người bấm nằm ở `reason` của dòng này, và ở `ended_note` của bản vừa rời.
-4. Chạy hai câu ở mục 23.3 và câu tăng `revision`.
+3. Thêm dòng mới cho phiên bản của bản trước bằng câu (d) ở mục 26.5, `origin = 'return'`, dấu M, khoảng chờ 0. Từ đây không còn bản trước nào, cho tới lần phát hành sau. Lý do của người bấm nằm ở `reason` của dòng này, và ở `ended_note` của bản vừa rời.
+4. Chạy câu ở mục 23.3 và câu tăng `revision`.
 
-Máy chưa từng nhận bản xấu thì đang ở đúng bản này, không phải làm gì. Bấm quay lại hai lần liền thì lần sau bị từ chối vì không còn bản trước.
+Máy chưa từng nhận bản xấu thì đang ở đúng bản này, không phải làm gì. Máy đang chạy bản xấu thì rời nó, **kể cả khi bản đích từng làm Máy này chết**: về bản trước trên đĩa, không có thì thử lại bản đích (Đ40). Bấm quay lại hai lần liền thì lần sau bị từ chối vì không còn bản trước.
 
 **Lúc không quay lại được.** Kho chỉ giữ bản đang phát hành, bản trước và bản đang thử (Q17), nên nút này tắt khi: mới phát hành bản đầu tiên; vừa Quay lại xong; bản đầu tiên bị dừng rồi bị thay (mục 26.5); hoặc gói của bản trước không còn trong kho. Ba lúc đầu thì chỉ còn cách phát hành một bản cao hơn. Lúc cuối thì nhập lại đúng tệp đó rồi bấm. Trong khi chờ, **Tạm dừng** vẫn chặn được Máy chưa nhận.
 
@@ -2708,7 +2826,7 @@ UPDATE content_rollout SET resumed_at = $1,
   last_mark = GREATEST(last_mark, (extract(epoch FROM $1::timestamptz) * 1000)::bigint) + 3600000; -- Vượt mọi dấu đã cấp sau bản sao, kể cả khi máy chủ mới chậm hơn một giờ.
 UPDATE content_release SET held_at = COALESCE(held_at, $1), held_reason = COALESCE(held_reason, 'restored'), -- Có thể đã bị bỏ sau lúc sao lưu.
   -- Không biết đã thử thật bao lâu, nên Cho đi tiếp là thử lại từ đầu, như mục 27.4. Bản đã bị giữ sẵn trong bản sao cũng vậy.
-  clock_from = CASE WHEN clock_from IS NOT NULL THEN $1::timestamptz END
+  clock_from = NULL
 WHERE stage = 'trial';
 UPDATE content_release SET paused_at = $1, paused_reason = 'restored' WHERE stage = 'released' AND paused_at IS NULL; -- Có thể đã bị quay lại sau lúc sao lưu.
 -- Lần xin dở của bản sao không còn nói gì về Máy lúc này. Lỗi và số tệp cách ly đã biết thì phải giữ.
@@ -2720,15 +2838,18 @@ DELETE FROM content_load WHERE state = 'loading' AND quarantined = 0;
 | --- | --- | --- |
 | Bản sao cũ hơn: sau đó đã phát hành bản 3 | Bản 2 tạm dừng. Máy ở bản 3 giữ nguyên, trang ghi "Cao hơn bản đang phát hành". Administrator phát hành lại bản 3 | Như bên trái, nhưng Máy còn ở bản 1 tiếp tục lên bản 2 |
 | Sau bản sao đã quay lại từ bản 3 về bản 2 | Bản 3 tạm dừng, người xem rồi bấm Quay lại lần nữa | Bản 3 lại được giao. Máy **đã rời** bản 3 thì không nạp lại. Máy chưa từng có bản 3 thì nạp: đó là quyết định mới nhất mà cả server và Máy đó biết |
-| Sau bản sao đã bỏ bản 3 đang thử | Bị giữ lại, lý do `restored` | Máy thử nào đã theo quyết định bỏ thì báo `acted_mark` lớn hơn mọi dấu server đã cấp; lượt quét thấy và giữ lại. Chưa Máy thử nào biết quyết định đó thì bản 3 **có thể tự ra mọi Máy** |
+| Sau bản sao đã bỏ bản 3 đang thử | Bị giữ lại, lý do `restored` | Máy thử nào đã **nhận** quyết định bỏ thì báo `seen_mark` lớn hơn mọi dấu server đã cấp, dù nó chưa kịp làm theo; lượt quét thấy và giữ lại. Chưa Máy thử nào biết quyết định đó thì bản 3 **có thể tự ra mọi Máy** |
+| Sau bản sao đã rút bản 4; một Máy đã nhận lệnh, chưa rời được vì không còn bản trước trên đĩa | Bản 2 tạm dừng. Bấm Chạy tiếp thì nó mang dấu mới hơn lệnh rút, và Máy lên được bản 2 | Server giao bản 2 với dấu cũ hơn lệnh rút mà Máy nhớ, nên Máy không nhận: nó **ở lại bản 4** tới khi có người chạy lệnh, hoặc bấm một nút có cấp dấu |
 | Sau bản sao có Máy nạp bản đang thử | Bị giữ lại; bấm Cho đi tiếp thì thử lại đủ giờ | Máy đó báo lại trong một phút |
 | Máy tiến xa hơn rồi bản sao mới hơn được nạp lại | Dấu trong bản sao mới hơn lớn hơn dấu Máy đang theo thì Máy theo; không thì giữ nguyên | Như bên trái |
 
-**Giờ thử tính lại từ đầu** (Đ38). Bản sao lấy lúc 09:00, sau khi thử được 1 giờ; khôi phục lúc 20:00. Mốc `clock_from` trong bản sao nói bản này đã thử từ 08:00, tức là đã 12 giờ, trong khi không ai biết sau 09:00 chuyện gì đã xảy ra. Lệnh dời `clock_from` về lúc khôi phục, nên Cho đi tiếp là thử đủ giờ lại từ lần bấm. Áp dụng cả cho bản đã bị giữ sẵn trong bản sao, vì lý do cũ của nó cũng có thể đã được xem rồi bị bỏ. Quên chạy lệnh mà lượt quét tự thấy (`restored` ở mục 26.4) thì câu giữ lại cũng dời mốc như vậy.
+**Giờ thử tính lại từ đầu** (Đ38). Bản sao lấy lúc 09:00, sau khi thử được 1 giờ; khôi phục lúc 20:00. Mốc `clock_from` trong bản sao nói bản này đã thử từ 08:00, tức là đã 12 giờ, trong khi không ai biết sau 09:00 chuyện gì đã xảy ra. Lệnh **xoá** `clock_from`, nên Cho đi tiếp là thử đủ giờ lại, tính từ lúc có Máy báo đang chạy bản này. Áp dụng cả cho bản đã bị giữ sẵn trong bản sao, vì lý do cũ của nó cũng có thể đã được xem rồi bị bỏ. Quên chạy lệnh mà lượt quét tự thấy (`restored` ở mục 26.4) thì câu giữ lại cũng xoá mốc như vậy.
+
+**Nhắc sau khi khôi phục.** Bản đang phát hành bị tạm dừng tới khi có người bấm Chạy tiếp, và không có hạn nào tự mở nó. Trang Gói cập nhật vì vậy ghi rõ "Đang tạm dừng vì database vừa được khôi phục. Xem rồi bấm Chạy tiếp" (mục 33), và Máy cài mới trong lúc đó nhận bản trước.
 
 Chỉ dấu của **Máy thử** mới giữ được bản đang thử. Máy ngoài nhóm thử báo dấu lớn thì chỉ có log và số đo: nếu không, một Máy bị chiếm quyền ở đâu đó chặn được mọi lần phát hành.
 
-`command restored` giữ lại mọi lỗi và số tệp cách ly đã biết trong bản sao: Máy từng lỗi mà đang xin nạp dở thì dòng của nó về `failed`, không bị xoá. Nó cũng không xoá dấu quay lại nào: Máy đã theo dấu đó thì không theo lần nữa, còn Máy chưa theo thì vẫn phải rời bản xấu.
+`command restored` giữ lại mọi lỗi và số tệp cách ly đã biết trong bản sao: Máy từng lỗi mà đang xin nạp dở thì dòng của nó về `failed`, không bị xoá. Nó cũng không xoá lệnh rút nào: Máy đã rời thì không có gì phải làm nữa, còn Máy chưa rời thì vẫn phải rời bản xấu.
 
 Người dùng đã chọn cùng nguyên tắc cho **nâng cấp Agent** (Q37, 30/12/2026): khôi phục xong thì khoá, chờ Administrator xác nhận. Hai việc xác nhận đặt cạnh nhau ở trang Gói cập nhật.
 
@@ -2744,7 +2865,7 @@ Mỗi tiến trình so hai đồng hồ: giờ PostgreSQL trôi bao nhiêu và �
 ```sql
 -- Lượt quét chạy các câu này khi thấy đồng hồ PostgreSQL nhảy (mục 27.4). $1: giờ PostgreSQL lúc này.
 UPDATE content_rollout SET resumed_at = $1;
-UPDATE content_release SET waiting_since = $1, clock_from = CASE WHEN clock_from IS NOT NULL THEN $1::timestamptz END -- Không biết đã thử thật bao lâu, nên thử lại từ đầu.
+UPDATE content_release SET waiting_since = $1, clock_from = NULL -- Không biết đã thử thật bao lâu, nên thử lại từ đầu, tính từ lúc có Máy báo đang chạy bản này.
 WHERE stage = 'trial';
 UPDATE content_release SET -- Mốc ở tương lai thì kéo về lúc này. Không dùng LEAST: nó đổi NULL thành $1.
   held_at = CASE WHEN held_at > $1 THEN $1 ELSE held_at END,
@@ -2753,15 +2874,18 @@ UPDATE content_release SET -- Mốc ở tương lai thì kéo về lúc này. Kh
   effective_from = CASE WHEN effective_from > $1 THEN $1 ELSE effective_from END -- Để yên thì Máy còn dùng bản cũ được tính quá hạn muộn một ngày.
 WHERE stage <> 'ended';
 UPDATE content_load SET asked_at = $1, loaded_at = CASE WHEN loaded_at IS NOT NULL THEN $1::timestamptz END,
+  written_off_at = CASE WHEN written_off_at > $1 THEN $1 ELSE written_off_at END,
   first_asked_at = LEAST(first_asked_at, $1::timestamptz) -- Mốc đếm tệp cách ly chỉ được kéo về, không đẩy tới: đẩy tới là bỏ sót tệp.
 WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial');
 ```
+
+`clock_from` bị xoá chứ không dời: đồng hồ thử chạy lại từ tin đầu tiên của một Máy **sau** lúc nhảy, để một Máy đã chết trước đó không làm nó chạy.
 
 Mọi mốc nằm ở tương lai đều được kéo về, gồm cả lúc bị giữ và lúc tạm dừng. Thiếu một mốc thì công thức ở mục 26.5 cho ra một quãng đứng **âm**, và Cho đi tiếp rút ngắn giờ thử thay vì dời nó. `GREATEST(…, 0)` ở câu đó là lớp chặn thứ hai, cho lúc chưa lượt quét nào kịp chạy.
 
 `resumed_at` tính lại hai mốc giữ lại: `not_loaded` đợi thêm một giờ, `silent` đợi lại đủ 24 giờ, để dịch vụ dừng lâu không làm một bản bị giữ oan ngay khi chạy lại. Đồng hồ nhanh một ngày rồi được chỉnh lại thì thử lại từ đầu hai lần, tức là ra mọi Máy muộn hơn chứ không bao giờ sớm hơn.
 
-**Không phát hiện được:** đồng hồ PostgreSQL nhảy tới đúng lúc không tiến trình Agent Management nào chạy. Khi đó thời gian thử có thể ngắn hơn đã đặt. Vẫn phải có một Máy thử báo đều 10 phút, và số Máy chưa ổn không quá 20%.
+**Không phát hiện được:** đồng hồ PostgreSQL nhảy tới đúng lúc không tiến trình Agent Management nào chạy. Khi đó thời gian thử có thể ngắn hơn đã đặt. Vẫn phải có một Máy thử báo đều 10 phút, và số Máy chưa ổn không quá 20%. Đồng hồ nhảy tới rồi về ngay giữa hai lượt quét thì lượt quét cũng không thấy, nhưng mốc nó để lại thì có: bước 1 của mục 26.4 kéo giờ của mọi `Status` và mọi lần xin nạp nằm ở tương lai về.
 
 ## 28. Bộ nhận diện của từng Máy, và phần cho dashboard
 
@@ -2776,9 +2900,10 @@ CROSS JOIN LATERAL (SELECT CASE
   WHEN ref.release_id IS NULL THEN 'none' -- Chưa phát hành bản nào: không áp dụng.
   WHEN s.content_version IS NULL THEN CASE WHEN ap.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
   WHEN s.content_version = ref.version THEN 'current'
+  WHEN EXISTS (SELECT 1 FROM content_release w WHERE w.withdraw_mark > COALESCE(s.content_mark, 0) AND s.content_version <> ''
+               AND (w.withdraw_above IS NULL OR string_to_array(s.content_version, '.')::int[] > string_to_array(w.withdraw_above, '.')::int[])) THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
   WHEN l.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
   WHEN s.content_version = '' OR string_to_array(s.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
-  WHEN (SELECT b.bad_at IS NOT NULL OR b.ended_reason = 'stopped' FROM content_release b WHERE b.version = s.content_version ORDER BY b.mark DESC LIMIT 1) THEN 'withdrawn' -- Bị đánh dấu lỗi, hoặc đang thử thì có người bấm Quay lại: Máy phải rời.
   ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
 ) AS content
 CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
@@ -2799,7 +2924,7 @@ CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
 
 - Bản để so là bản đang phát hành. Nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó: không ai bị chê vì một việc họ không làm được. Không có bản trước thì vẫn so với bản đang tạm dừng để trang nói đúng Máy nào đã có nó, và không Máy nào bị tính là quá hạn.
 - 3 ngày tính từ `effective_from` hoặc lúc đăng ký, lấy mốc muộn hơn. Phát hành bản mới mỗi ngày thì mốc này dời mỗi ngày, nên Máy tắt cả tuần chỉ thành không đạt ở tiêu chí kết nối. Đúng chữ của Q24; ticket 25 xét có cần thêm gì không.
-- **Đã bị rút** là bản bị đánh dấu lỗi, hoặc bản đang thử thì có người bấm Quay lại. Máy đang chạy nó sẽ tự rời khi nối được; trang ghi vậy thay vì "Cao hơn bản đang phát hành", nghe như không có việc gì.
+- **Đã bị rút** theo đúng phép so ở mục 23.3, với bản và dấu Máy báo lần cuối: còn một lệnh rút mà nó chưa làm theo. Máy sẽ tự rời khi nối được; trang ghi vậy thay vì "Cao hơn bản đang phát hành", nghe như không có việc gì. Xét **trước** `failed`: Máy đang chạy bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
 - `failed` tính cả lỗi mang dấu trước lần bấm gần nhất: Máy đã chết vì bản này không thử lại khi có dấu mới (Đ34), nên trang phải nói nó lỗi, không nói nó đang dùng bản cũ chờ nâng.
 - Máy đang thử mà bản thử tốt là `ahead`. Trang ghi thêm "Đang thử `2026.112.1`" từ `in_trial`.
 
@@ -2882,7 +3007,7 @@ Tên nhóm thử chỉ hiện cho người có nhóm đó trong phạm vi; ngư�
 | Kiểm toán | Ghi gì |
 | --- | --- |
 | `content.release`, `content.release_now` | Phiên bản, mã nội dung, nhóm thử, số giờ, lý do, `confirm_bad`, bản bị thay |
-| `content.pause`, `content.resume`, `content.continue`, `content.drop` | Lần phát hành, phiên bản, lời để lại nếu có; với `continue` thêm số lỗi và số tệp đã ghi nhận |
+| `content.pause`, `content.resume`, `content.continue`, `content.drop` | Lần phát hành, phiên bản, lời để lại nếu có; với `continue` thêm số lỗi, số tệp và số Máy đã gỡ hay rời nhóm đã được cho qua |
 | `content.return` | Rời bản nào, về bản nào, lý do |
 | `content.trial_settings` | Nhóm và số giờ trước, sau |
 | `content.hold`, `content.auto_release` | Do hệ thống; lý do giữ, số Máy đã nạp, lỗi, chưa ổn |
@@ -2902,7 +3027,7 @@ CREATE TABLE content_rollout (
   only_row           boolean PRIMARY KEY DEFAULT true CHECK (only_row), -- Khoá chính chỉ có một giá trị, nên bảng chỉ có một dòng.
   revision           bigint NOT NULL DEFAULT 0, -- Tăng khi trạng thái đổi (mục 23.1). Trang gửi lại số này để không bấm trên dữ liệu cũ.
   last_mark          bigint NOT NULL DEFAULT 0, -- Dấu quyết định lớn nhất đã cấp (mục 23.1).
-  returns_content    bytea NOT NULL DEFAULT '', -- Mảnh ContentTargetV1.returns và withdrawn, nối vào nội dung của mọi Máy (mục 23.2).
+  withdrawals_content bytea NOT NULL DEFAULT '', -- Mảnh ContentTargetV1.withdrawals, nối vào nội dung của mọi Máy (mục 23.2).
   trial_group_id     uuid REFERENCES agent_group(group_id), -- Nhóm thử cho lần phát hành kế tiếp; NULL là chưa chọn.
   trial_hours        integer NOT NULL DEFAULT 4 CHECK (trial_hours BETWEEN 1 AND 72), -- Thời gian thử cho lần kế tiếp (Q21).
   newest_version     text, -- Phiên bản cao nhất còn dùng được (mục 30); NULL là chưa nhập lần nào.
@@ -2923,9 +3048,10 @@ CREATE TABLE content_release (
   stage           text NOT NULL CHECK (stage IN ('trial', 'released', 'previous', 'ended')), -- Trạng thái (mục 22).
   first_mark      bigint NOT NULL CHECK (first_mark > 0), -- Dấu lúc bấm phát hành, không đổi nữa. Lỗi mang dấu từ đây tới mark đều là lỗi của lần này.
   mark            bigint NOT NULL CHECK (mark >= first_mark), -- Dấu của quyết định đang có hiệu lực với bản này, luôn bằng dấu trong content. Cho đi tiếp, Chạy tiếp và Phát hành ngay cấp dấu mới.
-  -- Bản đang phát hành, bản trước và bản đang thử: Máy ở bản cao hơn phải về bản này nếu chưa theo dấu này; NULL là không có.
-  -- Bản bị đánh dấu lỗi, và bản đang thử dừng vì Quay lại: dấu của lần bấm đã rời nó, để bản phát hành sau tính ra dòng trên (mục 23.3).
-  return_mark     bigint CHECK (return_mark > 0),
+  -- Lệnh rút do lần bấm Bỏ hay Quay lại ở dòng này sinh ra (mục 23.3): mọi bản cao hơn withdraw_above mà Máy dùng theo dấu cũ hơn
+  -- withdraw_mark thì phải rời. withdraw_above NULL là mọi bản.
+  withdraw_mark   bigint CHECK (withdraw_mark > 0),
+  withdraw_above  text,
   content         bytea NOT NULL, -- Mảnh ContentTargetV1: version, manifest_sha256, mark, jitter_seconds.
   trial_group_id  uuid REFERENCES agent_group(group_id), -- Nhóm thử lúc bấm; NULL là không thử.
   trial_hours     integer CHECK (trial_hours BETWEEN 1 AND 72), -- Thời gian thử lúc bấm.
@@ -2953,20 +3079,22 @@ CREATE TABLE content_release (
   CHECK ((released_at IS NULL) = (effective_from IS NULL)),
   CHECK ((stage = 'ended') = (ended_at IS NOT NULL) AND (stage = 'ended') = (ended_reason IS NOT NULL)),
   CHECK (bad_at IS NULL OR stage = 'ended'), -- Bản còn mở thì chưa bị đánh dấu lỗi.
-  CHECK ((bad_at IS NULL AND ended_reason IS DISTINCT FROM 'stopped') OR return_mark IS NOT NULL) -- Rời một bản là phải nhớ dấu đã rời.
+  CHECK ((bad_at IS NULL) = (withdraw_mark IS NULL)), -- Đánh dấu lỗi một bản là phải rút nó, và không có đường rút nào khác.
+  CHECK (withdraw_above IS NULL OR withdraw_mark IS NOT NULL)
 );
 CREATE UNIQUE INDEX content_release_open ON content_release (stage) WHERE stage <> 'ended'; -- Mỗi trạng thái đang mở có tối đa một bản.
 CREATE UNIQUE INDEX content_release_open_version ON content_release (version) WHERE stage <> 'ended'; -- Một phiên bản không ở hai trạng thái.
 CREATE INDEX content_release_version ON content_release (version, mark DESC); -- Lần gần nhất của một phiên bản.
+CREATE INDEX content_release_withdraw ON content_release (withdraw_mark) WHERE withdraw_mark IS NOT NULL; -- Trạng thái của 10.000 Máy hỏi từng Máy một: có lệnh rút nào mới hơn dấu của nó không.
 
 -- Một bản cài với một lần phát hành. Có dòng khi server đã cho phép nạp, hoặc Máy trong nhóm thử báo đang chạy bản này.
 CREATE TABLE content_load (
   release_id     uuid NOT NULL REFERENCES content_release(release_id) ON DELETE CASCADE, -- Lần phát hành.
   agent_id       uuid NOT NULL REFERENCES agent(agent_id), -- Bản cài.
   state          text NOT NULL CHECK (state IN ('loading', 'loaded', 'failed')),
-  mark           bigint NOT NULL, -- Dấu quyết định của lần cho phép gần nhất. Dấu mới thì attempts đếm lại, trừ khi failure là no_answer.
-  run_id         bytea CHECK (octet_length(run_id) = 16), -- Lần chạy của Agent đã xin phép; NULL khi Máy có sẵn bản này.
-  attempts       smallint NOT NULL DEFAULT 0, -- Số lần chạy khác nhau đã xin phép với cùng dấu mà không có kết quả nào.
+  mark           bigint NOT NULL, -- Dấu quyết định của lần cho phép gần nhất. Dấu mới thì attempts đếm lại.
+  run_id         bytea CHECK (octet_length(run_id) = 16), -- Quãng chạy của Agent đã xin phép (mục 24.1); NULL khi Máy có sẵn bản này.
+  attempts       smallint NOT NULL DEFAULT 0, -- Số quãng chạy khác nhau đã xin phép với cùng dấu mà không có kết quả nào.
   first_asked_at timestamptz NOT NULL, -- Lần cho phép đầu tiên; mốc bắt đầu đếm tệp cách ly.
   asked_at       timestamptz NOT NULL, -- Lần cho phép gần nhất.
   loaded_at      timestamptz, -- Lần đầu Máy báo đang chạy bản này.
@@ -2974,6 +3102,8 @@ CREATE TABLE content_load (
   failure        text CHECK (failure IN ('package_invalid', 'storage', 'engine', 'crash', 'no_answer', 'other')),
   detail         text CHECK (char_length(detail) <= 1000), -- Lời của Agent, đã làm sạch.
   acknowledged   boolean NOT NULL DEFAULT false, -- Người đã cho đi tiếp sau lỗi này, nên nó không giữ bản lại lần nữa. Lỗi mới thì về false.
+  ran_since_failure boolean NOT NULL DEFAULT false, -- Máy đã báo chạy được bản này sau lần lỗi đang ghi, nên hỏng lần nữa là lỗi mới.
+  written_off_at timestamptz, -- Lần bấm Cho đi tiếp gần nhất mà người bấm đã thấy Máy này đã gỡ, cài lại hay rời nhóm lúc chưa ổn (mục 26.4).
   quarantined    integer NOT NULL DEFAULT 0 CHECK (quarantined >= 0), -- Cộng dồn số tệp Agent báo đã cách ly khi chạy bản này, trong lần phát hành này; dừng ở 100.000.
   quarantined_ok integer NOT NULL DEFAULT 0 CHECK (quarantined_ok >= 0), -- Phần đã có người cho đi tiếp.
   PRIMARY KEY (release_id, agent_id),
@@ -3004,7 +3134,8 @@ CREATE INDEX content_alert_unsent ON content_alert (occurred_at) WHERE published
 
 ALTER TABLE agent_status_report
   ADD COLUMN content_version text CHECK (content_version = '' OR content_version ~ '^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}$'), -- Bộ nhận diện đang chạy. '' là chưa có; NULL là Agent không báo.
-  ADD COLUMN content_mark bigint, -- Dấu lớn nhất trong quyết định mà Máy đang theo. Lớn hơn last_mark nghĩa là database đã cũ.
+  ADD COLUMN content_mark bigint, -- Dấu mà Máy dùng bản đang chạy theo: so với lệnh rút thì biết nó còn phải rời không.
+  ADD COLUMN content_seen bigint, -- Dấu lớn nhất Máy từng thấy trong nội dung. Lớn hơn last_mark nghĩa là database đã cũ.
   ADD COLUMN content_quarantined integer CHECK (content_quarantined >= 0), -- Số tệp Agent đã cách ly từ lúc nạp bản đang chạy.
   ADD COLUMN content_at timestamptz, -- Giờ nhận của Status gần nhất có phần này. Tách khỏi received_at: Agent Management bản cũ chỉ cập nhật received_at.
   ADD COLUMN content_steady_from timestamptz; -- Từ lúc này Máy báo đều cùng một bản, không lần nào cách quá 5 phút.
@@ -3017,20 +3148,20 @@ ALTER TABLE agent_policy
 GRANT SELECT, UPDATE ON content_rollout TO agent_management_runtime; -- Không INSERT, DELETE: luôn đúng một dòng.
 GRANT SELECT, INSERT, UPDATE, DELETE ON content_load, content_trial_file, content_alert TO agent_management_runtime;
 GRANT SELECT, INSERT, UPDATE ON content_release TO agent_management_runtime; -- Không DELETE: lịch sử phát hành giữ lại.
-GRANT UPDATE (content_version, content_mark, content_quarantined, content_at, content_steady_from) ON agent_status_report TO agent_management_runtime;
+GRANT UPDATE (content_version, content_mark, content_seen, content_quarantined, content_at, content_steady_from) ON agent_status_report TO agent_management_runtime;
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
 DELETE FROM agent_policy WHERE section = 'content'; -- Phiên sau Agent khai lại.
 ALTER TABLE agent_policy DROP CONSTRAINT agent_policy_section_check,
   ADD CONSTRAINT agent_policy_section_check CHECK (section IN ('scan_schedule', 'scan_exclusions', 'app_blocks', 'file_exceptions', 'agent_version'));
-ALTER TABLE agent_status_report DROP COLUMN content_version, DROP COLUMN content_mark, DROP COLUMN content_quarantined,
+ALTER TABLE agent_status_report DROP COLUMN content_version, DROP COLUMN content_mark, DROP COLUMN content_seen, DROP COLUMN content_quarantined,
   DROP COLUMN content_at, DROP COLUMN content_steady_from;
 DROP TABLE content_alert, content_trial_file, content_load, content_release, content_rollout; -- Mất lịch sử phát hành. Agent giữ bản đang chạy.
 ```
 
 - Bảng mới đều trống lúc nâng cấp, trừ một dòng của `content_rollout`. Không bản nào được phát hành sẵn.
-- Năm cột mới của `agent_status_report` cho phép NULL nên không ghi lại bảng. `ADD CONSTRAINT` ở `agent_policy` quét bảng đó một lần; bảng có vài dòng cho mỗi Agent.
+- Sáu cột mới của `agent_status_report` cho phép NULL nên không ghi lại bảng. `ADD CONSTRAINT` ở `agent_policy` quét bảng đó một lần; bảng có vài dòng cho mỗi Agent.
 - Câu nào so hai phiên bản cũng đổi chúng thành mảng số trước: `2026.9.1` thấp hơn `2026.112.1`, còn so chữ thì ngược lại.
 - Lượt dọn mỗi giờ, giao dịch riêng, xoá `content_load`, `content_trial_file` của lần phát hành đã kết thúc quá 30 ngày và `content_alert` đã gửi quá 30 ngày, mỗi lượt 1.000 dòng. Bản đang phát hành chưa kết thúc nên không bị dọn.
 - Bản cài đã gỡ vẫn còn dòng `agent`, nên khoá ngoại không cản gì.
@@ -3041,8 +3172,8 @@ DROP TABLE content_alert, content_trial_file, content_load, content_release, con
 
 - **Bình thường:** "Đang phát hành `2026.112.1` từ 13:52 14/01. 940 trên 1.000 Máy đã nạp, 2 Máy lỗi." Kèm bản trước.
 - **Đang thử:** "Đang thử `2026.112.1` ở nhóm CNTT, 8 trên 10 Máy đã nạp. Sớm nhất 13:12 thì ra mọi Máy." Chưa Máy nào nạp thì ghi "Đồng hồ thử chạy khi Máy đầu tiên nạp xong. Quá 09:10 ngày mai mà chưa có thì bản này bị giữ lại." Quá giờ mà chưa ra thì nói đang chờ gì, theo `waiting_for`: "Đủ 4 giờ, đang chờ Máy thử: 3 trên 10 Máy chưa ổn. Quá 13:12 ngày mai mà vẫn vậy thì bản này bị giữ lại", hoặc "… gói không còn trong kho, nhập lại tệp".
-- **Bị giữ lại:** dải cảnh báo với lý do ở mục 26.4, đường dẫn tới danh sách Máy đúng loại, ba nút **Cho đi tiếp**, **Bỏ bản này**, **Phát hành ngay**. Bấm Cho đi tiếp mà tình hình đã xấu hơn lúc xem thì trang hiện con số mới: "Vừa có thêm 5 Máy lỗi. Xem lại rồi bấm".
-- **Đang tạm dừng:** "`2026.112.1` đang tạm dừng: 690 Máy chưa nhận được giao `2026.107.1`." Lý do là `restored` thì ghi "Database vừa được khôi phục. Kiểm tra bản này có đúng là bản nên dùng không, rồi bấm Chạy tiếp."
+- **Bị giữ lại:** dải cảnh báo với lý do ở mục 26.4, đường dẫn tới danh sách Máy đúng loại, số Máy đã gỡ hoặc rời nhóm lúc chưa ổn nếu có, ba nút **Cho đi tiếp**, **Bỏ bản này**, **Phát hành ngay**. Bấm Cho đi tiếp mà tình hình đã xấu hơn lúc xem thì trang hiện con số mới: "Vừa có thêm 5 Máy lỗi. Xem lại rồi bấm".
+- **Đang tạm dừng:** "`2026.112.1` đang tạm dừng: 690 Máy chưa nhận được giao `2026.107.1`." Lý do là `restored` thì ghi "Database vừa được khôi phục. Kiểm tra bản này có đúng là bản nên dùng không, rồi bấm Chạy tiếp." Câu này đứng ở đầu trang tới khi có người bấm: không có hạn nào tự mở bản đó.
 - **Đang tạm dừng mà không có bản trước:** "`2026.112.1` đang tạm dừng: 690 Máy chưa nhận thì giữ nguyên bản đang chạy. Không có bản trước để giao."
 - **Trống:** "Chưa phát hành bộ nhận diện nào. Máy chưa có bộ nhận diện thì lớp bảo vệ báo lỗi."
 - **Chưa chọn nhóm thử:** "Chưa chọn nhóm thử nên bản mới sẽ ra thẳng mọi Máy", kèm nút **Chọn nhóm thử** cho Administrator. Hộp xác nhận Phát hành nhắc lại câu này.
@@ -3051,21 +3182,21 @@ Mỗi dòng của bảng thêm cột trạng thái (mục 22), số Máy đã n�
 
 Các hộp xác nhận:
 
-- **Cho đi tiếp:** "1 Máy lỗi và 11 tệp bị cách ly sẽ được cho qua. Các Máy thử còn lại chạy tiếp." Khi `not_retrying` lớn hơn 0 thì thêm: "2 Máy đã chết hoặc không trả lời ba lần vì bản này: chúng không thử lại, dùng bản cũ tới khi có bản khác." Mọi Máy thử đều như vậy thì thêm: "Không còn Máy thử nào chạy bản này nên nó không tự ra được. Muốn ra thì bấm Phát hành ngay."
+- **Cho đi tiếp:** "1 Máy lỗi và 11 tệp bị cách ly sẽ được cho qua. Các Máy thử còn lại chạy tiếp." Khi `unreviewed_lost` lớn hơn 0 thì thêm: "9 Máy đã bị gỡ, cài lại hoặc rời nhóm thử khi chưa ổn. Có thể chính bản này làm hỏng chúng. Bấm tiếp là bỏ qua 9 Máy đó." Kèm đường dẫn tới danh sách. Khi `not_retrying` lớn hơn 0 thì thêm: "2 Máy đã chết hoặc không trả lời ba lần vì bản này: chúng không thử lại, dùng bản cũ tới khi có bản khác." Mọi Máy thử đều như vậy thì thêm: "Không còn Máy thử nào chạy bản này nên nó không tự ra được. Muốn ra thì bấm Phát hành ngay."
 - **Phát hành ngay:** ô lý do bắt buộc, và "Bản này chưa qua nhóm thử" hoặc "Bản này đang bị giữ lại vì 11 tệp bị cách ly".
-- **Bỏ bản này:** "8 Máy thử đang dùng bản này sẽ về `2026.107.1`."
+- **Bỏ bản này:** "8 Máy thử đang dùng bản này sẽ rời nó, về bản trước còn trên đĩa của từng Máy hoặc `2026.107.1`."
 - **Quay lại bản trước:** nút tắt khi không còn bản trước, kèm lý do ở mục 27.2: "Chưa có bản trước. Muốn chặn Máy chưa nhận thì bấm Tạm dừng". Hộp có ô lý do, và "Mọi Máy về `2026.107.1`. Tệp đã bị cách ly nhầm **không** tự trở về: mở từng Máy để khôi phục." Kèm hai đường dẫn: **Máy có tệp bị cách ly trong lúc thử**, và trang Sự kiện đã lọc hoạt động cách ly từ lúc bản này ra mọi Máy. Không có trang danh sách cách ly cho cả tổ chức, nên phải dẫn tới hai chỗ này.
 - **Bản từng bị đánh dấu lỗi:** "`2026.112.1` từng bị đánh dấu lỗi lúc 14:05 14/01: bắt nhầm phần mềm kế toán. Vẫn phát hành?"
 
-**Mở một dòng** thì có lịch sử các lần phát hành và danh sách Máy lọc theo: đã nạp, lỗi, chưa ổn, đang nạp, có tệp bị cách ly. Dòng lỗi có lý do và lời của Agent. Cuối danh sách: "và 3 Máy ngoài phạm vi của bạn". Mọi con số ở đây đếm được từ câu lệnh, không lấy từ độ dài của trang đang hiện.
+**Mở một dòng** thì có lịch sử các lần phát hành và danh sách Máy lọc theo: đã nạp, lỗi, chưa ổn, chưa ổn mà đã gỡ hoặc rời nhóm, đang nạp, có tệp bị cách ly. Dòng lỗi có lý do và lời của Agent. Cuối danh sách: "và 3 Máy ngoài phạm vi của bạn". Mọi con số ở đây đếm được từ câu lệnh, không lấy từ độ dài của trang đang hiện.
 
 | `failure` | Chữ trên trang |
 | --- | --- |
 | `package_invalid` | Gói không qua được kiểm tra trên Máy |
 | `storage` | Máy hết chỗ hoặc không ghi được đĩa |
 | `engine` | Công cụ quét không nhận bộ nhận diện này, hoặc nạp quá 10 phút chưa xong; Máy vẫn dùng bản cũ |
-| `crash` | Windows, Agent hoặc công cụ quét chết đột ngột ba lần trong lúc nạp hay trong 24 giờ sau đó; Máy đã rời bản này và không thử lại |
-| `no_answer` | Máy đã thử nạp ba lần mà không lần nào báo được kết quả; server không cho nó nạp bản này nữa |
+| `crash` | Windows, Agent hoặc công cụ quét chết đột ngột ba lần vì bản này; Máy đã rời nó và không thử lại khi còn bản khác dùng được |
+| `no_answer` | Máy đã chết ba lần trong lúc nạp mà không lần nào báo được kết quả; server không cho nó nạp bản này nữa khi còn bản khác dùng được |
 | `other` | Agent báo một lỗi mà server chưa biết |
 
 **Máy.** Danh sách thêm cột **Bộ nhận diện** và bộ lọc theo mục 28. Ngăn chi tiết hiện bản đang chạy, bản để so, trạng thái, lý do lỗi, giờ báo gần nhất.
@@ -3093,13 +3224,15 @@ Trạng thái luôn có chữ, không chỉ có màu. Lỗi tải trang và 503 
 | Bản làm mọi Máy thử chết, ngay lúc nạp hay vài giờ sau | Mục 26.4: không tự ra ngoài nhóm thử | Bị giữ, `not_loaded` hoặc `silent` |
 | Chỉ đường sự kiện cách ly hỏng, `Status` vẫn tới | Số Agent tự đếm trong `Status` thay cho sự kiện: quá 10 tệp vẫn giữ lại. Danh sách từng tệp thì thiếu | Bị giữ, `quarantine`; Máy có số tệp mà không có tên tệp |
 | Công cụ quét treo lúc nạp | Quá 10 phút thì Agent khởi động lại nó với bản cũ, báo `ENGINE`. Agent không giữ hạn đó thì Máy vẫn là chưa ổn, và bản không ra | Lỗi, hoặc chưa ổn |
-| Windows sập lặp lại sau khi nạp | Lần thứ ba trong 24 giờ thì Agent về bản cũ, báo `CRASH`; Windows sập sớm tới mức Agent không chạy được thì Máy im lặng | Lỗi, hoặc chưa ổn |
+| Windows sập lặp lại sau khi nạp | Lần thứ ba trước khi bản đó chạy yên đủ 8 giờ thì Agent về bản cũ, báo `CRASH`; Windows sập sớm tới mức Agent không chạy được thì Máy im lặng | Lỗi, hoặc chưa ổn |
 | Bản làm hỏng đường gửi `Status` mà Agent vẫn chạy | Như im lặng. Agent không báo được thì server coi là không tốt | Như trên |
 | Đĩa của Máy đầy | `STORAGE`, giữ bản cũ, mỗi giờ thử lại. Ở nhóm thử thì bản bị giữ lại một lần | Lỗi, kèm lý do |
-| Máy mất điện, hay Agent chết, lúc đang nạp hoặc trong phút đầu sau khi thay | Sổ ghi trước khi thay. Bật lại thì chạy bản trước và xin phép lại; có người đã bấm Tạm dừng hay Bỏ thì bị từ chối. Ba lần như vậy thì thôi, báo `CRASH` (mục 24.4) | Đang nạp, rồi Đã nạp hoặc Lỗi |
-| Máy mất điện khi bản mới đã chạy ổn hơn 1 phút | Chạy tiếp bản mới và đếm; ba lần trong 24 giờ thì về bản trước | Đã nạp, hoặc Lỗi |
-| Máy bị huỷ đăng ký hay bị thay giữa lúc thử | Không tính là im lặng. Lỗi và tệp cách ly nó đã báo thì vẫn tính (Đ39) | Lỗi của một Máy đã kết thúc, chờ người xem |
-| Bản đang phát hành bị tạm dừng mà không có bản trước | Máy chưa có nó thì giữ nguyên bản đang chạy, và vẫn nhận danh sách bản bị rút | "Không có bản trước để giao" |
+| Máy mất điện, hay Agent chết, lúc đang nạp | Sổ ghi trước khi nạp. Bật lại thì chạy bản cũ, tính một lần chết cho gói đang nạp, và xin phép lại; có người đã bấm Tạm dừng hay Bỏ thì bị từ chối. Ba lần thì thôi, báo `CRASH` (mục 24.4) | Đang nạp, rồi Đã nạp hoặc Lỗi |
+| Máy mất điện khi đã đổi sang bản mới, dù mới vài giây | Chạy tiếp bản mới và đếm; ba lần trước khi nó chạy yên đủ 8 giờ thì về bản trước. Có người đã bấm Bỏ thì nối lại là rời | Đã nạp, hoặc Lỗi |
+| Người dùng tắt máy bình thường, ở bất kỳ lúc nào | Không tính là chết, không đổi `run_id`. Lần nạp dở thì bỏ, bật lên xin lại; server cho như lần đầu (Đ41) | Đang nạp, rồi Đã nạp |
+| Máy bị huỷ đăng ký, cài lại hay chuyển nhóm giữa lúc thử | Lỗi, tệp cách ly và việc nó im lặng đều vẫn tính, tới khi có người bấm Cho đi tiếp (Đ39) | "9 Máy đã bị gỡ, cài lại hoặc rời nhóm thử khi chưa ổn" |
+| Bản vừa bị rút mà Máy mất mạng, đĩa đầy, hay server đang dừng | Đã nhận lệnh rút thì về bản trước trên đĩa ngay, không cần mạng. Chưa nhận thì nối lại là rời (Đ40) | "Đang dùng bản đã bị rút" tới khi Máy báo lại |
+| Bản đang phát hành bị tạm dừng mà không có bản trước | Máy chưa có nó thì giữ nguyên bản đang chạy, và vẫn nhận các lệnh rút | "Không có bản trước để giao" |
 | Khôi phục database | Mục 27.3 | Bản đang phát hành tạm dừng, bản đang thử bị giữ, chờ bấm |
 | Kho không còn bản trước | Không quay lại được; các lúc khác cũng vậy ở mục 27.2 | "`2026.107.1` không còn trong kho. Nhập lại tệp rồi bấm lần nữa" |
 
@@ -3127,9 +3260,9 @@ Không số đo nào có nhãn phiên bản hay Agent.
 
 **Đường lùi.** Trả từng bản về theo chiều ngược lại; bảng mới giữ nguyên. Từ lúc Agent Management lùi, không Agent nào đổi bản, và danh mục trả lời "không ai dùng" cho mọi bộ nhận diện. Vì vậy dừng Update Service trong lúc Agent Management lùi, nếu không người ta xoá được bản đang phát hành. Tự xoá thì không xảy ra: bản cũ luôn trả `superseded = false`. Nâng lại thì khởi động lại Gateway (mục 25.4).
 
-Chạy `goose down` thì mất lịch sử phát hành và dấu quay lại; Agent giữ bản đang chạy và nhớ dấu cũ. Sau đó phát hành lại thì dấu mới vẫn lớn hơn, vì dấu lấy theo giờ.
+Chạy `goose down` thì mất lịch sử phát hành và lệnh rút; Agent giữ bản đang chạy và nhớ các lệnh đã nhận. Sau đó phát hành lại thì dấu mới vẫn lớn hơn, vì dấu lấy theo giờ.
 
-**Khôi phục database.** `scripts/lab-restore.sh` đã chạy `command restored`. Khôi phục bằng tay thì lệnh đó là bước **bắt buộc**. Sau khi mở lại, Administrator vào Gói cập nhật xem bản đang tạm dừng và bản bị giữ.
+**Khôi phục database.** `scripts/lab-restore.sh` đã chạy `command restored`. Khôi phục bằng tay thì lệnh đó là bước **bắt buộc**. Sau khi mở lại, Administrator vào Gói cập nhật xem **cả hai**: bản đang tạm dừng và bản bị giữ. Chỉ cho bản đang thử đi tiếp mà quên bấm Chạy tiếp bản kia thì khi bản thử ra mọi Máy, bản trước là bản cũ hơn nữa (Đ28).
 
 **Lab.** `lab-smoke` đóng gói hai bản bộ nhận diện cỡ nhỏ, phát hành ngay bản đầu, rồi phát hành bản sau qua nhóm thử với `behavior.json` là `quarantine:11` để thấy nó bị giữ. Đợi đủ giờ thử thì không làm được ở lab (tối thiểu 1 giờ), nên phần đó ở test tích hợp.
 
@@ -3140,7 +3273,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | # | Ca | Dấu hiệu đúng | Cách thử |
 | --- | --- | --- | --- |
 | 31 | Nhập xong, chưa bấm Phát hành; Phát hành ngay với lý do 9 ký tự, rồi 10 ký tự | Không Agent nào nhận mục 6 có `version`; 400; ra mọi Máy, lý do nằm trong kiểm toán | Tích hợp |
-| 32 | Các mảnh nối trong SQL, với 0, 1, 2, 3 dấu quay lại | Giải mã giống hệt mã hoá một lần | Go |
+| 32 | Các mảnh nối trong SQL, với 0, 1, 2 và 16 lệnh rút | Giải mã giống hệt mã hoá một lần | Go |
 | 33 | Bản 100 tệp đổi 2 tệp; tải đứt giữa chừng; Gateway bị giết | Tải đúng 2 tệp; tải tiếp được; bản cũ chạy tới khi đủ và kiểm xong | `agent-sim`, `lab-smoke` |
 | 34 | 100 Agent, bản 300 MB đổi 2 tệp | Đều nạp xong trong 10 phút | `lab-load` |
 | 35 | Máy ở nhóm thử, ở nhóm con, ở nhóm khác | Chỉ hai Máy đầu được giao bản đang thử | Tích hợp |
@@ -3157,7 +3290,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 46 | Cho đi tiếp, rồi: lỗi cũ được báo lại mỗi phút; Máy khác lỗi; thêm 11 tệp mới, theo sự kiện và theo số Agent tự đếm (Đ18, Đ21) | Không bị giữ; bị giữ; bị giữ ở cả hai. Mỗi lần giữ một cảnh báo | Tích hợp |
 | 47 | Bị giữ 5 giờ khi mới thử được 1 giờ, rồi Cho đi tiếp; tạm dừng 5 giờ rồi Chạy tiếp (Đ18) | Còn phải thử 3 giờ | Tích hợp |
 | 48 | Bản làm mọi Máy thử chết trước khi báo; ngay sau khi báo; hai giờ sau khi báo; 2 trên 3 Máy chết; 1 trên 10 Máy tắt; Agent còn chạy nhưng `Status` hỏng; mọi Máy của tổ chức đều tắt (Q39) | `not_loaded`; ba ca kế tiếp là `silent` sau thêm 24 giờ; ra bình thường; hai ca cuối là `silent`, không ca nào kẹt | Tích hợp, `agent-sim` |
-| 49 | Máy im lặng rồi rời nhóm; Máy bị huỷ đăng ký; Máy vừa rời nhóm mà báo về với bản khác | Vẫn là chưa ổn; không tính là chưa ổn, còn lỗi nó đã báo thì ở ca 100; không tính là chưa ổn | Tích hợp |
+| 49 | Máy im lặng rồi rời nhóm; Máy im lặng rồi bị huỷ đăng ký; Máy rời nhóm lúc còn giấy phép dở mà vẫn báo về với bản khác | Cả ba vẫn là chưa ổn, tới khi có người cho qua (ca 117) | Tích hợp |
 | 50 | Agent Management, Redpanda hay Gateway dừng qua lúc hết giờ thử, khi một Máy thử đã lỗi mà chưa báo được; lúc chạy lại, tin của Máy tốt tới trước. Như vậy khi không Máy nào lỗi. Tin tồn là của Máy đã chết (Đ19) | Không ra, đọc xong lỗi thì giữ lại; ra sau khi có Máy báo đều 10 phút; không ra | Tích hợp |
 | 51 | Đồng hồ PostgreSQL nhanh một ngày lúc đang thử, rồi được chỉnh lại; nhảy ngay sau khi Máy báo đã nạp; nhảy giữa lúc khởi động và lượt quét đầu; lỗi ghi lúc đồng hồ nhanh; Máy thử duy nhất chết trước khi đồng hồ được chỉnh lại, xét cả đúng một ngày sau; đồng hồ được chỉnh giữa lúc 40 Máy đang gửi `Status` | Không lần nào ra sớm hơn 4 giờ thật; bản không kẹt; Cho đi tiếp vẫn bỏ qua được lỗi đó; Máy đã chết không được coi là còn sống; không khoá chéo | Tích hợp |
 | 52 | Tiến trình bị giết giữa mỗi hai lần ghi của lượt quét, của từng nút, và sau commit trước khi phát thông báo | Hoặc xong cả, hoặc chưa làm gì; thông báo và cảnh báo được bù | Tích hợp |
@@ -3170,8 +3303,8 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 59 | Máy ở bản 2 tắt suốt lúc bản 3 bị bỏ; nối lại đúng lúc bản 2 tạm dừng | Ở lại bản 2 | `agent-sim` |
 | 60 | Phát hành lại bản đã đánh dấu lỗi, không và có `confirm_bad`; bản thấp hơn bản đang phát hành | `RELEASE_MARKED_BAD`; Máy đã rời nạp lại được; `RELEASE_NOT_NEWER` | Tích hợp |
 | 61 | Khôi phục về trước lúc phát hành, trước lúc bỏ, trước lúc quay lại, và lúc có Máy đang xin nạp; rồi nạp lại bản sao mới hơn. Mỗi ca có và không chạy `command restored` (Đ20) | Đúng bảng ở mục 27.3. Không Máy nào tự lùi | Tích hợp, `agent-sim`, `lab-restore` |
-| 62 | Một Máy ngoài nhóm thử báo `acted_mark` lớn; một Máy báo dấu của năm sau | Không bản nào bị giữ; dấu không được lưu | Tích hợp |
-| 63 | Agent: đã chạy ổn 1 phút rồi chết ba lần (chết sớm hơn thì là ca 104); công cụ quét chết ba lần sau 20 phút; mất điện giữa mỗi hai lần ghi sổ (Đ22) | Về bản cũ, `CRASH`; như vậy; luôn mở lại được một bản đủ tệp | `agent-sim` |
+| 62 | Một Máy ngoài nhóm thử báo `acted_mark`, `seen_mark` lớn; một Máy báo dấu của năm sau | Không bản nào bị giữ; dấu không được lưu | Tích hợp |
+| 63 | Agent chết ba lần trước khi bản mới chạy yên đủ 8 giờ; công cụ quét chết ba lần sau 20 phút; mất điện giữa mỗi hai lần ghi sổ (Đ22) | Về bản cũ, `CRASH`; như vậy; luôn mở lại được một bản đủ tệp | `agent-sim` |
 | 64 | Đổi bộ nhận diện trong lúc nâng cấp Agent, theo hai thứ tự | Việc sau đợi việc trước xong | `agent-sim` |
 | 65 | Mục 6 không làm Máy thành "Đang chờ áp dụng" policy; nội dung được giao lại không làm trang quên bản đang chạy (Đ15) | Trạng thái policy chung không đổi; bản đang chạy còn nguyên | Tích hợp |
 | 66 | Từng dòng ở mục 25.4 | Như bảng | Tích hợp, `lab-upgrade` |
@@ -3195,48 +3328,63 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 84 | Máy thử duy nhất mất mạng, trong lúc đó lỗi; nối lại thì tin tốt cũ tới trước. Máy thử duy nhất mất mạng 3 phút mỗi 12 phút mà bản tốt. Máy thử duy nhất không bao giờ báo đều nổi 10 phút | Không ra, rồi giữ `load_failed`; ra trong 20 phút sau giờ thử; giữ `silent` sau 24 giờ, không kẹt | Tích hợp |
 | 85 | Đường sự kiện cách ly dừng, Agent cách ly 11 tệp. Sự kiện và số tự đếm cùng tới. Agent đếm lại từ 0 sau khi nạp lại. Lô `agent.scan` quá trần bị loại. Máy có sẵn bản này với 40 tệp từ lần thử trước (Đ21) | Bị giữ `quarantine`; không cộng trùng; số cũ không mất; bị giữ; 40 tệp đó không tính | Tích hợp |
 | 86 | Máy có đĩa về trạng thái cũ mỗi lần bật, bật 8 lần, mỗi lần 5 phút (Đ23) | Vẫn được phép ở lần thứ 8, không làm bản nào bị giữ | Tích hợp, `agent-sim` |
-| 87 | Vừa rời bản 3 về bản 2 theo Quay lại, rồi bản 2 chết ba lần; bản đầu tiên chết ba lần (Đ29) | Không tự về bản 3; chạy không có bộ nhận diện, `NO_CONTENT`, báo `CRASH`; sau 24 giờ thử lại một lần | `agent-sim` |
+| 87 | Vừa rời bản 3 về bản 2 theo Quay lại, rồi bản 2 chết ba lần; bản đầu tiên chết ba lần (Đ29) | Không tự về bản 3; chạy không có bộ nhận diện, `NO_CONTENT`, báo `CRASH`; cứ 24 giờ thử lại một lần, chết một lần là thôi tới lần sau | `agent-sim` |
 | 88 | Chưa phát hành bản nào: thử bản 4, bỏ, thử bản 3 (Đ14) | Máy thử đang chạy bản 4 về bản 3 | Tích hợp, `agent-sim` |
 | 89 | Xoá nhóm từng là nhóm thử của bản **đã ra mọi Máy**; nhóm đang thử; nhóm đã chọn cho lần sau | Được; `TRIAL_GROUP_IN_USE`; như vậy | Tích hợp |
 | 90 | Phát hành ngay một bản với lý do A, rồi Quay lại với lý do B; Bỏ một bản đang thử kèm lời để lại | Lịch sử còn cả A và B, đúng chỗ; lời để lại ở `ended_note` | Tích hợp |
 | 91 | Đổi nhóm thử khi người khác đang mở hộp Phát hành. Trang mở từ trước lúc khôi phục database, bấm sau đó. Máy báo dấu lớn hơn giờ server mà chưa chạy `command restored`, rồi có người bấm một nút | `ROLLOUT_CHANGED` ở cả hai ca đầu; dấu mới lớn hơn dấu của Máy, Máy theo | Tích hợp |
 | 92 | Agent cũ chưa từng khai mục 6 mở phiên; Agent mới khai mục 6; Agent mới lùi về bản cũ | "Agent chưa hỗ trợ"; "Chưa biết" tới `Status` đầu tiên; "Agent chưa hỗ trợ" | Tích hợp |
 | 93 | Agent Management bản cũ và mới cùng đọc `Status`, đúng lúc Máy thử duy nhất tự về bản cũ | Không ra: `content_at` cũ dần dù `received_at` mới | Tích hợp |
-| 94 | Agent rời bản 3, rồi bản 4, rồi database quay về lúc bản 3 còn phát hành; danh sách "không được về" có 33 bản. Đổi bộ nhận diện xong, chưa ghi "đã ổn" thì có lịch nâng cấp Agent; đã ổn mà chưa đủ 24 giờ | Không nạp lại bản 3; bỏ bản có dấu nhỏ nhất, không bỏ bản đã làm Máy chết; nâng cấp đợi; nâng cấp chạy | `agent-sim` |
+| 94 | Agent rời bản 3, rồi bản 4, rồi database quay về lúc bản 3 còn phát hành; 33 gói khác nhau từng làm một Máy chết. Có lịch nâng cấp Agent khi bộ nhận diện vừa đổi 20 giây; khi đã đổi 2 phút mà chưa chạy yên đủ 8 giờ | Không nạp lại bản 3; bỏ gói có phiên bản thấp nhất, trừ R và P; nâng cấp đợi; nâng cấp chạy | `agent-sim` |
 | 95 | Máy nạp xong lúc bản đang tạm dừng, 6 giờ sau mới Chạy tiếp. Bấm thử lại một bản khi tin cuối của một Máy đã tắt còn nằm chờ. Máy có sẵn bản đó nối lại 3 giờ sau lần bấm (Đ18) | Vẫn phải thử đủ 4 giờ từ lúc Chạy tiếp; đồng hồ thử không chạy vì tin đó; tính từ lúc nối lại | Tích hợp |
 | 96 | Máy lỗi lúc mất mạng, có người bấm Tạm dừng rồi Chạy tiếp, Máy mới nối lại; Máy đó còn giữ một nội dung mới hơn lúc nối (Đ31) | Lỗi mang dấu cũ vẫn giữ bản lại; Agent báo lỗi xong mới xin nạp | Tích hợp, `agent-sim` |
 | 97 | Bấm Cho đi tiếp khi vừa có thêm một Máy lỗi; thêm 10 tệp; thêm 11 tệp; lỗi mới đua với lần bấm, 40 lượt (Đ30) | `ROLLOUT_CHANGED`; được; `ROLLOUT_CHANGED`; mỗi lượt chỉ ghi nhận đúng lỗi đã thấy | Tích hợp |
 | 98 | Bản 3 dừng thử vì Quay lại, rồi bản 4 ra mọi Máy; Máy đang chạy bản đã dừng thử đó | Bản 3 là `superseded`, tự rời kho sau một giờ; trang ghi "Đang dùng bản đã bị rút" | Tích hợp |
 | 99 | Phát hành ngay chính bản đang thử: lúc bình thường, lúc đang bị giữ, lúc đang tạm dừng. Rồi Tạm dừng, Chạy tiếp. Bản tự ra mọi Máy. Sau mỗi bước, một Máy mới xin nạp và một Máy báo lỗi | Dấu trong mảnh luôn bằng cột `mark`; Máy được phép; lỗi được ghi; dòng ghi đúng người và lý do của lần bấm Phát hành ngay | Tích hợp |
-| 100 | Bản đang thử có một Máy lỗi rồi bị gỡ, một Máy cách ly 11 tệp rồi được cài lại, một Máy lỗi còn chạy. Đọc hai con số trên trang rồi bấm Cho đi tiếp với đúng hai số đó (Đ39) | Trang, kết luận và nút đếm như nhau: 2 lỗi, 11 tệp; bấm một lần là được | Tích hợp |
+| 100 | Bản đang thử có một Máy lỗi rồi bị gỡ, một Máy cách ly 11 tệp rồi được cài lại, một Máy im lặng rồi rời nhóm, một Máy lỗi còn chạy. Đọc ba con số trên trang rồi bấm Cho đi tiếp với đúng ba số đó (Đ39) | Trang, kết luận và nút đếm như nhau; bấm một lần là được | Tích hợp |
 | 101 | Máy được cho qua vì `storage`, nạp lại được rồi `crash`; được cho qua rồi lỗi đúng lý do cũ khi chưa lần nào chạy được, và khi đã chạy được; được cho qua rồi chết lặng ba lần; lỗi mới ghi dở đúng lúc bấm Cho đi tiếp (Đ33) | Bị giữ lần nữa; không giữ, và bị giữ; bị giữ; lỗi mới không bị cho qua theo | Tích hợp |
 | 102 | Thử được 1 giờ thì sao lưu, 11 giờ sau khôi phục, chạy `command restored`, Cho đi tiếp. Như vậy khi quên lệnh và lượt quét tự thấy; khi bản trong bản sao đã bị giữ sẵn; khi chưa Máy nào nạp (Đ38) | Thử đủ 4 giờ nữa mới ra, ở cả ba ca đầu; hạn 24 giờ tính lại từ lần bấm | Tích hợp, `lab-restore` |
-| 103 | Máy chạy bản 3 rồi tắt; bản 3 bị rút; bản 4, 5, 6 ra. Máy bật lên, lên thẳng bản 6, bản 6 chết ba lần. Như vậy khi bản 3 được phát hành lại và Máy đã nạp lại nó; khi database quay về lúc bản 3 còn bị rút (Đ35) | Không về bản 3, chạy không có bộ nhận diện, báo `CRASH`; hai ca sau thì về được bản 3. Nội dung nào cũng kèm danh sách, kể cả khi `version` rỗng; tối đa 16 mục | Tích hợp, `agent-sim` |
-| 104 | Mất điện lúc đang nạp; trong phút đầu sau khi thay; cả hai, đúng lúc có người bấm Tạm dừng hoặc Bỏ; ba lần liền; tắt máy bình thường năm lần trong phút đầu (Đ36) | Về bản trước, xin phép lại với `run_id` mới, không tải lại; bị từ chối và ở lại bản trước; `CRASH` ở lần thứ ba; không bị tính lần nào | `agent-sim` (`crash`, `early_crash`) |
-| 105 | Nội dung đổi giữa lúc công cụ quét đang nạp: bản đang nạp vừa bị bỏ, nên dấu quay lại lớn hơn dấu của giấy phép | `acted_mark` là dấu lớn nhất **lúc được phép**, nên nạp xong là Máy rời bản đó ngay | `agent-sim` |
-| 106 | Máy đã `crash` rồi có người bấm Cho đi tiếp; nạp tốt bản khác rồi lại được giao bản cũ đó theo dấu mới; gói khác cùng phiên bản; không có bộ nhận diện nào suốt 24 giờ. Máy `no_answer` khi có dấu mới (Đ34) | Không thử, báo `CRASH` với dấu mới, trang vẫn hiện lỗi; như vậy; thử; thử một lần. Server từ chối | Tích hợp, `agent-sim` |
+| 103 | Máy chạy bản 3 rồi tắt; bản 3 bị rút; bản 4, 5, 6 ra. Máy bật lên, lên thẳng bản 6, bản 6 chết ba lần. Như vậy khi bản 3 được phát hành lại và Máy đã nạp lại nó; khi database quay về lúc bản 3 còn bị rút (Đ35) | Không về bản 3, chạy không có bộ nhận diện, báo `CRASH`; hai ca sau thì về được bản 3. Nội dung nào cũng kèm các lệnh rút, kể cả khi `version` rỗng; tối đa 16 lệnh | Tích hợp, `agent-sim` |
+| 104 | Mất điện lúc đang nạp; trong phút đầu sau khi thay; cả hai, đúng lúc có người bấm Tạm dừng hoặc Bỏ; ba lần liền (Đ36) | Chạy bản cũ, xin lại với `run_id` mới, không tải lại; chạy tiếp bản mới, tính một lần chết; Tạm dừng thì lần xin bị từ chối, còn Máy đã đổi vẫn dùng, Bỏ thì nối lại là rời; `CRASH` ở lần thứ ba | `agent-sim` (`crash`, `early_crash`) |
+| 105 | Nội dung đổi giữa lúc công cụ quét đang nạp: bản đang nạp vừa bị bỏ, nên dấu của lệnh rút lớn hơn dấu của giấy phép | `acted_mark` là dấu lớn nhất trong nội dung **lúc được phép**, nên nạp xong là Máy rời bản đó ngay | `agent-sim` |
+| 106 | Máy đã `crash` rồi có người bấm Cho đi tiếp; nạp tốt bản khác rồi lại được giao bản cũ đó theo dấu mới; gói khác cùng phiên bản. Máy `no_answer` khi có dấu mới (Đ34) | Không thử, báo `CRASH` với dấu mới, trang vẫn hiện lỗi; như vậy; thử. Server từ chối khi Máy còn bản dùng được (không còn thì là ca 116) | Tích hợp, `agent-sim` |
 | 107 | Bản đầu tiên ra mọi Máy rồi bị tạm dừng: Máy đã có nó, Máy chưa có gì, sau 4 ngày; dashboard và câu xét `no_content` của LLD 9.4 | `current`; `behind`, không quá hạn; không ca nào là `none`; server biết là mình không có bản nào để giao | Tích hợp |
 | 108 | Bản đang phát hành bị tạm dừng, Máy ở bản đó đăng ký lại với cùng server; với server có CA gốc khác (Đ37) | Ở nguyên bản đang chạy; xoá dấu, giữ bộ nhận diện | `agent-sim` |
 | 109 | `quarantined` là 4.294.967.295 trong ba `Status` liền, rồi tới `Status` của Máy khác | Ghi 100.000, không lỗi, tin của Máy kia được đọc ngay | Tích hợp |
 | 110 | Công cụ quét từ chối bản mới, hoặc quá hạn 10 phút, khi có lịch nâng cấp Agent | Sổ hết "lần nạp đang làm"; nâng cấp chạy được ngay | `agent-sim` (`engine`, `hang`) |
 | 111 | Mỗi đường ở bảng của mục 26.5, từ mỗi tình hình: trống, đang phát hành, đang thử, đang bị giữ, bản đang phát hành bị tạm dừng | Không vướng ràng buộc nào của database; đúng bản trước; `RELEASE_ENDED` khi Chạy tiếp một bản không tạm dừng | Tích hợp |
-| 112 | Giới hạn của mục 23.3: bản 4 bị bỏ khi một Máy thử tắt, bản 2 bị tạm dừng, bản 5 ra rồi cũng bị tạm dừng, Máy nối lại; sau đó Chạy tiếp bản 5, hoặc bấm Quay lại | Ở lại bản 4; lên bản 5, hoặc về bản 1 | Tích hợp |
+| 112 | Bản 4 bị bỏ khi một Máy thử tắt, bản 2 bị tạm dừng, bản 5 ra rồi cũng bị tạm dừng, Máy nối lại. Máy khác vẫn ở bản 2 suốt lúc đó. Trước vòng 3 đây là một giới hạn | Máy ở bản 4 về bản 1 ngay khi nối lại; Máy ở bản 2 không bị kéo xuống | Tích hợp, `agent-sim` |
 | 113 | Agent Management bản cũ xoá nhóm đang thử khi hai Máy đã nạp và chạy tốt (giới hạn, mục 23.2) | Không Máy nào nhận thêm; bản vẫn tự ra khi đủ giờ | Tích hợp |
+| 114 | Máy từng chết ba lần vì bản 2, đang chạy bản 3. Bấm Quay lại từ bản 3 về bản 2. Như vậy với Bỏ bản 3 đang thử. Mỗi ca khi trên đĩa còn bản 1, và khi không còn bản nào khác (Đ40) | Rời bản 3 ở cả bốn: về bản 1 ngay; không còn thì xin thử lại bản 2 với `no_usable`, server cho. Trang ghi "Đang dùng bản đã bị rút" tới lúc đó | Tích hợp, `agent-sim` |
+| 115 | Tắt máy bình thường 12 lần, lần nào cũng đúng lúc đang nạp (Đ41) | Vẫn được phép, `attempts` là 1, không thành `no_answer`, không giữ bản nào | Tích hợp, `agent-sim` |
+| 116 | Máy chết lặng ở ba quãng chạy; xin tiếp khi còn bản dùng được; khi `no_usable`, sau 23 giờ 59 phút và sau 24 giờ; mất câu trả lời rồi hỏi lại; chết lần nữa. Máy bị `engine`, với cùng dấu và với dấu mới (Đ23, Đ34, Đ42) | Từ chối; từ chối; được; được; từ chối tới 24 giờ sau; từ chối rồi được | Tích hợp, `agent-sim` |
+| 117 | Bốn Máy nạp, hai Máy chết lặng, rồi hai Máy đó bị gỡ; được cài lại; bị chuyển sang nhóm khác. Đọc số đang hiện rồi bấm Cho đi tiếp với số cũ hơn, rồi với số đúng (Đ39) | Không ca nào tự ra; sau 24 giờ giữ `silent`; `ROLLOUT_CHANGED`; được, và bản ra khi đủ điều kiện với hai Máy còn lại | Tích hợp |
+| 118 | Máy đã được cho qua ở ca 117 lại báo đang chạy bản này, rồi lại im | Được xét lại như Máy thường, và lại là chưa ổn | Tích hợp |
+| 119 | Vừa đổi sang bản mới được 10 giây thì tắt máy bình thường, năm lần; như vậy khi bản trước đã bị rút (Đ36) | Bật lên chạy tiếp bản mới, không lần nào bị tính, không lúc nào mất bộ nhận diện | `agent-sim` |
+| 120 | Bỏ bản 3, rồi phát hành lại nó. Một Máy đang chạy bản 3 nối suốt, một Máy tắt từ trước lúc bỏ, một Máy đã rời. Sau đó bản 4 ra và chết ba lần ở cả ba | Máy đầu nâng dấu, không nạp lại, không bị ghi là "đã bị rút"; hai Máy kia nạp được. Cả ba tự về được bản 3 | Tích hợp, `agent-sim` |
+| 121 | Chết hai lần, chạy yên 7 giờ, chết lần nữa; chạy yên 8 giờ gồm ba quãng cách nhau bởi dừng sạch, rồi chết ba lần; Máy ngủ 10 giờ; đồng hồ của Máy nhảy một ngày (Đ22) | `CRASH`; không tính lần nào; giờ ngủ không được cộng; không khác | `agent-sim` |
+| 122 | Lỗi được cho qua, nạp được, rồi xin nạp lại và hỏng đúng lý do cũ; như vậy với chết lặng (Đ33) | Bị giữ lần nữa ở cả hai; báo lại mỗi phút thì giờ lỗi không đổi | Tích hợp |
+| 123 | Nội dung mới tới giữa lúc nạp: giao bản khác; rút bản đang nạp; bỏ rồi phát hành lại đúng bản đang nạp. Sau đó không có tin nào nữa | Nạp xong thì xét lại ngay: lên bản khác; rời; ở lại, không rời rồi nạp lại | `agent-sim` |
+| 124 | Máy thử tốt duy nhất bị gỡ ngay trước lúc hết giờ thử (Đ43) | Không ra. Máy đó chỉ bị đánh dấu mất mà vẫn báo về thì vẫn tính | Tích hợp |
+| 125 | Đồng hồ PostgreSQL nhảy tới 40 giờ rồi về ngay giữa hai lượt quét, đúng lúc có Máy xin nạp và báo đã nạp; `Status` ghi lúc đó nằm chờ trong Redpanda tới khi hết giờ thử, lúc Máy đã chết | Mốc nào ở tương lai cũng được kéo về; Máy đã chết không trông như vừa báo; đồng hồ thử chờ một tin thật | Tích hợp |
+| 126 | Quên `command restored`: Máy thử đã nhận lệnh rút mà chưa làm theo; Máy báo lỗi mang dấu mới hơn database | Giữ `restored` nhờ `seen_mark`; lỗi được ghi theo dấu đang có và giữ bản lại; dấu cấp kế tiếp lớn hơn mọi dấu Máy từng thấy | Tích hợp |
+| 127 | Bấm Quay lại khi Máy đầy đĩa, khi gói đích không còn trên Gateway, khi Máy nhận lệnh rồi mất mạng ngay (Đ40) | Về bản trước trên đĩa trong một phút ở cả ba | `agent-sim` |
+| 128 | Bỏ bản 3 rồi bấm thử lại, khi một Máy đang chạy nó mất mạng; Máy nối lại, tin ghi lúc mất mạng tới trước | Đồng hồ thử chưa chạy vì tin đó; chạy khi Máy báo với dấu mới | Tích hợp |
 
 ## 37. Tài liệu sửa sau khi duyệt
 
 | Tài liệu | Mục |
 | --- | --- |
-| [04.3](../03-kien-truc-backend.md) | 9.6: bước 3 (Q39 và các lý do giữ khác, Cho đi tiếp, Bỏ), bước 4 và 6–7 (xin phép trước khi nạp, hạn nạp, giữ hai bản), bước 8 (báo trong `Status`), thêm bước cho dấu quay lại và danh sách bản bị rút, dẫn tới phần này. 11.3: thêm dòng Phát hành bộ nhận diện (`content_release` giữ mãi, dòng theo Máy 30 ngày). 12.1: việc cần làm sau khôi phục. 12.3: các số đo. 18: dòng 06.20, và bỏ "phần bộ nhận diện mã độc nối vào 06.20" khỏi câu "Chưa viết". Số phiên bản của 04.3 đặt lúc gộp nhánh |
+| [04.3](../03-kien-truc-backend.md) | 9.6: bước 3 (Q39 và các lý do giữ khác, Cho đi tiếp, Bỏ), bước 4 và 6–7 (xin phép trước khi nạp, hạn nạp, giữ hai bản), bước 8 (báo trong `Status`), thêm bước cho lệnh rút, dẫn tới phần này. 11.3: thêm dòng Phát hành bộ nhận diện (`content_release` giữ mãi, dòng theo Máy 30 ngày). 12.1: việc cần làm sau khôi phục. 12.3: các số đo. 18: dòng 06.20, và bỏ "phần bộ nhận diện mã độc nối vào 06.20" khỏi câu "Chưa viết". Số phiên bản của 04.3 đặt lúc gộp nhánh |
 | Tài liệu này | Đầu trang; mục 1 "Ngoài phần này" (dẫn tới mục 20); mục 8.1 gạch đầu dòng thứ ba và cuối (dẫn tới mục 29, 30); mục 14 thứ tự nâng cấp; mục 16 |
 | [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; khối `uplink.proto`, cùng mã; `Hello.content_version` ghi rõ là không dùng; Agent phải gửi `Status` mỗi phút |
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Khối proto ở mục 23.2, cùng mã |
-| [06.21](21-nang-cap-agent.md) | Mục 4.3: câu "Bộ nhận diện sau này vào danh sách thứ nhất"; mục 8.3 bước 4: không khởi động lại khi sổ bộ nhận diện còn "lần nạp đang làm" hoặc lần đổi gần nhất chưa ghi "đã ổn"; mục 8.4: dấu dừng sạch nay có hai bên dùng |
+| [06.21](21-nang-cap-agent.md) | Mục 4.3: câu "Bộ nhận diện sau này vào danh sách thứ nhất"; mục 8.3 bước 4: không khởi động lại khi sổ bộ nhận diện còn "lần nạp đang làm" hoặc bản đang chạy nạp chưa đủ 1 phút; mục 8.4: dấu dừng sạch nay có hai bên dùng |
 | [06.19](19-alert-management.md) | Hai loại cảnh báo mới, cùng mã |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Các tuyến ở mục 25.3, tên hành động kiểm toán, cùng mã |
 | [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md) | Đổi sang accepted |
 | [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Cột "Ghi ở" của Q4, Q6, Q21, Q22, Q28, Q31, Q33, Q39 |
-| `GLOSSARY.md` | Thêm **Dấu quay lại**, **Bị giữ lại**, **Đang bị rút**. **Nhóm thử**: thêm "không phải nhóm gốc" |
+| `GLOSSARY.md` | Thêm **Lệnh rút**, **Bị giữ lại**, **Bản bị rút**. **Nhóm thử**: thêm "không phải nhóm gốc" |
 | README của thư mục | Dòng 06.20 |
 | `scripts/proto-sync.sh`, `AGENTS.md`, `scripts/lab-restore.sh` | Cùng mã |
 
@@ -3244,13 +3392,13 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 
 | [Ticket](../../.scratch/phase-6-cap-nhat-bao-cao/issues/) | Phần | Ca kiểm thử |
 | --- | --- | --- |
-| 16 | Migration; mục policy 6; Phát hành (chưa có nhóm thử nên ra thẳng) và Phát hành ngay; Agent tải, xin nạp, báo trong `Status`; trạng thái từng Máy; câu trả lời cho Update Service; phần bảng của trang | 31–34, 40 (đúng bản trước), 53, 54, 60 (`RELEASE_NOT_NEWER`), 63–68, 71–73 (phần có), 76, 77, 83, 86, 87, 92, 94 (nâng cấp Agent), 99 (bản trong kho), 104, 105, 106 (Agent), 108–111 |
-| 17 | Chọn nhóm thử, đồng hồ thử, điều kiện để tự ra (mục 26.4, gồm Q39), lượt quét, `ROLLOUT_CHANGED`, xoá nhóm | 35–42, 48 (chưa ra), 49–52, 71, 72, 79, 82, 84, 89, 91 (trang), 93, 95, 99 (chính bản đang thử), 111 (nhóm thử), 113 |
-| 18 | Giữ lại, gồm `silent` sau 24 giờ (Q39), đếm tệp từ hai nguồn, Cho đi tiếp, Bỏ, hai loại cảnh báo, dọn | 43–48, 57, 58, 69, 70, 74, 75, 78 (bị giữ), 79, 82, 84 (bị giữ), 81, 85, 88, 90 (Bỏ), 96, 97, 99 (đang bị giữ), 100, 101, 106 (Cho đi tiếp) |
-| 19 | Tạm dừng, Chạy tiếp, Quay lại, `command restored`, phát hành lại bản lỗi | 47 (tạm dừng), 55, 56, 59–62, 78 (quay lại), 80, 90, 91 (khôi phục), 94 (rời nhiều bản), 98, 99 (Tạm dừng, Chạy tiếp), 102, 103, 107, 111 (Quay lại), 112 |
-| 35 | Nâng cấp và khôi phục ở lab | 61, 66, 102 |
+| 16 | Migration; mục policy 6; Phát hành (chưa có nhóm thử nên ra thẳng) và Phát hành ngay; Agent tải, xin nạp, báo trong `Status`; trạng thái từng Máy; câu trả lời cho Update Service; phần bảng của trang | 31–34, 40 (đúng bản trước), 53, 54, 60 (`RELEASE_NOT_NEWER`), 63–68, 71–73 (phần có), 76, 77, 83, 86, 87, 92, 94 (nâng cấp Agent), 99 (bản trong kho), 104, 105, 106 (Agent), 108–111, 115, 116, 119, 121, 123, 127 |
+| 17 | Chọn nhóm thử, đồng hồ thử, điều kiện để tự ra (mục 26.4, gồm Q39), lượt quét, `ROLLOUT_CHANGED`, xoá nhóm | 35–42, 48 (chưa ra), 49–52, 71, 72, 79, 82, 84, 89, 91 (trang), 93, 95, 99 (chính bản đang thử), 111 (nhóm thử), 113, 117 (chưa ra), 124, 125, 128 |
+| 18 | Giữ lại, gồm `silent` sau 24 giờ (Q39), đếm tệp từ hai nguồn, Cho đi tiếp, Bỏ, hai loại cảnh báo, dọn | 43–48, 57, 58, 69, 70, 74, 75, 78 (bị giữ), 79, 82, 84 (bị giữ), 81, 85, 88, 90 (Bỏ), 96, 97, 99 (đang bị giữ), 100, 101, 106 (Cho đi tiếp), 117 (cho qua), 118, 122 |
+| 19 | Tạm dừng, Chạy tiếp, Quay lại, `command restored`, phát hành lại bản lỗi | 47 (tạm dừng), 55, 56, 59–62, 78 (quay lại), 80, 90, 91 (khôi phục), 94 (rời nhiều bản), 98, 99 (Tạm dừng, Chạy tiếp), 102, 103, 107, 111 (Quay lại), 112, 114, 120, 126 |
+| 35 | Nâng cấp và khôi phục ở lab | 61, 66, 102, 126 |
 
-Ticket 16 đã phải viết `withdrawn` ở cả hai đầu, dù danh sách còn rỗng tới ticket 18: Agent bản đầu tiên không hiểu trường này thì về sau không sửa được từ server. Ticket 18 và 19 cùng sửa hai câu ở mục 23.3, nên làm lần lượt. Trước ticket 18 chưa có lý do giữ nào ngoài việc không đủ điều kiện để ra: ticket 17 để bản đứng chờ, trang nói đang chờ bao nhiêu Máy, và nút Phát hành ngay là đường đi tiếp.
+Ticket 16 đã phải viết `withdrawals` và **cả bảng ở mục 24.2** ở cả hai đầu, dù danh sách còn rỗng tới ticket 18: Agent bản đầu tiên không hiểu lệnh rút thì về sau không sửa được từ server. `agent-sim` thử các dòng 4 và 6 bằng nội dung dựng sẵn. Ticket 18 và 19 cùng sinh lệnh rút (câu Bỏ, câu Quay lại), nên làm lần lượt. Trước ticket 18 chưa có lý do giữ nào ngoài việc không đủ điều kiện để ra: ticket 17 để bản đứng chờ, trang nói đang chờ bao nhiêu Máy, và nút Phát hành ngay là đường đi tiếp.
 
 ## 39. Việc còn mở
 
@@ -3258,12 +3406,12 @@ Ticket 16 đã phải viết `withdrawn` ở cả hai đầu, dù danh sách cò
 | --- | --- | --- | --- | --- |
 | 5 | **Đã chốt** (người dùng, 30/12/2026, Q39): Máy thử im lặng sau khi báo đã nạp thì bản đó không tự ra mọi Máy; đợi thêm tối đa 24 giờ rồi giữ lại và báo (mục 20.3, 26.4) | Q21 chỉ có ba lý do giữ | Người dùng | Đã chốt |
 | 6 | Có tự ngừng một bản **sau khi** đã ra mọi Máy không, khi nhiều Máy báo lỗi. Hiện không: người trực thấy số lỗi trên trang | Q20 chỉ nói phần mềm Agent | Người dùng | Khi có số liệu thật |
-| 7 | Đối chiếu mục 24 với EDR Agent Windows: công cụ quét có giữ được bản cũ trong lúc nạp bản mới không, có biết lỗi là do bộ nhận diện không, có quay lại bản trước ngay lúc khởi động được không (mục 24.4), nạp bản lớn nhất trên Máy yếu nhất có xong trong 10 phút không | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
+| 7 | Đối chiếu mục 24 với EDR Agent Windows: công cụ quét có giữ được bản cũ trong lúc nạp bản mới không, có biết lỗi là do bộ nhận diện không, có ghi được số lần chết vào sổ **trước** khi mở công cụ quét lúc khởi động không, có đo được giờ chạy yên bằng đồng hồ không tính lúc ngủ không (mục 24.4), nạp bản lớn nhất trên Máy yếu nhất có xong trong 10 phút không | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 8 | Phát hành mỗi ngày thì mốc 3 ngày dời mỗi ngày (mục 28) | Q24 | Ticket 25 | LLD dashboard |
 
 ## 40. Kiểm tra bản nháp
 
-Ngày 30/12/2026. SQL và Protobuf trích thẳng từ tài liệu này, chạy trên container tạm. **Đã qua review độc lập vòng 1** (22 dòng) **và vòng 2** (15 dòng), hai bảng cuối mục này; bản sau khi sửa theo vòng 2 chưa review lại.
+Ngày 30/12/2026. SQL và Protobuf trích thẳng từ tài liệu này, chạy trên container tạm. **Đã qua review độc lập vòng 1** (22 dòng), **vòng 2** (15 dòng) **và vòng 3** (9 dòng), ba bảng cuối mục này; bản sau khi sửa theo vòng 3 chưa review lại.
 
 **Dựng database để chạy lại.** Migration 00018 và 00019 cấp quyền cho các role có sẵn, nên phải tạo role trước khi chạy migration đầu tiên. Bằng tài khoản quản trị của container tạm:
 
@@ -3282,16 +3430,18 @@ Rồi chạy migration bằng `agent_management_migration`, và chạy các câu
 - **Mô hình trạng thái** (Go, viết theo câu chữ của mục 22 tới 27; chưa phải mã thật, không chạy SQL). Hai Máy thử và một Máy ngoài, năm phiên bản, một database có bản sao.
   - **Vì sao vòng 1 còn lọt lỗi.** Mô hình cũ thiếu năm chuyện: Máy chết sau khi đã báo tốt, công cụ quét treo lúc nạp, Windows sập lặp lại, bản mới ra lúc bản đang phát hành bị dừng, và mốc bị giữ nằm ở tương lai. Đã thêm cả năm, cùng với hai người bấm trên trang mở từ trước, sự kiện cách ly kẹt và Máy hay rớt mạng. Chạy trên luật cũ thì mô hình bắt được từng lỗi, rồi mới sửa luật.
   - **Vì sao vòng 2 còn lọt lỗi.** Mô hình bỏ qua sáu chuyện: dấu trong mảnh nội dung và dấu của dòng là hai chỗ riêng; lý do của lỗi; Máy hỏng lại sau khi đã được cho qua; đứt giữa lúc nạp hay trong phút đầu; Máy đăng ký lại; bản trước trên đĩa bị rút lúc Máy tắt. Đã thêm cả sáu, thấy lỗi trên luật cũ, rồi mới sửa luật.
-  - 90 kịch bản viết tay đều đúng, 25 trong số đó thêm ở vòng 2. Vét cạn hai lượt, 1.585.566 và 1.373.875 trạng thái, chuỗi dài tới 5 thao tác từ 6 điểm xuất phát, dừng theo giờ. Khoảng 81.000 chuỗi ngẫu nhiên dài 10–69 thao tác, trong đó khoảng 9.400 lần bản mới tự ra mọi Máy.
-  - Còn đúng một vi phạm, là giới hạn đã ghi ở mục 27.3: quên `command restored` khi chưa Máy thử nào biết quyết định bỏ.
-  - 62 lần chạy đối chứng, mỗi lần tắt một luật của thiết kế. Lần nào kịch bản tương ứng cũng sai.
-  - Chưa có trong mô hình: ngoại lệ "không có bộ nhận diện thì sau 24 giờ thử lại một lần", và trần 16, 32 mục của hai danh sách. SQL thì đã thử trần 16.
-- **SQL, PostgreSQL 16.16.** 27 migration đang có, migration của mục 11.2, của 06.21, của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 34 ca của câu kết luận ở mục 26.4 và 18 ca của vòng 2. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 75 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
+  - **Vì sao vòng 3 còn lọt lỗi.** Hai lý do. Mô hình chưa có: dừng sạch lúc đang nạp, gỡ và cài lại Máy, nội dung mới tới giữa lúc nạp, phát hành lại một bản đã rút, luật 24 giờ, và Quay lại về một bản từng làm Máy chết. Và mỗi lần sửa ở vòng 2 thêm một luật riêng ở phía Agent: hai danh sách bản bị rút, hai định nghĩa lần chết, hai lúc về bản trước. Các luật đó đá nhau ở đúng những chỗ mô hình không đi qua. Vòng 3 vì vậy viết lại phía Agent thành ba bảng (mục 24) trước, rồi mới thêm các tình huống trên vào mô hình.
+  - Mô hình nay soát bốn điều ở mục 20.4 ở **mọi** trạng thái đi qua, và soát lại một lần nữa sau khi để yên cho mọi thứ chạy hết hạn.
+  - 132 kịch bản viết tay đều đúng. Vét cạn 2.655.604 trạng thái: **mọi chuỗi tới 4 thao tác từ cả 14 điểm xuất phát**. Dài hơn thì không gian không vừa trần bộ nhớ 6 GB, nên chỉ thử ngẫu nhiên: 83.657 chuỗi dài 10–69 thao tác, trong đó 14.448 lần bản đang thử tự ra mọi Máy.
+  - Còn đúng một loại vi phạm, là giới hạn đã ghi ở mục 27.3: quên `command restored` khi chưa Máy thử nào biết quyết định bỏ.
+  - 73 lần chạy đối chứng, mỗi lần tắt một luật của thiết kế. Lần nào kịch bản tương ứng cũng sai.
+  - Chưa có trong mô hình: trần 16 lệnh rút và trần 32 gói (mô hình chỉ có năm phiên bản). SQL thì đã thử trần 16.
+- **SQL, PostgreSQL 16.16.** 27 migration đang có, migration của mục 11.2, của 06.21, của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 33 ca của câu kết luận ở mục 26.4, 18 ca của vòng 2 và 15 ca của vòng 3. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 107 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
 - **Kịch bản của reviewer vòng 1 trên câu lệnh cũ:** đúng như báo cáo. Dòng 1, 4 và 6 cho ra mọi Máy; dòng 2 giao lại bản đang bị dừng; dòng 8 từ chối ở lần bật thứ tư; dòng 10 không có dấu quay lại nào. Trên câu lệnh mới thì cả sáu đều đúng.
 - **Kịch bản của reviewer vòng 2:** dòng 1, 3, 4, 9 và 11 chạy trên câu lệnh cũ cũng ra đúng lỗi đã báo; nay là ca 99, 101, 102, 107, 109 và đều đạt.
-- **Đua:** phát hành với xoá gói, 60 lượt, luôn đúng một bên thắng. Hết giờ thử với 7 lượt quét và 1 người bấm Bỏ, 30 lượt, lượt nào cũng đúng một kết cục. Cho đi tiếp với lỗi mới, 40 lượt: tuỳ lần chạy có 13 tới 21 lượt bấm được, còn lại phải xem lại; không lượt nào cho qua một lỗi chưa hiện.
+- **Đua:** phát hành với xoá gói, 60 lượt, luôn đúng một bên thắng. Hết giờ thử với 7 lượt quét và 1 người bấm Bỏ, 30 lượt, lượt nào cũng đúng một kết cục. Cho đi tiếp với lỗi mới, 40 lượt: tuỳ lần chạy có 1 tới 21 lượt bấm được, còn lại phải xem lại; không lượt nào cho qua một lỗi chưa hiện.
 - **Khoá chéo.** Xin nạp, `Status`, sự kiện cách ly và lượt quét chạy cùng lúc 4 giây, 11.000 tới 38.000 thao tác tuỳ máy đang bận ra sao: không lần nào.
-- **10.000 Máy, khoảng 1.000 nhóm, 3.000 Máy thử,** máy đang bận: mã băm nội dung của mọi Máy 37 ms; trạng thái của mọi Máy 125 ms; kết luận của một lượt quét 25 ms; bắt đầu đồng hồ thử 16 ms; nội dung hay giấy phép của một Máy khoảng 1 ms. Danh sách bản bị rút khi đã có 5.000 lần phát hành: 34 ms, chỉ chạy khi có người bấm hay bản tự ra.
+- **10.000 Máy, khoảng 1.000 nhóm, 3.000 Máy thử,** máy đang bận: mã băm nội dung của mọi Máy 19 tới 33 ms; trạng thái của mọi Máy 77 tới 149 ms; kết luận của một lượt quét 16 tới 23 ms; ba con số trên trang 9 tới 13 ms; bắt đầu đồng hồ thử 8 tới 12 ms; nội dung hay giấy phép của một Máy dưới 2 ms. Danh sách lệnh rút khi đã có 5.000 lần phát hành: dưới 15 ms, chỉ chạy khi có người bấm hay bản tự ra.
 - **Protobuf.** Các khối ở mục 25 và ở LLD 9.4 mục 21 ghép vào bản chép của `proto/`, sau phần của mục 9.3 và của 06.21: `buf lint`, `buf build` và `buf breaking` so với `ae95772` đều đạt.
 
 **Review vòng 1, từng dòng.** Dòng 1 tới 5 là lỗi chặn.
@@ -3351,7 +3501,7 @@ Lúc sửa vòng 1, mô hình tìm thêm các lỗi mà reviewer chưa nêu. T�
 | 11 | `quarantined` quá lớn làm câu lệnh lỗi và chặn bên đọc | 26.2 | 109 |
 | 12 | Nạp hỏng kiểu `ENGINE` không nói trả sổ, chặn nâng cấp Agent | 24.4 | 110 |
 | 13 | Hai đường phát hành không có câu lệnh viết sẵn | 26.5, 27 | 111 |
-| 14 | Bản trước giữ dấu quay lại cũ | Ghi là giới hạn ở 23.3: tính lại thì trái Q22 | 112 |
+| 14 | Bản trước giữ dấu quay lại cũ | Vòng 2 ghi là giới hạn. **Vòng 3 bỏ được giới hạn này** bằng lệnh rút (23.3) | 112 |
 | 15 | Câu "nhóm thử bị xoá thì bị giữ sau 24 giờ" không đúng khi đã có Máy nạp | Chỉnh chữ và ghi giới hạn ở 23.2, 25.4 | 113 |
 
 Ba dòng sửa khác cách reviewer gợi ý:
@@ -3366,5 +3516,43 @@ Lúc sửa vòng 2, mô hình tìm thêm hai lỗi, đều đã sửa:
 | --- | --- | --- |
 | Máy chết ba lần vì bản 3, nạp tốt bản 2, rồi được giao lại bản 3: nó đã quên và chết thêm ba lần | 24.1, 24.2 | 106 |
 | Bản trước trên đĩa bị rút lúc Máy tắt, rồi bản đang chạy ra mọi Máy nên không còn dấu nào: Máy tự về bản đã rút | 23.3, 24.2 | 103 |
+
+**Review vòng 3, từng dòng.** Dòng 1 tới 3 là lỗi chặn duyệt. Cả tám dòng đầu đều có thật: mô hình chạy trên luật cũ ra đúng lỗi, rồi mới sửa.
+
+| Dòng | Lỗi | Sửa ở | Ca |
+| --- | --- | --- | --- |
+| 1 | Quay lại hay Bỏ không tới được Máy từng chết vì bản đích | 24.2 dòng 4 tới 6 (Đ34, Đ40) | 114, 127 |
+| 2 | Tắt máy bình thường ba lần lúc đang nạp thì bị từ chối mãi; câu lệnh thiếu nhánh 24 giờ | 24.1 (`run_id`, Đ41), 24.4, 26.1 (`no_usable`, Đ42) | 115, 116 |
+| 3 | Gỡ, cài lại hay chuyển nhóm Máy thử đã chết lặng thì bản xấu tự ra | 26.3, 26.4, 26.5, 33 (Đ39) | 49, 100, 117, 118 |
+| 4 | Tắt bình thường trong phút đầu thì về bản trước, dù bản đó đã bị rút | 24.4: khởi động lại thì chạy tiếp bản đang chạy (Đ36 viết lại) | 104, 119 |
+| 5 | Bản được phát hành lại vẫn nằm trong danh sách "không được về" | 23.3, 24.2: so theo dấu, và nâng dấu khi được giao đúng bản đang chạy | 120 |
+| 6 | Hai mục tả cách đếm lần chết khác nhau; bản đã ổn vẫn bị đếm; đo 24 giờ theo lịch | 24.4: một định nghĩa, 8 giờ chạy yên cộng dồn (Đ22 viết lại) | 121 |
+| 7 | Nạp được, xin nạp lại rồi hỏng thì bị coi là lỗi đã cho qua | 26.1, 26.2: cột `ran_since_failure` | 122 |
+| 8 | Nội dung đổi giữa lúc nạp không được xét lại | 24.2: xét lại khi có kết quả nạp, và chép nội dung trước mỗi lần xét | 123 |
+| 9 | Sáu điểm nhỏ | Bốn điểm sửa: số tệp về 0 khi đăng ký lại (24.1); lỗi mang dấu mới hơn được ghi và cắt dấu (26.2, 27.3); `seen_mark` (25.1, 26.4); lời nhắc Chạy tiếp sau khi khôi phục (27.3, 33, 35). Trần 32 gói không còn lẫn với lệnh rút (24.1). Ba điểm là giới hạn: 16 lệnh rút (23.3), 32 gói, `STORAGE` và `PACKAGE_INVALID` luân phiên (26.2) | 94, 103, 126 |
+
+**Luật đã gộp hay bỏ ở phía Agent.** Trước vòng 3 các luật nằm rải ở ba mục và có chỗ nói khác nhau; nay là một bảng bảy dòng, một định nghĩa lần chết và một bảng sổ mà mỗi mục có đúng một lúc bị xoá.
+
+| Trước | Nay |
+| --- | --- |
+| `returns` (dấu quay lại của ba bản đang mở), `withdrawn` (danh sách bản bị rút), và sổ "các bản đã rời" | Một danh sách lệnh rút, một phép so cho ba câu hỏi (23.3) |
+| Về bản trước khi bản mới chưa chạy đủ 1 phút, kèm cờ "đã ổn" | Bỏ. Khởi động lại thì chạy tiếp bản đang chạy |
+| Cửa sổ 24 giờ sau khi nạp để đếm lần chết, đo theo lịch | 8 giờ chạy yên cộng dồn; đủ thì thôi đếm |
+| Hai luật thử lại: "không có bản nào thì sau 24 giờ" ở Agent, "`no_answer` thì không bao giờ" ở server | Một luật ở server: gói đã hỏng thì cần `no_usable`, 24 giờ một lần |
+| Máy đã rời nhóm hay đã gỡ được miễn xét "chưa ổn" | Bỏ. Mọi Máy đã được phép nạp đều được xét, tới khi có người cho qua |
+
+Lúc sửa vòng 3, mô hình tìm thêm chín lỗi mà reviewer chưa nêu, phần lớn nằm ở chính các luật vừa viết. Đều đã sửa:
+
+| Lỗi | Sửa ở | Ca |
+| --- | --- | --- |
+| Coi "đã chết ba lần" là một trạng thái thì bản vừa được thử lại, đang chạy tốt, bị đuổi ngay | 24.2: dòng 2 là một sự việc | 87 |
+| Tải và xin bản được giao trước, rồi mới tính tới bản trước trên đĩa: Máy đầy đĩa hay mất mạng ở lại bản xấu | 24.2: dòng 4 đứng trên dòng 5 | 127 |
+| Chỉ nâng dấu lúc nhận nội dung: nội dung tới khi bản đó còn đang nạp thì nạp xong Máy rời đúng bản đang được giao | 24.2 | 123 |
+| Server tự suy ra Máy còn bản dùng được không: sai sau khi khôi phục database | 24.4, 26.1 (Đ42) | 116 |
+| Máy đã được cho qua rồi sống lại, rồi chết: không được xét lại | 26.4: `written_off_at` là một mốc, không phải một cờ | 118 |
+| Máy tốt duy nhất đã bị gỡ vẫn là bằng chứng tốt | 26.4 (Đ43) | 124 |
+| Đồng hồ nhảy, hay database vừa khôi phục: một Máy đã chết từ trước làm đồng hồ thử chạy | 26.4, 27.3, 27.4: xoá `clock_from`, không dời | 102, 125 |
+| Giờ nhận ở tương lai kéo về đúng lúc này thì Máy đã chết trông như vừa báo | 26.4 bước 1 | 125 |
+| Tin ghi lúc mất mạng, theo lần thử trước, làm đồng hồ của lần thử sau chạy | 26.4 bước 3: so dấu | 128 |
 
 **Chưa thử:** mọi hành vi thật của Agent (mục 24), tải tệp, trang, khôi phục database bằng lệnh thật, từng dịch vụ dừng ở mục 34, và lab. Các ca này ở mục 36. Mốc 10 phút của Q35 mới là ước lượng.

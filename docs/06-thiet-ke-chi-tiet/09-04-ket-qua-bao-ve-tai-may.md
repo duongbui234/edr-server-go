@@ -1316,7 +1316,7 @@ Phiên lấy từ `AgentStatus.session`, là phiên Gateway đang giữ **lúc g
 
 ```sql
 -- $1 agent_id. Chỉ chạy khi Status báo no_content: server đang có bản nhận diện để giao cho Máy này không.
-SELECT c.version IS NOT NULL FROM agent a -- Không xét nội dung có rỗng không: không có bản nào để giao thì nội dung vẫn mang dấu quay lại và danh sách bản bị rút.
+SELECT c.version IS NOT NULL FROM agent a -- Không xét nội dung có rỗng không: không có bản nào để giao thì nội dung vẫn mang các lệnh rút.
 /* 06.20 mục 23.2 */
 WHERE a.agent_id = $1
 ```

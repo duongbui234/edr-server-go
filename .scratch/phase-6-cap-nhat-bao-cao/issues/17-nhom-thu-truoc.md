@@ -17,7 +17,8 @@
 - [ ] Bản mới chỉ tự ra khi có Máy thử đang chạy nó và báo đều 10 phút tới tận lúc đó, và số Máy chưa ổn dưới 2 hoặc không quá 20% (Q39, mục 26.4). Chưa đủ thì đứng chờ, trang nói đang chờ bao nhiêu Máy.
 - [ ] Agent Management, Redpanda hay Gateway dừng qua lúc hết giờ thử, hoặc Máy thử vừa nối lại mạng: Máy đã lỗi trong lúc đó thì bản không ra, dù tin tốt cũ tới trước tin báo lỗi.
 - [ ] Máy thử hay rớt mạng không làm bản tốt bị kẹt (ca 84).
-- [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, không tính quãng trước lần bấm, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy.
+- [ ] Gỡ, cài lại hay chuyển nhóm một Máy thử đang im lặng không làm bản này tự ra (ca 49, 117). Máy tốt duy nhất đã bị gỡ thì không còn là bằng chứng (ca 124).
+- [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, không tính quãng trước lần bấm, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy. Tin cũ của một Máy đã chết, hay của lần thử trước, không làm nó chạy (ca 95, 125, 128).
 - [ ] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng. Bản đã ra mọi Máy thì nhóm đó xoá được.
 - [ ] Phát hành ngay chính bản đang thử: mọi Máy nạp được, và lịch sử ghi đúng người và lý do của lần bấm đó (ca 99).
 - [ ] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được.
