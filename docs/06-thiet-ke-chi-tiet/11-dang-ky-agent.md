@@ -50,6 +50,8 @@
 
 **Thay đổi 30/12/2026** Ticket 10 của Phase 6, theo [06.21 mục 12.2 và 12.3](21-nang-cap-agent.md#122-gateway-với-agent-management-agent_managementproto) (tự duyệt, 30/12/2026). (1) `OpenSession` nhận `upgrade` và `reads_upgrade`, trả `accepts_upgrade_report`. (2) `Machine` có `upgrade`, `ListMachines` lọc được theo `upgrade_state`. Sửa theo: hai khối Protobuf. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, theo [06.20 mục 25.2](20-update-service.md#252-nội-bộ-agent-management) (tự duyệt, 30/12/2026); không đổi quyết định nào. (1) `OpenSessionResponse` có `accepts_content_load = 7`. (2) `Machine` có `content = 13` kiểu `MachineContent`, `ListMachinesRequest` có `content_state = 11`. Sửa theo: hai khối Protobuf. Các RPC phát hành bộ nhận diện ở tệp `agent_content.proto` riêng, khối của chúng nằm ở 06.20 mục 25.2. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:

@@ -74,6 +74,8 @@
 
 **Thay đổi 30/12/2026** Theo [LLD 9.4 mục 21.1](09-04-ket-qua-bao-ve-tai-may.md#211-với-agent-uplinkproto) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. (1) Thứ tự gửi `Status` so với telemetry, số `Status` chưa được Ack, và `Status` lúc Agent dừng hay Máy ngủ. Sửa theo: đoạn "Nhịp `Status`". (2) `Status` mang thêm tình trạng lớp bảo vệ. Chưa sửa theo: khối "Protobuf tối thiểu cho lab", sửa cùng mã của ticket 20.
 
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `ContentTargetV1`, `ContentWithdrawal`, `ContentStatus`, `ContentLoadRequest`, `ContentLoadAnswer`, `ContentFailure`, `HelloResult.accepts_content_load`, `StatusV1.content` và `POLICY_SECTION_CONTENT` đã vào khối proto lab theo [06.20 mục 25.1](20-update-service.md#251-với-agent-uplinkproto); hai dải `reserved` thu lại tương ứng, và chú thích của `content_version` nói trường này không dùng. Dòng này giải quyết phần "Chưa sửa theo" của dòng theo 06.20 mục 25.1 ở trên. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
