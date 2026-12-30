@@ -13,12 +13,12 @@ Thiết kế: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-
 - [x] Không có khoảng thời gian nào sự kiện không được luật đang bật xét tới.
 - [x] Luật đang chạy lên phiên bản mới cùng loại thì không bị trần chặn.
 - [x] Nhập phiên bản cũ hơn bị từ chối.
-- [ ] Khoá ký của gói đã bị gỡ thì không áp dụng được; luật đã áp dụng vẫn chạy và trang Luật ghi rõ.
+- [x] Khoá ký của gói đã bị gỡ thì không áp dụng được; luật đã áp dụng vẫn chạy và trang Luật ghi rõ. (Phần trang Luật đạt ở ticket 24.)
 - [x] Bản mới bị từ chối thì bản đang áp dụng vẫn còn trong kho.
 - [x] Gói giả phiên bản rất cao đã bị khoá không làm gói thật bị coi là cũ.
 - [x] Luật đang chạy đổi loại mà hết chỗ thì Tạm dừng, có nêu tên trong bản xem trước, và về chế độ cũ ở lần áp dụng có chỗ.
 - [x] Luật bị bỏ rồi trở lại thì vào Chạy thử, đoạn đã nghỉ ghi là đã bỏ qua. Luật SOC tạm dừng thì vẫn Tạm dừng.
-- [ ] Trang Luật ghi luật thuộc gói nào, phiên bản nào, và vì sao gói tạm dừng nó.
+- [x] Trang Luật ghi luật thuộc gói nào, phiên bản nào, và vì sao gói tạm dừng nó. (Đạt ở ticket 24.)
 
 **Kết quả (30/12/2026):** Bản gói mới hơn được áp dụng thì bản cũ tự rời kho của Update Service. Luật đang chạy giữ chế độ, luật bị bỏ thì Tạm dừng. Gói luật còn "Đang chờ Detection engine" xoá được ở trang Gói cập nhật. Mọi hành vi của `planPackage` đã có từ ticket 22; ticket này thêm bài thử chứng minh. Phần thiếu thật nằm ở Update Service: `internal/updateservice/rule_sync.go` (`removePackages`, `removalVerdict`) và `removal.go`.
 
