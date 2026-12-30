@@ -2949,7 +2949,7 @@ Seam: **1** unit test hàm thuần; **2** `internal/detectionengine/ledger` trê
 | 1 | Migration, `rule_package.proto`, bộ đọc tệp, hai RPC nhận gói | 22, đã xong |
 | 2 | `planPackage`, xem trước, áp dụng (viết đủ mười ba dòng ngay từ đầu), thẻ Gói luật | 22, đã xong |
 | 3 | Kiểm lên phiên bản: G8, G9, G10, G12 | 23, đã xong |
-| 4 | Gỡ gói; tên gói, phiên bản, khoá bị gỡ và lý do Tạm dừng, phân trang, lọc theo gói, tìm theo tên trên trang Luật | 24 |
+| 4 | Gỡ gói; tên gói, phiên bản, khoá bị gỡ và lý do Tạm dừng, phân trang, lọc theo gói, tìm theo tên trên trang Luật | 24, đã xong |
 
 `rules.json` được `edr-package` (ticket 02) đóng vào gói mà không kiểm nội dung: bộ kiểm nằm ở Detection engine và đi theo phiên bản server.
 
@@ -2959,10 +2959,9 @@ Seam: **1** unit test hàm thuần; **2** `internal/detectionengine/ledger` trê
 - Ticket 24: đã làm (30/12/2026). Gỡ gói ở `internal/detectionengine/ledger/packageremove.go`, trang luật ở `rulepage.go` và `server_rulelist.go`. Gói chờ cùng số với bản đang dùng (khôi phục database Update Service rồi dùng lại số phiên bản) nay gỡ được bằng nút **Gỡ**; áp dụng vẫn chỉ tự dọn các bản nhỏ hơn.
 - Ticket 35: ca G19, và bước nhập gói luật trong `lab-smoke`, `lab-console`, `lab-upgrade` đều chưa có.
 
-**Ticket 23 để lại.**
+**Ticket 23 để lại, ticket 24 đã làm (30/12/2026).** Trang Luật ghi gói, phiên bản, lý do Tạm dừng và khoá đã gỡ; phần gỡ của G10 ở `TestModelWithRulePackages`, của G14 ở `TestApplyDoesNotHoldUpOtherRules`.
 
-- Ticket 24: trang Luật chưa ghi gói, phiên bản, lý do Tạm dừng hay khoá đã gỡ; `Rule` và `RuleVersion` chưa có trường nào về gói. Phần gỡ của G10 thêm vào `TestModelWithRulePackages`, phần gỡ của G14 vào `TestApplyDoesNotHoldUpOtherRules`.
-- Ticket 24: mô phỏng đổi luật bằng SQL thẳng thì phải lấy khoá trần như `model.change` ở `model_test.go`. Thiếu khoá đó, một lần tạm dừng chen vào giữa lúc áp dụng đọc và ghi, và PostgreSQL từ chối cả lần áp dụng.
+- Mô phỏng đổi luật bằng SQL thẳng thì phải lấy khoá trần như `model.change` ở `model_test.go`. Thiếu khoá đó, một lần tạm dừng chen vào giữa lúc áp dụng đọc và ghi, và PostgreSQL từ chối cả lần áp dụng.
 
 ## 30. Gói luật: việc còn mở
 
@@ -3002,6 +3001,6 @@ Các ca đã chạy của mục 28: G1, G2, G4, G5, G6, G7, G13, và phần củ
 
 **Trên mã thật (ticket 24, 30/12/2026).** PostgreSQL 16 trong container với `fsync` tắt, đi qua gRPC, không bật bộ dò đua dữ liệu. `ListRules` với 10.000 luật dài gần hết cỡ (8.200 luật được liệt kê, 1.800 luật Nháp bị ẩn) và 3.500 khoảng trống: trang chậm nhất khoảng 0,12 giây; ngưỡng là 2 giây (G17, `TestRulesPageStaysFastWithTenThousandRules`).
 
-Các ca đã chạy của ticket 24: G11, G17, và phần gỡ của G15, G16, G20. Ở G16, phần gỡ thử PostgreSQL, ClickHouse và đường ghi kiểm toán; Redpanda, Identity & Access và Update Service không thử riêng cho lượt gỡ.
+Các ca đã chạy của ticket 24: G11, G17, và phần gỡ của G10, G14, G15, G16, G20. G10 gỡ cả gói sau mỗi phiên bản rồi nhập lại, ở chế độ Chạy thử vì luật trở lại sau khi gỡ luôn vào Chạy thử (mục 21.2): sáu lượt liên tiếp đều đạt, không khoá chéo, mỗi luật có đủ mọi sự kiện đúng một lần sau khi quét bù. G14, bật bộ dò đua dữ liệu: gỡ gói 2.000 luật khoảng 0,17 giây, lượt quét của luật SOC chờ từng ấy. Ở G16, phần gỡ thử PostgreSQL, ClickHouse và đường ghi kiểm toán; Redpanda, Identity & Access và Update Service không thử riêng cho lượt gỡ.
 
 **Chưa chạy:** G18, G19 và mọi bước cần lab; ClickHouse thật trong lúc áp dụng và gỡ gói; các ca của ticket 35.
