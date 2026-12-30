@@ -29,8 +29,8 @@ import (
 type trialLab struct {
 	*contentLab
 	trialGroup, subGroup, otherGroup string
-	sweeper             *agentmanagement.ContentSweeper
-	processSkew         time.Duration // Cộng vào đồng hồ tiến trình của lượt quét, để giả đồng hồ PostgreSQL nhảy.
+	sweeper                          *agentmanagement.ContentSweeper
+	processSkew                      time.Duration // Cộng vào đồng hồ tiến trình của lượt quét, để giả đồng hồ PostgreSQL nhảy.
 }
 
 // startTrialLab dựng trialLab. Kho có 1.0.0 (đã ra mọi Máy), 2.0.0 và 3.0.0.
