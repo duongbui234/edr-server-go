@@ -1766,7 +1766,7 @@ message ImportIocListRequest {
   string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
   string list_name = 3; // 1 đến 100 ký tự; không phân biệt hoa thường.
   string file_name = 4; // Tối đa 255 ký tự.
-  bytes content = 5; // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
+  bytes content = 5; // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 21 MiB).
   int32 expected_revision = 6; // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
   bool dry_run = 7; // true: chỉ kiểm, không ghi gì.
   IocFileFormat format = 8; // Cách đọc content.
