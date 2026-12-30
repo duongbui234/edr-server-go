@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -116,6 +117,42 @@ func TestHoldKeepsSendingAcrossReconnect(t *testing.T) {
 	stop()
 	require.NoError(t, receive(t, done))
 	requireNoAgentGoroutines(t)
+}
+
+// Agent bị bảo dừng đúng lúc đang đọc số để báo "đã gửi hết hàng đợi": coi là dừng êm, không phải lỗi. Lỗi thật khi đọc
+// tệp trạng thái và lỗi của phía gọi thì vẫn phải trả ra.
+func TestAnnounceReadyTreatsStopAsClean(t *testing.T) {
+	refused := errors.New("phía gọi không nhận")
+	for name, tc := range map[string]struct {
+		stopped bool  // Agent đã bị bảo dừng trước khi đọc.
+		broken  bool  // Tệp trạng thái không đọc được.
+		answer  error // Câu trả lời của phía gọi.
+		calls   int   // Số lần phía gọi được báo.
+		check   func(*testing.T, error)
+	}{
+		"đang chạy thì báo một lần":     {calls: 1, check: func(t *testing.T, err error) { require.NoError(t, err) }},
+		"bị bảo dừng thì không báo gì":  {stopped: true, check: func(t *testing.T, err error) { require.NoError(t, err) }},
+		"phía gọi từ chối":              {answer: refused, calls: 1, check: func(t *testing.T, err error) { require.ErrorIs(t, err, refused) }},
+		"tệp trạng thái không đọc được": {broken: true, check: func(t *testing.T, err error) { require.Error(t, err) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, id, st := sessionAgent(t, func(int, uplinkv1.AgentSession_ConnectServer) error { return nil })
+			sender := newUplinkSender(cfg, id, st)
+			defer sender.close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.stopped {
+				cancel()
+			}
+			if tc.broken {
+				require.NoError(t, st.Close())
+			}
+			calls := 0
+			err := announceReady(ctx, sender, func(DeliverReport) error { calls++; return tc.answer })
+			tc.check(t, err)
+			require.Equal(t, tc.calls, calls)
+		})
+	}
 }
 
 // Gateway đóng phiên lúc Agent không gửi gì, với lý do Agent không được nối
