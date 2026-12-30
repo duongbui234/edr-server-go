@@ -108,7 +108,7 @@ func (l *contentLab) consumeStatus(log *slog.Logger) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(ctx, l.runtime, consumer, time.Now, nil, nil, nil, l.metrics, log)
+		agentmanagement.RunStatusConsumer(ctx, l.runtime, consumer, time.Now, nil, nil, nil, l.metrics, nil, log)
 	}()
 	l.t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 }

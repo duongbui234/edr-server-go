@@ -30,21 +30,23 @@ import { LifecycleDialog } from "../machines/lifecycle-dialogs";
 import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
 import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
+import { ProtectionBadge } from "../machines/protection";
+import { protectionFilterLabels } from "../machines/protection-text";
 import type { LifecycleNotice, LifecycleTarget } from "../machines/uninstall";
 import { UpgradeBadge } from "../machines/upgrade";
 import { RemoveExceptionDialog, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 
-const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "", upgrade_state: "", content_state: "" };
+const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "", upgrade_state: "", content_state: "", protection_state: "" };
 type Filters = typeof emptyFilters;
 const filterNames = Object.keys(emptyFilters) as (keyof Filters)[];
 // Các ô lọc nằm trên địa chỉ, để trang Nhóm dẫn sang đúng nhóm và trạng thái (LLD 9.3 mục 26). Tên trùng tham số của API.
-const addressFilters = ["group_id", "policy_state", "policy_slow", "upgrade_state", "content_state"] as const;
+const addressFilters = ["group_id", "policy_state", "policy_slow", "upgrade_state", "content_state", "protection_state"] as const;
 const currentLifecycles = ["active", "lost"] as const;
 // Giá trị bộ lọc vòng đời cho Máy không còn Agent hiện hành: đã huỷ đăng ký hoặc đã gỡ (LLD 9.7 Đ5).
 const endedLifecycle = "ended";
-// Máy đã kết thúc không còn kết nối, policy hay việc nâng cấp, nên các ô này không lọc được gì khi xem chúng.
-const noCurrentFilters = { connection: "", policy_state: "", policy_slow: "", upgrade_state: "", content_state: "" };
+// Máy đã kết thúc không còn kết nối, policy, việc nâng cấp, bộ nhận diện hay lớp bảo vệ, nên các ô này không lọc được gì khi xem chúng.
+const noCurrentFilters = { connection: "", policy_state: "", policy_slow: "", upgrade_state: "", content_state: "", protection_state: "" };
 const noLonger = <span className="text-muted-foreground">Không còn</span>;
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const connectionColors = {
@@ -128,6 +130,7 @@ function MachineList() {
     policy_slow: params.get("policy_slow") === "true" ? "true" : "",
     upgrade_state: params.get("upgrade_state") ?? "",
     content_state: params.get("content_state") ?? "",
+    protection_state: params.get("protection_state") ?? "",
   };
   const [pickedID, setPickedID] = useState("");
   const [selectionNotice, setSelectionNotice] = useState("");
@@ -161,7 +164,8 @@ function MachineList() {
   const linkedID = z.uuid().safeParse(wantedID).data?.toLowerCase() ?? "";
   const openID = linkedID || pickedID;
 
-  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow, filters.upgrade_state, filters.content_state];
+  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow, filters.upgrade_state,
+    filters.content_state, filters.protection_state];
   const list = useInfiniteQuery({
     queryKey: listKey,
     enabled: !reviewing,
@@ -216,6 +220,10 @@ function MachineList() {
       accessorKey: "connection", header: "Kết nối", cell: ({ row }) => row.original.connection === null ? noLonger : <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
         {connectionLabels[row.original.connection]}
       </span>,
+    },
+    {
+      accessorKey: "protection", header: "Lớp bảo vệ",
+      cell: ({ row: { original } }) => hasCurrentAgent(original) ? <ProtectionBadge state={original.protection?.state ?? "unknown"} /> : noLonger,
     },
     {
       accessorKey: "policy_state", header: "Policy",
@@ -483,6 +491,14 @@ function MachineList() {
           Chỉ Máy chậm
         </label>
       </div>
+      <FormField id="machine-protection" label="Lớp bảo vệ">
+        <select id="machine-protection" className={selectClass} disabled={viewingEnded} value={filters.protection_state}
+          onChange={(event) => changeFilters({ ...filters, protection_state: event.target.value })}>
+          <option value="">Tất cả trạng thái</option>
+          {filters.protection_state && !(filters.protection_state in protectionFilterLabels) && <option value={filters.protection_state}>{filters.protection_state}</option>}
+          {Object.entries(protectionFilterLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </FormField>
       <FormField id="machine-upgrade" label="Nâng cấp">
         <select id="machine-upgrade" className={selectClass} disabled={viewingEnded} value={filters.upgrade_state}
           onChange={(event) => changeFilters({ ...filters, upgrade_state: event.target.value })}>

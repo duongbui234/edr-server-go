@@ -233,7 +233,7 @@ test("trang Máy: cột Bộ nhận diện, lọc theo trạng thái và mục t
   const machine = (n: number, content: CurrentMachine["content"]): CurrentMachine => ({
     machine_id: `5d2f8b34-7c1a-4e96-b0d3-${String(n).padStart(12, "0")}`, agent_id: `0b9e6c1e-52a0-4c58-8a53-${String(n).padStart(12, "0")}`,
     identity_status: "verified", hostname: `KT-0${n}`, group_id: accounting.group_id, agent_version: "1.0.0", connection: "online",
-    lifecycle: "active", last_seen_at: at, policy_state: "applied", policy_slow: false, upgrade: null, content,
+    lifecycle: "active", last_seen_at: at, policy_state: "applied", policy_slow: false, upgrade: null, content, protection: null,
   });
   const content = (change: Partial<NonNullable<CurrentMachine["content"]>>): NonNullable<CurrentMachine["content"]> => ({
     version: "1.1.0", state: "current", expected: "1.1.0", failure: null, detail: null, overdue: false, in_trial: false, reported_at: at, ...change,
@@ -265,7 +265,7 @@ test("trang Máy: cột Bộ nhận diện, lọc theo trạng thái và mục t
   await page.goto("/machines?content_state=failed"); // Địa chỉ mang bộ lọc, để trang khác dẫn sang được.
   const region = page.getByRole("region", { name: "Danh sách Máy" });
   await expect(page.getByLabel("Bộ nhận diện", { exact: true })).toHaveValue("failed");
-  await expect(region.locator("tbody tr").locator("td:nth-child(8)")).toHaveText([
+  await expect(region.locator("tbody tr").locator("td:nth-child(9)")).toHaveText([
     "1.1.0Đang dùng bản đang phát hành", "1.0.0Không nạp được bản mới", "Agent chưa hỗ trợ",
   ]);
   expect(queries).toEqual(["?content_state=failed"]);

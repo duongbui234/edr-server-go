@@ -22,6 +22,7 @@ import { MachineContentSection } from "./content";
 import { DetailFields } from "./detail-fields";
 import { EmergencyRevocation } from "./emergency-revocation";
 import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
+import { MachineProtectionSection } from "./protection";
 import {
   awaitsPolicy, connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
   policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels, type MachineDetail, type MachineInstallation,
@@ -214,6 +215,10 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove, s
       ]} />
       {/* IP do Gateway lấy từ đường nối, không phải IP Agent tự khai trong mạng nội bộ. */}
       <p className="text-sm text-muted-foreground">Máy đứng sau NAT thì IP kết nối là IP của NAT.</p>
+    </section>
+    <section>
+      <h3>Lớp bảo vệ</h3>
+      <MachineProtectionSection detail={detail} />
     </section>
     <section>
       <h3>Policy</h3>

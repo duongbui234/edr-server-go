@@ -2313,6 +2313,10 @@ paths:
         description: Lọc theo trạng thái nâng cấp Agent (06.21 mục 5.2). Phase 6. Giá trị lạ là 400.
         schema:
           $ref: '#/components/schemas/UpgradeState'
+      - name: protection_state
+        in: query
+        description: Lọc theo lớp bảo vệ (LLD 9.4 mục 24). not_on là tắt hoặc lỗi. Phase 6. Giá trị lạ là 400.
+        schema: {type: string, enum: [on, off, error, unknown, not_on]}
       - name: lifecycle
         in: query
         description: Thiếu là mọi Máy còn Agent hiện hành. ended là Máy chỉ còn bản cài đã huỷ đăng ký hoặc đã gỡ; unenrolled và
@@ -2320,8 +2324,8 @@ paths:
         schema: {type: string, enum: [active, lost, ended, unenrolled, uninstalled]}
       responses:
         '200':
-          description: MachinePage. Mỗi phần tử của items có thêm policy_state, policy_slow và upgrade. Máy đã kết thúc có
-            agent_id, connection, policy_state và upgrade là null, và lifecycle của bản cài mới nhất.
+          description: MachinePage. Mỗi phần tử của items có thêm policy_state, policy_slow, upgrade và protection. Máy đã kết thúc
+            có agent_id, connection, policy_state, upgrade và protection là null, và lifecycle của bản cài mới nhất.
           content:
             application/json:
               schema:
@@ -2332,7 +2336,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [agent_id, connection, lifecycle, policy_state, policy_slow, upgrade]
+                      required: [agent_id, connection, lifecycle, policy_state, policy_slow, upgrade, protection]
                       properties:
                         agent_id: {type: [string, 'null'], format: uuid, description: null khi Máy đã kết thúc.}
                         connection:
@@ -2348,6 +2352,8 @@ paths:
                         policy_slow: {type: boolean, description: 'Đã nằm trong pending.'}
                         upgrade:
                           $ref: '#/components/schemas/NullableMachineUpgrade'
+                        protection:
+                          $ref: '#/components/schemas/NullableMachineProtection'
                   next_cursor: {type: [string, 'null'], description: Gắn với đúng bộ lọc.}
                   groups:
                     type: array
@@ -2435,10 +2441,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [policy, supports_scan, last_scan, lifecycle, installations, upgrade]
+                required: [policy, supports_scan, last_scan, lifecycle, installations, upgrade, protection]
                 properties:
                   upgrade:
                     $ref: '#/components/schemas/NullableMachineUpgrade'
+                  protection:
+                    $ref: '#/components/schemas/NullableMachineProtection'
                   lifecycle:
                     type: [string, 'null']
                     enum: [active, lost, replaced, unenrolled, uninstalled, null]
@@ -5843,6 +5851,24 @@ components:
           type: [string, 'null']
           format: date-time
           description: Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi state là higher.
+    NullableMachineProtection:
+      description: Lớp bảo vệ của Máy (LLD 9.4 mục 21.3); null khi Máy đã kết thúc hoặc Agent Management là bản cũ.
+      oneOf:
+      - $ref: '#/components/schemas/MachineProtection'
+      - type: 'null'
+    MachineProtection:
+      type: object
+      required: [state, reason, detail, since, reported_at, last_state]
+      properties:
+        state: {type: string, enum: [on, off, error, unknown], description: 'Lúc này; unknown khi Agent không báo. Máy đã mất kết nối thì là trạng thái cuối đã chắc.'}
+        reason:
+          type: [string, 'null']
+          enum: [turned_off, service_stopped, engine, no_content, driver, other, null]
+          description: Của last_state; null khi đang bật hay chưa từng báo.
+        detail: {type: [string, 'null'], description: Lời của Agent, đã làm sạch. Hiện như văn bản thường.}
+        since: {type: [string, 'null'], format: date-time, description: Giờ nhận Status đầu tiên mang last_state; null khi chưa từng báo.}
+        reported_at: {type: [string, 'null'], format: date-time, description: Giờ nhận Status gần nhất; null khi chưa từng báo.}
+        last_state: {type: [string, 'null'], enum: [on, off, error, null], description: Lần cuối Agent có báo thì nói gì.}
     UpgradeCounts:
       type: object
       required: [on_target, waiting, downloading, restarting, failed, higher, unsupported]

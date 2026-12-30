@@ -29,7 +29,8 @@ var errReenrolledElsewhere = errors.New("máy đã đăng ký lại bằng lện
 // rồi ở lại nghe Gateway. Có cfg.Commands thì nhận và làm lệnh của server; có
 // thêm cfg.Policy thì nhận policy và quét theo lịch; có thêm cfg.Files thì có đĩa
 // giả, khu cách ly và chặn ứng dụng (LLD 9.4). Bản ghi mới xếp qua
-// State.Enqueue được gửi ngay, Status gửi lại mỗi holdStatusEvery. Mất kết nối
+// State.Enqueue được gửi ngay, Status gửi lại mỗi cfg.StatusEvery (mặc định
+// holdStatusEvery) và ngay khi lớp bảo vệ đổi. Mất kết nối
 // hay lỗi tạm thời thì nối lại theo lịch Q34 như Deliver, kể cả khi phiên bị
 // đóng lúc Agent không gửi gì.
 //
@@ -74,6 +75,13 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		return err
 	}
 	defer release() // Sau cùng: mất dấu này là lệnh uninstall bắt đầu xoá tệp.
+	// Chương trình vừa bắt đầu: công cụ quét chạy lại, dấu tắt hay ngủ của lần chạy trước không còn.
+	if err := st.bootProtection(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
 	holdCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	if cfg.Content != nil {
@@ -89,8 +97,10 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		}
 	}
 	var watching sync.WaitGroup
+	var protection protectionWatch // Chỉ goroutine dưới đây đọc ghi.
 	watching.Go(func() {
-		if err := st.watchInstall(holdCtx, cfg.clock(), id.AgentID); err != nil {
+		each := func() { protection.check(holdCtx, st, cfg.clock().Now()) }
+		if err := st.watchInstall(holdCtx, cfg.clock(), id.AgentID, each); err != nil {
 			stop(err)
 		}
 	})
@@ -128,12 +138,14 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 }
 
 // watchInstall chờ tới khi tiến trình khác đổi bản cài mà Hold đang dùng. Trả lý do như installChange; nil khi ctx bị huỷ.
-// Lỗi đọc tệp thì nhịp sau đọc lại: vòng gửi gặp cùng lỗi và báo nó.
-func (s *State) watchInstall(ctx context.Context, clock Clock, agentID string) error {
+// Lỗi đọc tệp thì nhịp sau đọc lại: vòng gửi gặp cùng lỗi và báo nó. each chạy một lần mỗi nhịp, cho những việc khác cũng
+// phải nhìn tệp mà tiến trình khác đổi (protectionWatch).
+func (s *State) watchInstall(ctx context.Context, clock Clock, agentID string, each func()) error {
 	for ctx.Err() == nil {
 		if changed, err := s.installChange(ctx, agentID); err == nil && changed != nil {
 			return changed
 		}
+		each()
 		select {
 		case <-ctx.Done():
 		case <-clock.After(holdWatchEvery):
@@ -231,7 +243,7 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 			ready = nil
 		}
 		if withStatus {
-			statusDue = cfg.clock().After(holdStatusEvery)
+			statusDue = cfg.clock().After(cfg.statusEvery())
 		}
 		select {
 		case <-ctx.Done():
@@ -239,6 +251,8 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		case <-st.queued:
 			withStatus = false
 		case <-statusDue:
+			withStatus = true
+		case <-st.statusChanged: // Lớp bảo vệ vừa đổi: server cần biết ngay (LLD 9.4 mục 21.1).
 			withStatus = true
 		case <-cfg.content.changes(): // Vừa nạp xong, nạp hỏng hay chết: server cần biết ngay, không chờ hết phút.
 			withStatus = true

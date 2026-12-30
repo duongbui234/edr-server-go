@@ -30,6 +30,8 @@ type machineJSON struct {
 	Upgrade *machineUpgradeJSON `json:"upgrade"`
 	// Content là bộ nhận diện mã độc của Máy; null khi chỉ còn lịch sử, hoặc Agent Management bản cũ.
 	Content *machineContentJSON `json:"content"`
+	// Protection là tình trạng lớp bảo vệ (LLD 9.4 mục 21.3); null khi chỉ còn lịch sử, hoặc Agent Management bản cũ.
+	Protection *machineProtectionJSON `json:"protection"`
 }
 
 // machineContentJSON là bộ nhận diện mã độc của Agent hiện hành (06.20 mục 28).
@@ -42,6 +44,16 @@ type machineContentJSON struct {
 	Overdue    bool       `json:"overdue"`     // Quá 3 ngày chưa lên bản đem ra so.
 	InTrial    bool       `json:"in_trial"`    // Máy đang được giao bản đang thử.
 	ReportedAt *time.Time `json:"reported_at"` // Giờ nhận Status gần nhất; null khi chưa có.
+}
+
+// machineProtectionJSON là lớp bảo vệ của một Máy: công cụ quét và phần chặn tệp độc (LLD 9.4 mục 24).
+type machineProtectionJSON struct {
+	State      string     `json:"state"`       // Lúc này: on, off, error hoặc unknown.
+	Reason     *string    `json:"reason"`      // Của last_state; null khi đang bật hay chưa từng báo.
+	Detail     *string    `json:"detail"`      // Lời của Agent; Console phải hiện như văn bản thường.
+	Since      *time.Time `json:"since"`       // Lúc bắt đầu last_state; null khi chưa từng báo.
+	ReportedAt *time.Time `json:"reported_at"` // Lần Agent báo gần nhất; null khi chưa từng báo.
+	LastState  *string    `json:"last_state"`  // Lần cuối Agent nói gì: on, off hoặc error; null khi chưa từng báo.
 }
 
 // machineUpgradeJSON là việc nâng cấp của Agent hiện hành (06.21 mục 5.2 và 15).
@@ -113,7 +125,7 @@ type machineLastScanJSON struct {
 // Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11. lifecycle đi nguyên vẹn, gồm cả ended, unenrolled
 // và uninstalled (LLD 9.7 mục 8.4): Agent Management biết giá trị nào hợp lệ.
 func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
-	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow", "upgrade_state", "content_state")
+	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow", "upgrade_state", "content_state", "protection_state")
 	slow := query.Get("policy_slow")
 	if !ok || query.Has("policy_slow") && slow != "true" && slow != "false" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
@@ -130,8 +142,9 @@ func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *
 		Q: query.Get("q"), GroupId: query.Get("group_id"),
 		Connection: query.Get("connection"), Lifecycle: query.Get("lifecycle"),
 		PolicyState: query.Get("policy_state"), PolicySlow: slow == "true",
-		UpgradeState: query.Get("upgrade_state"), // Agent Management biết giá trị nào hợp lệ, như lifecycle.
-		ContentState: query.Get("content_state"), // Như trên.
+		UpgradeState:    query.Get("upgrade_state"),    // Agent Management biết giá trị nào hợp lệ, như lifecycle.
+		ContentState:    query.Get("content_state"),    // Như trên.
+		ProtectionState: query.Get("protection_state"), // Giá trị lạ thì Agent Management trả lỗi, thành 400.
 	})
 	if err != nil {
 		writeAgentAdministrationError(w, session.GetRequestId(), err)
@@ -238,7 +251,9 @@ func toMachineJSON(machine *am.Machine) machineJSON {
 		Connection: optionalMachineText(machine.GetConnection()), Lifecycle: optionalMachineText(machine.GetLifecycle()),
 		LastSeenAt:  optionalTime(machine.GetLastSeenAt()),
 		PolicyState: optionalMachineText(machine.GetPolicyState()), PolicySlow: machine.GetPolicySlow(),
-		Upgrade: toMachineUpgradeJSON(machine.GetUpgrade()), Content: toMachineContentJSON(machine.GetContent()),
+		Upgrade:    toMachineUpgradeJSON(machine.GetUpgrade()),
+		Content:    toMachineContentJSON(machine.GetContent()),
+		Protection: toMachineProtectionJSON(machine.GetProtection()),
 	}
 }
 
@@ -251,6 +266,18 @@ func toMachineContentJSON(content *am.MachineContent) *machineContentJSON {
 		Version: optionalMachineText(content.GetVersion()), State: content.GetState(), Expected: optionalMachineText(content.GetExpected()),
 		Failure: optionalMachineText(content.GetFailure()), Detail: optionalMachineText(content.GetDetail()),
 		Overdue: content.GetOverdue(), InTrial: content.GetInTrial(), ReportedAt: optionalTime(content.GetReportedAt()),
+	}
+}
+
+// toMachineProtectionJSON chuyển lớp bảo vệ của một Máy, giữ null khi không có (Máy chỉ còn lịch sử).
+func toMachineProtectionJSON(protection *am.MachineProtection) *machineProtectionJSON {
+	if protection == nil {
+		return nil
+	}
+	return &machineProtectionJSON{
+		State: protection.GetState(), Reason: optionalMachineText(protection.GetReason()),
+		Detail: optionalMachineText(protection.GetDetail()), Since: optionalTime(protection.GetSince()),
+		ReportedAt: optionalTime(protection.GetReportedAt()), LastState: optionalMachineText(protection.GetLastState()),
 	}
 }
 

@@ -94,6 +94,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): thêm hai luật hệ thống `content.trial_held` và `content.import_overdue` theo [06.20 mục 30](20-update-service.md). Không đổi khuôn bản tin. Sửa theo: mục 3.2. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6, theo [LLD 9.4 mục 22](09-04-ket-qua-bao-ve-tai-may.md#22-cảnh-báo) (tự duyệt, 30/12/2026). (1) Hai loại cảnh báo hệ thống `agent.protection_off` và `agent.protection_off_many`; `SystemAlert` thêm `Facts`, `Action`, `Agents`, `BurstID`, `GroupAt`; Console thêm nhãn cho `edr.protection_burst`. Sửa theo: mục 3.2. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -262,6 +264,8 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 | `agent.uninstalled` | Agent đã gỡ bằng mã | Thấp, 10 | **Nhóm** | `193b13e7-a502-4d54-b0a3-f6f211a94d79` |
 | `agent.uninstalled_without_code` | Agent bị gỡ mà không có mã còn hạn | Cao, 70 | Máy | `886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd` |
 | `agent.uninstalled_unverified` | Agent đã gỡ, chưa đối chiếu được mã | Trung bình, 40 | Máy | `67637743-5f72-4202-b3a7-e5ac748a3f29` |
+| `agent.protection_off` | Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút | Cao, 70 | Máy | `af8c476e-8598-4cbe-820f-bc9f1a07c1ac` |
+| `agent.protection_off_many` | Nhiều Máy cùng mất lớp bảo vệ | Cao, 70 | Đợt (`edr.protection_burst`) | `7ae2fa33-5eb5-4051-8d24-17dbb0463a67` |
 | `integration.siem_unreachable` | Không gửi được cảnh báo tới SIEM | Trung bình, 50 | Kết nối (`edr.integration` = `siem`) | `7ecaae7f-df4a-43cb-a468-6777ddcd695b` |
 | `integration.siem_backlog` | Bản tin chờ gửi SIEM sắp mất hoặc đã mất | Cao, 70 | Kết nối (`edr.integration` = `siem`) | `14ec2e9c-49ea-4e95-aea7-e3125c4e6a0a` |
 | `integration.ioc_pull_held` | Nguồn IoC có bản kéo chờ xác nhận | Trung bình, 50 | Nguồn IoC (`edr.integration` = `ioc:<tên nguồn>`) | `e9dfecf3-5680-4874-b00d-5572d16deb33` |
@@ -281,6 +285,8 @@ Hai loại `integration.siem_*` do Integration Service gửi, cùng khuôn và c
 Hai loại `content.*` do Agent Management gửi từ bảng `content_alert`, không gắn Máy hay nhóm ([06.20 mục 30](20-update-service.md#30-cảnh-báo)). Giá trị thực thể ghi phiên bản và giờ tới giây, ví dụ `2026.112.1 (2027-01-15 16:40:12 UTC)`.
 
 Bốn loại về huỷ đăng ký và gỡ Agent (`agent.unenrolled`, `agent.uninstalled…`) có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
+
+Hai loại `agent.protection_off*` do Agent Management gửi, điều kiện và cách chọn riêng hay chung ở [LLD 9.4 mục 20 và 22](09-04-ket-qua-bao-ve-tai-may.md#22-cảnh-báo). Chúng mang tên Máy nên không vào `GlobalRuleIDs()`. `SystemAlert` có thêm năm trường cho hai loại này, loại khác để trống: `Facts` (câu dữ kiện, đứng đầu mô tả), `Action` (thay câu việc cần làm của luật khi Máy im lặng), `Agents` (danh sách Máy của loại chung, mỗi bản tin tối đa 1.000), `BurstID` (khoá gộp của loại chung) và `GroupAt` (giờ dùng để tính cửa sổ gộp thay cho `OccurredAt`, bằng giờ mở đợt). Cảnh báo chung gộp theo thực thể `edr.protection_burst`, nên đợt kéo qua mốc đổi ngày vẫn là một cảnh báo; Console hiện thực thể đó là “Đợt mất bảo vệ” kèm giờ thấy đầu tiên thay cho UUID.
 
 **Khuôn cũ.** Bản ghi không có cả hai header `edr-type` và `edr-version` là khuôn Phase 1. `Decode` tự điền tên, mức độ và cách gộp theo bảng trên. Khuôn cũ không có nhóm và tên Máy, nên hồ sơ để trống nhóm và chỉ người có quyền trên toàn bộ nhóm mới thấy; "Agent mới đăng ký" khi đó gộp theo Máy. Key của khuôn cũ là ID bản tin, không phải `alert_id`, nên `Decode` so key theo từng khuôn. ID bản tin giữ nguyên qua hai khuôn, nên một dòng outbox đã gửi bằng khuôn cũ rồi gửi lại bằng khuôn mới vẫn chỉ được cộng một lần.
 

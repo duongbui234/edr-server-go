@@ -49,6 +49,8 @@ func TestSystemAlertMessage(t *testing.T) {
 			"886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd", "Agent bị gỡ mà không có mã còn hạn", 4, 70, "edr.machine_id", testMachine},
 		{"gỡ chưa đối chiếu được mã gộp theo Máy", SystemAlert{Kind: KindAgentUninstalledUnverified, MachineID: testMachine, Agent: agent},
 			"67637743-5f72-4202-b3a7-e5ac748a3f29", "Agent đã gỡ, chưa đối chiếu được mã", 3, 40, "edr.machine_id", testMachine},
+		{"mất lớp bảo vệ gộp theo Máy", SystemAlert{Kind: KindAgentProtectionOff, MachineID: testMachine, Agent: agent},
+			"af8c476e-8598-4cbe-820f-bc9f1a07c1ac", "Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút", 4, 70, "edr.machine_id", testMachine},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.alert.OccurrenceID, tt.alert.OccurredAt = uuid.New(), testTime
@@ -80,6 +82,61 @@ func TestSystemAlertMessage(t *testing.T) {
 			require.Equal(t, []Agent{want}, m.Agents)
 		})
 	}
+}
+
+// TestSystemAlertDescriptionPutsFactsBeforeAction: mô tả là câu dữ kiện của lần này rồi tới việc cần làm (LLD 9.4 mục
+// 22.2); Action thay câu việc cần làm của luật khi bên gửi cần câu khác.
+func TestSystemAlertDescriptionPutsFactsBeforeAction(t *testing.T) {
+	for _, tt := range []struct {
+		name, facts, action, want string
+	}{
+		{"không có gì thì giữ câu của luật", "", "", ProtectionOffAction},
+		{"câu dữ kiện đứng trước", "Bị tắt: tắt trong phần cài đặt.", "", "Bị tắt: tắt trong phần cài đặt. " + ProtectionOffAction},
+		{"câu việc cần làm được thay", "Lỗi.", "Hỏi người đang giữ Máy.", "Lỗi. Hỏi người đang giữ Máy."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := SystemAlert{Kind: KindAgentProtectionOff, OccurrenceID: uuid.New(), OccurredAt: testTime,
+				MachineID: testMachine, Agent: Agent{ID: testAgent, GroupID: testGroup}, Facts: tt.facts, Action: tt.action}.Message()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, m.Description)
+			require.NotContains(t, GlobalRuleIDs(), m.RuleID.String(), "cảnh báo mang tên Máy chỉ người có phạm vi được xem")
+		})
+	}
+}
+
+// TestSystemAlertForProtectionBurst: cảnh báo chung về lớp bảo vệ mang mọi Máy của bản tin, gộp theo đợt, và cửa sổ gộp
+// tính theo giờ mở đợt nên một đợt kéo qua mốc đổi ngày vẫn là một cảnh báo (LLD 9.4 ca 9 và 46).
+func TestSystemAlertForProtectionBurst(t *testing.T) {
+	burst := uuid.MustParse("5a1d9b3e-7c24-4f86-91aa-0d3b5e2c8f10")
+	opened := time.Date(2026, 12, 20, 16, 40, 0, 0, time.UTC) // 23:40 giờ Việt Nam: ngày gộp trước testTime.
+	agents := make([]Agent, MaxAgents)
+	for i := range agents {
+		agents[i] = Agent{ID: uuid.New(), GroupID: testGroup, Hostname: "KT", LastSeen: testTime}
+	}
+	batch := func(at time.Time) SystemAlert {
+		return SystemAlert{Kind: KindAgentProtectionOffMany, OccurrenceID: uuid.New(), OccurredAt: at, GroupAt: opened,
+			BurstID: burst, Agents: agents, Facts: "Bản tin đầu có 1000 Máy."}
+	}
+	first, err := batch(opened).Message()
+	require.NoError(t, err)
+	later, err := batch(opened.Add(40 * time.Hour)).Message() // Hai ngày gộp sau.
+	require.NoError(t, err)
+
+	rule := uuid.MustParse("7ae2fa33-5eb5-4051-8d24-17dbb0463a67")
+	require.Equal(t, rule, first.RuleID)
+	require.Equal(t, "Nhiều Máy cùng mất lớp bảo vệ", first.Title)
+	require.Equal(t, "Bản tin đầu có 1000 Máy. "+protectionManyAction, first.Description)
+	require.Equal(t, SeverityHigh, first.Severity)
+	require.Equal(t, 70, first.RiskScore)
+	require.Equal(t, []string{"edr.protection_burst"}, first.EntityFields)
+	require.Equal(t, burst.String(), first.EntityValue)
+	require.Equal(t, NewAlertID(rule, WindowStart(opened, DefaultGroupStart, DefaultGroupLength), burst.String()), first.AlertID)
+	require.Equal(t, first.AlertID, later.AlertID, "cửa sổ gộp theo giờ mở đợt, không theo giờ của bản tin")
+	require.Equal(t, int64(1), later.Count, "số lần là số bản tin, không phải số Máy")
+	require.Equal(t, agents, first.Agents)
+	require.NotContains(t, GlobalRuleIDs(), rule.String(), "cảnh báo mang tên Máy chỉ người có phạm vi được xem")
+	_, err = Encode(first)
+	require.NoError(t, err, "đủ trần số Máy vẫn mã hoá được")
 }
 
 // TestSystemAlertGroupsMassEnrollment kiểm lý do gộp theo nhóm: cài 1.000 Máy
@@ -219,6 +276,8 @@ func TestSystemAlertRejectsMissingFacts(t *testing.T) {
 		"thiếu bản cài":            {Kind: KindAgentReplaced, MachineID: testMachine},
 		"khoá tạm thiếu tài khoản": {Kind: KindAccountLocked, MachineID: testMachine, Agent: agent},
 		"SIEM thiếu kết nối":       {Kind: KindSIEMUnreachable, MachineID: testMachine, Agent: agent},
+		"cảnh báo chung thiếu đợt": {Kind: KindAgentProtectionOffMany, Agents: []Agent{agent}},
+		"cảnh báo chung thiếu Máy": {Kind: KindAgentProtectionOffMany, BurstID: testUser},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := alert.Message()

@@ -1599,6 +1599,83 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   waiting_command="$(scan_one "$jar" "$csrf" "$scan_agent" || true)"
   check "lệnh cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${waiting_command:-khong-co}" '.state == "pending"'
 
+  # Lớp bảo vệ của Máy (LLD 9.4 ca 25 và 36). Bản cài riêng, để không đổi số thứ tự của bản cài chính.
+  protect_state="smoke-bao-ve-$(date +%s)"
+  protect_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m || true)"
+  # protect_sim như sim, trên tệp trạng thái của Máy này. Các lệnh protection-* chạy được cả khi Agent đang giữ phiên.
+  protect_sim() { sim_state="/var/lib/edr-agent-sim/$protect_state.db" sim "$@"; }
+  protect_agent="$(protect_sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$protect_token" || true)"
+  protect_agent="${protect_agent#enrolled agent_id=}"
+  protect_machine="$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "SELECT machine_id FROM agent WHERE agent_id = '$protect_agent'" || true)"
+  # protect_page in giá trị của biểu thức jq $1 trên chi tiết Máy, như trang Máy nhận.
+  protect_page() { console_curl -b "$jar" "$console_base/api/v1/machines/$protect_machine" | jq -r "$1"; }
+  # protect_is đạt khi trạng thái hiện của lớp bảo vệ là $1 và lời cuối Agent báo là $2.
+  protect_is() { test "$(protect_page '.protection | "\(.state) \(.last_state)"')" = "$1 $2"; }
+  # Ca 10, "can thiệp rồi tắt": lệnh protection gửi một lần can thiệp (cùng cảnh báo tại máy và lịch sử bảo vệ) trước khi
+  # Agent giữ phiên. Cảnh báo can thiệp đi qua Detection engine, cảnh báo lớp bảo vệ ở dưới thì không: phải có cả hai.
+  protect_sim protection >/dev/null || true
+  agent_up "$protect_state"
+  check "Máy mới báo lớp bảo vệ đang bật" eventually 30 protect_is on on
+  protect_sim protection-set -e EDR_AGENT_SIM_PROTECTION=off -e EDR_AGENT_SIM_PROTECTION_REASON=turned_off >/dev/null || true
+  check "tắt lớp bảo vệ: trang Máy thấy ngay, kèm lý do" eventually 30 protect_is off off
+  check "lý do là tắt trong phần cài đặt" test "$(protect_page .protection.reason)" = turned_off
+  # Cảnh báo một Máy (ca 2 và 3, rút ngắn). Ghi thẳng số đã cộng thành đủ 15 phút để không đợi thật; Status kế tiếp của
+  # Agent (bản bật lại ngay dưới) làm đợt đủ giờ, nên cảnh báo phải ra dù Status đó đã báo bật.
+  psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "UPDATE agent_protection SET bad_ms = 900000 WHERE agent_id = '$protect_agent'" >/dev/null || true
+  protect_sim protection-set >/dev/null || true # Mặc định là bật lại.
+  check "bật lại: trang Máy thấy ngay" eventually 30 protect_is on on
+  # protect_alerted đạt khi Máy này có đúng một cảnh báo hệ thống về lớp bảo vệ, lời mở đầu nói lý do và số phút của đợt.
+  protect_alerted() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(title || ':' || source || ':' || event_count || ':' || (description LIKE 'Bị tắt: tắt trong phần cài đặt. Đã 15 phút %')::text, ' ')
+       FROM alert WHERE entity_value LIKE '%$protect_machine%'")" = "Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút:system:1:true"
+  }
+  check "đợt đủ 15 phút thành đúng một cảnh báo của Máy, qua outbox và Alert Management" eventually 60 protect_alerted
+  # protect_tampered đạt khi Máy này cũng có cảnh báo của luật Can thiệp Agent, không bị cảnh báo lớp bảo vệ thay thế.
+  protect_tampered() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT count(*) FROM alert WHERE rule_id = '2936248d-3caf-4a03-a53f-209002431695' AND entity_value LIKE '%$protect_agent%'")" = 1
+  }
+  check "can thiệp rồi tắt: Máy có cả cảnh báo can thiệp" eventually 90 protect_tampered
+  # Cảnh báo chung (ca 46, rút ngắn). Ghi thẳng một đợt đã đủ 90 giây thay vì dựng 21 Máy: kiểm role runtime gom được lô,
+  # đọc được đợt, và bản tin tới Alert Management thành một cảnh báo một lần.
+  psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "WITH burst AS (INSERT INTO agent_protection_burst (started_at) VALUES (clock_timestamp()) RETURNING burst_id)
+     INSERT INTO agent_protection_alert (agent_id, machine_id, group_id, hostname, state, reason, bad_ms, burst_id, occurred_at, created_at)
+     SELECT agent_id, machine_id, group_id, hostname, 'error', 'driver', 900000, burst_id, clock_timestamp(), clock_timestamp() - interval '2 minutes'
+     FROM agent, burst WHERE agent_id = '$protect_agent'" >/dev/null || true
+  # protect_burst đạt khi đợt đó là đúng một cảnh báo chung, số lần 1, câu mở đầu đếm Máy và lý do.
+  protect_burst() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(event_count || ':' || (description LIKE 'Bản tin đầu có 1 Máy: 1 lỗi vì driver không nạp được. %')::text, ' ')
+       FROM alert WHERE title = 'Nhiều Máy cùng mất lớp bảo vệ'")" = "1:true"
+  }
+  check "đợt nhiều Máy thành một cảnh báo chung, qua lô và Alert Management" eventually 60 protect_burst
+  # Ca 36: tắt máy, Agent làm đúng Đ22 còn gửi trạng thái trước đó.
+  protect_sim protection-stop >/dev/null || true
+  sleep 12 # Quá nhịp gửi ngay 10 giây: nếu Agent báo gì khác thì đã tới.
+  agent_down "$protect_state"
+  check "tắt máy bình thường: vẫn đang bật" protect_is on on
+  # Cờ làm sai: Agent báo "bị tắt" lúc dừng. Máy mất kết nối trước khi đủ 45 giây nên trang giữ "đang bật".
+  agent_up "$protect_state"
+  check "khởi động lại: đang bật" eventually 30 protect_is on on
+  protect_sim protection-stop -e EDR_AGENT_SIM_PROTECTION_WRONG=true >/dev/null || true
+  check "Agent làm sai gửi OFF lúc tắt: đang nối thì trang hiện ngay" eventually 30 protect_is off off
+  agent_down "$protect_state"
+  check "rồi mất kết nối: trang giữ đang bật, nhớ lời cuối là bị tắt" eventually 30 protect_is on off
+  # Ca 25: nối lại với hàng đợi dài (3.000 sự kiện, khoảng nửa phút gửi bù). Status phải tới trong vài giây đầu, không đợi
+  # gửi bù xong.
+  protect_sim kt05-plan -e EDR_AGENT_SIM_PLAN_UNTIL=3000 -e EDR_AGENT_SIM_DROP_ACK=true >/dev/null || true
+  protect_restart="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # protect_reported đạt khi trang đã nhận một Status sau lúc nối lại.
+  protect_reported() { [[ "$(protect_page '.protection.reported_at // ""')" > "$protect_restart" ]]; }
+  agent_up "$protect_state"
+  check "nối lại với hàng đợi dài: Status tới trong 15 giây" eventually 15 protect_reported
+  check "trang không ở Chưa biết" protect_is on on
+  agent_down "$protect_state"
+
   # Quét theo lịch của nhóm (LLD 9.3 phần hai). Nhóm riêng để không Máy nào khác của lab đổi
   # lịch. Máy nhận lịch, tắt, rồi mở lại khi đồng hồ của nó sắp tới giờ hẹn.
   schedule_state="smoke-lich-$(date +%s)"

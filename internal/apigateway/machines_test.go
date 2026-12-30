@@ -172,6 +172,48 @@ func TestMachineContentFieldsAndFilter(t *testing.T) {
 	}
 }
 
+// TestMachineProtectionFieldsAndFilter kiểm phần lớp bảo vệ của danh sách và chi tiết Máy (LLD 9.4 mục 21.2): trường vắng
+// thì null, Máy chỉ còn lịch sử thì cả khối null, lời của Agent giữ nguyên chữ, và bộ lọc tới Agent Management nguyên vẹn.
+func TestMachineProtectionFieldsAndFilter(t *testing.T) {
+	at := timestamppb.New(time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC))
+	for _, tt := range []struct {
+		name       string
+		protection *am.MachineProtection
+		want       string
+	}{
+		{"bị tắt kèm lời của Agent", &am.MachineProtection{State: "off", Reason: "turned_off", Detail: "<b>tắt</b>", Since: at, ReportedAt: at, LastState: "off"},
+			`{"state":"off","reason":"turned_off","detail":"<b>tắt</b>","since":"2026-12-30T09:15:00Z","reported_at":"2026-12-30T09:15:00Z","last_state":"off"}`},
+		{"chưa từng báo", &am.MachineProtection{State: "unknown"},
+			`{"state":"unknown","reason":null,"detail":null,"since":null,"reported_at":null,"last_state":null}`},
+		{"chỉ còn lịch sử", nil, `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			machine := &am.Machine{MachineId: sampleMachineID, Protection: tt.protection}
+			client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{machine}}, machine: &am.GetMachineResponse{Machine: machine}}
+			get := alertGateway(t, "machines.read", nil, client)
+
+			w := get("/api/v1/machines?protection_state=not_on")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, "not_on", client.list.GetProtectionState())
+			var page struct {
+				Items []struct {
+					Protection json.RawMessage `json:"protection"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.JSONEq(t, tt.want, string(page.Items[0].Protection))
+
+			w = get("/api/v1/machines/" + sampleMachineID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var detail struct {
+				Protection json.RawMessage `json:"protection"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+			require.JSONEq(t, tt.want, string(detail.Protection))
+		})
+	}
+}
+
 // TestGetMachinePolicySections kiểm phần policy của chi tiết Máy: lỗi kèm lý do, mục chưa có báo cáo, và Máy
 // chỉ còn lịch sử có mảng rỗng chứ không phải null.
 func TestGetMachinePolicySections(t *testing.T) {

@@ -21,7 +21,7 @@ const first: Machine = {
   last_seen_at: null,
   policy_state: "applied",
   policy_slow: false,
-  upgrade: null, content: null,
+  upgrade: null, content: null, protection: null,
 };
 const second: Machine = {
   ...first,
@@ -850,18 +850,18 @@ test("bảng mặc định có chín cột và ô chọn, ngăn chi tiết có m
   const region = page.getByRole("region", { name: "Danh sách Máy" });
   const panel = page.getByRole("dialog", { name: "KT-05" });
   // Cột đầu là ô chọn Máy để quét, không có chữ.
-  await expect(region.getByRole("columnheader")).toHaveText(["", "Tên Máy", "Nhóm", "Kết nối", "Policy", "Vòng đời Agent", "Phiên bản", "Nâng cấp", "Bộ nhận diện", "Lần thấy cuối"]);
+  await expect(region.getByRole("columnheader")).toHaveText(["", "Tên Máy", "Nhóm", "Kết nối", "Lớp bảo vệ", "Policy", "Vòng đời Agent", "Phiên bản", "Nâng cấp", "Bộ nhận diện", "Lần thấy cuối"]);
   const seenRow = region.getByRole("row").filter({ has: page.getByRole("button", { name: `KT-05 · ID Máy ${seen.machine_id}` }) });
   const lostRow = region.getByRole("row").filter({ has: page.getByRole("button", { name: `KT-06 · ID Máy ${lost.machine_id}` }) });
-  await expect(seenRow.getByRole("cell")).toHaveText(["", /^KT-05/, "Kế toán", "Online", "Đã áp dụng", "Đang hoạt động", "1.2.0", "", "", shownTime(seen.last_seen_at!)]);
-  await expect(lostRow.getByRole("cell")).toHaveText(["", /^KT-06/, "Kỹ thuật", "Offline", "Đã áp dụng", "Mất liên lạc lâu", "1.2.1", "", "", shownTime(lost.last_seen_at!)]);
+  await expect(seenRow.getByRole("cell")).toHaveText(["", /^KT-05/, "Kế toán", "Online", "Chưa biết", "Đã áp dụng", "Đang hoạt động", "1.2.0", "", "", shownTime(seen.last_seen_at!)]);
+  await expect(lostRow.getByRole("cell")).toHaveText(["", /^KT-06/, "Kỹ thuật", "Offline", "Chưa biết", "Đã áp dụng", "Mất liên lạc lâu", "1.2.1", "", "", shownTime(lost.last_seen_at!)]);
   // Chưa chọn Máy thì không có ngăn và bảng chiếm đủ chiều rộng của thanh điều hướng trang.
   await expect(panel).toHaveCount(0);
   const fullWidth = (await page.getByRole("navigation", { name: "Trang Máy" }).boundingBox())!.width;
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Nâng cấp Agent", "Bộ nhận diện", "Lần quét gần nhất", "Tệp cách ly", "Ngoại lệ tệp", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Huỷ đăng ký và gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Lớp bảo vệ", "Policy", "Nâng cấp Agent", "Bộ nhận diện", "Lần quét gần nhất", "Tệp cách ly", "Ngoại lệ tệp", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Huỷ đăng ký và gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ cây nhóm, không hiện UUID thô.
@@ -1276,7 +1276,7 @@ test("cột Policy có chữ và icon riêng cho từng trạng thái, thêm Ch�
     ...states.map((policy_state, index) => numbered(index, { policy_state })), numbered(4, { policy_state: "pending", policy_slow: true }),
   ] } }));
   await page.goto("/machines");
-  const cells = machineRegion(page).locator("tbody tr").locator("td:nth-child(4)");
+  const cells = machineRegion(page).locator("tbody tr").locator("td:nth-child(5)");
   await expect(cells).toHaveText(["Đã áp dụng", "Đang chờ", "Lỗi", "Agent chưa hỗ trợ", "Đang chờChậm"]);
   const icons = await cells.locator("svg").evaluateAll((nodes) => nodes.map((node) => [node.innerHTML, node.getAttribute("aria-hidden")].join()));
   expect(new Set(icons).size).toBe(5); // Bốn trạng thái và dấu chậm; dòng cuối lặp lại icon Đang chờ.

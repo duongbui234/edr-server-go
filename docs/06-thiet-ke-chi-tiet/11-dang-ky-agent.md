@@ -52,6 +52,8 @@
 
 **Thay đổi 30/12/2026** Ticket 16 của Phase 6, theo [06.20 mục 25.2](20-update-service.md#252-nội-bộ-agent-management) (tự duyệt, 30/12/2026); không đổi quyết định nào. (1) `OpenSessionResponse` có `accepts_content_load = 7`. (2) `Machine` có `content = 13` kiểu `MachineContent`, `ListMachinesRequest` có `content_state = 11`. Sửa theo: hai khối Protobuf. Các RPC phát hành bộ nhận diện ở tệp `agent_content.proto` riêng, khối của chúng nằm ở 06.20 mục 25.2. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6, theo [LLD 9.4 mục 21.2](09-04-ket-qua-bao-ve-tai-may.md#212-nội-bộ-agent-management) (tự duyệt, 30/12/2026). `Machine` có `protection`, `ListMachines` lọc được theo `protection_state`. Sửa theo: khối "Protobuf: quản trị Agent". Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -683,6 +685,17 @@ message Machine {
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
   MachineUpgrade upgrade = 12; // Vắng khi nhóm không có đích (06.21).
   MachineContent content = 13; // Vắng khi Máy chỉ còn lịch sử (06.20 mục 28).
+  MachineProtection protection = 14; // Vắng khi Máy chỉ còn lịch sử (LLD 9.4 mục 21.2).
+}
+
+// Lớp bảo vệ của một Máy (LLD 9.4 mục 24).
+message MachineProtection {
+  string state = 1; // Lúc này: on, off, error, hoặc unknown khi Agent không báo. Máy đã mất kết nối thì là trạng thái cuối đã chắc: vừa nói tắt vài giây rồi mất kết nối vẫn là on.
+  string reason = 2; // Của last_state: turned_off, service_stopped, engine, no_content, driver hoặc other; rỗng khi last_state là on.
+  string detail = 3; // Lời của Agent, đã làm sạch.
+  google.protobuf.Timestamp since = 4; // Giờ nhận Status đầu tiên mang last_state; Agent khởi động lại không làm nó tính lại. Vắng khi Agent chưa từng báo.
+  google.protobuf.Timestamp reported_at = 5; // Giờ nhận Status gần nhất, để trang nói Agent ngừng báo từ lúc nào.
+  string last_state = 6; // Lần cuối Agent có báo thì nói gì: on, off hoặc error; rỗng khi chưa từng báo. Khác state khi không còn tin được lời đó: đã ngừng báo, hoặc là lời vài giây trước khi tắt máy.
 }
 
 // Bộ nhận diện của một Máy.
@@ -816,6 +829,7 @@ message ListMachinesRequest {
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
   string upgrade_state = 10; // Lọc theo MachineUpgrade.state; rỗng là không lọc.
   string content_state = 11; // Lọc theo MachineContent.state; rỗng là không lọc.
+  string protection_state = 12; // on, off, error, unknown, hoặc not_on (tắt hoặc lỗi); rỗng là không lọc.
 }
 
 message ListMachinesResponse {

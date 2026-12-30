@@ -93,6 +93,9 @@ type Config struct {
 	// hàng chục phút. 0 nghĩa là không giới hạn, như các lệnh một lần trước
 	// Phase 2B.
 	ReplyTimeout time.Duration
+	// StatusEvery: chu kỳ gửi Status của phiên giữ lâu (Hold), cả lúc đang gửi bù. 0 là một phút như EDR Agent thật (LLD 9.4
+	// mục 21.1); lab và test rút ngắn để không chờ. Dài hơn 3 phút thì trang Máy ghi "Chưa biết" giữa hai lần.
+	StatusEvery time.Duration
 	// OnAck: nếu khác nil, được gọi một lần cho mỗi lô telemetry hoặc Status
 	// nhận Ack hợp lệ, ngay sau khi mốc mới đã lưu, với thời gian từ lúc gửi
 	// lô tới lúc nhận Ack đo bằng Config.Clock (đồng hồ đơn điệu với đồng hồ

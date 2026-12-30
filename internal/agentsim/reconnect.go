@@ -180,6 +180,12 @@ type uplinkSender struct {
 	// resultsAfter: chưa gửi lại kết quả lệnh trước giờ này, theo hẹn của
 	// Gateway (RETRY_LATER). Giờ 0 là không có hẹn.
 	resultsAfter time.Time
+	// statusWanted: phía gọi đã từng đòi Status (Deliver, Hold); false thì không chen Status nào vào việc gửi sự kiện.
+	statusWanted bool
+	// statusOwed: phiên vừa mở lại và chưa có Status nào; lần send này gửi một cái, kể cả khi phía gọi không đòi.
+	statusOwed bool
+	// lastStatus: giờ Status gần nhất được Ack trên phiên đang mở; giờ 0 khi phiên chưa gửi.
+	lastStatus time.Time
 }
 
 // payloadStream là một luồng sự kiện cùng payload_version của kiểu lô trên
@@ -269,8 +275,9 @@ func (u *uplinkSender) total(ctx context.Context) (DeliverReport, error) {
 }
 
 // send gửi hết bản ghi telemetry đang chờ trên phiên đang mở (mở phiên mới
-// nếu cần), rồi các luồng trong u.extra, rồi một Status khi withStatus, theo
-// đúng cách xử lý lỗi Deliver mô tả. Phiên còn mở sau khi send trả nil, để
+// nếu cần), rồi các luồng trong u.extra, rồi một Status khi withStatus hay khi
+// phiên vừa mở lại, theo đúng cách xử lý lỗi Deliver mô tả. Telemetry dài hơn
+// một lô thì Status đi trước và chen lại mỗi chu kỳ (beforeTelemetry). Phiên còn mở sau khi send trả nil, để
 // lần send sau dùng tiếp.
 //
 // Tham số:
@@ -284,6 +291,7 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 	// chờ dừng giữa chừng vì phiên đóng thì phần còn lại chuyển sang lần chờ
 	// nối lại (06.1 "Hàng đợi simulator": luôn chờ đủ retry_after_ms).
 	var notBefore time.Time
+	u.statusWanted = u.statusWanted || withStatus
 	for {
 		var err error
 		if u.session == nil {
@@ -297,9 +305,8 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			if err == nil {
 				u.session.pace = u.pace
 				u.session.firstSends = u.firstSends
-				if slices.ContainsFunc(u.extra, isCommandResults) {
-					u.session.beforeTelemetry = u.sendResultsFirst
-				}
+				u.session.beforeTelemetry = u.beforeTelemetry
+				u.statusOwed, u.lastStatus = u.statusWanted, time.Time{}
 				u.report.Sessions++
 				if !u.opened {
 					u.opened = true
@@ -337,17 +344,11 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 					u.schedule.succeeded()
 				}
 			}
-			if err == nil && withStatus {
-				// Gửi hết sự kiện rồi mới báo Status: lúc này hàng đợi
-				// telemetry đã rỗng nên xếp Status không phải bỏ telemetry
-				// nào khi hàng đợi gần đầy (06.1 "Hàng đợi simulator").
-				_, err = u.session.ReportStatus(ctx)
-				if isStatusStopped(err) {
-					// Gateway chưa đọc được Status (nâng bên đọc trước bên
-					// phát, 06.1 Q19): bỏ Status, không chặn việc gửi sự kiện.
-					u.cfg.logger().WarnContext(ctx, "Gateway không nhận Status, bỏ qua", "agent_id", u.id.AgentID, "err", err)
-					err = nil
-				}
+			if err == nil && (withStatus || u.statusOwed) {
+				// Sau khi sự kiện đi hết, để số đo hàng đợi phản ánh lúc đã gửi xong và
+				// xếp Status không phải bỏ telemetry nào khi hàng đợi gần đầy (06.1 "Hàng
+				// đợi simulator").
+				err = u.reportStatus(ctx)
 			}
 			if err == nil {
 				return nil

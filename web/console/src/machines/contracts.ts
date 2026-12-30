@@ -69,6 +69,18 @@ const upgradeSchema = z.object({
   downgrade_confirmed_at: time.nullable(), // Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi Cao hơn đích.
 });
 export type MachineUpgrade = z.infer<typeof upgradeSchema>;
+// Tình trạng lớp bảo vệ: công cụ quét và phần chặn tệp độc (LLD 9.4 mục 21.3). state là lúc này; các trường còn lại nói về
+// lần cuối Agent có báo (last_state), nên khác state khi server không còn tin lời đó.
+const protectionSchema = z.object({
+  state: z.enum(["on", "off", "error", "unknown"]),
+  reason: z.string().nullable(), // Mã lý do của last_state; câu ở protectionReasonText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  since: time.nullable(), // Lúc bắt đầu last_state.
+  reported_at: time.nullable(), // Lần Agent báo gần nhất.
+  last_state: z.enum(["on", "off", "error"]).nullable(), // null là Agent chưa từng báo.
+});
+export type MachineProtection = z.infer<typeof protectionSchema>;
+
 // Bộ nhận diện của một Máy so với bản đang phát hành (06.20 mục 28), theo thứ tự hiện ở ô lọc. Tên trùng contract.ContentStates
 // của Agent Management.
 export const contentStateLabels = {
@@ -109,6 +121,7 @@ const machineSchema = z.object({
   policy_state: policyState.nullable(), // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
   upgrade: upgradeSchema.nullable().default(null), // null khi nhóm không có đích, Máy đã kết thúc hoặc server là bản cũ.
+  protection: protectionSchema.nullable().default(null), // null khi Máy đã kết thúc hoặc server là bản cũ.
   content: contentSchema.nullable().default(null), // Bộ nhận diện; null khi Máy đã kết thúc hoặc server là bản cũ.
 });
 
