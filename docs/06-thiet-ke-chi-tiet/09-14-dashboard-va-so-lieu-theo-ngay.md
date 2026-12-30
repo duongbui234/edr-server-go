@@ -44,7 +44,7 @@ Không có container, topic hay kho mới. Ngoài phạm vi: mẫu báo cáo và
 | Đ2 | Không chê Máy về việc server đang không cho nó làm: phiên bản Agent đang bị ngừng, gói không còn trong kho, đang khoá sau khi khôi phục, bộ nhận diện đang tạm dừng. Mở lại thì bắt đầu đếm từ lúc mở (mục 3.4) | Administrator ngừng một bản lỗi thì bảy ngày sau cả tổ chức thành không đạt, vì một quyết định đúng |
 | Đ3 | Bộ nhận diện: đếm 3 ngày từ lúc Máy **bắt đầu đi sau**, không đếm lại mỗi khi có bản mới (mục 3.5). Đây là cách hiểu khác chữ của Q24, **chờ người dùng chốt** | Phát hành mỗi ngày thì không Máy nào từng vi phạm tiêu chí này, kể cả Máy online hỏng bộ cập nhật cả tháng |
 | Đ4 | Lưu số **riêng** của từng nhóm kèm đường đi từ gốc tới nhóm trong đúng ngày đó; số gồm nhóm con được cộng lúc đọc (mục 5.1). Spec viết "cả số riêng và số gồm nhóm con"; cách này trả lời được cả hai | Lưu hai số thì người chỉ được cấp vài nhóm con vẫn không dùng được số gộp sẵn, vì số đó có cả nhóm họ không được xem |
-| Đ5 | Đồng hồ sai làm sinh một dòng ở ngày tương lai thì trang không hiện nó, và dòng đó được thay khi ngày ấy tới thật. Không ai phải xoá tay (mục 5.3) | Đồng hồ nhảy tới một lần là một ngày trong tương lai mang số cũ mãi, hoặc phải có người xoá tay trong database |
+| Đ5 | Đồng hồ sai làm sinh một dòng ở ngày tương lai thì trang không hiện nó, và dòng đó được thay khi ngày ấy tới thật. Đồng hồ lùi không làm mất số liệu cũ. Không ai phải xoá tay (mục 5.3) | Đồng hồ nhảy tới một lần là một ngày trong tương lai mang số cũ mãi, hoặc phải có người xoá tay trong database |
 | Đ6 | Bốn tuyến REST, trình duyệt gọi song song. Hai khối về Máy dùng chung một lần đếm (mục 9.3) | Một tuyến gom cả bốn thì khối chậm nhất giữ cả trang, hoặc phải trả nửa kết quả trong một phản hồi 200 |
 | Đ7 | Hai khối về cảnh báo và trang Cảnh báo bung nhóm bằng bản chép cây nhóm có sẵn ở Alert Management, không hỏi Agent Management (mục 6.1). Nhóm vừa tạo hay vừa dời có hiệu lực ở đây sau tối đa 10 giây | Agent Management dừng thì hai khối này cũng mất khi đang chọn nhóm, trái Q35 |
 | Đ8 | Xếp hạng đối tượng chỉ gồm mã băm, địa chỉ IP và tài khoản; bỏ tên tệp, đường dẫn và ba tài khoản hệ thống của Windows (mục 6.2) | `svchost.exe`, `C:\Windows\System32\…` và `SYSTEM` luôn đứng đầu, vì Máy nào cũng có |
@@ -263,6 +263,7 @@ SET LOCAL lock_timeout = '5s'; -- Khoá ngoại và GRANT chạm bảng đang d�
 CREATE TABLE compliance_day (
   day date PRIMARY KEY, -- Ngày theo giờ Việt Nam. Khoá này là thứ giữ cho mỗi ngày chỉ có một bản, dù nhiều tiến trình cùng ghi.
   recorded_at timestamptz NOT NULL, -- Giờ PostgreSQL lúc ghi, cũng là mốc giờ mà mọi tiêu chí so với. Khác 03:00 khi phải ghi bù.
+  seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY, -- Thứ tự ghi thật, không phụ thuộc đồng hồ: nhờ nó nhận ra dòng do đồng hồ chạy sai sinh ra.
   -- Năm mốc đang dùng lúc đó, cùng tên cột với compliance_threshold: xu hướng nhảy vì đổi mốc thì biểu đồ nói được.
   connection_days smallint NOT NULL,
   policy_hours smallint NOT NULL,
@@ -302,25 +303,29 @@ Vì sao lưu số riêng cùng đường đi, thay vì lưu thêm số gộp (Đ
 
 ### 5.2 Ghi
 
-Mỗi tiến trình Agent Management chạy một lượt mỗi phút, suốt ngày. Một lượt là một giao dịch `READ COMMITTED` gồm ba câu. Câu 1 chạy ở mọi lượt, kể cả trước 03:00; câu 2 không trả dòng nào thì commit luôn, không chạy câu 3.
+Mỗi tiến trình Agent Management chạy một lượt mỗi phút, suốt ngày. Một lượt là một giao dịch `READ COMMITTED`. Câu đầu tiên là `SELECT clock_timestamp()`; giá trị đó đi vào ba câu dưới, để cả lượt dùng một giờ và để test đặt được giờ tuỳ ý. Câu 1 chạy ở mọi lượt, kể cả trước 03:00; câu 2 không trả dòng nào thì commit luôn, không chạy câu 3.
 
 ```sql
--- Đặt trong giao dịch trước ba câu: JIT và kế hoạch như mục 3.2; statement_timeout 60 giây; idle_in_transaction_session_timeout 60 giây,
+-- $1 ở câu 1 và 2: giờ PostgreSQL vừa đọc. Đặt trong giao dịch trước ba câu: JIT và kế hoạch như mục 3.2; statement_timeout 60 giây; idle_in_transaction_session_timeout 60 giây,
 -- để tiến trình mất điện giữa giao dịch không giữ ngày này mãi.
 
--- Câu 1. Bỏ dòng của hôm nay nếu nó mang giờ ghi ở tương lai: nó do một đồng hồ chạy sai sinh ra (Đ5). Trước 03:00 thì mọi dòng của hôm nay
--- đều như vậy. 2 phút là dung sai, để đồng hồ PostgreSQL lùi vài giây không xoá một dòng đúng.
-DELETE FROM compliance_day
-WHERE day = (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date AND recorded_at > statement_timestamp() + interval '2 minutes';
+-- Câu 1. Bỏ dòng của hôm nay nếu nó do một đồng hồ chạy sai sinh ra (Đ5). Hai dấu hiệu, mỗi cái đủ một mình.
+DELETE FROM compliance_day t
+WHERE t.day = ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date
+  AND (EXISTS (SELECT 1 FROM compliance_day e WHERE e.day < t.day AND e.seq > t.seq) -- Một ngày trước hôm nay lại được ghi sau nó.
+    -- Giờ ghi còn ở tương lai, và chưa ngày nào sau nó được ghi sau nó. Vế sau để đồng hồ lùi về 01:00 của một ngày cũ không xoá số đúng
+    -- của ngày đó: các ngày kế tiếp đã được ghi sau nó.
+    -- 2 phút là dung sai, để đồng hồ lùi vài giây không ghi lại cho mất công.
+    OR t.recorded_at > $1::timestamptz + interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM compliance_day e WHERE e.day > t.day AND e.seq > t.seq));
 
 -- Câu 2. Giành ngày hôm nay. Không trả dòng nào thì dừng: chưa tới giờ, vừa khôi phục, hoặc đã có bản ghi.
 INSERT INTO compliance_day (day, recorded_at, connection_days, policy_hours, content_days, agent_version_days, scan_days)
-SELECT (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date, statement_timestamp(),
+SELECT ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date, $1::timestamptz,
        k.connection_days, k.policy_hours, k.content_days, k.agent_version_days, k.scan_days
 FROM compliance_threshold k
-WHERE (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::time >= '03:00' -- Q33. Sau 24:00 là ngày khác, nên hết ngày thì thôi, không ghi bù cho hôm qua.
+WHERE ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::time >= '03:00' -- Q33. Sau 24:00 là ngày khác, nên hết ngày thì thôi, không ghi bù cho hôm qua.
   -- Vừa nạp lại một bản sao thì tình trạng của Máy là của lúc sao lưu. Đợi một giờ cho Agent nối lại và báo.
-  AND NOT EXISTS (SELECT 1 FROM agent_restore_mark WHERE restored_at > statement_timestamp() - interval '1 hour')
+  AND NOT EXISTS (SELECT 1 FROM agent_restore_mark WHERE restored_at > $1::timestamptz - interval '1 hour')
 ON CONFLICT (day) DO NOTHING -- Tiến trình khác đang ghi thì câu này chờ nó: nó commit thì bỏ qua, nó hỏng thì ghi thay.
 RETURNING day, recorded_at;
 
@@ -358,7 +363,7 @@ FROM agent_group g LEFT JOIN tree t USING (group_id) LEFT JOIN counted c USING (
 WHERE g.deleted_at IS NULL OR c.group_id IS NOT NULL; -- Nhóm đang dùng, và nhóm đã xoá mà vì lỗi nào đó còn Máy: không để Máy nào rơi khỏi tổng.
 ```
 
-Trước khi mở giao dịch, tiến trình đọc `clock_timestamp()` và so với đồng hồ của chính nó. Lệch quá 2 phút thì bỏ lượt, ghi log và tăng số đo: một trong hai đồng hồ đang sai mà không biết cái nào, nên chưa ghi thì hơn. Lệch được sửa trong ngày thì vẫn ghi bù kịp.
+Giờ vừa đọc được so với đồng hồ của chính tiến trình. Lệch quá 2 phút thì huỷ giao dịch, bỏ lượt, ghi log và tăng số đo: một trong hai đồng hồ đang sai mà không biết cái nào, nên chưa ghi thì hơn. Lệch được sửa trong ngày thì vẫn ghi bù kịp.
 
 ### 5.3 Khi có nhiều tiến trình, khi dừng, khi đồng hồ sai
 
@@ -370,25 +375,26 @@ Trước khi mở giao dịch, tiến trình đọc `clock_timestamp()` và so v
 | Service dừng lúc 03:00, chạy lại 07:30 | Ghi lúc 07:31 với `recorded_at` thật. Trang ghi "ghi lúc 07:31" |
 | Service dừng hết ngày | Ngày đó không có dòng. Trang để trống (Q11 không yêu cầu dựng lại, và không có gì để dựng) |
 | Lượt ghi bắt đầu 23:59:59, xong 00:00:03 | Vẫn là số của ngày cũ: `day`, `recorded_at` lấy từ câu 2 và câu 3 dùng lại |
-| Đồng hồ PostgreSQL lùi trong ngày, hoặc lùi vài ngày | Ngày đó đã có dòng, khoá chính chặn. Không ghi đè |
-| Đồng hồ lùi về một ngày từng bị bỏ trống | Có thể ghi một dòng cho ngày đó với số của hôm nay. Phép so với đồng hồ của tiến trình chặn được khi hai bên ở hai máy; cùng một máy thì không. Chấp nhận: cần đồng hồ sai trúng đúng ngày trống |
-| Đồng hồ nhảy tới rồi được sửa về | Có một dòng ở ngày tương lai. Trang chỉ đọc tới hôm nay nên không thấy nó. Ngày ấy tới thật thì từ 00:00 câu 1 đã thấy `recorded_at` còn ở tương lai và xoá nó, 03:00 ghi lại bằng số đúng |
-| Như trên, và service dừng đúng lúc ngày ấy tới, chạy lại sau giờ ghi trong dòng sai | Dòng sai ở lại: ngày đó mang số của lúc đồng hồ chạy sai. Giới hạn đã biết; cần hai sự cố trúng cùng một ngày |
+| Đồng hồ PostgreSQL lùi về một ngày đã có số liệu | Khoá chính chặn, câu 1 không xoá vì các ngày kế tiếp đã được ghi sau nó. Số cũ giữ nguyên |
+| Đồng hồ lùi trong hôm nay, về trước giờ đã ghi | Dòng của hôm nay được ghi lại. Vẫn là số của hôm nay, chỉ muộn hơn |
+| Đồng hồ lùi về một ngày từng bị bỏ trống | Ngày đó nhận số của hôm nay. Phép so với đồng hồ của tiến trình chặn được khi hai bên ở hai máy; cùng một máy thì không. Giới hạn đã biết: cần đồng hồ sai trúng đúng một ngày trống |
+| Đồng hồ nhảy tới rồi được sửa về | Có một hoặc nhiều dòng ở ngày tương lai. Trang chỉ đọc tới hôm nay nên không thấy chúng. Từng ngày ấy tới thật thì câu 1 thấy hôm qua được ghi sau nó, xoá nó, và 03:00 ghi lại bằng số đúng |
+| Đồng hồ nhảy tới vài giờ, qua nửa đêm, rồi được sửa về | Ngày mai đã có dòng mà chưa có ngày nào ghi sau nó. Từ 00:00 câu 1 thấy giờ ghi còn ở tương lai và xoá nó |
 | Khôi phục PostgreSQL từ bản sao | Các ngày sau lúc sao lưu mất, để trống. Hôm nay được ghi bù sau một giờ |
 | Đổi múi giờ của máy chủ | Không ảnh hưởng: ngày tính bằng khoảng `+07:00` ghi thẳng trong câu, không theo cấu hình |
 
 ### 5.4 Đọc xu hướng
 
 ```sql
--- $1 true khi người xem có mọi nhóm; $2 các nhóm được cấp; $3 nhóm đang chọn, NULL khi không lọc hoặc khi chọn nhóm gốc; $4 số ngày, 1 tới 365.
+-- $1 true khi người xem có mọi nhóm; $2 các nhóm được cấp; $3 nhóm đang chọn, NULL khi không lọc hoặc khi chọn nhóm gốc; $4 số ngày, 1 tới 365; $5 giờ PostgreSQL.
 SELECT d.day::date AS day, c.recorded_at, c.connection_days, c.policy_hours, c.content_days, c.agent_version_days, c.scan_days,
   COALESCE(sum(g.machines), 0) AS machines, COALESCE(sum(g.ok), 0) AS ok, COALESCE(sum(g.violated), 0) AS violated, COALESCE(sum(g.unknown), 0) AS unknown,
   COALESCE(sum(g.protection_violated), 0) AS protection_violated, COALESCE(sum(g.connection_violated), 0) AS connection_violated,
   COALESCE(sum(g.policy_violated), 0) AS policy_violated, COALESCE(sum(g.content_violated), 0) AS content_violated,
   COALESCE(sum(g.agent_version_violated), 0) AS agent_version_violated, COALESCE(sum(g.scan_violated), 0) AS scan_violated
-FROM generate_series((statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date - ($4::int - 1),
-                     (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date, interval '1 day') AS d(day)
-LEFT JOIN compliance_day c ON c.day = d.day::date AND c.recorded_at <= statement_timestamp() + interval '2 minutes' -- recorded_at NULL là ngày không có số liệu.
+FROM generate_series(($5::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - ($4::int - 1),
+                     ($5::timestamptz AT TIME ZONE INTERVAL '+07:00')::date, interval '1 day') AS d(day)
+LEFT JOIN compliance_day c ON c.day = d.day::date AND c.recorded_at <= $5::timestamptz + interval '2 minutes' -- recorded_at NULL là ngày không có số liệu.
 LEFT JOIN compliance_day_group g ON g.day = c.day
   AND ($1 OR g.group_id = ANY($2::uuid[])) -- Phạm vi hiện tại của người xem, áp cho cả ngày cũ.
   AND ($3::uuid IS NULL OR g.path @> ARRAY[$3::uuid]) -- Nhóm đang chọn và nhóm con của nó trong đúng ngày đó.
@@ -404,12 +410,12 @@ GROUP BY d.day, c.day ORDER BY d.day
 ### 5.5 Xoá sau 365 ngày
 
 ```sql
--- Mỗi giờ một lần. Tối đa 10 ngày một lượt để giao dịch ngắn.
+-- Mỗi giờ một lần. Tối đa 10 ngày một lượt để giao dịch ngắn. $1: giờ PostgreSQL.
 DELETE FROM compliance_day WHERE day IN (
   SELECT day FROM compliance_day
-  WHERE day < (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date - 365
+  WHERE day < ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - 365
     -- Chỉ xoá khi hôm qua có số liệu. Đồng hồ nhảy tới một năm thì hôm qua trống, nên không mất lịch sử thật.
-    AND EXISTS (SELECT 1 FROM compliance_day y WHERE y.day = (statement_timestamp() AT TIME ZONE INTERVAL '+07:00')::date - 1)
+    AND EXISTS (SELECT 1 FROM compliance_day y WHERE y.day = ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - 1)
   ORDER BY day LIMIT 10);
 ```
 
@@ -907,7 +913,7 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | 8 | Mục 4 so với `ListMachines` | Với mọi con số ở bảng mục 7 về Máy, đi hết các trang của danh sách | Số dòng bằng con số; `as_of` giữ cố định | Bỏ một điều kiện phạm vi |
 | 9 | Mục 4, quyền | Người được cấp nhóm cha mà không được nhóm con; chọn nhóm ngoài phạm vi | Chỉ số của nhóm cha; 403 và một dòng kiểm toán | Bỏ `$5` |
 | 10 | Mục 5.2 | 8 tiến trình cùng ghi; một tiến trình chết sau câu 2 (Đ4) | Một dòng ngày, đủ dòng nhóm; ngày vẫn được ghi | Bỏ `ON CONFLICT`; ghi câu 2 và 3 ở hai giao dịch |
-| 11 | Như trên | Giờ PostgreSQL giả: 02:59, 03:00, 23:59, 00:01, lùi 2 ngày, tới 10 ngày rồi về, tới đúng ngày đó (Đ5) | Đúng bảng mục 5.3 | Bỏ câu 1: ngày đó giữ số cũ |
+| 11 | Như trên | Giờ truyền vào: 02:59, 03:00, 23:59, 00:01; lùi về 01:00 và 09:00 của ngày cũ; tới 10 ngày rồi về, tới đúng các ngày đó; tới vài giờ qua nửa đêm (Đ5) | Đúng bảng mục 5.3 | Bỏ câu 1: ngày đó giữ số cũ. Câu 1 chỉ xét giờ ghi: đồng hồ lùi xoá mất số đúng |
 | 12 | Như trên | Tổng số riêng của mọi nhóm so với dòng toàn bộ ở mục 4, có nhóm mồ côi và nhóm đã xoá còn Máy | Bằng nhau | Đổi `LEFT JOIN tree` thành `JOIN` |
 | 13 | Mục 5.4 | Dời "Kho" khỏi "Kế toán" rồi đọc lại; người chỉ có "Kế toán" | Số cũ không đổi; không gồm "Kho" | Dùng cây hiện tại thay cho `path` |
 | 14 | Như trên | Ngày thiếu, ngày có nhóm 0 Máy, hôm nay trước 03:00 | Ba kết quả khác nhau | Đọc `recorded_at` NULL thành 0 |
