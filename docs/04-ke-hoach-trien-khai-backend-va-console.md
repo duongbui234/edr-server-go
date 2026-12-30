@@ -112,6 +112,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): ghi thành Q45–Q46. (1) Hạn của ba tiêu chí Máy không đạt đếm từ lúc Máy bắt đầu đi sau, chỉ tính tới lần cuối server thấy Máy; thay cách đọc Q24 "sau N ngày kể từ bản đang phát hành". Sửa theo: bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25). (2) Nhận kết quả đo của ticket 11. Sửa theo: 06.21 việc mở 1, ticket 11, ticket 36. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** Đưa Q45 vào bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) (ticket 25), mục 3.5 tới 3.7. Dòng này giải quyết phần "Chưa sửa theo: LLD 9.14" của dòng trên. Sửa theo: LLD 9.14, 04.3 mục 9.14. Chưa sửa theo: 06.20 mục 28 và việc mở 8, 06.21 mục 5.2, chờ duyệt LLD 9.14.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.

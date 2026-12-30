@@ -1,12 +1,14 @@
 # LLD luồng 9.14 · Dashboard, Máy không đạt và số liệu theo ngày
 
-**Trạng thái** Bản nháp. Review độc lập vòng 1 và 2 xong, đã sửa theo (mục 18.4, 18.5); chờ vòng 3 và câu trả lời của người dùng cho Đ3. Chưa có mã. HLD cha là [04.3 mục 9.14](../03-kien-truc-backend.md#914-dashboard-và-số-liệu-theo-ngày). Ticket 25 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), dùng cho ticket 26–29; báo cáo (ticket 30) đọc lại định nghĩa ở mục 3 và số liệu ở mục 5.
+**Trạng thái** Bản nháp. Review độc lập vòng 1 tới 3 xong, đã sửa theo (mục 18.4 tới 18.6). Phần viết theo Q45 (mục 3.5 tới 3.7) chờ review riêng. Chưa có mã. HLD cha là [04.3 mục 9.14](../03-kien-truc-backend.md#914-dashboard-và-số-liệu-theo-ngày). Ticket 25 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), dùng cho ticket 26–29; báo cáo (ticket 30) đọc lại định nghĩa ở mục 3 và số liệu ở mục 5.
 
 **Thay đổi 30/12/2026** Bản đầu, viết theo Q10, Q11, Q15, Q24, Q25, Q29, Q33, Q35 (người dùng, 29/12/2026) và [ADR 0020](../adr/0020-bao-cao-o-report-service-dashboard-khong-service-rieng.md). Sửa theo: tài liệu này, 04.3 v1.61, README của thư mục. Chưa sửa theo: các tài liệu ở mục 15, chờ duyệt.
 
 **Thay đổi 30/12/2026** Sửa bản nháp theo review độc lập vòng 1 (7 dòng và 5 điểm nhẹ; bảng từng dòng ở mục 18.4). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Số liệu theo ngày: chỉ xoá dòng cũ khi ghi lại được ngay, nên đồng hồ lùi không làm ngày nào mất số liệu. (2) "Mới chờ lâu nhất": mọi giao dịch đọc của Alert Management tắt kế hoạch dùng chung, và có thêm một index, nên Alert Management có một migration. (3) Đ3 mở rộng từ một thành ba tiêu chí và thành câu hỏi cho người dùng, với ba cách A, B, C; bản nháp quay về cách A, đúng chữ Q24. (4) Nhóm vượt trần không còn làm cả nhóm thành không đạt. (5) Xếp hạng đối tượng bỏ tài khoản hệ thống ở mọi cách viết. (6) Đánh giá của từng Máy có mốc `since`. Sửa theo: mục 1.2, 2, 3.1, 3.2, 3.4, 3.5, 4, 5.2, 5.3, 6, 6.2, 6.3, 6.4, 7, 9.1, 9.4, 13 tới 18; 04.3 mục 9.14. Chưa sửa theo: các tài liệu ở mục 15, chờ duyệt.
 
 **Thay đổi 30/12/2026** Sửa bản nháp theo review độc lập vòng 2 (5 dòng; bảng ở mục 18.5). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Số liệu theo ngày: mỗi lượt đánh dấu các ngày còn ở tương lai, nên đồng hồ nhảy qua nửa đêm rồi được sửa không để lại số của tối hôm trước; các giới hạn còn lại nêu ở một bảng. (2) Gói rời kho thì không Máy nào vi phạm vì nó, và gói có lại thì đếm hạn từ đầu, cho cả bộ nhận diện và phiên bản Agent; `package_catalog` thêm một cột. (3) Tiêu chí policy xét theo thứ tự lỗi hoặc quá hạn, chưa hỗ trợ, đạt, từ một mảnh nối riêng. (4) Đ3 nêu đúng giá của cách B và C. (5) "Mới chờ lâu nhất" có câu riêng khi chọn nhóm. Sửa theo: mục 1.2, 3.1, 3.2, 3.4, 3.5, 5.1, 5.2, 5.3, 6.3, 6.4, 7, 13 tới 18; 04.3 mục 9.14. Chưa sửa theo: các tài liệu ở mục 15, chờ duyệt.
+
+**Thay đổi 30/12/2026** Theo Q45 (người dùng, 30/12/2026) và review độc lập vòng 3 (bảng ở mục 18.6). (1) **Đã chốt** cho Đ3: hạn của policy, bộ nhận diện và phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy, không đếm lại khi có bản mới hơn. Dòng này giải quyết phần Đ3 của ba dòng trên. (2) Thêm bảng `agent_behind`, vòng quét mỗi phút, và câu ghi mốc ở ba chỗ Agent báo. "Còn nợ" xét theo tình trạng thật của Máy, không theo báo cáo "đã áp dụng". (3) Bỏ cột `package_catalog.available_since` của lần sửa trước: vòng quét đã thấy gói rời kho rồi có lại. (4) Bộ nhận diện của Máy dùng thẳng mã của ticket 16. (5) Số liệu theo ngày: một dòng ghi nhầm vào nhiều năm trước không còn làm mất số đúng; thêm giới hạn thứ năm. (6) Nói đúng mọi chỗ còn vượt 2 giây. Sửa theo: mục 1.1, 1.2, 3.1 tới 3.7, 5.2, 5.3, 5.4, 6.3, 7, 9.1, 9.4, 12 tới 18; 04.3 mục 9.14. Chưa sửa theo: các tài liệu ở mục 15, chờ duyệt.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -25,7 +27,7 @@ Không có container, topic hay kho mới. Ngoài phạm vi: mẫu báo cáo và
 
 ### 1.1 Đã chốt
 
-**Đã chốt** (người dùng, 29/12/2026).
+**Đã chốt** (người dùng, 29/12/2026; riêng Q45 ngày 30/12/2026).
 
 | Q | Nội dung dùng ở đây | Mục |
 | --- | --- | --- |
@@ -37,16 +39,17 @@ Không có container, topic hay kho mới. Ngoài phạm vi: mẫu báo cáo và
 | 29 | Số liệu theo ngày tính theo cây nhóm của đúng ngày đó, dời hay xoá nhóm không đổi số cũ | 5 |
 | 33 | Chỉ đếm Máy còn Agent hiện hành; ghi lúc 03:00; mặc định 24 giờ, chọn được 7 và 30 ngày; làm mới mỗi phút | 4, 5, 11 |
 | 35 | 10.000 Máy, 1 triệu cảnh báo: p95 trong 2 giây; tắt một service chỉ mất khối của nó | 12, 18 |
+| 45 | Hạn của policy, bộ nhận diện, phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy; có bản mới hơn thì không đếm lại. Máy vừa nối lại sau lâu ngày thì không đạt tới khi cập nhật xong | 3.5 tới 3.7 |
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-Đề xuất của người viết, chưa chốt. Đ3 là **câu hỏi cho người dùng**, không phải đề xuất: nó hỏi lại một điều đã chốt ở Q24.
+Đề xuất của người viết, chưa chốt, trừ Đ3: đó là câu hỏi cho người dùng, đã có câu trả lời ở Q45.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
 | Đ1 | Tính sáu tiêu chí ngay lúc đọc, từ một chuỗi phép nối SQL. Không lưu kết quả của từng Máy, không có bộ nhớ đệm (mục 3) | Lưu kết quả thì phải cập nhật khi thời gian trôi qua, không chỉ khi Máy có tin: Máy im lặng tới ngày thứ bảy không sinh sự kiện nào. Đổi một mốc phải ghi lại 10.000 dòng. Đo được 0,3 giây cho 10.000 Máy nên chưa cần đổi lấy hai rủi ro đó |
-| Đ2 | Không chê Máy về việc server đang không cho nó làm: phiên bản Agent đang bị ngừng, gói của Agent hay của bộ nhận diện không còn trong kho, đang khoá sau khi khôi phục, bộ nhận diện đang tạm dừng, nhóm vượt trần 500 mục nên server không giao danh sách mới. Mở lại, hay gói có lại, thì bắt đầu đếm từ lúc đó (mục 3.4) | Administrator ngừng một bản lỗi thì bảy ngày sau cả tổ chức thành không đạt, vì một quyết định đúng |
-| Đ3 | **Chờ người dùng chốt.** Ba tiêu chí policy, bộ nhận diện, phiên bản Agent: hạn đếm từ đâu khi server giao bản mới trong lúc Máy còn chưa lên được bản cũ. Bản nháp viết theo cách A, đúng chữ Q24. **Giá của B và C** (mục 3.5): một cột mới trên `agent_policy`, một vòng quét mỗi phút, hai chỗ xoá mốc, và các bài kiểm của chúng. A không cần gì thêm | Cứ để cách A mà không hỏi thì Máy hỏng bộ cập nhật cả tháng vẫn "Đạt", nếu ngày nào server cũng giao bản mới |
+| Đ2 | Không chê Máy về việc server đang không cho nó làm: phiên bản Agent đang bị ngừng, gói của Agent hay của bộ nhận diện không còn trong kho, đang khoá sau khi khôi phục, bộ nhận diện đang tạm dừng, nhóm vượt trần 500 mục nên server không giao danh sách mới. Mở lại, hay gói có lại, thì bắt đầu đếm từ lúc đó (mục 3.5) | Administrator ngừng một bản lỗi thì bảy ngày sau cả tổ chức thành không đạt, vì một quyết định đúng |
+| Đ3 | **Đã chốt** (người dùng, 30/12/2026, Q45). Có bản mới trong lúc Máy còn chưa lên được bản cũ thì hạn đếm tiếp từ lần đầu Máy đi sau, và chỉ đếm tới lần cuối server thấy Máy. Giá: một bảng, một vòng quét mỗi phút, và một câu ghi ở ba chỗ Agent báo (mục 3.6) | Đếm từ bản mới nhất thì Máy hỏng bộ cập nhật cả tháng vẫn "Đạt", nếu ngày nào server cũng giao bản mới |
 | Đ4 | Lưu số **riêng** của từng nhóm kèm đường đi từ gốc tới nhóm trong đúng ngày đó; số gồm nhóm con được cộng lúc đọc (mục 5.1). Spec viết "cả số riêng và số gồm nhóm con"; cách này trả lời được cả hai | Lưu hai số thì người chỉ được cấp vài nhóm con vẫn không dùng được số gộp sẵn, vì số đó có cả nhóm họ không được xem |
 | Đ5 | Đồng hồ sai làm sinh một dòng ở ngày tương lai thì trang không hiện nó, lượt ghi kế tiếp đánh dấu nó, và 03:00 của ngày ấy nó được thay. Chỉ xoá khi ghi lại được ngay, nên không ngày nào đã có số mà thành trống. Chỉ có một đồng hồ thì có lúc không phân biệt được dòng giả với dòng thật: khi đó số của ngày ấy lệch nhiều nhất bằng quãng đồng hồ sai (năm giới hạn ở mục 5.3). Không ai phải xoá tay | Đồng hồ nhảy tới một lần là một ngày trong tương lai mang số cũ mãi, hoặc phải có người xoá tay trong database |
 | Đ6 | Bốn tuyến REST, trình duyệt gọi song song. Hai khối về Máy dùng chung một lần đếm (mục 9.3) | Một tuyến gom cả bốn thì khối chậm nhất giữ cả trang, hoặc phải trả nửa kết quả trong một phản hồi 200 |
@@ -90,7 +93,7 @@ Không áp dụng thì là đạt: nhóm không đặt phiên bản đích, tổ
 
 Ở mỗi tiêu chí, xét vi phạm trước, chưa biết sau, còn lại là đạt. Ví dụ Agent bản cũ không khai mục chặn ứng dụng, và lịch quét vừa đổi một giờ trước: chưa quá hạn mục nào, nhưng server không biết Máy có chặn được ứng dụng không, nên là chưa biết. Lịch quét quá 24 giờ mà chưa áp thì là vi phạm.
 
-### 3.2 Một chuỗi phép nối, bốn nơi dùng
+### 3.2 Một chuỗi phép nối cho mọi nơi dùng
 
 Định nghĩa là một hằng SQL trong Agent Management, nối theo đúng thứ tự dưới đây. Dashboard, bộ lọc và cột của trang Máy, số liệu theo ngày, và danh sách Máy mà Report Service sẽ đọc đều ghép hằng này. Không nơi nào viết lại một tiêu chí bằng Go, TypeScript hay một câu SQL khác.
 
@@ -114,7 +117,7 @@ Hai quy tắc bắt buộc với mọi câu dùng chuỗi này:
 
 ### 3.3 Đoạn bộ nhận diện: dùng mã của ticket 16
 
-`content_target.go` của ticket 16 đã có hai mảnh cần dùng: `contentTargetJoin` (server đang giao cho Máy gói nào) và `contentStateJoin` (bộ nhận diện của Máy ra sao, [06.20 mục 28](20-update-service.md#28-bộ-nhận-diện-của-từng-máy-và-phần-cho-dashboard)). Chuỗi ghép đúng hai hằng đó, không chép lại.
+`content_target.go` của ticket 16 đã có hai mảnh cần dùng: `contentTargetJoin` (server đang giao cho Máy gói nào, [06.20 mục 23.2](20-update-service.md#232-máy-này-phải-dùng-bản-nào)) và `contentStateJoin` (bộ nhận diện của Máy ra sao, [06.20 mục 28](20-update-service.md#28-bộ-nhận-diện-của-từng-máy-và-phần-cho-dashboard)). Chuỗi ghép đúng hai hằng đó, không chép lại.
 
 - `ListMachines` cũng đã nối chúng cho cột bộ nhận diện. Câu của trang Máy chỉ được nối **một lần**: bí danh `cs`, `cl`, `cc` có hai lần thì PostgreSQL báo trùng tên.
 - Ticket 26 bỏ `clate.overdue` khỏi `contentStateJoin`. Đó là phép so 3 ngày đếm từ bản mới nhất, trái Q45. `MachineContent.overdue` lấy từ `rule.content = 'violated'` (mục 3.4), để cột trên trang và tiêu chí không nói khác nhau.
@@ -212,6 +215,7 @@ Hai cách đã bỏ. Đếm từ bản **mới nhất** (đúng chữ Q24) thì 
 
 ```sql
 -- +goose Up
+SET LOCAL lock_timeout = '5s'; -- Khoá ngoại dưới đây khoá bảng agent một lúc: chờ lâu thì mọi lần mở phiên đứng theo. Quá 5 giây thì lỗi, chạy lại migration.
 -- Vòng quét bắt đầu thấy mỗi Máy nợ từng món từ lúc nào (LLD 9.14 mục 3.5, Q45). NULL là không nợ. Không có dòng cũng là không nợ.
 -- Một dòng một Máy với sáu cột, không phải một dòng một món: chuỗi đánh giá chỉ cần một phép nối, và mỗi lần ghi chỉ chạm một dòng.
 CREATE TABLE agent_behind (
@@ -226,6 +230,7 @@ CREATE TABLE agent_behind (
 GRANT SELECT, INSERT, UPDATE ON agent_behind TO agent_management_runtime; -- Không DELETE: hết nợ thì cột về NULL.
 
 -- +goose Down
+SET LOCAL lock_timeout = '5s'; -- Như phần Up: bỏ khoá ngoại cũng khoá bảng agent.
 DROP TABLE agent_behind; -- Mất mốc: nâng lại thì mọi món nợ đếm từ lượt quét đầu tiên sau đó.
 ```
 
@@ -247,7 +252,7 @@ var owedItems = append(policyItems(),
 	owedItem{
 		column: "agent_version",
 		// Xét phiên bản đang CHẠY, không xét báo cáo "đã áp dụng" của mục agent_version: báo cáo đó chỉ nói Agent đã lưu đích xuống đĩa
-		// (06.21 mục 4). blocked: phiên bản đang ngừng, gói không còn trong kho, hoặc đang khoá sau khi khôi phục.
+		// (06.21 mục 4.2). blocked: phiên bản đang ngừng, gói không còn trong kho, hoặc đang khoá sau khi khôi phục.
 		owing: `up.state IN ('waiting', 'downloading', 'restarting', 'failed') AND va.blocked IS NULL`,
 	})
 
@@ -342,8 +347,8 @@ SELECT EXISTS (SELECT 1 FROM agent_behind
                WHERE agent_id = $1 AND num_nonnulls(scan_schedule, scan_exclusions, app_blocks, file_exceptions, content, agent_version) > 0);
 ```
 
-- Một lượt quét: đọc giờ PostgreSQL và so với đồng hồ của tiến trình như mục 5.2, lệch quá 2 phút thì bỏ lượt; chạy câu 1 trong một giao dịch chỉ đọc; rồi mỗi lô một giao dịch `READ COMMITTED` với câu 2 và câu 3, cùng `$1`. Ở mức `REPEATABLE READ` thì câu 3 đọc ảnh chụp có từ trước khi khoá, và ghi lại mốc cũ của Máy vừa đi kịp. Mỗi câu có `statement_timeout` 30 giây. Lô nào hỏng thì ghi log và làm lô kế tiếp.
-- Vòng quét đặt `jit = off` và `plan_cache_mode = force_custom_plan` như mọi câu dùng chuỗi. Ở chỗ Agent báo thì chỉ tắt JIT: kế hoạch dùng chung cho một Máy là đúng thứ cần, còn lập kế hoạch lại mỗi lần thì tốn hơn chạy câu (mục 18.2).
+- Một lượt quét: đọc giờ PostgreSQL và so với đồng hồ của tiến trình như mục 5.2, lệch quá 2 phút thì bỏ lượt; chạy câu 1 trong một giao dịch chỉ đọc; rồi mỗi lô một giao dịch `READ COMMITTED` với câu 2 và câu 3, cùng `$1`. Ở mức `REPEATABLE READ` thì câu 3 đọc ảnh chụp có từ đầu giao dịch, trước khi khoá, nên có thể ghi lại mốc cũ của Máy vừa đi kịp. Mỗi câu có `statement_timeout` 30 giây. Lô nào hỏng thì ghi log và làm lô kế tiếp.
+- Vòng quét đặt `jit = off` và `plan_cache_mode = force_custom_plan` như mọi câu dùng chuỗi. Ở chỗ Agent báo thì ngược lại: `jit = off` và `plan_cache_mode = force_generic_plan`, đặt ngay trước câu 3. Câu 3 đứng cuối giao dịch nên hai dòng đó không ảnh hưởng câu nào khác. Kế hoạch dùng chung cho một Máy là đúng thứ cần: lập kế hoạch lại mỗi lần thì chậm gấp sáu lần (mục 18.2).
 - Hai tiến trình cùng quét thì cùng ra một kết quả: câu 3 của tiến trình sau thấy mốc đã có nên giữ nguyên.
 - Vòng quét chạy cùng nhịp với lượt ghi số liệu theo ngày (mục 5.2), trước nó. Việc này hỏng không chặn việc kia.
 - **Vòng quét hỏng lâu mà không ai hay** thì không Máy nào mới thành không đạt ở ba tiêu chí này. Vì vậy có số đo giờ của lượt trọn vẹn gần nhất (mục 13).
@@ -602,6 +607,7 @@ GROUP BY d.day, c.day ORDER BY d.day
 ```
 
 - `recorded_at` là `NULL` nghĩa là **không có số liệu**, khác với có số liệu mà nhóm có 0 Máy. Trang phải phân biệt hai trường hợp (nhu cầu 61).
+- Dòng mang `clock_suspect` vẫn hiện như dòng thường. Giấu nó thì đồng hồ lùi một lần là mất hình cả một dãy ngày đúng; đổi lại là giới hạn 5 ở mục 5.3.
 - Hôm nay trước lúc ghi thì cột cuối ghi "Chưa tới giờ ghi", không tính là ngày thiếu.
 - Nhóm tạo sau ngày đó thì ngày đó có 0 Máy: đúng, vì nhóm chưa có.
 - Quyền xét theo phạm vi **lúc xem**. Người vừa được cấp thêm nhóm thì thấy cả số cũ của nhóm đó.
@@ -1092,8 +1098,9 @@ Thứ tự nâng cấp như mọi phase: Identity & Access, Agent Management, Al
 | Gateway mới, Agent Management cũ | Tuyến mới nhận `UNIMPLEMENTED`, khối báo lỗi. `GET /machines` có `compliance` hoặc `agent_version` thì bản cũ **bỏ qua** trường lạ và trả mọi Máy trong phạm vi. Gateway chặn bằng cách so lại từng Máy với bộ lọc đã gửi: `compliance.result` (hoặc kết quả của đúng `rule`) và `agent_version`. Một Máy không khớp thì trả 503. `upgrade_state=none` thì bản cũ tự từ chối bằng 400 |
 | Gateway mới, Alert Management cũ | Hai khối báo lỗi. `GET /alerts` có `under_group_id` hoặc bộ lọc đối tượng thì bản cũ bỏ qua và trả **mọi cảnh báo trong phạm vi**. Không lộ gì ngoài quyền, nhưng sai bộ lọc. Vì vậy phải nâng Alert Management trước; `make lab-upgrade` kiểm thứ tự này |
 | Gateway cũ, service mới | `group_ids` cũ vẫn chạy như trước |
-| Hai bản Agent Management cùng chạy | Bản cũ không ghi số liệu theo ngày. Bản mới ghi; khoá chính vẫn giữ mỗi ngày một bản |
+| Hai bản Agent Management cùng chạy | Bản cũ không ghi số liệu theo ngày. Bản mới ghi; khoá chính vẫn giữ mỗi ngày một bản. Bản cũ cũng không xoá mốc lúc Agent báo; vòng quét của bản mới xoá, chậm nhất một phút |
 | Agent bản cũ sau khi nâng server | Không khai mục mới thì là "Chưa biết", không thành không đạt hàng loạt |
+| Máy đang đi sau sẵn lúc nâng server | Đếm từ lượt quét đầu tiên sau khi nâng. Không Máy nào thành không đạt ở ba tiêu chí của Q45 chỉ vì nâng cấp; Máy kẹt sẵn hiện ra sau 24 giờ, 3 ngày, 7 ngày. Riêng mục đang áp dụng lỗi thì không đạt ngay, vì tiêu chí đó không có hạn |
 
 ## 10. Quyền và kiểm toán
 
@@ -1143,8 +1150,11 @@ Mục mới **Dashboard** ở thanh điều hướng, đường dẫn `/dashboar
 | Nhóm đang chọn bị xoá | Đọc theo nhóm đã xoá: 0 Máy hiện tại, còn số liệu cũ và cảnh báo cũ | "Nhóm này đã bị xoá", vẫn xem được số cũ |
 | Chưa chép được cây nhóm lần nào | 503 `GROUP_TREE_NOT_READY` khi có chọn nhóm | "Chưa đọc được cây nhóm. Bỏ chọn nhóm để xem toàn bộ" |
 | Hai Administrator cùng đổi mốc | Người sau nhận 409 | Thấy mốc của người trước, chọn lại |
-| Hai đồng hồ lệch quá 2 phút | Không ghi số liệu theo ngày; log và số đo | Ngày đó thành trống nếu không sửa kịp |
-| Khôi phục PostgreSQL của Agent Management | Mốc đánh giá và số liệu theo ngày về lúc sao lưu. Chờ một giờ mới ghi bù hôm nay | Các ngày sau lúc sao lưu trống. Kiểm toán cho biết mốc đã đổi thế nào |
+| Hai đồng hồ lệch quá 2 phút | Không ghi số liệu theo ngày, không quét mốc; log và số đo | Ngày đó thành trống nếu không sửa kịp. Máy mới đi sau chưa bị đếm hạn |
+| Vòng quét mốc hỏng lâu | Máy mới đi sau không có mốc nên không bao giờ quá hạn; Máy đã có mốc vẫn đếm. Số đo ở mục 13 báo sau 10 phút | Số Không đạt đứng yên hoặc giảm dần, nên phải nhìn số đo |
+| Không ghi được mốc lúc Agent báo | Cả giao dịch hỏng, và đi theo cách xử lý lỗi database đang có của chỗ đó. Không bỏ qua lỗi: sau một câu hỏng thì PostgreSQL không cho giao dịch đó commit nữa | Trạng thái Máy cập nhật chậm hơn |
+| Nhiều Máy bật lại cùng lúc sau kỳ nghỉ | Đếm tới lần cuối thấy Máy, và lần đó vừa thành bây giờ | Số Không đạt nhô lên rồi hạ xuống khi từng Máy tải xong. **Người dùng đã chấp nhận** (Q45) |
+| Khôi phục PostgreSQL của Agent Management | Mốc đánh giá và số liệu theo ngày về lúc sao lưu. Chờ một giờ mới ghi bù hôm nay. Mọi món nợ đếm lại từ lúc khôi phục (mục 3.7) | Các ngày sau lúc sao lưu trống. Kiểm toán cho biết mốc đã đổi thế nào. Máy kẹt sẵn đạt lại, rồi không đạt sau 24 giờ, 3 ngày, 7 ngày |
 | Khôi phục PostgreSQL của Alert Management | Cảnh báo mất từ lúc sao lưu được nhận lại từ topic nếu còn trong hạn (06.19 mục 3.4) | Số tăng dần trở lại |
 
 ## 13. Cấu hình, số đo, triển khai
@@ -1161,10 +1171,32 @@ Không có biến môi trường mới. Một biến đang tuỳ chọn thành *
 | `edr_agent_management_compliance_day_recorded_timestamp_seconds` | Gauge, `recorded_at` của ngày mới nhất không ở tương lai | Quá 26 giờ: hôm nay chưa ghi được |
 | `edr_agent_management_compliance_day_skipped_total` | Counter, `reason` = `clock_skew`, `error` | Khác 0 sau 03:10 |
 | `edr_agent_management_compliance_day_replaced_total` | Counter | Khác 0: đồng hồ từng chạy sai, và câu 1 ở mục 5.2 đã thay một ngày |
+| `edr_agent_management_behind_swept_timestamp_seconds` | Gauge, giờ của lượt quét mốc gần nhất mà mọi lô đều xong | Quá 10 phút: Máy mới đi sau không bị đếm hạn (mục 3.6) |
+| `edr_agent_management_behind_sweep_seconds` | Histogram, thời gian một lượt quét mốc | p95 quá 10 giây |
 
-**Triển khai.** Hai migration của Agent Management: ở ticket 26 là bảng `compliance_threshold` và cột `package_catalog.available_since` (mục 3.4), ở ticket 29 là hai bảng `compliance_day*`. Bảng đang có dữ liệu mà bị chạm tới chỉ là `package_catalog`, nhiều nhất 200 dòng, và thêm cột không phải ghi lại bảng. Hạn của bộ nhận diện và phiên bản Agent đếm lại một lần từ lúc nâng cấp. Một migration của Alert Management: index `alert_new_oldest` ở ticket 28, dựng không khoá bảng (0,6 giây và 39 MB với 600.000 cảnh báo Mới). Số tệp của cả ba lấy kế tiếp lúc viết mã: ticket khác cũng đang thêm migration.
+**Triển khai.** Hai migration của Agent Management: ở ticket 26 là hai bảng `compliance_threshold` và `agent_behind`, ở ticket 29 là hai bảng `compliance_day*`. Không bảng nào đang có dữ liệu bị sửa. Khoá ngoại của `agent_behind` chặn ghi vào bảng `agent` trong lúc tạo bảng, vài mili giây khi không ai giữ khoá; quá 5 giây không lấy được khoá thì migration lỗi và chạy lại được. Một migration của Alert Management: index `alert_new_oldest` ở ticket 28, dựng không khoá bảng (0,6 giây và 39 MB với 600.000 cảnh báo Mới). Số tệp của cả ba lấy kế tiếp lúc viết mã: ticket khác cũng đang thêm migration.
+
+Lượt quét đầu tiên sau khi nâng cấp ghi mốc cho mọi Máy đang đi sau. 10.000 Máy cùng cần mốc thì mất khoảng 5 giây, theo lô 200 Máy, và bỏ qua Máy đang bị khoá (mục 18.2).
 
 **Đường lùi.** Lùi mã mà không lùi schema: bản cũ không biết các bảng mới, và không bị index mới cản. Số liệu các ngày chạy bản cũ sẽ trống. Chạy `Down` thì mất lịch sử.
+
+Bản cũ không ghi và không xoá mốc, nên mốc trong `agent_behind` cũ dần. **Trước khi nâng lại, xoá hết mốc** để không Máy nào bị tính từ một lần đi sau đã qua:
+
+```sql
+-- Chạy bằng tay, sau khi dừng bản cũ và trước khi bật bản mới. Lượt quét đầu tiên ghi mốc mới cho Máy còn nợ.
+UPDATE agent_behind SET scan_schedule = NULL, scan_exclusions = NULL, app_blocks = NULL, file_exceptions = NULL, content = NULL, agent_version = NULL;
+```
+
+**Đồng hồ PostgreSQL từng chạy sớm nhiều ngày.** Mốc ghi lúc đó nằm ở tương lai và không tự hết (mục 3.7). Khi đã chắc đồng hồ đúng, bỏ riêng các mốc ấy:
+
+```sql
+-- Chạy bằng tay, sau khi đồng hồ đã đúng. Chỉ bỏ mốc còn ở tương lai; lượt quét kế tiếp ghi lại từ lúc đó. Mốc khác của cùng Máy giữ nguyên.
+UPDATE agent_behind SET
+  scan_schedule = CASE WHEN scan_schedule <= now() THEN scan_schedule END, scan_exclusions = CASE WHEN scan_exclusions <= now() THEN scan_exclusions END,
+  app_blocks = CASE WHEN app_blocks <= now() THEN app_blocks END, file_exceptions = CASE WHEN file_exceptions <= now() THEN file_exceptions END,
+  content = CASE WHEN content <= now() THEN content END, agent_version = CASE WHEN agent_version <= now() THEN agent_version END
+WHERE GREATEST(scan_schedule, scan_exclusions, app_blocks, file_exceptions, content, agent_version) > now(); -- GREATEST bỏ qua NULL.
+```
 
 ## 14. Kiểm thử
 
@@ -1173,12 +1205,12 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | # | Seam | Kịch bản | Dấu hiệu đúng | Đối chứng |
 | --- | --- | --- | --- | --- |
 | 1 | Chuỗi mục 3.2 | Mỗi tiêu chí: ngay trước mốc, đúng mốc, ngay sau mốc một giây | Đạt, đạt, vi phạm | Đổi `>` thành `>=`: ca đúng mốc phải đỏ |
-| 2 | Như trên | Đủ mọi giá trị của `protection.state`, `held`, `cstate.state`, `up.state`, `va.blocked`. Policy: Agent không khai một mục, mà lịch quét đổi 2 giờ trước; đổi 25 giờ trước; mục khác áp dụng lỗi | Đúng bảng mục 3.1. Policy: chưa biết; vi phạm; vi phạm | Bỏ nhánh `no_content`; đọc `ps.policy_state` thay cho `duty.unsupported` |
+| 2 | Như trên | Đủ mọi giá trị của `protection.state`, `held`, `cstate.state`, `up.state`, `va.blocked`. Policy: Agent không khai một mục, mà lịch quét đổi 2 giờ trước; đổi 25 giờ trước; mục khác áp dụng lỗi | Đúng bảng mục 3.1. Policy: chưa biết; vi phạm; vi phạm | Bỏ nhánh `no_content`; đọc `ps.policy_state` thay cho `duty.unsupported`; bỏ từng trạng thái khỏi `owing`; thêm `higher` vào `owing` |
 | 3 | Như trên | Máy vừa vi phạm vừa chưa biết; chỉ chưa biết; không gì cả | Không đạt; chưa biết; đạt | Đổi thứ tự hai nhánh của `verdict` |
 | 4 | Như trên | Agent Phase 1 không khai mục nào, đăng ký 200 ngày trước, vẫn online (mục 9.4) | Chưa biết, không phải không đạt | Bỏ nhánh `unknown` của quét |
-| 5 | Như trên | Phiên bản đích bị ngừng 10 ngày, rồi mở lại; Máy đã nâng cấp hỏng trong lúc phiên bản đang ngừng (Đ2) | Không vi phạm lúc ngừng, kể cả Máy đã hỏng; vi phạm 7 ngày sau khi mở | Bỏ `resumed.at`; bỏ `va.blocked` |
-| 6 | Như trên | Sáu dòng của bảng tình huống ở mục 3.5, theo cách người dùng chốt (Đ3). Chốt B hoặc C thì thêm: Máy đang đi sau được chuyển nhóm; vòng quét chạy cùng lúc Agent báo kết quả | Đúng cột của cách đó; đếm lại từ lúc chuyển nhóm; không khoá chéo | Thay `since` bằng của cách khác; `a.group_changed_at` nằm trong `COALESCE` |
-| 7 | Mục 3.3 | 2.000 trạng thái sinh ngẫu nhiên, có lệnh rút, bản tạm dừng, dấu khác nhau | `cstate.state` bằng đúng câu cũ ở mọi Máy | Bỏ điều kiện `withdraw_above` |
+| 5 | Như trên | Phiên bản đích bị ngừng 10 ngày, rồi mở lại; Máy đã nâng cấp hỏng trong lúc phiên bản đang ngừng (Đ2) | Không vi phạm lúc ngừng, kể cả Máy đã hỏng; vi phạm 7 ngày sau khi mở | Bỏ `va.blocked IS NULL` |
+| 6 | Như trên | Bảy dòng của bảng ở mục 3.5 (Đ3, Q45). Mốc nằm trước lúc đăng ký, lúc vào nhóm, lúc khôi phục; `last_seen_at` ở tương lai | Đúng cột Kết quả; đếm từ lúc muộn nhất trong ba lúc đó; không đếm quá `as_of` | Đếm tới bây giờ; bỏ mốc đã lưu, ở từng món; đặt `fresh.at` vào trong `COALESCE`, ở từng món; bỏ từng lúc của `fresh.at`; `GREATEST` thay cho `LEAST` ở policy |
+| 7 | Mục 3.3 | `MachineContent.overdue` của mọi Máy ở trang Máy so với `rule.content`; có Máy tắt 6 ngày mà ngày nào cũng có bản mới. `cstate.state` tự nó đã có bài của ticket 16 | Bằng nhau; Máy đó không quá hạn | Giữ `clate.overdue` |
 | 8 | Mục 4 so với `ListMachines` | Với mọi con số ở bảng mục 7 về Máy, đi hết các trang của danh sách | Số dòng bằng con số; `as_of` giữ cố định | Bỏ một điều kiện phạm vi |
 | 9 | Mục 4, quyền | Người được cấp nhóm cha mà không được nhóm con; chọn nhóm ngoài phạm vi | Chỉ số của nhóm cha; 403 và một dòng kiểm toán | Bỏ `$5` |
 | 10 | Mục 5.2 | 8 tiến trình cùng ghi; một tiến trình chết sau câu 2 (Đ4) | Một dòng ngày, đủ dòng nhóm; ngày vẫn được ghi | Bỏ `ON CONFLICT`; ghi câu 2 và 3 ở hai giao dịch |
@@ -1199,21 +1231,29 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | 25 | Console | Tự làm mới 40 phút không thao tác; thẻ ẩn | Phiên hết hạn đúng giờ; không gửi yêu cầu | — |
 | 26 | Nâng cấp | Gateway mới với Agent Management cũ, có `compliance=`, rồi có `agent_version=` | 503, không phải mọi Máy | — |
 | 27 | Mục 7, `ListMachines` | Đi hết các trang bằng câu chọn trang trước và bằng câu ghép thẳng, có 300 Máy trùng ba tên | Cùng dòng, cùng thứ tự, cùng đánh giá | Trang không xếp theo `machine_id`; bỏ `ORDER BY` ngoài cùng và tắt `enable_nestloop`, vì với kế hoạch mặc định thứ tự tình cờ còn đúng |
-| 28 | Mục 3.4, `policyDutyJoin` | Nhóm vượt trần: Máy đã áp bản server đang giữ; chưa áp; áp dụng lỗi; còn nợ một mục khác; không khai mục đó (Đ2) | Đạt; không đạt sau 24 giờ; không đạt; không đạt; chưa biết | Dùng `waiting_since`; `held` xét cả vượt trần |
+| 28 | Mục 3.4, `policyDutyJoin` | Nhóm vượt trần: Máy đã áp bản server đang giữ; chưa áp; áp dụng lỗi; còn nợ một mục khác; không khai mục đó (Đ2) | Đạt; không đạt sau 24 giờ; không đạt; không đạt; chưa biết | Đọc `ps.policy_state`; `held` xét cả vượt trần |
 | 29 | Mục 6.3 | 600.000 cảnh báo Mới; người được cấp 1, 10, 100 nhóm và một nhóm không có cảnh báo; **người thấy mọi nhóm, chọn một nhóm không còn cảnh báo Mới**, chọn 8, 9 và 900 nhóm; tám lượt trên **cùng một kết nối** | Mỗi lượt dưới 1 giây, kể cả từ lượt thứ sáu. Câu khi chọn nhóm ra đúng năm dòng như câu thứ nhất thêm điều kiện nhóm | Bỏ `plan_cache_mode`; bỏ index; dùng một câu cho cả hai; `few` không đọc thừa một dòng |
 | 30 | Console, mục 7 | Bấm từng ô, từng tổng của bảng Tình hình xử lý, khi có đủ bốn trạng thái | Số dòng bằng con số | Liên kết không có `status` |
 | 31 | Mục 4, 7 | Agent không khai phiên bản | Nằm trong "Phiên bản khác hoặc không khai", không bấm được | — |
 | 32 | Mục 13 | Alert Management khởi động khi `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` trống | Không khởi động, lỗi nói đúng tên biến | — |
-| 33 | Mục 3.4 | Gói của bản để so, rồi gói của phiên bản đích, rời kho lúc Máy đã quá hạn; có lại (Đ2) | Đạt ngay lúc rời; có lại thì đúng 3 ngày và 7 ngày sau mới vi phạm | Bỏ `cc.version IS NOT NULL`; bỏ `available_since`; dùng `imported_at` |
+| 33 | Mục 3.5 | Gói của bản để so, rồi gói của phiên bản đích, rời kho lúc Máy đã quá hạn; có lại; có lại với nội dung khác (Đ2) | Đạt ngay lúc rời; có lại thì đúng 3 ngày và 7 ngày sau mới vi phạm | Bỏ `cc.version IS NOT NULL`; bỏ `va.blocked IS NULL`; bỏ phép so `manifest_sha256` |
+| 34 | Mục 3.7 | Mỗi dòng của bảng là một kịch bản chạy theo thời gian qua đúng bốn câu ở mục 3.6. Đọc kết quả trước và sau mỗi lượt quét ở cùng một giờ | Đúng cột Kết quả, ở đúng mốc và một giây sau. Lượt quét không bao giờ làm đổi kết quả đọc | Bỏ câu 3 ở chỗ Agent báo; lấy lúc giao bản thay cho lúc quét thấy; kéo mốc ở tương lai về bây giờ; `owing` của policy bỏ `failed`; và các đối chứng của ca 5, 6, 33 |
+| 35 | Mục 3.5 | Đích đổi mỗi ngày; lần nào Agent cũng báo mục phiên bản "đã áp dụng" mà vẫn chạy bản cũ | Vi phạm 7 ngày sau lần đầu đi sau | Coi "đã áp dụng" là hết nợ |
+| 36 | Mục 3.6 | Máy đi kịp giữa câu 1 và câu 2. Máy đi kịp giữa lúc giao dịch của lô mở và lúc câu 2 khoá được nó | Không ghi mốc | Ghi kết quả của câu 1; lô chạy `REPEATABLE READ` |
+| 37 | Như trên | Hai tiến trình cùng quét; một Máy đang bị khoá; 15 giây trộn báo cáo, quét, chuyển 20 Máy một lần và đổi policy | Mỗi Máy một mốc. Vòng quét không chờ, chỉ bỏ qua Máy đó. Không khoá chéo, không lỗi; thêm một lượt thì không còn gì để ghi | Bỏ `SKIP LOCKED` |
+| 38 | Như trên, mã Go | `OpenSession`, `ReportPolicy`, `applyStatus` của một Máy vừa đi kịp; của một Máy không có mốc | Mốc mất trong đúng giao dịch đó; không chạy câu 3 | Bỏ lời gọi ở từng chỗ, lần lượt |
+| 39 | Như trên, hiệu năng | 10.000 Máy: lượt không có gì đổi; mọi Máy cùng cần mốc; câu 3 cho một Máy | Dưới 1 giây; mỗi lô dưới 0,5 giây; p95 dưới 50 ms | Câu 3 cho một Máy chạy với kế hoạch riêng |
+| 40 | Mục 13 | Hai câu chạy tay: xoá hết mốc; chỉ bỏ mốc ở tương lai, có Máy vừa có mốc đúng vừa có mốc tương lai | Lượt quét kế tiếp ghi lại; mốc đúng giữ nguyên | — |
+| 41 | Mục 13 | Vòng quét lỗi ở một lô, rồi ở câu 1; đồng hồ lệch quá 2 phút | Giờ của lượt trọn vẹn gần nhất không tiến; các lô khác vẫn được ghi | Cập nhật số đo cả khi có lô lỗi |
 
 ## 15. Tài liệu sửa sau khi duyệt
 
 | Tài liệu | Mục |
 | --- | --- |
-| [06.20](20-update-service.md) | Mục 28: thay khối SQL bằng mục 3.3, bỏ phép tính `late`, `MachineContent.overdue` lấy từ `rule.content`; việc mở 8 theo câu trả lời cho Đ3. Mục 8.1 và 11.2: cột `package_catalog.available_since`, và một mảnh ở câu ghi danh mục |
-| [06.21](21-nang-cap-agent.md) | Mục 5.2: câu cuối về 7 ngày trỏ về mục 3.4, thêm mốc mở lại, mốc mở khoá và mốc gói có lại; `upgrade_state=none` |
-| [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) | Mục 24: bảng tiêu chí trỏ về mục 3.4 |
-| [LLD 9.3](09-03-gui-xuong-agent.md) | Mục 23.4: trang Cảnh báo bung nhóm ở Alert Management; trang Sự kiện giữ cách cũ. Mục 21: mảnh `policyDutyJoin`, và cột `behind_since` nếu chốt B hoặc C |
+| [06.20](20-update-service.md) | Mục 28: bỏ `late` khỏi khối SQL; đoạn "3 ngày tính từ `effective_from`" và ba dòng `behind`, `withdrawn`, `failed` trỏ về mục 3.5 ở đây; `MachineContent.overdue` lấy từ `rule.content`. Ca 67 bỏ phần 3 ngày. Việc mở 8: đã chốt ở Q45 |
+| [06.21](21-nang-cap-agent.md) | Mục 5.2: câu cuối, "chưa lên đích quá 7 ngày từ mốc muộn nhất trong `decided_at`, `group_changed_at` và `enrolled_at`", thay bằng một câu trỏ về mục 3.5 ở đây; `upgrade_state=none` |
+| [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) | Mục 24: bảng tiêu chí trỏ về mục 3.4. Nơi tả `applyStatus`: thêm câu 4 và câu 3 của mục 3.6 khi bộ nhận diện hoặc dấu của nó đổi |
+| [LLD 9.3](09-03-gui-xuong-agent.md) | Mục 23.4: trang Cảnh báo bung nhóm ở Alert Management; trang Sự kiện giữ cách cũ. Mục 21: mảnh `policyDutyJoin`; câu 4 và câu 3 của mục 3.6 ở cuối `ReportPolicy` và `OpenSession` |
 | [06.11](11-dang-ky-agent.md) | Khối `agent_administration.proto`: các trường và message của mục 9.1 |
 | [06.19](19-alert-management.md) | Mục 6.2, 6.3, 9.1: bộ lọc đối tượng, `under_group_id`, hai RPC mới, cách đếm ở mục 6.4, index `alert_new_oldest`, `plan_cache_mode`. Mục 20 và 25: `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` thành bắt buộc |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Mục 1.2 và 3: sáu tuyến mới, hành động `compliance_thresholds.write`, tham số mới của hai danh sách |
@@ -1226,7 +1266,7 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 
 | Bước | Việc | Ticket |
 | --- | --- | --- |
-| 1 | Bảng mốc, chuỗi mục 3.2, cột và bộ lọc trang Máy, trang Mốc đánh giá. Chạy được khi chưa có dashboard | 26 |
+| 1 | Hai bảng của ticket 26, chuỗi mục 3.2, vòng quét và ba chỗ ghi mốc, cột và bộ lọc trang Máy, trang Mốc đánh giá. Chạy được khi chưa có dashboard. Vòng quét chạy sớm ngày nào thì Máy kẹt sẵn hiện ra sớm ngày đó | 26 |
 | 2 | `GetMachineSummary`, trang Dashboard với hai khối về Máy, bộ đếm hai chỗ | 27 |
 | 3 | `under_group_id`, bộ lọc đối tượng, cách đếm mục 6.4, hai khối về cảnh báo | 28 |
 | 4 | Hai bảng số liệu, vòng ghi, xu hướng | 29 |
@@ -1237,17 +1277,17 @@ Yêu cầu của ticket đổi theo LLD này, sửa khi duyệt:
 
 | Ticket | Đổi gì |
 | --- | --- |
-| 26 | Tiêu chí bộ nhận diện dùng câu ở mục 3.3. Tiêu chí policy đọc `policyDutyJoin`; cột `package_catalog.available_since` (mục 3.4). Ngăn chi tiết ghi lý do từ `since`. Thêm bộ lọc `compliance`, `rule`, `agent_version`, `upgrade_state=none`. Trang Máy chọn trang trước, đánh giá sau (mục 7). `SET LOCAL jit = off`. **Theo câu trả lời cho Đ3**: A thì không thêm gì, và bỏ cột `lag.since`. B thì thêm hẳn một phần việc: cột `agent_policy.behind_since`, vòng quét mỗi phút ghi cột đó, hai chỗ xoá, bài kiểm cho cả ba, ba điều phải giữ ở mục 3.5, và đổi ba biểu thức. C thì như B, đổi thêm `since.upto` |
+| 26 | Tiêu chí bộ nhận diện đọc hai hằng của ticket 16, nối một lần trong `ListMachines`; bỏ `clate` (mục 3.3). Tiêu chí policy đọc `policyDutyJoin`. **Thêm hẳn một phần việc cho Q45**: bảng `agent_behind`, `owedJoin`, vòng quét mỗi phút, lời gọi ở ba chỗ Agent báo, hai số đo, và ca kiểm 6, 34 tới 41. Ngăn chi tiết ghi lý do từ `since`. Thêm bộ lọc `compliance`, `rule`, `agent_version`, `upgrade_state=none`. Trang Máy chọn trang trước, đánh giá sau (mục 7). `SET LOCAL jit = off`. Hai điều kiện "mốc 3 ngày thay bằng mốc Administrator chỉnh" và "không có bản trước thì không Máy nào vi phạm" giữ nguyên, đếm theo mục 3.5 |
 | 27 | Thêm bộ đếm hai chỗ và trần theo người (mục 13), 503 `DASHBOARD_BUSY` |
 | 28 | Thêm bộ lọc `object_type`, `object`; trang Cảnh báo bung nhóm ở Alert Management; trần 100.000 cảnh báo có ghi rõ trên khối. Hai câu "Mới chờ lâu nhất" (mục 6.3). Migration index `alert_new_oldest`, `plan_cache_mode` trong `inSnapshot`, biến địa chỉ Agent Management thành bắt buộc |
-| 29 | "Ghi cả số riêng và số gồm nhóm con" thành "ghi số riêng kèm đường đi của nhóm; đọc ra được cả hai số" (Đ4). Thêm cột `clock_suspect`, câu 0, và các ca đồng hồ nhảy tới, lùi về (mục 5.2, 5.3) |
+| 29 | "Ghi cả số riêng và số gồm nhóm con" thành "ghi số riêng kèm đường đi của nhóm; đọc ra được cả hai số" (Đ4). Thêm cột `clock_suspect`, câu 0, chặn 365 ngày ở câu 1, và các ca đồng hồ nhảy tới, lùi về (mục 5.2, 5.3) |
 | 30 | Báo cáo đọc xu hướng bằng câu ở mục 5.4 và danh sách Máy bằng chuỗi mục 3.2; còn việc mở 4 |
 
 ## 17. Việc còn mở
 
 | # | Việc | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | Policy, bộ nhận diện, phiên bản Agent: hạn đếm theo cách A, B hay C ở mục 3.5 (Đ3). B và C cần thêm một cột, một vòng quét và hai chỗ xoá. Bản nháp viết theo A, chưa chốt | Q24, 06.20 việc mở 8, review vòng 1 và 2 | Người dùng | Trước ticket 26 |
+| 1 | Policy, bộ nhận diện, phiên bản Agent: hạn đếm từ đâu khi có bản mới trong lúc Máy còn đi sau (Đ3). **Đã chốt** (người dùng, 30/12/2026, Q45): từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy; mục 3.5 tới 3.7 | Q24, 06.20 việc mở 8, review vòng 1 và 2 | Người dùng | Trước ticket 26 |
 | 2 | Số Máy của một đối tượng là cận trên khi luật gộp nhiều thứ vào một cảnh báo (mục 6.2). Muốn chính xác thì bản tin trên topic `alert` phải ghi đối tượng theo từng bản cài | Hợp đồng topic `alert` | Người viết LLD | Khi có phản ánh thật |
 | 3 | Tiêu chí quét không phân biệt quét nhanh và quét toàn bộ | Q24 chỉ viết "không có lần quét nào" | Người dùng | Khi có Agent thật |
 | 4 | Report Service đọc danh sách Máy cùng đánh giá trong một ảnh chụp qua nhiều trang | Spec, điểm (g) | LLD ticket 30 | Trước ticket 31 |
