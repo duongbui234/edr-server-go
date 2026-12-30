@@ -5,6 +5,7 @@ package updateservice_test
 // Detection engine thật, các bài cần một câu trả lời định sẵn thì dùng engineDouble.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"maps"
 	"os"
@@ -13,10 +14,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	engine "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // removedState là câu trả lời "gói này phải rời kho".
@@ -295,6 +301,89 @@ func TestAnswerFromBeforeTheRemovalDoesNotCount(t *testing.T) {
 	require.Equal(t, "removing/available", l.rowState(t, id), "câu trả lời NEEDED này có từ trước lúc bấm")
 	service.report(t)
 	require.Equal(t, "removed", l.rowState(t, id))
+}
+
+// lostAnswer là Detection engine nhận trọn gói rồi mất câu trả lời trên đường về: Update Service không biết bên kia đã
+// giữ gói.
+type lostAnswer struct{ dev1.RulePackageServiceClient }
+
+func (l lostAnswer) PutRulePackage(ctx context.Context, req *dev1.PutRulePackageRequest, options ...grpc.CallOption) (*dev1.PutRulePackageResponse, error) {
+	if _, err := l.RulePackageServiceClient.PutRulePackage(ctx, req, options...); err != nil {
+		return nil, err
+	}
+	return nil, status.Error(codes.Unavailable, "mất kết nối sau khi bên kia đã lưu")
+}
+
+// TestPackageTheEngineNeverHeldCanBeDeleted (06.20 mục 15, ca 22c): gói luật bị khoá, thiếu tệp, hay bị Detection engine
+// không nhận (INVALID_ARGUMENT) trước khi bên đó giữ nó thì vẫn là "Đang chờ" và Administrator xoá được. Không có đường
+// này thì gói đó chiếm chỗ mãi.
+func TestPackageTheEngineNeverHeldCanBeDeleted(t *testing.T) {
+	t.Parallel()
+	l, double := newLab(t), &engineDouble{put: map[string]putAnswer{"3.2.0": {err: rpcerr.New(codes.InvalidArgument, engine.Domain, "INVALID_PACKAGE", "sai khuôn")}}}
+	kept, leaked := l.signingKey(t, "rules/k1.pem"), l.signingKey(t, "rules/k2.pem")
+	service := l.start(t, serving{rules: double})
+	i := newImporter(service.client)
+	const name = "windows-co-ban"
+	// Bên kia chưa hỏi nội dung, nên hai gói đầu chưa bao giờ được gửi.
+	i.addRules(t, name, "3.0.0", 4, leaked)
+	i.addRules(t, name, "3.1.0", 4, kept)
+	service.stop()
+	l.revoke(t, "rules/k2.pem")
+	require.NoError(t, os.Remove(l.at("rules/"+name+"/3.1.0/"+packagecontract.RulesFileName)))
+	double.answers("3.0.0", needed)
+	double.answers("3.1.0", needed)
+	double.answers("3.2.0", needed)
+	service = l.start(t, serving{rules: double}) // Vòng báo tự chạy, như bản chạy thật.
+	i.client = service.client
+	i.addRules(t, name, "3.2.0", 4, kept)
+	require.True(t, l.eventually(t, func() bool { return i.one(t, "3.2.0").GetRuleProblemCount() == 1 }), "trang nói Detection engine không nhận gói này")
+	require.Equal(t, []string{"locked", "missing", "available"}, []string{i.stateName(t, "3.0.0"), i.stateName(t, "3.1.0"), i.stateName(t, "3.2.0")})
+
+	for _, version := range []string{"3.0.0", "3.1.0", "3.2.0"} {
+		id := i.one(t, version).GetPackageId()
+		waiting, err := i.remove(t, id)
+		require.NoError(t, err, version)
+		require.False(t, waiting, version)
+	}
+	require.Empty(t, i.livePackages(t))
+	require.Equal(t, []string{"3.2.0"}, double.versions(), "gói bị từ chối chỉ được gửi một lần; hai gói kia không bao giờ")
+	l.requireNoFiles(t, "3.0.0", "3.1.0", "3.2.0")
+	rows := l.audit(t, "package.remove")
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		require.Equal(t, []string{"user", i.actor.GetUserId(), "success"}, []string{row.ActorType, row.ActorID, row.Outcome})
+	}
+}
+
+// TestPackageTheEngineAlreadyHoldsStays (06.20 mục 15, ca 22c): Detection engine đã lưu gói mà câu trả lời bị mất, nên
+// trang còn ghi "Đang chờ" và còn nút Xoá. Bấm Xoá thì lượt báo sau thấy bên kia đang giữ: gói trở về kèm lý do, và
+// trang hiện đúng tình trạng.
+func TestPackageTheEngineAlreadyHoldsStays(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	key := l.signingKey(t, "rules/k1.pem")
+	service := l.start(t, serving{rules: lostAnswer{host.store(t)}, byHand: true})
+	i := newImporter(service.client)
+	id := i.addRules(t, "windows-co-ban", "3.0.0", 4, key)
+	service.report(t)
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": pending}, host.states(t))
+	require.EqualValues(t, contract.Review(contract.ReviewWaiting), i.one(t, "3.0.0").GetRuleReview())
+	kept := l.tree(t)
+
+	require.NoError(t, i.press(t, id))
+	service.report(t)
+	got := i.one(t, "3.0.0")
+	require.Equal(t, available, got.GetState())
+	require.Equal(t, contract.ReasonRemoveUnsupported, got.GetRemoveError())
+	require.EqualValues(t, contract.Review(contract.ReviewPending), got.GetRuleReview())
+	require.Equal(t, kept, l.tree(t))
+	rows := l.audit(t, "package.remove")
+	require.Len(t, rows, 1)
+	require.Equal(t, []string{"user", "failure", contract.ReasonRemoveUnsupported}, []string{rows[0].ActorType, rows[0].Outcome, rows[0].Reason})
+
+	_, err := i.remove(t, id) // Giờ trang đã biết bên kia đang giữ, nên từ chối ngay.
+	require.Equal(t, contract.ReasonRemoveUnsupported, rpcerr.Reason(err))
+	require.Len(t, l.audit(t, "package.remove"), 2)
 }
 
 // TestTrustedKeysReachTheEngine (06.20 mục 15, ca 16a): gỡ khoá khi gói đang chờ xem trước, khi đã áp dụng, và khi gói đã

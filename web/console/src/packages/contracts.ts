@@ -156,7 +156,7 @@ function removeRefusal(code: string): string {
   switch (code) {
     case "PACKAGE_IN_USE": return "gói đang được dùng.";
     case "CATALOG_REJECTED": return "Agent Management không nhận yêu cầu. Xem log của Update Service.";
-    case "PACKAGE_REMOVE_UNSUPPORTED": return "gói luật chưa xoá được từ trang này.";
+    case "PACKAGE_REMOVE_UNSUPPORTED": return "Detection engine đang giữ gói luật này. Gỡ nó ở trang Luật.";
     default: return `server từ chối (${code}).`;
   }
 }

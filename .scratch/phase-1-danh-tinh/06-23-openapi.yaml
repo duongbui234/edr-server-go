@@ -3612,7 +3612,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật.
+          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine đang giữ.
           content:
             application/json:
               schema:

@@ -296,8 +296,8 @@ func TestStuckPackageDoesNotDelayOthers(t *testing.T) {
 }
 
 // TestWhoMayRemove (06.20 mục 15, ca 24): chỉ Administrator có phạm vi toàn bộ nhóm xoá được. Người thiếu
-// phạm vi để lại một bản ghi kiểm toán. Gói luật chưa xoá được từ đây, và gói đang xoá thì không nhập lại
-// được; cả hai lần từ chối không đổi gì trong kho.
+// phạm vi để lại một bản ghi kiểm toán. Gói luật mà Detection engine đang giữ không xoá được từ đây, và gói đang xoá
+// thì không nhập lại được; cả hai lần từ chối không đổi gì trong kho.
 func TestWhoMayRemove(t *testing.T) {
 	t.Parallel()
 	l, host := newLab(t), newCatalogHost(t)
@@ -320,6 +320,7 @@ func TestWhoMayRemove(t *testing.T) {
 	require.Equal(t, []string{narrow.GetUserId(), "failure", auth.Forbidden, "package", id},
 		[]string{rows[0].ActorID, rows[0].Outcome, rows[0].Reason, rows[0].ObjectType, rows[0].ObjectID})
 
+	l.heldByEngine(t, ruleID)
 	_, err := i.remove(t, ruleID)
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	require.Equal(t, contract.ReasonRemoveUnsupported, rpcerr.Reason(err))
@@ -330,6 +331,13 @@ func TestWhoMayRemove(t *testing.T) {
 	require.NoError(t, i.press(t, id))
 	i.refuse(t, file, contract.ReasonRemoving)
 	require.Equal(t, kept, l.tree(t))
+}
+
+// heldByEngine đóng vai lượt báo đã giao gói luật id: dòng ghi "Chờ xem trước", nên Detection engine đang giữ nó.
+func (l *lab) heldByEngine(t *testing.T, id string) {
+	t.Helper()
+	_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET rule_review = 'pending' WHERE package_id = $1`, id)
+	require.NoError(t, err)
 }
 
 // TestRemovalMeetsAnOngoingReimport (06.20 mục 15, ca 12b): đang nhập lại một gói có sẵn thì có người bấm
@@ -394,8 +402,8 @@ func TestRemovalPressedBeforeTheSwapIsFinished(t *testing.T) {
 		harm  func(t *testing.T, s *stage)
 	}{
 		{
-			// Gói luật là loại duy nhất bị thay trong lúc đang dùng được. Hiện chưa xoá được gói luật nên bài
-			// tự đặt dòng; ticket 23 thêm phần câu trả lời của Detection engine.
+			// Gói luật là loại duy nhất bị thay trong lúc đang dùng được. Bài tự đặt dòng removing để đứng đúng vào
+			// giữa lúc đổi chỗ và lúc làm nốt lượt nhập; phần hỏi Detection engine thử ở rule_sync_removal_test.go.
 			name: "gói luật đang dùng", dir: "rules/windows-co-ban/3.0.0", state: "removing/available",
 			build: func(t *testing.T, s *stage) []byte {
 				return newDraft(t, packagecontract.KindRules, "3.0.0", part{packagecontract.RulesFileName, []byte("luật")}).sign(t, s.signingKey(t, "rules/k3.pem"))

@@ -95,7 +95,8 @@ const (
 	ReasonPackageInUse = "PACKAGE_IN_USE"
 	// ReasonCatalogRejected: Agent Management không hiểu yêu cầu. Hai dịch vụ lệch bản; gọi lại cũng vậy.
 	ReasonCatalogRejected = "CATALOG_REJECTED"
-	// ReasonRemoveUnsupported: gói luật không xoá được từ trang này.
+	// ReasonRemoveUnsupported: Detection engine đang giữ gói luật này, nên không xoá được từ trang Gói cập nhật;
+	// gỡ nó ở trang Luật.
 	ReasonRemoveUnsupported = "PACKAGE_REMOVE_UNSUPPORTED"
 )
 
