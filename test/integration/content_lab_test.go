@@ -49,10 +49,17 @@ type contentLab struct {
 	errors   *lockedBuffer // Chỉ các dòng ERROR.
 	broker   string        // Rỗng khi bài không cần Status.
 	kafka    *kgo.Client
+	address  string // Cổng gRPC của Agent Management, để Agent Gateway thật nối tới.
 }
 
 // startContentLab dựng phòng thử. withStatus chạy thêm một Redpanda và consumer agent.status thật; chỉ bài gửi Status mới cần.
 func startContentLab(t *testing.T, withStatus bool) *contentLab {
+	t.Helper()
+	return startContentLabWith(t, withStatus, contentJitter)
+}
+
+// startContentLabWith như startContentLab, với khoảng chờ trước khi tải là jitter; Agent giả lập thật cần 0 để tải ngay.
+func startContentLabWith(t *testing.T, withStatus bool, jitter time.Duration) *contentLab {
 	t.Helper()
 	l := &contentLab{groupTreeLab: startGroupTreeLab(t), registry: prometheus.NewRegistry(), errors: &lockedBuffer{}}
 	var err error
@@ -64,12 +71,13 @@ func startContentLab(t *testing.T, withStatus bool) *contentLab {
 	require.NoError(t, err)
 	log := slog.New(slog.NewJSONHandler(l.errors, &slog.HandlerOptions{Level: slog.LevelError}))
 	srv := agentmanagement.NewGRPCServer(l.runtime, l.ca, loadInternalIdentity(t, l.identities, mtls.AgentManagement), agentmanagement.ServerOptions{
-		AgentCertTTL: time.Hour, UninstallSecrets: secrets, Log: log, ContentJitter: contentJitter, ContentMetrics: l.metrics,
+		AgentCertTTL: time.Hour, UninstallSecrets: secrets, Log: log, ContentJitter: jitter, ContentMetrics: l.metrics,
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(srv.Stop)
+	l.address = listener.Addr().String()
 	dial := func(identity *mtls.Identity) *grpc.ClientConn {
 		conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 		require.NoError(t, err)
