@@ -81,6 +81,7 @@ var groupRefusals = map[string]string{
 
 	contract.AgentVersionUnavailable: "Phiên bản này không còn trong kho gói.",
 	contract.AgentVersionHalted:      "Server đang ngừng phiên bản này.",
+	contract.DowngradeCountChanged:   "Nhóm vừa có thêm Máy, xem lại trước khi hạ.",
 	contract.UpgradeNotFailed:        "Máy không còn lỗi ở phiên bản này.",
 	contract.VersionNotHalted:        "Phiên bản này không còn đang ngừng ở lần đang xem.",
 	contract.UpgradesNotLocked:       "Khoá này đã được mở, hoặc database vừa được khôi phục thêm lần nữa.",

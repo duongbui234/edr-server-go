@@ -97,6 +97,11 @@ func editGroupTree(ctx context.Context, db *sql.DB, gate treeGate, dryRun bool, 
 	if err := lockGroupTree(ctx, tx); err != nil {
 		return err
 	}
+	// Trước khi đọc cây và ghi dòng đích: sửa các mốc nằm quá xa ở tương lai, để dấu xác nhận hạ mới không lấy giờ theo một
+	// decided_at sai (06.21 mục 4.1 và 10). Nội dung đổi vì việc này thì Agent nhận ở lần đối chiếu 60 giây.
+	if _, err := repairFutureTimes(ctx, tx); err != nil {
+		return err
+	}
 	tree, err := loadGroupTree(ctx, tx)
 	if err != nil {
 		return err

@@ -136,6 +136,15 @@ type policySaveBody struct {
 	AgentVersion    json.RawMessage `json:"agent_version"`    // agentVersionJSON; vắng là giữ nguyên, null là yêu cầu sai.
 	DryRun          bool            `json:"dry_run"`          // Chỉ tính ảnh hưởng.
 	ConfirmedLosses *string         `json:"confirmed_losses"` // impact.losses_digest của lần xem trước.
+	downgradeBody
+}
+
+// downgradeBody là hai trường xác nhận hạ phiên bản, dùng chung cho lưu và quay về (06.21 mục 6.1). Vắng là không xác nhận.
+type downgradeBody struct {
+	ConfirmDowngrade bool `json:"confirm_downgrade"` // Người dùng đã đánh dấu ô "Hạ các Máy này".
+	// impact.upgrade.machines của lần xem trước người dùng đang nhìn: tổng Máy của các nhóm nhận. Lúc lưu mà tổng lớn hơn thì
+	// Agent Management từ chối DOWNGRADE_COUNT_CHANGED.
+	ConfirmDowngradeMachines uint32 `json:"confirm_downgrade_machines"`
 }
 
 // saveGroupPolicy lưu, khoá hay mở khoá policy của nhóm trên đường dẫn, hoặc chỉ xem trước. Thân tối đa
@@ -155,6 +164,8 @@ func (g *gateway) saveGroupPolicy(w http.ResponseWriter, r *http.Request, sessio
 		DryRun: body.DryRun, ConfirmedLosses: textOrEmpty(body.ConfirmedLosses),
 		ScanExclusions: exclusions, AppBlocks: blocks, // nil là giữ nguyên danh sách đang có.
 		AgentVersion: agentVersion, // nil là giữ nguyên phiên bản đích đang đặt.
+		// Vắng là không xác nhận hạ. Agent Management mới là nơi xét yêu cầu có hợp lệ không.
+		ConfirmDowngrade: body.ConfirmDowngrade, ConfirmDowngradeMachines: body.ConfirmDowngradeMachines,
 	}
 	if section := body.ScanSchedule; section != nil {
 		schedule, ok := parseSchedule(section.Value)
@@ -180,6 +191,7 @@ func (g *gateway) restorePolicyVersion(w http.ResponseWriter, r *http.Request, s
 		ConfirmedLosses *string `json:"confirmed_losses"`
 		// Console đã cho người dùng xem phiên bản Agent đích của bản này. Vắng là Console bản cũ: giữ nguyên đích đang đặt.
 		IncludesAgentVersion bool `json:"includes_agent_version"`
+		downgradeBody             // Quay về một đích thấp hơn muốn Máy hạ thì chính lần quay về này phải xác nhận.
 	}
 	id, ok := groupRequest(w, r, &body)
 	version, valid := positiveInt32(r.PathValue("version"))
@@ -191,6 +203,7 @@ func (g *gateway) restorePolicyVersion(w http.ResponseWriter, r *http.Request, s
 		Actor: adminActor(actor), GroupId: id, Version: version, ExpectedVersion: *body.ExpectedVersion,
 		DryRun: body.DryRun, ConfirmedLosses: textOrEmpty(body.ConfirmedLosses),
 		IncludesAgentVersion: body.IncludesAgentVersion,
+		ConfirmDowngrade:     body.ConfirmDowngrade, ConfirmDowngradeMachines: body.ConfirmDowngradeMachines,
 	})
 	if err != nil {
 		writePolicyError(w, session.GetRequestId(), err)

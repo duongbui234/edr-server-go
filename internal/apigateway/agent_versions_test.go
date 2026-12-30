@@ -188,13 +188,58 @@ func TestSaveGroupPolicyAgentVersion(t *testing.T) {
 		"thiếu locked": `,"agent_version":{"mode":"keep"}`,
 		"mode lạ":      `,"agent_version":{"mode":"latest","locked":false}`,
 		"trường lạ":    `,"agent_version":{"mode":"keep","locked":false,"force":true}`,
-		// Xác nhận hạ chưa làm (ticket 14): gửi lên bị từ chối chứ không bị bỏ qua.
-		"xác nhận hạ": `,"agent_version":{"mode":"version","version":"1.0.0","locked":false},"confirm_downgrade":true`,
+		"số Máy âm":    `,"agent_version":{"mode":"version","version":"1.0.0","locked":false},"confirm_downgrade":true,"confirm_downgrade_machines":-1`,
+		"số Máy chữ":   `,"agent_version":{"mode":"version","version":"1.0.0","locked":false},"confirm_downgrade":true,"confirm_downgrade_machines":"20"`,
+		"xác nhận chữ": `,"agent_version":{"mode":"version","version":"1.0.0","locked":false},"confirm_downgrade":"true"`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, w := save(section)
 			requireCommandError(t, w, http.StatusBadRequest, "INVALID_REQUEST")
 			require.Nil(t, client.in)
+		})
+	}
+}
+
+// TestConfirmDowngradeReachesAgentManagement: ô "Hạ các Máy này" và số Máy người dùng đã thấy đi nguyên sang Agent
+// Management ở cả lưu lẫn quay về; vắng là không xác nhận (06.21 mục 6.1). Hai lý do từ chối ra đúng mã HTTP.
+func TestConfirmDowngradeReachesAgentManagement(t *testing.T) {
+	const section = `"agent_version":{"mode":"version","version":"1.0.0","locked":false}`
+	restore := policyPath + "/versions/1/restore"
+	for name, tt := range map[string]struct {
+		method, path, body string
+		confirm            bool
+		machines           uint32
+	}{
+		"lưu không xác nhận":  {http.MethodPut, policyPath, `{"expected_version":1,` + section + `}`, false, 0},
+		"lưu có xác nhận":     {http.MethodPut, policyPath, `{"expected_version":1,` + section + `,"confirm_downgrade":true,"confirm_downgrade_machines":20}`, true, 20},
+		"quay về không đánh":  {http.MethodPost, restore, `{"expected_version":1,"includes_agent_version":true}`, false, 0},
+		"quay về có xác nhận": {http.MethodPost, restore, `{"expected_version":1,"includes_agent_version":true,"confirm_downgrade":true,"confirm_downgrade_machines":7}`, true, 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &policyClient{}
+			w := policyDo(t, client, tt.method, tt.path, "policies.write", tt.body)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			in, ok := client.in.(interface {
+				GetConfirmDowngrade() bool
+				GetConfirmDowngradeMachines() uint32
+			})
+			require.True(t, ok)
+			require.Equal(t, tt.confirm, in.GetConfirmDowngrade())
+			require.Equal(t, tt.machines, in.GetConfirmDowngradeMachines())
+		})
+	}
+	for reason, status := range map[string]struct {
+		grpc codes.Code
+		http int
+	}{
+		"CONFIRM_DOWNGRADE_NOT_ALLOWED": {codes.InvalidArgument, http.StatusBadRequest},
+		"DOWNGRADE_COUNT_CHANGED":       {codes.FailedPrecondition, http.StatusConflict},
+	} {
+		t.Run(reason, func(t *testing.T) {
+			client := &policyClient{err: rpcerr.New(status.grpc, "agentmanagement.edr", reason, "chi tiết nội bộ")}
+			w := policyDo(t, client, http.MethodPut, policyPath, "policies.write", `{"expected_version":1}`)
+			requireCommandError(t, w, status.http, reason)
+			require.NotContains(t, w.Body.String(), "chi tiết nội bộ")
 		})
 	}
 }

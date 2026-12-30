@@ -56,6 +56,7 @@ type treeAuditDetails struct {
 	AgentVersionAfter  *auditAgentVersion `json:"agent_version_after,omitempty"`  // Thiết đặt đích sau khi lưu.
 	UpgradeMachines    *uint32            `json:"upgrade_machines,omitempty"`     // Số Máy sẽ nâng cấp.
 	DowngradeMachines  *uint32            `json:"downgrade_machines,omitempty"`   // Số Máy đang chạy bản cao hơn đích mới.
+	ConfirmDowngrade   bool               `json:"confirm_downgrade,omitempty"`    // Lần lưu kèm xác nhận hạ các Máy đó.
 	LostAgentVersion   *auditAgentVersion `json:"lost_agent_version,omitempty"`   // Thiết đặt đích nhóm này vừa mất.
 }
 

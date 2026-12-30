@@ -666,3 +666,33 @@ func TestPowerLossNeverChangesTheOutcome(t *testing.T) {
 		}
 	}
 }
+
+// Hạ về bản thấp mà bản đó không khởi động được: Agent về bản cũ, và một lần Thử lại cho hạ tiếp bằng đúng dấu xác nhận đó,
+// không cần xác nhận lại (06.21 mục 10; mục 18, ca 31d). Dấu chỉ coi là đã dùng khi bản đích đã chạy.
+func TestFailedDowngradeIsRetriedWithoutANewConfirmation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		lower := packagecontract.Version{0, 9, 0}
+		// confirmed là đích có dấu xác nhận hạ, ghi cùng lúc với quyết định.
+		confirmed := func(v *uplinkv1.AgentVersionV1) { v.DecidedAtUnixMs, v.DowngradeConfirmedAtUnixMs = 40, 40 }
+		l := newUpgradeLab(t)
+		l.online()
+		require.NoError(t, l.assign(version100, nil)) // Dấu có sẵn ở nội dung đầu tiên thì Agent không dùng.
+		l.plays = behaviorHang
+		require.NoError(t, l.assign(lower, confirmed))
+		l.restarted()
+		require.Equal(t, lower, l.program.Version)
+		l.after(readyWithin)
+		l.rolledBack()
+		require.Equal(t, version100, l.program.Version)
+		require.Equal(t, stateFailed, l.online().GetState())
+
+		l.plays = "" // Lần này bản thấp chạy tốt.
+		require.NoError(t, l.assign(lower, func(v *uplinkv1.AgentVersionV1) {
+			confirmed(v)
+			v.RetryAtUnixMs = 50 // Lần Thử lại, không kèm xác nhận mới.
+		}))
+		l.restarted()
+		require.Equal(t, lower, l.program.Version)
+	})
+}

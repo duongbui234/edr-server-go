@@ -91,6 +91,10 @@ type policyEdit struct {
 	origin       string       // contract.PolicyOrigin*.
 	restoredFrom int32        // Phiên bản được quay về; 0 khi origin không phải restore.
 	cause        uuid.UUID    // Nhóm đang khoá; uuid.Nil khi không mất gì vì khoá.
+	// Yêu cầu nêu một số phiên bản làm đích của nhóm, kể cả khi trùng thiết đặt đang có. Điều kiện để xác nhận hạ, và để bản
+	// xem trước đếm Máy dù thiết đặt không đổi.
+	namesVersion      bool
+	confirmsDowngrade bool // Lần lưu này kèm xác nhận hạ; ghi vào cột downgrade_confirmed, chỉ để xem lại.
 }
 
 // policyLoss là một nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng ở một hay nhiều mục.
@@ -308,6 +312,8 @@ type versionRow struct {
 	Lists        []versionList `json:"lists"`          // Luôn đủ hai phần tử, kể cả khi trống.
 	AgentTarget  *string       `json:"agent_target"`   // Phiên bản đích: null là kế thừa, "keep" hoặc ba số.
 	AgentLocked  bool          `json:"agent_locked"`   // Khoá mục phiên bản đích.
+	// Lần lưu này kèm xác nhận hạ. Chỉ để xem lại, không bao giờ được dùng lại (06.21 Đ7).
+	AgentConfirmed bool `json:"agent_confirmed"`
 }
 
 // versionList là phần của một danh sách trong một phiên bản.
@@ -352,6 +358,7 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 			row.AgentTarget = &target
 		}
 		row.AgentLocked = edit.setting.agent.locked
+		row.AgentConfirmed = edit.confirmsDowngrade
 		for j, list := range edit.setting.lists {
 			row.Lists = append(row.Lists, versionList{Section: listSections[j], Entries: append([]policyEntry{}, list.entries...), Locked: list.locked})
 		}
@@ -366,7 +373,7 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 		  SELECT r.*, 1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id)) AS version
 		  FROM jsonb_to_recordset($1::jsonb) AS r(group_id uuid, scan_mode text, scan_days smallint[], scan_minute smallint, scan_locked boolean,
 		                                          origin text, restored_from integer, cause_group_id uuid, lists jsonb,
-		                                          agent_target text, agent_locked boolean)
+		                                          agent_target text, agent_locked boolean, agent_confirmed boolean)
 		  JOIN agent_group g USING (group_id)
 		), policies AS (
 		  INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
@@ -377,8 +384,8 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 		  SELECT new.group_id, new.version, l.section, l.entries, l.locked
 		  FROM new CROSS JOIN LATERAL jsonb_to_recordset(new.lists) AS l(section text, entries jsonb, locked boolean)
 		), agent_versions AS (
-		  INSERT INTO agent_group_policy_agent_version (group_id, version, target, locked)
-		  SELECT group_id, version, agent_target, agent_locked FROM new
+		  INSERT INTO agent_group_policy_agent_version (group_id, version, target, locked, downgrade_confirmed)
+		  SELECT group_id, version, agent_target, agent_locked, agent_confirmed FROM new
 		)
 		UPDATE agent_group g SET policy_version = new.version, list_version = new.version, agent_version_rev = new.version
 		FROM new WHERE g.group_id = new.group_id

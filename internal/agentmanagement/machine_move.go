@@ -190,9 +190,14 @@ func (s *policyService) moveMachines(ctx context.Context, scope adminScope, even
 		}
 	}
 	if len(moved) > 0 {
-		// group_changed_at là một trong các mốc tính Máy chậm: Máy vừa chuyển có 5 phút để áp policy của nhóm mới.
+		// group_changed_at là một trong các mốc tính Máy chậm: Máy vừa chuyển có 5 phút để áp policy của nhóm mới. Nó cũng không
+		// được sớm hơn lần xác nhận hạ của nhóm đích: đồng hồ PostgreSQL vừa lùi mà chỉ ghi giờ hiện tại thì Máy vào sau lần
+		// xác nhận lại tự hạ khi giờ thật tới nơi (06.21 mục 4.1). Câu này chạy sau lockLiveGroup nên thấy lần xác nhận vừa commit.
+		// GREATEST bỏ qua NULL, tức nhóm chưa ai xác nhận.
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE agent SET group_id = $1, group_changed_at = statement_timestamp() WHERE agent_id = ANY($2::uuid[])`, in.target, movedIDs); err != nil {
+			UPDATE agent SET group_id = $1, group_changed_at = GREATEST(statement_timestamp(),
+			    (SELECT downgrade_confirmed_at FROM agent_group_version_target WHERE group_id = $1))
+			WHERE agent_id = ANY($2::uuid[])`, in.target, movedIDs); err != nil {
 			return nil, nil, fmt.Errorf("đổi nhóm của bản cài: %w", err)
 		}
 	}

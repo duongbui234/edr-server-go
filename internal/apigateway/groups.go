@@ -188,6 +188,8 @@ func writePolicyError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusConflict, reason, "Tên nhóm đã được dùng.")
 	case code == codes.FailedPrecondition && reason == contract.GroupNotEmpty:
 		writeGroupNotEmpty(w, id, rpcerr.Metadata(err))
+	case code == codes.InvalidArgument && reason == contract.ConfirmDowngradeNotAllowed:
+		writeError(w, id, http.StatusBadRequest, reason, "Lần lưu này không xác nhận hạ được: phải chọn một số phiên bản.")
 	case code == codes.InvalidArgument && reason == contract.PolicyEntryInvalid:
 		writeRefusalList[contract.PolicyEntryError](w, id, http.StatusBadRequest, reason, "Có mục sai trong danh sách.",
 			contract.PolicyErrorEntries, rpcerr.Metadata(err)[contract.PolicyErrorEntries])
