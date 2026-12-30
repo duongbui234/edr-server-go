@@ -548,8 +548,8 @@ func (u *upgrader) plan(ctx context.Context) upgradeMove {
 	return move
 }
 
-// settle kết thúc việc nâng cấp khi ngăn mới vừa được chốt, dọn gói thừa, rồi ghi lại tiến độ còn nợ. Gọi khi đang giữ mu, trên goroutine của
-// run: lúc này không có lượt tải nào đang ghi vào thư mục bị dọn.
+// settle kết thúc việc nâng cấp khi ngăn mới vừa được chốt, dọn gói thừa, rồi ghi lại tiến độ còn nợ. Gọi khi đang giữ mu, trên
+// goroutine của run: lúc này không có lượt tải nào đang ghi vào thư mục bị dọn.
 func (u *upgrader) settle(ctx context.Context) {
 	if u.trial && !u.program.OnTrial() {
 		// Bộ khởi động đã bỏ mã khỏi active rồi mới tới lượt xoá việc: mất điện ở giữa thì newUpgrader xoá nốt.

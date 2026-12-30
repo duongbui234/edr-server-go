@@ -24,7 +24,8 @@ import (
 // Tham số:
 //   - ctx: huỷ thì dừng; Status chưa Ack vẫn ở hàng đợi cho lần sau.
 //
-// Trả mốc luồng STATUS sau khi gửi; 0 khi Gateway của phiên này không nhận Status và luồng đang được giữ tới phiên sau. Lỗi: *StreamStoppedError khi luồng STATUS
+// Trả mốc luồng STATUS sau khi gửi; 0 khi Gateway của phiên này không nhận
+// Status và luồng đang được giữ tới phiên sau. Lỗi: *StreamStoppedError khi luồng STATUS
 // đã dừng để đối soát từ trước (không xếp Status nào); *RecordTooLargeError hoặc
 // *QueueFullError khi không xếp được Status (Status không bao giờ lớn tới
 // vậy, nhưng hàng đợi chỉ còn cảnh báo tại máy thì có thể đầy); lỗi như
