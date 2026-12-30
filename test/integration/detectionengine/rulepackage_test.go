@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
@@ -476,9 +477,10 @@ func TestApplyNeedsStoreOnlyToStartRules(t *testing.T) {
 	require.NoError(t, applyDown(second, l.preview(t, second).Token))
 }
 
-// TestApplyDoesNotHoldUpOtherRules là phần áp dụng của ca G14: gói 2.000 luật áp dụng xong dưới 30 giây, lần đầu cũng như
-// lần đổi cả 2.000 luật, và luật khác không ngừng quét quá 2 giây. Một luật SOC vẫn nhận việc và ghi kết quả liên tục
-// trong lúc áp dụng; ở lần sau nó nằm chung mốc với 199 luật của gói, tức chung lô với những luật đang bị đổi.
+// TestApplyDoesNotHoldUpOtherRules là ca G14: gói 2.000 luật áp dụng xong dưới 30 giây, lần đầu cũng như lần đổi cả 2.000
+// luật, rồi gỡ xong dưới 30 giây; trong cả ba việc, luật khác không ngừng quét quá 2 giây. Một luật SOC vẫn nhận việc và
+// ghi kết quả liên tục trong lúc đó; từ việc thứ hai nó nằm chung mốc với các luật đang chạy của gói, tức chung lô với
+// những luật đang bị đổi.
 func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 	t.Parallel()
 	l := newLab(t, limits)
@@ -491,7 +493,7 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		}
 		return newPack(v, rules...)
 	}
-	// Một đồng hồ kho giả duy nhất, chỉ đi tới, cho cả vòng quét lẫn goroutine áp dụng, sống qua cả hai gói. Kho thật chỉ
+	// Một đồng hồ kho giả duy nhất, chỉ đi tới, cho cả vòng quét lẫn goroutine áp dụng, sống qua cả ba việc. Kho thật chỉ
 	// có một đồng hồ: cho hai bên hai mốc lệch nhau thì ledger thấy đồng hồ kho bị lùi, và đó là lỗi nó phải báo.
 	var passed atomic.Int64 // Số giây sự kiện mới đã tới kho giả.
 	storeClock := func() eventread.Horizon {
@@ -499,28 +501,23 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		h.Safe = h.Safe.Add(time.Duration(passed.Load()) * time.Second)
 		return h
 	}
-	for _, p := range []pack{pack2000([3]uint32{3, 0, 0}, "Bản đầu."), pack2000([3]uint32{3, 1, 0}, "Bản sau.")} {
-		l.exec(t, `UPDATE scan_task SET scan_from = (SELECT max(scan_from) FROM scan_task WHERE kind = 'live') WHERE kind = 'live'`)
-		l.deliver(t, p)
-		seen := l.preview(t, p)
+	// meanwhile chạy work ở một goroutine, còn luật SOC quét liên tục cho tới khi work xong; rồi đòi work xong trong hạn và
+	// luật SOC không bị ngừng lâu. what là tên việc, để đọc log.
+	meanwhile := func(what string, work func() error) {
 		done := make(chan error, 1)
 		start := time.Now()
-		go func() {
-			_, err := l.applyAt(context.WithoutCancel(t.Context()), p, seen.Token,
-				func(context.Context) (eventread.Horizon, error) { return storeClock(), nil })
-			done <- err
-		}()
+		go func() { done <- work() }()
 		var (
-			slowest time.Duration // Quãng lâu nhất luật SOC không ghi được lượt nào trong lúc áp dụng.
-			last    = start       // Lúc lượt gần nhất ghi xong; đầu tiên tính từ lúc bắt đầu áp dụng.
+			slowest time.Duration // Quãng lâu nhất luật SOC không ghi được lượt nào trong lúc work chạy.
+			last    = start       // Lúc lượt gần nhất ghi xong; đầu tiên tính từ lúc bắt đầu work.
 			scans   int
-			applied time.Duration
+			took    time.Duration // Thời gian của work; khác 0 là work đã xong.
 		)
-		for applied == 0 {
+		for took == 0 {
 			select {
 			case err := <-done:
-				require.NoError(t, err)
-				applied = time.Since(start)
+				require.NoError(t, err, what)
+				took = time.Since(start)
 			default:
 				passed.Add(1) // Mỗi lượt có một giây sự kiện mới để xét.
 				l.due(t)      // Giờ hẹn về quá khứ, để đo thời gian chờ khoá chứ không đo chu kỳ một giây.
@@ -540,12 +537,41 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 				slowest, last, scans = max(slowest, time.Since(last)), time.Now(), scans+1
 			}
 		}
-		slowest = max(slowest, time.Since(last)) // Quãng cuối, từ lượt gần nhất tới lúc áp dụng xong.
-		t.Logf("gói %v 2.000 luật: áp dụng %v; %d lượt quét song song, quãng ngừng lâu nhất %v", p.ref.Version, applied, scans, slowest)
-		require.NotZero(t, scans)
-		require.Less(t, slowest, 2*time.Second)
-		require.Less(t, applied, 30*time.Second) // API Gateway chờ RPC này 45 giây.
+		slowest = max(slowest, time.Since(last)) // Quãng cuối, từ lượt gần nhất tới lúc work xong.
+		t.Logf("%s: %v; %d lượt quét song song, quãng ngừng lâu nhất %v", what, took, scans, slowest)
+		require.NotZero(t, scans, what)
+		require.Less(t, slowest, 2*time.Second, what)
+		require.Less(t, took, 30*time.Second, what) // API Gateway chờ RPC áp dụng 45 giây, RPC gỡ 15 giây.
 	}
+	// together dồn mọi việc quét đang chạy về chung một mốc, để luật SOC vào cùng lô với luật của gói.
+	together := func() {
+		l.exec(t, `UPDATE scan_task SET scan_from = (SELECT max(scan_from) FROM scan_task WHERE kind = 'live') WHERE kind = 'live'`)
+	}
+
+	var used pack // Gói đang dùng sau vòng lặp: bản đem gỡ.
+	for _, p := range []pack{pack2000([3]uint32{3, 0, 0}, "Bản đầu."), pack2000([3]uint32{3, 1, 0}, "Bản sau.")} {
+		together()
+		l.deliver(t, p)
+		seen := l.preview(t, p)
+		meanwhile(fmt.Sprintf("áp dụng gói %v 2.000 luật", p.ref.Version), func() error {
+			_, err := l.applyAt(context.WithoutCancel(t.Context()), p, seen.Token,
+				func(context.Context) (eventread.Horizon, error) { return storeClock(), nil })
+			return err
+		})
+		used = p
+	}
+
+	together()
+	rec := audit.New(detectionengine.Name, slog.New(slog.DiscardHandler), prometheus.NewRegistry())
+	var removed ledger.RemovedPackage
+	meanwhile("gỡ gói 2.000 luật", func() error {
+		var err error
+		removed, err = l.RemovePackage(context.WithoutCancel(t.Context()), rec, ledger.Author{UserID: uuid.New(), Request: uuid.New()},
+			used.ref.ID, contract.RulePackageApplied)
+		return err
+	})
+	require.Positive(t, removed.Paused, "gói đang dùng có luật đang chạy để tạm dừng")
+	require.Zero(t, l.number(t, `SELECT count(*) FROM rule WHERE package_present`))
 }
 
 // TestPackageMigrationRoundTrip là ca G13: lùi migration rồi nâng lại khi luật của gói đang chạy.

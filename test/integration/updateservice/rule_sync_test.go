@@ -711,7 +711,7 @@ func TestTwentyFullyRejectedPackages(t *testing.T) {
 
 // TestAdministratorAppliesARulePackageInTheBrowser đi trọn đường của gói luật qua HTTPS, với Identity & Access, Update
 // Service và Detection engine thật (06.16 mục 28, ca G15 và G16): nhập ở trang Gói cập nhật, mọi vai trò xem trước được,
-// chỉ Administrator có phạm vi toàn bộ nhóm áp dụng được, và mỗi lần từ chối đều có kiểm toán.
+// chỉ Administrator có phạm vi toàn bộ nhóm áp dụng và gỡ được, và mỗi lần từ chối đều có kiểm toán.
 func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
 	t.Parallel()
 	l, host := newLab(t), newEngineHost(t)
@@ -770,6 +770,20 @@ func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
 	service.rules.Wake() // Trang Gói cập nhật thấy "Đang dùng" ở lượt báo kế tiếp.
 	l.requireReview(t, i, "3.0.0", contract.ReviewApplied)
 	require.Contains(t, c.call(t, readers["chi-xem"], http.MethodGet, "/packages", "").body, `"rule_review":"applied"`)
+
+	// Gỡ cũng là tuyến ghi của packages.write: cùng cửa với áp dụng, và ba luật đang chạy bị tạm dừng.
+	remove, state := "/rule-packages/"+id+"/remove", `{"expected_state":"applied"}`
+	for name, who := range readers {
+		c.call(t, who, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.Forbidden)
+		require.Equal(t, 2, c.denials(t, name), "Identity & Access ghi lần thiếu quyền")
+	}
+	c.call(t, limited, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.Forbidden)
+	c.call(t, forged, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.CSRFInvalid)
+	c.call(t, admin, http.MethodPost, remove, `{"expected_state":"pending"}`).requireCode(t, http.StatusConflict, engine.RulePackageChangedReason)
+	gone := c.call(t, admin, http.MethodPost, remove, state)
+	require.Equal(t, http.StatusOK, gone.status, gone.body)
+	require.JSONEq(t, `{"paused":3}`, gone.body)
+	require.JSONEq(t, `{"packages":[]}`, c.call(t, admin, http.MethodGet, "/rule-packages", "").body)
 
 	host.stop()
 	out := c.call(t, admin, http.MethodGet, "/rule-packages", "")

@@ -24,11 +24,12 @@ import (
 
 // rulePackagesClient giả phần gói luật của Detection engine: ghi lại yêu cầu cuối, trả câu trả lời đặt sẵn.
 type rulePackagesClient struct {
-	dev1.RulePackageAdminServiceClient // RemoveRulePackage của ticket 24; để nil.
+	dev1.RulePackageAdminServiceClient // Nhúng để RPC thêm sau vẫn thoả interface.
 
 	actor   *am.AdminActor                   // Người gọi của yêu cầu gần nhất; nil là Gateway chưa gọi.
 	id      string                           // Gói của yêu cầu gần nhất.
 	token   string                           // Mã xem trước của lượt áp dụng gần nhất.
+	seen    dev1.RulePackageState            // Tình trạng người gỡ gửi ở lượt gỡ gần nhất.
 	options int                              // Số tuỳ chọn của lời gọi gần nhất: hai lượt đọc phải nới trần nhận.
 	list    []*dev1.RulePackage              // Trả cho ListRulePackages.
 	preview *dev1.PreviewRulePackageResponse // Trả cho PreviewRulePackage.
@@ -51,12 +52,19 @@ func (c *rulePackagesClient) ApplyRulePackage(_ context.Context, in *dev1.ApplyR
 	return &dev1.ApplyRulePackageResponse{Package: c.applied}, c.err
 }
 
+func (c *rulePackagesClient) RemoveRulePackage(_ context.Context, in *dev1.RemoveRulePackageRequest, _ ...grpc.CallOption) (*dev1.RemoveRulePackageResponse, error) {
+	c.actor, c.id, c.seen = in.GetActor(), in.GetPackageId(), in.GetExpectedState()
+	return &dev1.RemoveRulePackageResponse{Paused: 7}, c.err
+}
+
 const (
-	rulePackagesPath = "/api/v1/rule-packages"
-	rulePackageID    = "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90" // Gói trong mọi test ở tệp này.
-	previewPath      = rulePackagesPath + "/" + rulePackageID + "/preview"
-	applyPath        = rulePackagesPath + "/" + rulePackageID + "/apply"
-	applyBody        = `{"preview_token":"abc"}`
+	rulePackagesPath  = "/api/v1/rule-packages"
+	rulePackageID     = "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90" // Gói trong mọi test ở tệp này.
+	previewPath       = rulePackagesPath + "/" + rulePackageID + "/preview"
+	applyPath         = rulePackagesPath + "/" + rulePackageID + "/apply"
+	applyBody         = `{"preview_token":"abc"}`
+	removePackagePath = rulePackagesPath + "/" + rulePackageID + "/remove"
+	removePackageBody = `{"expected_state":"applied"}`
 )
 
 // askRulePackages gửi một yêu cầu bằng danh tính mà Identity & Access giả trả về. client nil là Gateway chưa được cấu
@@ -159,6 +167,23 @@ func TestApplyRulePackage(t *testing.T) {
 	require.Equal(t, []string{rulePackageID, "abc", "administrator"}, []string{client.id, client.token, client.actor.GetRole()})
 }
 
+// TestRemoveRulePackage: tình trạng người gỡ đang thấy đi nguyên vẹn tới Detection engine, và câu trả lời là số luật
+// vừa bị tạm dừng.
+func TestRemoveRulePackage(t *testing.T) {
+	for name, state := range map[string]dev1.RulePackageState{
+		"pending":  dev1.RulePackageState_RULE_PACKAGE_STATE_PENDING_REVIEW,
+		"rejected": dev1.RulePackageState_RULE_PACKAGE_STATE_REJECTED,
+		"applied":  dev1.RulePackageState_RULE_PACKAGE_STATE_APPLIED,
+	} {
+		client := &rulePackagesClient{}
+		w := askRulePackages(t, packagesImporter, client, http.MethodPost, removePackagePath, `{"expected_state":"`+name+`"}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.JSONEq(t, `{"paused":7}`, w.Body.String())
+		require.Equal(t, state, client.seen, name)
+		require.Equal(t, []string{rulePackageID, "administrator"}, []string{client.id, client.actor.GetRole()})
+	}
+}
+
 // TestRulePackageErrors: mỗi lỗi của Detection engine ra đúng mã HTTP và mã ổn định để Console rẽ nhánh; lỗi không rõ là
 // 503 và không lộ chi tiết.
 func TestRulePackageErrors(t *testing.T) {
@@ -197,11 +222,16 @@ func TestRulePackageErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, w := range []*httptest.ResponseRecorder{
+			answers := []*httptest.ResponseRecorder{
 				askRulePackages(t, packagesReader, tt.client, http.MethodGet, rulePackagesPath, ""),
 				askRulePackages(t, packagesReader, tt.client, http.MethodGet, previewPath, ""),
 				askRulePackages(t, packagesImporter, tt.client, http.MethodPost, applyPath, applyBody),
-			} {
+			}
+			// Câu trả lời của lần gỡ chỉ là một số, nên các ca "giá trị chưa biết" không áp dụng cho nó.
+			if fake, ok := tt.client.(*rulePackagesClient); !ok || fake.err != nil {
+				answers = append(answers, askRulePackages(t, packagesImporter, tt.client, http.MethodPost, removePackagePath, removePackageBody))
+			}
+			for _, w := range answers {
 				require.Equal(t, tt.status, w.Code, w.Body.String())
 				require.Contains(t, w.Body.String(), `"`+tt.code+`"`)
 				require.NotContains(t, w.Body.String(), "10.0.0.9")
@@ -226,6 +256,12 @@ func TestRulePackageRoutesRefuseBeforeCalling(t *testing.T) {
 		{"áp dụng không có thân", packagesImporter, http.MethodPost, applyPath, ""},
 		{"áp dụng thân có trường lạ", packagesImporter, http.MethodPost, applyPath, `{"preview_token":"abc","force":true}`},
 		{"áp dụng thân quá lớn", packagesImporter, http.MethodPost, applyPath, `{"preview_token":"` + strings.Repeat("a", 9<<10) + `"}`},
+		{"gỡ ID sai", packagesImporter, http.MethodPost, rulePackagesPath + "/khong-phai-uuid/remove", removePackageBody},
+		{"gỡ có tham số", packagesImporter, http.MethodPost, removePackagePath + "?force=1", removePackageBody},
+		{"gỡ không có thân", packagesImporter, http.MethodPost, removePackagePath, ""},
+		{"gỡ thiếu tình trạng", packagesImporter, http.MethodPost, removePackagePath, `{}`},
+		{"gỡ tình trạng lạ", packagesImporter, http.MethodPost, removePackagePath, `{"expected_state":"needed"}`},
+		{"gỡ thân có trường lạ", packagesImporter, http.MethodPost, removePackagePath, `{"expected_state":"applied","force":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -235,5 +271,6 @@ func TestRulePackageRoutesRefuseBeforeCalling(t *testing.T) {
 	}
 	// Quyền đọc không mở được tuyến ghi: Check trả hành động khác hành động của tuyến thì coi là lỗi triển khai.
 	require.Equal(t, http.StatusServiceUnavailable, askRulePackages(t, packagesReader, client, http.MethodPost, applyPath, applyBody).Code)
+	require.Equal(t, http.StatusServiceUnavailable, askRulePackages(t, packagesReader, client, http.MethodPost, removePackagePath, removePackageBody).Code)
 	require.Nil(t, client.actor)
 }

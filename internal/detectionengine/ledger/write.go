@@ -313,7 +313,7 @@ func useVersions(ctx context.Context, tx *sql.Tx, versions []addedVersion) error
 // viewer giới hạn số khớp như ở Rules.
 func (l *Ledger) ruleIn(ctx context.Context, tx *sql.Tx, id uuid.UUID, viewer eventread.Scope) (RuleStatus, error) {
 	// Valid: chỉ đọc đúng luật này.
-	found, err := l.rules(ctx, tx, uuid.NullUUID{UUID: id, Valid: true}, viewer)
+	found, err := l.rules(ctx, tx, []uuid.UUID{id}, viewer)
 	if err != nil {
 		return RuleStatus{}, err
 	}
