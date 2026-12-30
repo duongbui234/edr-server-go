@@ -24,6 +24,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 07): danh mục ở Agent Management và xoá gói Agent, bộ nhận diện đã có mã. (1) RPC `RemovePackage` vào khối Protobuf đang có trong mã; `GET /packages` trả thêm gói đang được dùng vào việc gì, lý do lần xoá gần nhất không được, và giờ báo được gần nhất cho Agent Management. Sửa theo: mục 9.2, 9.5, 06.23, OpenAPI nháp. (2) Các lời gọi `RetirePackage` của một lượt chạy cùng lúc và chung một hạn 5 giây. Gọi lần lượt thì mười gói kẹt làm danh sách tới chậm 50 giây. Bấm Xoá lại một gói đang xoá thì server hỏi lại ngay và vẫn ghi người bấm đầu tiên. Sửa theo: mục 7.2, 8.4. (3) Bước xoá tìm thư mục ở cả chỗ Agent tải lẫn `.locked/<package_id>`, và ghi rõ thư mục nào được để lại. Sửa theo: mục 7.2. (4) Bộ nhận diện mà hệ thống tự xoá không được thì mốc một giờ tính lại từ đầu, để không thử lại và ghi kiểm toán mỗi phút. Sửa theo: mục 7.2. (5) Mốc "quá 5 phút" đo bằng đồng hồ của tiến trình; chưa báo được lần nào thì trang ghi "lần nào" thay cho giờ. Sửa theo: mục 8.4, 12. (6) Trang có cột "Đang dùng" và cột "Thao tác"; gói luật chưa có nút Xoá cho tới ticket 23. Sửa theo: mục 2, 12, 15. (7) Update Service đã có cặp chứng chỉ gọi, và `lab-smoke` xoá gói nó nhập. Phần này giải quyết điều dòng của ticket 37 để lại. Sửa theo: mục 3, 14, `scripts/lab-smoke.sh`. (8) Việc ticket 05 và 06 để lại cho ticket 07 đã xong; ghi việc để lại cho ticket 09, 22 và 23. Sửa theo: mục 16, 17, 19, 04.3 v1.50. Chưa sửa theo: phần "đích đang đặt" của ca 16 và 24c, thử khi nhóm đặt được đích (ticket 09); xoá gói luật (ticket 23); bước xoá của `lab-smoke` và của `lab-console` chưa chạy trên lab.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 22): vòng báo và giao gói luật cho Detection engine đã có mã. Không RPC hay bảng nào đổi so với thiết kế. (1) `GET /packages` trả thêm tình trạng của gói luật ở Detection engine, danh sách luật sai, và giờ báo được gần nhất cho bên đó. Sửa theo: mục 9.5, 06.23, OpenAPI nháp. (2) Lời gọi `SyncRulePackages` chờ kết nối nối lại trong hạn, như `RetirePackage`, để Detection engine vừa khởi động lại không làm người nhập chờ thêm một phút. Bỏ câu về `UNIMPLEMENTED`. Sửa theo: mục 8.3, 8.4. (3) Trang có dòng cảnh báo riêng cho Detection engine và tự đọc lại khi có gói luật đang chờ giao. Sửa theo: mục 12. (4) `EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR` nay bắt buộc; số đo tuổi của lần báo có thêm nhãn `detection_engine`. Sửa theo: mục 14. (5) Hai việc ticket 06 và 07 để lại cho ticket 22 đã xong, gồm việc gửi danh sách khoá đang tin mà dòng của ticket 06 còn nợ; ghi việc để lại cho ticket 23 và 35. Sửa theo: mục 16, 17, 19, 04.3 v1.51, 06.16. Chưa sửa theo: việc tự xoá gói luật ở mục 7.2, 8.3 và 8.4, làm ở ticket 23.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -518,13 +520,13 @@ Gói bị `REJECTED` vẫn chiếm số phiên bản của nó. Bên phát hành
 
 `PutRulePackage` trả `INVALID_ARGUMENT` nghĩa là gửi lại cũng vô ích: gói vẫn là "Đang chờ", trang ghi "Detection engine không nhận gói này" (`RULE_PACKAGE_INVALID`), và Update Service không gửi lại nội dung cho tới khi nó khởi động lại. Administrator xoá được gói.
 
-Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này ở [06.16 mục 20](16-detection-engine-va-luat.md#20-nhận-gói-từ-update-service); tới khi có mã (ticket 22), Detection engine trả `UNIMPLEMENTED` và gói đứng ở "Đang chờ Detection engine".
+Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa. Nó chặn áp dụng gói mà không mã khoá nào của gói nằm trong danh sách đang tin nhận gần nhất. Bộ xử lý của hai RPC này ở [06.16 mục 20](16-detection-engine-va-luat.md#20-nhận-gói-từ-update-service).
 
 ### 8.4 Vòng báo
 
 Mỗi bên nhận một goroutine, nên Detection engine treo không làm chậm Agent Management. Mỗi lời gọi có hạn 5 giây, `PutRulePackage` 30 giây, và không lời gọi nào chạy khi đang mở giao dịch.
 
-Lượt của Agent Management gọi `RetirePackage` cho từng gói Agent và bộ nhận diện đang `removing`, ghi kết quả, chờ lượt soát kho (mục 7.4), rồi đọc lại danh sách từ database, gọi `SyncPackages` và xét việc tự xoá. Các lời gọi `RetirePackage` của một lượt chạy cùng lúc và chung một hạn 5 giây, nên có bao nhiêu gói kẹt thì danh sách cũng chỉ tới chậm chừng đó. Trong hạn đó lời gọi chờ kết nối nối lại thay vì lỗi ngay, để Agent Management vừa khởi động lại không làm người bấm Xoá chờ thêm một phút. Lượt của Detection engine gọi `SyncRulePackages`, dựa vào câu trả lời để làm nốt gói luật đang `removing` và tự xoá gói cần xoá, rồi mới giao những gói còn được hỏi.
+Lượt của Agent Management gọi `RetirePackage` cho từng gói Agent và bộ nhận diện đang `removing`, ghi kết quả, chờ lượt soát kho (mục 7.4), rồi đọc lại danh sách từ database, gọi `SyncPackages` và xét việc tự xoá. Các lời gọi `RetirePackage` của một lượt chạy cùng lúc và chung một hạn 5 giây, nên có bao nhiêu gói kẹt thì danh sách cũng chỉ tới chậm chừng đó. Trong hạn đó lời gọi chờ kết nối nối lại thay vì lỗi ngay, để Agent Management vừa khởi động lại không làm người bấm Xoá chờ thêm một phút. Lượt của Detection engine gọi `SyncRulePackages`, dựa vào câu trả lời để làm nốt gói luật đang `removing` và tự xoá gói cần xoá (ticket 23), rồi mới giao những gói còn được hỏi. Lời gọi này cũng chờ kết nối nối lại trong hạn 5 giây.
 
 | Agent Management trả cho `RetirePackage` | Update Service làm |
 | --- | --- |
@@ -965,7 +967,7 @@ Hai bên nhận thêm `update-service` vào danh sách client của mTLS và và
 
 Update Service không trả lời thì mọi tuyến trên trả 503, các trang khác vẫn chạy.
 
-`GET /packages` có bốn trường cho việc xoá và việc báo danh sách:
+`GET /packages` có các trường sau cho việc xoá, việc báo danh sách và gói luật:
 
 | Trường | Ở đâu | Nghĩa |
 | --- | --- | --- |
@@ -973,6 +975,9 @@ Update Service không trả lời thì mọi tuyến trên trả 503, các trang
 | `remove_error` | Mỗi gói | Mã lý do lần xoá gần nhất không được, rỗng khi không có. Bấm Xoá lại thì mã cũ mất |
 | `catalog_synced_at` | Kho | Giờ Agent Management nhận danh sách gần nhất; `null` khi chưa lần nào |
 | `catalog_overdue` | Kho | Đã quá 5 phút chưa báo được (mục 8.4) |
+| `rule_review` | Mỗi gói | Gói luật đang ở đâu bên Detection engine: `waiting`, `pending`, `rejected`, `applied`. Rỗng ở hai loại kia |
+| `rule_problems`, `rule_problem_count` | Mỗi gói | Các luật sai `{rule_key, code, detail}`, đã cắt như mục 8.3, và tổng số luật sai |
+| `rules_synced_at`, `rules_overdue` | Kho | Như hai trường `catalog_*`, với Detection engine |
 
 202 của `DELETE` có thân `{"state":"removing"}`. Tuyến này không nhận tham số nào.
 
@@ -1158,7 +1163,8 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 - **Không còn khoá nào:** "Server không đọc được khoá công khai nào nên đã khoá mọi gói. Kiểm tra thư mục khoá trên máy chủ rồi khởi động lại Update Service". Kho còn trống thì ghi "nên chưa nhập được gói nào", vì chưa có gói nào để khoá.
 - **Loại chưa có khoá:** một dòng ở đầu bảng của loại đó, ghi tên thư mục người vận hành cần đặt khoá vào.
 - **Có tệp khoá bị bỏ qua:** "Không dùng được tệp khoá `agent/K2.pem`. Xem log của Update Service".
-- **Chưa báo được quá 5 phút:** "Agent Management chưa nhận danh sách gói từ 10:05 12/1/27. Gói mới nhập chưa chọn được." Chưa báo được lần nào thì "từ …" thay bằng "lần nào".
+- **Chưa báo được quá 5 phút:** "Agent Management chưa nhận danh sách gói từ 10:05 12/1/27. Gói mới nhập chưa chọn được." Chưa báo được lần nào thì "từ …" thay bằng "lần nào". Với Detection engine: "Detection engine chưa nhận danh sách gói luật từ 10:05 12/1/27. Gói luật mới nhập chưa xem trước được."
+- **Gói luật đang chờ giao:** trang tự đọc lại mỗi 5 giây để thấy lúc gói tới nơi; đã quá 5 phút chưa báo được thì 30 giây một lần.
 - **Lỗi tải trang:** như các trang khác, có nút Thử lại.
 - **Thanh điều hướng:** Administrator có 13 mục. Từ 640px trở lên, thanh của vai trò này bỏ icon cạnh chữ; chữ hiệu "EDR" ẩn ở màn hẹp hơn 1400px (trình đọc màn hình vẫn đọc được) và tên vai trò hiện từ 1500px. Hai vai trò kia giữ như cũ. Trang Báo cáo thêm mục thứ 14 thì cách này không còn đủ chỗ ở 1280px, phải gom nhóm mục.
 - **Xoá:** hộp xác nhận nêu loại, phiên bản, số byte lấy lại được và câu "Muốn dùng lại phải nhập lại tệp". Bị từ chối thì hộp giữ nguyên và ghi lý do. Bên nhận chưa trả lời thì hộp đóng, dòng ghi "Đang xoá, chờ Agent Management" (với gói luật là "chờ Detection engine"), và trang tự đọc lại mỗi 5 giây. Về sau mới bị từ chối thì dòng ghi "Lần xoá gần nhất không được: gói đang được dùng."
@@ -1198,9 +1204,9 @@ Mục mới **Gói cập nhật** ở menu, đường dẫn `/packages`, cả ba
 | `EDR_UPDATE_SERVICE_DATABASE_URL` | bắt buộc | Kết nối bằng role runtime |
 | `EDR_UPDATE_SERVICE_KAFKA_BROKERS` | bắt buộc | Gửi bản sao kiểm toán |
 | `EDR_UPDATE_SERVICE_GRPC_ADDR` | `:8080` | Cổng cho API Gateway |
-| `EDR_UPDATE_SERVICE_INTERNAL_*` | như Integration Service | Hai cặp chứng chỉ: cặp nhận của cổng gRPC, và cặp gọi sang Agent Management ở `INTERNAL_CLIENT_CERT_FILE`, `INTERNAL_CLIENT_KEY_FILE` (mặc định `/etc/edr/internal-tls/client/`) |
+| `EDR_UPDATE_SERVICE_INTERNAL_*` | như Integration Service | Hai cặp chứng chỉ: cặp nhận của cổng gRPC, và cặp gọi sang Agent Management, Detection engine ở `INTERNAL_CLIENT_CERT_FILE`, `INTERNAL_CLIENT_KEY_FILE` (mặc định `/etc/edr/internal-tls/client/`) |
 | `EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR` | bắt buộc | Báo danh sách và xin xoá. Agent Management chưa chạy thì Update Service vẫn khởi động |
-| `EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR` | bắt buộc, từ ticket 22 | Giao gói luật |
+| `EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR` | bắt buộc | Giao gói luật. Detection engine chưa chạy thì Update Service vẫn khởi động |
 | `EDR_UPDATE_SERVICE_STORE_DIR` | `/srv/edr/packages` | Gốc của kho; không ghi được thì không khởi động |
 | `EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR` | `/etc/edr/package-keys` | Khoá công khai (mục 5) |
 | `EDR_UPDATE_SERVICE_MIN_FREE_BYTES` | `5368709120` | Chỗ phải còn trống sau khi nhập; phải dương. Lab đặt 1 GiB |
@@ -1216,7 +1222,7 @@ Lệnh `agent-sim fetch-package` có ba biến: `EDR_AGENT_SIM_PACKAGE_KIND` (m�
 | `edr_update_packages{kind,state}` | Có gói `missing` hoặc `locked` |
 | `edr_update_store_free_bytes` | Dưới 10 GB |
 | `edr_update_unowned_dirs` | Khác 0 quá một giờ: có thư mục không thuộc gói nào (mục 7.4). Log ghi đường dẫn; xem rồi xoá tay |
-| `edr_update_sync_age_seconds{receiver}` | Quá 300. `receiver` là `agent_management`; ticket 22 thêm `detection_engine` |
+| `edr_update_sync_age_seconds{receiver}` | Quá 300. `receiver` là `agent_management` hoặc `detection_engine` |
 | `edr_update_verify_seconds` | Quá 30 giây: đĩa chậm |
 
 **Bộ nhớ khi nhập gói 1 GiB.** Đo ngày 30/12/2026 trên lab: hai container vừa khởi động, một bộ nhận diện 1.073.741.997 byte do `package-tool` ký, gửi đủ 257 phần qua cổng HTTPS của API Gateway. Lượt gửi mất 6,3 giây, kiểm mã băm 0,8 giây.
@@ -1302,7 +1308,7 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 | [04.3](../03-kien-truc-backend.md) | 8.1, 9.5 bước 1, 3 và 7, 9.6 bước 5, 11.6, 12.2, 18. Mục 8, 10.3 và 16 sửa cùng mã của ticket 03. Sơ đồ của mục 1: khối S7 sửa ở ticket 04, mũi tên tới S1 ở ticket 37 |
 | [06.1](01-giao-tiep-agent-server.md) | Mục "Một cổng cho đăng ký, phiên và tải gói"; việc mở 11 |
 | [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: chốt tên `packages.read`, `packages.write`. Mục 3, 8 và OpenAPI nháp: `GET /packages` và nơi gửi kiểm toán đã sửa ở ticket 03, các tuyến nhập ở ticket 04, tuyến xoá ở ticket 07 |
-| [06.16](16-detection-engine-va-luat.md) | Dòng Thay đổi. Trần nhận thông điệp và `RulePackageService`: viết cùng phần gói luật |
+| [06.16](16-detection-engine-va-luat.md) | Dòng Thay đổi. Trần nhận thông điệp và `RulePackageService`: viết cùng phần gói luật, có mã từ ticket 22 |
 | [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md) | Đổi sang accepted |
 | README của thư mục | Thêm dòng 06.20 |
 | `scripts/proto-sync.sh`, `buf.gen.yaml` | Bốn khối Protobuf ở mục 9 do LLD này giữ, và đường dẫn Go của `edr.internal.updateservice.v1`, thêm cùng mã |
@@ -1332,17 +1338,23 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 - Ticket 07, đã xong: vòng báo gọi `Importer.Sweep` trước mỗi lượt và chỉ báo khi hàm trả `nil`; phần của ca 21 về danh mục ở Agent Management.
 - Ca 27 cần lab và cần đường tải của ticket 37. Phần mất volume rồi gắn lại đã có ở seam 2 (`TestLostVolumeComesBack`).
 
-**Ticket 06 để lại: phần của ticket 07 đã xong** (30/12/2026).
+**Ticket 06 để lại: đã xong cả hai phần** (30/12/2026).
 
 - Ticket 07, đã xong: bước 3 của mục 7.2 tìm thư mục ở cả chỗ Agent tải lẫn `.locked/<package_id>`; ca "gói đang xoá" của ca 16 thử bằng một lần bấm Xoá thật.
-- Ticket 22: `Importer.TrustedRuleKeys` trả các mã khoá gói luật đang tin, để điền `trusted_key_ids` của `SyncRulePackages`. Danh sách rỗng cũng phải gửi: nó nghĩa là không khoá nào còn được tin.
+- Ticket 22, đã xong: `Importer.TrustedRuleKeys` trả các mã khoá gói luật đang tin, để điền `trusted_key_ids` của `SyncRulePackages`. Danh sách rỗng cũng phải gửi: nó nghĩa là không khoá nào còn được tin.
 
 **Ticket 07 để lại.** Việc xoá nằm ở `internal/updateservice/removal.go`, vòng báo ở `catalog_sync.go`, danh mục ở `internal/agentmanagement/package_catalog.go`.
 
 - Ticket 09 và 16: Agent Management chưa biết gói nào đang được dùng, nên `noPackageUses` luôn trả "không ai dùng". Thay nó bằng một hàm `PackageUses` đọc bảng đích của nhóm, rồi thêm phần bộ nhận diện. Hàm phải đọc bằng câu lệnh riêng của nó trong giao dịch được đưa vào, vì bước 2 của mục 8.2 phải thấy dữ liệu vừa commit. Trang đã hiện được cả bốn việc dùng gói và lời từ chối `PACKAGE_IN_USE`.
 - Ticket 09: đặt đích khoá dòng danh mục bằng `FOR SHARE` như mục 8.2. Ca 18 đã thử bằng một bảng đích của riêng bài thử; chạy lại với bảng thật.
-- Ticket 22: thêm vòng báo thứ hai vào hàm mà `updateservice.Run` đưa cho `ImporterOptions.Changed`, và một dòng `detection_engine` vào bảng `package_sync` bằng migration kế tiếp.
+- Ticket 22, đã xong: vòng báo thứ hai nằm trong hàm mà `updateservice.Run` đưa cho `ImporterOptions.Changed`. Không cần migration mới: `00003_lan_bao_gan_nhat.sql` đã thêm sẵn dòng `detection_engine` của bảng `package_sync`.
 - Ticket 23: `Importer.remove` từ chối mọi gói luật bằng `PACKAGE_REMOVE_UNSUPPORTED`, và trang không vẽ nút Xoá cho gói luật. `settleRemoval` không phân biệt loại gói, nên vòng báo của Detection engine dùng lại được.
+
+**Ticket 22 để lại.** Vòng báo gói luật nằm ở `internal/updateservice/rule_sync.go`; đồng hồ "quá 5 phút" dùng chung với vòng kia ở `catalog_sync.go`.
+
+- Ticket 23: `reviewOf` bỏ qua câu trả lời `REMOVED`, nên dòng của gói giữ nguyên và tệp còn trong kho. Việc tự xoá gói và làm nốt gói luật đang `removing` thêm vào `RuleSync.Report`, sau `record` và trước khi giao, rồi gọi `settleRemoval`.
+- Ticket 23: `TestReportNamesEveryRulePackageAndKey` và `TestRemovedRuleKeyBlocksWaitingPackages` đã kiểm danh sách khoá đang tin sau khi gỡ khoá, với gói còn trong kho. Ca 16a còn thiếu bản đã rời kho; ca 22c đã có phần `INVALID_ARGUMENT` (`TestPackageDetectionEngineCannotTake`).
+- Ticket 35: Detection engine phải nâng trước Update Service (mục 14). Nâng ngược thì vòng báo chỉ ghi log và thử lại mỗi phút.
 
 Ticket 05 và 37 cần 04. Ticket 06 và 07 cần 05 và 37, vì cả hai dùng phần soát kho và đường tải của Agent; hai ticket này làm song song được.
 
@@ -1374,5 +1386,6 @@ Ngày 29 và 30/12/2026, bằng container tạm, SQL và Protobuf trích thẳng
 - **Xoá đua với đặt đích, bằng mã thật (ticket 07).** 200 lượt với PostgreSQL thật, trong lúc các lượt `SyncPackages` vẫn chạy: lần nào cũng đúng một bên thắng, không lần nào kẹt. Thứ tự khó, đích được đặt trước mà chưa commit, có bài thử dựng sẵn cho cả hai chiều.
 - **Xoá dở dang (ticket 07).** Bốn tình huống thêm vào bài giết tiến trình của ticket 05: xoá gói Agent và xoá gói bị khoá, mỗi loại khi không ai dùng và khi đang là phiên bản đích. Dịch vụ bị `SIGKILL` trước từng thao tác ghi đĩa, trước từng câu sửa database, trước và sau từng commit; lần khác thì kết nối bị cắt ở từng commit. Chạy lại thì gói được xoá nốt, hoặc trở về khi đang là đích, với đúng một bản ghi kiểm toán. Câu trả lời của Agent Management bị mất sau khi nó đã commit: gói đứng ở "Đang xoá", trở lại danh mục, và lượt sau xoá nốt, hoặc trở về khi đã có nhóm chọn nó.
 - **Khôi phục (ticket 07).** Ca 21 chạy lại với danh mục thật của Agent Management: khôi phục từng bên về trước lúc nhập, trước lúc xoá, và trong lúc đang xoá. Lượt báo sau là danh mục bằng đúng kho.
+- **Giao gói luật (ticket 22).** Ca 22 và 22b chạy với Detection engine thật, database riêng và mTLS thật: dừng nó lúc nhập thì gói chờ, chạy lại thì gói tới; khôi phục database của nó thì gói được giao lại. Gỡ khoá rồi khởi động lại Update Service thì gói đang chờ ở Detection engine không áp dụng được, đặt lại khoá thì được. 20 gói, mỗi gói 2.000 luật sai: trang vẫn mở được và ghi đủ tổng số.
 
 Chưa thử: ca 27, bước xoá của `lab-smoke` và của `lab-console` (ca 29), và `lab-restore.sh` với database của Update Service, vì cần lab. Đĩa chậm cũng chưa thử.
