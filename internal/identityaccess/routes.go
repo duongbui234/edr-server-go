@@ -155,6 +155,7 @@ var routeActions = map[string]string{
 	"GET " + am.ContentReleaseMachinesPath: packages.PackagesRead,  // Máy của một lần phát hành; Agent Management lọc theo nhóm được cấp.
 	"POST " + am.ReleaseContentPath:        packages.PackagesWrite, // Phát hành; tuyến ghi nên Check đòi Origin và CSRF.
 	"POST " + am.ReleaseContentNowPath:     packages.PackagesWrite, // Phát hành ngay, không qua nhóm thử.
+	"PUT " + am.ContentTrialPath:           packages.PackagesWrite, // Chọn nhóm thử và số giờ thử; đòi Origin và CSRF.
 	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng và gỡ còn đòi phạm vi toàn
 	// bộ nhóm.
 	"GET " + rules.RulePackagesPath:       packages.PackagesRead,  // Các gói đang giữ, và gói nào đang dùng.

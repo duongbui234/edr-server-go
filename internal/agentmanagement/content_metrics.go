@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -42,6 +43,25 @@ type ContentMetrics struct {
 	// ignored đếm phần bất thường của ContentStatus. future_mark hay newer_mark tăng là đồng hồ sai, hoặc database vừa khôi phục
 	// mà quên chạy "command restored".
 	ignored *prometheus.CounterVec
+	// unsure là số Máy thử chưa ổn ở lượt quét gần nhất. Trên 20% số Máy đã được phép nạp mà đã hết giờ thử thì bản không tự ra.
+	unsure prometheus.Gauge
+	// jumps đếm số lần lượt quét thấy đồng hồ PostgreSQL nhảy; khác 0 thì xem lại NTP của máy chạy PostgreSQL.
+	jumps prometheus.Counter
+	// sweptAt là lúc lượt quét gần nhất thành công (nano giây Unix, giờ tiến trình), ban đầu là lúc khởi động. Số đo tuổi quá 120
+	// giây thì không bản nào được tự ra.
+	sweptAt atomic.Int64
+}
+
+// swept ghi kết quả một lượt quét thành công. m nil thì bỏ qua, như refuse.
+func (m *ContentMetrics) swept(unsure int, jumped bool) {
+	if m == nil {
+		return
+	}
+	m.sweptAt.Store(time.Now().UnixNano())
+	m.unsure.Set(float64(unsure))
+	if jumped {
+		m.jumps.Inc()
+	}
 }
 
 // NewContentMetrics tạo số đo và đăng ký vào registry của tiến trình. Trả lỗi khi một tên đã đăng ký.
@@ -59,7 +79,20 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 			Name: "edr_agent_management_content_reports_ignored_total",
 			Help: "Number of unusual parts in malware definition reports from agents, by reason.",
 		}, []string{"reason"}),
+		unsure: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_agent_management_content_unsure_machines",
+			Help: "Number of trial machines that have not yet proven the trial malware definitions work.",
+		}),
+		jumps: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "edr_agent_management_clock_jumps_total",
+			Help: "Number of times the database clock was seen to jump against this process's monotonic clock.",
+		}),
 	}
+	m.sweptAt.Store(time.Now().UnixNano())
+	age := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "edr_agent_management_content_sweep_age_seconds",
+		Help: "Seconds since the last successful malware definition sweep.",
+	}, func() float64 { return time.Since(time.Unix(0, m.sweptAt.Load())).Seconds() })
 	// Tạo sẵn chuỗi 0 để cảnh báo theo mức tăng thấy chuỗi từ lúc khởi động. Chuỗi của machines chỉ có sau lượt đếm đầu tiên: số 0
 	// giả sẽ che số Máy đang lỗi.
 	for _, reason := range []string{contentRefusedNoAnswer, contentRefusedNotDue, contentRefusedInvalid} {
@@ -68,7 +101,7 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 	for _, reason := range []string{contentIgnoredVersion, contentIgnoredFailure, contentIgnoredFuture, contentIgnoredNewer} {
 		m.ignored.WithLabelValues(reason)
 	}
-	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored} {
+	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored, m.unsure, m.jumps, age} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo bộ nhận diện: %w", err)
 		}

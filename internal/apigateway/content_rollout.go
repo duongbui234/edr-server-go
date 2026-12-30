@@ -33,6 +33,7 @@ func (g *gateway) registerContentRollout() {
 	g.protected(http.MethodGet, contract.ContentReleaseMachinesPath, updates.PackagesRead, g.withContents(g.listContentMachines))
 	g.protected(http.MethodPost, contract.ReleaseContentPath, updates.PackagesWrite, g.withContents(g.startContentRelease))
 	g.protected(http.MethodPost, contract.ReleaseContentNowPath, updates.PackagesWrite, g.withContents(g.releaseContentNow))
+	g.protected(http.MethodPut, contract.ContentTrialPath, updates.PackagesWrite, g.withContents(g.setContentTrial))
 }
 
 // withContents chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
@@ -83,6 +84,12 @@ type contentReleaseJSON struct {
 	Loaded        uint32        `json:"loaded"`          // Trong đó đã báo đang chạy.
 	Failed        uint32        `json:"failed"`          // Trong đó báo không nạp được.
 	NotRetrying   uint32        `json:"not_retrying"`    // Trong số lỗi: Máy không tự thử lại bản này nữa.
+	// Các trường dưới đây chỉ có giá trị với bản đang thử (06.20 mục 26.4).
+	Silent             uint32  `json:"silent"`              // Số Máy thử chưa ổn, kể cả Máy đã gỡ, cài lại hay rời nhóm thử.
+	WaitingFor         *string `json:"waiting_for"`         // Đủ giờ thử mà chưa ra thì đang chờ: machines hoặc package; null khi không chờ.
+	UnreviewedFailures uint32  `json:"unreviewed_failures"` // Số Máy nạp lỗi chưa ai cho qua.
+	UnreviewedFiles    uint32  `json:"unreviewed_files"`    // Số tệp bị cách ly chưa ai cho qua.
+	UnreviewedLost     uint32  `json:"unreviewed_lost"`     // Số Máy chưa ổn đã gỡ hay rời nhóm mà chưa ai cho qua.
 }
 
 // contentLoadJSON là một Máy với một lần phát hành.
@@ -208,6 +215,29 @@ func (g *gateway) releaseContentNow(w http.ResponseWriter, r *http.Request, sess
 	writeContentRollout(w, session, out.GetRollout(), err)
 }
 
+// setContentTrial chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp. Trả tình hình mới. Lỗi: 400 khi thiếu trường, giờ
+// ngoài 1–72 hay chọn nhóm gốc; 404 khi không có nhóm; 409 ROLLOUT_CHANGED khi trang đã cũ.
+func (g *gateway) setContentTrial(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct {
+		GroupID  *string `json:"group_id"` // Nhóm thử; chuỗi rỗng là không thử. Thiếu trường thì không đoán người bấm muốn gì.
+		Hours    uint32  `json:"hours"`    // 1–72; Agent Management kiểm.
+		Revision *int64  `json:"revision"` // Như ở hai nút phát hành.
+	}
+	if r.URL.RawQuery != "" || !readBody(w, r, &in) || in.Revision == nil || in.GroupID == nil ||
+		*in.GroupID != "" && (len(*in.GroupID) != 36 || uuid.Validate(*in.GroupID) != nil) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.SetContentTrial(r.Context(), &am.SetContentTrialRequest{
+		Actor: adminActor(actor), GroupId: *in.GroupID, Hours: in.Hours, Revision: *in.Revision,
+	})
+	if status.Code(err) == codes.NotFound && rpcerr.Reason(err) == auth.NotFound { // Thứ không tìm thấy ở đây là nhóm.
+		writeError(w, session.GetRequestId(), http.StatusNotFound, auth.NotFound, "Không tìm thấy nhóm.")
+		return
+	}
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
 // writeContentRollout trả tình hình, hoặc lỗi của lời gọi đã lấy nó. rollout vắng mà không có lỗi là hợp đồng bị phá: 503,
 // thay vì một tình hình rỗng trông như "chưa phát hành bản nào".
 func writeContentRollout(w http.ResponseWriter, session *iam.SessionRequest, rollout *am.ContentRollout, err error) {
@@ -237,6 +267,8 @@ func toContentReleaseJSON(in *am.ContentRelease) *contentReleaseJSON {
 		ReleasedAt:  optionalTime(in.GetReleasedAt()),
 		EndedReason: optionalMachineText(in.GetEndedReason()), EndedAt: optionalTime(in.GetEndedAt()), EndedNote: optionalMachineText(in.GetEndedNote()),
 		Bad: in.GetBad(), Machines: in.GetMachines(), Loaded: in.GetLoaded(), Failed: in.GetFailed(), NotRetrying: in.GetNotRetrying(),
+		Silent: in.GetSilent(), WaitingFor: optionalMachineText(in.GetWaitingFor()),
+		UnreviewedFailures: in.GetUnreviewedFailures(), UnreviewedFiles: in.GetUnreviewedFiles(), UnreviewedLost: in.GetUnreviewedLost(),
 	}
 }
 

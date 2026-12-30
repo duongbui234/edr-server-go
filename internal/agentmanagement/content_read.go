@@ -20,8 +20,8 @@ import (
 
 // contentReleaseColumns là một lần phát hành, theo thứ tự scanContentRelease đọc. Câu dùng nó nối contentReleaseJoin.
 //
-// Các cột đếm cách ly, Máy chưa ổn và "đang chờ gì" (06.20 mục 26.3, 26.4) chưa đọc: chúng chỉ có nghĩa với bản đang thử, và
-// chưa có cách nào chọn nhóm thử.
+// Số Máy chưa ổn, những gì chưa ai cho qua và "đang chờ gì" (06.20 mục 26.3, 26.4) chỉ có nghĩa với bản đang thử, nên
+// fillContentTrial điền riêng cho dòng đó.
 const contentReleaseColumns = `r.release_id, r.version, r.origin, r.stage,
 	EXISTS (SELECT 1 FROM package_catalog k WHERE k.kind = 'content' AND k.version = r.version AND k.manifest_sha256 = r.manifest_sha256),
 	r.started_at, r.started_by_name, COALESCE(r.reason, ''), r.trial_group_id, COALESCE(g.name, ''), COALESCE(r.trial_hours, 0), r.clock_from,
@@ -90,7 +90,7 @@ func (s *contentService) GetContentRollout(ctx context.Context, req *am.GetConte
 }
 
 // readContentRollout đọc tình hình trong ảnh chụp hoặc giao dịch db, cho người xem có phạm vi scope. Mốc nhập bản mới nhất chưa
-// điền: lượt quét tính nó, và lượt quét chưa có. Trả lỗi database.
+// điền: lời nhắc 7 ngày là phiếu Phase 6 số 18. Trả lỗi database.
 func readContentRollout(ctx context.Context, db treeReader, scope adminScope) (*am.ContentRollout, error) {
 	out := &am.ContentRollout{}
 	var group uuid.NullUUID
@@ -126,6 +126,14 @@ func readContentRollout(ctx context.Context, db treeReader, scope adminScope) (*
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("duyệt các bản đang mở: %w", err)
+	}
+	if err := rows.Close(); err != nil { // Trả kết nối của giao dịch trước khi đọc tiếp.
+		return nil, fmt.Errorf("đóng danh sách bản đang mở: %w", err)
+	}
+	if out.Trial != nil {
+		if err := fillContentTrial(ctx, db, out.Trial); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -164,6 +172,16 @@ func (s *contentService) ListContentReleases(ctx context.Context, req *am.ListCo
 	}
 	if err := rows.Err(); err != nil {
 		return nil, s.unavailable(ctx, "duyệt lịch sử phát hành", err)
+	}
+	if err := rows.Close(); err != nil { // Trả kết nối về pool trước khi đọc tiếp.
+		return nil, s.unavailable(ctx, "đóng lịch sử phát hành", err)
+	}
+	for _, item := range out.Items {
+		if item.GetStage() == contract.ContentStageTrial { // Nhiều nhất một dòng.
+			if err := fillContentTrial(ctx, s.db, item); err != nil {
+				return nil, s.unavailable(ctx, "đếm Máy thử trong lịch sử", err)
+			}
+		}
 	}
 	return out, nil
 }

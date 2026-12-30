@@ -24,6 +24,20 @@ service AgentContentService {
   rpc StartContentRelease(StartContentReleaseRequest) returns (StartContentReleaseResponse);
   // Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
   rpc ReleaseContentNow(ReleaseContentNowRequest) returns (ReleaseContentNowResponse);
+  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
+  // INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
+  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+}
+
+message SetContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Nhóm thử, gồm cả nhóm con; rỗng là không thử, bản mới ra thẳng mọi Máy.
+  uint32 hours = 3; // 1–72.
+  int64 revision = 4; // ContentRollout.revision đang xem.
+}
+
+message SetContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
 }
 
 message RequestContentLoadRequest {

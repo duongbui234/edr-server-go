@@ -73,6 +73,7 @@ var groupRefusals = map[string]string{
 	contract.GroupLimit:            "Đã chạm số nhóm tối đa.",
 	contract.GroupRootFixed:        "Không đổi tên, dời hay xoá được nhóm gốc.",
 	contract.GroupNotEmpty:         "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
+	contract.TrialGroupInUse:       "Nhóm này đang dùng để thử bộ nhận diện. Chọn nhóm thử khác trước.",
 	contract.PolicyVersionConflict: "Có người vừa lưu policy của nhóm này.",
 	contract.PolicySectionLocked:   "Nhóm phía trên đang khoá mục này.",
 	contract.PolicyImpactChanged:   "Danh sách nhóm mất giá trị riêng đã đổi, hãy xác nhận lại.",

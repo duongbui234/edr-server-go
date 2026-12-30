@@ -179,13 +179,21 @@ func (l *contentLab) releaseAll(versions ...string) {
 	}
 }
 
-// chooseTrial chọn nhóm thử cho lần phát hành kế tiếp; rỗng là bỏ chọn. Ghi thẳng database: nút Chọn nhóm thử là phiếu 17.
+// chooseTrial chọn nhóm thử cho lần phát hành kế tiếp bằng đúng nút trên trang, giữ nguyên số giờ; rỗng là bỏ chọn.
 func (l *contentLab) chooseTrial(group string) {
 	l.t.Helper()
-	l.exec(`UPDATE content_rollout SET trial_group_id = NULLIF($1, '')::uuid`, group)
+	require.NoError(l.t, l.setTrial(group, l.rollout().GetTrialHours()))
 }
 
-// pause tạm dừng bản ở trạng thái stage, và hold giữ bản đang thử lại. Ghi thẳng database: các nút và lượt quét là phiếu 18, 19.
+// setTrial bấm Chọn nhóm thử ở tình hình đang có. Trả lỗi nguyên văn.
+func (l *contentLab) setTrial(group string, hours uint32) error {
+	l.t.Helper()
+	_, err := l.content.SetContentTrial(l.t.Context(), &am.SetContentTrialRequest{
+		Actor: commandActor("administrator"), GroupId: group, Hours: hours, Revision: l.rollout().GetRevision()})
+	return err
+}
+
+// pause tạm dừng bản ở trạng thái stage, và hold giữ bản đang thử lại. Ghi thẳng database: các nút và việc giữ lại là phiếu 18, 19.
 func (l *contentLab) pause(stage string) {
 	l.t.Helper()
 	l.exec(`UPDATE content_release SET paused_at = now(), paused_reason = 'manual' WHERE stage = $1`, stage)
