@@ -25,8 +25,13 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
-// minUpgrades là số lần áp dụng được ít nhất để giai đoạn gây rối được coi là đủ.
-const minUpgrades = 6
+// minUpgrades là số lần áp dụng được ít nhất để giai đoạn gây rối được coi là đủ: bốn phiên bản là hai vòng một luật bị bỏ
+// rồi trở lại.
+const minUpgrades = 4
+
+// upgradesLimit là giai đoạn gây rối dài nhất của bài này, rộng hơn disturbedLimit của TestModel. Mỗi lần có luật bị đổi
+// giữa lúc xem trước và áp dụng thì phải xem lại, nên trên máy đang chạy cả gói test, một lần áp dụng có thể mất 20 giây.
+const upgradesLimit = 3 * time.Minute
 
 // upgrade xem trước gói p rồi áp dụng ngay, với mốc an toàn của kho giả, như Administrator làm ở trang Gói luật. Giữ
 // m.clock như resume: đồng hồ kho lùi giữa lúc đọc mốc và lúc commit thì không ai lùi mốc đó nữa. Trả lỗi của xem trước
@@ -144,7 +149,7 @@ func TestModelWithRulePackages(t *testing.T) {
 			enough := func() bool {
 				return upgrades.Load() >= minUpgrades && m.disturbedEnough(t) && (!tt.drops || returned() > 0)
 			}
-			for since := time.Duration(0); since < disturbedFor || since < disturbedLimit && !enough(); since = time.Since(m.store.began) {
+			for since := time.Duration(0); since < disturbedFor || since < upgradesLimit && !enough(); since = time.Since(m.store.began) {
 				time.Sleep(20 * time.Millisecond) // Chờ thật: như TestModel.
 			}
 			quit.Store(true)
