@@ -1,6 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { AlertDetail } from "../src/alerts/contracts";
-import type { Rule, RuleDetail, RuleHealth, Scan } from "../src/rules/contracts";
+import type { Rule, RuleDetail, RuleHealth, RuleList, Scan } from "../src/rules/contracts";
 import { serveTree } from "./groups";
 
 const now = "2026-12-23T03:00:00.000Z";
@@ -39,10 +40,17 @@ async function authenticate(page: Page, role = "read_only") {
   await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: [] } }));
 }
 
-// Giả tuyến danh sách luật. answer trả JSON, hoặc một số là mã lỗi HTTP.
-async function serveRules(page: Page, answer: () => object | number) {
+// Một trang của danh sách luật đúng khuôn API Gateway; mặc định là trang duy nhất, không luật lỗi, không gói nào.
+function listPage(items: Rule[], edit: Partial<RuleList> = {}): RuleList {
+  return {
+    items, next_page_token: "", total: items.length, failing: 0, behind: 0, package_names: [], dropped_drafts: 0, ...edit,
+  };
+}
+
+// Giả tuyến danh sách luật. answer nhận tham số của lượt đọc, trả một trang hoặc một số là mã lỗi HTTP.
+async function serveRules(page: Page, answer: (query: URLSearchParams) => RuleList | number) {
   await page.route(/\/api\/v1\/rules(?:\?|$)/, (route) => {
-    const result = answer();
+    const result = answer(new URL(route.request().url()).searchParams);
     return typeof result === "number"
       ? route.fulfill({ status: result, json: { code: "TEMPORARILY_UNAVAILABLE" } })
       : route.fulfill({ json: result });
@@ -51,7 +59,7 @@ async function serveRules(page: Page, answer: () => object | number) {
 
 test("trang Luật hiện mỗi luật cùng truy vấn, phiên bản, cách gộp, mức độ, lần chạy cuối và số khớp", async ({ page }) => {
   await authenticate(page);
-  await serveRules(page, () => ({ items: [
+  await serveRules(page, () => listPage([
     rule(1, {
       name: "Tải tệp bằng certutil", version: 3, matches_today: 12, severity_id: 4, risk_score: 70,
       query: 'class_uid=1007 process.cmd_line="*certutil*"', entity_fields: ["edr.agent_id"], group_seconds: 86_400, cooldown_seconds: 300,
@@ -60,7 +68,7 @@ test("trang Luật hiện mỗi luật cùng truy vấn, phiên bản, cách g�
       name: "Cảnh báo tại máy", source: "system", mode: "trial", severity_id: 0, risk_score: 0,
       query: 'class_uid=2004 edr.stream="ALERT"', entity_fields: ["edr.agent_id", "finding_info.types"],
     }),
-  ] }));
+  ]));
 
   await page.goto("/alerts");
   await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link", { name: "Luật" }).click();
@@ -87,16 +95,17 @@ test("trang Luật hiện mỗi luật cùng truy vấn, phiên bản, cách g�
   await expect(atHost).toContainText("Lấy từ sự kiện");
 });
 
-test("luật đang lỗi và luật chậm lịch đứng đầu, được đánh dấu và đếm riêng", async ({ page }) => {
+test("luật đang lỗi và luật chậm lịch đứng đầu theo thứ tự server, được đánh dấu và đếm riêng", async ({ page }) => {
   await authenticate(page);
-  await serveRules(page, () => ({ items: [
-    rule(1, { name: "A chạy tốt" }),
-    rule(2, { name: "B chậm lịch", health: health({ behind: true, last_ok_at: "2026-12-23T02:00:00.000Z" }) }),
+  // Server đã xếp sẵn: đang lỗi, chậm lịch, rồi theo tên. Trang giữ nguyên thứ tự đó.
+  await serveRules(page, () => listPage([
     rule(3, { name: "C đang lỗi", health: health({ failures: 4, last_error: "quá hạn bộ nhớ của truy vấn", behind: true, last_ok_at: null }) }),
+    rule(2, { name: "B chậm lịch", health: health({ behind: true, last_ok_at: "2026-12-23T02:00:00.000Z" }) }),
+    rule(1, { name: "A chạy tốt" }),
     rule(4, { name: "D còn khoảng trống", health: health({ open_gaps: 2 }) }),
     rule(5, { name: "E tạm dừng", mode: "paused" }),
     rule(6, { name: "F còn nháp", mode: "draft", health: null }),
-  ] }));
+  ], { failing: 1, behind: 1 }));
   await page.goto("/rules");
 
   await expect(page.getByRole("status").filter({ hasText: "đang lỗi" })).toHaveText("1 luật đang lỗi, 1 luật chậm lịch.");
@@ -111,7 +120,6 @@ test("luật đang lỗi và luật chậm lịch đứng đầu, được đán
   await expect(rows.nth(2)).toContainText("B chậm lịch");
   await expect(rows.nth(2)).toContainText("Chậm lịch");
   await expect(rows.nth(2)).not.toContainText("Bình thường");
-  // Ba luật còn lại giữ thứ tự của server.
   await expect(rows.nth(3)).toContainText("A chạy tốt");
   await expect(rows.nth(3)).toContainText("Bình thường");
   await expect(rows.nth(4)).toContainText("D còn khoảng trống");
@@ -125,7 +133,7 @@ test("luật đang lỗi và luật chậm lịch đứng đầu, được đán
 test("không có luật lỗi thì nói rõ; API lỗi thì có nút thử lại", async ({ page }) => {
   await authenticate(page);
   let failing = true;
-  await serveRules(page, () => failing ? 503 : { items: [rule(1)] });
+  await serveRules(page, () => failing ? 503 : listPage([rule(1)]));
   await page.goto("/rules");
   await expect(page.getByRole("alert")).toBeVisible();
   failing = false;
@@ -138,7 +146,7 @@ test("trang Luật tự làm mới 30 giây", async ({ page }) => {
   await page.clock.install({ time: new Date(now) });
   await authenticate(page);
   let name = "Luật 1";
-  await serveRules(page, () => ({ items: [rule(1, { name })] }));
+  await serveRules(page, () => listPage([rule(1, { name })]));
   await page.goto("/rules");
   await expect(page.getByRole("link", { name: "Luật 1" })).toBeVisible();
   name = "Luật vừa đổi tên";
@@ -172,7 +180,7 @@ async function serveRule(page: Page, item: Rule) {
 
 test("mở một luật xem truy vấn, lịch chạy, cách gộp và mọi phiên bản", async ({ page }) => {
   await authenticate(page);
-  await serveRules(page, () => ({ items: [certutil] }));
+  await serveRules(page, () => listPage([certutil]));
   await serveRule(page, certutil);
   await page.goto("/rules");
   await page.getByRole("link", { name: "Tải tệp bằng certutil" }).click();
@@ -275,7 +283,7 @@ const unknownField = (before: string, field: string) => ({
 
 test("câu sai được gạch chân đúng chỗ kể cả khi có chữ có dấu, sửa xong thì hết", async ({ page }) => {
   await authenticate(page, "soc_analyst");
-  await serveRules(page, () => ({ items: [] }));
+  await serveRules(page, () => listPage([]));
   const before = 'process.cmd_line="*tải về 🔒*" ';
   await serveWrites(page, { check: (query) => query === `${before}đâu=1` ? [unknownField(before, "đâu")] : [] });
 
@@ -297,7 +305,7 @@ test("câu sai được gạch chân đúng chỗ kể cả khi có chữ có d�
 
 test("tạo luật lọc và luật đếm gửi đúng nội dung rồi mở luật vừa lưu", async ({ page }) => {
   await authenticate(page, "administrator");
-  await serveRules(page, () => ({ items: [] }));
+  await serveRules(page, () => listPage([]));
   const saved = rule(7, { name: "Dò mật khẩu", mode: "draft", health: null });
   await serveRule(page, saved);
   const sent = await serveWrites(page, { saved });
@@ -440,7 +448,7 @@ test("luật đi kèm server không sửa được, nhưng nhân bản thành lu
 
 test("Read-only không có nút tạo, sửa, nhân bản; gõ thẳng địa chỉ soạn thì bị báo không có quyền", async ({ page }) => {
   await authenticate(page);
-  await serveRules(page, () => ({ items: [certutil] }));
+  await serveRules(page, () => listPage([certutil]));
   await serveRule(page, certutil);
   await page.goto("/rules");
   await expect(page.getByRole("link", { name: certutil.name })).toBeVisible();
@@ -779,9 +787,9 @@ test("chạy lại sau tạm dừng thì được hỏi có quét bù không; ch
   const sent = await serveGaps(page, paused, current);
   // Khoảng trống chỉ có sau khi luật chạy lại.
   await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: modes.length ? [gap(paused)] : [] } }));
-  await serveRules(page, () => ({ items: [
+  await serveRules(page, () => listPage([
     rule(1, { name: "Luật tạm dừng", health: health({ open_gaps: 1, unscanned_seconds: 10_803 }) }),
-  ] }));
+  ]));
   await page.goto(`/rules/${paused.rule_id}`);
 
   await record(page, paused.name).actions.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" }).click();
@@ -1017,7 +1025,7 @@ test("luật Đối chiếu IoC dẫn sang trang IoC, chỉ bật hoặc tạm d
     rule_id: "b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84", source: "system", name: "Đối chiếu IoC", query: "",
     every_seconds: 1, severity_id: 0, entity_fields: ["edr.ioc", "edr.agent_id"],
   });
-  await serveRules(page, () => ({ items: [ioc] }));
+  await serveRules(page, () => listPage([ioc]));
   const content: RuleDetail["versions"][number] = { ...ioc, created_by: "system", created_at: now };
   await page.route(`**/api/v1/rules/${ioc.rule_id}`, (route) => route.fulfill({ json: { ...ioc, versions: [content] } }));
 
@@ -1034,4 +1042,153 @@ test("luật Đối chiếu IoC dẫn sang trang IoC, chỉ bật hoặc tạm d
   await expect(page.getByRole("heading", { name: "Thử trên dữ liệu cũ" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Khoảng trống phát hiện" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Các phiên bản" })).toContainText("So với danh sách IoC");
+});
+
+// Các ca G20 của ticket 24 (06.16 mục 25 và 28): phân trang, bộ lọc, luật Nháp đang ẩn và luật đến từ gói.
+
+const rowNames = (page: Page) => page.getByRole("region", { name: "Danh sách luật" }).getByRole("row").getByRole("link");
+
+test("trang Luật đọc từng trang, bấm Xem thêm thì nối thêm đúng mốc server đưa", async ({ page }) => {
+  await authenticate(page);
+  const asked: string[] = [];
+  await serveRules(page, (query) => {
+    const token = query.get("page_token") ?? "";
+    asked.push(token);
+    // Trang sau lặp lại Luật 2, như khi luật đổi hạng giữa hai lượt đọc.
+    return token === "" ? listPage([rule(1), rule(2)], { total: 3, next_page_token: "moc-2" })
+      : listPage([rule(2), rule(3)], { total: 3 });
+  });
+  await page.goto("/rules");
+  await expect(rowNames(page)).toHaveText(["Luật 1", "Luật 2"]);
+  await expect(page.getByText("Đang hiện 2 trong 3 luật.")).toBeVisible();
+  await page.getByRole("button", { name: "Xem thêm" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(rowNames(page)).toHaveText(["Luật 1", "Luật 2", "Luật 3"]);
+  await expect(page.getByRole("button", { name: "Xem thêm" })).toHaveCount(0);
+  // Nút vừa biến mất nên tiêu điểm về khối kết quả, không rơi ra đầu trang.
+  expect(await page.evaluate(() => document.activeElement?.contains(document.querySelector("table")))).toBe(true);
+  expect(asked).toEqual(["", "moc-2"]);
+});
+
+test("tìm theo tên và lọc theo gói nằm trên URL, chỉ gửi tham số server nhận", async ({ page }) => {
+  await authenticate(page);
+  const asked: string[] = [];
+  await serveRules(page, (query) => {
+    asked.push(query.toString());
+    return listPage(query.get("name") === "không có" ? [] : [rule(1)], { package_names: ["linux-co-ban", "windows-co-ban"] });
+  });
+  await page.goto("/rules?la=1&dropped_drafts=yes"); // Tham số lạ và giá trị sai không được chuyển tiếp.
+  await expect(rowNames(page)).toHaveText(["Luật 1"]);
+  expect(asked).toEqual([""]);
+
+  const search = page.getByRole("search", { name: "Lọc luật" });
+  const name = search.getByLabel("Tìm theo tên");
+  await name.fill("  certutil  ");
+  await name.press("Enter");
+  await expect(page).toHaveURL("/rules?name=certutil");
+  await expect(name).toBeFocused();
+  await search.getByLabel("Gói luật").selectOption("windows-co-ban");
+  await expect(page).toHaveURL("/rules?name=certutil&package=windows-co-ban");
+  expect(asked.slice(1)).toEqual(["name=certutil", "package=windows-co-ban&name=certutil"]); // Thứ tự của listFilters.
+
+  await name.fill("không có");
+  await search.getByRole("button", { name: "Tìm" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "khớp bộ lọc" })).toHaveText("Không có luật nào khớp bộ lọc.");
+  await expect(search.getByLabel("Gói luật")).toHaveValue("windows-co-ban");
+  await page.goBack(); // Quay lại thì cả danh sách lẫn chữ trong ô theo URL cũ.
+  await expect(page).toHaveURL("/rules?name=certutil&package=windows-co-ban");
+  await expect(name).toHaveValue("certutil");
+  await expect(rowNames(page)).toHaveText(["Luật 1"]);
+});
+
+test("luật Nháp không còn trong gói được đếm, bấm Hiện mới liệt kê và ẩn lại được", async ({ page }) => {
+  await authenticate(page);
+  const gone = rule(2, {
+    name: "Luật đã rời gói", source: "vendor", mode: "draft", health: null,
+    package: { name: "windows-co-ban", rule_key: "cu", version: "3.0.0", present: false, key_removed: false, paused_by_package: false },
+  });
+  await serveRules(page, (query) => query.get("dropped_drafts") === "true" ? listPage([rule(1), gone])
+    : listPage([rule(1)], { dropped_drafts: 1800 }));
+  await page.goto("/rules");
+  await expect(rowNames(page)).toHaveText(["Luật 1"]);
+  await expect(page.getByText("1.800 luật Nháp không còn trong gói đang ẩn.")).toBeVisible();
+  await page.getByRole("button", { name: "Hiện", exact: true }).click();
+  await expect(page).toHaveURL("/rules?dropped_drafts=true");
+  await expect(rowNames(page)).toHaveText(["Luật 1", "Luật đã rời gói"]);
+  await expect(page.getByRole("row", { name: /Luật đã rời gói/ })).toContainText("Không còn trong gói");
+  await page.getByRole("button", { name: "Ẩn", exact: true }).click();
+  await expect(page).toHaveURL("/rules");
+  await expect(rowNames(page)).toHaveText(["Luật 1"]);
+});
+
+// Một luật của gói đang bị hệ thống Tạm dừng vì hết chỗ.
+const packaged = rule(1, {
+  name: "Luật của gói", source: "vendor", mode: "paused", resume_mode: "alert", health: null,
+  package: { name: "windows-co-ban", rule_key: "certutil", version: "3.1.0", present: true, key_removed: true, paused_by_package: true },
+});
+
+test("luật của gói ghi gói, phiên bản và vì sao bị tạm dừng; SOC đổi chế độ và nhân bản, không sửa thẳng", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveRules(page, () => listPage([packaged]));
+  const record = detail(packaged);
+  record.versions[0] = { ...record.versions[0], created_by: "system", package_version: "3.1.0" };
+  await page.route("**/api/v1/rules/*", (route) => route.fulfill({ json: record }));
+  await page.goto("/rules");
+  const row = page.getByRole("row", { name: /Luật của gói/ });
+  await expect(row).toContainText("Nhà cung cấp");
+  await expect(row).toContainText("Gói windows-co-ban, phiên bản 3.1.0");
+  await expect(row).toContainText("Gói tạm dừng vì hết chỗ");
+  await expect(row).toContainText("Khoá ký đã gỡ");
+  await expect(row).not.toContainText("Không còn trong gói");
+
+  await row.getByRole("link", { name: "Luật của gói" }).click();
+  const region = page.getByRole("region", { name: "Luật của gói" });
+  await expect(region).toContainText("windows-co-ban, phiên bản 3.1.0");
+  await expect(region).toContainText("certutil");
+  await expect(region).toContainText("Gói đã Tạm dừng luật này vì hết chỗ cho luật đang chạy.");
+  await expect(region.getByRole("link", { name: "Sửa luật" })).toHaveCount(0);
+  await expect(region.getByRole("link", { name: "Nhân bản" })).toBeVisible();
+  await expect(region.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" })).toBeVisible();
+  const versions = page.getByRole("group", { name: "Các phiên bản" });
+  await expect(versions.getByRole("columnheader", { name: "Phiên bản gói" })).toBeVisible();
+  await expect(versions.getByRole("row").nth(1)).toContainText("3.1.0");
+});
+
+test("Read-only xem được luật của gói nhưng không đổi chế độ", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/rules/*", (route) => route.fulfill({ json: detail(packaged) }));
+  await page.goto(`/rules/${packaged.rule_id}`);
+  const region = page.getByRole("region", { name: "Luật của gói" });
+  await expect(region).toContainText("Gói tạm dừng vì hết chỗ");
+  await expect(region.getByRole("button")).toHaveCount(0);
+  await expect(region.getByRole("link", { name: "Nhân bản" })).toHaveCount(0);
+});
+
+for (const [mode, noticed] of [["alert", true], ["trial", true], ["draft", false], ["paused", false]] as const) {
+  test(`nhân bản luật đang ${mode} thì ${noticed ? "" : "không "}nhắc luật gốc vẫn chạy`, async ({ page }) => {
+    await authenticate(page, "soc_analyst");
+    const origin = rule(1, { source: "vendor", mode, health: mode === "draft" ? null : health() });
+    await serveRule(page, origin);
+    await serveWrites(page);
+    await page.goto(`/rules/new?from=${origin.rule_id}`);
+    await expect(page.getByRole("textbox", { name: "Truy vấn" })).toHaveValue(origin.query);
+    await expect(page.getByText("Luật gốc vẫn chạy. Tạm dừng nó nếu không muốn hai cảnh báo cho cùng một việc."))
+      .toHaveCount(noticed ? 1 : 0);
+  });
+}
+
+test("trang Luật có bộ lọc đạt axe trên màn hình hẹp", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await authenticate(page);
+  await serveRules(page, () => listPage([packaged], { package_names: ["windows-co-ban"], dropped_drafts: 2, next_page_token: "moc", total: 2 }));
+  await page.goto("/rules");
+  await expect(rowNames(page)).toHaveText(["Luật của gói"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
+  const violations = await page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+    const result = await axe.run("#main-content", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+    return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
+  });
+  expect(violations).toEqual([]);
 });

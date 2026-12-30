@@ -32,13 +32,21 @@ class RulePackageServer {
   list: () => Answer = () => ({ json: { packages: [rulePackage()] } });
   preview: () => Answer = () => ({ json: preview() });
   apply: () => Answer | Promise<Answer> = () => ({ json: { package: applied } });
+  remove: (packageID: string) => Answer = () => ({ json: { paused: 50 } });
   applies: string[] = [];
+  removes: { packageID: string; state: string }[] = []; // Mỗi lượt gỡ đã tới.
   previews = 0; // Số lượt xem trước đã tới.
 
   handle = async (route: Route, path: string) => {
     let answer: Answer;
     if (path === "") {
       answer = this.list();
+    } else if (path.endsWith("/remove")) {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+      const packageID = path.split("/")[1];
+      this.removes.push({ packageID, state: (route.request().postDataJSON() as { expected_state: string }).expected_state });
+      answer = this.remove(packageID);
     } else if (path === `/${id}/preview`) {
       this.previews++;
       answer = this.preview();
@@ -64,7 +72,9 @@ async function open(page: Page, server: RulePackageServer, path: string, role = 
       } });
     }
     if (path === "/auth/session/activity") return route.fulfill({ status: 204 });
-    if (path === "/rules") return route.fulfill({ json: { items: [] } });
+    if (path === "/rules") {
+      return route.fulfill({ json: { items: [], next_page_token: "", total: 0, failing: 0, behind: 0, package_names: [], dropped_drafts: 0 } });
+    }
     return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
   });
   await page.goto(path);
@@ -336,3 +346,87 @@ for (const colorScheme of ["light", "dark"] as const) {
     }
   });
 }
+
+// Nút Gỡ (06.16 mục 23 và 25, ticket 24).
+
+const removeButton = (page: Page, version: string) => page.getByRole("button", { name: `Gỡ ${title} ${version}` });
+const dialog = (page: Page) => page.getByRole("dialog");
+const confirmRemove = (page: Page) => dialog(page).getByRole("button", { name: "Gỡ gói" });
+
+test("Administrator gỡ được bản đang dùng, bản đang chờ và bản bị từ chối; hộp nói trước điều sẽ xảy ra", async ({ page }) => {
+  const server = new RulePackageServer();
+  let packages = [
+    { ...applied, package_id: "a" }, rulePackage({ package_id: "b", version: "3.1.0" }),
+    rulePackage({ package_id: "c", version: "2.9.0", state: "rejected" as const, problem_count: 1, problems: [{ rule_key: "x", code: "REQUIRED", detail: "name" }] }),
+  ];
+  server.list = () => ({ json: { packages } });
+  server.remove = (packageID) => {
+    packages = packages.filter((item) => item.package_id !== packageID);
+    return { json: { paused: packageID === "a" ? 50 : 0 } };
+  };
+  await open(page, server, listPath);
+
+  // Huỷ thì không gửi gì, và tiêu điểm trở về nút đã bấm.
+  await removeButton(page, "3.1.0").click();
+  await expect(dialog(page)).toHaveAccessibleName(`Gỡ ${title} 3.1.0?`);
+  await expect(dialog(page)).toHaveAccessibleDescription("Không luật nào thay đổi.");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(removeButton(page, "3.1.0")).toBeFocused();
+  expect(server.removes).toEqual([]);
+
+  for (const [version, warning, done] of [
+    ["3.1.0", "Không luật nào thay đổi.", `Đã gỡ ${title} 3.1.0. Không luật nào bị Tạm dừng.`],
+    ["2.9.0", "Không luật nào thay đổi.", `Đã gỡ ${title} 2.9.0. Không luật nào bị Tạm dừng.`],
+    ["3.0.0", "50 luật đang chạy của gói sẽ Tạm dừng. Muốn dùng lại phải nhập lại tệp.", `Đã gỡ ${title} 3.0.0. 50 luật đã Tạm dừng.`],
+  ]) {
+    await removeButton(page, version).click();
+    await expect(dialog(page)).toHaveAccessibleDescription(warning);
+    await confirmRemove(page).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Đã gỡ" })).toHaveText(done);
+    await expect(removeButton(page, version)).toHaveCount(0);
+  }
+  expect(server.removes).toEqual([{ packageID: "b", state: "pending" }, { packageID: "c", state: "rejected" }, { packageID: "a", state: "applied" }]);
+  await expect(page.getByText("Chưa có gói luật nào.", { exact: false })).toBeVisible();
+});
+
+test("Gói đổi tình trạng trong lúc hộp đang mở thì không gửi lại bản đã thấy", async ({ page }) => {
+  const server = new RulePackageServer();
+  server.remove = () => {
+    server.list = () => ({ json: { packages: [applied] } }); // Người khác vừa áp dụng gói này.
+    return refused(409, "RULE_PACKAGE_CHANGED");
+  };
+  await open(page, server, listPath);
+  await removeButton(page, "3.0.0").click();
+  await confirmRemove(page).click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Tình trạng của gói vừa đổi. Đóng hộp này, xem tình trạng mới rồi bấm Gỡ lại.");
+  await expect(dialog(page)).toHaveAccessibleDescription("Không luật nào thay đổi."); // Vẫn là điều người dùng đã thấy.
+  await expect(confirmRemove(page)).toBeDisabled();
+  await confirmRemove(page).click({ force: true });
+  expect(server.removes).toHaveLength(1);
+  await dialog(page).getByRole("button", { name: "Không gỡ" }).click();
+  await removeButton(page, "3.0.0").click();
+  await expect(dialog(page)).toHaveAccessibleDescription(/luật đang chạy của gói sẽ Tạm dừng/);
+});
+
+test("Gỡ mà mất câu trả lời thì bấm lại được; bị từ chối quyền thì nói rõ", async ({ page }) => {
+  const server = new RulePackageServer();
+  server.remove = () => refused(403, "FORBIDDEN");
+  await open(page, server, listPath);
+  await removeButton(page, "3.0.0").click();
+  const alert = dialog(page).getByRole("alert");
+  await confirmRemove(page).click();
+  await expect(alert).toHaveText("Bạn không có quyền thực hiện thao tác này.");
+
+  server.remove = () => "offline";
+  await confirmRemove(page).click();
+  await expect(alert).toHaveText("Chưa biết đã gỡ xong chưa. Bấm Gỡ gói lần nữa để chắc chắn.");
+  // Lần trước thật ra đã xong.
+  server.remove = () => refused(404, "RULE_PACKAGE_NOT_FOUND");
+  server.list = () => ({ json: { packages: [] } });
+  await confirmRemove(page).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "không còn trong danh sách" }))
+    .toHaveText(`${title} 3.0.0 không còn trong danh sách: gói đã được gỡ hoặc vừa được nhập lại.`);
+});
