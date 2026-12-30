@@ -483,6 +483,9 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		}
 		return newPack(v, rules...)
 	}
+	// Đồng hồ kho giả chung cho cả hai gói và chỉ đi tới. Lượt quét chạy sau lúc áp dụng commit đẩy mốc của luật mới lên
+	// theo nó; đặt lại đồng hồ ở gói sau thì mốc đó nằm ở tương lai và lượt quét báo đồng hồ kho bị chỉnh lùi.
+	ahead := l.horizon // Bản riêng: goroutine áp dụng đang đọc l.horizon.
 	for _, p := range []pack{pack2000([3]uint32{3, 0, 0}, "Bản đầu."), pack2000([3]uint32{3, 1, 0}, "Bản sau.")} {
 		l.exec(t, `UPDATE scan_task SET scan_from = (SELECT max(scan_from) FROM scan_task WHERE kind = 'live') WHERE kind = 'live'`)
 		l.deliver(t, p)
@@ -497,7 +500,6 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 			slowest time.Duration // Lượt quét lâu nhất trong lúc áp dụng.
 			scans   int
 			applied time.Duration
-			ahead   = l.horizon // Bản riêng: goroutine áp dụng đang đọc l.horizon.
 		)
 		for applied == 0 {
 			select {
