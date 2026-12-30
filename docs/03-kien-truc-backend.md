@@ -135,7 +135,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 30/12/2026 (v1.62).** Theo ticket 13 của Phase 6 (v1.60 và v1.61 dành cho ticket khác): Agent Management tự ngừng một phiên bản Agent khi nhiều Máy lỗi và gửi cảnh báo, Administrator xem Máy lỗi rồi cho chạy tiếp, và sau khi khôi phục database thì việc nâng cấp Agent bị khoá tới khi Administrator mở. Không đổi container, topic hay luồng: cảnh báo đi `alert.raw` như các cảnh báo hệ thống khác. Sửa theo: dòng Hiện trạng của mục 9.5 và bảng tài liệu chi tiết. Chưa sửa theo: không.
 
-**Thay đổi 30/12/2026 (v1.63).** Theo ticket 20 của Phase 6, bước 1 tới 3: Agent giả lập báo lớp bảo vệ, trang Máy và bộ lọc hiện, Agent Management cộng dồn và gửi cảnh báo riêng hay chung. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.4, dòng LLD 9.4 ở mục 18. Chưa sửa theo: không.
+**Thay đổi 30/12/2026 (v1.63).** Theo ticket 20 của Phase 6: Agent giả lập báo lớp bảo vệ, trang Máy và bộ lọc hiện, Agent Management cộng dồn và gửi cảnh báo riêng hay chung, gồm cảnh báo sau 4 giờ cho Máy chưa từng có bộ nhận diện. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.4, dòng LLD 9.4 ở mục 18. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -343,7 +343,7 @@ Agent giữ một kết nối gRPC hai chiều. Sự kiện đi lên và thông 
 
 ### 9.4 Kết quả bảo vệ tại máy
 
-**Hiện trạng:** đã có bước 1 tới 5, gồm danh sách tệp đang cách ly dựng từ sự kiện và bản kê. Bước 6 đã chạy với Agent giả lập: trang Máy và bộ lọc hiện lớp bảo vệ, Máy không được bảo vệ đủ 15 phút thì SOC nhận cảnh báo riêng, quá 20 Máy trong một giờ thì một cảnh báo chung. Chưa có mã: cảnh báo cho Máy chưa từng có bộ nhận diện (đợi phần phát hành bộ nhận diện). Chi tiết: [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md).
+**Hiện trạng:** đã có bước 1 tới 5, gồm danh sách tệp đang cách ly dựng từ sự kiện và bản kê. Bước 6 đã chạy với Agent giả lập: trang Máy và bộ lọc hiện lớp bảo vệ, Máy không được bảo vệ đủ 15 phút thì SOC nhận cảnh báo riêng, quá 20 Máy trong một giờ thì một cảnh báo chung. Máy chưa từng có bộ nhận diện mà nối đủ 4 giờ, trong lúc server có bản để giao cho nó, cũng có cảnh báo. Chi tiết: [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md).
 
 Agent tự quét và cách ly, không chờ server. Server nhận kết quả để người trực xem.
 
@@ -909,7 +909,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) | Gửi xuống Agent. Đã có mã: lệnh quét, cây nhóm và policy lịch quét | 9.3, 9.4 |
-| [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp: đã có mã. Tình trạng lớp bảo vệ: đã có mã, trừ cảnh báo cho Máy chưa từng có bộ nhận diện | 9.3, 9.4 |
+| [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp: đã có mã. Tình trạng lớp bảo vệ: đã có mã | 9.3, 9.4 |
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 

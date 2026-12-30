@@ -1,6 +1,6 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: đã duyệt (tự duyệt, 30/12/2026, sau ba vòng review độc lập); bước 1 tới 3 ở mục 28 đã có mã ([ticket 20](../../.scratch/phase-6-cap-nhat-bao-cao/issues/20-tinh-trang-lop-bao-ve.md)), bước 4 chưa có. HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: đã duyệt (tự duyệt, 30/12/2026, sau ba vòng review độc lập); bốn bước ở mục 28 đã có mã ([ticket 20](../../.scratch/phase-6-cap-nhat-bao-cao/issues/20-tinh-trang-lop-bao-ve.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -27,6 +27,8 @@
 **Thay đổi 30/12/2026** Chốt việc mở 8. (1) **Đã chốt** (người dùng, 30/12/2026, Q44): SOC Analyst có một trong các nhóm của một cảnh báo chung thì đóng được cả cảnh báo. Không đổi luật và không đổi câu SQL nào. Sửa theo: mục 25.1, Việc còn mở, [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) (Q44). Chưa sửa theo: không còn chỗ nào.
 
 **Thay đổi 30/12/2026** Ticket 20 của Phase 6, bước 1 tới 3. Không có quyết định mới của người dùng và không đổi luật nào; chỉ sửa chỗ tài liệu lệch với câu lệnh và mã. (1) Câu ở mục 22.1 ép kiểu ba tham số (`$3::text`, `$4::text`, `$5::bigint`): thiếu thì PostgreSQL từ chối câu lệnh. Sửa theo: mục 22.1. (2) `SystemAlert` thêm năm trường, không phải bốn: thêm `Action`. Sửa theo: mục 22.2, 28, [06.19](19-alert-management.md) mục 3.2. (3) Hai số ví dụ của phần gộp: 21 Máy cách nhau 2,5 phút ra 16 cảnh báo riêng (đã ghi 17); 150 Máy cách nhau 2 phút ra 15 cảnh báo riêng (đã ghi 20), số cảnh báo chung vẫn 5. Câu lệnh đúng như đã duyệt: Máy “sắp tới lượt” được đếm từ trước 5 phút. Sửa theo: mục 22.1, ca 42. Chưa sửa theo: mục 29 ghi lần chạy bản nháp ngày 30/12/2026, giữ nguyên chữ.
+
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6, bước 4: cảnh báo sau 4 giờ cho Máy chưa từng có bộ nhận diện đã có mã (Q43, người dùng, 30/12/2026; không đổi quyết định nào). (1) Câu "việc cần làm" của hàng thiếu bộ nhận diện dùng cho mọi cảnh báo riêng có lý do `no_content`, cả mốc 4 giờ lẫn mốc 15 phút của Máy có rồi mất, vì ở cả hai việc cần biết là Máy có tải được không (tự duyệt, 30/12/2026). Sửa theo: mục 22.2. Chưa sửa theo: không. Dòng này giải quyết việc còn lại của bước 4 mà dòng trên chưa làm.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1547,7 +1549,7 @@ Mô tả gồm một câu dữ kiện của lần này, rồi việc cần làm:
 | Loại | Câu dữ kiện | Việc cần làm |
 | --- | --- | --- |
 | Riêng | "Bị tắt: tắt trong phần cài đặt. Đã 15 phút không được bảo vệ." | "Mở trang Máy để xem lúc này ra sao. Có cảnh báo Can thiệp Agent của cùng Máy thì xem nó trước." |
-| Riêng, thiếu bộ nhận diện | "Lỗi: chưa có bộ nhận diện nào dùng được. Đã 4 giờ không được bảo vệ." | "Mở trang Máy, xem phần Bộ nhận diện để biết Máy có tải được không." |
+| Riêng, lý do là chưa có bộ nhận diện (cả mốc 4 giờ lẫn mốc 15 phút) | "Lỗi: chưa có bộ nhận diện nào dùng được. Đã 4 giờ không được bảo vệ." | "Mở trang Máy, xem phần Bộ nhận diện để biết Máy có tải được không." |
 | Riêng, Máy im lặng (mục 20.1) | "Bị tắt: tắt trong phần cài đặt. Agent báo vậy rồi mất liên lạc." | Như trên, thêm "Hỏi người đang giữ Máy." |
 | Chung | "Bản tin đầu có 30 Máy: 28 lỗi vì driver không nạp được, 2 bị tắt trong phần cài đặt." | "Nhiều Máy cùng lúc thường là do một bản cập nhật hoặc một thiết đặt chung. Xem lý do ở vài Máy trong danh sách." |
 
