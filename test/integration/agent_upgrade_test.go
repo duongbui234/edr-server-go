@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +67,7 @@ type upgradeLab struct {
 	sessions am.AgentManagementServiceClient // Mở phiên.
 	upgrades am.AgentUpgradeServiceClient    // Báo tiến độ.
 	metrics  *prometheus.Registry
+	address  string        // Cổng của Agent Management này, để dựng một Gateway thật nối vào.
 	errors   *lockedBuffer // Chỉ các dòng ERROR: phần nâng cấp bị bỏ vì database từ chối cũng nằm ở đây.
 }
 
@@ -74,15 +77,21 @@ func startUpgradeLab(t *testing.T) *upgradeLab {
 	l := &upgradeLab{groupTreeLab: startGroupTreeLab(t), metrics: prometheus.NewRegistry(), errors: &lockedBuffer{}}
 	metrics, err := agentmanagement.NewUpgradeMetrics(l.metrics)
 	require.NoError(t, err)
+	// Khoá niêm mã gỡ cài đặt: đăng ký Agent cần nó. Nội dung không quan trọng, chỉ cần đủ 32 byte.
+	keyDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(keyDir, "test"), make([]byte, 32), 0o600))
+	secrets, err := agentmanagement.LoadUninstallSecrets(keyDir, "test")
+	require.NoError(t, err)
 	srv := agentmanagement.NewGRPCServer(l.runtime, l.ca, loadInternalIdentity(t, l.identities, mtls.AgentManagement), agentmanagement.ServerOptions{
-		AgentCertTTL: time.Hour, UpgradeMetrics: metrics,
+		AgentCertTTL: time.Hour, UpgradeMetrics: metrics, UninstallSecrets: secrets,
 		Log: slog.New(slog.NewJSONHandler(l.errors, &slog.HandlerOptions{Level: slog.LevelError})),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(srv.Stop)
-	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(credentials.NewTLS(
+	l.address = listener.Addr().String()
+	conn, err := grpc.NewClient(l.address, grpc.WithTransportCredentials(credentials.NewTLS(
 		loadInternalIdentity(t, l.identities, mtls.AgentGateway).ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
