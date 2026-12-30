@@ -20,6 +20,8 @@
 
 **Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: sửa theo **review vòng 3**. Không có quyết định mới của người dùng; các số dưới đây là đề xuất của người viết, chưa chốt. (1) `Status` cũ còn trong hàng đợi không còn thành báo động giả: quãng mất kết nối chỉ được cộng khi phiên sau nói tắt đủ 45 giây, nên cảnh báo sau khi nối lại muộn hơn 45 tới 105 giây; Agent giữ nhiều nhất một `Status` chưa được Ack. Sửa theo: mục 18.2 (Đ21), 20, 21.1, 21.3, 25. (2) Máy được chép vào cảnh báo chung vẫn đếm theo giờ của chính nó, nên không hút Máy lẻ vào đợt cũ (Đ18). Máy vừa nối lại mà chưa chắc thì chưa được đếm. Sửa theo: mục 18.2, 22.1, 22.2. (3) `Status` giữ chỗ ở phiên cũ mà lên bus ở phiên mới được coi là một phiên riêng. Sửa theo: mục 20. (4) `command restored` quên các đợt chưa cảnh báo của bản sao; câu "không cần thêm việc gì vào `command restored`" của bản trước là sai. Sửa theo: mục 19, 20, 25.1. (5) Cảnh báo về Máy đã im lặng không nêu số phút. Sửa theo: mục 20.1, 22.2, 23. (6) Máy ngủ thì Agent xử như dừng, thức dậy xử như khởi động (Đ22). Sửa theo: mục 18.2, 21.1, 25.1. Sửa theo, cho cả sáu: mục 27 (ca 4, 11, 33, 37, 39, và 48–54 mới), 28, 29, ticket 20 và 35 của Phase 6. Mục 18.3 giữ nguyên, còn chờ người dùng. Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt; trong đó mục 10.3 của [LLD 9.3](09-03-gui-xuong-agent.md) chưa có việc mới của `command restored`.
 
+**Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: đổi một câu lệnh theo 06.20, sau review vòng 2 của phần bộ nhận diện. Câu hỏi "server có bản nào để giao cho Máy này không" xét gói có trong danh mục, không xét nội dung có rỗng không: từ nay nội dung luôn kèm danh sách bản đang bị rút, nên không có bản nào để giao thì nó vẫn khác rỗng. Ý nghĩa của câu này không đổi. Sửa theo: mục 20. Chưa sửa theo: như dòng trên.
+
 ## 1. Mục tiêu và ranh giới
 
 Bộ quét của Agent đôi khi nhầm. Nó cách ly một tệp của phần mềm kế toán, và hôm nay server chỉ có một dòng lịch sử: không ai biết tệp nào đang bị giữ và không trả lại được. LLD này thêm bốn thứ:
@@ -1314,7 +1316,7 @@ Phiên lấy từ `AgentStatus.session`, là phiên Gateway đang giữ **lúc g
 
 ```sql
 -- $1 agent_id. Chỉ chạy khi Status báo no_content: server đang có bản nhận diện để giao cho Máy này không.
-SELECT octet_length(want.content) > 0 FROM agent a
+SELECT c.version IS NOT NULL FROM agent a -- Không xét nội dung có rỗng không: không có bản nào để giao thì nội dung vẫn mang dấu quay lại và danh sách bản bị rút.
 /* 06.20 mục 23.2 */
 WHERE a.agent_id = $1
 ```

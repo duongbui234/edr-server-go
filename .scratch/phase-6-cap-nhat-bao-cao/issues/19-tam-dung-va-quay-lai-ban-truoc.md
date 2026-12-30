@@ -18,6 +18,8 @@
 - [ ] Nút Quay lại tắt kèm lý do khi không còn bản trước (mục 27.2).
 - [ ] Quay lại khi bản thứ ba đang thử: bản đó thôi thử, không bị đánh dấu lỗi, và Máy thử đang chạy nó cũng về, kể cả Máy tắt suốt lúc đó tới khi bản khác đã ra.
 - [ ] Máy tắt lúc quay lại thì khi nối lại cũng về. Máy không liên quan thì không lùi (mục 23.3).
-- [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3). Trang mở từ trước lúc khôi phục không bấm được nữa.
+- [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3). Trang mở từ trước lúc khôi phục không bấm được nữa. Cho đi tiếp sau đó là thử lại đủ giờ (ca 102).
+- [ ] Máy tắt lúc một bản bị rút, bật lên thì lên thẳng bản sau: bản sau hỏng thì Máy không tự về bản đã rút (ca 103).
+- [ ] Tạm dừng bản đang phát hành khi không có bản trước: trang nói rõ, Máy không bị tính là quá hạn, và tiêu chí không thành "chưa phát hành bản nào" (ca 107).
 - [ ] Phát hành lại bản đã bị đánh dấu lỗi phải xác nhận thêm một lần.
 - [ ] Tiêu chí thứ ba ở trên nói "trang Cách ly", nhưng Console không có trang này cho cả tổ chức. Đã chốt (tự duyệt, 30/12/2026): dẫn tới danh sách Máy có tệp bị cách ly trong lúc thử, và trang Sự kiện đã lọc (mục 33).

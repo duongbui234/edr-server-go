@@ -19,4 +19,5 @@
 - [ ] Máy thử hay rớt mạng không làm bản tốt bị kẹt (ca 84).
 - [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, không tính quãng trước lần bấm, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy.
 - [ ] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng. Bản đã ra mọi Máy thì nhóm đó xoá được.
+- [ ] Phát hành ngay chính bản đang thử: mọi Máy nạp được, và lịch sử ghi đúng người và lý do của lần bấm đó (ca 99).
 - [ ] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được.
