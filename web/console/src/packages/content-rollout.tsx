@@ -133,7 +133,7 @@ function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }:
     setBusy(true);
     setProblem("");
     try {
-      const after = rolloutSchema.parse(await request<unknown>(now ? "/content-releases/release-now" : "/content-releases", {
+      const after = rolloutSchema.parse(await request<unknown>(now ? "/content-rollout/release-now" : "/content-rollout/release", {
         method: "POST",
         body: { version: item.version, revision: rollout.revision, confirm_bad: confirmBad, ...(reason !== undefined && { reason }) },
       }));

@@ -55,8 +55,8 @@ async function servePackages(page: Page, role: string, change: Partial<ContentRo
   await page.route("**/api/v1/agent-versions", (route) => route.fulfill({ json: { versions: [] } }));
   await page.route("**/api/v1/content-rollout",(route) => server.rollout ? route.fulfill({ json: server.rollout })
     : route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
-  await page.route(/\/api\/v1\/content-releases(\/release-now)?(\?|$)/, async (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { items: server.history, next_cursor: null } });
+  await page.route(/\/api\/v1\/content-releases(\?|$)/, (route) => route.fulfill({ json: { items: server.history, next_cursor: null } }));
+  await page.route(/\/api\/v1\/content-rollout\/release(-now)?$/, async (route) => {
     const body = route.request().postDataJSON() as { version: string };
     server.posts.push({ path: new URL(route.request().url()).pathname, body });
     const answer = server.answers.shift();
@@ -94,7 +94,7 @@ test("Administrator thấy tình hình, trạng thái từng bản, và phát h�
   await expect(dialog).toHaveCount(0);
   await expect(section(page).getByRole("status")).toHaveText("Đã phát hành Bộ nhận diện 1.2.0 tới mọi Máy.");
   await expect(row(page, "1.2.0")).toContainText("Đang phát hành");
-  expect(server.posts).toEqual([{ path: "/api/v1/content-releases", body: { version: "1.2.0", revision: 7, confirm_bad: false } }]);
+  expect(server.posts).toEqual([{ path: "/api/v1/content-rollout/release", body: { version: "1.2.0", revision: 7, confirm_bad: false } }]);
 });
 
 test("tình hình đổi giữa chừng thì tải lại rồi bấm; bản từng bị đánh dấu lỗi phải xác nhận thêm", async ({ page }) => {
@@ -135,7 +135,7 @@ test("Phát hành ngay bắt buộc ghi lý do, làm được bằng bàn phím"
   await dialog.getByLabel("Lý do").fill("  sửa gấp lỗi bắt nhầm  ");
   await dialog.getByLabel("Lý do").press("Enter");
   await expect(dialog).toHaveCount(0);
-  expect(server.posts).toEqual([{ path: "/api/v1/content-releases/release-now",
+  expect(server.posts).toEqual([{ path: "/api/v1/content-rollout/release-now",
     body: { version: "1.2.0", revision: 7, confirm_bad: false, reason: "sửa gấp lỗi bắt nhầm" } }]);
 });
 
