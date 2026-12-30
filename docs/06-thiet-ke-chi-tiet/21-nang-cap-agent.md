@@ -833,16 +833,17 @@ Gateway chỉ chuyển tiếp, lần lượt từng báo cáo trong vòng đọc
 
 ### 12.3 Dịch vụ mới: `agent_upgrade.proto`
 
-Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. Khối đầu là phần đã làm và `make proto-sync` so nó với `proto/`; khối thứ hai là phần còn lại.
+Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. `make proto-sync` so khối này với `proto/`.
 
 ```protobuf
-// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng, thử lại và khoá sau khôi phục chưa có ở đây.
+// 06.21: phiên bản Agent đích, tiến độ nâng cấp, tự ngừng và khoá sau khi khôi phục database. Bản gốc ở 06.21 mục 12.3.
 // Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_policy.proto";
 import "edr/internal/agentmanagement/v1/agent_presence.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 import "google/protobuf/timestamp.proto";
@@ -857,6 +858,15 @@ service AgentUpgradeService {
   // NOT_FOUND khi không có Máy, Máy đã đổi bản cài hoặc ngoài phạm vi; FAILED_PRECONDITION (UPGRADE_NOT_FAILED,
   // AGENT_VERSION_UNAVAILABLE).
   rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
+  // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
+  rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
+  // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
+  // (VERSION_NOT_HALTED) khi halt_id không còn mở.
+  rpc ResumeAgentVersion(ResumeAgentVersionRequest) returns (ResumeAgentVersionResponse);
+  // Mở khoá sau khi khôi phục database (mục 10.1). Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
+  // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
+  // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
+  rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
 }
 
 message ReportUpgradeRequest {
@@ -875,51 +885,8 @@ message ListAgentVersionsRequest {
 
 message ListAgentVersionsResponse {
   repeated AgentVersionSummary versions = 1; // Phiên bản cao nhất trước. Tối đa 10 bản trong kho cộng các bản đang ngừng.
-}
-
-// Tình hình của một phiên bản Agent.
-message AgentVersionSummary {
-  string version = 1; // Ba số.
-  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
-  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
-}
-
-// Lần ngừng đang mở.
-message AgentVersionHalt {
-  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
-  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
-  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
-  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
-}
-
-message RetryUpgradeRequest {
-  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
-  string machine_id = 2; // Máy đang xem.
-  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
-  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
-}
-
-message RetryUpgradeResponse {}
-```
-
-```protobuf
-// Phần chưa làm. Chép lên khối trên khi ticket 13 làm tới: lỗi theo Máy, ngừng, cho chạy tiếp, số đếm và khoá.
-
-import "edr/internal/agentmanagement/v1/agent_policy.proto";
-
-// Thêm vào service AgentUpgradeService.
-  // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
-  rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
-  // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
-  // (VERSION_NOT_HALTED) khi halt_id không còn mở.
-  rpc ResumeAgentVersion(ResumeAgentVersionRequest) returns (ResumeAgentVersionResponse);
-  // Mở khoá sau khi khôi phục database (mục 10.1). Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
-  // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
-  // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
-  rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
-
-// Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
+}
 
 // Khoá chung cho mọi việc nâng cấp Agent. Hai trường cuối chỉ có khi người xem mở được khoá.
 message AgentUpgradeLock {
@@ -940,13 +907,35 @@ message UnlockTarget {
   string blocked = 7; // halted hoặc package_missing: mở khoá rồi phiên bản này vẫn chưa đi, trừ Máy vừa bấm Thử lại. Rỗng khi không vướng gì khác.
 }
 
-// Thêm vào message AgentVersionSummary:
+// Tình hình của một phiên bản Agent.
+message AgentVersionSummary {
+  string version = 1; // Ba số.
+  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
   uint32 groups = 3; // Số nhóm trong phạm vi đang lấy làm đích.
   UpgradeCounts counts = 4; // Máy trong phạm vi có đích là phiên bản này.
   uint32 recent_failed = 5; // Bộ đếm tự ngừng: Máy lỗi trong 24 giờ, trên mọi nhóm.
   uint32 recent_tried = 6; // Bộ đếm tự ngừng: Máy đã có kết quả trong 24 giờ, trên mọi nhóm.
+  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
   google.protobuf.Timestamp resumed_at = 8; // Lần cho chạy tiếp gần nhất; vắng khi chưa có.
   string resumed_by_name = 9; // Người cho chạy tiếp lần đó.
+}
+
+// Lần ngừng đang mở.
+message AgentVersionHalt {
+  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
+  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
+  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
+  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
+}
+
+message RetryUpgradeRequest {
+  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
+  string machine_id = 2; // Máy đang xem.
+  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
+  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
+}
+
+message RetryUpgradeResponse {}
 
 message ListVersionFailuresRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
