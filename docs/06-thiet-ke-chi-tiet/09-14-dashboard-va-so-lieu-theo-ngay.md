@@ -191,13 +191,13 @@ CROSS JOIN LATERAL (SELECT CASE
 
 ### 3.5 Máy nợ gì, từ lúc nào
 
-**Đã chốt** (người dùng, 30/12/2026, Q45). Policy, bộ nhận diện và phiên bản Agent có cùng một dạng: server giao một thứ xuống, và Máy có hạn để lên. LLD này gọi thứ Máy chưa lên được là một **món nợ**. Máy có tối đa sáu món: bốn mục policy, bộ nhận diện, phiên bản Agent. Hạn đếm theo ba câu:
+**Đã chốt** (người dùng, 30/12/2026, Q45). Policy, bộ nhận diện và phiên bản Agent có cùng một dạng: server giao một thứ xuống, và Máy có hạn để lên. LLD này gọi thứ Máy chưa lên được là một **món nợ**. Máy có tối đa sáu món: bốn mục policy, bộ nhận diện, phiên bản Agent. Từ đây tới hết mục 3.7, **mốc** là giờ Máy bắt đầu nợ một món; 24 giờ, 3 ngày, 7 ngày gọi là **hạn**, và Administrator chỉnh chúng ở trang Mốc đánh giá Máy (mục 8). Hạn đếm theo ba câu:
 
 1. **Từ lúc Máy bắt đầu đi sau.** Có bản mới hơn trong lúc đó thì không đếm lại.
 2. **Tới lần cuối server thấy Máy**, không phải tới bây giờ. Máy đang bật mà kẹt thì bị tính; Máy tắt thì đồng hồ đứng lại.
 3. **Không đếm lúc server không cho Máy làm** (Đ2). Phiên bản đang bị ngừng, gói rời kho, bản duy nhất đang tạm dừng: Máy không nợ gì, và khi mở lại thì đếm từ đầu.
 
-| # | Tình huống, với mốc mặc định | Kết quả |
+| # | Tình huống, với hạn mặc định | Kết quả |
 | --- | --- | --- |
 | 1 | Máy online, bộ cập nhật hỏng; ngày nào cũng có bộ nhận diện mới | Không đạt sau 3 ngày |
 | 2 | Máy online, 10 ngày chưa áp danh sách chặn; một giờ trước có người sửa danh sách | Không đạt |
@@ -1260,7 +1260,7 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | [06.19](19-alert-management.md) | Mục 6.2, 6.3, 9.1: bộ lọc đối tượng, `under_group_id`, hai RPC mới, cách đếm ở mục 6.4, index `alert_new_oldest`, `plan_cache_mode`. Mục 20 và 25: `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` thành bắt buộc |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Mục 1.2 và 3: sáu tuyến mới, hành động `compliance_thresholds.write`, tham số mới của hai danh sách |
 | [04.3](../03-kien-truc-backend.md) | Mục 9.12 bước 2, 11.5, 12.2; dòng Hiện trạng của mục 9.14 và mục 18 khi có mã |
-| [GLOSSARY](../../GLOSSARY.md) | Thêm **Mốc đánh giá Máy**; **Số liệu theo ngày** nói rõ số riêng và đường đi |
+| [GLOSSARY](../../GLOSSARY.md) | Thêm **Mốc đánh giá Máy** và **Món nợ** (mục 3.5); **Số liệu theo ngày** nói rõ số riêng và đường đi |
 | `scripts/proto-sync.sh` | Khối `machine_compliance.proto` của mục 9.1 |
 | Ticket 26–30 | Bảng thứ hai ở mục 16 |
 
@@ -1308,13 +1308,13 @@ Ngày 30/12/2026. SQL và Protobuf trích thẳng từ tài liệu này bằng m
 | --- | --- | --- | --- |
 | Migration mục 3.5, 5.1 và 8 | Lên, xuống, lên lại; 19 thao tác theo quyền của role runtime; 5 dòng dữ liệu sai ràng buộc và một dòng đúng. Index ở mục 6.3: lên, xuống, lên lại trên 1 triệu cảnh báo | Đạt. Role runtime không xoá được dòng mốc nào; chỉ sửa được dấu nghi ngờ, không sửa được số đã ghi | 1, bắt được |
 | Sáu tiêu chí (3.4, 3.5) | 151 ca: ngay trước, đúng và ngay sau từng mốc; Agent Phase 1; ngừng, mở lại, khoá phiên bản; nâng cấp hỏng; gói rời kho và có lại; vượt trần, lỗi, không khai mục và các cách ghép của chúng; mốc trước lúc đăng ký, vào nhóm, khôi phục, ở từng món nợ; Máy tắt; giờ Gateway chạy nhanh; từng dòng của bảng ở mục 3.5 | Đạt | 35, bắt được cả |
-| Mốc theo thời gian (3.6, 3.7) | 19 kịch bản chạy bằng đúng bốn câu ở mục 3.6, mỗi kịch bản vài phút tới 30 ngày. Kết quả đọc trước và sau mỗi lượt quét so với nhau. Thêm: đích đổi mỗi ngày mà Agent luôn báo "đã áp dụng"; hai câu chạy tay ở mục 13 | Đạt. Lượt quét không làm đổi kết quả đọc lần nào | 10, bắt được cả |
+| Mốc theo thời gian (3.6, 3.7) | 27 kịch bản chạy bằng đúng bốn câu ở mục 3.6, mỗi kịch bản vài phút tới 30 ngày, phủ mọi dòng của hai bảng ở mục 3.7 trừ dòng hai đồng hồ lệch nhau. Kết quả đọc trước và sau mỗi lượt quét so với nhau. Thêm: đích đổi mỗi ngày mà Agent luôn báo "đã áp dụng"; hai câu chạy tay ở mục 13 | Đạt. Lượt quét không làm đổi kết quả đọc lần nào | 10, bắt được cả |
 | Chạy cùng lúc (3.6) | Máy đi kịp giữa câu 1 và câu 2; giữa lúc giao dịch mở và lúc khoá được; Máy bị khoá 2 giây; hai vòng quét trên 300 Máy; 15 giây trộn báo cáo, quét, chuyển 20 Máy một lần và đổi policy (7.366 báo cáo, 1.425 lượt quét) | Không mốc cũ nào bị ghi lại; vòng quét bỏ qua Máy bị khoá mà không chờ; đủ 300 mốc; không lỗi, không khoá chéo, thêm một lượt thì không còn gì để ghi | 3, bắt được cả: ghi kết quả của câu 1; `REPEATABLE READ`; bỏ `SKIP LOCKED` |
 | Đoạn bộ nhận diện (3.3) | Dùng thẳng hai hằng của ticket 16, đúng sai của chúng đã có bài ở ticket đó. Ở đây chỉ kiểm việc ghép: biên dịch, và mọi bài ở trên chạy qua chúng | Đạt | — |
 | Con số và danh sách về Máy (4, 7) | 34 con số × 4 người xem: toàn bộ, chọn nhóm lớn, chỉ được cấp nửa số nhóm con, cả hai; 10.000 Máy, có đủ ba kết quả ở cả ba tiêu chí của Q45 | Không lệch số nào | 2, bắt được cả |
 | Trang Máy (7) | Câu chọn trang trước so với câu ghép thẳng, với `machineColumns` thật, đi hết 10.000 Máy; 300 Máy trùng ba tên vắt qua nhiều trang | Cùng dòng, cùng thứ tự, từng cột; mọi vi phạm có `since` | 3, bắt được cả: thiếu `upgradeRetryJoin` thì PostgreSQL báo thiếu bảng `vr`; bỏ `machine_id` khỏi thứ tự; bỏ `ORDER BY` ngoài cùng, chỉ đỏ khi tắt `enable_nestloop` |
-| Số liệu theo ngày (5) | Mọi dòng của bảng 5.3 trừ mất điện; 8 tiến trình cùng ghi và cùng thay một dòng giả; đồng hồ lùi về ngày mới nhất, sửa trước và sau nửa đêm; đồng hồ nhảy qua nửa đêm rồi sửa ngay; đồng hồ về năm 2020 rồi sửa; giới hạn 1, 2, 3 và 5; dời nhóm; người xem bị giới hạn; ngày thiếu; xoá sau 365 ngày | Đạt | 16, bắt được cả |
-| Mọi sự cố đồng hồ đơn lẻ (5.3) | Mô hình của câu 0, 1, 2, khớp SQL ở 1.500 lượt giờ ngẫu nhiên. 4.992 sự cố: lệch 1 giờ tới 10 ngày, kéo dài 10 phút tới 50 giờ. Thêm 1.056 sự cố dưới một giờ, xét từng phút | Không ngày nào trống khi đồng hồ có lúc chỉ vào khoảng 03:00–24:00 của ngày đó. Không ngày nào lệch quá quãng đồng hồ sai. Trong 1.056 sự cố ngắn chỉ 4 cái để lại số lệch, nhiều nhất 3 giờ, đều vì giờ được sửa sau nửa đêm | So với bản không có câu 0: sự cố ngắn để lại số lệch tới 20 giờ |
+| Số liệu theo ngày (5) | Mọi dòng của bảng 5.3 trừ mất điện; 8 tiến trình cùng ghi và cùng thay một dòng giả; đồng hồ lùi về ngày mới nhất, sửa trước và sau nửa đêm; đồng hồ nhảy qua nửa đêm rồi sửa ngay; đồng hồ về năm 2020 rồi sửa; giới hạn 1, 2, 3 và 5; dời nhóm; người xem bị giới hạn; ngày thiếu; xoá sau 365 ngày | Đạt | 17, bắt được cả |
+| Mọi sự cố đồng hồ đơn lẻ (5.3) | Mô hình của câu 0, 1, 2, khớp SQL ở 1.500 lượt giờ ngẫu nhiên, chạy lại sau vòng 3. 4.992 sự cố: lệch 1 giờ tới 10 ngày, kéo dài 10 phút tới 50 giờ. Thêm 1.056 sự cố dưới một giờ, xét từng phút | Không ngày nào trống khi đồng hồ có lúc chỉ vào khoảng 03:00–24:00 của ngày đó. Không ngày nào lệch quá quãng đồng hồ sai. Trong 1.056 sự cố ngắn chỉ 4 cái để lại số lệch, nhiều nhất 3 giờ, đều vì giờ được sửa sau nửa đêm | So với bản không có câu 0: sự cố ngắn để lại số lệch tới 20 giờ |
 | Bung nhóm (6.1) | 41 nhóm, có nhóm đã xoá; nhóm chưa kịp chép; cây hỏng có vòng | Đạt | 2, bắt được cả |
 | Đối tượng (6.2) và danh sách mở ra | 4.000 cảnh báo ngẫu nhiên, 3 bộ dữ liệu, có mọi cách viết tài khoản hệ thống; 7 người xem × 5 cách chọn nhóm × 4 khoảng; so với phép đếm viết lại bằng Python | Đúng mười đối tượng, đúng số Máy, đúng số cảnh báo | 9, bắt được cả |
 | Trần 100.000 (6.2) | Trần thu nhỏ: thiếu một, vừa đủ, thừa một. Trên 1 triệu cảnh báo: trần thật giữ lại đúng 100.000, và 40 dòng xếp hạng đều bằng danh sách mở ra | Đạt | 3, bắt được cả |
@@ -1422,7 +1422,7 @@ Bảng `compliance_day_group` với 365 ngày × 1.000 nhóm có 365.000 dòng, 
 - Mất điện giữa giao dịch (60 giây rồi nhả khoá) và nâng cấp từ bản cũ (mục 9.4): cần lab.
 - Dashboard ảnh hưởng thế nào tới việc nhận tin của Agent khi chạy cùng lúc (ca kiểm 22).
 - Vòng quét mốc và ba chỗ Agent báo: mới chạy các câu SQL theo đúng thứ tự của mục 3.6, từ một script. Mã Go gọi chúng, ba số đo và việc bỏ lượt khi đồng hồ lệch chưa có (ca kiểm 38, 41).
-- Mô phỏng ngẫu nhiên nhiều tuần cho mốc, so SQL với một mô hình viết riêng: **chưa chạy**. Các kịch bản ở mục 3.7 là do người viết nghĩ ra, nên tình huống không ai nghĩ tới thì chưa được thử. Ticket 26 nên có một bài như vậy.
+- Mô phỏng ngẫu nhiên nhiều tuần cho mốc, so SQL với một mô hình viết riêng: **chưa chạy**. 27 kịch bản đã chạy là do người viết nghĩ ra, nên tình huống không ai nghĩ tới thì chưa được thử. Ticket 26 nên có một bài như vậy.
 - 10.000 Máy cùng mở phiên trong lúc đều đang có mốc.
 - Alert Management từ chối khởi động khi thiếu địa chỉ Agent Management (ca kiểm 32), và Gateway so lại từng Máy với bộ lọc (ca kiểm 26).
 - Cây nhóm và kiểu người xem trong số đo là dữ liệu tự sinh, không phải của tổ chức thật.
