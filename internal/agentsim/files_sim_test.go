@@ -172,8 +172,9 @@ func TestFileCommandsAgainstRunningSession(t *testing.T) {
 	}()
 	go func() { done <- Main(ctx, []string{"session"}, stdout) }()
 	hello := receive(t, hellos)
-	require.Len(t, hello.GetPolicySections(), 4)
+	require.Len(t, hello.GetPolicySections(), 5)
 	require.Contains(t, hello.GetSupportedCommands(), uplinkv1.CommandKind_COMMAND_KIND_RESTORE)
+	require.Equal(t, "program version=1.0.0 slot=a trial=false", receive(t, lines))
 	seen := receive(t, lines) + "\n" + receive(t, lines)
 	require.Contains(t, seen, "policy-list section=app_blocks ", "script của lab đếm các dòng policy của lịch quét")
 

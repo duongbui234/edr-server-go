@@ -72,14 +72,16 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 	defer release() // Sau cùng: mất dấu này là lệnh uninstall bắt đầu xoá tệp.
 	holdCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	if cfg.Upgrade != nil {
+		cfg.upgrader = newUpgrader(ctx, cfg, id, st) // Trước mọi goroutine đọc cfg.
+	}
 	var watching sync.WaitGroup
 	watching.Go(func() {
 		if err := st.watchInstall(holdCtx, cfg.clock(), id.AgentID); err != nil {
 			stop(err)
 		}
 	})
-	if cfg.Upgrade != nil {
-		cfg.upgrader = newUpgrader(ctx, cfg, id, st)
+	if cfg.upgrader != nil {
 		// Tải và cài chạy tiếp qua các lần mất phiên nên sống theo Hold, không theo phiên.
 		watching.Go(func() {
 			if err := cfg.upgrader.run(holdCtx); err != nil {

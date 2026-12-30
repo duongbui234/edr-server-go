@@ -84,6 +84,17 @@ func openUpgradeDisk(stateFile string) (*upgradeDisk, error) {
 	return &upgradeDisk{dir: dir, root: root}, nil
 }
 
+// viewUpgradeDisk mở thư mục nâng cấp cạnh stateFile để đọc, không tạo gì. Phía gọi gọi close. Trả lỗi bọc fs.ErrNotExist khi
+// Máy chưa có thư mục đó, hoặc lỗi của đĩa.
+func viewUpgradeDisk(stateFile string) (*upgradeDisk, error) {
+	dir := stateFile + upgradeDirSuffix
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("mở thư mục nâng cấp: %w", err)
+	}
+	return &upgradeDisk{dir: dir, root: root}, nil
+}
+
 // close đóng tay cầm thư mục. Không còn gì chờ ghi: mọi tệp đã đóng và báo lỗi riêng.
 func (d *upgradeDisk) close() { _ = d.root.Close() }
 

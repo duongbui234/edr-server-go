@@ -171,14 +171,19 @@ func protectStateFiles(path string) error {
 //
 // Trả lỗi khi một tệp hay thư mục nâng cấp có mà không xoá được; không có thì bỏ qua.
 func RemoveState(path string) error {
+	// Thư mục nâng cấp đi trước, và active đi đầu tiên: chết giữa chừng thì dấu "đang gỡ" trong tệp trạng thái còn đó để gỡ
+	// tiếp, và bộ khởi động không gặp một ngăn mất nửa. Xoá sau thì bản cài mới chạy tiếp chương trình của bản cài cũ.
+	upgrade := path + upgradeDirSuffix
+	if err := os.Remove(filepath.Join(upgrade, activeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
+	}
+	if err := os.RemoveAll(upgrade); err != nil {
+		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
+	}
 	for _, suffix := range stateFileSuffixes {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("xoá trạng thái: %w", err)
 		}
-	}
-	// Hai ngăn chương trình, gói đã tải và tệp tiến độ: bản cài mới bắt đầu lại từ phiên bản của bộ cài.
-	if err := os.RemoveAll(path + upgradeDirSuffix); err != nil {
-		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
 	}
 	return nil
 }

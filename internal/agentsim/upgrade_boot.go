@@ -192,14 +192,13 @@ func (d *upgradeDisk) readProgram(slot slotName) (packagecontract.Version, progr
 //
 // Trả first khi Máy chưa có ngăn nào; lỗi khi có ngăn mà đọc không được.
 func InstalledVersion(stateFile string, first packagecontract.Version) (packagecontract.Version, error) {
-	root, err := os.OpenRoot(stateFile + upgradeDirSuffix)
+	disk, err := viewUpgradeDisk(stateFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return first, nil
 	}
 	if err != nil {
-		return packagecontract.Version{}, fmt.Errorf("mở thư mục nâng cấp: %w", err)
+		return packagecontract.Version{}, err
 	}
-	disk := &upgradeDisk{dir: stateFile + upgradeDirSuffix, root: root}
 	defer disk.close()
 	var active activeSlot
 	found, err := disk.read(activeFile, &active)
@@ -225,7 +224,10 @@ func (p *Program) Stop() error {
 		return nil
 	}
 	log.UncleanStarts--
-	return p.disk.write(trialFile, log)
+	if err := p.disk.write(trialFile, log); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil // Lệnh uninstall vừa xoá thư mục: Agent không còn, sổ cũng không cần nữa.
 }
 
 // abandon đóng thư mục mà không ghi dấu dừng sạch, như tiến trình bị giết.
