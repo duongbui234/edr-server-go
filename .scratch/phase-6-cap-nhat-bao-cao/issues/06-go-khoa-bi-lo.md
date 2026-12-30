@@ -25,4 +25,6 @@
 
 Tiêu chí cuối xong cùng ticket 22: vòng báo gói luật gửi `Importer.TrustedRuleKeys` ở mọi lượt. `TestRemovedRuleKeyBlocksWaitingPackages` ở `test/integration/updateservice/rule_sync_test.go` xoá tệp khoá, khởi động lại Update Service, rồi thấy Detection engine từ chối áp dụng.
 
-Chưa chạy trên container thật, vì lab trên máy này đang được dùng cho việc khác: gỡ khoá khỏi `package-keys/public/`, khởi động lại Update Service, rồi để `agent-sim fetch-package` tải lại.
+**Chạy trên lab (30/12/2026), nhánh `phase6/t07-xoa-goi`, project `edr-p6`:** gỡ tệp khoá khỏi `package-keys/public/agent/` rồi khởi động lại container Update Service. Lần đầu trang trả lời, gói đã ghi "Khoá đã gỡ" và Agent nhận 404; gói rời danh mục của Agent Management; nhập gói ký bằng khoá đó bị từ chối với `PACKAGE_SIGNATURE`. Đặt lại khoá thì gói dùng được, trở lại danh mục và Agent tải được. Kiểm toán có đúng một `package.lock` và một `package.unlock`. Kiểm bằng một script tạm, không nằm trong `lab-smoke`.
+
+Thử lại tay thì phải cho `agent-sim` một bản khoá công khai riêng qua `EDR_AGENT_SIM_PACKAGE_KEYS_DIR`. Trong Compose nó gắn chung thư mục khoá với server, nên gỡ khoá là nó tự từ chối trước khi hỏi Gateway, và không thấy được 404.
