@@ -182,17 +182,22 @@ func (m *contentMachine) downloaded(version string) (files int) {
 	}
 }
 
-// cutUploadError là dòng ERROR mà đường nhận lô (có từ Phase 2) ghi khi Agent ngắt đúng lúc một lô đang được ghi nhận:
-// lời gọi bị huỷ, giao dịch dở dang, và đường đó không phân biệt "bị huỷ" với "PostgreSQL hỏng".
-const cutUploadError = "tiến độ nhận tạm thời không sẵn sàng"
+// Các bài trong tệp này tắt hay giết Agent giả lập giữa chừng, nên một lời gọi đang chạy ở server có thể bị huỷ. Vài đường có từ
+// trước (nhận lô, áp policy) ghi việc đó thành ERROR; dòng nào xuất hiện thì tuỳ thời điểm.
+const (
+	// cutCallCause là phần lỗi mà một lời gọi bị huỷ để lại trong log.
+	cutCallCause = "context canceled"
+	// cutUploadError là dòng của đường nhận lô (Phase 2): nó không ghi nguyên nhân, và không phân biệt "bị huỷ" với "PostgreSQL hỏng".
+	cutUploadError = "tiến độ nhận tạm thời không sẵn sàng"
+)
 
-// requireNoErrorsBesidesCutUploads giống requireNoErrors nhưng bỏ qua đúng dòng cutUploadError. Các bài trong tệp này tắt hay
-// giết Agent giả lập giữa chừng nên dòng đó xuất hiện hay không tuỳ thời điểm; mọi dòng ERROR khác vẫn làm bài đỏ.
-func (m *contentMachine) requireNoErrorsBesidesCutUploads() {
+// requireNoErrorsBesidesCutCalls giống requireNoErrors nhưng bỏ qua hai dạng dòng ở trên. Mọi dòng ERROR khác, gồm câu bị
+// PostgreSQL từ chối, vẫn làm bài đỏ.
+func (m *contentMachine) requireNoErrorsBesidesCutCalls() {
 	m.t.Helper()
-	var other []string // Các dòng ERROR không phải do ngắt lô; bài yêu cầu danh sách này rỗng.
+	var other []string // Các dòng ERROR không do ngắt Agent; bài yêu cầu danh sách này rỗng.
 	for line := range strings.Lines(m.errors.String()) {
-		if !strings.Contains(line, cutUploadError) {
+		if !strings.Contains(line, cutCallCause) && !strings.Contains(line, cutUploadError) {
 			other = append(other, line)
 		}
 	}
@@ -235,7 +240,7 @@ func TestAgentLoadsReleasedContent(t *testing.T) {
 	require.EqualValues(t, 1, m.rollout().GetReleased().GetFailed())
 	stop()
 	m.requireSoundContent()
-	m.requireNoErrorsBesidesCutUploads()
+	m.requireNoErrorsBesidesCutCalls()
 }
 
 // TestContentThatKillsTheAgentShowsOnTheMachinePage (ca 63, 83): bản làm Agent chết mỗi lần nạp. Sau ba lần, Agent ở lại bản cũ,
@@ -256,7 +261,7 @@ func TestContentThatKillsTheAgentShowsOnTheMachinePage(t *testing.T) {
 	require.EqualValues(t, 1, m.rollout().GetReleased().GetNotRetrying(), "Máy không tự thử lại bản này")
 	stop()
 	m.requireSoundContent()
-	m.requireNoErrorsBesidesCutUploads()
+	m.requireNoErrorsBesidesCutCalls()
 }
 
 // TestOldAgentIsShownAsUnsupportedFromItsFirstSession: Agent bản cũ không khai mục bộ nhận diện thì không nhận gì, và trang ghi
@@ -271,5 +276,5 @@ func TestOldAgentIsShownAsUnsupportedFromItsFirstSession(t *testing.T) {
 	require.Eventually(t, func() bool { return m.content().GetState() == contract.ContentUnsupported }, sessionTimeout, 50*time.Millisecond)
 	stop()
 	require.Zero(t, m.count(`SELECT count(*) FROM content_load`))
-	m.requireNoErrorsBesidesCutUploads()
+	m.requireNoErrorsBesidesCutCalls()
 }
