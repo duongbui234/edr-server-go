@@ -93,11 +93,11 @@ type Options struct {
 	HeartbeatInterval time.Duration
 	// AgentManagementTimeout: hạn chờ mỗi lời gọi của phiên tới Agent
 	// Management: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối
-	// soát phiên, FetchCommands, FetchPolicy, ReportPolicy, ReportUpgrade và RPC mã
-	// gỡ. Quá hạn khi mở phiên thì agent nhận SessionClosed SERVER_UNAVAILABLE; khi
+	// soát phiên, FetchCommands, FetchPolicy, ReportPolicy, ReportUpgrade,
+	// RequestContentLoad và RPC mã gỡ. Quá hạn khi mở phiên thì agent nhận SessionClosed SERVER_UNAVAILABLE; khi
 	// giữ chỗ thì lô nhận RETRY_LATER; khi lấy lệnh, lấy policy hay chuyển báo cáo
 	// policy thì chỉ ghi log, lần đối chiếu sau hỏi lại; khi chuyển báo cáo nâng cấp
-	// thì cũng chỉ ghi log, Agent tự hỏi lại.
+	// hay lời xin nạp bộ nhận diện thì cũng chỉ ghi log, Agent tự hỏi lại.
 	AgentManagementTimeout time.Duration
 	// InstanceID: ID riêng của tiến trình Gateway, gửi trong OpenSessionRequest
 	// để nhận ra tiến trình giữ stream (06.1).
@@ -142,8 +142,9 @@ type Options struct {
 	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total,
 	// edr_agent_gateway_command_result_throttled_total,
 	// edr_agent_gateway_scan_throttled_total,
-	// edr_agent_gateway_policy_report_throttled_total và
-	// edr_agent_gateway_upgrade_report_throttled_total. nil thì các bộ đếm vẫn chạy
+	// edr_agent_gateway_policy_report_throttled_total,
+	// edr_agent_gateway_upgrade_report_throttled_total và
+	// edr_agent_gateway_content_load_throttled_total. nil thì các bộ đếm vẫn chạy
 	// nhưng không được xuất (test không đọc /metrics).
 	Metrics prometheus.Registerer
 	// Log: logger của service.
@@ -232,6 +233,7 @@ func NewServer(opts Options) *http.Server {
 		commands:    amv1.NewAgentCommandServiceClient(opts.AgentManagement), // Lấy lệnh, cùng kết nối mTLS.
 		policies:    amv1.NewAgentPolicyServiceClient(opts.AgentManagement),  // Lấy policy và chuyển báo cáo, như trên.
 		upgrades:    amv1.NewAgentUpgradeServiceClient(opts.AgentManagement), // Hỏi thay Agent trước khi nâng cấp, như trên.
+		contents:    amv1.NewAgentContentServiceClient(opts.AgentManagement), // Hỏi thay Agent trước khi nạp bộ nhận diện, như trên.
 		heartbeat:   opts.HeartbeatInterval,
 		amTimeout:   opts.AgentManagementTimeout, // Hạn của mọi lời gọi tới Agent Management.
 		instanceID:  opts.InstanceID,
@@ -259,6 +261,10 @@ func NewServer(opts Options) *http.Server {
 		upgradeReportLimit: newUpgradeReportLimiter(time.Now),
 		upgradeReportThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_upgrade_report_throttled_total",
 			"Số báo cáo nâng cấp bị bỏ vì một Agent gửi quá 60 báo cáo mỗi phút. Agent không được trả lời nên giữ bản đang chạy và tự hỏi lại."),
+		// Trần lời xin nạp bộ nhận diện của từng Agent, cùng cách đếm.
+		contentLoadLimit: newContentLoadLimiter(time.Now),
+		contentLoadThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_content_load_throttled_total",
+			"Số lời xin nạp bộ nhận diện bị bỏ vì một Agent gửi quá 6 lời xin mỗi phút. Agent không được trả lời nên chạy tiếp bộ đang dùng và tự hỏi lại."),
 		busTimeout: opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
 		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
 		// của mọi phiên trên bản Gateway này.
