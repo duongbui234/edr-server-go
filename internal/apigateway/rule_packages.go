@@ -1,6 +1,6 @@
 package apigateway
 
-// Các tuyến của thẻ Gói luật (06.16 mục 24.3): xem các gói Detection engine đang giữ, xem trước và áp dụng một gói.
+// Các tuyến của thẻ Gói luật (06.16 mục 24.3): xem các gói Detection engine đang giữ, xem trước, áp dụng và gỡ một gói.
 // Identity & Access đã kiểm vai trò, Origin và CSRF trước khi tới đây; Detection engine kiểm lại vai trò
 // Administrator và phạm vi toàn bộ nhóm, rồi ghi kiểm toán.
 
@@ -27,12 +27,13 @@ func WithRulePackages(client dev1.RulePackageAdminServiceClient) Option {
 	return func(g *gateway) { g.rulePackages = client }
 }
 
-// registerRulePackages nối ba tuyến gói luật với hành động mà Identity & Access phải trả về cho đúng mẫu tuyến đó.
+// registerRulePackages nối bốn tuyến gói luật với hành động mà Identity & Access phải trả về cho đúng mẫu tuyến đó.
 // Quyền là của kho gói (packages.*), không phải rules.*: SOC Analyst viết được luật nhưng không áp dụng được gói.
 func (g *gateway) registerRulePackages() {
 	g.protected(http.MethodGet, rules.RulePackagesPath, packages.PackagesRead, g.withRulePackages(g.listRulePackages))
 	g.protected(http.MethodGet, rules.RulePackagePreviewPath, packages.PackagesRead, g.withRulePackages(g.previewRulePackage))
 	g.protected(http.MethodPost, rules.RulePackageApplyPath, packages.PackagesWrite, g.withRulePackages(g.applyRulePackage))
+	g.protected(http.MethodPost, rules.RulePackageRemovePath, packages.PackagesWrite, g.withRulePackages(g.removeRulePackage))
 }
 
 // withRulePackages chỉ gọi next khi Gateway đã được gắn client; chưa gắn thì trả 503, sau Check như withRules.
@@ -180,6 +181,32 @@ func (g *gateway) applyRulePackage(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"package": one})
+}
+
+// removeRulePackage gỡ một gói ở tình trạng bất kỳ và trả số luật vừa bị Tạm dừng. expected_state trong thân là tình
+// trạng người gỡ đang thấy: gói đã đổi tình trạng thì không gỡ.
+//
+// Lỗi: 400; 403; 404; 409 RULE_PACKAGE_CHANGED; 503. Như áp dụng, 503 không có nghĩa là chưa gỡ. Tham số như
+// listRulePackages.
+func (g *gateway) removeRulePackage(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := r.PathValue("package_id")
+	var in struct {
+		ExpectedState string `json:"expected_state"` // pending, rejected hoặc applied.
+	}
+	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
+	if err != nil || contentType != "application/json" || r.URL.RawQuery != "" || uuid.Validate(id) != nil || !readJSON(w, r, &in) ||
+		rules.RulePackageState(in.ExpectedState) == dev1.RulePackageState_RULE_PACKAGE_STATE_UNSPECIFIED {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rulePackages.RemoveRulePackage(r.Context(), &dev1.RemoveRulePackageRequest{
+		Actor: adminActor(actor), PackageId: id, ExpectedState: rules.RulePackageState(in.ExpectedState),
+	})
+	if err != nil {
+		writeRulePackageError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paused": out.GetPaused()})
 }
 
 // publicRulePackage đổi một gói sang khuôn REST. Trả false khi gặp tình trạng Gateway chưa biết, tức Detection engine

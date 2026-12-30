@@ -16,6 +16,8 @@ const (
 	RulePackagePreviewPath = RulePackagesPath + "/{package_id}/preview"
 	// RulePackageApplyPath: tuyến REST áp dụng đúng bản đã xem trước (POST), chuyển sang ApplyRulePackage.
 	RulePackageApplyPath = RulePackagesPath + "/{package_id}/apply"
+	// RulePackageRemovePath: tuyến REST gỡ một gói ở tình trạng bất kỳ (POST), chuyển sang RemoveRulePackage.
+	RulePackageRemovePath = RulePackagesPath + "/{package_id}/remove"
 )
 
 // Mã lỗi của các RPC gói luật, đi trong ErrorInfo rồi tới console.
@@ -67,6 +69,7 @@ func MaxRulesFile() int64 { return packagecontract.MaxContentBytes(packagecontra
 const (
 	ApplyRulePackageTimeout   = 45 * time.Second // Áp dụng: gói 2.000 luật khoảng 3 giây, phần còn lại cho máy đang bận.
 	PreviewRulePackageTimeout = 15 * time.Second // Xem trước, kể cả lúc chờ chỗ đọc tệp.
+	RemoveRulePackageTimeout  = 15 * time.Second // Gỡ: tạm dừng tới 2.000 luật trong một giao dịch.
 	SyncRulePackagesTimeout   = 5 * time.Second  // Update Service báo danh sách.
 	PutRulePackageTimeout     = 30 * time.Second // Update Service giao trọn một tệp.
 )
