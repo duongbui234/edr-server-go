@@ -73,6 +73,30 @@ func TestLoadReportDownloadPasses(t *testing.T) {
 	require.Contains(t, r.Markdown, "| 27 Mbit/s | 1 | 1 | 1/3 | 1 | 0 |", "200 MB trong 60 giây; mẫu hỏng không tính")
 }
 
+// Một phần mười số lô phải chờ một giây rồi gửi lại, ở cả lúc tải đều lẫn lúc tải gói. p95 từ lần gửi đầu khi đó là
+// khoảng chờ ấy ở cả hai quãng, nên phép kiểm Q35 đạt dù lần gửi được nhận đã chậm gấp ba. Báo cáo phải cho thấy cả hai.
+func TestLoadReportDownloadShowsWhatResendsHide(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("agent,ack_ms,elapsed_us,first_seq,records,first_elapsed_us\n")
+	for i := range 900 { // Mỗi giây một Ack từ giây 1; giao gói ở giây 60, Agent cuối xong ở giây 120.
+		at, ms := 1_001_000+i*1000, 100
+		if at >= 1_060_000 && at <= 1_120_000 {
+			ms = 300
+		}
+		first := ms
+		if i%10 == 0 { // Lô này bị trả RETRY_LATER một lần rồi mới được nhận.
+			first += 1000
+		}
+		fmt.Fprintf(&b, "%d,%d,%d,1,1,%d\n", 1+i%2, at, ms*1000, first*1000)
+	}
+	r := downloadReport(t, map[string]string{"all/acks.csv": b.String()})
+	require.Equal(t, "1.18 lần: 1300 ms so với 1100 ms", check(t, r, checkDownloadAck).Value)
+	require.True(t, check(t, r, checkDownloadAck).Pass)
+	require.Contains(t, r.Markdown, "| Tải đều | 59 | 100 ms | 100 ms | 100 ms | 100 ms |")
+	require.Contains(t, r.Markdown, "| Cả nhóm tải | 61 | 300 ms | 300 ms | 300 ms | 300 ms |")
+	require.Contains(t, r.Markdown, "Lô phải gửi lại: tải đều 10.2%, cả nhóm tải 9.8%, sau đó 10.0%.")
+}
+
 // Mỗi phép kiểm của bài download không đạt được một mình.
 func TestLoadReportDownloadFails(t *testing.T) {
 	rows := func(second string) map[string]string {

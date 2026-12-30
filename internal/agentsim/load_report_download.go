@@ -81,6 +81,30 @@ func (in *loadReportInput) addGatewayDownloads(f []string) error {
 	return nil
 }
 
+// ackSpan gom Ack của một quãng trong bài: tải đều, cả nhóm tải, hay sau đó.
+type ackSpan struct {
+	first  []float64 // Mili giây từ lần gửi đầu của lô tới Ack; phép kiểm dùng số này (kế hoạch Q33).
+	last   []float64 // Mili giây từ lần gửi được nhận tới Ack, không gồm thời gian chờ để gửi lại.
+	resent int       // Số lô phải gửi hơn một lần, thường vì Gateway đang xử lý đủ 64 lô và trả RETRY_LATER.
+}
+
+// add ghi thêm một Ack vào quãng.
+func (s *ackSpan) add(a reportAck) {
+	s.first = append(s.first, float64(a.first)/float64(time.Millisecond))
+	s.last = append(s.last, float64(a.elapsed)/float64(time.Millisecond))
+	if a.first > a.elapsed { // Hai số chỉ khác nhau khi lô đã gửi lại.
+		s.resent++
+	}
+}
+
+// resentShare trả tỉ lệ lô phải gửi lại của quãng, dạng "11.4%"; "-" khi quãng không có Ack nào.
+func (s *ackSpan) resentShare() string {
+	if len(s.first) == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f%%", 100*float64(s.resent)/float64(len(s.first)))
+}
+
 // analyzeDownload thêm ba phép kiểm của bài download qua add và trả phần báo cáo riêng của nó.
 //
 // Tham số:
@@ -124,20 +148,19 @@ func analyzeDownload(in loadReportInput, w loadWindow, add func(name, value stri
 	if !all {
 		until = w.end
 	}
-	var before, during, after []float64
+	var before, during, after ackSpan
 	for _, a := range in.acks {
-		ms := float64(a.first) / float64(time.Millisecond)
 		switch {
 		case a.at < w.start || a.at > w.end:
 		case a.at < given:
-			before = append(before, ms)
+			before.add(a)
 		case a.at <= until:
-			during = append(during, ms)
+			during.add(a)
 		default:
-			after = append(after, ms)
+			after.add(a)
 		}
 	}
-	quiet, busyAck := newDist(before), newDist(during)
+	quiet, busyAck := newDist(before.first), newDist(during.first)
 	if len(quiet) > 0 && len(busyAck) > 0 {
 		ratio := busyAck.p(0.95) / quiet.p(0.95)
 		add(checkNameDownloadAck, fmt.Sprintf("%.2f lần: %s so với %s", ratio, fmtMS(busyAck.p(0.95)), fmtMS(quiet.p(0.95))), ratio <= downloadAckRatio)
@@ -174,7 +197,13 @@ func analyzeDownload(in loadReportInput, w loadWindow, add func(name, value stri
 	b.WriteString("| Ack từ lần gửi đầu | Số lô | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
 	writeDist(&b, "Tải đều, trước khi giao gói", quiet, fmtMS)
 	writeDist(&b, "Từ lúc giao gói tới Agent cuối tải xong", busyAck, fmtMS)
-	writeDist(&b, "Sau khi mọi Agent tải xong", newDist(after), fmtMS)
+	writeDist(&b, "Sau khi mọi Agent tải xong", newDist(after.first), fmtMS)
+	b.WriteString("\n| Ack của lần gửi được nhận | Số lô | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
+	writeDist(&b, "Tải đều", newDist(before.last), fmtMS)
+	writeDist(&b, "Cả nhóm tải", newDist(during.last), fmtMS)
+	writeDist(&b, "Sau đó", newDist(after.last), fmtMS)
+	fmt.Fprintf(&b, "\nLô phải gửi lại: tải đều %s, cả nhóm tải %s, sau đó %s. Quá 5%% thì p95 của bảng trên là một giây chờ gửi lại chứ không phải tốc độ của Gateway; khi đó phần chậm do tải gói chỉ thấy được ở bảng dưới.\n",
+		before.resentShare(), during.resentShare(), after.resentShare())
 	b.WriteString("\n| Mỗi Agent | Số Agent | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
 	writeDist(&b, "Từ yêu cầu đầu tiên tới lúc đủ gói", newDist(took), fmtSec)
 	writeDist(&b, "Trong đó chờ Retry-After", newDist(waited), fmtSec)
