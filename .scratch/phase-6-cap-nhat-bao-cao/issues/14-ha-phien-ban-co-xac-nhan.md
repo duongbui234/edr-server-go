@@ -2,7 +2,7 @@
 
 **What to build:** Administrator đưa nhóm Kế toán từ 1.1 về 1.0 sau khi xác nhận. Không có xác nhận đó thì không Máy nào tự hạ, dù bị chuyển nhóm hay server khôi phục từ bản sao cũ. Xem [spec Phase 6](../spec.md), nhu cầu 28–30, và [06.21 mục 10](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database).
 
-**Blocked by:** [10 · KT-05 tự lên phiên bản mới](10-kt-05-len-phien-ban-moi.md), [12 · Bản lỗi tự quay về bản cũ](12-ban-loi-tu-quay-ve.md)
+**Blocked by:** [10 · KT-05 tự lên phiên bản mới](10-kt-05-len-phien-ban-moi.md), [12 · Bản lỗi tự quay về bản cũ](12-ban-loi-tu-quay-ve.md), [13 · Server tự ngừng một phiên bản lỗi](13-tu-ngung-phien-ban-loi.md)
 
 **Status:** ready-for-agent
 

@@ -16,4 +16,4 @@
 - [ ] Máy bắt đầu cài rồi im lặng 30 phút thì tính là Lỗi. Không chắc Máy khác có nối mới vào được không thì đợi tới 2 giờ (Q38, 06.21 Đ4).
 - [ ] Máy nối lại thì sửa theo kết quả thật. Server hay database dừng, hoặc chứng chỉ Gateway hết hạn 40 phút, thì không Máy nào bị tính oan. Bản làm im mọi Máy lúc nửa đêm vẫn bị tính.
 - [ ] Thử lại cho một Máy không làm các Máy khác tải lại. Quyền mới `agents.retry_upgrade`: Administrator có Máy trong phạm vi. Có kiểm toán.
-- [ ] Lệnh `command restored` đưa các lần nâng cấp đang dở hay đã xong về Đang chờ. Phần khoá sau khôi phục của lệnh này ở ticket 13.
+- [ ] Lệnh `command restored` đưa các lần nâng cấp đang dở hay đã xong về Đang chờ, và bỏ mọi kết quả cũ khỏi bộ đếm (`counted = false`). Phần khoá sau khôi phục của lệnh này ở ticket 13.

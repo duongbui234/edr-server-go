@@ -9,7 +9,7 @@
 Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) mục 26, 27 và ca G18 ở mục 28.
 
 - [ ] `make lab-upgrade` nâng theo đúng thứ tự trong các LLD: mọi thứ cũ vẫn chạy ở từng bước. Agent cũ hiện "Agent chưa hỗ trợ" và "Chưa biết".
-- [ ] Đã thử đường lùi.
+- [ ] Đã thử đường lùi. Khôi phục Agent Management trong lúc đang lùi rồi nâng lại: mọi việc nâng cấp Agent vẫn bị khoá (06.21 mục 10.1).
 - [ ] `scripts/lab-restore.sh` có Update Service và Report Service. Khôi phục từng database: kho gói khớp lại, không Máy nào tự hạ phiên bản, bộ nhận diện không lùi.
 - [ ] Khôi phục Agent Management xong thì mọi việc nâng cấp Agent bị khoá tới khi Administrator mở (Q37, [06.21 mục 10.1](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database)). Khôi phục về lúc đích còn cao hơn: Máy vừa hạ đứng yên trong lúc khoá; sửa lại đích rồi mở thì không Máy nào lên, không sửa mà mở thì Máy lên lại, không Máy nào bị ghi Lỗi. Khôi phục database của dịch vụ khác thì không khoá.
 - [ ] Hướng dẫn khôi phục có bước xem lại đích và mở khoá ở trang Gói cập nhật, sau khi dịch vụ chạy lại.

@@ -13,8 +13,9 @@
 - [ ] Đang ngừng thì không chọn mới phiên bản đó cho nhóm nào được, nhưng vẫn Thử lại được cho từng Máy.
 - [ ] Hai bản Agent Management chạy cùng lúc, hoặc service bị giết giữa chừng: chỉ ngừng một lần, chỉ một cảnh báo.
 - [ ] Khôi phục database của Agent Management xong thì không Máy nào nâng hay hạ, kể cả Máy vừa bấm Thử lại hay vừa được xác nhận hạ, cho tới khi Administrator mở khoá ([06.21 mục 10.1](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database), Q37). Lệnh `command restored` khoá; trong lúc khoá vẫn đặt đích, xác nhận hạ và cho chạy tiếp được.
-- [ ] Trang Gói cập nhật và trang Nhóm báo đang khoá. Trước khi mở, hộp mở khoá cho thấy từng đích, số Máy sẽ nâng, sẽ hạ và chưa nối lại. Cần `packages.write` phạm vi toàn bộ; có kiểm toán lúc khoá và lúc mở.
+- [ ] Trang Gói cập nhật và trang Nhóm báo đang khoá. Trước khi mở, hộp mở khoá cho thấy từng đích, số Máy sẽ nâng, sẽ hạ, chưa nối lại và đã lỗi. Đích, xác nhận hạ hay việc ngừng đã khác với lúc xem thì server từ chối và hộp tải lại. Cần `packages.write` phạm vi toàn bộ; có kiểm toán lúc khoá và lúc mở.
 - [ ] Khôi phục thêm lần nữa thì trang mở từ trước không mở được khoá mới. Hai người cùng mở thì chỉ một lần có hiệu lực.
+- [ ] Khôi phục bằng lệnh của Agent Management bản cũ trong lúc đang lùi: bản mới chạy lại thì khoá trước khi mở cổng.
 - [ ] `lab-smoke` mở khoá sau bước khôi phục Agent Management, để các bước nâng cấp sau đó chạy tiếp.
 
 **Đã chốt** (người dùng, 30/12/2026): 06.21 Đ4 (Q38) và mục 7.2 (Q36) theo đề xuất, làm ở ticket 12; tiêu chí ở trên không đổi.
