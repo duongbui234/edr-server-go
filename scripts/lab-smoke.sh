@@ -111,13 +111,16 @@ raw_records() {
     grep -cxF "$1" || true
 }
 
-# norm_seqs in các record_seq của sự kiện trên events.norm có key $1
-# (agent_id), tăng dần, cách nhau một dấu cách; đọc từ đầu tới offset cuối lúc
-# gọi. Mỗi bản ghi Event normalize ghi là một sự kiện; số lặp lại nghĩa là
-# Event normalize đã xử lý lại envelope cũ.
+# norm_seqs in các record_seq của sự kiện luồng TELEMETRY trên events.norm có
+# key $1 (agent_id), tăng dần, cách nhau một dấu cách; đọc từ đầu tới offset
+# cuối lúc gọi. Mỗi bản ghi Event normalize ghi là một sự kiện; số lặp lại
+# nghĩa là Event normalize đã xử lý lại envelope cũ. Phải lọc luồng: mỗi luồng
+# đánh số riêng từ 1, và Agent từng giữ phiên (lệnh session) còn gửi bản kê
+# cách ly ở luồng SCAN, cũng vào topic này. Vector ghi JSON gọn nên so được
+# bằng chuỗi.
 norm_seqs() {
   redpanda_rpk topic consume events.norm --offset :end --format '%k %v\n' |
-    awk -v key="$1" '$1 == key' | grep -o '"record_seq":"[0-9]*"' | grep -o '[0-9][0-9]*' | sort -n | paste -sd' ' || true
+    awk -v key="$1" '$1 == key' | grep -F '"stream":"TELEMETRY"' | grep -o '"record_seq":"[0-9]*"' | grep -o '[0-9][0-9]*' | sort -n | paste -sd' ' || true
 }
 
 # norm_failed_logons in số sự kiện Authentication (class 3002) đăng nhập thất
