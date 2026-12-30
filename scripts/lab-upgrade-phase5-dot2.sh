@@ -136,6 +136,9 @@ server_up() {
   # 1. Internal CA cấp cặp khoá gọi của Alert Management. new_up chạy --no-deps nên job này phải gọi ở đây.
   new_job internal-ca-init >/dev/null
   # 2. Agent Management: RPC chép cây nhóm.
+  # Lúc bài này được viết, Agent Management chưa có migration mới. Bản hiện tại (Phase 6) thì có, và dừng ngay khi khởi
+  # động nếu thiếu bảng; new_up chạy --no-deps nên job migration phải gọi ở đây.
+  new_job agent-management-migrate >/dev/null
   new_up agent-management
   # 3. Integration Service: migration 00002.
   new_job integration-service-migrate >/dev/null

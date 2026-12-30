@@ -135,6 +135,9 @@ server_up() {
   new_job internal-ca-init >/dev/null
   new_job integration-key-init >/dev/null
   # 2. Agent Management: RPC chép cây nhóm cho quy tắc email.
+  # Lúc bài này được viết, Agent Management chưa có migration mới. Bản hiện tại (Phase 6) thì có, và dừng ngay khi khởi
+  # động nếu thiếu bảng; new_up chạy --no-deps nên job migration phải gọi ở đây.
+  new_job agent-management-migrate >/dev/null
   new_up agent-management
   # 3. Identity & Access: nhận bản ghi kiểm toán của Integration Service và các tuyến mới.
   new_job identity-access-migrate >/dev/null

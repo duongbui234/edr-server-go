@@ -35,3 +35,8 @@ Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engi
 **Từ ticket 25 (30/12/2026).** Mới đọc mã, chưa thử:
 
 - `internal/agentmanagement/uninstall_report.go` đọc `agent_restore_mark.restored_at` mà không chặn giờ ở tương lai (mã của `main`, có từ trước Phase 6). Khôi phục lúc đồng hồ database chạy sớm thì tin gỡ Agent bằng mã không khớp hồ sơ nào có thể hiện "không đối chiếu được" thay vì "không rõ" cho tới ngày đó. Kiểm lại, rồi chặn theo quy tắc đồng hồ của `CODING_STANDARDS.md`.
+
+**Từ lần CI đỏ của `lab-upgrade` trên `41834696` (30/12/2026).** Hai bài `lab-upgrade-phase5-dot2.sh` và `-dot3.sh` nâng Agent Management mà không chạy migration của nó; bản Phase 6 dừng khi thiếu bảng. Đã sửa. Còn lại cho ticket này:
+
+- Bài mới của Phase 6 phải gọi `agent-management-migrate` trước khi dựng Agent Management.
+- Hai thứ tự ngược nhau: 06.19 mục 25 (Phase 5) nâng Agent Management trước Alert Management, còn 06.20 mục 35 và 06.21 mục 17 (Phase 6) nâng Alert Management trước. Hệ thống nhảy từ trước Phase 5 Đợt 2 lên Phase 6 nên theo thứ tự của Phase 6: vòng chép cây nhóm của Alert Management hỏi lại mỗi 10 giây, nên Agent Management lên sau vẫn kịp. Mới suy ra từ thiết kế, chưa thử trên lab; thử rồi ghi vào LLD.
