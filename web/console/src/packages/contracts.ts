@@ -159,7 +159,7 @@ function removeRefusal(code: string, kind: PackageKind): string {
       ? "gói đang là phiên bản đích của ít nhất một nhóm Máy. Chọn phiên bản khác cho các nhóm đó ở trang Nhóm rồi xoá."
       : "gói đang được dùng.";
     case "CATALOG_REJECTED": return "Agent Management không nhận yêu cầu. Xem log của Update Service.";
-    case "PACKAGE_REMOVE_UNSUPPORTED": return "gói luật chưa xoá được từ trang này.";
+    case "PACKAGE_REMOVE_UNSUPPORTED": return "Detection engine đang giữ gói luật này. Gỡ nó ở trang Luật.";
     default: return `server từ chối (${code}).`;
   }
 }

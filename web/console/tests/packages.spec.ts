@@ -318,18 +318,23 @@ test("Không xoá được thì hộp nói vì sao và để bấm lại; gói n
   expect(asked).toHaveLength(3);
 });
 
-// Nút Xoá chỉ có ở gói Agent và bộ nhận diện của Administrator: hai vai trò kia không có quyền, gói luật chưa xoá được từ
-// đây, và gói đang xoá thì chỉ còn chờ.
+// Nút Xoá chỉ có với Administrator, vì hai vai trò kia không có quyền. Gói luật chỉ có nút khi Detection engine chưa giữ
+// nó ("Đang chờ"), kể cả khi gói bị khoá; đã giao rồi thì gỡ ở trang Luật. Gói đang xoá thì chỉ còn chờ.
 for (const role of ["administrator", "soc_analyst", "read_only"]) {
   test(`Nút Xoá gói đúng chỗ với ${role}`, async ({ page }) => {
     await mockAPI(page, role, () => ({ json: { ...emptyStore, packages: [
       stored({ id: "1" }), stored({ id: "2", version: "1.9.0", state: "removing" }), stored({ id: "3", version: "1.8.0", state: "locked" }),
-      stored({ id: "4", kind: "content", version: "2.0.0", state: "missing" }), stored({ id: "5", kind: "rules", name: "windows-co-ban", version: "3.0.0" }),
+      stored({ id: "4", kind: "content", version: "2.0.0", state: "missing" }),
+      stored({ id: "5", kind: "rules", name: "windows-co-ban", version: "3.0.0", rule_review: "applied" }),
+      stored({ id: "6", kind: "rules", name: "windows-co-ban", version: "3.1.0", rule_review: "pending" }),
+      stored({ id: "7", kind: "rules", name: "windows-co-ban", version: "3.2.0", rule_review: "rejected" }),
+      stored({ id: "8", kind: "rules", name: "windows-co-ban", version: "3.3.0", rule_review: "waiting", state: "locked" }),
     ] } }));
     await page.goto("/packages");
-    await expect(page.getByRole("button", { name: /^Xem chi tiết / })).toHaveCount(5);
+    await expect(page.getByRole("button", { name: /^Xem chi tiết / })).toHaveCount(8);
     const names = await page.getByRole("button", { name: /^Xoá / }).evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-    expect(names).toEqual(role === "administrator" ? ["Xoá Gói Agent 1.10.0", "Xoá Gói Agent 1.8.0", "Xoá Bộ nhận diện 2.0.0"] : []);
+    expect(names).toEqual(role === "administrator"
+      ? ["Xoá Gói Agent 1.10.0", "Xoá Gói Agent 1.8.0", "Xoá Bộ nhận diện 2.0.0", "Xoá Gói luật windows-co-ban 3.3.0"] : []);
   });
 }
 

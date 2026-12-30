@@ -31,4 +31,4 @@ Trừ các bài ghi rõ, bài thử nằm ở `test/integration/updateservice/`,
 - `make lab-console`: 28 trên 28 ca đạt, gồm ca nhập rồi xoá gói qua trình duyệt và xem lại bằng Read-only (06.20 mục 15, ca 29).
 - `lab-restore.sh` với database của Update Service: gói nhập sau lúc sao lưu được nhận lại với người nhập "Hệ thống", vẫn còn trong danh mục và Agent tải được. Kiểm bằng một script tạm, không nằm trong `lab-smoke`.
 
-Gói luật chưa xoá được từ trang: server trả `PACKAGE_REMOVE_UNSUPPORTED`, làm ở ticket 23.
+Gói luật chưa xoá được từ trang: server trả `PACKAGE_REMOVE_UNSUPPORTED`, làm ở ticket 23. Ticket 23 (30/12/2026) đã làm: gói luật còn chờ Detection engine xoá được ở trang này; gói bên đó đang giữ vẫn bị từ chối, gỡ ở trang Luật (ticket 24).

@@ -59,8 +59,11 @@ const (
 // Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
 // của actor.
 type DetectionEngineServiceClient interface {
-	// ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
-	// PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+	// ListRules trả các luật chưa xoá kèm tình trạng chạy, cho trang Luật. page_size 0
+	// trả mọi luật, sắp theo tên; page_size 1 đến 100 trả một trang, sắp luật lỗi trước,
+	// rồi luật chậm, rồi theo tên (06.16 mục 24.2). Lỗi: PERMISSION_DENIED khi actor
+	// thiếu hoặc sai; INVALID_ARGUMENT khi page_size quá 100, page_token không phải do
+	// next_page_token trả, hoặc name_contains quá 200 ký tự; UNAVAILABLE khi PostgreSQL
 	// không trả lời.
 	ListRules(ctx context.Context, in *ListRulesRequest, opts ...grpc.CallOption) (*ListRulesResponse, error)
 	// GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm
@@ -437,8 +440,11 @@ func (c *detectionEngineServiceClient) DeleteSourceIocList(ctx context.Context, 
 // Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
 // của actor.
 type DetectionEngineServiceServer interface {
-	// ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
-	// PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+	// ListRules trả các luật chưa xoá kèm tình trạng chạy, cho trang Luật. page_size 0
+	// trả mọi luật, sắp theo tên; page_size 1 đến 100 trả một trang, sắp luật lỗi trước,
+	// rồi luật chậm, rồi theo tên (06.16 mục 24.2). Lỗi: PERMISSION_DENIED khi actor
+	// thiếu hoặc sai; INVALID_ARGUMENT khi page_size quá 100, page_token không phải do
+	// next_page_token trả, hoặc name_contains quá 200 ký tự; UNAVAILABLE khi PostgreSQL
 	// không trả lời.
 	ListRules(context.Context, *ListRulesRequest) (*ListRulesResponse, error)
 	// GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm

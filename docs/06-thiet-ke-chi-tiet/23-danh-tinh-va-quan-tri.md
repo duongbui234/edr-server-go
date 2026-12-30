@@ -150,6 +150,8 @@
 
 **Thay đổi 30/12/2026** Ticket 22 của Phase 6 (tự duyệt, 30/12/2026, [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán)): thêm ba tuyến gói luật: xem danh sách và xem trước với `packages.read`, áp dụng với `packages.write`; `GET /packages` trả thêm tình trạng của gói luật ở Detection engine. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết ba trong bốn tuyến mà dòng của ticket 21 để lại. Chưa sửa theo: tuyến gỡ gói luật và tham số mới của `GET /rules` (ticket 24); tên hành động của dashboard và báo cáo.
 
+**Thay đổi 30/12/2026** Ticket 24 của Phase 6 (tự duyệt, 30/12/2026, [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán)): thêm tuyến gỡ gói luật với `packages.write`; `GET /rules` nhận tham số lọc và phân trang. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến gỡ và tham số của `GET /rules` mà dòng của ticket 22 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1147,6 +1149,8 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `GET /rule-packages` | `packages.read` | Gói luật mà Detection engine đang giữ: chờ xem trước, bị từ chối kèm các luật sai, đang dùng. Không nhận tham số nào. |
 | `GET /rule-packages/{package_id}/preview` | `packages.read` | Luật nào thêm, đổi, bỏ, luật nào hết chỗ, và `preview_token` để áp dụng đúng bản đã xem. Không ghi gì. Mỗi người một lượt một lúc, lượt thứ hai nhận 429. |
 | `POST /rule-packages/{package_id}/apply` | `packages.write` | Áp dụng bản đã xem trước, thân `{preview_token}`. Tất cả hoặc không gì cả. Luật đã đổi từ lúc xem thì 409 và phải xem lại. Mã lỗi ở [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán). |
+| `POST /rule-packages/{package_id}/remove` | `packages.write` | Gỡ một gói, thân `{expected_state}` là tình trạng người bấm đang thấy (`pending`, `rejected`, `applied`). Trả `{paused}`, số luật vừa Tạm dừng. Gói đã đổi tình trạng thì 409. |
+| `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 

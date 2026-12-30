@@ -7,6 +7,7 @@ import { modeLabels, type Rule } from "../contracts";
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
 const mode = z.enum(["draft", "trial", "alert", "paused"]); // Chế độ luật, nhãn ở modeLabels.
+const number = new Intl.NumberFormat("vi-VN");
 
 // Một chỗ sai của tệp rules.json trong gói. GET /packages dùng chung khuôn này.
 export const ruleProblemSchema = z.object({
@@ -38,6 +39,22 @@ export const rulePackageListSchema = z.object({ packages: z.array(rulePackageSch
 
 // Thân trả của lượt áp dụng.
 export const applyReplySchema = z.object({ package: rulePackageSchema });
+
+// Thân trả của lượt gỡ.
+export const removeReplySchema = z.object({ paused: count }); // Số luật vừa bị Tạm dừng.
+
+// Câu nói trước hệ quả của việc gỡ (06.16 mục 23 và 25). Gói đang dùng thì mọi luật của nó đang chạy bị Tạm dừng; gói
+// đang chờ hay bị từ chối thì chưa tạo luật nào.
+export function removeConfirmText({ state, running_count }: Pick<RulePackage, "state" | "running_count">): string {
+  if (state !== "applied") return "Không luật nào thay đổi.";
+  const running = running_count ? `${number.format(running_count)} luật đang chạy của gói sẽ Tạm dừng.` : "Không luật nào của gói đang chạy.";
+  return `${running} Muốn dùng lại phải nhập lại tệp.`;
+}
+
+// Câu báo sau khi gỡ xong; paused là số luật server vừa Tạm dừng.
+export function removedText(name: string, paused: number): string {
+  return `Đã gỡ ${name}. ${paused ? `${number.format(paused)} luật đã Tạm dừng.` : "Không luật nào bị Tạm dừng."}`;
+}
 
 // Một luật thay đổi khi áp dụng.
 const ruleChangeSchema = z.object({
@@ -120,8 +137,6 @@ export function restText({ mode_before, mode_after, rest_skipped }: RuleChange):
   if (mode_before !== "paused" || !isRunning(mode_after)) return "";
   return rest_skipped ? "Đoạn đã nghỉ được bỏ qua" : "Đoạn đã nghỉ chờ người quyết có quét bù không";
 }
-
-const number = new Intl.NumberFormat("vi-VN");
 
 // Các luật thuộc một loại thay đổi, luật cần chú ý đứng đầu. sort của JavaScript giữ thứ tự của các phần tử bằng nhau, nên
 // trong mỗi nửa vẫn là thứ tự lấy chỗ của gói.

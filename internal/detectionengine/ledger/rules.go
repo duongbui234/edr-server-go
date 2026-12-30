@@ -19,16 +19,28 @@ var ErrRuleNotFound = errors.New("không có luật")
 // RuleStatus là một luật cùng tình trạng chạy, cho trang Luật (LLD 06.16 mục
 // 10). Khác Rule, là phần của luật mà một lượt quét cần.
 type RuleStatus struct {
-	ID           uuid.UUID   // ID ổn định qua mọi phiên bản.
-	Source       string      // system, vendor hoặc soc.
-	Name         string      // Tên hiện ở danh sách và trong cảnh báo.
-	Mode         string      // draft, trial, alert hoặc paused.
-	ResumeMode   string      // Chế độ trước khi tạm dừng: trial hoặc alert. Rỗng khi luật không tạm dừng.
-	Version      uint32      // Phiên bản đang chạy.
-	ChangeSeq    int64       // Tăng mỗi lần đổi chế độ hoặc phiên bản.
-	Content      RuleContent // Nội dung của phiên bản đang chạy.
-	Scan         *ScanState  // nil: luật Nháp, hoặc luật không quét kho nên không có việc quét.
-	MatchesToday uint64      // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
+	ID           uuid.UUID        // ID ổn định qua mọi phiên bản.
+	Source       string           // system, vendor hoặc soc.
+	Name         string           // Tên hiện ở danh sách và trong cảnh báo.
+	Mode         string           // draft, trial, alert hoặc paused.
+	ResumeMode   string           // Chế độ trước khi tạm dừng: trial hoặc alert. Rỗng khi luật không tạm dừng.
+	Version      uint32           // Phiên bản đang chạy.
+	ChangeSeq    int64            // Tăng mỗi lần đổi chế độ hoặc phiên bản.
+	Content      RuleContent      // Nội dung của phiên bản đang chạy.
+	Scan         *ScanState       // nil: luật Nháp, hoặc luật không quét kho nên không có việc quét.
+	MatchesToday uint64           // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
+	Package      *RulePackageLink // nil: luật không thuộc gói nào.
+}
+
+// RulePackageLink là gói mà một luật thuộc về (06.16 mục 24.2). Luật giữ liên hệ này cả sau khi gói bị gỡ.
+type RulePackageLink struct {
+	Name       string // Tên gói.
+	Key        string // Mã luật trong gói.
+	Version    string // Số của bản gói cuối cùng chứa luật.
+	Present    bool   // Bản đang dùng còn chứa luật.
+	KeyRemoved bool   // Gói đang dùng nhưng không khoá nào của nó còn được tin. Luật vẫn chạy.
+	// Hệ thống tạm dừng luật và chưa ai đổi từ đó: vì hết chỗ khi Present, vì luật rời gói khi không.
+	PausedByPackage bool
 }
 
 // RuleContent là nội dung không đổi của một phiên bản luật (bảng rule_version).
@@ -66,6 +78,8 @@ type RuleVersion struct {
 	Content   RuleContent // Không đổi sau khi tạo.
 	CreatedBy string      // user_id, hoặc system.
 	CreatedAt time.Time   // Giờ tạo.
+	// PackageVersion là bản gói đã mang nội dung này tới; rỗng với phiên bản không đến từ gói.
+	PackageVersion string
 }
 
 // contentColumns là các cột nội dung của một phiên bản (bảng rule_version tên v),
@@ -92,9 +106,9 @@ func decodeArrays(c *RuleContent, fields, attack []byte) error {
 	return nil
 }
 
-// rulesSQL đọc luật chưa xoá cùng việc quét và số khớp hôm nay. $1: ID một luật,
-// NULL là mọi luật. $2: các trạng thái của khoảng trống chưa xong. $3: giờ bắt
-// đầu ngày phát hiện, vì dayStartSQL đọc đúng tham số thứ ba.
+// rulesSQL đọc luật chưa xoá cùng việc quét, số khớp hôm nay và gói chứa nó. $1: ID
+// các luật cần đọc, NULL là mọi luật. $2: các trạng thái của khoảng trống chưa xong.
+// $3: giờ bắt đầu ngày phát hiện, vì dayStartSQL đọc đúng tham số thứ ba.
 //
 // Số khớp lấy theo chế độ hiện tại, luật tạm dừng theo chế độ trước khi dừng.
 // Luật Nháp không có việc quét: điều kiện ở JOIN bỏ nó, để trang không hiện tình
@@ -111,26 +125,25 @@ SELECT r.rule_id, r.source, r.name, r.mode, coalesce(r.resume_mode, ''), r.versi
   -- được số của nhóm khác bằng cách thử luật hẹp rồi xem số đếm (06.16 mục 11).
   CASE WHEN $4::boolean THEN coalesce(d.matches, 0)
     ELSE coalesce((SELECT sum(g.matches) FROM rule_day_group g WHERE g.rule_id = r.rule_id AND g.scope = coalesce(r.resume_mode, r.mode)
-      AND g.day = ` + dayStartSQL + ` AND g.group_id = ANY($5::uuid[])), 0)::bigint END
+      AND g.day = ` + dayStartSQL + ` AND g.group_id = ANY($5::uuid[])), 0)::bigint END,
+  r.package_name, coalesce(r.package_key, ''), coalesce(r.package_version, ''), r.package_present,
+  -- Hệ thống tạm dừng và chưa ai đổi luật từ đó (cùng điều kiện với heldRulesSQL).
+  coalesce(r.mode = 'paused' AND r.package_pause_seq = r.change_seq, false),
+  -- Chỉ nói "khoá đã gỡ" khi bản đang dùng còn chứa luật; luật đã rời gói thì không còn dựa vào khoá nào.
+  coalesce(r.package_present AND NOT used.key_ids && trust.key_ids, false)
 FROM rule r
 JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
 LEFT JOIN scan_task t ON t.rule_id = r.rule_id AND t.kind = 'live' AND r.mode <> 'draft'
 LEFT JOIN rule_day d ON d.rule_id = r.rule_id AND d.scope = coalesce(r.resume_mode, r.mode) AND d.day = ` + dayStartSQL + `
-WHERE r.deleted_at IS NULL AND ($1::uuid IS NULL OR r.rule_id = $1)
+LEFT JOIN rule_package used ON used.name = r.package_name AND used.state = 'applied'
+CROSS JOIN rule_package_trust trust
+WHERE r.deleted_at IS NULL AND ($1::uuid[] IS NULL OR r.rule_id = ANY($1::uuid[]))
 ORDER BY r.name, r.rule_id`
-
-// Rules trả mọi luật chưa xoá, sắp theo tên. viewer là phạm vi nhóm người xem: số khớp
-// chỉ tính các nhóm đó. Trả lỗi khi PostgreSQL không trả lời; khi đó không dòng nào dùng
-// được.
-func (l *Ledger) Rules(ctx context.Context, viewer eventread.Scope) ([]RuleStatus, error) {
-	return l.rules(ctx, l.db, uuid.NullUUID{}, viewer)
-}
 
 // RuleHistory trả luật id và mọi phiên bản của nó, mới nhất trước. Trả
 // ErrRuleNotFound khi không có hoặc đã xoá.
 func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID, viewer eventread.Scope) (RuleStatus, []RuleVersion, error) {
-	// Valid: chỉ đọc đúng luật này.
-	found, err := l.rules(ctx, l.db, uuid.NullUUID{UUID: id, Valid: true}, viewer)
+	found, err := l.rules(ctx, l.db, []uuid.UUID{id}, viewer) // Chỉ đọc đúng luật này.
 	if err != nil {
 		return RuleStatus{}, nil, err
 	}
@@ -143,7 +156,7 @@ func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID, viewer eventread
 			v              RuleVersion
 			fields, attack []byte
 		)
-		targets := append([]any{&v.Version, &v.CreatedBy, &v.CreatedAt}, contentTargets(&v.Content, &fields, &attack)...)
+		targets := append([]any{&v.Version, &v.CreatedBy, &v.CreatedAt, &v.PackageVersion}, contentTargets(&v.Content, &fields, &attack)...)
 		if err := rows.Scan(targets...); err != nil {
 			return err
 		}
@@ -152,15 +165,25 @@ func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID, viewer eventread
 		}
 		versions = append(versions, v)
 		return nil
-	}, `SELECT v.version, v.created_by, v.created_at, `+contentColumns+` FROM rule_version v WHERE v.rule_id = $1 ORDER BY v.version DESC`, id); err != nil {
+	}, `SELECT v.version, v.created_by, v.created_at, coalesce(v.package_version, ''), `+contentColumns+
+		` FROM rule_version v WHERE v.rule_id = $1 ORDER BY v.version DESC`, id); err != nil {
 		return RuleStatus{}, nil, fmt.Errorf("đọc các phiên bản của luật: %w", err)
 	}
 	return found[0], versions, nil
 }
 
-// rules chạy rulesSQL cho một luật (only hợp lệ) hay mọi luật, trên pool hoặc trong
-// một giao dịch (q). viewer giới hạn số khớp.
-func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID, viewer eventread.Scope) ([]RuleStatus, error) {
+// rules chạy rulesSQL cho các luật only (nil là mọi luật), trên pool hoặc trong một
+// giao dịch (q). viewer giới hạn số khớp. Kết quả sắp theo tên.
+func (l *Ledger) rules(ctx context.Context, q querier, only []uuid.UUID, viewer eventread.Scope) ([]RuleStatus, error) {
+	// Truyền nil trần khi đọc mọi luật, để tham số chắc chắn là NULL chứ không phải mảng rỗng.
+	var ids any
+	if only != nil {
+		list := make([]string, len(only))
+		for i, id := range only {
+			list[i] = id.String()
+		}
+		ids = list
+	}
 	var out []RuleStatus
 	if err := each(ctx, q, func(rows *sql.Rows) error {
 		var (
@@ -169,11 +192,18 @@ func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID, viewe
 			state          string // Rỗng: luật không có việc quét.
 			from, lastOK   sql.NullTime
 			fields, attack []byte
+			pkg            RulePackageLink
+			pkgName        sql.NullString // NULL: luật không thuộc gói.
 		)
 		targets := append([]any{&r.ID, &r.Source, &r.Name, &r.Mode, &r.ResumeMode, &r.Version, &r.ChangeSeq}, contentTargets(&r.Content, &fields, &attack)...)
-		targets = append(targets, &state, &from, &lastOK, &scan.Failures, &scan.LastError, &scan.OpenGaps, &scan.UnscannedSeconds, &r.MatchesToday)
+		targets = append(targets, &state, &from, &lastOK, &scan.Failures, &scan.LastError, &scan.OpenGaps, &scan.UnscannedSeconds, &r.MatchesToday,
+			&pkgName, &pkg.Key, &pkg.Version, &pkg.Present, &pkg.PausedByPackage, &pkg.KeyRemoved)
 		if err := rows.Scan(targets...); err != nil {
 			return err
+		}
+		if pkgName.Valid {
+			pkg.Name = pkgName.String
+			r.Package = &pkg
 		}
 		if err := decodeArrays(&r.Content, fields, attack); err != nil {
 			return err
@@ -184,7 +214,7 @@ func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID, viewe
 		}
 		out = append(out, r)
 		return nil
-	}, rulesSQL, only, []string{"active", "waiting"}, l.opts.GroupStart.Seconds(), viewer.All, groupIDs(viewer)); err != nil {
+	}, rulesSQL, ids, []string{"active", "waiting"}, l.opts.GroupStart.Seconds(), viewer.All, groupIDs(viewer)); err != nil {
 		return nil, fmt.Errorf("đọc luật: %w", err)
 	}
 	return out, nil

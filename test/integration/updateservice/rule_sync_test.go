@@ -181,6 +181,8 @@ type engineDouble struct {
 	put      map[string]putAnswer               // Câu trả lời của PutRulePackage theo phiên bản; không có thì nhận, chờ xem trước.
 	reports  []*dev1.SyncRulePackagesRequest    // Mọi danh sách đã nhận.
 	received []*dev1.PutRulePackageRequest      // Mọi gói đã nhận trọn nội dung.
+	// during chạy giữa lúc đang trả lời SyncRulePackages, để test đổi kho sau khi danh sách đã đọc. nil là không làm gì.
+	during func()
 }
 
 // putAnswer là kết quả của một lần giao: tình trạng, hoặc lỗi.
@@ -191,6 +193,9 @@ type putAnswer struct {
 
 // SyncRulePackages ghi lại danh sách rồi trả tình trạng đã đặt.
 func (e *engineDouble) SyncRulePackages(_ context.Context, req *dev1.SyncRulePackagesRequest, _ ...grpc.CallOption) (*dev1.SyncRulePackagesResponse, error) {
+	if e.during != nil {
+		e.during()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.reports = append(e.reports, req)
@@ -343,7 +348,8 @@ func TestRulePackageReachesDetectionEngine(t *testing.T) {
 
 // TestPageShowsEachRulePackageState (06.20 mục 15, ca 22): Detection engine trả lần lượt từng tình trạng thì trang hiện
 // đúng tình trạng đó. Lời từ chối kèm danh sách luật sai; hết bị từ chối thì danh sách cũng hết. Câu trả lời mà bản này
-// không hiểu, hoặc thiếu câu trả lời, không xoá mất tình trạng đang có.
+// không hiểu, hoặc thiếu câu trả lời, không xoá mất tình trạng đang có. REMOVED thì gói rời kho, thử ở
+// rule_sync_removal_test.go.
 func TestPageShowsEachRulePackageState(t *testing.T) {
 	t.Parallel()
 	l, double := newLab(t), &engineDouble{}
@@ -364,7 +370,6 @@ func TestPageShowsEachRulePackageState(t *testing.T) {
 		{"đã từ chối", rejected, []*dev1.RuleProblem{problem}, contract.ReviewRejected, 1},
 		{"chờ xem trước", pending, nil, contract.ReviewPending, 0},
 		{"đang dùng", applied, nil, contract.ReviewApplied, 0},
-		{"đã gỡ ở bên kia, việc của ticket 23", dev1.RulePackageState_RULE_PACKAGE_STATE_REMOVED, nil, contract.ReviewApplied, 0},
 		{"giá trị của bản sau", dev1.RulePackageState(99), nil, contract.ReviewApplied, 0},
 	}
 	for _, step := range steps {
@@ -519,7 +524,8 @@ func TestReportNamesEveryRulePackageAndKey(t *testing.T) {
 	service.stop()
 	l.revoke(t, "rules/k2.pem")
 	service = l.start(t, serving{rules: double, byHand: true})
-	l.startRemoving(t, ids["3.2.0"]) // Đóng vai việc xoá đang chờ trả lời (ticket 23), của gói đã bị khoá.
+	l.startRemoving(t, ids["3.2.0"]) // Đóng vai việc xoá đang chờ trả lời, của gói đã bị khoá.
+	delete(double.listed, "3.2.0")   // Chưa có câu trả lời nên gói đứng nguyên ở "Đang xoá" và vẫn nằm trong danh sách.
 	service.report(t)
 	require.Equal(t, []string{"missing", "locked", "removing/locked", "available"},
 		[]string{l.rowState(t, ids["3.0.0"]), l.rowState(t, ids["3.1.0"]), l.rowState(t, ids["3.2.0"]), l.rowState(t, ids["3.3.0"])})
@@ -705,7 +711,7 @@ func TestTwentyFullyRejectedPackages(t *testing.T) {
 
 // TestAdministratorAppliesARulePackageInTheBrowser đi trọn đường của gói luật qua HTTPS, với Identity & Access, Update
 // Service và Detection engine thật (06.16 mục 28, ca G15 và G16): nhập ở trang Gói cập nhật, mọi vai trò xem trước được,
-// chỉ Administrator có phạm vi toàn bộ nhóm áp dụng được, và mỗi lần từ chối đều có kiểm toán.
+// chỉ Administrator có phạm vi toàn bộ nhóm áp dụng và gỡ được, và mỗi lần từ chối đều có kiểm toán.
 func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
 	t.Parallel()
 	l, host := newLab(t), newEngineHost(t)
@@ -764,6 +770,20 @@ func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
 	service.rules.Wake() // Trang Gói cập nhật thấy "Đang dùng" ở lượt báo kế tiếp.
 	l.requireReview(t, i, "3.0.0", contract.ReviewApplied)
 	require.Contains(t, c.call(t, readers["chi-xem"], http.MethodGet, "/packages", "").body, `"rule_review":"applied"`)
+
+	// Gỡ cũng là tuyến ghi của packages.write: cùng cửa với áp dụng, và ba luật đang chạy bị tạm dừng.
+	remove, state := "/rule-packages/"+id+"/remove", `{"expected_state":"applied"}`
+	for name, who := range readers {
+		c.call(t, who, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.Forbidden)
+		require.Equal(t, 2, c.denials(t, name), "Identity & Access ghi lần thiếu quyền")
+	}
+	c.call(t, limited, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.Forbidden)
+	c.call(t, forged, http.MethodPost, remove, state).requireCode(t, http.StatusForbidden, auth.CSRFInvalid)
+	c.call(t, admin, http.MethodPost, remove, `{"expected_state":"pending"}`).requireCode(t, http.StatusConflict, engine.RulePackageChangedReason)
+	gone := c.call(t, admin, http.MethodPost, remove, state)
+	require.Equal(t, http.StatusOK, gone.status, gone.body)
+	require.JSONEq(t, `{"paused":3}`, gone.body)
+	require.JSONEq(t, `{"packages":[]}`, c.call(t, admin, http.MethodGet, "/rule-packages", "").body)
 
 	host.stop()
 	out := c.call(t, admin, http.MethodGet, "/rule-packages", "")

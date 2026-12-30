@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -90,19 +91,22 @@ func TestRulesJSON(t *testing.T) {
 		RuleId: ruleID, Source: "system", Mode: dev1.RuleMode_RULE_MODE_DRAFT, Version: 1, ChangeSeq: 1,
 		Content: &dev1.RuleContent{Name: "Nháp", EverySeconds: 60, AlertPerEvent: true},
 	}
-	client := &ruleClient{list: &dev1.ListRulesResponse{Rules: []*dev1.Rule{sampleRule, draft}}}
+	client := &ruleClient{list: &dev1.ListRulesResponse{Rules: []*dev1.Rule{sampleRule, draft}, NextPageToken: "mốc", Total: 201, Failing: 2, Behind: 3,
+		PackageNames: []string{"windows-co-ban"}, DroppedDrafts: 4}}
 	get := ruleGateway(t, iam.CheckDecision_CHECK_DECISION_ALLOWED, client)
 
 	w := get("/api/v1/rules")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"items":[{`+sampleRuleJSON+`},{"rule_id":"`+ruleID+`","source":"system","mode":"draft","version":1,"change_seq":1,
 		"matches_today":0,"name":"Nháp","description":"","query":"","every_seconds":60,"window_seconds":0,"alert_per_event":true,
-		"entity_fields":[],"group_seconds":0,"cooldown_seconds":0,"severity_id":0,"risk_score":0,"attack":[],"health":null}]}`, w.Body.String())
+		"entity_fields":[],"group_seconds":0,"cooldown_seconds":0,"severity_id":0,"risk_score":0,"attack":[],"health":null}],
+		"next_page_token":"mốc","total":201,"failing":2,"behind":3,"package_names":["windows-co-ban"],"dropped_drafts":4}`, w.Body.String())
 	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.asked.GetActor().GetUserId())
 	require.Equal(t, "read_only", client.asked.GetActor().GetRole())
+	require.Equal(t, uint32(100), client.asked.GetPageSize(), "Gateway luôn đọc theo trang")
 
 	client.list = &dev1.ListRulesResponse{}
-	require.JSONEq(t, `{"items":[]}`, get("/api/v1/rules").Body.String())
+	require.JSONEq(t, `{"items":[],"next_page_token":"","total":0,"failing":0,"behind":0,"package_names":[],"dropped_drafts":0}`, get("/api/v1/rules").Body.String())
 
 	client.detail = &dev1.GetRuleResponse{Rule: sampleRule, Versions: []*dev1.RuleVersion{{
 		Version: 1, CreatedBy: "system", CreatedAt: timestamppb.New(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)),
@@ -114,6 +118,49 @@ func TestRulesJSON(t *testing.T) {
 		"name":"Tải tệp bằng certutil -urlcache","description":"","query":"class_uid=1007","every_seconds":1,"window_seconds":0,
 		"alert_per_event":false,"entity_fields":[],"group_seconds":0,"cooldown_seconds":0,"severity_id":0,"risk_score":0,"attack":[]}]}`, w.Body.String())
 	require.Equal(t, ruleID, client.got.GetRuleId())
+}
+
+// TestRulesPackageLink kiểm luật trong gói mang đủ trường gói, và phiên bản ghi bản gói đã mang nó tới.
+func TestRulesPackageLink(t *testing.T) {
+	packaged := &dev1.Rule{
+		RuleId: ruleID, Source: "vendor", Mode: dev1.RuleMode_RULE_MODE_PAUSED, ResumeMode: dev1.RuleMode_RULE_MODE_TRIAL, Version: 1, ChangeSeq: 4,
+		Content: &dev1.RuleContent{Name: "Luật gói"},
+		Package: &dev1.RulePackageLink{Name: "windows-co-ban", RuleKey: "certutil", Version: "3.0.0", Present: true, KeyRemoved: true, PausedByPackage: true},
+	}
+	client := &ruleClient{detail: &dev1.GetRuleResponse{Rule: packaged, Versions: []*dev1.RuleVersion{{Version: 1, PackageVersion: "3.0.0", Content: packaged.Content}}}}
+	body := ruleGateway(t, iam.CheckDecision_CHECK_DECISION_ALLOWED, client)("/api/v1/rules/" + ruleID).Body.String()
+	require.Contains(t, body, `"package":{"name":"windows-co-ban","rule_key":"certutil","version":"3.0.0","present":true,"key_removed":true,"paused_by_package":true}`)
+	require.Contains(t, body, `"package_version":"3.0.0"`)
+}
+
+// TestRulesFilters: bộ lọc của trang Luật đi tới Detection engine; tham số lạ, viết hai lần hay sai giá trị là 400 và
+// không tới Detection engine.
+func TestRulesFilters(t *testing.T) {
+	client := &ruleClient{list: &dev1.ListRulesResponse{}}
+	get := ruleGateway(t, iam.CheckDecision_CHECK_DECISION_ALLOWED, client)
+	query := url.Values{"package": {"windows-co-ban"}, "name": {"Đăng nhập 100%"}, "dropped_drafts": {"true"}, "page_token": {"abc"}}
+	require.Equal(t, http.StatusOK, get("/api/v1/rules?"+query.Encode()).Code)
+	require.True(t, proto.Equal(&dev1.ListRulesRequest{Actor: client.asked.GetActor(), PageSize: 100, PageToken: "abc", PackageName: "windows-co-ban",
+		NameContains: "Đăng nhập 100%", WithDroppedDrafts: true}, client.asked), "%v", client.asked)
+	require.Equal(t, http.StatusOK, get("/api/v1/rules?package=&name=&dropped_drafts=false&page_token=").Code)
+	require.True(t, proto.Equal(&dev1.ListRulesRequest{Actor: client.asked.GetActor(), PageSize: 100}, client.asked), "%v", client.asked)
+
+	client.asked = nil
+	for name, raw := range map[string]string{
+		"tham số lạ":       "mode=alert",
+		"hai lần":          "name=a&name=b",
+		"tên gói sai":      "package=G%C3%B3i",
+		"tên quá dài":      "name=" + strings.Repeat("a", 201),
+		"byte 0":           "name=a%00",
+		"không phải UTF-8": "name=%ff",
+		"mã hoá hỏng":      "name=%zz",
+		"cờ sai":           "dropped_drafts=1",
+		"mốc quá dài":      "page_token=" + strings.Repeat("a", 4097),
+		"cỡ trang":         "page_size=500",
+	} {
+		require.Equal(t, http.StatusBadRequest, get("/api/v1/rules?"+raw).Code, name)
+	}
+	require.Nil(t, client.asked)
 }
 
 // TestRulesErrors kiểm mỗi lỗi đổi sang đúng mã HTTP, và thông điệp nội bộ không

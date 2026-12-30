@@ -235,7 +235,7 @@ var packageConflicts = map[string]string{
 	// Ba mã của việc xoá gói (packages.go).
 	packages.ReasonPackageInUse:      "Gói đang được dùng nên chưa xoá được.",
 	packages.ReasonCatalogRejected:   "Agent Management không nhận yêu cầu xoá gói này. Xem log của Update Service.",
-	packages.ReasonRemoveUnsupported: "Chưa xoá được gói luật từ trang này.",
+	packages.ReasonRemoveUnsupported: "Detection engine đang giữ gói luật này nên không xoá được ở đây. Gỡ nó ở trang Luật.",
 }
 
 // writePackageError đổi lỗi của Update Service sang mã HTTP của mục 9.5. Mã chưa biết và lỗi

@@ -144,10 +144,12 @@ var routeActions = map[string]string{
 	"PUT " + packages.PackageUploadContentPath: packages.PackagesWrite, // Gửi một phần; cũng dời hạn không hoạt động của phiên.
 	"GET " + packages.PackageUploadPath:        packages.PackagesWrite, // Tiến độ một lượt: có tên người và tên tệp nên không cho người chỉ xem.
 	"POST " + packages.PackageUploadCancelPath: packages.PackagesWrite, // Huỷ lượt đang nhận.
-	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng còn đòi phạm vi toàn bộ nhóm.
+	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng và gỡ còn đòi phạm vi toàn
+	// bộ nhóm.
 	"GET " + rules.RulePackagesPath:       packages.PackagesRead,  // Các gói đang giữ, và gói nào đang dùng.
 	"GET " + rules.RulePackagePreviewPath: packages.PackagesRead,  // Việc sẽ làm nếu áp dụng; không ghi gì.
 	"POST " + rules.RulePackageApplyPath:  packages.PackagesWrite, // Áp dụng đúng bản đã xem trước; đòi Origin và CSRF.
+	"POST " + rules.RulePackageRemovePath: packages.PackagesWrite, // Gỡ một gói; đòi Origin và CSRF.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.

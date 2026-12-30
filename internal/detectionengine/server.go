@@ -137,25 +137,6 @@ func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread
 	return srv
 }
 
-// ListRules trả mọi luật chưa xoá kèm tình trạng chạy, sắp theo tên. Trả các mã
-// lỗi ghi ở proto.
-func (s *server) ListRules(ctx context.Context, req *dev1.ListRulesRequest) (*dev1.ListRulesResponse, error) {
-	viewer, err := viewerScope(req.GetActor()) // Luật hiện cho mọi người; phạm vi nhóm chỉ giới hạn số đếm.
-	if err != nil {
-		return nil, err
-	}
-	rules, err := s.book.Rules(ctx, viewer)
-	if err != nil {
-		return nil, s.readFailure(ctx, err)
-	}
-	now := s.storeNow(ctx)
-	out := &dev1.ListRulesResponse{}
-	for _, r := range rules {
-		out.Rules = append(out.Rules, ruleMessage(r, now))
-	}
-	return out, nil
-}
-
 // GetRule trả một luật và mọi phiên bản, mới nhất trước. Trả các mã lỗi ghi ở
 // proto.
 func (s *server) GetRule(ctx context.Context, req *dev1.GetRuleRequest) (*dev1.GetRuleResponse, error) {
@@ -177,10 +158,11 @@ func (s *server) GetRule(ctx context.Context, req *dev1.GetRuleRequest) (*dev1.G
 	out := &dev1.GetRuleResponse{Rule: ruleMessage(rule, s.storeNow(ctx))}
 	for _, v := range versions {
 		out.Versions = append(out.Versions, &dev1.RuleVersion{
-			Version:   v.Version,                            // Số phiên bản; cảnh báo cũ ghi số này.
-			Content:   contentMessage(rule.Name, v.Content), // Tên thuộc về luật, không theo phiên bản.
-			CreatedBy: v.CreatedBy,                          // user_id, hoặc system.
-			CreatedAt: timestamppb.New(v.CreatedAt),         // Giờ tạo.
+			Version:        v.Version,                            // Số phiên bản; cảnh báo cũ ghi số này.
+			Content:        contentMessage(rule.Name, v.Content), // Tên thuộc về luật, không theo phiên bản.
+			CreatedBy:      v.CreatedBy,                          // user_id, hoặc system.
+			CreatedAt:      timestamppb.New(v.CreatedAt),         // Giờ tạo.
+			PackageVersion: v.PackageVersion,                     // Rỗng: không đến từ gói.
 		})
 	}
 	return out, nil
@@ -252,6 +234,11 @@ func ruleMessage(r ledger.RuleStatus, now time.Time) *dev1.Rule {
 		if !scan.LastOKAt.IsZero() {
 			out.Health.LastOkAt = timestamppb.New(scan.LastOKAt)
 		}
+	}
+	if p := r.Package; p != nil {
+		// Từng trường như chú thích ở ledger.RulePackageLink.
+		out.Package = &dev1.RulePackageLink{Name: p.Name, RuleKey: p.Key, Version: p.Version, Present: p.Present,
+			KeyRemoved: p.KeyRemoved, PausedByPackage: p.PausedByPackage}
 	}
 	return out
 }

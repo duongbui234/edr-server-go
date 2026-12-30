@@ -36,6 +36,16 @@ const contentShape = {
   attack: z.array(z.string()), // Mã MITRE ATT&CK.
 };
 
+// Luật thuộc gói nào (06.16 mục 24.2). Chỉ luật đến từ một gói luật mới có trường này.
+const packageLinkSchema = z.object({
+  name: z.string(), // Tên gói, giữ nguyên qua mọi phiên bản.
+  rule_key: z.string(), // Mã của luật bên trong gói.
+  version: z.string(), // Phiên bản gói đã cho nội dung luật đang dùng.
+  present: z.boolean(), // false: luật không còn trong gói, vì bản mới bỏ nó hoặc gói đã bị gỡ.
+  key_removed: z.boolean(), // Gói đang dùng được ký bằng khoá đã bị gỡ khỏi server.
+  paused_by_package: z.boolean(), // Hệ thống đang Tạm dừng luật vì gói: hết chỗ khi present, rời gói khi không.
+});
+
 export const ruleSchema = z.object({
   rule_id: ruleIDSchema, // Ổn định qua mọi phiên bản; cảnh báo dẫn về ID này.
   source: z.enum(["system", "vendor", "soc"]), // Ai sở hữu luật, nhãn ở sourceLabels.
@@ -46,16 +56,27 @@ export const ruleSchema = z.object({
   change_seq: count, // Số lần đổi; trang sửa luật (ticket 09) gửi lại để phát hiện sửa chồng.
   matches_today: count, // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại.
   health: healthSchema.nullable(), // null: luật không quét kho (Nháp, hoặc không có truy vấn).
+  package: packageLinkSchema.optional(), // Vắng với luật không đến từ gói.
   ...contentShape,
 });
 
-// Danh sách không phân trang: số luật nhỏ.
-export const ruleListSchema = z.object({ items: z.array(ruleSchema) });
+// Một trang của GET /api/v1/rules: luật đang lỗi, luật chậm lịch, rồi theo tên. Ba số đếm là của cả bộ lọc, không
+// riêng trang này.
+export const ruleListSchema = z.object({
+  items: z.array(ruleSchema),
+  next_page_token: z.string(), // Gửi lại ở page_token để đọc trang sau; rỗng ở trang cuối.
+  total: count, // Số luật của bộ lọc.
+  failing: count, // Số luật đang lỗi trong đó.
+  behind: count, // Số luật chậm lịch trong đó.
+  package_names: z.array(z.string()), // Mọi tên gói đang có luật, cho ô chọn gói.
+  dropped_drafts: count, // Số luật Nháp không còn trong gói đang bị ẩn khỏi bộ lọc này.
+});
 export const ruleDetailSchema = ruleSchema.extend({
   versions: z.array(z.object({
     version: count, // Tăng từ 1.
     created_by: z.string(), // user_id người tạo, hoặc "system".
     created_at: utc, // Giờ tạo.
+    package_version: z.string().optional(), // Phiên bản gói đã tạo bản này; vắng với bản không đến từ gói.
     ...contentShape,
   })), // Mới nhất trước.
 });
@@ -111,6 +132,7 @@ export type Skip = z.infer<typeof skipSchema>;
 export type Rescan = z.infer<typeof rescanSchema>;
 export type Scan = z.infer<typeof scanSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
+export type RuleList = z.infer<typeof ruleListSchema>;
 export type RuleHealth = z.infer<typeof healthSchema>;
 export type RuleDetail = z.infer<typeof ruleDetailSchema>;
 export type RuleContent = Pick<Rule, keyof typeof contentShape>;
@@ -137,11 +159,20 @@ export function ruleState({ mode, health }: Pick<Rule, "mode" | "health">): Rule
   return health.open_gaps > 0 ? "gaps" : "ok";
 }
 
-// Đang lỗi đứng đầu, rồi chậm lịch, rồi phần còn lại giữ thứ tự của server (theo tên). Trả mảng mới.
-export function problemsFirst(rules: Rule[]): Rule[] {
-  const rank = (rule: Rule) => ({ error: 0, behind: 1, gaps: 2, ok: 2, idle: 2 })[ruleState(rule)];
-  return [...rules].sort((a, b) => rank(a) - rank(b));
+// Các nhãn mà một luật của gói cần để người xem biết vì sao nó không chạy như gói định, hoặc không còn nên tin
+// (06.16 mục 25). Rỗng với luật không đến từ gói.
+export function packageWarnings({ package: link }: Pick<Rule, "package">): string[] {
+  if (!link) return [];
+  return [
+    !link.present && "Không còn trong gói",
+    // Luật rời gói cũng bị hệ thống Tạm dừng, nhưng nhãn trên đã nói đủ; câu này chỉ đúng khi luật còn trong gói.
+    link.present && link.paused_by_package && "Gói tạm dừng vì hết chỗ",
+    link.key_removed && "Khoá ký đã gỡ",
+  ].filter((label): label is string => label !== false);
 }
+
+// Nhân bản một luật đang chạy thì luật gốc vẫn chạy, nên hai luật cùng bắt một việc.
+export const cloningRunningText = "Luật gốc vẫn chạy. Tạm dừng nó nếu không muốn hai cảnh báo cho cùng một việc.";
 
 // Khoảng thời gian bằng đơn vị lớn nhất chia hết.
 export function duration(seconds: number): string {

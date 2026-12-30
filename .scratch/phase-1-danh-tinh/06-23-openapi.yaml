@@ -647,25 +647,49 @@ paths:
   /rules:
     get:
       summary: Danh sách luật phát hiện kèm tình trạng chạy
-      description: Mọi luật chưa xoá, sắp theo tên, không phân trang và không nhận tham số nào. Luật chạy trên mọi
-        nhóm máy nên không lọc theo phạm vi nhóm.
+      description: Một trang 100 luật chưa xoá, luật đang lỗi và chậm lịch đứng đầu rồi theo tên. Luật chạy trên mọi
+        nhóm máy nên không lọc theo phạm vi nhóm. Tham số lạ hay viết hai lần bị từ chối; giá trị rỗng là không lọc.
       operationId: listRules
       x-internal-rpc: ListRules
       x-edr-action: rules.read
       x-edr-activity: none
+      parameters:
+      - name: package
+        in: query
+        description: Chỉ luật của gói này, kể cả gói đã gỡ.
+        schema: {type: string}
+      - name: name
+        in: query
+        description: Đoạn chữ có trong tên luật, không phân biệt hoa thường.
+        schema: {type: string, maxLength: 200}
+      - name: dropped_drafts
+        in: query
+        description: true là liệt kê cả luật Nháp không còn trong gói. Lọc theo gói thì luôn liệt kê.
+        schema: {type: string, enum: ['true', 'false']}
+      - name: page_token
+        in: query
+        description: next_page_token của trang trước; vắng là trang đầu.
+        schema: {type: string, maxLength: 4096}
       responses:
         '200':
-          description: Mọi luật.
+          description: Một trang luật cùng số đếm của cả bộ lọc.
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, next_page_token, total, failing, behind, package_names, dropped_drafts]
                 properties:
                   items:
                     type: array
+                    maxItems: 100
                     items:
                       $ref: '#/components/schemas/Rule'
+                  next_page_token: {type: string, description: Rỗng ở trang cuối.}
+                  total: {type: integer, minimum: 0}
+                  failing: {type: integer, minimum: 0, description: Số luật đang lỗi trong bộ lọc.}
+                  behind: {type: integer, minimum: 0, description: Số luật chậm lịch trong bộ lọc.}
+                  package_names: {type: array, items: {type: string}, description: Mọi tên gói đang có luật.}
+                  dropped_drafts: {type: integer, minimum: 0, description: Số luật Nháp không còn trong gói đang bị ẩn.}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -743,6 +767,8 @@ paths:
                             version: {type: integer, minimum: 1}
                             created_by: {type: string, description: user_id, hoặc system.}
                             created_at: {type: string, format: date-time}
+                            package_version: {type: string, description: Phiên bản gói đem nội dung này tới; vắng với bản
+                                không đến từ gói.}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3677,7 +3703,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật.
+          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine đang giữ.
           content:
             application/json:
               schema:
@@ -3987,6 +4013,62 @@ paths:
         '409':
           description: RULE_PACKAGE_PREVIEW_STALE khi luật đã đổi từ lúc xem trước, RULE_PACKAGE_CHANGED, RULE_PACKAGE_KEY_REMOVED,
             RULE_PACKAGE_NOT_NEWER hoặc RULE_PACKAGE_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/remove:
+    post:
+      summary: Gỡ một gói luật
+      description: >-
+        Gói đang dùng thì mọi luật của nó đang chạy bị Tạm dừng; gói chờ hay bị từ chối thì không luật nào đổi. Cần
+        phạm vi toàn bộ nhóm, Detection engine kiểm. 503 không có nghĩa là chưa gỡ; gửi lại được, gói đã gỡ thì nhận
+        404.
+      operationId: removeRulePackage
+      x-internal-rpc: RemoveRulePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_state]
+              properties:
+                expected_state: {type: string, enum: [pending, rejected, applied], description: Tình trạng người bấm đang thấy.}
+      responses:
+        '200':
+          description: Đã gỡ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paused]
+                properties:
+                  paused: {type: integer, minimum: 0, description: Số luật vừa bị Tạm dừng.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_CHANGED. Gói không còn ở tình trạng nêu trong expected_state.
           content:
             application/json:
               schema:
@@ -5680,6 +5762,17 @@ components:
           change_seq: {type: integer, minimum: 0}
           matches_today: {type: integer, minimum: 0, description: Trong ngày phát hiện, theo chế độ hiện tại.}
           resume_mode: {type: string, enum: [trial, alert], description: Chế độ trước khi tạm dừng; vắng mặt khi không tạm dừng.}
+          package:
+            type: object
+            description: Gói mà luật thuộc về; vắng với luật không đến từ gói.
+            required: [name, rule_key, version, present, key_removed, paused_by_package]
+            properties:
+              name: {type: string}
+              rule_key: {type: string, description: Mã của luật trong gói.}
+              version: {type: string, description: Phiên bản gói cuối cùng chứa luật.}
+              present: {type: boolean, description: false là luật không còn trong gói.}
+              key_removed: {type: boolean, description: Khoá ký của gói đang dùng đã bị gỡ.}
+              paused_by_package: {type: boolean, description: Gói đang tạm dừng luật.}
           health:
             type: [object, 'null']
             description: null với luật Nháp và luật không quét kho.

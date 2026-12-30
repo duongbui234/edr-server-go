@@ -6,8 +6,8 @@ import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { removeProblemText, sizeText, uploadPackageText, type StoredPackage } from "./contracts";
 
-// Hộp xác nhận trước khi xoá một gói (06.20 mục 7.2 và 12). Agent Management quyết có xoá được không, nên bấm rồi mới
-// biết; server chờ câu trả lời vài giây rồi mới trả lời trang.
+// Hộp xác nhận trước khi xoá một gói (06.20 mục 7.2 và 12). Bên nhận gói (Agent Management, hay Detection engine với
+// gói luật) quyết có xoá được không, nên bấm rồi mới biết; server chờ câu trả lời vài giây rồi mới trả lời trang.
 export function RemovePackageDialog({ item, reload, onDone, onClose }: {
   item: StoredPackage; // Gói người dùng bấm Xoá.
   reload: () => Promise<unknown>; // Đọc lại kho khi hộp còn mở, để dòng của gói khớp với câu lỗi trong hộp.
@@ -24,9 +24,10 @@ export function RemovePackageDialog({ item, reload, onDone, onClose }: {
     setBusy(true);
     setProblem("");
     try {
-      // 204 không có thân: gói đã rời kho. 202 có thân: Agent Management chưa trả lời.
+      // 204 không có thân: gói đã rời kho. 202 có thân: bên nhận chưa trả lời.
       const waiting = await request<{ state: string } | undefined>(`/packages/${item.id}`, { method: "DELETE" });
-      onDone(waiting ? `Đã nhận yêu cầu xoá ${name}. Server tự xoá nốt khi Agent Management trả lời.` : `Đã xoá ${name}.`);
+      const receiver = item.kind === "rules" ? "Detection engine" : "Agent Management"; // Bên mà server đang chờ.
+      onDone(waiting ? `Đã nhận yêu cầu xoá ${name}. Server tự xoá nốt khi ${receiver} trả lời.` : `Đã xoá ${name}.`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         onDone(`${name} không còn trong kho.`); // Người khác vừa xoá, hoặc lần bấm trước đã xong mà trang chưa biết.

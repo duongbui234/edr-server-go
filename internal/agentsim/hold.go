@@ -166,11 +166,7 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		// lần mất kết nối rải trong nhiều ngày cũng thành "suy giảm".
 		sender.schedule.succeeded()
 		if ready != nil {
-			report, err := sender.total(ctx)
-			if err == nil {
-				err = ready(report)
-			}
-			if err != nil {
+			if err := announceReady(ctx, sender, ready); err != nil {
 				return err
 			}
 			ready = nil
@@ -190,4 +186,24 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 			withStatus = true
 		}
 	}
+}
+
+// announceReady báo cho phía gọi Hold rằng Agent vừa gửi hết hàng đợi lần đầu, kèm số bản ghi đã gửi.
+//
+// Tham số:
+//   - ctx:    của vòng hold; huỷ khi Agent bị bảo dừng, hoặc khi lệnh khác gỡ Agent hay đăng ký lại Máy.
+//   - sender: bên gửi vừa gửi xong, giữ các con số cần báo.
+//   - ready:  hàm phía gọi đưa cho Hold, khác nil.
+//
+// Trả nil cả khi ctx bị huỷ đúng lúc đang đọc số để báo: đó là dừng êm. Trả lỗi đọc ở đây thì Hold báo "context canceled"
+// thay cho nil, hay thay cho lý do thật như ErrUninstalling. Ngoài ra trả lỗi đọc tệp trạng thái, hoặc lỗi của ready.
+func announceReady(ctx context.Context, sender *uplinkSender, ready func(DeliverReport) error) error {
+	report, err := sender.total(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil // Vòng hold gặp ctx đã huỷ ngay sau đây và tự dừng.
+		}
+		return err
+	}
+	return ready(report)
 }
