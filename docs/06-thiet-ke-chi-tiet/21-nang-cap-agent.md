@@ -14,6 +14,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 20 tới 40](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) (tự duyệt, 30/12/2026; ticket 15 của Phase 6). Không đổi quyết định nào ở mục 1. (1) Bộ nhận diện vào danh sách gửi, không vào danh sách trạng thái. Sửa theo: mục 1, 4.3. (2) Bộ nhận diện và sổ của nó nằm ngoài hai ngăn; Agent không khởi động lại để nâng cấp giữa lúc nạp bộ nhận diện; hai bên giữ hai sổ và không dùng chung dấu dừng. Sửa theo: mục 8.1, 8.3, 8.4. (3) Bộ nhận diện không dùng chung khoá sau khôi phục, mà có cách riêng. Sửa theo: mục 10.1. Chưa sửa theo: `agent-sim` chưa có điều (2), làm ở ticket 16.
 
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `agent-sim` đã nhận và nạp bộ nhận diện: bộ nhận diện cùng sổ của nó nằm ngoài hai ngăn, Agent chờ nạp xong và đủ 1 phút mới khởi động lại để nâng cấp, và lần chết trong lúc chạy thử bản Agent mới không tính vào sổ bộ nhận diện. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: không mục nào. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
