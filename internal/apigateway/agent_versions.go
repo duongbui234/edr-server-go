@@ -62,9 +62,16 @@ type upgradeCountsJSON struct {
 
 // agentVersionSummaryJSON là một phiên bản của GET /agent-versions.
 type agentVersionSummaryJSON struct {
-	Version   string            `json:"version"`   // Ba số.
-	Available bool              `json:"available"` // Còn trong danh mục, tức chọn làm đích được.
-	Halt      *agentVersionHalt `json:"halt"`      // null khi không đang ngừng.
+	Version   string             `json:"version"`   // Ba số.
+	Available bool               `json:"available"` // Còn trong danh mục, tức chọn làm đích được.
+	Groups    uint32             `json:"groups"`    // Số nhóm trong phạm vi đang lấy làm đích.
+	Counts    *upgradeCountsJSON `json:"counts"`    // Máy trong phạm vi có đích là phiên bản này; null khi không Máy nào.
+	// RecentFailed, RecentTried: bộ đếm tự ngừng trong 24 giờ, trên mọi nhóm, kể cả ngoài phạm vi.
+	RecentFailed  uint32            `json:"recent_failed"`
+	RecentTried   uint32            `json:"recent_tried"`
+	Halt          *agentVersionHalt `json:"halt"`            // null khi không đang ngừng.
+	ResumedAt     *time.Time        `json:"resumed_at"`      // Lần cho chạy tiếp gần nhất; null khi chưa có.
+	ResumedByName *string           `json:"resumed_by_name"` // Người cho chạy tiếp lần đó.
 }
 
 // agentVersionHalt là lần ngừng đang mở của một phiên bản.
@@ -75,8 +82,8 @@ type agentVersionHalt struct {
 	Tried    uint32    `json:"tried"`     // Số Máy đã có kết quả lúc ngừng.
 }
 
-// listAgentVersions trả các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước. Không nhận
-// tham số nào.
+// listAgentVersions trả các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước, kèm lock khi việc
+// nâng cấp đang khoá sau khôi phục (06.21 mục 12.4). Không nhận tham số nào.
 func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	if r.URL.RawQuery != "" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
@@ -89,7 +96,14 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 	}
 	versions := make([]agentVersionSummaryJSON, 0, len(out.GetVersions())) // Luôn là mảng.
 	for _, item := range out.GetVersions() {
-		version := agentVersionSummaryJSON{Version: item.GetVersion(), Available: item.GetAvailable()}
+		version := agentVersionSummaryJSON{
+			Version: item.GetVersion(), Available: item.GetAvailable(), Groups: item.GetGroups(), Counts: toUpgradeCountsJSON(item.GetCounts()),
+			RecentFailed: item.GetRecentFailed(), RecentTried: item.GetRecentTried(), ResumedByName: optionalMachineText(item.GetResumedByName()),
+		}
+		if at := item.GetResumedAt(); at != nil {
+			resumed := at.AsTime()
+			version.ResumedAt = &resumed
+		}
 		if halt := item.GetHalt(); halt != nil {
 			version.Halt = &agentVersionHalt{
 				HaltID: halt.GetHaltId(), HaltedAt: halt.GetHaltedAt().AsTime(), Failed: halt.GetFailed(), Tried: halt.GetTried(),
@@ -99,7 +113,8 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Versions []agentVersionSummaryJSON `json:"versions"`
-	}{versions})
+		Lock     *upgradeLockJSON          `json:"lock,omitempty"` // Chỉ có khi đang khoá.
+	}{versions, toUpgradeLockJSON(out.GetLock())})
 }
 
 // retryUpgrade cho một Máy thử lại phiên bản đích mà nó đã lỗi (06.21 mục 9.4) và trả 204. Nút trên trang chỉ hiện khi bấm

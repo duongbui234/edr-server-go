@@ -58,14 +58,22 @@ func TestListAgentVersionsJSON(t *testing.T) {
 	}
 	client := &upgradeClient{out: &am.ListAgentVersionsResponse{Versions: []*am.AgentVersionSummary{
 		{Version: "1.10.0", Available: true},
-		{Version: "1.9.0", Halt: &am.AgentVersionHalt{HaltId: sampleGroup, HaltedAt: timestamppb.New(time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)), Failed: 5, Tried: 20}},
+		{Version: "1.9.0", Halt: &am.AgentVersionHalt{HaltId: sampleGroup, HaltedAt: timestamppb.New(time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)), Failed: 5, Tried: 20},
+			Groups: 2, RecentFailed: 6, RecentTried: 21, ResumedByName: "lan",
+			ResumedAt: timestamppb.New(time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)),
+			Counts:    &am.UpgradeCounts{OnTarget: 1, Waiting: 2, Downloading: 3, Restarting: 4, Failed: 5, Higher: 6, Unsupported: 7}},
 	}}}
 
 	w := get("/api/v1/agent-versions", apigateway.WithAgentUpgrades(client))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.True(t, proto.Equal(&am.ListAgentVersionsRequest{Actor: policyActor()}, client.in), client.in)
-	require.JSONEq(t, `{"versions":[{"version":"1.10.0","available":true,"halt":null},
-		{"version":"1.9.0","available":false,"halt":{"halt_id":"`+sampleGroup+`","halted_at":"2026-12-29T08:00:00Z","failed":5,"tried":20}}]}`, w.Body.String())
+	require.JSONEq(t, `{"versions":[
+		{"version":"1.10.0","available":true,"groups":0,"counts":null,"recent_failed":0,"recent_tried":0,"halt":null,
+			"resumed_at":null,"resumed_by_name":null},
+		{"version":"1.9.0","available":false,"groups":2,"recent_failed":6,"recent_tried":21,
+			"counts":{"on_target":1,"waiting":2,"downloading":3,"restarting":4,"failed":5,"higher":6,"unsupported":7},
+			"halt":{"halt_id":"`+sampleGroup+`","halted_at":"2026-12-29T08:00:00Z","failed":5,"tried":20},
+			"resumed_at":"2026-12-28T09:00:00Z","resumed_by_name":"lan"}]}`, w.Body.String()) // Không khoá thì vắng lock.
 
 	w = get("/api/v1/agent-versions", apigateway.WithAgentUpgrades(&upgradeClient{out: &am.ListAgentVersionsResponse{}}))
 	require.JSONEq(t, `{"versions":[]}`, w.Body.String())

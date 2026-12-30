@@ -36,6 +36,10 @@ func (g *gateway) registerPolicies() {
 	g.protected(http.MethodPost, contract.RestorePolicyPath, contract.PoliciesWriteAction, g.withPolicies(g.restorePolicyVersion))
 	g.protected(http.MethodGet, contract.AgentVersionsPath, updates.PackagesRead, g.withUpgrades(g.listAgentVersions))
 	g.protected(http.MethodPost, contract.RetryUpgradePath, contract.RetryUpgradeAction, g.withUpgrades(g.retryUpgrade))
+	// Ngừng, Máy lỗi và mở khoá (06.21 mục 12.4). Ghi cần packages.write; phạm vi toàn bộ do Agent Management kiểm.
+	g.protected(http.MethodGet, contract.VersionFailuresPath, updates.PackagesRead, g.withUpgrades(g.listVersionFailures))
+	g.protected(http.MethodPost, contract.ResumeVersionPath, updates.PackagesWrite, g.withUpgrades(g.resumeAgentVersion))
+	g.protected(http.MethodPost, contract.UnlockUpgradesPath, updates.PackagesWrite, g.withUpgrades(g.unlockAgentUpgrades))
 }
 
 // withUpgrades như withPolicies, cho các tuyến phiên bản Agent.
@@ -78,4 +82,7 @@ var groupRefusals = map[string]string{
 	contract.AgentVersionUnavailable: "Phiên bản này không còn trong kho gói.",
 	contract.AgentVersionHalted:      "Server đang ngừng phiên bản này.",
 	contract.UpgradeNotFailed:        "Máy không còn lỗi ở phiên bản này.",
+	contract.VersionNotHalted:        "Phiên bản này không còn đang ngừng ở lần đang xem.",
+	contract.UpgradesNotLocked:       "Khoá này đã được mở, hoặc database vừa được khôi phục thêm lần nữa.",
+	contract.UpgradeTargetsChanged:   "Đích vừa được đổi, xem lại trước khi mở.",
 }
