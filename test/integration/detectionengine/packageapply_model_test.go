@@ -68,14 +68,14 @@ func (m *model) remove(p pack) error {
 // luật phải có đủ mọi sự kiện đúng một lần sau khi quét bù, và không câu nào lỗi, kể cả khoá chéo.
 //
 // Ba ca: "bật cảnh báo" chỉ đổi nội dung luật, nên luật giữ chế độ và mốc, và cảnh báo không sót, không lặp; "bỏ rồi
-// trả lại" chạy thử, có thêm một luật bị bỏ ở phiên bản này và trở lại ở phiên bản sau, để lại đoạn đã bỏ qua mà người
+// trả lại" chạy thử, có thêm hai luật bị bỏ ở phiên bản này và trở lại ở phiên bản sau, để lại đoạn đã bỏ qua mà người
 // trực quét bù; "gỡ rồi nhập lại" chạy thử, sau mỗi phiên bản thì gỡ cả gói, nhập lại đúng bản đó rồi áp dụng, nên cả ba
 // luật nghỉ rồi trở lại. Ca này không chạy ở chế độ Bật vì luật trở lại sau khi gỡ luôn vào Chạy thử.
 func TestModelWithRulePackages(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		mode    string
-		drops   bool // Luật b vắng mặt ở mọi phiên bản lẻ.
+		drops   bool // Luật a và b vắng mặt ở mọi phiên bản lẻ.
 		removes bool // Sau mỗi phiên bản mới thì gỡ gói, nhập lại và áp dụng lại.
 	}{{name: "bật cảnh báo", mode: "alert"}, {name: "bỏ rồi trả lại", mode: "trial", drops: true}, {name: "gỡ rồi nhập lại", mode: "trial", removes: true}} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,7 +101,7 @@ func TestModelWithRulePackages(t *testing.T) {
 				c.Content.WindowSeconds = 600
 				a.Content.CooldownSeconds, b.Content.CooldownSeconds, c.Content.CooldownSeconds = 1, 1, 1
 				if tt.drops && n%2 == 1 {
-					return newPack([3]uint32{3, uint32(n), 0}, a, c) // #nosec G115 -- vài trăm phiên bản.
+					return newPack([3]uint32{3, uint32(n), 0}, c) // #nosec G115 -- vài trăm phiên bản.
 				}
 				return newPack([3]uint32{3, uint32(n), 0}, a, b, c) // #nosec G115 -- như trên.
 			}
@@ -110,9 +110,12 @@ func TestModelWithRulePackages(t *testing.T) {
 			m.install(t, version(0))
 			m.exec(t, `UPDATE rule SET mode = $1, change_seq = change_seq + 1 WHERE package_name = $2`, tt.mode, packName)
 			soc := func(window int) uuid.UUID { return m.rule(t, spec{mode: tt.mode, cooldown: 1, window: window}) }
-			// Vị trí giữ như TestModel: 0 và 1 bị tạm dừng và chạy lại, 2 và 5 hỏng lúc đầu.
+			// Vị trí giữ như TestModel: 0 và 1 bị SOC tạm dừng và chạy lại, 2 và 5 hỏng lúc đầu. Luật a chịu cả hai: SOC tạm
+			// dừng nó trong lúc gói bỏ rồi trả lại nó. Luật b thì SOC không đụng, nên lần nào gói bỏ rồi trả lại nó cũng để
+			// lại một đoạn nghỉ "đã bỏ qua". Để b ở vị trí 1 thì trên máy chậm, lần nào cũng có một lần tạm dừng chen vào, và
+			// bài không bao giờ tạo đủ tình huống.
 			first, second, third := soc(0), soc(0), soc(600)
-			m.rules = []uuid.UUID{ruleID("a"), ruleID("b"), first, second, ruleID("c"), third}
+			m.rules = []uuid.UUID{ruleID("a"), first, second, ruleID("b"), ruleID("c"), third}
 			m.editable = []uuid.UUID{first, second, third}
 
 			var background, workers sync.WaitGroup
@@ -169,9 +172,8 @@ func TestModelWithRulePackages(t *testing.T) {
 					}
 				})
 			}
-			// returned đếm đoạn nghỉ đã ghi là bỏ qua, tức số lần một luật rời gói, do bị bỏ hay do gói bị gỡ, rồi trở lại. SOC
-			// trong mô phỏng cũng tạm dừng và chạy lại a, b; lần nào bị SOC đụng vào thì không tính, nên phải gây rối tới khi có
-			// ít nhất một.
+			// returned đếm đoạn nghỉ đã ghi là bỏ qua, tức số lần một luật rời gói, do bị bỏ hay do gói bị gỡ, rồi trở lại. Lần
+			// nào bị SOC tạm dừng chen vào thì không tính; luật b không bị chen nên lần nào cũng tính.
 			returned := func() int {
 				return m.number(t, `SELECT count(*) FROM scan_task WHERE reason = 'paused' AND state = 'skipped'`)
 			}

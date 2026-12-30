@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -528,8 +529,14 @@ func TestModel(t *testing.T) {
 	}
 }
 
+// stalledFor là thời gian phần việc quét bù được phép không giảm trước khi coi là kẹt.
+const stalledFor = time.Minute
+
 // finish gỡ mọi chặn, cho mọi luật chạy lại, duyệt mọi khoảng trống đang chờ người
 // quyết, rồi quét tới khi hết việc và gửi hết phần đang chờ cooldown.
+//
+// Không đặt hạn cho cả lượt quét bù: gây rối càng lâu thì càng nhiều việc, mà máy chậm vừa gây rối lâu hơn vừa quét chậm
+// hơn. Thay vào đó phần dữ liệu còn phải đọc phải giảm đều; đứng yên quá stalledFor là kẹt.
 func (m *model) finish(t *testing.T) {
 	t.Helper()
 	m.store.held = 0
@@ -550,20 +557,37 @@ func (m *model) finish(t *testing.T) {
 		}
 	}
 	noFault := func(int) bool { return false }
-	for deadline := time.Now().Add(2 * time.Minute); m.number(t, `SELECT count(*) FROM scan_task
-		WHERE kind = 'gap' AND state <> 'done' OR kind = 'live' AND scan_from <= $1`, last) > 0; {
-		require.True(t, time.Now().Before(deadline), "quét mãi không hết việc")
+	// left trả số việc còn lại và tổng số giây dữ liệu mà chúng còn phải đọc. Chỉ đếm việc thì không thấy một khoảng dài
+	// đang được đọc dần từng lát.
+	left := func() (tasks int, seconds float64) {
+		require.NoError(t, m.admin.QueryRowContext(m.ctx, `SELECT count(*), COALESCE(sum(extract(epoch FROM COALESCE(scan_to, $1::timestamptz) - scan_from)), 0)
+			FROM scan_task WHERE kind = 'gap' AND state <> 'done' OR kind = 'live' AND scan_from <= $1`, last).Scan(&tasks, &seconds))
+		return tasks, seconds
+	}
+	lanes := []ledger.Lane{ledger.Filters, ledger.Counts, ledger.Backfill, ledger.Backfill, ledger.Backfill, ledger.Backfill}
+	fewest, least, moved := math.MaxInt, math.Inf(1), time.Now() // Ít nhất từng thấy, và lúc thấy.
+	for tasks, seconds := left(); tasks > 0; tasks, seconds = left() {
+		if tasks < fewest || seconds < least {
+			fewest, least, moved = min(fewest, tasks), min(least, seconds), time.Now()
+		}
+		require.Less(t, time.Since(moved), stalledFor, "quét bù bị kẹt: còn %d việc, %.0f giây dữ liệu", tasks, seconds)
 		// Luật đã qua sự kiện cuối thì dừng: luật hết trần ngày mà chạy tiếp thì mỗi lát
 		// lại kéo dài khoảng trống, và vòng này không bao giờ xong.
 		m.exec(t, `UPDATE scan_task SET next_run_at = clock_timestamp() - interval '1 second', claim_id = NULL, claimed_until = NULL,
 			state = CASE WHEN state = 'waiting' THEN 'active' WHEN kind = 'live' AND scan_from > $1 THEN 'stopped' ELSE state END`, last)
-		for _, lane := range []ledger.Lane{ledger.Filters, ledger.Counts, ledger.Backfill} {
-			for range 50 {
-				if !m.turn(lane, noFault) {
-					break
+		// Nhiều bản quét cùng lúc như khi server chạy thật, để đợt quét bù dài không chiếm hết giờ của gói test. Mọi bản
+		// dừng rồi mới sang vòng sau, vì câu trên bỏ thẻ giữ việc của tất cả.
+		var workers sync.WaitGroup
+		for _, lane := range lanes {
+			workers.Go(func() {
+				for range 50 {
+					if !m.turn(lane, noFault) {
+						return
+					}
 				}
-			}
+			})
 		}
+		workers.Wait()
 	}
 	for m.passCooldown(t) > 0 {
 	}

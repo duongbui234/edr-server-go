@@ -478,8 +478,10 @@ func TestApplyRaces(t *testing.T) {
 
 // TestPreviewSpamDoesNotBlockOthers là phần cuối của ca G16: một người chỉ được xem bấm xem trước liên tục gói 2.000 luật.
 // Người đó nhận 429; người khác vẫn xem trước được, và việc áp dụng không phải chờ.
+//
+// Không t.Parallel(): bài đo thời gian so với hạn của RPC. Chạy cùng vài chục bài khác thì số đo nói về tải của máy test:
+// 18 giây trên CI ngày 30/12/2026.
 func TestPreviewSpamDoesNotBlockOthers(t *testing.T) {
-	t.Parallel()
 	l := newLab(t, limits)
 	api := servePackages(t, l)
 	p := parcel("3.0.0", rulesFile(t, contract.MaxPackageRules, "Bản đầu."+strings.Repeat(" mô tả", 250)))
