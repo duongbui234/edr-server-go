@@ -31,3 +31,7 @@ Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engi
 - Ca G19 (06.16 mục 28) và một lượt gỡ gói luật trên lab; `scripts/lab-smoke.sh` chưa có bước nào về gói luật.
 - `lab-smoke`, `lab-console`, `lab-upgrade` sau khi gộp ticket 24.
 - Thứ tự nâng: Detection engine, rồi API Gateway và Web Console; lùi thì ngược lại (06.16 mục 27). Trang Luật mới đọc số luật lỗi từ các trường mà Detection engine bản cũ không gửi.
+
+**Từ ticket 25 (30/12/2026).** Mới đọc mã, chưa thử:
+
+- `internal/agentmanagement/uninstall_report.go` đọc `agent_restore_mark.restored_at` mà không chặn giờ ở tương lai (mã của `main`, có từ trước Phase 6). Khôi phục lúc đồng hồ database chạy sớm thì tin gỡ Agent bằng mã không khớp hồ sơ nào có thể hiện "không đối chiếu được" thay vì "không rõ" cho tới ngày đó. Kiểm lại, rồi chặn theo quy tắc đồng hồ của `CODING_STANDARDS.md`.
