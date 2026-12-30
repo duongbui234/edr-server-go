@@ -24,7 +24,8 @@ import (
 // Tham số:
 //   - ctx: huỷ thì dừng; Status chưa Ack vẫn ở hàng đợi cho lần sau.
 //
-// Trả mốc luồng STATUS sau khi gửi. Lỗi: *StreamStoppedError khi luồng STATUS
+// Trả mốc luồng STATUS sau khi gửi; 0 khi Gateway của phiên này không nhận
+// Status và luồng đang được giữ tới phiên sau. Lỗi: *StreamStoppedError khi luồng STATUS
 // đã dừng để đối soát từ trước (không xếp Status nào); *RecordTooLargeError hoặc
 // *QueueFullError khi không xếp được Status (Status không bao giờ lớn tới
 // vậy, nhưng hàng đợi chỉ còn cảnh báo tại máy thì có thể đầy); lỗi như
@@ -34,6 +35,9 @@ func (s *Session) ReportStatus(ctx context.Context) (int64, error) {
 	// Hold gọi hàm này mỗi phút, xếp tiếp thì hàng đợi đầy dần.
 	if err := s.st.checkRunning(ctx, uplinkv1.Stream_STREAM_STATUS); err != nil {
 		return 0, err
+	}
+	if s.held[uplinkv1.Stream_STREAM_STATUS] {
+		return 0, nil // Bản đang chạy thử gặp Gateway không nhận Status: cũng không xếp thêm.
 	}
 	status, err := s.st.statusSnapshot(ctx, s.hostname)
 	if err != nil {

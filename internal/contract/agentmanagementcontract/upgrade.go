@@ -33,3 +33,15 @@ const (
 	UpgradeBlockedHalted  = "halted"          // Server đang ngừng phiên bản này.
 	UpgradeBlockedPackage = "package_missing" // Gói không còn dùng được trong kho.
 )
+
+// Thử lại một Máy đã lỗi (06.21 mục 9.4, 12.4, 13), dùng chung giữa API Gateway và Identity & Access.
+const (
+	RetryUpgradePath   = machineAgentPath + "/retry-upgrade" // POST, có CSRF.
+	RetryUpgradeAction = "agents.retry_upgrade"              // Chỉ Administrator, Máy trong phạm vi.
+
+	// UpgradeNotFailed: Máy không lỗi ở phiên bản đang nói tới, hoặc phiên bản đó không còn là đích. HTTP 409 cùng tên. Gói
+	// không còn thì là AgentVersionUnavailable.
+	UpgradeNotFailed = "UPGRADE_NOT_FAILED"
+
+	AuditUpgradeRetry = "agent_upgrade.retry" // Hành động trong bản ghi kiểm toán; đối tượng là bản cài.
+)

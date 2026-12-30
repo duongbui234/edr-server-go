@@ -273,5 +273,6 @@ LIMIT $2`, req.GetAfterSeq(), pageSize+1)
 		s.opts.Log.ErrorContext(ctx, "đọc danh sách thu hồi", "err", err)
 		return nil, status.Error(codes.Internal, "không đọc được danh sách thu hồi")
 	}
+	s.opts.GatewayContact.answered() // Tới đây thì Gateway, tiến trình này và PostgreSQL đều đang chạy.
 	return resp, nil
 }

@@ -74,6 +74,9 @@ type ServerOptions struct {
 	PolicyMetrics *PolicyMetrics
 	// UpgradeMetrics đếm kết quả nâng cấp Agent và báo cáo nâng cấp sai khuôn; lab dựng gRPC riêng có thể để nil.
 	UpgradeMetrics *UpgradeMetrics
+	// GatewayContact ghi mỗi lần trả lời được danh sách thu hồi cho Agent Gateway; UpgradeSweeper của cùng tiến trình đọc.
+	// nil khi không chạy vòng quét đó.
+	GatewayContact *GatewayContact
 	// PackageUses cho biết phiên bản nào trong kho gói đang được dùng, nên không xoá được (06.20 mục 8.2).
 	// nil là đọc phiên bản đang làm đích của các nhóm (06.21 mục 6.4). Test của phép đua truyền hàm riêng.
 	PackageUses PackageUses
@@ -168,6 +171,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.PackageCatalogService_RetirePackage_FullMethodName:                   {mtls.UpdateService},
 		amv1.AgentUpgradeService_ReportUpgrade_FullMethodName:                     {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được báo tiến độ (06.21 mục 12.3).
 		amv1.AgentUpgradeService_ListAgentVersions_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentUpgradeService_RetryUpgrade_FullMethodName:                      {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -205,7 +209,12 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		lostAfter: opts.LostAfter,
 		jitter:    opts.UpgradeJitter, // Lưu, quay về và dời nhóm ghi lại phiên bản đích.
 	})
-	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{db: db, log: opts.Log, metrics: opts.UpgradeMetrics})
+	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{
+		db: db, audit: opts.Audit, // Thử lại và kiểm toán của nó nằm trong một giao dịch.
+		downlink: opts.Downlink, // Gợi ý "policy đổi" cho đúng Agent vừa được thử lại.
+		log:      opts.Log,      // Chi tiết lỗi kho chỉ nằm ở đây.
+		metrics:  opts.UpgradeMetrics,
+	})
 	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
 	amv1.RegisterPackageCatalogServiceServer(srv, &catalogService{db: db, log: opts.Log, uses: opts.PackageUses})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{
