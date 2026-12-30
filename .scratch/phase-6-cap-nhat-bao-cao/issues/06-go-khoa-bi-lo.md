@@ -12,7 +12,7 @@
 - [x] Gỡ khoá trong lúc một gói ký bằng khoá đó đang được nhập dở, đang thiếu tệp hoặc đang chờ xoá: gói đó cũng không tới được Agent.
 - [x] Gắn nhầm nên mất cả ba loại khoá thì mọi gói tạm bị khoá và trang nói rõ; gắn lại đúng thư mục là mọi gói trở về.
 - [x] Đổi khoá êm: ký thêm gói đang dùng bằng khoá mới, nhập lại, rồi mới gỡ khoá cũ. Không lúc nào Agent mất gói, và nhóm đang nhắm bản đó không phải đặt lại đích.
-- [ ] Gói luật đang chờ xem trước mà khoá bị gỡ thì được báo cho Detection engine là không còn tin; việc chặn áp dụng làm ở ticket 22.
+- [x] Gói luật đang chờ xem trước mà khoá bị gỡ thì được báo cho Detection engine là không còn tin; việc chặn áp dụng làm ở ticket 22.
 
 **Kết quả (30/12/2026):** Gỡ tệp khoá rồi khởi động lại Update Service thì trước khi cổng gRPC mở, mọi gói chỉ ký bằng khoá đó đã rời chỗ Agent tải. Mã ở `internal/updateservice/sweep.go`, `adopt.go`, `finish.go`, `import.go`; thiết kế ở [06.20 mục 7.1, 7.3, 7.4](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md). Không tuyến, bảng hay thông điệp nào đổi. Các bài thử ở `test/integration/updateservice/revoked_key_test.go`, qua cổng gRPC thật, PostgreSQL thật, và một Agent Gateway thật đọc cùng thư mục kho: "404" là câu trả lời của một yêu cầu thật.
 
@@ -23,6 +23,6 @@
 - Đổi khoá êm: `TestKeyChangeNeverInterruptsDownloads`, bốn Agent hỏi liên tục trong lúc nhập lại 10 lần và khởi động lại. Bài này lộ ra một chỗ hở có từ ticket 04: nhập lại gói không quá 4 MiB thì Agent nhận 404 trong vài mili giây. Đã sửa ở 06.20 mục 6.3. Chưa đặt được đích cho nhóm (ticket 07, 09), nên phần "không phải đặt lại đích" mới thử tới chỗ gói giữ nguyên `package_id`, phiên bản và mã nội dung.
 - Trang: chi tiết của gói bị khoá nói rõ khi tệp trong kho thiếu chữ ký số của một khoá đang tin.
 
-Tiêu chí cuối để trống. Update Service đã có danh sách khoá gói luật đang tin (`Importer.TrustedRuleKeys`), nhưng vòng gửi nó sang Detection engine thuộc ticket 22.
+Tiêu chí cuối xong cùng ticket 22: vòng báo gói luật gửi `Importer.TrustedRuleKeys` ở mọi lượt. `TestRemovedRuleKeyBlocksWaitingPackages` ở `test/integration/updateservice/rule_sync_test.go` xoá tệp khoá, khởi động lại Update Service, rồi thấy Detection engine từ chối áp dụng.
 
 Chưa chạy trên container thật, vì lab trên máy này đang được dùng cho việc khác: gỡ khoá khỏi `package-keys/public/`, khởi động lại Update Service, rồi để `agent-sim fetch-package` tải lại.
