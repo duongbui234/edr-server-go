@@ -40,6 +40,9 @@ func (s *policyService) GetGroupTree(ctx context.Context, req *am.GetGroupTreeRe
 		if err := s.countMachines(ctx, tx, scope, nodes); err != nil {
 			return err
 		}
+		if err := countUpgrades(ctx, tx, scope, nodes); err != nil { // Chỉ nhóm có đích mới có số (06.21 mục 5.2).
+			return err
+		}
 		out.Deleted, err = deletedGroups(ctx, tx, scope)
 		return err
 	})

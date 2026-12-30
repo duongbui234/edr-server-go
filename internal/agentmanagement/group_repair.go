@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,7 +30,9 @@ const treeRepairWait = 2 * treeWait
 // Tham số:
 //   - db:       pool role runtime.
 //   - recorder: ghi agent_group.restore với người thực hiện là hệ thống.
-func RepairGroupTree(ctx context.Context, db *sql.DB, recorder *audit.Recorder) error {
+//   - jitter:   khoảng chờ ngẫu nhiên đang cấu hình; khác giá trị đã ghi thì nội dung phiên bản đích được ghi lại, còn
+//     lúc quyết định giữ nguyên.
+func RepairGroupTree(ctx context.Context, db *sql.DB, recorder *audit.Recorder, jitter time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, treeRepairWait)
 	defer cancel()
 	// Chưa có lời gọi nào khác trong tiến trình nên hàng chờ riêng là đủ; tiến trình khác vẫn xếp sau
@@ -57,7 +60,11 @@ func RepairGroupTree(ctx context.Context, db *sql.DB, recorder *audit.Recorder) 
 			DELETE FROM agent_group_list_target t USING agent_group g WHERE g.group_id = t.group_id AND g.deleted_at IS NOT NULL`); err != nil {
 			return fmt.Errorf("xoá policy đích của nhóm đã xoá: %w", err)
 		}
-		return plan.writeTargets(ctx, tx)
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM agent_group_version_target t USING agent_group g WHERE g.group_id = t.group_id AND g.deleted_at IS NOT NULL`); err != nil {
+			return fmt.Errorf("xoá phiên bản đích của nhóm đã xoá: %w", err)
+		}
+		return plan.writeTargets(ctx, tx, jitter)
 	})
 }
 
@@ -90,8 +97,8 @@ func deletedGroupsInUse(ctx context.Context, tx *sql.Tx) ([]*groupNode, error) {
 
 // restoreGroup đưa node trở lại cây, thẳng dưới nhóm gốc chứ không về chỗ cũ: nhóm cha cũ có thể cũng đã
 // xoá, hoặc nhánh đó nay đã đủ 5 tầng. Nhóm không mang theo gì: lúc xoá, lịch riêng đã nhường chỗ cho một phiên bản
-// trống; còn hai danh sách thì bản cũ xoá nhóm mà không động tới, nên phải bỏ ở đây. Danh sách cũ vẫn ở lịch sử. Thêm
-// node vào tree để lần tính policy đích ngay sau đó thấy nó.
+// trống; còn hai danh sách và thiết đặt phiên bản đích thì bản cũ xoá nhóm mà không động tới, nên phải bỏ ở đây. Danh
+// sách và đích cũ vẫn ở lịch sử. Thêm node vào tree để lần tính policy đích ngay sau đó thấy nó.
 //
 // Tham số:
 //   - event: người thực hiện là hệ thống, chung ID cho cả lượt khởi động.
@@ -112,9 +119,18 @@ func restoreGroup(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, eve
 	if err := node.update(ctx, tx, name, rootGroupID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = NULL, list_version = 0 WHERE group_id = $1`, node.id); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE agent_group SET deleted_at = NULL, list_version = 0, agent_version_rev = 0 WHERE group_id = $1`, node.id); err != nil {
 		return fmt.Errorf("khôi phục nhóm: %w", err)
 	}
+	// Dòng đích cũ có thể còn: đọc để lúc quyết định mới không lùi so với quyết định trước (06.21 mục 4.1).
+	var stored versionTargetRow
+	if err := tx.QueryRowContext(ctx, `
+		SELECT `+versionTargetColumns+` FROM agent_group g
+		LEFT JOIN agent_group_version_target vt ON vt.group_id = g.group_id WHERE g.group_id = $1`, node.id).Scan(stored.fields()...); err != nil {
+		return fmt.Errorf("đọc phiên bản đích của nhóm khôi phục: %w", err)
+	}
+	node.versionStored = stored.stored()
 	tree[node.id] = node
 	details.NameAfter = name
 	return writeTreeAudit(ctx, tx, recorder, operationEvent(event, auditGroupRestore, auditGroupObject, node.id.String()), details)

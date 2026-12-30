@@ -171,6 +171,8 @@ type groupNode struct {
 	digest   []byte                      // SHA-256 của target.content đang lưu; nil khi thiếu dòng policy đích.
 	lists    [listCount]storedListTarget // Policy đích đang lưu của hai danh sách, theo thứ tự listSections.
 	before   *groupNode                  // Nhóm như lúc đọc từ kho, trước mọi sửa trong bộ nhớ; nil với nhóm vừa tạo hoặc vừa khôi phục.
+
+	versionStored storedVersionTarget // Phiên bản Agent đích đang lưu; rỗng với nhóm chưa có dòng.
 }
 
 // policyTarget là policy đích của một nhóm ở mục lịch quét.
@@ -243,15 +245,17 @@ func loadGroupParents(ctx context.Context, db treeReader) (groupTree, error) {
 // loadGroupTree đọc cả cây cùng giá trị riêng hiện hành và policy đích đang lưu, trong một câu. Gọi sau
 // lockGroupTree, bằng câu riêng, để thấy dữ liệu đã commit trong lúc chờ khoá.
 //
-// Danh sách riêng đọc theo list_version chứ không theo policy_version: Agent Management bản cũ lưu lịch thì chỉ tăng
-// policy_version (LLD 9.4 mục 4.4).
+// Danh sách riêng đọc theo list_version và thiết đặt phiên bản đích đọc theo agent_version_rev chứ không theo
+// policy_version: Agent Management bản cũ lưu lịch thì chỉ tăng policy_version (LLD 9.4 mục 4.4, 06.21 mục 14).
 func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT g.group_id, g.parent_id, g.name, g.created_at, g.revision, g.policy_version,
 		       COALESCE(p.scan_mode, ''), to_json(p.scan_days), COALESCE(p.scan_minute, 0), COALESCE(p.scan_locked, false),
 		       t.content, t.digest, t.source_group_id, t.locked_by,
 		       el.entries, COALESCE(el.locked, false), et.digest, COALESCE(et.entries, 0), et.locked_by, COALESCE(et.over_limit, false),
-		       bl.entries, COALESCE(bl.locked, false), bt.digest, COALESCE(bt.entries, 0), bt.locked_by, COALESCE(bt.over_limit, false)
+		       bl.entries, COALESCE(bl.locked, false), bt.digest, COALESCE(bt.entries, 0), bt.locked_by, COALESCE(bt.over_limit, false),
+		       COALESCE(av.target, ''), COALESCE(av.locked, false),
+		       `+versionTargetColumns+`
 		FROM agent_group g
 		LEFT JOIN agent_group_policy_target t ON t.group_id = g.group_id AND t.section = $1
 		LEFT JOIN agent_group_policy p ON p.group_id = g.group_id AND p.version = g.policy_version
@@ -259,6 +263,8 @@ func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 		LEFT JOIN agent_group_list_target et ON et.group_id = g.group_id AND et.section = $2
 		LEFT JOIN agent_group_policy_list bl ON bl.group_id = g.group_id AND bl.version = g.list_version AND bl.section = $3
 		LEFT JOIN agent_group_list_target bt ON bt.group_id = g.group_id AND bt.section = $3
+		LEFT JOIN agent_group_policy_agent_version av ON av.group_id = g.group_id AND av.version = g.agent_version_rev
+		LEFT JOIN agent_group_version_target vt ON vt.group_id = g.group_id
 		WHERE g.deleted_at IS NULL`, contract.PolicySectionScanSchedule, listSections[0], listSections[1])
 	if err != nil {
 		return nil, fmt.Errorf("đọc cây nhóm: %w", err)
@@ -271,6 +277,7 @@ func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 		var days []byte // JSON, vì database/sql không quét thẳng mảng số của PostgreSQL.
 		var entries [listCount][]byte
 		var listLocked [listCount]uuid.NullUUID
+		var version versionTargetRow
 		scan := &node.own.scan
 		fields := []any{&node.id, &parent, &node.name, &node.created, &node.revision, &node.version,
 			&scan.mode, &days, &scan.minute, &scan.locked,
@@ -279,9 +286,12 @@ func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 			stored := &node.lists[i]
 			fields = append(fields, &entries[i], &node.own.lists[i].locked, &stored.digest, &stored.entries, &listLocked[i], &stored.over)
 		}
+		fields = append(fields, &node.own.agent.target, &node.own.agent.locked)
+		fields = append(fields, version.fields()...)
 		if err := rows.Scan(fields...); err != nil {
 			return nil, fmt.Errorf("đọc một nhóm: %w", err)
 		}
+		node.versionStored = version.stored()
 		if len(days) > 0 {
 			if err := json.Unmarshal(days, &scan.days); err != nil {
 				return nil, fmt.Errorf("đọc ngày quét của nhóm %s: %w", node.id, err)

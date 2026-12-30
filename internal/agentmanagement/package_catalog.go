@@ -60,10 +60,6 @@ type PackageUsage struct {
 // hay cây nhóm. Trả lỗi database.
 type PackageUses func(ctx context.Context, tx *sql.Tx) (map[PackageKey]PackageUsage, error)
 
-// noPackageUses là câu trả lời khi chưa phần nào dùng tới gói. Ticket 09 thay bằng câu đọc
-// agent_group_version_target (06.21 mục 6.4); phần bộ nhận diện thêm phần của nó.
-func noPackageUses(context.Context, *sql.Tx) (map[PackageKey]PackageUsage, error) { return nil, nil }
-
 // catalogService phục vụ PackageCatalogService. Quyền gọi (chỉ Update Service) nằm ở RPCPolicy trong
 // NewGRPCServer. Không có actor và không ghi kiểm toán: người bấm Xoá được Update Service ghi.
 type catalogService struct {

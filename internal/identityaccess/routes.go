@@ -76,6 +76,7 @@ var routeActions = map[string]string{
 	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
 	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
 	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
+	"GET " + am.AgentVersionsPath:             packages.PackagesRead, // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,

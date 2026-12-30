@@ -32,8 +32,14 @@ const policyCountTimeout = 10 * time.Second
 // policyStates là mọi trạng thái áp dụng, để số đo có đủ bốn chuỗi kể cả khi không Máy nào ở trạng thái đó.
 var policyStates = []string{contract.PolicyApplied, contract.PolicyPending, contract.PolicyFailed, contract.PolicyUnsupported}
 
-// policySectionLabels là mọi mục policy, để edr_agent_policy_failed_sections có đủ bốn chuỗi.
-var policySectionLabels = slices.Concat(groupSections, []string{contract.PolicySectionFileExceptions})
+// policySectionLabels là mọi mục tính trạng thái, để edr_agent_policy_failed_sections có đủ bốn chuỗi.
+var policySectionLabels = slices.Collect(func(yield func(string) bool) {
+	for _, source := range policySources {
+		if !yield(source.section) {
+			return
+		}
+	}
+})
 
 // PolicyMetrics là số đo của đường policy trong Agent Management (LLD 9.3 mục 28, LLD 9.4 mục 12). Nhãn chỉ có trạng
 // thái, mục và lý do trong tập cố định, không có Agent hay nhóm.

@@ -15,6 +15,7 @@ const (
 	PolicyVersionPath    = PolicyVersionsPath + "/{version}" // Nội dung một phiên bản.
 	RestorePolicyPath    = PolicyVersionPath + "/restore"    // Quay về một phiên bản.
 	MoveMachinesPath     = MachinesPath + "/move"            // Chuyển Máy sang nhóm khác.
+	AgentVersionsPath    = "/api/v1/agent-versions"          // Phiên bản Agent chọn được làm đích (06.21 mục 12.4); quyền packages.read.
 	PoliciesReadAction   = "policies.read"                   // Xem policy, lịch sử: cả ba vai trò (Q8, Đ12).
 	PoliciesWriteAction  = "policies.write"                  // Sửa, khoá, quay về: chỉ Administrator.
 	MachinesMoveAction   = "machines.move"                   // Chuyển Máy: chỉ Administrator.
@@ -44,13 +45,16 @@ const (
 	MaxGroupDirectoryBytes    = 16 << 20 // Trần nhận của bên gọi: cây đầy với tên dài nhất vẫn lọt, còn mặc định 4 MiB của gRPC thì không.
 )
 
-// Tên các mục policy trong PostgreSQL và API. Ba mục đầu đặt theo nhóm; ngoại lệ tệp thuộc riêng một bản
-// cài và không nằm trong policy của nhóm nào (LLD 9.4 mục 4.3).
+// Tên các mục policy trong PostgreSQL và API. Ba mục đầu và phiên bản Agent đích đặt theo nhóm; ngoại lệ tệp thuộc
+// riêng một bản cài và không nằm trong policy của nhóm nào (LLD 9.4 mục 4.3, 06.21 mục 4).
 const (
 	PolicySectionScanSchedule   = "scan_schedule"   // Lịch quét; nhóm con kế thừa hoặc ghi đè.
 	PolicySectionScanExclusions = "scan_exclusions" // Loại trừ quét; cộng dồn từ nhóm cha xuống.
 	PolicySectionAppBlocks      = "app_blocks"      // Chặn ứng dụng; cộng dồn từ nhóm cha xuống.
 	PolicySectionFileExceptions = "file_exceptions" // Ngoại lệ tệp của một bản cài.
+	// PolicySectionAgentVersion là phiên bản Agent đích; nhóm con kế thừa, ghi đè hoặc giữ nguyên bản đang chạy. Mục này
+	// chỉ đi trên đường gửi, không tính vào trạng thái áp dụng policy của Máy (06.21 mục 4.3).
+	PolicySectionAgentVersion = "agent_version"
 )
 
 // Loại của một mục trong hai danh sách (Q26). Chặn ứng dụng không nhận PolicyEntryFolder.
@@ -146,6 +150,9 @@ const (
 	PolicyEntryInvalid    = "POLICY_ENTRY_INVALID"    // Có mục sai, HTTP 400; metadata PolicyErrorEntries.
 	PolicyTooManyEntries  = "POLICY_TOO_MANY_ENTRIES" // Quá MaxPolicyEntries hoặc MaxTreePolicyEntries; metadata PolicyErrorGroups.
 	PolicyTooLarge        = "POLICY_TOO_LARGE"        // Quá MaxTreePolicyBytes.
+	// Hai lý do của việc chọn phiên bản Agent đích (06.21 mục 6.1). Chỉ xét khi thiết đặt đổi sang một phiên bản khác.
+	AgentVersionUnavailable = "AGENT_VERSION_UNAVAILABLE" // Phiên bản không có trong danh mục gói.
+	AgentVersionHalted      = "AGENT_VERSION_HALTED"      // Server đang ngừng phiên bản này.
 )
 
 // Khoá trong ErrorInfo.metadata của hai lý do từ chối danh sách. Giá trị là chuỗi JSON của []PolicyEntryError

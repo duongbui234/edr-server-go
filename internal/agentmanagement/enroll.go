@@ -73,8 +73,11 @@ type ServerOptions struct {
 	// dựng gRPC riêng có thể để nil.
 	PolicyMetrics *PolicyMetrics
 	// PackageUses cho biết phiên bản nào trong kho gói đang được dùng, nên không xoá được (06.20 mục 8.2).
-	// nil là chưa có gì dùng tới gói. Test của phép đua với việc đặt đích truyền hàm riêng.
+	// nil là đọc phiên bản đang làm đích của các nhóm (06.21 mục 6.4). Test của phép đua truyền hàm riêng.
 	PackageUses PackageUses
+	// UpgradeJitter là khoảng chờ ngẫu nhiên ghi vào nội dung phiên bản đích (06.21 mục 17); 0 là Agent tải ngay. Phải
+	// bằng giá trị đã đưa cho RepairGroupTree, nếu không thì mỗi lần sửa cây lại đổi nội dung của mọi nhóm.
+	UpgradeJitter time.Duration
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -96,7 +99,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		opts.LostAfter = 30 * 24 * time.Hour
 	}
 	if opts.PackageUses == nil {
-		opts.PackageUses = noPackageUses
+		opts.PackageUses = targetPackageUses
 	}
 	if opts.Audit == nil {
 		// Lab tích hợp dựng gRPC riêng bằng logger, ngoài khung chạy app.
@@ -161,6 +164,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.GroupDirectoryService_GetGroupDirectory_FullMethodName:               {mtls.AlertManagement}, // Bản chép cây nhóm cho quy tắc email (06.19 mục 20).
 		amv1.PackageCatalogService_SyncPackages_FullMethodName:                    {mtls.UpdateService},   // Danh mục gói (06.20 mục 9.3).
 		amv1.PackageCatalogService_RetirePackage_FullMethodName:                   {mtls.UpdateService},
+		amv1.AgentUpgradeService_ListAgentVersions_FullMethodName:                 {mtls.APIGateway}, // 06.21 mục 12.3.
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -178,6 +182,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
 		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
 		gate:               gate,
+		jitter:             opts.UpgradeJitter, // Tạo nhóm ghi dòng phiên bản đích của nhóm mới.
 	})
 	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
 		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
@@ -195,7 +200,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		metrics:   opts.PolicyMetrics,
 		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
 		lostAfter: opts.LostAfter,
+		jitter:    opts.UpgradeJitter, // Lưu, quay về và dời nhóm ghi lại phiên bản đích.
 	})
+	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{db: db, log: opts.Log})
 	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
 	amv1.RegisterPackageCatalogServiceServer(srv, &catalogService{db: db, log: opts.Log, uses: opts.PackageUses})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{

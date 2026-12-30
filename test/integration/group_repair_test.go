@@ -54,11 +54,11 @@ func TestRepairRestoresGroupsInUse(t *testing.T) {
 
 	// Không ghi được kiểm toán thì không sửa gì.
 	before, restore := l.snapshot(), l.blockAudit()
-	require.Error(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.Error(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	require.Equal(t, before, l.snapshot())
 	restore()
 
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	l.requireSoundTree()
 	nodes, deleted := l.tree(admin)
 	require.Len(t, deleted, 2, "nhóm không còn gì thì vẫn là đã xoá")
@@ -75,7 +75,7 @@ func TestRepairRestoresGroupsInUse(t *testing.T) {
 	require.JSONEq(t, `{"name_before":"Kế toán kho","name_after":"Kế toán kho (`+child[:8]+`)","parent_before":"`+parent+`","parent_after":"`+rootGroup+`"}`, details)
 
 	before = l.snapshot()
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	require.Equal(t, before, l.snapshot(), "cây đang đúng thì không ghi gì")
 	require.Equal(t, 2, l.repairAudits())
 	// Nhóm khôi phục dùng được như thường, và số phiên bản không quay lại dù lịch sử đã xoá theo hạn.
