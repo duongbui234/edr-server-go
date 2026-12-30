@@ -44,10 +44,10 @@ Không có container, topic hay kho mới. Ngoài phạm vi: mẫu báo cáo và
 | Đ2 | Không chê Máy về việc server đang không cho nó làm: phiên bản Agent đang bị ngừng, gói không còn trong kho, đang khoá sau khi khôi phục, bộ nhận diện đang tạm dừng. Mở lại thì bắt đầu đếm từ lúc mở (mục 3.4) | Administrator ngừng một bản lỗi thì bảy ngày sau cả tổ chức thành không đạt, vì một quyết định đúng |
 | Đ3 | Bộ nhận diện: đếm 3 ngày từ lúc Máy **bắt đầu đi sau**, không đếm lại mỗi khi có bản mới (mục 3.5). Đây là cách hiểu khác chữ của Q24, **chờ người dùng chốt** | Phát hành mỗi ngày thì không Máy nào từng vi phạm tiêu chí này, kể cả Máy online hỏng bộ cập nhật cả tháng |
 | Đ4 | Lưu số **riêng** của từng nhóm kèm đường đi từ gốc tới nhóm trong đúng ngày đó; số gồm nhóm con được cộng lúc đọc (mục 5.1). Spec viết "cả số riêng và số gồm nhóm con"; cách này trả lời được cả hai | Lưu hai số thì người chỉ được cấp vài nhóm con vẫn không dùng được số gộp sẵn, vì số đó có cả nhóm họ không được xem |
-| Đ5 | Đồng hồ sai làm sinh một dòng ở ngày tương lai thì trang không hiện nó, và dòng đó được thay khi ngày ấy tới thật. Đồng hồ lùi không làm mất số liệu cũ. Không ai phải xoá tay (mục 5.3) | Đồng hồ nhảy tới một lần là một ngày trong tương lai mang số cũ mãi, hoặc phải có người xoá tay trong database |
+| Đ5 | Đồng hồ sai làm sinh một dòng ở ngày tương lai thì trang không hiện nó, và dòng đó được thay lúc 03:00 của ngày ấy. Chỉ xoá khi ghi lại được ngay, nên đồng hồ lùi không làm ngày nào mất số liệu; có một ca hẹp mà ngày mới nhất bị thay bằng số muộn hơn. Không ai phải xoá tay (mục 5.3) | Đồng hồ nhảy tới một lần là một ngày trong tương lai mang số cũ mãi, hoặc phải có người xoá tay trong database |
 | Đ6 | Bốn tuyến REST, trình duyệt gọi song song. Hai khối về Máy dùng chung một lần đếm (mục 9.3) | Một tuyến gom cả bốn thì khối chậm nhất giữ cả trang, hoặc phải trả nửa kết quả trong một phản hồi 200 |
 | Đ7 | Hai khối về cảnh báo và trang Cảnh báo bung nhóm bằng bản chép cây nhóm có sẵn ở Alert Management, không hỏi Agent Management (mục 6.1). Nhóm vừa tạo hay vừa dời có hiệu lực ở đây sau tối đa 10 giây | Agent Management dừng thì hai khối này cũng mất khi đang chọn nhóm, trái Q35 |
-| Đ8 | Xếp hạng đối tượng chỉ gồm mã băm, địa chỉ IP và tài khoản; bỏ tên tệp, đường dẫn và ba tài khoản hệ thống của Windows (mục 6.2) | `svchost.exe`, `C:\Windows\System32\…` và `SYSTEM` luôn đứng đầu, vì Máy nào cũng có |
+| Đ8 | Xếp hạng đối tượng chỉ gồm mã băm, địa chỉ IP và tài khoản; bỏ tên tệp, đường dẫn, ba tài khoản hệ thống của Windows ở mọi cách viết, và địa chỉ chỉ chính máy đó như `127.0.0.1` (mục 6.2) | `svchost.exe`, `C:\Windows\System32\…` và `NT AUTHORITY\SYSTEM` luôn đứng đầu, vì Máy nào cũng có |
 | Đ9 | Xếp hạng đọc tối đa 100.000 cảnh báo mới nhất trong khoảng. Nhiều hơn thì khối tự rút ngắn khoảng và ghi rõ "từ 14:20 ngày 12/01" (mục 6.2) | 541.000 cảnh báo trong 30 ngày thì câu đếm mất 5 giây rồi bị huỷ, đúng lúc tổ chức đang có chuyện |
 | Đ10 | Danh sách "Mới chờ lâu nhất" không theo khoảng đang chọn, chỉ theo nhóm (mục 6.3) | Chọn 24 giờ thì cảnh báo bị quên 20 ngày biến mất khỏi đúng chỗ dùng để tìm nó |
 | Đ11 | Mỗi service chạy tối đa hai câu đếm dashboard cùng lúc, còn lại xếp hàng (mục 13) | Mỗi service có 10 kết nối tới PostgreSQL. Mười người cùng mở dashboard là đủ chặn việc nhận tin của Agent |
@@ -301,18 +301,22 @@ Vì sao lưu số riêng cùng đường đi, thay vì lưu thêm số gộp (Đ
 
 ### 5.2 Ghi
 
-Mỗi tiến trình Agent Management chạy một lượt mỗi phút, suốt ngày. Một lượt là một giao dịch `READ COMMITTED`. Câu đầu tiên là `SELECT clock_timestamp()`; giá trị đó đi vào ba câu dưới, để cả lượt dùng một giờ và để test đặt được giờ tuỳ ý. Câu 1 chạy ở mọi lượt, kể cả trước 03:00; câu 2 không trả dòng nào thì commit luôn, không chạy câu 3.
+Mỗi tiến trình Agent Management chạy một lượt mỗi phút, suốt ngày. Một lượt là một giao dịch `READ COMMITTED`. Câu đầu tiên là `SELECT clock_timestamp()`; giá trị đó đi vào ba câu dưới, để cả lượt dùng một giờ và để test đặt được giờ tuỳ ý. Câu 2 không trả dòng nào thì commit luôn, không chạy câu 3. Câu 1 có cùng hai điều kiện với câu 2 (đã qua 03:00, không vừa khôi phục), nên **chỉ xoá khi ghi lại được ngay trong cùng giao dịch**: không ngày nào mất số cũ mà chưa có số mới.
 
 ```sql
 -- $1 ở câu 1 và 2: giờ PostgreSQL vừa đọc. Đặt trong giao dịch trước ba câu: JIT và kế hoạch như mục 3.2; statement_timeout 60 giây; idle_in_transaction_session_timeout 60 giây,
 -- để tiến trình mất điện giữa giao dịch không giữ ngày này mãi.
 
--- Câu 1. Bỏ dòng của hôm nay nếu nó do một đồng hồ chạy sai sinh ra (Đ5). Hai dấu hiệu, mỗi cái đủ một mình.
+-- Câu 1. Bỏ dòng của hôm nay nếu nó do một đồng hồ chạy sai sinh ra (Đ5), để câu 2 ghi lại. Hai dấu hiệu, mỗi cái đủ một mình.
 DELETE FROM compliance_day t
 WHERE t.day = ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date
+  -- Hai điều kiện của câu 2. Thiếu chúng thì đồng hồ lùi về 01:00 của ngày mới nhất làm mất số đúng của ngày đó: xoá lúc 01:00, và nếu giờ
+  -- được sửa trước khi đồng hồ sai tới 03:00 thì không bao giờ có gì thay.
+  AND ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::time >= '03:00'
+  AND NOT EXISTS (SELECT 1 FROM agent_restore_mark WHERE restored_at > $1::timestamptz - interval '1 hour')
   AND (EXISTS (SELECT 1 FROM compliance_day e WHERE e.day < t.day AND e.seq > t.seq) -- Một ngày trước hôm nay lại được ghi sau nó.
-    -- Giờ ghi còn ở tương lai, và chưa ngày nào sau nó được ghi sau nó. Vế sau để đồng hồ lùi về 01:00 của một ngày cũ không xoá số đúng
-    -- của ngày đó: các ngày kế tiếp đã được ghi sau nó.
+    -- Giờ ghi còn ở tương lai, và chưa ngày nào sau nó được ghi sau nó. Vế sau để đồng hồ lùi về 05:00 của một ngày cũ, từng ghi bù lúc 07:31,
+    -- không xoá số đúng của ngày đó: các ngày kế tiếp đã được ghi sau nó.
     -- 2 phút là dung sai, để đồng hồ lùi vài giây không ghi lại cho mất công.
     OR t.recorded_at > $1::timestamptz + interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM compliance_day e WHERE e.day > t.day AND e.seq > t.seq));
 
@@ -374,12 +378,15 @@ Giờ vừa đọc được so với đồng hồ của chính tiến trình. L�
 | Service dừng hết ngày | Ngày đó không có dòng. Trang để trống (Q11 không yêu cầu dựng lại, và không có gì để dựng) |
 | Lượt ghi bắt đầu 23:59:59, xong 00:00:03 | Vẫn là số của ngày cũ: `day`, `recorded_at` lấy từ câu 2 và câu 3 dùng lại |
 | Đồng hồ PostgreSQL lùi về một ngày đã có số liệu | Khoá chính chặn, câu 1 không xoá vì các ngày kế tiếp đã được ghi sau nó. Số cũ giữ nguyên |
-| Đồng hồ lùi trong hôm nay, về trước giờ đã ghi | Dòng của hôm nay được ghi lại. Vẫn là số của hôm nay, chỉ muộn hơn |
+| Đồng hồ lùi về trước 03:00 của ngày mới nhất đã ghi | Không xoá gì. Số của ngày đó còn nguyên, dù giờ được sửa trước hay sau nửa đêm |
+| Đồng hồ lùi về sau 03:00 của ngày mới nhất, mà ngày đó được ghi muộn hơn giờ ấy | Dòng của ngày đó bị thay bằng số lúc này. Lùi trong cùng một ngày thì vẫn là số của ngày đó. Ghi bù lúc 07:31 rồi hôm sau đồng hồ lùi về 05:00 của hôm trước thì ngày hôm trước mang số của hôm sau: số mới muộn hơn số cũ nhiều nhất bằng quãng đồng hồ lùi. **Giới hạn đã biết**, xem dưới bảng |
 | Đồng hồ lùi về một ngày từng bị bỏ trống | Ngày đó nhận số của hôm nay. Phép so với đồng hồ của tiến trình chặn được khi hai bên ở hai máy; cùng một máy thì không. Giới hạn đã biết: cần đồng hồ sai trúng đúng một ngày trống |
-| Đồng hồ nhảy tới rồi được sửa về | Có một hoặc nhiều dòng ở ngày tương lai. Trang chỉ đọc tới hôm nay nên không thấy chúng. Từng ngày ấy tới thật thì câu 1 thấy hôm qua được ghi sau nó, xoá nó, và 03:00 ghi lại bằng số đúng |
-| Đồng hồ nhảy tới vài giờ, qua nửa đêm, rồi được sửa về | Ngày mai đã có dòng mà chưa có ngày nào ghi sau nó. Từ 00:00 câu 1 thấy giờ ghi còn ở tương lai và xoá nó |
-| Khôi phục PostgreSQL từ bản sao | Các ngày sau lúc sao lưu mất, để trống. Hôm nay được ghi bù sau một giờ |
+| Đồng hồ nhảy tới rồi được sửa về | Có một hoặc nhiều dòng ở ngày tương lai. Trang không đọc ngày sau hôm nay nên không thấy chúng. 03:00 của từng ngày ấy tới thật thì câu 1 thấy hôm qua được ghi sau nó, xoá nó, và câu 2 ghi lại bằng số đúng |
+| Đồng hồ nhảy tới vài giờ, qua nửa đêm, rồi được sửa về | Ngày mai đã có dòng mà chưa có ngày nào ghi sau nó. Sang ngày đó trang vẫn không hiện nó, vì giờ ghi còn ở tương lai (mục 5.4). 03:00 câu 1 xoá và câu 2 ghi lại |
+| Khôi phục PostgreSQL từ bản sao | Các ngày sau lúc sao lưu mất, để trống. Hôm nay được ghi bù sau một giờ; trong giờ đó cũng không dòng nào bị xoá |
 | Đổi múi giờ của máy chủ | Không ảnh hưởng: ngày tính bằng khoảng `+07:00` ghi thẳng trong câu, không theo cấu hình |
+
+Vì sao giới hạn trên không đóng được: "ghi lúc 07:31, rồi đồng hồ chỉ 05:00 cùng ngày" có hai cách hiểu. Hoặc 07:31 là giờ đúng và đồng hồ vừa lùi, hoặc 07:31 là giờ sai do đồng hồ nhảy tới và nay đã được sửa. Mọi thứ database ghi lại ở hai trường hợp giống hệt nhau, nên chỉ một đồng hồ khác mới phân biệt được, và phép so với đồng hồ của tiến trình ở mục 5.2 làm việc đó khi hai bên ở hai máy. Khi không phân biệt được thì chọn thay dòng, vì trường hợp sau có một nguyên nhân quen: máy chủ có đồng hồ phần cứng đặt theo giờ Việt Nam thì lúc khởi động chạy sớm 7 giờ, tới khi chỉnh được giờ qua mạng. Chọn nhầm chiều nào thì ngày đó vẫn có số liệu.
 
 ### 5.4 Đọc xu hướng
 
@@ -422,6 +429,8 @@ Trước câu này cũng có phép so hai đồng hồ như lượt ghi: lệch 
 ## 6. Hai khối về cảnh báo
 
 Hai khối này do Alert Management đếm, từ database của nó. Không gọi service nào khác (Đ7).
+
+**Mọi giao dịch đọc cảnh báo đặt `SET LOCAL plan_cache_mode = force_custom_plan`**, một dòng trong `inSnapshot`, nên trang Cảnh báo cũng được. Từ lượt thứ sáu trên cùng kết nối, PostgreSQL có thể thôi xét giá trị tham số và dùng một kế hoạch chung cho mọi người xem. Kế hoạch đó không biết người này được cấp 100 nhóm hay một nhóm: câu ở mục 6.3 từ 1 giây thành 8 giây (mục 18.2). Chạy thử tay không thấy, vì năm lượt đầu đều nhanh.
 
 ### 6.1 Nhóm đang chọn
 
@@ -469,7 +478,11 @@ JOIN alert_observable o ON o.alert_id = a.alert_id AND o.type_id IN (2, 4, 8) --
 JOIN alert_agent m ON m.alert_id = a.alert_id AND ($1 OR m.group_id = ANY ($2::uuid[])) -- Chỉ đếm Máy người xem được thấy.
 WHERE a.status <> 'false_positive' -- Q25.
   AND a.last_received_at >= $3 AND a.created_at < $4 -- Cùng nghĩa khoảng giờ với danh sách cảnh báo.
-  AND NOT (o.type_id = 4 AND lower(o.value) IN ('system', 'local service', 'network service')) -- Tài khoản có sẵn trên mọi máy Windows.
+  -- Tài khoản có sẵn trên mọi máy Windows. Cùng một tài khoản có nhiều cách viết: SYSTEM, NT AUTHORITY\SYSTEM, LocalSystem. Chỉ bỏ đúng
+  -- tên miền NT AUTHORITY: CORP\system là tài khoản do người tạo ra, và đặt tên giống tài khoản hệ thống là một cách ẩn mình.
+  AND NOT (o.type_id = 4 AND replace(lower(o.value), 'nt authority\', '') IN
+    ('system', 'localsystem', 'local service', 'localservice', 'network service', 'networkservice'))
+  AND NOT (o.type_id = 2 AND o.value IN ('127.0.0.1', '::1', '0.0.0.0', '::')) -- Địa chỉ chỉ chính máy đó: máy nào cũng có, không nói gì về lây lan.
 GROUP BY o.type_id, lower(o.value)
 ORDER BY machines DESC, alerts DESC, o.type_id, object LIMIT 10 -- Bằng nhau thì theo thứ tự cố định, để mỗi phút làm mới không đảo chỗ.
 ```
@@ -502,6 +515,23 @@ WHERE /* visibleAlert */ AND a.status = 'new'
 ORDER BY a.created_at, a.alert_id LIMIT 5
 ```
 
+Câu này cần một index mới. Cảnh báo **Mới** chất đống đúng lúc đội SOC quá tải, và không có index theo giờ tạo thì PostgreSQL đọc hết chúng rồi mới chọn năm dòng.
+
+```sql
+-- +goose NO TRANSACTION
+-- Danh sách "Mới chờ lâu nhất" của dashboard (LLD 9.14 mục 6.3). Bảng alert đã có dữ liệu nên dựng bằng CONCURRENTLY, để không chặn việc
+-- nhận cảnh báo; câu này không chạy được trong giao dịch, vì thế có dòng đầu và một tệp riêng.
+
+-- +goose Up
+DROP INDEX CONCURRENTLY IF EXISTS alert_new_oldest; -- Lần dựng trước bị ngắt giữa chừng để lại một index không dùng được.
+CREATE INDEX CONCURRENTLY alert_new_oldest ON alert (created_at, alert_id) WHERE status = 'new'; -- Chỉ chứa cảnh báo Mới, đúng thứ tự cần đọc.
+
+-- +goose Down
+DROP INDEX CONCURRENTLY IF EXISTS alert_new_oldest;
+```
+
+Cần **cả hai**, kế hoạch riêng và index. Chỉ có index thì người được cấp một nhóm không có cảnh báo Mới nào vẫn đợi 3 giây từ lượt thứ sáu.
+
 "Chờ" tính từ `created_at`, giờ server nhận bản tin đầu tiên, tới giờ của số liệu. Không dùng giờ phát sinh: cảnh báo về muộn vì Máy mất mạng thì đội SOC chưa có cơ hội xử lý nó.
 
 ### 6.4 Đếm cho người bị giới hạn nhóm
@@ -526,7 +556,7 @@ SELECT status, severity_id, count(*) FROM (
 
 - Người có toàn bộ nhóm thì không có điều kiện phạm vi nào, như hiện nay `$1` là `true`.
 - **Đừng gộp lại thành một câu có tham số bật tắt**, kiểu `$1 OR a.alert_id IN (…)`: đã thử, câu chạy quá 2 phút chưa xong. PostgreSQL xét chữ `OR` trước khi biết `$1` là gì, nên không đổi được `IN` thành phép nối. Mã phải chọn câu theo loại người xem.
-- Câu đếm **còn tiếp diễn** và câu **Mới chờ lâu nhất** giữ `visibleAlert` như cũ: chúng đọc một chỉ mục nhỏ hoặc một trạng thái, nên không chậm.
+- Câu đếm **còn tiếp diễn** và câu **Mới chờ lâu nhất** giữ `visibleAlert` như cũ. Mỗi câu có một index một phần chỉ chứa đúng các dòng nó cần: `alert_still_active` đang có, `alert_new_oldest` ở mục 6.3.
 - Hai cách viết phải cho cùng kết quả; có bài so ở mục 14.
 
 ## 7. Mỗi con số dẫn tới danh sách nào
@@ -547,7 +577,9 @@ Quy tắc: danh sách mở ra dùng **cùng điều kiện SQL** với phép đ�
 | | Từng trạng thái bộ nhận diện | Trang Máy | `content_state=<trạng thái>` |
 | Đối tượng nguy hại | Một đối tượng | Trang Cảnh báo | `object_type=hash&object=9f86…&status=new,in_progress,resolved&from=…&to=…`. Danh sách có đúng số **cảnh báo** ở dòng đó |
 | Tình hình xử lý | Một ô của bảng | Trang Cảnh báo | `status=<trạng thái>&severity=<mức>&from=…&to=…` |
-| | Tổng một hàng hoặc một cột | Trang Cảnh báo | Bỏ `status` hoặc bỏ `severity` |
+| | Tổng của một mức độ | Trang Cảnh báo | `status=all&severity=<mức>&from=…&to=…`. **Không được bỏ trống `status`**: địa chỉ không nói trạng thái thì trang Cảnh báo hiểu là "Mới, Đang xử lý" (`alertListPath`), và danh sách ít hơn con số |
+| | Tổng của một trạng thái | Trang Cảnh báo | `status=<trạng thái>&from=…&to=…`. Bỏ trống `severity` là mọi mức |
+| | Tổng cả bảng | Trang Cảnh báo | `status=all&from=…&to=…` |
 | | Đã xử lý mà còn tiếp diễn | Trang Cảnh báo | `still_active=true&from=…&to=…` |
 | | Một cảnh báo Mới chờ lâu nhất | Chi tiết cảnh báo | Theo ID |
 
@@ -897,7 +929,7 @@ Mục mới **Dashboard** ở thanh điều hướng, đường dẫn `/dashboar
 
 ## 13. Cấu hình, số đo, triển khai
 
-Không có biến môi trường mới. Giờ ghi 03:00, 365 ngày, 100.000 cảnh báo, hai câu cùng lúc và hàng chờ 20 là hằng trong mã, đổi thì phải đo lại.
+Không có biến môi trường mới. Một biến đang tuỳ chọn thành **bắt buộc**: `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR`, nơi Alert Management chép cây nhóm. Hiện nay để trống thì chỉ quy tắc email theo nhóm không chạy; sau LLD này thì cả trang Cảnh báo lẫn hai khối đều trả 503 mỗi khi chọn nhóm. Vì vậy để trống thì service không khởi động và lỗi nói đúng tên biến. Compose đã khai biến này. Giờ ghi 03:00, 365 ngày, 100.000 cảnh báo, hai câu cùng lúc và hàng chờ 20 là hằng trong mã, đổi thì phải đo lại.
 
 **Giới hạn cùng lúc (Đ11).** Mỗi tiến trình có một bộ đếm hai chỗ cho các câu đếm của dashboard, riêng với danh sách và chi tiết. Nhóm kết nối tới PostgreSQL có 10 kết nối; hai chỗ để lại tám cho việc nhận tin của Agent. Yêu cầu xếp hàng **trước** khi lấy kết nối. Mỗi người chỉ được bốn yêu cầu đang chạy hoặc đang chờ trên một tiến trình, đủ cho hai trang cùng làm mới; người mở hai mươi thẻ không chiếm hết hàng chờ của người khác. Việc ghi 03:00 không qua bộ đếm này.
 
@@ -910,9 +942,9 @@ Không có biến môi trường mới. Giờ ghi 03:00, 365 ngày, 100.000 cả
 | `edr_agent_management_compliance_day_skipped_total` | Counter, `reason` = `clock_skew`, `error` | Khác 0 sau 03:10 |
 | `edr_agent_management_compliance_day_replaced_total` | Counter | Khác 0: đồng hồ từng chạy sai |
 
-**Triển khai.** Hai migration của Agent Management: `compliance_threshold` ở ticket 26, hai bảng `compliance_day*` ở ticket 29; số tệp lấy kế tiếp lúc viết mã. Alert Management không đổi schema. Cả hai chỉ tạo bảng mới, không chạm bảng có dữ liệu.
+**Triển khai.** Hai migration của Agent Management: `compliance_threshold` ở ticket 26, hai bảng `compliance_day*` ở ticket 29; chỉ tạo bảng mới, không chạm bảng có dữ liệu. Một migration của Alert Management: index `alert_new_oldest` ở ticket 28, dựng không khoá bảng (0,6 giây và 39 MB với 600.000 cảnh báo Mới). Số tệp của cả ba lấy kế tiếp lúc viết mã: ticket khác cũng đang thêm migration.
 
-**Đường lùi.** Lùi mã mà không lùi schema: bản cũ không biết các bảng mới. Số liệu các ngày chạy bản cũ sẽ trống. Chạy `Down` thì mất lịch sử.
+**Đường lùi.** Lùi mã mà không lùi schema: bản cũ không biết các bảng mới, và không bị index mới cản. Số liệu các ngày chạy bản cũ sẽ trống. Chạy `Down` thì mất lịch sử.
 
 ## 14. Kiểm thử
 
