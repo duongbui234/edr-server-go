@@ -120,6 +120,10 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
 ENTRYPOINT ["/app/edr-agent-management"]
 
 FROM runtime AS edr-agent-gateway
+# Gốc của kho gói (xem tầng build). Gateway chỉ đọc kho, nhưng Docker lấy quyền của volume
+# mới từ image gắn đầu tiên: Gateway thường lên trước Update Service, và thiếu thư mục này
+# thì volume package-store thuộc root nên Update Service không ghi được.
+COPY --from=build --chown=nonroot:nonroot /out/fs/srv/edr/packages /srv/edr/packages
 # Cổng agent TLS (EDR_AGENT_GATEWAY_LISTEN_ADDR), cổng duy nhất công bố ra ngoài.
 EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
@@ -198,6 +202,13 @@ ENTRYPOINT ["/app/edr-agent-sim"]
 # không phải service của EDR, nên không có HEALTHCHECK.
 FROM runtime AS edr-taxii-sim
 ENTRYPOINT ["/app/edr-taxii-sim"]
+
+# Công cụ đóng gói và ký gói cập nhật của bên phát hành (LLD 06.20 mục 4.5). Lab dùng image này để tạo gói; không có
+# trong image nào chạy trên server (ADR 0018). Chạy một lệnh rồi thoát nên không có HEALTHCHECK.
+FROM runtime AS edr-package
+# Người chạy gắn thư mục chứa tệp vào và gói ra ở đây, nên tên tệp trong lệnh không cần đường dẫn.
+WORKDIR /work
+ENTRYPOINT ["/app/edr-package"]
 
 # Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
 # nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán

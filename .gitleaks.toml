@@ -28,3 +28,15 @@ targetRules = ["generic-api-key"]
 paths = ['''^web/console/tests/lifecycle\.spec\.ts$''']
 regexTarget = "secret"
 regexes = ['''^10G7-0RD7-XVR3-5Z0Y$''']
+
+# Mã khoá ký giả trong bài thử gói luật của Detection engine: 16 ký tự hex nhận
+# dạng một khoá công khai, không phải bí mật. Rule generic-api-key bắt nó vì tên
+# hằng số có chữ "Key". Commit 45a54ecb đã vào lịch sử nên đổi tên không đủ.
+# Ngoại lệ chỉ khớp đúng chuỗi này trong đúng tệp này.
+[[allowlists]]
+description = "Mã khoá ký giả trong bài thử gói luật"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)test/integration/detectionengine/rulepackage_test\.go$''']
+regexTarget = "secret"
+regexes = ['''^a1b2c3d4e5f60718$''']

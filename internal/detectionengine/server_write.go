@@ -143,23 +143,32 @@ func canWrite(role string) bool { return role == auth.RoleAdministrator || role 
 //
 // Trả PERMISSION_DENIED khi danh tính thiếu, IP sai dạng hoặc vai trò không được ghi.
 func (s *server) writer(ctx context.Context, actor *am.AdminActor, action string, id uuid.UUID) (ledger.Author, error) {
-	if err := checkActor(actor); err != nil {
+	by, err := author(ctx, actor)
+	if err != nil {
+		return ledger.Author{}, err
+	}
+	if !canWrite(actor.GetRole()) {
+		s.refused(ctx, by, action, id, "forbidden")
+		return ledger.Author{}, status.Error(codes.PermissionDenied, "vai trò này không được viết luật")
+	}
+	return by, nil
+}
+
+// author dựng người làm thay đổi từ danh tính API Gateway chuyển tới, để ghi vào phiên bản luật và kiểm toán. Chưa kiểm
+// vai trò có được làm việc đó không.
+//
+// Trả PERMISSION_DENIED khi danh tính thiếu, vai trò lạ, IP sai dạng hoặc phạm vi nhóm sai.
+func author(ctx context.Context, actor *am.AdminActor) (ledger.Author, error) {
+	view, err := viewerScope(actor) // Số đếm trong phản hồi của lần ghi cũng theo phạm vi nhóm.
+	if err != nil {
 		return ledger.Author{}, err
 	}
 	ip, err := netip.ParseAddr(actor.GetIp())
 	if err != nil || ip.Zone() != "" {
 		return ledger.Author{}, status.Error(codes.PermissionDenied, "thiếu địa chỉ của người dùng")
 	}
-	view, err := viewerScope(actor) // Số đếm trong phản hồi của lần ghi cũng theo phạm vi nhóm.
-	if err != nil {
-		return ledger.Author{}, err
-	}
-	by := ledger.Author{UserID: uuid.MustParse(actor.GetUserId()), IP: ip, Request: requestID(ctx), View: view} // checkActor đã kiểm UUID.
-	if !canWrite(actor.GetRole()) {
-		s.refused(ctx, by, action, id, "forbidden")
-		return ledger.Author{}, status.Error(codes.PermissionDenied, "vai trò này không được viết luật")
-	}
-	return by, nil
+	// UserID: viewerScope đã kiểm UUID. Request: nối dòng kiểm toán với log của API Gateway.
+	return ledger.Author{UserID: uuid.MustParse(actor.GetUserId()), IP: ip, Request: requestID(ctx), View: view}, nil
 }
 
 // refused ghi một lần bị từ chối. Không ghi được thì vẫn từ chối: Recorder đã ghi log

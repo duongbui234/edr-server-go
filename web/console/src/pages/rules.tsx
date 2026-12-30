@@ -17,6 +17,7 @@ import {
 import { RuleDetail } from "../rules/detail";
 import { RuleEditor } from "../rules/editor";
 import { RuleStateBadge, stateRowClasses } from "../rules/state";
+import { RuleTabs } from "../rules/tabs";
 
 const columns = ["Tình trạng", "Luật", "Chế độ", "Truy vấn", "Cách gộp", "Mức độ", "Lần chạy cuối", "Khớp hôm nay"];
 const number = new Intl.NumberFormat("vi-VN");
@@ -58,6 +59,7 @@ function RuleList() {
         {canWrite && <Link className={buttonVariants()} to="/rules/new">Tạo luật</Link>}
       </div>
     </div>
+    <RuleTabs />
     {list.isError && <div className="space-y-2">
       <FormAlert>{ruleErrorMessage(list.error)}{rules ? " Danh sách bên dưới là lần đọc trước." : ""}</FormAlert>
       {!rules && <Button variant="outline" onClick={() => void list.refetch()}>Thử lại</Button>}

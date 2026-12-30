@@ -102,8 +102,9 @@ networks:
     internal: true
 YAML
 
-# dlq: ca phát lại Phase 2 lùi offset Event normalize bằng job dlq-rewind.
-"${compose[@]}" build agent-sim dlq
+# dlq: ca phát lại Phase 2 lùi offset Event normalize bằng job dlq-rewind. package-tool: đóng và ký gói cho ca nhập gói
+# của Phase 6.
+"${compose[@]}" build agent-sim dlq package-tool
 # API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
 # Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
 # Alert Management cho trang Cảnh báo của Phase 3, Detection engine để certutil của agent giả lập thành

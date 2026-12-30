@@ -150,6 +150,7 @@ type model struct {
 	ctx      context.Context // Huỷ khi hết giai đoạn gây rối.
 	store    *fakeStore
 	rules    []uuid.UUID // Bốn luật lọc rồi hai luật đếm.
+	editable []uuid.UUID // Luật SOC được sửa nội dung; rỗng là mọi luật. Luật trong gói thì SOC không sửa được.
 	mu       sync.Mutex
 	problems map[string]int // Lỗi không được phép có, và số lần gặp.
 	// clock được giữ bởi việc nào sai khi đồng hồ kho lùi hoặc thẻ giữ việc đổi chủ
@@ -168,7 +169,9 @@ func (m *model) check(where string, err error) {
 	m.problems[where+": "+err.Error()]++
 }
 
-// change chạy work trong một giao dịch của role runtime, như trang Luật sẽ làm.
+// change chạy work trong một giao dịch của role runtime, như trang Luật sẽ làm: lấy khoá trần trước mọi khoá dòng, cùng
+// khoá mà SetMode, việc sửa luật và việc áp dụng gói lấy. Thiếu khoá đó thì mô phỏng đổi được chế độ giữa lúc áp dụng gói
+// đã đọc trạng thái và lúc nó ghi, điều server thật không cho xảy ra.
 func (m *model) change(where string, work func(tx *sql.Tx) error) {
 	tx, err := m.runtime.BeginTx(m.ctx, nil)
 	if err != nil {
@@ -176,7 +179,11 @@ func (m *model) change(where string, work func(tx *sql.Tx) error) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = work(tx); err == nil {
+	// Chuỗi khoá trùng capsLockSQL của gói ledger; khoá tự nhả khi giao dịch xong.
+	if _, err = tx.ExecContext(m.ctx, `SELECT pg_advisory_xact_lock(hashtext('edr.detection.rule_caps'))`); err == nil {
+		err = work(tx)
+	}
+	if err == nil {
 		err = tx.Commit()
 	}
 	m.check(where, err)
@@ -417,7 +424,11 @@ func (m *model) disturb(background *sync.WaitGroup) {
 		}
 	})
 	every(15*time.Millisecond, func(*rand.Rand) { _, err := m.FlushDue(m.ctx); m.check("gửi cooldown", err) })
-	every(12*time.Millisecond, func(random *rand.Rand) { m.edit(m.rules[random.IntN(len(m.rules))]) })
+	editable := m.editable
+	if editable == nil {
+		editable = m.rules
+	}
+	every(12*time.Millisecond, func(random *rand.Rand) { m.edit(editable[random.IntN(len(editable))]) })
 	every(70*time.Millisecond, func(random *rand.Rand) {
 		if rule := m.rules[random.IntN(2)]; random.IntN(2) == 0 {
 			m.pause(rule)
@@ -530,6 +541,8 @@ func (m *model) finish(t *testing.T) {
 	}
 	_, _, err := m.SyncHolds(m.ctx, m.store.fetch)
 	require.NoError(t, err)
+	// Luật trong gói bị bỏ rồi trở lại để đoạn đã nghỉ là "đã bỏ qua" (06.16 mục 21.2). Người trực quét bù nó bằng tay.
+	m.exec(t, `UPDATE scan_task SET state = 'active', finished_at = NULL WHERE kind = 'gap' AND state = 'skipped' AND reason = 'paused'`)
 	last := mark
 	for _, e := range m.store.events {
 		if e.ingest.After(last) {

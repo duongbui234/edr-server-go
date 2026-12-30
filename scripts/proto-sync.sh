@@ -15,6 +15,8 @@
 #                                                  ↔ 06.19, mục "9.1 gRPC", khối đầu tiên
 #   - proto/edr/internal/detectionengine/v1/detection_engine.proto
 #                                                  ↔ 06.16, mục "10. Hợp đồng gRPC, quyền và kiểm toán", khối đầu tiên
+#   - rule_package_admin.proto trong cùng package    ↔ 06.16, mục "24.1 gRPC cho API Gateway"
+#   - rule_package.proto trong cùng package          ↔ 06.20, mục "9.4 Update Service → Detection engine"
 #   - agent_command.proto trong cùng package        ↔ LLD 9.3, mục "6.3 Agent Gateway và Agent Management"
 #   - agent_policy.proto trong cùng package         ↔ LLD 9.3, mục "23.2 gRPC của Agent Management"
 #   - agent_quarantine.proto trong cùng package     ↔ LLD 9.4, mục "8.3 Agent Management"
@@ -28,7 +30,9 @@
 #   - proto/edr/internal/agentmanagement/v1/group_directory.proto
 #                                                  ↔ 06.19, mục "22.2 gRPC của Agent Management"
 #   - proto/edr/internal/updateservice/v1/package_admin.proto
-#                                                  ↔ 06.20, mục "9.2 API Gateway ↔ Update Service", khối đầu tiên
+#                                                  ↔ 06.20, mục "9.2 API Gateway ↔ Update Service"
+#   - proto/edr/internal/agentmanagement/v1/package_catalog.proto
+#                                                  ↔ 06.20, mục "9.3 Update Service → Agent Management"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -109,6 +113,11 @@ extract_block "$lld/19-alert-management.md" "### 9.1 gRPC" \
 mkdir -p "$work/doc/edr/internal/detectionengine/v1"
 extract_block "$lld/16-detection-engine-va-luat.md" "## 10. Hợp đồng gRPC, quyền và kiểm toán" \
   > "$work/doc/edr/internal/detectionengine/v1/detection_engine.proto"
+# Gói luật: hợp đồng với API Gateway do 06.16 giữ, hợp đồng với Update Service do 06.20 giữ.
+extract_block "$lld/16-detection-engine-va-luat.md" '### 24.1 gRPC cho API Gateway: `rule_package_admin.proto`' \
+  > "$work/doc/edr/internal/detectionengine/v1/rule_package_admin.proto"
+extract_block "$lld/20-update-service.md" '### 9.4 Update Service → Detection engine: `rule_package.proto`' \
+  > "$work/doc/edr/internal/detectionengine/v1/rule_package.proto"
 # Hợp đồng cấu hình và tình trạng tích hợp giữa API Gateway và Integration Service.
 mkdir -p "$work/doc/edr/internal/integrationservice/v1"
 extract_block "$lld/22-integration-service.md" "### 9.1 gRPC" \
@@ -122,11 +131,13 @@ extract_block "$lld/19-alert-management.md" "### 22.1 gRPC của Alert Managemen
   > "$work/doc/edr/internal/alertmanagement/v1/email_rule.proto"
 extract_block "$lld/19-alert-management.md" "### 22.2 gRPC của Agent Management" \
   > "$work/doc/edr/internal/agentmanagement/v1/group_directory.proto"
-# Hợp đồng kho gói cập nhật giữa API Gateway và Update Service. Mục này có thêm khối thứ hai cho
-# phần chưa làm; extract_block chỉ lấy khối đầu.
+# Hợp đồng kho gói cập nhật giữa API Gateway và Update Service.
 mkdir -p "$work/doc/edr/internal/updateservice/v1"
 extract_block "$lld/20-update-service.md" "### 9.2 API Gateway ↔ Update Service: \`package_admin.proto\`" \
   > "$work/doc/edr/internal/updateservice/v1/package_admin.proto"
+# Danh mục phiên bản mà Update Service báo cho Agent Management.
+extract_block "$lld/20-update-service.md" "### 9.3 Update Service → Agent Management: \`package_catalog.proto\`" \
+  > "$work/doc/edr/internal/agentmanagement/v1/package_catalog.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \

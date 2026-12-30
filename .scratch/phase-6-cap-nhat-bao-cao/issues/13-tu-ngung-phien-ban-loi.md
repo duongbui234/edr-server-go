@@ -12,5 +12,10 @@
 - [ ] Trang liệt kê Máy lỗi kèm lý do. Cho chạy tiếp thì đếm lại từ đầu, kể cả khi bấm đúng lúc server đang đếm; Máy đã lỗi không tự thử lại, kể cả Máy lỗi vì im lặng trước hay sau lúc ngừng; có kiểm toán. Cần `packages.write` phạm vi toàn bộ.
 - [ ] Đang ngừng thì không chọn mới phiên bản đó cho nhóm nào được, nhưng vẫn Thử lại được cho từng Máy.
 - [ ] Hai bản Agent Management chạy cùng lúc, hoặc service bị giết giữa chừng: chỉ ngừng một lần, chỉ một cảnh báo.
+- [ ] Khôi phục database của Agent Management xong thì không Máy nào nâng hay hạ, kể cả Máy vừa bấm Thử lại hay vừa được xác nhận hạ, cho tới khi Administrator mở khoá ([06.21 mục 10.1](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database), Q37). Lệnh `command restored` khoá, và câu tính đích ở 06.21 mục 4.2 đọc khoá đó; trong lúc khoá vẫn đặt đích, xác nhận hạ và cho chạy tiếp được.
+- [ ] Trang Gói cập nhật và trang Nhóm báo đang khoá. Trước khi mở, hộp mở khoá cho thấy từng đích, số Máy sẽ nâng, sẽ hạ, chưa nối lại và đã lỗi. Đích, xác nhận hạ hay việc ngừng đã khác với lúc xem thì server từ chối và hộp tải lại. Cần `packages.write` phạm vi toàn bộ; có kiểm toán lúc khoá và lúc mở.
+- [ ] Khôi phục thêm lần nữa thì trang mở từ trước không mở được khoá mới. Hai người cùng mở thì chỉ một lần có hiệu lực.
+- [ ] Khôi phục bằng lệnh của Agent Management bản cũ trong lúc đang lùi: bản mới chạy lại thì khoá trước khi mở cổng. Bước này lỗi thì cây nhóm vẫn được sửa, Agent vẫn bị chặn, và vòng quét làm lại.
+- [ ] `lab-smoke` mở khoá trước bước nâng cấp đầu tiên nếu lab đang khoá sẵn, và sau bước khôi phục Agent Management. Lab từng khôi phục trong lúc làm ticket 09–12 thì bị khoá ngay khi bản của ticket này chạy lên.
 
-**Điểm chờ người dùng (đã hỏi 30/12/2026):** 06.21 Đ4 (đợi tới 2 giờ mới tính im lặng) và mục 7.2 (Máy im lặng tự đi tiếp) làm ở ticket 12. Tiêu chí ở ticket này đúng với mọi câu trả lời; chỉ giờ mà một bản làm im mọi Máy bị ngừng là đổi theo Đ4.
+**Đã chốt** (người dùng, 30/12/2026): 06.21 Đ4 (Q38) và mục 7.2 (Q36) theo đề xuất, làm ở ticket 12; tiêu chí ở trên không đổi.

@@ -10,6 +10,8 @@
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026), khi xem PR Đợt 4: cả chín điểm (1)–(9) của dòng trên, giữ nguyên như mã đang chạy. Dòng này giải quyết phần "chưa chốt" của dòng đó. Sửa theo: Trạng thái. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** Theo [06.21 mục 10.1 và 14](21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database) (tự duyệt, 30/12/2026); chưa có mã. Bảng `agent_restore_mark` có thêm cột `upgrades_locked`, để biết lần khôi phục nào đã khoá việc nâng cấp Agent. Cách tài liệu này dùng bảng đó không đổi. Sửa theo: không mục nào ở đây; migration và quyền nằm ở 06.21. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Trước Đợt 4, cách duy nhất để cắt một Máy là thu hồi chứng chỉ khẩn cấp, vốn dành cho nghi lộ khoá. Phần mềm trên Máy thì không gỡ được đúng cách: bí mật mã gỡ đã cấp từ Phase 1 nhưng không có mã nào lấy ra được. LLD này thêm bốn thứ:

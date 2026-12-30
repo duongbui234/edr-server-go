@@ -1,0 +1,69 @@
+// Hợp đồng nội bộ Update Service → Detection engine về gói luật (06.20 mục 8.3). Chỉ danh tính
+// update-service được gọi.
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service RulePackageService {
+  // SyncRulePackages gửi mọi gói luật còn trong kho và nhận tình trạng của chúng. Lỗi:
+  // INVALID_ARGUMENT khi trùng tên và phiên bản hoặc quá 200 gói, UNAVAILABLE.
+  rpc SyncRulePackages(SyncRulePackagesRequest) returns (SyncRulePackagesResponse);
+  // PutRulePackage giao trọn nội dung một gói. Gói có luật sai vẫn trả OK với tình trạng REJECTED.
+  // Gửi lại cùng gói cho cùng kết quả. Lỗi: INVALID_ARGUMENT, UNAVAILABLE.
+  rpc PutRulePackage(PutRulePackageRequest) returns (PutRulePackageResponse);
+}
+
+// Tình trạng của gói luật ở Detection engine.
+enum RulePackageState {
+  RULE_PACKAGE_STATE_UNSPECIFIED = 0; // Không dùng.
+  RULE_PACKAGE_STATE_NEEDED = 1; // Chưa có nội dung, hãy gửi.
+  RULE_PACKAGE_STATE_PENDING_REVIEW = 2; // Đã kiểm mọi luật, chờ người xem trước và áp dụng.
+  RULE_PACKAGE_STATE_REJECTED = 3; // Có luật sai; không áp dụng được.
+  RULE_PACKAGE_STATE_APPLIED = 4; // Đang dùng.
+  RULE_PACKAGE_STATE_REMOVED = 5; // Lần nhập này đã bị gỡ, hoặc đã bị bản mới hơn thay (mục 8.3); Update Service xoá khỏi kho.
+}
+
+message RulePackageRef {
+  string package_id = 1; // UUID của lần nhập; chỉ dùng để biết lần nhập nào đã bị gỡ. Detection engine lưu mã mới nhất.
+  string name = 2; // Tên gói. Tên, phiên bản và mã nội dung cùng định danh một gói.
+  string version = 3; // Ba số.
+  bytes manifest_sha256 = 4; // Mã nội dung, 32 byte.
+  repeated string key_ids = 5; // Mã khoá của các chữ ký số đã kiểm đúng; Detection engine lưu cùng gói.
+}
+
+message SyncRulePackagesRequest {
+  repeated RulePackageRef packages = 1; // Mọi gói luật còn trong kho.
+  repeated string trusted_key_ids = 2; // Mọi khoá gói luật đang tin. Detection engine lưu lại, và chặn áp dụng gói không có key_ids nào ở đây, kể cả gói đã rời kho.
+}
+
+message SyncRulePackagesResponse {
+  repeated RulePackageStatus statuses = 1; // Một phần tử cho mỗi gói đã gửi.
+}
+
+message RulePackageStatus {
+  string package_id = 1; // Gói đang nói tới.
+  RulePackageState state = 2; // Tình trạng.
+  repeated RuleProblem problems = 3; // Khi REJECTED; tối đa 100 dòng và 32 KiB.
+  uint32 problem_count = 4; // Tổng số luật sai, kể cả phần bị cắt.
+}
+
+message RuleProblem {
+  string rule_key = 1; // Mã luật trong gói; rỗng là cả gói.
+  string code = 2; // Mã lỗi ổn định.
+  string detail = 3; // Tối đa 200 ký tự.
+}
+
+message PutRulePackageRequest {
+  RulePackageRef package = 1; // Gói đang giao.
+  string title = 2; // Tên cho người đọc.
+  google.protobuf.Timestamp released_at = 3; // Giờ phát hành.
+  string imported_by = 4; // UUID người nhập; rỗng khi nhận lại từ kho.
+  string imported_by_name = 5; // Tên người nhập.
+  bytes rules_json = 6; // Nguyên tệp rules.json, tối đa 20 MiB.
+}
+
+message PutRulePackageResponse {
+  RulePackageStatus status = 1; // Kết quả kiểm.
+}

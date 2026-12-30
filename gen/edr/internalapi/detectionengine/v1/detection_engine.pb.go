@@ -2341,7 +2341,7 @@ type ImportIocListRequest struct {
 	RequestId        string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`                              // Nối bản ghi kiểm toán với lượt HTTP.
 	ListName         string                 `protobuf:"bytes,3,opt,name=list_name,json=listName,proto3" json:"list_name,omitempty"`                                 // 1 đến 100 ký tự; không phân biệt hoa thường.
 	FileName         string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`                                 // Tối đa 255 ký tự.
-	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                                   // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
+	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                                   // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 21 MiB).
 	ExpectedRevision int32                  `protobuf:"varint,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`        // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
 	DryRun           bool                   `protobuf:"varint,7,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                                      // true: chỉ kiểm, không ghi gì.
 	Format           IocFileFormat          `protobuf:"varint,8,opt,name=format,proto3,enum=edr.internal.detectionengine.v1.IocFileFormat" json:"format,omitempty"` // Cách đọc content.

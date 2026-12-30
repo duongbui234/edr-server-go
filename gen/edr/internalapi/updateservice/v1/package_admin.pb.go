@@ -577,8 +577,10 @@ type PackageUpload struct {
 	Name            string                 `protobuf:"bytes,13,opt,name=name,proto3" json:"name,omitempty"`                                                       // Như trên; chỉ gói luật.
 	Version         string                 `protobuf:"bytes,14,opt,name=version,proto3" json:"version,omitempty"`                                                 // Như trên.
 	PackageId       string                 `protobuf:"bytes,15,opt,name=package_id,json=packageId,proto3" json:"package_id,omitempty"`                            // Gói trong kho khi DONE.
-	AlreadyStored   bool                   `protobuf:"varint,16,opt,name=already_stored,json=alreadyStored,proto3" json:"already_stored,omitempty"`               // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì gói cũ đã được thay bằng bản vừa gửi.
+	AlreadyStored   bool                   `protobuf:"varint,16,opt,name=already_stored,json=alreadyStored,proto3" json:"already_stored,omitempty"`               // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì server đã nhận trọn gói: tệp trong kho vừa được kiểm lại là tốt, hoặc gói cũ đã được thay bằng bản vừa gửi.
 	SignaturesAdded bool                   `protobuf:"varint,17,opt,name=signatures_added,json=signaturesAdded,proto3" json:"signatures_added,omitempty"`         // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
+	ReleasedAt      *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=released_at,json=releasedAt,proto3" json:"released_at,omitempty"`                         // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
+	FileCount       uint32                 `protobuf:"varint,19,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`                           // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -730,6 +732,20 @@ func (x *PackageUpload) GetSignaturesAdded() bool {
 		return x.SignaturesAdded
 	}
 	return false
+}
+
+func (x *PackageUpload) GetReleasedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReleasedAt
+	}
+	return nil
+}
+
+func (x *PackageUpload) GetFileCount() uint32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
 }
 
 // Khoá công khai server đang tin cho một loại gói.
@@ -961,6 +977,558 @@ func (x *ListPackagesResponse) GetRulesOverdue() bool {
 	return false
 }
 
+type BeginUploadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                           // Administrator.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`  // Nối kiểm toán với lượt HTTP.
+	FileName      string                 `protobuf:"bytes,3,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`     // 1 tới 255 ký tự, chỉ để hiện.
+	SizeBytes     uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"` // Cỡ cả tệp.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginUploadRequest) Reset() {
+	*x = BeginUploadRequest{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginUploadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginUploadRequest) ProtoMessage() {}
+
+func (x *BeginUploadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginUploadRequest.ProtoReflect.Descriptor instead.
+func (*BeginUploadRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *BeginUploadRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *BeginUploadRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *BeginUploadRequest) GetFileName() string {
+	if x != nil {
+		return x.FileName
+	}
+	return ""
+}
+
+func (x *BeginUploadRequest) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+type BeginUploadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Upload        *PackageUpload         `protobuf:"bytes,1,opt,name=upload,proto3" json:"upload,omitempty"`                         // Lượt vừa mở.
+	PartBytes     uint32                 `protobuf:"varint,2,opt,name=part_bytes,json=partBytes,proto3" json:"part_bytes,omitempty"` // Cỡ mỗi phần; phần cuối được nhỏ hơn.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginUploadResponse) Reset() {
+	*x = BeginUploadResponse{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginUploadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginUploadResponse) ProtoMessage() {}
+
+func (x *BeginUploadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginUploadResponse.ProtoReflect.Descriptor instead.
+func (*BeginUploadResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *BeginUploadResponse) GetUpload() *PackageUpload {
+	if x != nil {
+		return x.Upload
+	}
+	return nil
+}
+
+func (x *BeginUploadResponse) GetPartBytes() uint32 {
+	if x != nil {
+		return x.PartBytes
+	}
+	return 0
+}
+
+type AppendUploadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Người đã bắt đầu lượt.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối kiểm toán với lượt HTTP.
+	UploadId      string                 `protobuf:"bytes,3,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`    // Lượt đang nhận.
+	Offset        uint64                 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`                       // Vị trí của byte đầu trong cả tệp.
+	Data          []byte                 `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`                            // Đúng part_bytes, trừ phần cuối.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppendUploadRequest) Reset() {
+	*x = AppendUploadRequest{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppendUploadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppendUploadRequest) ProtoMessage() {}
+
+func (x *AppendUploadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppendUploadRequest.ProtoReflect.Descriptor instead.
+func (*AppendUploadRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *AppendUploadRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *AppendUploadRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *AppendUploadRequest) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+func (x *AppendUploadRequest) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *AppendUploadRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type AppendUploadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Upload        *PackageUpload         `protobuf:"bytes,1,opt,name=upload,proto3" json:"upload,omitempty"` // Sau khi ghi.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppendUploadResponse) Reset() {
+	*x = AppendUploadResponse{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppendUploadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppendUploadResponse) ProtoMessage() {}
+
+func (x *AppendUploadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppendUploadResponse.ProtoReflect.Descriptor instead.
+func (*AppendUploadResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AppendUploadResponse) GetUpload() *PackageUpload {
+	if x != nil {
+		return x.Upload
+	}
+	return nil
+}
+
+type GetUploadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Administrator.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối log với lượt HTTP.
+	UploadId      string                 `protobuf:"bytes,3,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`    // Lượt cần xem.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUploadRequest) Reset() {
+	*x = GetUploadRequest{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUploadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUploadRequest) ProtoMessage() {}
+
+func (x *GetUploadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUploadRequest.ProtoReflect.Descriptor instead.
+func (*GetUploadRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetUploadRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *GetUploadRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *GetUploadRequest) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+type GetUploadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Upload        *PackageUpload         `protobuf:"bytes,1,opt,name=upload,proto3" json:"upload,omitempty"` // Tiến độ hiện tại.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUploadResponse) Reset() {
+	*x = GetUploadResponse{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUploadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUploadResponse) ProtoMessage() {}
+
+func (x *GetUploadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUploadResponse.ProtoReflect.Descriptor instead.
+func (*GetUploadResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetUploadResponse) GetUpload() *PackageUpload {
+	if x != nil {
+		return x.Upload
+	}
+	return nil
+}
+
+type CancelUploadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Administrator bất kỳ.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối kiểm toán với lượt HTTP.
+	UploadId      string                 `protobuf:"bytes,3,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`    // Lượt cần huỷ.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelUploadRequest) Reset() {
+	*x = CancelUploadRequest{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelUploadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelUploadRequest) ProtoMessage() {}
+
+func (x *CancelUploadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelUploadRequest.ProtoReflect.Descriptor instead.
+func (*CancelUploadRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CancelUploadRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *CancelUploadRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CancelUploadRequest) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+type CancelUploadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Upload        *PackageUpload         `protobuf:"bytes,1,opt,name=upload,proto3" json:"upload,omitempty"` // Đã CANCELLED.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelUploadResponse) Reset() {
+	*x = CancelUploadResponse{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelUploadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelUploadResponse) ProtoMessage() {}
+
+func (x *CancelUploadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelUploadResponse.ProtoReflect.Descriptor instead.
+func (*CancelUploadResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CancelUploadResponse) GetUpload() *PackageUpload {
+	if x != nil {
+		return x.Upload
+	}
+	return nil
+}
+
+type RemovePackageRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Administrator.
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Nối kiểm toán với lượt HTTP.
+	PackageId     string                 `protobuf:"bytes,3,opt,name=package_id,json=packageId,proto3" json:"package_id,omitempty"` // Gói cần xoá.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePackageRequest) Reset() {
+	*x = RemovePackageRequest{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePackageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePackageRequest) ProtoMessage() {}
+
+func (x *RemovePackageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePackageRequest.ProtoReflect.Descriptor instead.
+func (*RemovePackageRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RemovePackageRequest) GetActor() *v1.AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *RemovePackageRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *RemovePackageRequest) GetPackageId() string {
+	if x != nil {
+		return x.PackageId
+	}
+	return ""
+}
+
+type RemovePackageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Pending       bool                   `protobuf:"varint,1,opt,name=pending,proto3" json:"pending,omitempty"` // true: bên nhận chưa trả lời, việc xoá tự làm tiếp.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePackageResponse) Reset() {
+	*x = RemovePackageResponse{}
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePackageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePackageResponse) ProtoMessage() {}
+
+func (x *RemovePackageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_updateservice_v1_package_admin_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePackageResponse.ProtoReflect.Descriptor instead.
+func (*RemovePackageResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RemovePackageResponse) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
 var File_edr_internal_updateservice_v1_package_admin_proto protoreflect.FileDescriptor
 
 const file_edr_internal_updateservice_v1_package_admin_proto_rawDesc = "" +
@@ -996,7 +1564,7 @@ const file_edr_internal_updateservice_v1_package_admin_proto_rawDesc = "" +
 	"\x12RulePackageProblem\x12\x19\n" +
 	"\brule_key\x18\x01 \x01(\tR\aruleKey\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x16\n" +
-	"\x06detail\x18\x03 \x01(\tR\x06detail\"\xb5\x05\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\"\x91\x06\n" +
 	"\rPackageUpload\x12\x1b\n" +
 	"\tupload_id\x18\x01 \x01(\tR\buploadId\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x1d\n" +
@@ -1021,7 +1589,11 @@ const file_edr_internal_updateservice_v1_package_admin_proto_rawDesc = "" +
 	"\n" +
 	"package_id\x18\x0f \x01(\tR\tpackageId\x12%\n" +
 	"\x0ealready_stored\x18\x10 \x01(\bR\ralreadyStored\x12)\n" +
-	"\x10signatures_added\x18\x11 \x01(\bR\x0fsignaturesAdded\"\x93\x01\n" +
+	"\x10signatures_added\x18\x11 \x01(\bR\x0fsignaturesAdded\x12;\n" +
+	"\vreleased_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"releasedAt\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x13 \x01(\rR\tfileCount\"\x93\x01\n" +
 	"\vTrustedKeys\x12D\n" +
 	"\x04kind\x18\x01 \x01(\x0e20.edr.internal.updateservice.v1.StoredPackageKindR\x04kind\x12\x17\n" +
 	"\akey_ids\x18\x02 \x03(\tR\x06keyIds\x12%\n" +
@@ -1042,7 +1614,49 @@ const file_edr_internal_updateservice_v1_package_admin_proto_rawDesc = "" +
 	"\x0eserver_version\x18\b \x01(\tR\rserverVersion\x12'\n" +
 	"\x0fcatalog_overdue\x18\t \x01(\bR\x0ecatalogOverdue\x12#\n" +
 	"\rrules_overdue\x18\n" +
-	" \x01(\bR\frulesOverdue*\x97\x01\n" +
+	" \x01(\bR\frulesOverdue\"\xb2\x01\n" +
+	"\x12BeginUploadRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1b\n" +
+	"\tfile_name\x18\x03 \x01(\tR\bfileName\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\"z\n" +
+	"\x13BeginUploadResponse\x12D\n" +
+	"\x06upload\x18\x01 \x01(\v2,.edr.internal.updateservice.v1.PackageUploadR\x06upload\x12\x1d\n" +
+	"\n" +
+	"part_bytes\x18\x02 \x01(\rR\tpartBytes\"\xc0\x01\n" +
+	"\x13AppendUploadRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1b\n" +
+	"\tupload_id\x18\x03 \x01(\tR\buploadId\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x04R\x06offset\x12\x12\n" +
+	"\x04data\x18\x05 \x01(\fR\x04data\"\\\n" +
+	"\x14AppendUploadResponse\x12D\n" +
+	"\x06upload\x18\x01 \x01(\v2,.edr.internal.updateservice.v1.PackageUploadR\x06upload\"\x91\x01\n" +
+	"\x10GetUploadRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1b\n" +
+	"\tupload_id\x18\x03 \x01(\tR\buploadId\"Y\n" +
+	"\x11GetUploadResponse\x12D\n" +
+	"\x06upload\x18\x01 \x01(\v2,.edr.internal.updateservice.v1.PackageUploadR\x06upload\"\x94\x01\n" +
+	"\x13CancelUploadRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1b\n" +
+	"\tupload_id\x18\x03 \x01(\tR\buploadId\"\\\n" +
+	"\x14CancelUploadResponse\x12D\n" +
+	"\x06upload\x18\x01 \x01(\v2,.edr.internal.updateservice.v1.PackageUploadR\x06upload\"\x97\x01\n" +
+	"\x14RemovePackageRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1d\n" +
+	"\n" +
+	"package_id\x18\x03 \x01(\tR\tpackageId\"1\n" +
+	"\x15RemovePackageResponse\x12\x18\n" +
+	"\apending\x18\x01 \x01(\bR\apending*\x97\x01\n" +
 	"\x11StoredPackageKind\x12#\n" +
 	"\x1fSTORED_PACKAGE_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19STORED_PACKAGE_KIND_AGENT\x10\x01\x12\x1f\n" +
@@ -1073,9 +1687,14 @@ const file_edr_internal_updateservice_v1_package_admin_proto_rawDesc = "" +
 	"\x1bRULE_PACKAGE_REVIEW_WAITING\x10\x01\x12\x1f\n" +
 	"\x1bRULE_PACKAGE_REVIEW_PENDING\x10\x02\x12 \n" +
 	"\x1cRULE_PACKAGE_REVIEW_REJECTED\x10\x03\x12\x1f\n" +
-	"\x1bRULE_PACKAGE_REVIEW_APPLIED\x10\x042\x8e\x01\n" +
+	"\x1bRULE_PACKAGE_REVIEW_APPLIED\x10\x042\xe2\x05\n" +
 	"\x13PackageAdminService\x12w\n" +
-	"\fListPackages\x122.edr.internal.updateservice.v1.ListPackagesRequest\x1a3.edr.internal.updateservice.v1.ListPackagesResponseB\x98\x02\n" +
+	"\fListPackages\x122.edr.internal.updateservice.v1.ListPackagesRequest\x1a3.edr.internal.updateservice.v1.ListPackagesResponse\x12t\n" +
+	"\vBeginUpload\x121.edr.internal.updateservice.v1.BeginUploadRequest\x1a2.edr.internal.updateservice.v1.BeginUploadResponse\x12w\n" +
+	"\fAppendUpload\x122.edr.internal.updateservice.v1.AppendUploadRequest\x1a3.edr.internal.updateservice.v1.AppendUploadResponse\x12n\n" +
+	"\tGetUpload\x12/.edr.internal.updateservice.v1.GetUploadRequest\x1a0.edr.internal.updateservice.v1.GetUploadResponse\x12w\n" +
+	"\fCancelUpload\x122.edr.internal.updateservice.v1.CancelUploadRequest\x1a3.edr.internal.updateservice.v1.CancelUploadResponse\x12z\n" +
+	"\rRemovePackage\x123.edr.internal.updateservice.v1.RemovePackageRequest\x1a4.edr.internal.updateservice.v1.RemovePackageResponseB\x98\x02\n" +
 	"!com.edr.internal.updateservice.v1B\x11PackageAdminProtoP\x01ZIgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1\xa2\x02\x03EIU\xaa\x02\x1dEdr.Internal.Updateservice.V1\xca\x02\x1dEdr\\Internal\\Updateservice\\V1\xe2\x02)Edr\\Internal\\Updateservice\\V1\\GPBMetadata\xea\x02 Edr::Internal::Updateservice::V1b\x06proto3"
 
 var (
@@ -1091,7 +1710,7 @@ func file_edr_internal_updateservice_v1_package_admin_proto_rawDescGZIP() []byte
 }
 
 var file_edr_internal_updateservice_v1_package_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_edr_internal_updateservice_v1_package_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_edr_internal_updateservice_v1_package_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_edr_internal_updateservice_v1_package_admin_proto_goTypes = []any{
 	(StoredPackageKind)(0),        // 0: edr.internal.updateservice.v1.StoredPackageKind
 	(PackageState)(0),             // 1: edr.internal.updateservice.v1.PackageState
@@ -1104,35 +1723,65 @@ var file_edr_internal_updateservice_v1_package_admin_proto_goTypes = []any{
 	(*TrustedKeys)(nil),           // 8: edr.internal.updateservice.v1.TrustedKeys
 	(*ListPackagesRequest)(nil),   // 9: edr.internal.updateservice.v1.ListPackagesRequest
 	(*ListPackagesResponse)(nil),  // 10: edr.internal.updateservice.v1.ListPackagesResponse
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
-	(*v1.AdminActor)(nil),         // 12: edr.internal.agentmanagement.v1.AdminActor
+	(*BeginUploadRequest)(nil),    // 11: edr.internal.updateservice.v1.BeginUploadRequest
+	(*BeginUploadResponse)(nil),   // 12: edr.internal.updateservice.v1.BeginUploadResponse
+	(*AppendUploadRequest)(nil),   // 13: edr.internal.updateservice.v1.AppendUploadRequest
+	(*AppendUploadResponse)(nil),  // 14: edr.internal.updateservice.v1.AppendUploadResponse
+	(*GetUploadRequest)(nil),      // 15: edr.internal.updateservice.v1.GetUploadRequest
+	(*GetUploadResponse)(nil),     // 16: edr.internal.updateservice.v1.GetUploadResponse
+	(*CancelUploadRequest)(nil),   // 17: edr.internal.updateservice.v1.CancelUploadRequest
+	(*CancelUploadResponse)(nil),  // 18: edr.internal.updateservice.v1.CancelUploadResponse
+	(*RemovePackageRequest)(nil),  // 19: edr.internal.updateservice.v1.RemovePackageRequest
+	(*RemovePackageResponse)(nil), // 20: edr.internal.updateservice.v1.RemovePackageResponse
+	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
+	(*v1.AdminActor)(nil),         // 22: edr.internal.agentmanagement.v1.AdminActor
 }
 var file_edr_internal_updateservice_v1_package_admin_proto_depIdxs = []int32{
 	0,  // 0: edr.internal.updateservice.v1.StoredPackage.kind:type_name -> edr.internal.updateservice.v1.StoredPackageKind
-	11, // 1: edr.internal.updateservice.v1.StoredPackage.released_at:type_name -> google.protobuf.Timestamp
-	11, // 2: edr.internal.updateservice.v1.StoredPackage.imported_at:type_name -> google.protobuf.Timestamp
+	21, // 1: edr.internal.updateservice.v1.StoredPackage.released_at:type_name -> google.protobuf.Timestamp
+	21, // 2: edr.internal.updateservice.v1.StoredPackage.imported_at:type_name -> google.protobuf.Timestamp
 	1,  // 3: edr.internal.updateservice.v1.StoredPackage.state:type_name -> edr.internal.updateservice.v1.PackageState
 	3,  // 4: edr.internal.updateservice.v1.StoredPackage.uses:type_name -> edr.internal.updateservice.v1.PackageUseKind
 	4,  // 5: edr.internal.updateservice.v1.StoredPackage.rule_review:type_name -> edr.internal.updateservice.v1.RulePackageReview
 	6,  // 6: edr.internal.updateservice.v1.StoredPackage.rule_problems:type_name -> edr.internal.updateservice.v1.RulePackageProblem
 	2,  // 7: edr.internal.updateservice.v1.PackageUpload.state:type_name -> edr.internal.updateservice.v1.UploadState
-	11, // 8: edr.internal.updateservice.v1.PackageUpload.created_at:type_name -> google.protobuf.Timestamp
-	11, // 9: edr.internal.updateservice.v1.PackageUpload.updated_at:type_name -> google.protobuf.Timestamp
+	21, // 8: edr.internal.updateservice.v1.PackageUpload.created_at:type_name -> google.protobuf.Timestamp
+	21, // 9: edr.internal.updateservice.v1.PackageUpload.updated_at:type_name -> google.protobuf.Timestamp
 	0,  // 10: edr.internal.updateservice.v1.PackageUpload.kind:type_name -> edr.internal.updateservice.v1.StoredPackageKind
-	0,  // 11: edr.internal.updateservice.v1.TrustedKeys.kind:type_name -> edr.internal.updateservice.v1.StoredPackageKind
-	12, // 12: edr.internal.updateservice.v1.ListPackagesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	5,  // 13: edr.internal.updateservice.v1.ListPackagesResponse.packages:type_name -> edr.internal.updateservice.v1.StoredPackage
-	7,  // 14: edr.internal.updateservice.v1.ListPackagesResponse.uploads:type_name -> edr.internal.updateservice.v1.PackageUpload
-	8,  // 15: edr.internal.updateservice.v1.ListPackagesResponse.trusted_keys:type_name -> edr.internal.updateservice.v1.TrustedKeys
-	11, // 16: edr.internal.updateservice.v1.ListPackagesResponse.catalog_synced_at:type_name -> google.protobuf.Timestamp
-	11, // 17: edr.internal.updateservice.v1.ListPackagesResponse.rules_synced_at:type_name -> google.protobuf.Timestamp
-	9,  // 18: edr.internal.updateservice.v1.PackageAdminService.ListPackages:input_type -> edr.internal.updateservice.v1.ListPackagesRequest
-	10, // 19: edr.internal.updateservice.v1.PackageAdminService.ListPackages:output_type -> edr.internal.updateservice.v1.ListPackagesResponse
-	19, // [19:20] is the sub-list for method output_type
-	18, // [18:19] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	21, // 11: edr.internal.updateservice.v1.PackageUpload.released_at:type_name -> google.protobuf.Timestamp
+	0,  // 12: edr.internal.updateservice.v1.TrustedKeys.kind:type_name -> edr.internal.updateservice.v1.StoredPackageKind
+	22, // 13: edr.internal.updateservice.v1.ListPackagesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	5,  // 14: edr.internal.updateservice.v1.ListPackagesResponse.packages:type_name -> edr.internal.updateservice.v1.StoredPackage
+	7,  // 15: edr.internal.updateservice.v1.ListPackagesResponse.uploads:type_name -> edr.internal.updateservice.v1.PackageUpload
+	8,  // 16: edr.internal.updateservice.v1.ListPackagesResponse.trusted_keys:type_name -> edr.internal.updateservice.v1.TrustedKeys
+	21, // 17: edr.internal.updateservice.v1.ListPackagesResponse.catalog_synced_at:type_name -> google.protobuf.Timestamp
+	21, // 18: edr.internal.updateservice.v1.ListPackagesResponse.rules_synced_at:type_name -> google.protobuf.Timestamp
+	22, // 19: edr.internal.updateservice.v1.BeginUploadRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 20: edr.internal.updateservice.v1.BeginUploadResponse.upload:type_name -> edr.internal.updateservice.v1.PackageUpload
+	22, // 21: edr.internal.updateservice.v1.AppendUploadRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 22: edr.internal.updateservice.v1.AppendUploadResponse.upload:type_name -> edr.internal.updateservice.v1.PackageUpload
+	22, // 23: edr.internal.updateservice.v1.GetUploadRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 24: edr.internal.updateservice.v1.GetUploadResponse.upload:type_name -> edr.internal.updateservice.v1.PackageUpload
+	22, // 25: edr.internal.updateservice.v1.CancelUploadRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,  // 26: edr.internal.updateservice.v1.CancelUploadResponse.upload:type_name -> edr.internal.updateservice.v1.PackageUpload
+	22, // 27: edr.internal.updateservice.v1.RemovePackageRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	9,  // 28: edr.internal.updateservice.v1.PackageAdminService.ListPackages:input_type -> edr.internal.updateservice.v1.ListPackagesRequest
+	11, // 29: edr.internal.updateservice.v1.PackageAdminService.BeginUpload:input_type -> edr.internal.updateservice.v1.BeginUploadRequest
+	13, // 30: edr.internal.updateservice.v1.PackageAdminService.AppendUpload:input_type -> edr.internal.updateservice.v1.AppendUploadRequest
+	15, // 31: edr.internal.updateservice.v1.PackageAdminService.GetUpload:input_type -> edr.internal.updateservice.v1.GetUploadRequest
+	17, // 32: edr.internal.updateservice.v1.PackageAdminService.CancelUpload:input_type -> edr.internal.updateservice.v1.CancelUploadRequest
+	19, // 33: edr.internal.updateservice.v1.PackageAdminService.RemovePackage:input_type -> edr.internal.updateservice.v1.RemovePackageRequest
+	10, // 34: edr.internal.updateservice.v1.PackageAdminService.ListPackages:output_type -> edr.internal.updateservice.v1.ListPackagesResponse
+	12, // 35: edr.internal.updateservice.v1.PackageAdminService.BeginUpload:output_type -> edr.internal.updateservice.v1.BeginUploadResponse
+	14, // 36: edr.internal.updateservice.v1.PackageAdminService.AppendUpload:output_type -> edr.internal.updateservice.v1.AppendUploadResponse
+	16, // 37: edr.internal.updateservice.v1.PackageAdminService.GetUpload:output_type -> edr.internal.updateservice.v1.GetUploadResponse
+	18, // 38: edr.internal.updateservice.v1.PackageAdminService.CancelUpload:output_type -> edr.internal.updateservice.v1.CancelUploadResponse
+	20, // 39: edr.internal.updateservice.v1.PackageAdminService.RemovePackage:output_type -> edr.internal.updateservice.v1.RemovePackageResponse
+	34, // [34:40] is the sub-list for method output_type
+	28, // [28:34] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_updateservice_v1_package_admin_proto_init() }
@@ -1146,7 +1795,7 @@ func file_edr_internal_updateservice_v1_package_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_updateservice_v1_package_admin_proto_rawDesc), len(file_edr_internal_updateservice_v1_package_admin_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   6,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

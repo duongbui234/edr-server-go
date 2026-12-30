@@ -108,6 +108,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 29/12/2026** **Đã chốt** (người dùng, 29/12/2026), ba vòng hỏi của Phase 6, ghi thành Q1–Q35 ở mục [Quyết định của Phase 6](#quyết-định-của-phase-6). (1) Gói cập nhật chỉ nhập bằng tệp, khoá ký nằm ngoài server ([ADR 0018](adr/0018-khoa-ky-goi-nam-ngoai-server.md)). (2) Bỏ `PackageNotice`; phiên bản Agent đích và bộ nhận diện đi qua đường policy ([ADR 0019](adr/0019-ban-cap-nhat-di-qua-duong-policy.md)). (3) Bộ nhận diện mới qua nhóm thử trước khi ra mọi Máy. (4) Dashboard không có service riêng, báo cáo ở Report Service ([ADR 0020](adr/0020-bao-cao-o-report-service-dashboard-khong-service-rieng.md)). (5) Gói luật chỉ dùng pipe, bỏ luật SQL. (6) Phase 6 làm một đợt duy nhất. Sửa theo: hàng 9.5 và 9.6 ở bảng đối chiếu luồng, việc 6.1–6.5, việc mở 8, [thuật ngữ](../GLOSSARY.md), 04.3 v1.41, 06.1 việc mở 6 và 11, 06.16 mục 1.2 và việc mở 4, 06.23 mục 1.2, `AGENTS.md`. Chưa sửa theo: hợp đồng, lược đồ và tuyến API, viết ở LLD của phase; lược đồ `rule_version` ở 06.16 còn giá trị `sql`.
 
+**Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): bảy điểm người viết LLD 06.21 và LLD bộ nhận diện hỏi lại, ghi thành Q36–Q42. (1) Máy được tự thử lại khi chưa chắc do bản mới; khoá nâng cấp sau khi khôi phục database; chờ tới 2 giờ mới tính im lặng là lỗi khi không Máy nào khác nối được. Sửa theo: Q20, Q36–Q38, spec Phase 6. Chưa sửa theo: 06.21, ticket 12 và 35. (2) Thêm lý do giữ bản nhận diện và cách cảnh báo lớp bảo vệ. Sửa theo: Q21, Q39–Q42, spec Phase 6. Chưa sửa theo: LLD bộ nhận diện, LLD 9.4, ticket 18 và 20.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -856,7 +858,7 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 
 #### Quyết định của Phase 6
 
-**Đã chốt** (người dùng, 29/12/2026, ba vòng hỏi). Yêu cầu đầy đủ ở [spec Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md). Số Q dưới đây là của Phase 6, không trùng nghĩa với Q cùng số của các phase trước.
+**Đã chốt** (người dùng, 29/12/2026, ba vòng hỏi; Q36–Q42 ngày 30/12/2026). Yêu cầu đầy đủ ở [spec Phase 6](../.scratch/phase-6-cap-nhat-bao-cao/spec.md). Số Q dưới đây là của Phase 6, không trùng nghĩa với Q cùng số của các phase trước.
 
 | Q | Chốt | Ghi ở |
 | --- | --- | --- |
@@ -879,8 +881,8 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 17 | Gói Agent giữ tới khi Administrator xoá, tối đa 10 phiên bản, không xoá được bản đang là đích của một nhóm. Bộ nhận diện giữ bản đang phát hành, bản trước và bản đang thử | 04.3 mục 12.2 |
 | 18 | Hạ được phiên bản Agent nếu bản đó còn trong kho. Console nói rõ đây là hạ phiên bản và số Máy bị ảnh hưởng rồi mới cho xác nhận | LLD nâng cấp Agent |
 | 19 | Mỗi Agent chờ ngẫu nhiên trong 30 phút rồi mới tải. Gateway giới hạn số lượt tải cùng lúc, quá thì bảo thử lại sau. Chưa có khung giờ bảo trì theo nhóm | LLD nâng cấp Agent |
-| 20 | Nâng cấp lỗi thì Agent quay về bản cũ, báo lỗi, không tự thử lại bản đó; Administrator có nút Thử lại. Trong 24 giờ có từ 5 Máy lỗi và hơn 20% số Máy đã thử thì server tự ngừng phiên bản đó, có cảnh báo hệ thống mức Cao, chờ Administrator cho chạy tiếp | LLD nâng cấp Agent |
-| 21 | Thời gian thử tính từ lúc Máy đầu tiên của nhóm thử báo đã nạp, mặc định 4 giờ, chỉnh 1–72 giờ. Bản mới bị giữ lại kèm cảnh báo hệ thống khi sau 24 giờ chưa Máy nào nạp, có Máy nạp lỗi, hoặc nhóm thử có quá 10 tệp bị cách ly trong thời gian thử | LLD bộ nhận diện |
+| 20 | Nâng cấp lỗi thì Agent quay về bản cũ, báo lỗi, không tự thử lại bản đó; Administrator có nút Thử lại. Trong 24 giờ có từ 5 Máy lỗi và hơn 20% số Máy đã thử thì server tự ngừng phiên bản đó, có cảnh báo hệ thống mức Cao, chờ Administrator cho chạy tiếp. Ngoại lệ cho việc tự thử lại ở Q36 | LLD nâng cấp Agent |
+| 21 | Thời gian thử tính từ lúc Máy đầu tiên của nhóm thử báo đã nạp, mặc định 4 giờ, chỉnh 1–72 giờ. Bản mới bị giữ lại kèm cảnh báo hệ thống khi sau 24 giờ chưa Máy nào nạp, có Máy nạp lỗi, hoặc nhóm thử có quá 10 tệp bị cách ly trong thời gian thử. Thêm lý do giữ thứ tư ở Q39 | LLD bộ nhận diện |
 | 22 | Tạm dừng: Máy chưa nhận thì thôi, Máy đã nhận vẫn dùng. Quay lại bản trước: mọi Máy về bản trước, bản lỗi bị đánh dấu và không tự phát hành lại. Tệp cách ly nhầm khôi phục bằng chức năng của Phase 4 | LLD bộ nhận diện |
 | 23 | Nhận nhiều gói luật, mỗi gói có tên, nhập lại cùng tên phải là phiên bản mới hơn. Luật mới vào Chạy thử theo thứ tự trong gói tới khi đầy trần 200 luật lọc và 50 luật đếm, phần còn lại vào Nháp. Bản xem trước nói rõ số luật vào Nháp | LLD gói luật |
 | 24 | Máy không đạt khi vi phạm một trong sáu tiêu chí ở bảng dưới. Administrator chỉnh được các mốc thời gian, dùng chung cho cả tổ chức. Tiêu chí Agent không báo thì Máy là "Chưa biết", đếm riêng. Cảnh báo đang mở không tính | [Thuật ngữ](../GLOSSARY.md), bảng dưới |
@@ -895,6 +897,13 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 33 | Cỡ gói tối đa: gói Agent 500 MB, bộ nhận diện 1 GB, gói luật 20 MB. Chỉ đếm Máy còn Agent hiện hành. Trạng thái cập nhật tách khỏi trạng thái policy của Máy. Tiến độ nâng cấp: Đang chờ, Đang tải, Chờ khởi động lại, Đã lên, Lỗi. Nhóm thử gồm cả nhóm con; bản mới phát hành khi bản khác đang thử thì thay chỗ và tính giờ lại. Số liệu theo ngày ghi lúc 03:00. Dashboard mặc định 24 giờ, chọn được 7 và 30 ngày, làm mới mỗi phút. Gỡ gói luật thì mọi luật của gói Tạm dừng. Nhắc 7 ngày chưa nhập bộ nhận diện chỉ tính sau lần nhập đầu tiên | LLD từng phần |
 | 34 | Làm một đợt duy nhất, không chia đợt. Ticket gộp vào `phase6/dot-1`, người dùng xem một PR ở cuối. LLD do người viết tự duyệt trước khi viết mã | `AGENTS.md` |
 | 35 | Ngưỡng nghiệm thu lab ở bảng dưới | Bảng dưới |
+| 36 | Máy nâng cấp hỏng mà chưa chắc do bản mới (mạng, chứng chỉ hay server hỏng đúng lúc, Máy tắt giữa chừng) thì được tự thử lại. Hỏng chắc do bản mới vẫn theo Q20 | 06.21 Đ10, mục 7.2 |
+| 37 | Sau khi khôi phục database, khoá mọi việc nâng cấp Agent tới khi Administrator xác nhận | 06.21 việc mở 2 |
+| 38 | Máy im lặng sau khi cài tính là lỗi sau 30 phút. Không Máy nào khác nối mới vào được thì đợi tới 2 giờ | 06.21 Đ4 |
+| 39 | Máy thử nạp bản nhận diện mới rồi im lặng thì bản đó không tự ra mọi Máy: đợi thêm tối đa 24 giờ rồi giữ lại và báo | LLD bộ nhận diện |
+| 40 | Tắt lớp bảo vệ rồi mất kết nối vẫn cảnh báo, khi Máy đã báo đang tắt được khoảng 1 phút | LLD 9.4 |
+| 41 | Hơn 20 Máy tắt bảo vệ rải rác trong một giờ: cảnh báo riêng đã gửi thì giữ, thêm một cảnh báo chung | LLD 9.4 |
+| 42 | 15 phút tắt bảo vệ được cộng dồn; bật lại liền đủ 5 phút mới tính từ đầu | LLD 9.4 |
 
 | Tiêu chí của Máy không đạt (Q24) | Không đạt khi |
 | --- | --- |

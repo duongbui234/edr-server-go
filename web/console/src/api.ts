@@ -53,6 +53,7 @@ const errorSchema = z.object({
   entries: z.array(policyEntryProblemSchema).optional(), // Chỉ lỗi POLICY_ENTRY_INVALID, tối đa 50 mục.
   groups: z.array(overLimitGroupSchema).optional(), // Chỉ lỗi POLICY_TOO_MANY_ENTRIES, tối đa 20 nhóm.
   ended_reason: z.string().nullish(), // Chỉ lỗi AGENT_ENDED của huỷ đăng ký và cấp lại bí mật (LLD 9.7 mục 8.4).
+  received_bytes: z.number().int().nonnegative().optional(), // Chỉ lỗi PACKAGE_UPLOAD_OFFSET: gửi tiếp gói từ đây (LLD 06.20 mục 9.5).
 });
 
 export class ApiError extends Error {
@@ -68,6 +69,7 @@ export class ApiError extends Error {
     public readonly policyEntries: readonly PolicyEntryProblem[] = [],
     public readonly overLimitGroups: readonly OverLimitGroup[] = [],
     public readonly endedReason?: string,
+    public readonly receivedBytes?: number,
   ) {
     super(code);
     this.name = "ApiError";
@@ -77,7 +79,7 @@ export class ApiError extends Error {
 export type ApiOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown; // Gửi dạng JSON.
-  file?: { content: Blob; type: "text/csv" | "application/json" }; // Gửi nguyên tệp đúng kiểu nội dung; không dùng cùng body.
+  file?: { content: Blob; type: "text/csv" | "application/json" | "application/octet-stream" }; // Gửi nguyên byte đúng kiểu nội dung; không dùng cùng body.
   signal?: AbortSignal;
 };
 
@@ -110,9 +112,9 @@ async function send(
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens, entries, groups, ended_reason } = problem.data;
+      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens, entries, groups, ended_reason, received_bytes } = problem.data;
       throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens }, entries, groups,
-        ended_reason ?? undefined);
+        ended_reason ?? undefined, received_bytes);
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }
