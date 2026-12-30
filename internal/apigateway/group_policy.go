@@ -46,6 +46,9 @@ type groupPolicyJSON struct {
 	EffectiveExclusions effectiveListJSON `json:"effective_exclusions"` // Loại trừ quét đang có hiệu lực.
 	EffectiveBlocks     effectiveListJSON `json:"effective_blocks"`     // Chặn ứng dụng đang có hiệu lực.
 	ListsOverLimit      bool              `json:"lists_over_limit"`     // Nhóm quá số mục, Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
+
+	AgentVersion          *agentVersionJSON          `json:"agent_version"`           // Phiên bản Agent đích của riêng nhóm (06.21 mục 4.1).
+	EffectiveAgentVersion *effectiveAgentVersionJSON `json:"effective_agent_version"` // Đích đang có hiệu lực.
 }
 
 // effectiveJSON là lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -62,6 +65,8 @@ type impactJSON struct {
 	UnsupportedMachines uint32     `json:"unsupported_machines"` // Trong đó, số Máy có Agent chưa hỗ trợ.
 	Losses              []lossJSON `json:"losses"`               // Các nhóm bên dưới sẽ mất giá trị riêng.
 	LossesDigest        *string    `json:"losses_digest"`        // Gửi lại nguyên ở confirmed_losses; null khi losses rỗng.
+
+	Upgrade *upgradeImpactJSON `json:"upgrade"` // Số Máy sẽ nâng cấp; null khi không đụng phiên bản Agent đích.
 }
 
 // lossJSON là một nhóm sẽ mất giá trị riêng hoặc khoá riêng.
@@ -70,6 +75,8 @@ type lossJSON struct {
 	Name         string         `json:"name"`
 	ScanSchedule *settingJSON   `json:"scan_schedule"` // Lịch sẽ mất; null khi nhóm đó không mất lịch.
 	Lists        []listLossJSON `json:"lists"`         // Các danh sách sẽ mất; vắng danh sách nào là không mất danh sách đó.
+
+	AgentVersion *agentVersionJSON `json:"agent_version"` // Phiên bản Agent đích sẽ mất; null khi không mất mục này.
 }
 
 // savedPolicyJSON là phản hồi của lưu và quay về.
@@ -109,7 +116,9 @@ func (g *gateway) getGroupPolicy(w http.ResponseWriter, r *http.Request, session
 		SavedAt: optionalTime(out.GetSavedAt()), SavedByName: optionalMachineText(out.GetSavedByName()),
 		ScanExclusions: toPolicyListJSON(out.GetScanExclusions()), AppBlocks: toPolicyListJSON(out.GetAppBlocks()),
 		EffectiveExclusions: toEffectiveListJSON(out.GetEffectiveExclusions()), EffectiveBlocks: toEffectiveListJSON(out.GetEffectiveBlocks()),
-		ListsOverLimit: out.GetListsOverLimit(),
+		ListsOverLimit:        out.GetListsOverLimit(),
+		AgentVersion:          toAgentVersionJSON(out.GetAgentVersion()),
+		EffectiveAgentVersion: toEffectiveAgentVersionJSON(out.GetEffectiveAgentVersion()),
 	})
 }
 
@@ -124,6 +133,7 @@ type policySaveBody struct {
 	} `json:"scan_schedule"` // Vắng cả mục là giữ nguyên.
 	ScanExclusions  json.RawMessage `json:"scan_exclusions"`  // policyListBody; vắng là giữ nguyên, null là yêu cầu sai.
 	AppBlocks       json.RawMessage `json:"app_blocks"`       // Như trên.
+	AgentVersion    json.RawMessage `json:"agent_version"`    // agentVersionJSON; vắng là giữ nguyên, null là yêu cầu sai.
 	DryRun          bool            `json:"dry_run"`          // Chỉ tính ảnh hưởng.
 	ConfirmedLosses *string         `json:"confirmed_losses"` // impact.losses_digest của lần xem trước.
 }
@@ -135,7 +145,8 @@ func (g *gateway) saveGroupPolicy(w http.ResponseWriter, r *http.Request, sessio
 	id, ok := groupRequestWithin(w, r, &body, maxPolicyBody)
 	exclusions, exclusionsOK := parsePolicyList(body.ScanExclusions)
 	blocks, blocksOK := parsePolicyList(body.AppBlocks)
-	if !ok || !exclusionsOK || !blocksOK || body.ExpectedVersion == nil || *body.ExpectedVersion < 0 {
+	agentVersion, agentVersionOK := parseAgentVersion(body.AgentVersion)
+	if !ok || !exclusionsOK || !blocksOK || !agentVersionOK || body.ExpectedVersion == nil || *body.ExpectedVersion < 0 {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
@@ -143,6 +154,7 @@ func (g *gateway) saveGroupPolicy(w http.ResponseWriter, r *http.Request, sessio
 		Actor: adminActor(actor), GroupId: id, ExpectedVersion: *body.ExpectedVersion,
 		DryRun: body.DryRun, ConfirmedLosses: textOrEmpty(body.ConfirmedLosses),
 		ScanExclusions: exclusions, AppBlocks: blocks, // nil là giữ nguyên danh sách đang có.
+		AgentVersion: agentVersion, // nil là giữ nguyên phiên bản đích đang đặt.
 	}
 	if section := body.ScanSchedule; section != nil {
 		schedule, ok := parseSchedule(section.Value)
@@ -166,6 +178,8 @@ func (g *gateway) restorePolicyVersion(w http.ResponseWriter, r *http.Request, s
 		ExpectedVersion *int32  `json:"expected_version"`
 		DryRun          bool    `json:"dry_run"`
 		ConfirmedLosses *string `json:"confirmed_losses"`
+		// Console đã cho người dùng xem phiên bản Agent đích của bản này. Vắng là Console bản cũ: giữ nguyên đích đang đặt.
+		IncludesAgentVersion bool `json:"includes_agent_version"`
 	}
 	id, ok := groupRequest(w, r, &body)
 	version, valid := positiveInt32(r.PathValue("version"))
@@ -176,6 +190,7 @@ func (g *gateway) restorePolicyVersion(w http.ResponseWriter, r *http.Request, s
 	out, err := g.policies.RestorePolicyVersion(r.Context(), &am.RestorePolicyVersionRequest{
 		Actor: adminActor(actor), GroupId: id, Version: version, ExpectedVersion: *body.ExpectedVersion,
 		DryRun: body.DryRun, ConfirmedLosses: textOrEmpty(body.ConfirmedLosses),
+		IncludesAgentVersion: body.IncludesAgentVersion,
 	})
 	if err != nil {
 		writePolicyError(w, session.GetRequestId(), err)
@@ -237,11 +252,15 @@ func (g *gateway) getPolicyVersion(w http.ResponseWriter, r *http.Request, sessi
 		// Của phiên bản gần nhất trước đó có danh sách; null khi không có.
 		PreviousScanExclusions *policyListJSON `json:"previous_scan_exclusions"`
 		PreviousAppBlocks      *policyListJSON `json:"previous_app_blocks"`
+		// Phiên bản Agent đích; null khi phiên bản do Agent Management bản cũ lưu.
+		AgentVersion         *agentVersionJSON `json:"agent_version"`
+		PreviousAgentVersion *agentVersionJSON `json:"previous_agent_version"` // Của phiên bản gần nhất trước đó có mục này.
 	}{
 		policyVersionJSON: toPolicyVersionJSON(out.GetVersion()), ScanSchedule: toSettingJSON(out.GetScanSchedule()),
 		PreviousScanSchedule: toOptionalSettingJSON(out.GetPreviousScanSchedule()),
 		ScanExclusions:       toVersionListJSON(out.GetScanExclusions()), AppBlocks: toVersionListJSON(out.GetAppBlocks()),
 		PreviousScanExclusions: toVersionListJSON(out.GetPreviousScanExclusions()), PreviousAppBlocks: toVersionListJSON(out.GetPreviousAppBlocks()),
+		AgentVersion: toAgentVersionJSON(out.GetAgentVersion()), PreviousAgentVersion: toAgentVersionJSON(out.GetPreviousAgentVersion()),
 	}
 	writeJSON(w, http.StatusOK, detail)
 }
@@ -320,11 +339,13 @@ func toImpactJSON(in *am.PolicyImpact) impactJSON {
 	out := impactJSON{
 		Groups: in.GetGroups(), Machines: in.GetMachines(), UnsupportedMachines: in.GetUnsupportedMachines(),
 		Losses: make([]lossJSON, 0, len(in.GetLosses())), LossesDigest: optionalMachineText(in.GetLossesDigest()),
+		Upgrade: toUpgradeImpactJSON(in.GetUpgrade()),
 	}
 	for _, loss := range in.GetLosses() {
 		out.Losses = append(out.Losses, lossJSON{
 			GroupID: loss.GetGroupId(), Name: loss.GetName(),
 			ScanSchedule: toOptionalSettingJSON(loss.GetScanSchedule()), Lists: toListLossesJSON(loss.GetLists()),
+			AgentVersion: toAgentVersionJSON(loss.GetAgentVersion()),
 		})
 	}
 	return out

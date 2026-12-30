@@ -118,20 +118,24 @@ describe("xoá gói", () => {
 
   it("dòng của gói giữ lý do bị từ chối, trừ khi đang xoá lại", () => {
     expect(removeErrorText(store.packages[0])).toBe("Lần xoá gần nhất không được: gói đang được dùng.");
-    expect(removeErrorText({ state: "removing", remove_error: "PACKAGE_IN_USE" })).toBe("");
-    expect(removeErrorText({ state: "available", remove_error: "" })).toBe("");
-    expect(removeErrorText({ state: "available", remove_error: "MA_MOI" })).toContain("server từ chối (MA_MOI)");
+    // Gói Agent chỉ "đang được dùng" theo một nghĩa: có nhóm Máy chọn nó làm đích.
+    expect(removeErrorText({ kind: "agent", state: "available", remove_error: "PACKAGE_IN_USE" }))
+      .toBe("Lần xoá gần nhất không được: gói đang là phiên bản đích của ít nhất một nhóm Máy. "
+        + "Chọn phiên bản khác cho các nhóm đó ở trang Nhóm rồi xoá.");
+    expect(removeErrorText({ kind: "agent", state: "removing", remove_error: "PACKAGE_IN_USE" })).toBe("");
+    expect(removeErrorText({ kind: "agent", state: "available", remove_error: "" })).toBe("");
+    expect(removeErrorText({ kind: "agent", state: "available", remove_error: "MA_MOI" })).toContain("server từ chối (MA_MOI)");
   });
 
   it("mỗi lý do bấm Xoá không xong một câu riêng", () => {
     const texts = [
       new ApiError(409, "PACKAGE_IN_USE"), new ApiError(409, "CATALOG_REJECTED"), new ApiError(409, "PACKAGE_REMOVE_UNSUPPORTED"),
       new ApiError(403, "FORBIDDEN"), new ApiError(403, "CSRF_INVALID"), new ApiError(503, "TEMPORARILY_UNAVAILABLE"),
-    ].map(removeProblemText);
+    ].map((error) => removeProblemText(error, "agent"));
     expect(new Set(texts).size).toBe(texts.length);
     for (const text of texts) expect(text).not.toMatch(/[A-Z]+_[A-Z]+/);
     // Đứt mạng thì server có thể đã nhận yêu cầu, nên không được nói là chưa xoá.
-    expect(removeProblemText(new TypeError("Failed to fetch"))).toContain("chưa biết gói đã được xoá chưa");
+    expect(removeProblemText(new TypeError("Failed to fetch"), "agent")).toContain("chưa biết gói đã được xoá chưa");
   });
 
   it("cảnh báo từ lúc nào Agent Management chưa nhận danh sách gói", () => {

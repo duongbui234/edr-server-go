@@ -59,6 +59,8 @@ type gateway struct {
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
 	policies am.AgentPolicyServiceClient
+	// upgrades là đường phiên bản Agent của Agent Management (06.21 mục 12.3), vắng khi chưa gắn.
+	upgrades am.AgentUpgradeServiceClient
 	// quarantine là đường tệp cách ly và ngoại lệ tệp của Agent Management, vắng khi chưa gắn.
 	quarantine am.AgentQuarantineServiceClient
 	// lifecycle là đường huỷ đăng ký, mã gỡ và cấp lại bí mật của Agent Management, vắng khi chưa gắn.

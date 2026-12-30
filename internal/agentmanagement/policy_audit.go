@@ -51,6 +51,31 @@ type treeAuditDetails struct {
 	Lost          *auditSetting `json:"lost,omitempty"`           // Lịch nhóm này vừa mất; vắng khi lịch còn nguyên.
 	LostLists     []auditLoss   `json:"lost_lists,omitempty"`     // Các danh sách nhóm này vừa mất.
 	LockedBy      string        `json:"locked_by,omitempty"`      // Nhóm đang khoá, khiến giá trị bị mất.
+
+	AgentVersionBefore *auditAgentVersion `json:"agent_version_before,omitempty"` // Thiết đặt đích trước khi lưu; chỉ khi nó đổi.
+	AgentVersionAfter  *auditAgentVersion `json:"agent_version_after,omitempty"`  // Thiết đặt đích sau khi lưu.
+	UpgradeMachines    *uint32            `json:"upgrade_machines,omitempty"`     // Số Máy sẽ nâng cấp.
+	DowngradeMachines  *uint32            `json:"downgrade_machines,omitempty"`   // Số Máy đang chạy bản cao hơn đích mới.
+	LostAgentVersion   *auditAgentVersion `json:"lost_agent_version,omitempty"`   // Thiết đặt đích nhóm này vừa mất.
+}
+
+// auditAgentVersion là thiết đặt phiên bản đích trong bản ghi kiểm toán, cùng khuôn với REST.
+type auditAgentVersion struct {
+	Mode    string `json:"mode"`              // inherit, keep hoặc version.
+	Version string `json:"version,omitempty"` // Chỉ có khi mode là version.
+	Locked  bool   `json:"locked"`
+}
+
+// audited đổi thiết đặt đích sang khuôn của bản ghi kiểm toán.
+func (s agentVersionSetting) audited() *auditAgentVersion {
+	out := &auditAgentVersion{Mode: "version", Version: s.target, Locked: s.locked}
+	switch s.target {
+	case "":
+		out.Mode = "inherit"
+	case versionKeep:
+		out.Mode, out.Version = "keep", ""
+	}
+	return out
 }
 
 // auditSetting là phần cài đặt của một nhóm trong bản ghi kiểm toán, cùng khuôn với REST (LLD 9.3 mục
@@ -152,6 +177,9 @@ func (s *policyService) auditLosses(ctx context.Context, tx *sql.Tx, event audit
 		details := treeAuditDetails{LockedBy: loss.cause.String()}
 		if loss.lost.scan.isSet() {
 			details.Lost = loss.lost.scan.audited()
+		}
+		if loss.lost.agent.isSet() {
+			details.LostAgentVersion = loss.lost.agent.audited()
 		}
 		for i, list := range loss.lost.lists {
 			if list.isSet() {

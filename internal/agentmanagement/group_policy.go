@@ -14,8 +14,8 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
-// GetGroupPolicy trả phần policy của riêng một nhóm, lịch và hai danh sách đang có hiệu lực kèm nhóm nguồn và nhóm
-// khoá, và lần lưu gần nhất (LLD 9.3 mục 23.2, LLD 9.4 mục 8.3). Nguồn ngoài phạm vi người xem thì giá trị vẫn hiện,
+// GetGroupPolicy trả phần policy của riêng một nhóm, lịch, hai danh sách và phiên bản Agent đích đang có hiệu lực kèm
+// nhóm nguồn và nhóm khoá, và lần lưu gần nhất (LLD 9.3 mục 23.2, LLD 9.4 mục 8.3, 06.21 mục 4.1). Nguồn ngoài phạm vi người xem thì giá trị vẫn hiện,
 // còn tên, ID nhóm và ghi chú của mục thì không.
 //
 // Lỗi như authorizeRead, thêm NOT_FOUND khi nhóm không có hoặc đã xoá, và UNAVAILABLE khi không đọc được kho.
@@ -47,6 +47,10 @@ func (s *policyService) GetGroupPolicy(ctx context.Context, req *am.GetGroupPoli
 		out.Effective = &am.EffectiveSchedule{Source: tree.ref(scope, target.source), LockedBy: tree.ref(scope, target.locked)}
 		if source := tree[target.source]; source != nil {
 			out.Effective.Value = scheduleProto(source.own.scan)
+		}
+		out.AgentVersion = node.own.agent.proto(false) // Phần của riêng nhóm; cờ xác nhận hạ chỉ có ở lịch sử.
+		if out.EffectiveAgentVersion, err = tree.effectiveVersionProto(ctx, tx, scope, id); err != nil {
+			return err
 		}
 		var saved sql.NullTime
 		// Không có dòng: nhóm chưa từng đặt gì, hoặc vừa được khôi phục sau khi lịch sử đã xoá theo hạn.
@@ -84,8 +88,10 @@ func groupRef(scope adminScope, id uuid.UUID, name string) *am.GroupRef {
 }
 
 // SaveGroupPolicy lưu phần policy của riêng một nhóm, gồm khoá và mở khoá, hoặc chỉ xem trước khi dry_run
-// (LLD 9.3 mục 20.3, LLD 9.4 mục 4.2). Vắng cả mục nào là giữ nguyên mục đó. Mọi mục đi chung một phiên bản. Lỗi như
-// changePolicy, thêm INVALID_ARGUMENT POLICY_ENTRY_INVALID kèm từng mục sai của hai danh sách.
+// (LLD 9.3 mục 20.3, LLD 9.4 mục 4.2, 06.21 mục 6.1). Vắng cả mục nào là giữ nguyên mục đó, nên Console bản cũ không
+// xoá nhầm phiên bản đích. Mọi mục đi chung một phiên bản. Lỗi như changePolicy, thêm INVALID_ARGUMENT
+// POLICY_ENTRY_INVALID kèm từng mục sai của hai danh sách, và khi vừa chọn một phiên bản khác: FAILED_PRECONDITION
+// AGENT_VERSION_UNAVAILABLE, AGENT_VERSION_HALTED.
 func (s *policyService) SaveGroupPolicy(ctx context.Context, req *am.SaveGroupPolicyRequest) (*am.SaveGroupPolicyResponse, error) {
 	var setting groupSetting
 	var err error
@@ -97,13 +103,24 @@ func (s *policyService) SaveGroupPolicy(ctx context.Context, req *am.SaveGroupPo
 		setting.lists[i], wrong = listFromProto(listSections[i], in)
 		bad = append(bad, wrong...)
 	}
+	if in := req.GetAgentVersion(); in != nil {
+		var wrong error
+		if setting.agent, wrong = agentVersionFromProto(in); err == nil {
+			err = wrong
+		}
+	}
 	if err == nil {
 		err = entriesInvalid(bad)
 	}
 	version, impact, err := s.changePolicy(ctx, req.GetActor(), policyChange{
 		action: auditPolicySave, group: req.GetGroupId(), expected: req.GetExpectedVersion(),
 		dryRun: req.GetDryRun(), confirmed: req.GetConfirmedLosses(), invalid: err,
-		edit: func(_ context.Context, _ *sql.Tx, node *groupNode) (policyEdit, error) {
+		edit: func(ctx context.Context, tx *sql.Tx, node *groupNode) (policyEdit, error) {
+			if req.GetAgentVersion() == nil {
+				setting.agent = node.own.agent
+			} else if err := checkNewTarget(ctx, tx, node.own.agent, setting.agent, req.GetDryRun()); err != nil {
+				return policyEdit{}, err
+			}
 			if req.GetScanSchedule() == nil {
 				setting.scan = node.own.scan
 			}
@@ -122,9 +139,10 @@ func (s *policyService) SaveGroupPolicy(ctx context.Context, req *am.SaveGroupPo
 }
 
 // RestorePolicyVersion quay về nội dung của một phiên bản cũ, gồm cả trạng thái khoá, bằng cách tạo phiên
-// bản mới. Phiên bản do Agent Management bản cũ lưu không nói gì về hai danh sách, nên quay về nó chỉ đổi lịch
-// quét (LLD 9.4 mục 4.4). Cùng xem trước, xác nhận và mã lỗi với SaveGroupPolicy; thêm NOT_FOUND khi phiên bản
-// không có hoặc đã xoá theo hạn.
+// bản mới. Phiên bản do Agent Management bản cũ lưu không nói gì về hai danh sách và phiên bản đích, nên quay về nó
+// giữ nguyên các mục đó (LLD 9.4 mục 4.4). Phiên bản đích cũng giữ nguyên khi bên gọi không đặt
+// includes_agent_version: Console bản cũ không cho người dùng thấy đích sẽ đổi (06.21 mục 6.3). Cùng xem trước, xác
+// nhận và mã lỗi với SaveGroupPolicy; thêm NOT_FOUND khi phiên bản không có hoặc đã xoá theo hạn.
 func (s *policyService) RestorePolicyVersion(ctx context.Context, req *am.RestorePolicyVersionRequest) (*am.RestorePolicyVersionResponse, error) {
 	var invalid error
 	if req.GetVersion() < 1 {
@@ -142,10 +160,26 @@ func (s *policyService) RestorePolicyVersion(ctx context.Context, req *am.Restor
 				return policyEdit{}, err
 			}
 			lists, known, err := versionLists(ctx, tx, node.id, req.GetVersion())
+			if err != nil {
+				return policyEdit{}, err
+			}
 			if known {
 				setting.lists = lists
 			}
-			return policyEdit{setting: setting, origin: contract.PolicyOriginRestore, restoredFrom: req.GetVersion()}, err
+			if req.GetIncludesAgentVersion() {
+				// Cờ xác nhận hạ của phiên bản cũ không được dùng lại (06.21 mục 6.3).
+				agent, _, known, err := versionAgentSetting(ctx, tx, node.id, req.GetVersion())
+				if err != nil {
+					return policyEdit{}, err
+				}
+				if known {
+					if err := checkNewTarget(ctx, tx, node.own.agent, agent, req.GetDryRun()); err != nil {
+						return policyEdit{}, err
+					}
+					setting.agent = agent
+				}
+			}
+			return policyEdit{setting: setting, origin: contract.PolicyOriginRestore, restoredFrom: req.GetVersion()}, nil
 		},
 	})
 	if err != nil {
@@ -179,6 +213,7 @@ type policyChange struct {
 //   - FAILED_PRECONDITION POLICY_TOO_MANY_ENTRIES, POLICY_TOO_LARGE: thay đổi làm vượt trần, như overLimit; xem
 //     trước cũng bị từ chối;
 //   - FAILED_PRECONDITION POLICY_IMPACT_CHANGED: có nhóm mất giá trị mà danh sách chưa được xác nhận;
+//   - FAILED_PRECONDITION AGENT_VERSION_UNAVAILABLE, AGENT_VERSION_HALTED: phiên bản vừa chọn không dùng được;
 //   - UNAVAILABLE: kho hoặc kiểm toán không ghi được, không gì đổi.
 func (s *policyService) changePolicy(ctx context.Context, actor *am.AdminActor, change policyChange) (int32, *am.PolicyImpact, error) {
 	editor, err := s.authorizeEdit(ctx, actor, change.action, change.group, change.dryRun)
@@ -219,21 +254,35 @@ func (s *policyService) changePolicy(ctx context.Context, actor *am.AdminActor, 
 		if err != nil {
 			return err
 		}
-		if impact, err = plan.impact(ctx, tx); err != nil || editor.dryRun {
+		if impact, err = plan.impact(ctx, tx); err != nil {
 			return err
+		}
+		if edit.setting.agent != before.agent {
+			// Số Máy sẽ nâng cấp chỉ có khi lần lưu đụng phiên bản đích (06.21 mục 6.2).
+			if impact.Upgrade, err = plan.upgradeImpact(ctx, tx, node.id); err != nil {
+				return err
+			}
+		}
+		if editor.dryRun {
+			return nil
 		}
 		if err := plan.confirmed(change.confirmed); err != nil {
 			return err
 		}
-		if err := plan.write(ctx, tx, []policyEdit{edit}, contract.PolicyOriginParentLock, editor.by); err != nil {
+		if err := plan.write(ctx, tx, []policyEdit{edit}, contract.PolicyOriginParentLock, editor.by, s.jitter); err != nil {
 			return err
 		}
 		version = node.version
-		if err := writeTreeAudit(ctx, tx, s.audit, editor.event, treeAuditDetails{
+		details := treeAuditDetails{
 			VersionBefore: &change.expected, VersionAfter: &version, RestoredFrom: edit.restoredFrom,
 			Before: before.scan.audited(), After: edit.setting.scan.audited(), Lists: auditListChanges(before, edit.setting),
 			Groups: &impact.Groups, Machines: &impact.Machines,
-		}); err != nil {
+		}
+		if up := impact.Upgrade; up != nil {
+			details.AgentVersionBefore, details.AgentVersionAfter = before.agent.audited(), edit.setting.agent.audited()
+			details.UpgradeMachines, details.DowngradeMachines = &up.Upgrade, &up.Downgrade
+		}
+		if err := writeTreeAudit(ctx, tx, s.audit, editor.event, details); err != nil {
 			return err
 		}
 		changed = plan.changed

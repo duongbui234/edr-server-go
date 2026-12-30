@@ -189,7 +189,7 @@ func (s *administrationService) createGroup(ctx context.Context, name string, pa
 		if err != nil {
 			return err
 		}
-		if err := plan.writeTargets(ctx, tx); err != nil {
+		if err := plan.writeTargets(ctx, tx, s.jitter); err != nil {
 			return err
 		}
 		out = groupProto(node, parent)

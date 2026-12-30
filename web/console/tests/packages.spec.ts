@@ -291,7 +291,7 @@ test("Xoá gói khi Agent Management dừng: đang xoá, rồi hiện lý do b�
   packages = [stored({ uses: ["target"], remove_error: "PACKAGE_IN_USE" })];
   await expect(async () => {
     await page.clock.runFor(5_000);
-    await expect(agentRow(page)).toContainText(/Dùng được.*Lần xoá gần nhất không được: gói đang được dùng\..*Phiên bản đích/, { timeout: 100 });
+    await expect(agentRow(page)).toContainText(/Dùng được.*Lần xoá gần nhất không được: gói đang là phiên bản đích của ít nhất một nhóm Máy\..*Phiên bản đích/, { timeout: 100 });
   }).toPass();
   await expect(removeButton(page)).toBeVisible();
 });
@@ -306,7 +306,7 @@ test("Không xoá được thì hộp nói vì sao và để bấm lại; gói n
   await removeButton(page).click();
   const confirm = page.getByRole("button", { name: "Xoá gói", exact: true });
   await confirm.click();
-  await expect(removeDialog(page).getByRole("alert")).toHaveText("Không xoá được: gói đang được dùng.");
+  await expect(removeDialog(page).getByRole("alert")).toHaveText(/^Không xoá được: gói đang là phiên bản đích của ít nhất một nhóm Máy\./);
   await expect(agentRow(page)).toContainText("Phiên bản đích"); // Dòng phía sau hộp đã đọc lại.
   answer = { status: 403, json: { code: "FORBIDDEN" } };
   await confirm.click();

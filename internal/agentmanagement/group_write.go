@@ -106,7 +106,7 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 			if err := node.update(ctx, tx, node.name, parent); err != nil {
 				return err
 			}
-			if err := plan.write(ctx, tx, nil, contract.PolicyOriginGroupMove, editor.by); err != nil {
+			if err := plan.write(ctx, tx, nil, contract.PolicyOriginGroupMove, editor.by, s.jitter); err != nil {
 				return err
 			}
 			if err := writeTreeAudit(ctx, tx, s.audit, editor.event, treeAuditDetails{
@@ -160,6 +160,9 @@ func (s *policyService) DeleteAgentGroup(ctx context.Context, req *am.DeleteAgen
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_list_target WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("xoá policy đích của hai danh sách: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_version_target WHERE group_id = $1`, node.id); err != nil {
+			return fmt.Errorf("xoá phiên bản đích của nhóm: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = statement_timestamp() WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("đánh dấu nhóm đã xoá: %w", err)

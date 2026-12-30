@@ -15,7 +15,7 @@ const list = (entries: PolicyEntry[], locked = false): ListSetting => ({ entries
 const policy = (change: Partial<GroupPolicy> = {}): GroupPolicy => ({
   version: 1, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null },
   scan_exclusions: list([]), app_blocks: list([]), effective_exclusions: { entries: [], locked_by: null }, effective_blocks: { entries: [], locked_by: null },
-  lists_over_limit: false, saved_at: null, saved_by_name: null, ...change,
+  lists_over_limit: false, saved_at: null, saved_by_name: null, agent_version: null, effective_agent_version: null, ...change,
 });
 
 // LLD 9.4 mục 10: "Copy as path" của Windows bọc đường dẫn trong dấu nháy.

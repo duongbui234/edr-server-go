@@ -229,7 +229,7 @@ func TestGroupListLimit(t *testing.T) {
 	                                                FROM generate_series(1, CASE WHEN name = 'rời 38' THEN 1 ELSE 250 END) i) FROM new`, rootGroup)
 	own := l.count(`SELECT sum(jsonb_array_length(entries)) FROM agent_group g JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version`)
 	require.Equal(t, 9752, own) // 250 × 37 + 1 + 501.
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	free := l.group("trống", "")
 	l.saveLists(free, folders(`F:\a`, 10_000-own), nil)
 	before = l.snapshot()
@@ -250,7 +250,7 @@ func TestGroupListContentLimit(t *testing.T) {
 	        INSERT INTO agent_group_policy_list (group_id, version, section, entries)
 	        SELECT group_id, 1, 'scan_exclusions', (SELECT jsonb_agg(jsonb_build_object('kind', 'folder', 'value', 'E:\' || name || '\' || i, 'note', 'x')) FROM generate_series(1, 9) i) FROM new`,
 		rootGroup, contract.MaxLiveGroups-1)
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	l.requireSoundTree()
 	before := l.snapshot()
 
@@ -513,7 +513,7 @@ func TestOldReleaseKeepsLists(t *testing.T) {
 	old := oldRelease{l}
 	repair := func() {
 		t.Helper()
-		require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+		require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 		l.requireSoundTree()
 	}
 	group, other := l.group("Kế toán", ""), l.group("Nhân sự", "")
@@ -595,7 +595,7 @@ func TestOldReleaseLeavesListsUnderALock(t *testing.T) {
 	l.saveLists(locking, lockList(listOf(`C:\chung\`)), nil)
 	l.saveLists(moved, listOf(`C:\rieng\`), listOf(`C:\a.exe`))
 	oldRelease{l}.move(moved, locking)
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	l.requireSoundTree()
 	l.requireOwn(moved, listOf(`C:\rieng\`), listOf(`C:\a.exe`))
 	require.Equal(t, []string{`C:\chung @ Khoá`}, effectiveOf(l.get(moved).GetEffectiveExclusions()))
@@ -651,7 +651,7 @@ func TestOldReleaseLeavesGroupsOverTheLimit(t *testing.T) {
 		return out
 	}
 	before := kept()
-	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder()))
+	require.NoError(t, agentmanagement.RepairGroupTree(t.Context(), l.runtime, l.recorder(), 0))
 	l.requireSoundTree() // Nhóm thứ ba đã có lại dòng; hai nhóm vượt trần có dấu.
 	require.Equal(t, before, kept(), "giữ nội dung cũ")
 	require.Equal(t, 4, l.count(`SELECT count(*) FROM agent_group_list_target WHERE over_limit`))

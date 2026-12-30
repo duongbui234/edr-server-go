@@ -708,6 +708,7 @@ const (
 	PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS PolicySection = 2 // Loại trừ quét, nội dung là ScanExclusionsV1.
 	PolicySection_POLICY_SECTION_APP_BLOCKS      PolicySection = 3 // Chặn ứng dụng, nội dung là AppBlocksV1.
 	PolicySection_POLICY_SECTION_FILE_EXCEPTIONS PolicySection = 4 // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
+	PolicySection_POLICY_SECTION_AGENT_VERSION   PolicySection = 5 // Phiên bản Agent đích, nội dung là AgentVersionV1.
 )
 
 // Enum value maps for PolicySection.
@@ -718,6 +719,7 @@ var (
 		2: "POLICY_SECTION_SCAN_EXCLUSIONS",
 		3: "POLICY_SECTION_APP_BLOCKS",
 		4: "POLICY_SECTION_FILE_EXCEPTIONS",
+		5: "POLICY_SECTION_AGENT_VERSION",
 	}
 	PolicySection_value = map[string]int32{
 		"POLICY_SECTION_UNSPECIFIED":     0,
@@ -725,6 +727,7 @@ var (
 		"POLICY_SECTION_SCAN_EXCLUSIONS": 2,
 		"POLICY_SECTION_APP_BLOCKS":      3,
 		"POLICY_SECTION_FILE_EXCEPTIONS": 4,
+		"POLICY_SECTION_AGENT_VERSION":   5,
 	}
 )
 
@@ -4667,6 +4670,91 @@ func (x *FileExceptionsV1) GetSha256() [][]byte {
 	return nil
 }
 
+// Nội dung của POLICY_SECTION_AGENT_VERSION. Rỗng cả nội dung là nhóm chưa từng có quyết định nào.
+type AgentVersionV1 struct {
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	Version                    string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`                                                                                // Phiên bản phải chạy, ba số "1.1.0". Rỗng là không có việc gì; khi đó chỉ có decided_at_unix_ms.
+	ManifestSha256             []byte                 `protobuf:"bytes,2,opt,name=manifest_sha256,json=manifestSha256,proto3" json:"manifest_sha256,omitempty"`                                            // Mã nội dung của gói (06.20 mục 4.1), 32 byte: băm phần manifest bên trong package.manifest, không băm cả tệp.
+	JitterSeconds              uint32                 `protobuf:"varint,3,opt,name=jitter_seconds,json=jitterSeconds,proto3" json:"jitter_seconds,omitempty"`                                              // Agent chọn giờ bắt đầu ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+	DecidedAtUnixMs            int64                  `protobuf:"varint,4,opt,name=decided_at_unix_ms,json=decidedAtUnixMs,proto3" json:"decided_at_unix_ms,omitempty"`                                    // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
+	DowngradeConfirmedAtUnixMs int64                  `protobuf:"varint,5,opt,name=downgrade_confirmed_at_unix_ms,json=downgradeConfirmedAtUnixMs,proto3" json:"downgrade_confirmed_at_unix_ms,omitempty"` // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
+	RetryAtUnixMs              int64                  `protobuf:"varint,6,opt,name=retry_at_unix_ms,json=retryAtUnixMs,proto3" json:"retry_at_unix_ms,omitempty"`                                          // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
+}
+
+func (x *AgentVersionV1) Reset() {
+	*x = AgentVersionV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentVersionV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentVersionV1) ProtoMessage() {}
+
+func (x *AgentVersionV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentVersionV1.ProtoReflect.Descriptor instead.
+func (*AgentVersionV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *AgentVersionV1) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *AgentVersionV1) GetManifestSha256() []byte {
+	if x != nil {
+		return x.ManifestSha256
+	}
+	return nil
+}
+
+func (x *AgentVersionV1) GetJitterSeconds() uint32 {
+	if x != nil {
+		return x.JitterSeconds
+	}
+	return 0
+}
+
+func (x *AgentVersionV1) GetDecidedAtUnixMs() int64 {
+	if x != nil {
+		return x.DecidedAtUnixMs
+	}
+	return 0
+}
+
+func (x *AgentVersionV1) GetDowngradeConfirmedAtUnixMs() int64 {
+	if x != nil {
+		return x.DowngradeConfirmedAtUnixMs
+	}
+	return 0
+}
+
+func (x *AgentVersionV1) GetRetryAtUnixMs() int64 {
+	if x != nil {
+		return x.RetryAtUnixMs
+	}
+	return 0
+}
+
 var File_edr_lab_uplink_v1_uplink_proto protoreflect.FileDescriptor
 
 const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
@@ -4947,7 +5035,14 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x05files\x18\x01 \x03(\tR\x05files\x12\x16\n" +
 	"\x06sha256\x18\x02 \x03(\fR\x06sha256\"*\n" +
 	"\x10FileExceptionsV1\x12\x16\n" +
-	"\x06sha256\x18\x01 \x03(\fR\x06sha256*\x87\x01\n" +
+	"\x06sha256\x18\x01 \x03(\fR\x06sha256\"\x94\x02\n" +
+	"\x0eAgentVersionV1\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12'\n" +
+	"\x0fmanifest_sha256\x18\x02 \x01(\fR\x0emanifestSha256\x12%\n" +
+	"\x0ejitter_seconds\x18\x03 \x01(\rR\rjitterSeconds\x12+\n" +
+	"\x12decided_at_unix_ms\x18\x04 \x01(\x03R\x0fdecidedAtUnixMs\x12B\n" +
+	"\x1edowngrade_confirmed_at_unix_ms\x18\x05 \x01(\x03R\x1adowngradeConfirmedAtUnixMs\x12'\n" +
+	"\x10retry_at_unix_ms\x18\x06 \x01(\x03R\rretryAtUnixMs*\x87\x01\n" +
 	"\x06Stream\x12\x16\n" +
 	"\x12STREAM_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10STREAM_TELEMETRY\x10\x01\x12\x10\n" +
@@ -5019,13 +5114,14 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"'COMMAND_RESULT_REASON_EXCEPTION_MISSING\x10\t\x12!\n" +
 	"\x1dCOMMAND_RESULT_REASON_STORAGE\x10\n" +
 	"\x12&\n" +
-	"\"COMMAND_RESULT_REASON_PATH_CHANGED\x10\v*\xb8\x01\n" +
+	"\"COMMAND_RESULT_REASON_PATH_CHANGED\x10\v*\xda\x01\n" +
 	"\rPolicySection\x12\x1e\n" +
 	"\x1aPOLICY_SECTION_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cPOLICY_SECTION_SCAN_SCHEDULE\x10\x01\x12\"\n" +
 	"\x1ePOLICY_SECTION_SCAN_EXCLUSIONS\x10\x02\x12\x1d\n" +
 	"\x19POLICY_SECTION_APP_BLOCKS\x10\x03\x12\"\n" +
-	"\x1ePOLICY_SECTION_FILE_EXCEPTIONS\x10\x04*\x8a\x01\n" +
+	"\x1ePOLICY_SECTION_FILE_EXCEPTIONS\x10\x04\x12 \n" +
+	"\x1cPOLICY_SECTION_AGENT_VERSION\x10\x05*\x8a\x01\n" +
 	"\rPolicyFailure\x12\x1e\n" +
 	"\x1aPOLICY_FAILURE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1ePOLICY_FAILURE_INVALID_CONTENT\x10\x01\x12\x1a\n" +
@@ -5048,7 +5144,7 @@ func file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP() []byte {
 }
 
 var file_edr_lab_uplink_v1_uplink_proto_enumTypes = make([]protoimpl.EnumInfo, 17)
-var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
+var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
 var file_edr_lab_uplink_v1_uplink_proto_goTypes = []any{
 	(Stream)(0),                      // 0: edr.lab.uplink.v1.Stream
 	(UninstallSecretState)(0),        // 1: edr.lab.uplink.v1.UninstallSecretState
@@ -5115,6 +5211,7 @@ var file_edr_lab_uplink_v1_uplink_proto_goTypes = []any{
 	(*ScanExclusionsV1)(nil),         // 62: edr.lab.uplink.v1.ScanExclusionsV1
 	(*AppBlocksV1)(nil),              // 63: edr.lab.uplink.v1.AppBlocksV1
 	(*FileExceptionsV1)(nil),         // 64: edr.lab.uplink.v1.FileExceptionsV1
+	(*AgentVersionV1)(nil),           // 65: edr.lab.uplink.v1.AgentVersionV1
 }
 var file_edr_lab_uplink_v1_uplink_proto_depIdxs = []int32{
 	0,  // 0: edr.lab.uplink.v1.Cursor.stream:type_name -> edr.lab.uplink.v1.Stream
@@ -5245,7 +5342,7 @@ func file_edr_lab_uplink_v1_uplink_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_uplink_v1_uplink_proto_rawDesc), len(file_edr_lab_uplink_v1_uplink_proto_rawDesc)),
 			NumEnums:      17,
-			NumMessages:   48,
+			NumMessages:   49,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

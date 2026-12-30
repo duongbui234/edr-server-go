@@ -2,11 +2,13 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.52, mục 9.5, 11.2, 11.3, 11.6, 16 |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.55, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.52, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
+
+**Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào ở mục 1. (1) Đã có mã: migration ở mục 14, đặt đích và kế thừa (mục 4, 6), trạng thái suy ra được khi chưa có báo cáo, `ListAgentVersions`, `RetirePackage` và `SyncPackages` đọc bảng đích, mục **Phiên bản Agent đích** ở trang Nhóm. Sửa theo: Trạng thái. (2) Khối proto của `agent_upgrade.proto` tách làm hai: khối đầu là phần đã có mã và được `make proto-sync` so, khối sau chờ ticket 10, 12 và 13. Sửa theo: mục 12.3. (3) Còn thiếu trong thiết kế: dời nhóm đổi được đích mà hộp xác nhận không nói số Máy sẽ nâng cấp. Sửa theo: việc mở 5. Chưa sửa theo: mục 6.2.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -768,26 +770,59 @@ Gateway chỉ chuyển tiếp: mỗi phiên một báo cáo đang chờ, báo c�
 
 ### 12.3 Dịch vụ mới: `agent_upgrade.proto`
 
-Tệp mới `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
+Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. Khối đầu là phần đã làm và `make proto-sync` so nó với `proto/`; khối thứ hai là phần còn lại.
 
 ```protobuf
-// 06.21: tiến độ nâng cấp Agent, tự ngừng và thử lại.
+// 06.21: phiên bản Agent đích. Bản gốc ở 06.21 mục 12.3; phần theo dõi tiến độ, tự ngừng và thử lại chưa có ở đây.
+// Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Chỉ cho API Gateway.
+service AgentUpgradeService {
+  // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
+  rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+}
+
+message ListAgentVersionsRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi.
+}
+
+message ListAgentVersionsResponse {
+  repeated AgentVersionSummary versions = 1; // Phiên bản cao nhất trước. Tối đa 10 bản trong kho cộng các bản đang ngừng.
+}
+
+// Tình hình của một phiên bản Agent.
+message AgentVersionSummary {
+  string version = 1; // Ba số.
+  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
+  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
+}
+
+// Lần ngừng đang mở.
+message AgentVersionHalt {
+  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
+  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
+  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
+  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
+}
+```
+
+```protobuf
+// Phần chưa làm. Chép lên khối trên khi ticket làm tới: ReportUpgrade ở ticket 10, lỗi theo Máy và Thử lại ở ticket 12,
+// ngừng, cho chạy tiếp, số đếm và khoá ở ticket 13.
+
 import "edr/internal/agentmanagement/v1/agent_policy.proto";
 import "edr/internal/agentmanagement/v1/agent_presence.proto";
 import "edr/lab/uplink/v1/uplink.proto";
-import "google/protobuf/timestamp.proto";
 
-// ReportUpgrade chỉ cho Agent Gateway; phần còn lại chỉ cho API Gateway.
-service AgentUpgradeService {
+// Thêm vào service AgentUpgradeService. ReportUpgrade chỉ cho Agent Gateway.
   // Ghi một báo cáo của Agent và trả lời được đi tiếp hay không (mục 7.2). Lỗi: như ReportPolicy.
   rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
-  // Các phiên bản Agent trong danh mục hoặc đang ngừng, kèm số Máy trong phạm vi. Cả ba vai trò.
-  rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
   // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
   rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
   // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
@@ -800,7 +835,6 @@ service AgentUpgradeService {
   // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi: NOT_FOUND khi không có Máy hoặc ngoài phạm vi;
   // FAILED_PRECONDITION (UPGRADE_NOT_FAILED, AGENT_VERSION_UNAVAILABLE).
   rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
-}
 
 message ReportUpgradeRequest {
   string gateway_instance_id = 1; // Như ReportPolicyRequest.
@@ -812,14 +846,8 @@ message ReportUpgradeResponse {
   bool proceed = 1; // Chép vào UpgradeAck.
 }
 
-message ListAgentVersionsRequest {
-  AdminActor actor = 1; // Danh tính và phạm vi.
-}
-
-message ListAgentVersionsResponse {
-  repeated AgentVersionSummary versions = 1; // Phiên bản cao nhất trước. Tối đa 10 bản trong kho cộng các bản đang ngừng.
+// Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
-}
 
 // Khoá chung cho mọi việc nâng cấp Agent. Hai trường cuối chỉ có khi người xem mở được khoá.
 message AgentUpgradeLock {
@@ -840,26 +868,13 @@ message UnlockTarget {
   string blocked = 7; // halted hoặc package_missing: mở khoá rồi phiên bản này vẫn chưa đi, trừ Máy vừa bấm Thử lại. Rỗng khi không vướng gì khác.
 }
 
-// Tình hình của một phiên bản Agent.
-message AgentVersionSummary {
-  string version = 1; // Ba số.
-  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
+// Thêm vào message AgentVersionSummary:
   uint32 groups = 3; // Số nhóm trong phạm vi đang lấy làm đích.
   UpgradeCounts counts = 4; // Máy trong phạm vi có đích là phiên bản này.
   uint32 recent_failed = 5; // Bộ đếm tự ngừng: Máy lỗi trong 24 giờ, trên mọi nhóm.
   uint32 recent_tried = 6; // Bộ đếm tự ngừng: Máy đã có kết quả trong 24 giờ, trên mọi nhóm.
-  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
   google.protobuf.Timestamp resumed_at = 8; // Lần cho chạy tiếp gần nhất; vắng khi chưa có.
   string resumed_by_name = 9; // Người cho chạy tiếp lần đó.
-}
-
-// Lần ngừng đang mở.
-message AgentVersionHalt {
-  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
-  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
-  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
-  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
-}
 
 message ListVersionFailuresRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
@@ -1389,6 +1404,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 | 2 | Khôi phục database về lúc đích còn **cao hơn** thì Máy lên lại bản vừa bị hạ. Có cần khoá mọi việc nâng cấp sau khôi phục cho tới khi Administrator xác nhận không | **Đã chốt** (người dùng, 30/12/2026, Q37): có khoá, thiết kế ở mục 10.1 | Người dùng | Ticket 13 |
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
+| 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. Đề xuất của người viết, chưa chốt: dời nhóm trả `impact.upgrade` như quay về phiên bản | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
 
 ## 22. Kiểm tra bản nháp
 

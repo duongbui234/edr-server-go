@@ -643,6 +643,8 @@ services:
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_AGENT_MANAGEMENT_LOST_AFTER: ${EDR_AGENT_MANAGEMENT_LOST_AFTER:-720h}
+      # Khoảng chờ ngẫu nhiên trước khi Agent bắt đầu nâng cấp (06.21 mục 17). Sản phẩm mặc định 30 phút; lab đặt 5 giây.
+      EDR_AGENT_MANAGEMENT_UPGRADE_JITTER: ${EDR_AGENT_MANAGEMENT_UPGRADE_JITTER:-5s}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       - *store-ca

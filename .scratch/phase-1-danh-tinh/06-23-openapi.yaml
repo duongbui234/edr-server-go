@@ -2018,6 +2018,10 @@ paths:
                   description: Như scan_exclusions.
                   allOf:
                   - $ref: '#/components/schemas/PolicyList'
+                agent_version:
+                  description: Phiên bản Agent đích (06.21 mục 6.1). Vắng cả mục là giữ nguyên; null là yêu cầu sai.
+                  allOf:
+                  - $ref: '#/components/schemas/AgentVersionSetting'
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -2056,7 +2060,8 @@ paths:
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
-            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng.
           content:
             application/json:
               schema:
@@ -2131,7 +2136,7 @@ paths:
                 - $ref: '#/components/schemas/PolicyVersion'
                 - type: object
                   required: [scan_schedule, previous_scan_schedule, scan_exclusions, app_blocks, previous_scan_exclusions,
-                    previous_app_blocks]
+                    previous_app_blocks, agent_version, previous_agent_version]
                   properties:
                     scan_schedule:
                       $ref: '#/components/schemas/ScanScheduleSetting'
@@ -2153,6 +2158,16 @@ paths:
                       description: Như previous_scan_exclusions.
                       oneOf:
                       - $ref: '#/components/schemas/PolicyList'
+                      - type: 'null'
+                    agent_version:
+                      description: null khi phiên bản do Agent Management bản cũ lưu.
+                      oneOf:
+                      - $ref: '#/components/schemas/AgentVersionSetting'
+                      - type: 'null'
+                    previous_agent_version:
+                      description: Của phiên bản gần nhất trước đó có mục này; null khi không có.
+                      oneOf:
+                      - $ref: '#/components/schemas/AgentVersionSetting'
                       - type: 'null'
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -2193,6 +2208,11 @@ paths:
               additionalProperties: false
               properties:
                 expected_version: {type: integer, minimum: 1, description: Phiên bản đang xem.}
+                includes_agent_version:
+                  type: boolean
+                  default: false
+                  description: Bên gọi đã cho người dùng xem phiên bản Agent đích của bản này. false thì giữ nguyên đích đang đặt
+                    (06.21 mục 6.3).
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -2225,7 +2245,8 @@ paths:
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
-            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng.
           content:
             application/json:
               schema:
@@ -3582,6 +3603,50 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/EmailUnavailable'
+  /agent-versions:
+    get:
+      summary: Các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước
+      description: 06.21 mục 12.4.
+      operationId: listAgentVersions
+      x-internal-rpc: ListAgentVersions
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Cả ba vai trò. Không nhận tham số nào.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, available, halt]
+                      properties:
+                        version: {type: string, description: Ba số.}
+                        available: {type: boolean, description: 'Còn trong danh mục, tức chọn làm đích được.'}
+                        halt:
+                          description: Lần ngừng đang mở; null khi không đang ngừng.
+                          oneOf:
+                          - type: object
+                            required: [halt_id, halted_at, failed, tried]
+                            properties:
+                              halt_id: {type: string, format: uuid}
+                              halted_at: {type: string, format: date-time}
+                              failed: {type: integer, minimum: 0}
+                              tried: {type: integer, minimum: 0}
+                          - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
   /packages:
     get:
       summary: Kho gói cập nhật
@@ -5063,7 +5128,7 @@ components:
             allOf:
             - $ref: '#/components/schemas/AgentGroup'
             - type: object
-              required: [machines, policy, has_own_policy]
+              required: [machines, policy, has_own_policy, upgrade]
               properties:
                 machines: {type: integer, minimum: 0, description: Máy có Agent hiện hành nằm thẳng trong nhóm.}
                 policy:
@@ -5077,6 +5142,11 @@ components:
                     failed: {type: integer, minimum: 0}
                     unsupported: {type: integer, minimum: 0}
                 has_own_policy: {type: boolean, description: Nhóm có giá trị riêng hoặc đang khoá.}
+                upgrade:
+                  description: Máy đó chia theo trạng thái nâng cấp (06.21 mục 5.2); null khi nhóm không có đích hoặc không có Máy.
+                  oneOf:
+                  - $ref: '#/components/schemas/UpgradeCounts'
+                  - type: 'null'
         deleted:
           type: array
           description: Nhóm xoá trong 460 ngày gần nhất, để dữ liệu cũ còn tên.
@@ -5277,7 +5347,7 @@ components:
     GroupPolicy:
       type: object
       required: [version, scan_schedule, effective, saved_at, saved_by_name, scan_exclusions, app_blocks, effective_exclusions,
-        effective_blocks, lists_over_limit]
+        effective_blocks, lists_over_limit, agent_version, effective_agent_version]
       properties:
         version: {type: integer, minimum: 0, description: 0 khi chưa từng đặt.}
         scan_schedule:
@@ -5312,6 +5382,25 @@ components:
         effective_blocks:
           $ref: '#/components/schemas/EffectivePolicyList'
         lists_over_limit: {type: boolean, description: Nhóm quá 500 mục nên Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).}
+        agent_version:
+          $ref: '#/components/schemas/AgentVersionSetting'
+        effective_agent_version:
+          type: object
+          required: [version, source, locked_by, available, halted]
+          properties:
+            version: {type: [string, 'null'], description: null là không có đích.}
+            source:
+              description: Nhóm đã đặt, kể cả khi đặt "giữ nguyên"; null khi chưa nhóm nào đặt.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+            locked_by:
+              description: Nhóm đang khoá; null khi không khoá.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+            available: {type: boolean, description: Gói còn trong danh mục; false thì Máy chưa nhận được đích.}
+            halted: {type: boolean, description: Server đang ngừng phiên bản này.}
     DryRun:
       type: boolean
       default: false
@@ -5319,10 +5408,45 @@ components:
     ConfirmedLosses:
       type: [string, 'null']
       description: impact.losses_digest của lần xem trước; null khi không nhóm nào mất giá trị.
+    AgentVersionSetting:
+      type: object
+      description: Phiên bản Agent đích của riêng một nhóm (06.21 mục 4.1).
+      required: [mode, locked]
+      additionalProperties: false
+      properties:
+        mode: {type: string, enum: [inherit, keep, version], description: 'Theo nhóm cha, giữ nguyên bản đang chạy, hoặc một phiên bản.'}
+        version: {type: [string, 'null'], description: Ba số; chỉ có khi mode là version.}
+        locked: {type: boolean, description: Nhóm bên dưới không đặt riêng được.}
+    UpgradeImpact:
+      type: object
+      required: [upgrade, downgrade, on_target, unsupported, download_bytes, machines]
+      properties:
+        upgrade: {type: integer, minimum: 0, description: Máy sẽ nâng cấp.}
+        downgrade: {type: integer, minimum: 0, description: Máy đang chạy bản cao hơn đích.}
+        on_target: {type: integer, minimum: 0, description: Máy đã ở đích.}
+        unsupported: {type: integer, minimum: 0, description: Máy có Agent chưa hỗ trợ.}
+        download_bytes: {type: integer, minimum: 0, description: Lượng tải ước tính.}
+        machines: {type: integer, minimum: 0, description: Tổng số Máy của các nhóm nhận đích.}
+    UpgradeCounts:
+      type: object
+      required: [on_target, waiting, downloading, restarting, failed, higher, unsupported]
+      properties:
+        on_target: {type: integer, minimum: 0}
+        waiting: {type: integer, minimum: 0}
+        downloading: {type: integer, minimum: 0}
+        restarting: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        higher: {type: integer, minimum: 0}
+        unsupported: {type: integer, minimum: 0}
     PolicyImpact:
       type: object
-      required: [groups, machines, unsupported_machines, losses, losses_digest]
+      required: [groups, machines, unsupported_machines, losses, losses_digest, upgrade]
       properties:
+        upgrade:
+          description: Số Máy bị ảnh hưởng khi lần lưu đổi phiên bản Agent đích (06.21 mục 6.2); null khi không đụng mục đó.
+          oneOf:
+          - $ref: '#/components/schemas/UpgradeImpact'
+          - type: 'null'
         groups: {type: integer, minimum: 0, description: Số nhóm có policy đích đổi.}
         machines: {type: integer, minimum: 0, description: Số Máy hiện hành trong các nhóm đó.}
         unsupported_machines: {type: integer, minimum: 0, description: 'Trong đó, số Máy có Agent chưa hỗ trợ.'}
@@ -5331,10 +5455,15 @@ components:
           description: Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
           items:
             type: object
-            required: [group_id, name, scan_schedule, lists]
+            required: [group_id, name, scan_schedule, lists, agent_version]
             properties:
               group_id: {type: string, format: uuid}
               name: {type: string}
+              agent_version:
+                description: Phiên bản Agent đích sẽ mất; null khi không mất mục này.
+                oneOf:
+                - $ref: '#/components/schemas/AgentVersionSetting'
+                - type: 'null'
               scan_schedule:
                 description: Lịch sẽ mất; null khi nhóm đó không mất lịch.
                 oneOf:
