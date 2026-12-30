@@ -88,6 +88,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 22 của Phase 6): nhận gói, xem trước, áp dụng và thẻ Gói luật đã có mã. Không câu SQL, thông điệp hay bước nào của mục 18–22 phải đổi. (1) `blocked` trong JSON có thêm giá trị `unknown`, để API Gateway bản cũ không coi một lý do chặn mới là áp dụng được. Sửa theo: mục 24.3. (2) Chữ trên trang: chế độ ghi "Bật cảnh báo" như trang Luật; lời của `RULE_PACKAGE_CHANGED`; cách xử lý khi chưa biết đã áp dụng xong chưa, có nút **Kiểm tra lại**. Phần nào của bảng mục 25 thuộc ticket 23 và 24 được ghi rõ. Sửa theo: mục 25. (3) Số đo trên mã thật và những ca đã chạy. Sửa theo: mục 31. (4) Việc để lại cho ticket 23, 24 và 35. Sửa theo: mục 29; 04.3 v1.51, 06.20, 06.23, OpenAPI nháp, README của thư mục. (5) Chú thích "server nhận 17 MiB" thành 21 MiB. Sửa theo: mục 10, 06.17 mục 19. Điểm này, cùng hai RPC nhận gói, giải quyết phần "Chưa sửa theo" của hai dòng 30/12/2026 ở trên, trừ khối Protobuf đầu ở mục 10. Chưa sửa theo: khối đó và mục 24.2, sửa cùng mã của ticket 23 và 24.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 23 của Phase 6): đã kiểm việc lên phiên bản. Không câu SQL, thông điệp hay bước nào của mục 18–24 phải đổi; mọi hành vi đã có từ ticket 22. (1) Các ca G8, G9, G10, G12, phần áp dụng của G14 đã chạy trên mã thật; G10 và G14 còn phần gỡ. Sửa theo: mục 28, 31. (2) Cột nguồn, các nhãn ở trang Luật, `RulePackageLink` và `RuleVersion.package_version` chuyển từ ticket 23 sang ticket 24, vì cùng sửa trang Luật. Sửa theo: phần đầu mục 16, mục 24.2, 25, 29. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -2271,7 +2273,7 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 
 ## 16. Gói luật (Phase 6): mục tiêu và ranh giới
 
-**Trạng thái của mục 16–31:** đã duyệt (tự duyệt, 30/12/2026). Đã có mã của ticket 22: mục 18–22, và mục 24, 25 trừ phần gỡ gói và trang Luật. Phần còn lại làm ở ticket 23 và 24 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md).
+**Trạng thái của mục 16–31:** đã duyệt (tự duyệt, 30/12/2026). Đã có mã của ticket 22: mục 18–22, và mục 24, 25 trừ phần gỡ gói và trang Luật; ticket 23 đã kiểm việc lên phiên bản. Phần còn lại làm ở ticket 24 của [Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md).
 
 Gói luật là một tệp do bên phát hành ký, chứa nhiều luật. Update Service nhận, kiểm chữ ký số và cất tệp ([06.20](20-update-service.md)). Từ mục này là phần của Detection engine:
 
@@ -2760,7 +2762,7 @@ message RemoveRulePackageResponse {
 
 ### 24.2 Thêm vào `detection_engine.proto`
 
-Thêm cùng mã với đúng số trường dưới đây, rồi chuyển sang khối đầu của mục 10: `RulePackageLink` và `RuleVersion` ở ticket 23, hai thông điệp `ListRules` ở ticket 24.
+Thêm cùng mã với đúng số trường dưới đây, rồi chuyển sang khối đầu của mục 10: `RulePackageLink`, `RuleVersion` và hai thông điệp `ListRules` ở ticket 24.
 
 ```proto
 message Rule {
@@ -2830,7 +2832,7 @@ Tên trường JSON như trong proto. `state` và `expected_state` là `pending`
 
 ## 25. Trang Gói luật và trang Luật
 
-Trang Luật có hai thẻ: **Luật** (`/rules`) và **Gói luật** (`/rules/packages`). Thẻ Gói luật và trang Xem trước có mã từ ticket 22. Còn lại là của ticket 23 (cột nguồn và các nhãn ở trang Luật) và ticket 24 (nút Gỡ, bộ lọc, tìm tên, phân trang).
+Trang Luật có hai thẻ: **Luật** (`/rules`) và **Gói luật** (`/rules/packages`). Thẻ Gói luật và trang Xem trước có mã từ ticket 22. Còn lại là của ticket 24 (cột nguồn và các nhãn ở trang Luật, nút Gỡ, bộ lọc, tìm tên, phân trang).
 
 | Phần | Nội dung |
 | --- | --- |
@@ -2922,11 +2924,11 @@ Seam: **1** unit test hàm thuần; **2** `internal/detectionengine/ledger` trê
 | G7 | 2 | Phiên PostgreSQL bị giết sau khi đã ghi hết luật, trước commit; gọi áp dụng lần hai sau khi lần một đã commit | Không luật nào đổi, gói vẫn chờ, áp dụng lại được. Lần hai nhận `RULE_PACKAGE_CHANGED` | 22 |
 | G8 | 2 | Lên phiên bản có luật giữ nguyên, đổi, bỏ, thêm; SOC đã Bật, Tạm dừng, cho luật bị bỏ chạy lại; luật bị bỏ trở lại (Đ1, Đ4) | Đúng mục 21.2. Luật không đổi nội dung giữ `change_seq`; mốc quét của luật đang chạy đứng yên | 23 |
 | G9 | 2 | Luật Nháp bị bỏ, rồi trở lại khi hết chỗ và khi còn chỗ (Đ2); luật đang Bật đổi loại khi loại mới hết chỗ, rồi có chỗ (Đ3); luật từng Bật của gói đã gỡ, nhập lại khi hết chỗ, rồi có chỗ; luật hết chỗ rồi bị bỏ rồi trở lại | Vẫn Nháp, rồi Chạy thử; Tạm dừng rồi về Bật, khoảng trống `waiting`; hai ca cuối vào Chạy thử, khoảng trống `skipped`. Bản xem trước luôn liệt kê luật thiếu chỗ | 23 |
-| G10 | 2 | Mô phỏng như `TestModel`: áp dụng, bỏ luật, gỡ, nhập lại, xen với nhiều tiến trình quét, sửa, tạm dừng, chạy lại, đổi phạm vi chặn và lùi đồng hồ kho | Mỗi luật có đủ mọi sự kiện đúng một lần sau khi quét bù. Không lỗi khoá chéo nào | 23 |
+| G10 | 2 | Mô phỏng như `TestModel`: áp dụng, bỏ luật, gỡ, nhập lại, xen với nhiều tiến trình quét, sửa, tạm dừng, chạy lại, đổi phạm vi chặn và lùi đồng hồ kho | Mỗi luật có đủ mọi sự kiện đúng một lần sau khi quét bù. Không lỗi khoá chéo nào | 23, phần gỡ 24 |
 | G11 | 2 | Gỡ gói chờ, bị từ chối, đang dùng; `expected_state` sai; gỡ rồi `PutRulePackage` cũ tới muộn; gỡ rồi nhập lại ngay; nhập lại sau 10 ngày rồi chạy lượt dọn mỗi giờ; gỡ, nhập lại, áp dụng, database Update Service lùi về mã cũ, rồi gỡ hoặc lên phiên bản | Đúng mục 23. Lần gửi muộn nhận `REMOVED`; bản nhập lại chờ xem trước, áp dụng thì luật chạy lại. Không có cảnh báo dữ liệu hết hạn cho đoạn đã nghỉ. Hai việc cuối đều được | 24 |
 | G12 | 2 | Gói giả `999999.0.0` được áp dụng, rồi gỡ khoá, rồi nhập 3.1.0; bản mới bị từ chối khi bản cũ đang dùng; khoá bị gỡ khi gói đang chờ rồi ký thêm khoá khác | 3.1.0 áp dụng được; bản cũ vẫn `APPLIED`; bị chặn rồi áp dụng được | 23 |
 | G13 | 2 | Migration: `Up`, `Down`, `Up` lại khi luật của gói đang chạy, rồi áp dụng lại đúng bản cũ và lên bản mới có bỏ luật; role runtime sửa `rule_package_removed` | Luật vẫn chạy; áp dụng lại nhận ra luật cũ, không tạo luật trùng; luật bị bỏ thì Tạm dừng. Bị từ chối | 22 |
-| G14 | 2 | Gói 2.000 luật, mỗi luật mô tả 1.500 ký tự: áp dụng lần đầu, đổi cả 2.000, gỡ (Đ6); cùng lúc một luật SOC nằm chung lô với luật của gói đang ghi kết quả quét | Mỗi lần dưới 30 giây. Luật SOC không chờ quá 2 giây | 23 |
+| G14 | 2 | Gói 2.000 luật, mỗi luật mô tả 1.500 ký tự: áp dụng lần đầu, đổi cả 2.000, gỡ (Đ6); cùng lúc một luật SOC nằm chung lô với luật của gói đang ghi kết quả quét | Mỗi lần dưới 30 giây. Luật SOC không chờ quá 2 giây | 23, phần gỡ 24 |
 | G15 | 3 | Ba vai trò và Administrator chỉ có một nhóm gọi từng tuyến ở mục 24.3; danh tính `api-gateway` gọi `RulePackageService` và ngược lại | Đúng bảng quyền; từ chối có dòng kiểm toán. Một dòng kiểm toán cho mỗi lần áp dụng, có đủ hai danh sách (Đ7) | 22, 24 |
 | G16 | 3 | Dừng PostgreSQL, ClickHouse, Redpanda, Identity & Access, Update Service khi xem trước, áp dụng, gỡ; mất câu trả lời sau commit; hai Administrator cùng áp dụng; SOC Analyst đổi luật khác lúc đang áp dụng; người chỉ được xem bấm xem trước liên tục | Đúng bảng ở mục 26. Việc áp dụng và lượt xem trước của người khác không bị chậm; người bấm nhận 429 | 22, phần gỡ 24 |
 | G17 | 3 | `ListRules` với 10.000 luật dài hết cỡ và 3.500 khoảng trống, trong đó 1.800 luật Nháp không còn trong gói (Đ2); lật trang khi có luật lỗi và chậm lịch; lọc gói, tìm tên; gọi kiểu cũ `page_size = 0` | Mỗi trang dưới 2 giây, không lặp không sót khi luật đứng yên, số đếm đúng cả bộ lọc. 1.800 luật kia chỉ hiện khi bấm Hiện hoặc lọc theo gói | 24 |
@@ -2950,17 +2952,22 @@ Seam: **1** unit test hàm thuần; **2** `internal/detectionengine/ledger` trê
 | --- | --- | --- |
 | 1 | Migration, `rule_package.proto`, bộ đọc tệp, hai RPC nhận gói | 22, đã xong |
 | 2 | `planPackage`, xem trước, áp dụng (viết đủ mười ba dòng ngay từ đầu), thẻ Gói luật | 22, đã xong |
-| 3 | Kiểm lên phiên bản: G8, G9, G10, G12; tên gói, phiên bản, khoá bị gỡ và lý do Tạm dừng hiện trên trang Luật | 23 |
-| 4 | Gỡ gói; phân trang, lọc theo gói, tìm theo tên trên trang Luật | 24 |
+| 3 | Kiểm lên phiên bản: G8, G9, G10, G12 | 23, đã xong |
+| 4 | Gỡ gói; tên gói, phiên bản, khoá bị gỡ và lý do Tạm dừng, phân trang, lọc theo gói, tìm theo tên trên trang Luật | 24 |
 
 `rules.json` được `edr-package` (ticket 02) đóng vào gói mà không kiểm nội dung: bộ kiểm nằm ở Detection engine và đi theo phiên bản server.
 
 **Ticket 22 để lại.** Hàm `planPackage` ở `internal/detectionengine/ledger/packageplan.go`, việc ghi ở `packageapply.go`, bộ đọc tệp ở `internal/detectionengine/rulesfile.go`, các RPC ở `server_rulepackage.go`.
 
-- Ticket 23: việc ghi của các dòng 3, 4, 6, 7, 9, 10 đã có và chạy qua một lượt lên phiên bản (`TestUpgradeKeepsRunningRulesScanning`). Còn các ca G8, G9, G10, G12, và gói 2.000 luật đủ như G14.
+- Ticket 23, đã xong: các ca G8, G9, G10, G12 và phần áp dụng của G14 ở `test/integration/detectionengine/packageapply_test.go`, `packageapply_model_test.go`, `rulepackage_test.go`.
 - Ticket 24: `RemoveRulePackage` trả `UNIMPLEMENTED`, API Gateway và `internal/identityaccess/routes.go` chưa có tuyến gỡ. Thẻ Gói luật đã nhắc "Gỡ gói rồi nhập lại" ở gói bị từ chối, nhưng chưa có nút.
 - Ticket 24: áp dụng chỉ dọn các bản **nhỏ hơn**. Khôi phục database Update Service rồi dùng lại một số phiên bản thì có thể còn một gói chờ cùng số với bản đang dùng mà khác nội dung. Nó bị chặn vì `not_newer` và nằm lại tới khi có người gỡ.
 - Ticket 35: ca G19, và bước nhập gói luật trong `lab-smoke`, `lab-console`, `lab-upgrade` đều chưa có.
+
+**Ticket 23 để lại.**
+
+- Ticket 24: trang Luật chưa ghi gói, phiên bản, lý do Tạm dừng hay khoá đã gỡ; `Rule` và `RuleVersion` chưa có trường nào về gói. Phần gỡ của G10 thêm vào `TestModelWithRulePackages`, phần gỡ của G14 vào `TestApplyDoesNotHoldUpOtherRules`.
+- Ticket 24: mô phỏng đổi luật bằng SQL thẳng thì phải lấy khoá trần như `model.change` ở `model_test.go`. Thiếu khoá đó, một lần tạm dừng chen vào giữa lúc áp dụng đọc và ghi, và PostgreSQL từ chối cả lần áp dụng.
 
 ## 30. Gói luật: việc còn mở
 
@@ -2996,4 +3003,6 @@ Ngày 30/12/2026, trích thẳng từ tài liệu rồi chạy:
 
 Các ca đã chạy của mục 28: G1, G2, G4, G5, G6, G7, G13, và phần của ticket 22 trong G3, G15, G16, G20. Ở G16, Redpanda, Identity & Access và Update Service thử ở `TestWaitingPackageAppliesWithoutOtherServices`, còn lại ở `test/integration/detectionengine/rulepackage_api_test.go`. Tệp 20 MiB đi được qua cổng gRPC tới bộ đọc, và tệp 20 MiB toàn `{}` dừng ở phần tử 2.001.
 
-**Chưa chạy:** G19 và mọi bước cần lab; ClickHouse thật trong lúc áp dụng gói; các ca của ticket 23, 24 và 35, gồm `ListRules` phân trang.
+**Ticket 23 (30/12/2026).** Đã chạy trên PostgreSQL thật, bật bộ dò đua dữ liệu của Go: G8, G9, G12, và G10 trừ gỡ, nhập lại. G10 lấy 10 tiến trình quét cùng việc sửa, tạm dừng, chạy lại, đổi phạm vi chặn, lùi đồng hồ, trong lúc gói liên tục lên phiên bản (tới 22 phiên bản trong 4 giây), có ca luật bị bỏ rồi trả lại: không khoá chéo, mỗi luật có đủ mọi sự kiện đúng một lần sau khi quét bù.
+
+**Chưa chạy:** G19 và mọi bước cần lab; ClickHouse thật trong lúc áp dụng gói; các ca của ticket 24 và 35, gồm `ListRules` phân trang.
