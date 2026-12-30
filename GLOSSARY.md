@@ -217,6 +217,9 @@ Phần **policy** nêu những chương trình **Agent** không cho chạy trên
 **Phiên bản Agent đích**
 Phần **policy** nêu phiên bản EDR Agent mà các **Máy** trong **nhóm Máy** cần chạy. Không đặt thì **Agent** giữ nguyên phiên bản đang có. Khác với **policy đích**, là toàn bộ cấu hình server tính ra cho một **Agent**.
 
+**Khoá nâng cấp**
+Trạng thái ngay sau khi khôi phục database của Agent Management: không **Agent** nào được nâng hay hạ phiên bản cho tới khi Administrator xem lại các **phiên bản Agent đích** và mở khoá. Khác với **khoá trường**, là việc giữ cố định một phần **policy**.
+
 **Policy đích**
 **Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**. Mỗi bản được nhận ra bằng chuỗi băm của chính nội dung, không bằng số đếm: cùng nội dung là cùng một bản.
 

@@ -12,6 +12,7 @@
 - [ ] Không xoá được gói đang là đích, và trang Gói cập nhật nói rõ vì sao.
 - [ ] Agent chưa khai hỗ trợ thì hiện "Agent chưa hỗ trợ" và không nhận mục này.
 - [ ] Mục này không làm trạng thái policy chung của Máy thành chậm áp dụng: danh sách mục dùng để gửi tách khỏi danh sách dùng để tính trạng thái.
-- [ ] Một migration tạo đủ các bảng của phần nâng cấp, để ticket 10–14 không sửa lược đồ.
+- [ ] Một migration tạo đủ các bảng của phần nâng cấp, gồm `agent_upgrade_lock` của khoá sau khi khôi phục database, để ticket 10–14 không sửa lược đồ.
+- [ ] Câu tính đích của Agent (06.21 mục 4.2) đã đọc bảng khoá: có dòng chưa mở thì Agent không nhận phiên bản nào. Lệnh khoá và nút mở làm ở ticket 13.
 - [ ] Console bản cũ lưu hay quay về một phiên bản policy thì thiết đặt đích không đổi.
 - [ ] Chỉ Administrator đặt được; mỗi lần đặt có kiểm toán.
