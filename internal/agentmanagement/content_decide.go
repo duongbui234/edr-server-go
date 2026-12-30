@@ -1,13 +1,15 @@
 package agentmanagement
 
-// Hai nút của một bản đang thử bị giữ lại (06.20 mục 26.5 và 27.1): Cho đi tiếp và Bỏ bản này. Cả hai đòi Administrator có phạm
-// vi toàn bộ, khoá content_rollout, và gắn với đúng lần phát hành người bấm đang xem.
+// Các nút gắn với một lần phát hành (06.20 mục 26.5, 27.1 và 27.2): Cho đi tiếp, Bỏ bản này ở đây; Tạm dừng, Chạy tiếp, Quay lại
+// ở content_operate.go. Mọi nút đòi Administrator có phạm vi toàn bộ, khoá content_rollout, và gắn với đúng lần phát hành người
+// bấm đang xem.
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,23 +22,30 @@ import (
 // contentSeen là ba số trang hiện lúc người bấm Cho đi tiếp (ContentRelease.unreviewed_*).
 type contentSeen struct{ failures, files, lost uint32 }
 
-// contentDecisionDetails là audit_events.details của content.continue và content.drop (mục 31).
+// contentDecisionDetails là audit_events.details của các nút gắn với một lần phát hành (mục 31).
 type contentDecisionDetails struct {
-	ReleaseID string `json:"release_id"`         // Lần phát hành người bấm đang xem.
-	Version   string `json:"version,omitempty"`  // Phiên bản; vắng khi bị từ chối trước lúc đọc được.
-	Note      string `json:"note,omitempty"`     // Lời để lại khi Bỏ.
-	Failures  *int64 `json:"failures,omitempty"` // Số Máy lỗi vừa được cho qua; chỉ có ở continue thành công.
-	Files     *int64 `json:"files,omitempty"`    // Số tệp cách ly vừa được cho qua.
-	Lost      *int64 `json:"lost,omitempty"`     // Số Máy đã gỡ hay rời nhóm lúc chưa ổn vừa được cho qua.
+	ReleaseID string `json:"release_id"`          // Lần phát hành người bấm đang xem.
+	Version   string `json:"version,omitempty"`   // Phiên bản; vắng khi bị từ chối trước lúc đọc được.
+	Note      string `json:"note,omitempty"`      // Lời để lại khi Bỏ, hoặc lý do Quay lại.
+	Stage     string `json:"stage,omitempty"`     // Trạng thái của bản lúc bấm Tạm dừng hay Chạy tiếp: trial hoặc released.
+	ReturnTo  string `json:"return_to,omitempty"` // Bản được quay về; chỉ có ở content.return.
+	Reason    string `json:"reason,omitempty"`    // contract.ContentPausedRestored khi database vừa khôi phục làm bản tạm dừng.
+	Failures  *int64 `json:"failures,omitempty"`  // Số Máy lỗi vừa được cho qua; chỉ có ở continue thành công.
+	Files     *int64 `json:"files,omitempty"`     // Số tệp cách ly vừa được cho qua.
+	Lost      *int64 `json:"lost,omitempty"`      // Số Máy đã gỡ hay rời nhóm lúc chưa ổn vừa được cho qua.
 }
 
-// contentDecision là một lần bấm ở bản đang thử.
+// contentDecision là một lần bấm ở một lần phát hành đang mở.
 type contentDecision struct {
-	action   string // contract.ContentContinueAction hoặc ContentDropAction.
-	release  string // release_id người bấm gửi lên, chưa kiểm khuôn.
-	revision int64  // Revision của tình hình người bấm đang xem.
-	// run làm phần riêng của nút, sau khi đã khoá tình hình và biết trial đúng là bản người bấm đang xem.
-	run func(ctx context.Context, tx *sql.Tx, state contentRolloutState, trial openRelease, details *contentDecisionDetails) error
+	action   string   // Hành động kiểm toán: contract.ContentContinueAction, ContentDropAction, ContentPauseAction…
+	release  string   // release_id người bấm gửi lên, chưa kiểm khuôn.
+	revision int64    // Revision của tình hình người bấm đang xem; không dùng khi anyRevision.
+	stages   []string // Các trạng thái nhận được nút này. Lần phát hành không nằm ở đó thì RELEASE_ENDED.
+	// anyRevision bỏ qua việc so revision. Chỉ Tạm dừng dùng: lúc gấp phải bấm được dù trang đã cũ.
+	anyRevision bool
+	// run làm phần riêng của nút, sau khi đã khoá tình hình và tìm thấy bản người bấm đang xem. open là mọi bản đang mở theo
+	// trạng thái, stage là trạng thái của bản người bấm chọn.
+	run func(ctx context.Context, tx *sql.Tx, state contentRolloutState, stage string, open map[string]openRelease, details *contentDecisionDetails) error
 }
 
 // ContinueContentTrial là nút Cho đi tiếp (06.20 mục 26.5): ghi nhận đúng những lỗi, tệp và Máy mất mà người bấm đã thấy, cấp
@@ -49,8 +58,9 @@ func (s *contentService) ContinueContentTrial(ctx context.Context, req *am.Conti
 	seen := contentSeen{failures: req.GetFailuresSeen(), files: req.GetFilesSeen(), lost: req.GetLostSeen()}
 	rollout, err := s.decide(ctx, req.GetActor(), contentDecision{
 		action: contract.ContentContinueAction, release: req.GetReleaseId(), revision: req.GetRevision(),
-		run: func(ctx context.Context, tx *sql.Tx, state contentRolloutState, trial openRelease, details *contentDecisionDetails) error {
-			return s.continueTx(ctx, tx, state, trial, seen, details)
+		stages: []string{contract.ContentStageTrial},
+		run: func(ctx context.Context, tx *sql.Tx, state contentRolloutState, _ string, open map[string]openRelease, details *contentDecisionDetails) error {
+			return s.continueTx(ctx, tx, state, open[contract.ContentStageTrial], seen, details)
 		},
 	}, "")
 	if err != nil {
@@ -71,7 +81,8 @@ func (s *contentService) DropContentTrial(ctx context.Context, req *am.DropConte
 	}
 	rollout, err := s.decide(ctx, req.GetActor(), contentDecision{
 		action: contract.ContentDropAction, release: release, revision: req.GetRevision(),
-		run: func(ctx context.Context, tx *sql.Tx, state contentRolloutState, _ openRelease, details *contentDecisionDetails) error {
+		stages: []string{contract.ContentStageTrial},
+		run: func(ctx context.Context, tx *sql.Tx, state contentRolloutState, _ string, _ map[string]openRelease, _ *contentDecisionDetails) error {
 			return dropTx(ctx, tx, state, note)
 		},
 	}, note)
@@ -81,7 +92,7 @@ func (s *contentService) DropContentTrial(ctx context.Context, req *am.DropConte
 	return &am.DropContentTrialResponse{Rollout: rollout}, nil
 }
 
-// decide kiểm quyền, chạy một nút của bản đang thử trong một giao dịch kèm kiểm toán, rồi báo mọi Agent. Trả tình hình ngay sau
+// decide kiểm quyền, chạy một nút của một lần phát hành trong một giao dịch kèm kiểm toán, rồi báo mọi Agent. Trả tình hình ngay sau
 // lần bấm, hoặc lỗi như ContinueContentTrial. Lần bị từ chối có mã cũng có một dòng kiểm toán thất bại.
 func (s *contentService) decide(ctx context.Context, actor *am.AdminActor, order contentDecision, note string) (*am.ContentRollout, error) {
 	scope, event, err := authorizeAgentActor(ctx, actor)
@@ -117,7 +128,7 @@ func (s *contentService) decide(ctx context.Context, actor *am.AdminActor, order
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, s.unavailable(ctx, "mở giao dịch cho bản đang thử", err)
+		return nil, s.unavailable(ctx, "mở giao dịch cho nút phát hành", err)
 	}
 	defer func() { _ = tx.Rollback() }() // Không làm gì sau khi Commit thành công.
 	groups, err := decideTx(ctx, tx, order, release, &details)
@@ -126,14 +137,14 @@ func (s *contentService) decide(ctx context.Context, actor *am.AdminActor, order
 		return nil, refuse(err)
 	}
 	if err := writeAuditDetails(ctx, tx, s.audit, event, details); err != nil {
-		return nil, s.unavailable(ctx, "ghi kiểm toán cho bản đang thử", err)
+		return nil, s.unavailable(ctx, "ghi kiểm toán cho nút phát hành", err)
 	}
 	rollout, err := readContentRollout(ctx, tx, scope)
 	if err != nil {
 		return nil, s.unavailable(ctx, "đọc tình hình sau lần bấm", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, s.unavailable(ctx, "commit lần bấm ở bản đang thử", err)
+		return nil, s.unavailable(ctx, "commit lần bấm ở nút phát hành", err)
 	}
 	s.notices.groupsChanged(groups) // Mất thông báo thì lượt đối chiếu 60 giây bù.
 	return rollout, nil
@@ -146,19 +157,24 @@ func decideTx(ctx context.Context, tx *sql.Tx, order contentDecision, release uu
 	if err != nil {
 		return nil, err
 	}
-	if state.revision != order.revision {
+	if !order.anyRevision && state.revision != order.revision {
 		return nil, groupRefused(contract.RolloutChanged, "Tình hình phát hành vừa đổi. Tải lại trang rồi bấm lại.")
 	}
 	open, err := readOpenReleases(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	trial, ok := open[contract.ContentStageTrial]
-	if !ok || trial.id != release {
+	stage := ""
+	for _, candidate := range order.stages {
+		if found, ok := open[candidate]; ok && found.id == release {
+			stage = candidate
+			details.Version = found.version.String()
+		}
+	}
+	if stage == "" {
 		return nil, releaseEnded()
 	}
-	details.Version = trial.version.String()
-	if err := order.run(ctx, tx, state, trial, details); err != nil {
+	if err := order.run(ctx, tx, state, stage, open, details); err != nil {
 		return nil, err
 	}
 	if err := finishContentChange(ctx, tx, state.now); err != nil {
@@ -198,6 +214,41 @@ const contentContinueSQL = `
 	)
 	SELECT ok, failures, files, lost FROM n`
 
+// contentResumeTrialSQL là câu chung của Cho đi tiếp và Chạy tiếp một bản đang thử (06.20 mục 26.5). $1 giờ PostgreSQL, $2 dấu
+// mới, $3 mảnh nội dung mang dấu đó, $4: true là Cho đi tiếp, false là Chạy tiếp. Đồng hồ thử chạy tiếp từ chỗ đã đứng.
+const contentResumeTrialSQL = `
+	UPDATE content_release SET mark = $2, content = $3,
+		waiting_since = $1, -- Hai hạn 24 giờ của mục 26.4 tính lại từ lần bấm.
+		-- Dời mốc đúng bằng quãng đã đứng. GREATEST: mốc dừng lỡ nằm ở tương lai thì quãng đứng là 0, không phải số âm.
+		clock_from = CASE WHEN clock_from IS NOT NULL THEN LEAST($1, clock_from + GREATEST($1::timestamptz - LEAST(held_at, paused_at), interval '0')) END,
+		held_at = NULL, held_reason = NULL, paused_at = NULL, paused_reason = NULL
+	WHERE stage = 'trial'
+	  AND CASE WHEN $4 THEN held_at IS NOT NULL -- Chỉ Cho đi tiếp mới gỡ được việc giữ lại, vì chỉ nó hỏi người bấm đã thấy những lỗi nào.
+	    ELSE held_at IS NULL AND paused_at IS NOT NULL END`
+
+// resumeTrialTx chạy contentResumeTrialSQL trong giao dịch đang giữ khoá content_rollout. reviewed true là Cho đi tiếp (gỡ việc
+// giữ lại), false là Chạy tiếp (chỉ gỡ tạm dừng). Trả RELEASE_ENDED khi không đổi dòng nào, lỗi thường khi kho hỏng.
+func resumeTrialTx(ctx context.Context, tx *sql.Tx, now time.Time, mark int64, fragment []byte, reviewed bool) error {
+	result, err := tx.ExecContext(ctx, contentResumeTrialSQL, now, mark, fragment, reviewed)
+	if err != nil {
+		return fmt.Errorf("cho bản đang thử chạy tiếp: %w", err)
+	}
+	return requireChanged(result, "cho bản đang thử chạy tiếp")
+}
+
+// requireChanged trả RELEASE_ENDED khi câu chuyển trạng thái không đổi dòng nào, tức là bản đó không còn ở trạng thái nút áp
+// dụng được. doing nói việc đang làm, để bọc lỗi database.
+func requireChanged(result sql.Result, doing string) error {
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	if changed == 0 {
+		return releaseEnded()
+	}
+	return nil
+}
+
 // continueTx là phần riêng của Cho đi tiếp. Không đụng số lần chết Máy tự báo: Máy đã chết vì bản này vẫn là chưa ổn tới khi chạy
 // yên đủ 8 giờ. Trả lỗi như decideTx.
 func (s *contentService) continueTx(ctx context.Context, tx *sql.Tx, state contentRolloutState, trial openRelease, seen contentSeen,
@@ -222,22 +273,8 @@ func (s *contentService) continueTx(ctx context.Context, tx *sql.Tx, state conte
 		return err
 	}
 	// Chỉ gỡ việc giữ lại: bản chỉ đang tạm dừng thì không đổi dòng nào, và cả giao dịch lùi, kể cả phần vừa ghi nhận ở trên.
-	result, err := tx.ExecContext(ctx, `
-		UPDATE content_release SET mark = $2, content = $3,
-			waiting_since = $1, -- Hai hạn 24 giờ của mục 26.4 tính lại từ lần bấm.
-			-- Dời mốc đúng bằng quãng đã đứng. GREATEST: mốc dừng lỡ nằm ở tương lai thì quãng đứng là 0, không phải số âm.
-			clock_from = CASE WHEN clock_from IS NOT NULL THEN LEAST($1, clock_from + GREATEST($1::timestamptz - LEAST(held_at, paused_at), interval '0')) END,
-			held_at = NULL, held_reason = NULL, paused_at = NULL, paused_reason = NULL
-		WHERE stage = 'trial' AND held_at IS NOT NULL`, state.now, mark, fragment)
-	if err != nil {
-		return fmt.Errorf("cho bản đang thử đi tiếp: %w", err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("cho bản đang thử đi tiếp: %w", err)
-	}
-	if changed == 0 {
-		return releaseEnded()
+	if err := resumeTrialTx(ctx, tx, state.now, mark, fragment, true); err != nil {
+		return err
 	}
 	details.Failures, details.Files, details.Lost = &failures, &files, &lost
 	return nil
@@ -259,12 +296,5 @@ func dropTx(ctx context.Context, tx *sql.Tx, state contentRolloutState, note str
 	if err != nil {
 		return fmt.Errorf("bỏ bản đang thử: %w", err)
 	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("bỏ bản đang thử: %w", err)
-	}
-	if changed == 0 {
-		return releaseEnded()
-	}
-	return nil
+	return requireChanged(result, "bỏ bản đang thử")
 }

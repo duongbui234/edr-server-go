@@ -65,7 +65,8 @@ func (l *trialLab) sweep() {
 func (l *trialLab) elapse(d time.Duration) {
 	l.t.Helper()
 	secs := d.Seconds()
-	l.exec(`UPDATE content_release SET waiting_since = waiting_since - make_interval(secs => $1), clock_from = clock_from - make_interval(secs => $1) WHERE stage = 'trial'`, secs)
+	l.exec(`UPDATE content_release SET waiting_since = waiting_since - make_interval(secs => $1), clock_from = clock_from - make_interval(secs => $1),
+	        paused_at = paused_at - make_interval(secs => $1) WHERE stage = 'trial'`, secs)
 	l.exec(`UPDATE content_load SET first_asked_at = first_asked_at - make_interval(secs => $1), asked_at = asked_at - make_interval(secs => $1),
 	        loaded_at = loaded_at - make_interval(secs => $1), failed_at = failed_at - make_interval(secs => $1)`, secs)
 	l.exec(`UPDATE agent_status_report SET content_steady_from = content_steady_from - make_interval(secs => $1)`, secs)

@@ -36,6 +36,9 @@ func (g *gateway) registerContentRollout() {
 	g.protected(http.MethodPut, contract.ContentTrialPath, updates.PackagesWrite, g.withContents(g.setContentTrial))
 	g.protected(http.MethodPost, contract.ContinueContentPath, updates.PackagesWrite, g.withContents(g.continueContentTrial))
 	g.protected(http.MethodPost, contract.DropContentPath, updates.PackagesWrite, g.withContents(g.dropContentTrial))
+	g.protected(http.MethodPost, contract.PauseContentPath, updates.PackagesWrite, g.withContents(g.pauseContentRelease))
+	g.protected(http.MethodPost, contract.ResumeContentPath, updates.PackagesWrite, g.withContents(g.resumeContentRelease))
+	g.protected(http.MethodPost, contract.ReturnContentPath, updates.PackagesWrite, g.withContents(g.returnContentRelease))
 }
 
 // withContents chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
@@ -299,6 +302,59 @@ func (g *gateway) dropContentTrial(w http.ResponseWriter, r *http.Request, sessi
 	writeContentRollout(w, session, out.GetRollout(), err)
 }
 
+// pauseContentRelease là nút Tạm dừng. Thân là {} : không nhận revision, vì lúc gấp phải bấm được dù trang đã cũ. Trả tình hình
+// mới. Lỗi: 400 khi release_id sai khuôn hay thân có trường lạ; 409 RELEASE_ENDED khi bản đó không còn mở hoặc đã tạm dừng.
+func (g *gateway) pauseContentRelease(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct{} // Không trường nào.
+	id := r.PathValue("release_id")
+	if r.URL.RawQuery != "" || len(id) != 36 || uuid.Validate(id) != nil || !readBody(w, r, &in) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.PauseContentRelease(r.Context(), &am.PauseContentReleaseRequest{Actor: adminActor(actor), ReleaseId: id})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
+// resumeContentRelease là nút Chạy tiếp ở bản đang tạm dừng. Trả tình hình mới. Lỗi: 400 khi thiếu revision hay release_id sai
+// khuôn; 409 ROLLOUT_CHANGED khi trang đã cũ, RELEASE_ENDED khi bản đó không tạm dừng hoặc đang bị giữ.
+func (g *gateway) resumeContentRelease(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct {
+		Revision *int64 `json:"revision"` // Tình hình người bấm đang thấy.
+	}
+	id := r.PathValue("release_id")
+	if r.URL.RawQuery != "" || len(id) != 36 || uuid.Validate(id) != nil || !readBody(w, r, &in) || in.Revision == nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.ResumeContentRelease(r.Context(), &am.ResumeContentReleaseRequest{
+		Actor: adminActor(actor), ReleaseId: id, Revision: *in.Revision,
+	})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
+// returnContentRelease là nút Quay lại bản trước ở bản đang phát hành; lý do 10–500 ký tự là bắt buộc. Trả tình hình mới. Lỗi: 400
+// khi thiếu trường hay sai khuôn; 409 ROLLOUT_CHANGED, RELEASE_ENDED, NO_PREVIOUS_CONTENT hoặc CONTENT_UNAVAILABLE.
+func (g *gateway) returnContentRelease(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct {
+		Revision *int64 `json:"revision"` // Tình hình người bấm đang thấy.
+		Reason   string `json:"reason"`   // Vào lịch sử phát hành và kiểm toán.
+	}
+	id := r.PathValue("release_id")
+	if r.URL.RawQuery != "" || len(id) != 36 || uuid.Validate(id) != nil || !readBody(w, r, &in) || in.Revision == nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	reason, ok := contract.CleanContentReason(in.Reason)
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.ReturnToPreviousContent(r.Context(), &am.ReturnToPreviousContentRequest{
+		Actor: adminActor(actor), ReleaseId: id, Revision: *in.Revision, Reason: reason,
+	})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
 // writeContentRollout trả tình hình, hoặc lỗi của lời gọi đã lấy nó. rollout vắng mà không có lỗi là hợp đồng bị phá: 503,
 // thay vì một tình hình rỗng trông như "chưa phát hành bản nào".
 func writeContentRollout(w http.ResponseWriter, session *iam.SessionRequest, rollout *am.ContentRollout, err error) {
@@ -345,6 +401,7 @@ var contentRefusals = map[string]string{
 	contract.ReleaseMarkedBad:   "Bản này từng bị đánh dấu lỗi. Xác nhận rồi mới phát hành lại được.",
 	contract.TrialGroupGone:     "Nhóm thử đã chọn vừa bị xoá.",
 	contract.ReleaseEnded:       "Bản này không còn ở trạng thái đó. Tải lại trang.",
+	contract.NoPreviousContent:  "Không còn bản trước để quay lại.",
 }
 
 // writeContentError đổi lỗi của Agent Management sang mã HTTP của 06.20 mục 25.3. Mã chưa biết, lỗi kho và hết hạn là 503,

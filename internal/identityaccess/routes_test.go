@@ -270,6 +270,9 @@ func TestPackagePermissions(t *testing.T) {
 		{"PUT", "/api/v1/content-rollout/trial"},
 		{"POST", "/api/v1/content-releases/{release_id}/continue"},
 		{"POST", "/api/v1/content-releases/{release_id}/drop"},
+		{"POST", "/api/v1/content-releases/{release_id}/pause"}, // Tạm dừng, Chạy tiếp, Quay lại (06.20 mục 27.2).
+		{"POST", "/api/v1/content-releases/{release_id}/resume"},
+		{"POST", "/api/v1/content-releases/{release_id}/return"},
 	} {
 		action, ok := routeAction(route[0], route[1])
 		require.True(t, ok, route)

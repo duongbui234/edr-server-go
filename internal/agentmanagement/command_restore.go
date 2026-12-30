@@ -54,7 +54,7 @@ type restoredCommand struct {
 // Cả hai lựa chọn đều ghi một dòng agent_restore_mark, để biết hồ sơ cấp mã gỡ có thể
 // thiếu từ lúc nào (LLD 9.7 mục 11), khoá mọi việc nâng cấp Agent tới khi Administrator mở,
 // đưa tiến độ nâng cấp về mức mà bản sao còn nói đúng được (06.21 mục 10), và quên đợt mất
-// lớp bảo vệ chưa cảnh báo (LLD 9.4 mục 20).
+// lớp bảo vệ chưa cảnh báo (LLD 9.4 mục 20), giữ bộ nhận diện đang thử và tạm dừng bản đang phát hành (06.20 mục 27.3).
 //
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
@@ -161,6 +161,10 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 		return nil, err
 	}
 	if err := forgetRestoredProtection(ctx, tx); err != nil {
+		return nil, err
+	}
+	// Bộ nhận diện: giữ bản đang thử, tạm dừng bản đang phát hành (06.20 mục 27.3).
+	if err := lockRestoredContent(ctx, tx, recorder, event); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

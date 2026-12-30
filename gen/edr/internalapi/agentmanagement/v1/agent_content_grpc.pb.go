@@ -21,15 +21,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentContentService_RequestContentLoad_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentContentService/RequestContentLoad"
-	AgentContentService_GetContentRollout_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/GetContentRollout"
-	AgentContentService_ListContentReleases_FullMethodName  = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentReleases"
-	AgentContentService_ListContentLoads_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentLoads"
-	AgentContentService_StartContentRelease_FullMethodName  = "/edr.internal.agentmanagement.v1.AgentContentService/StartContentRelease"
-	AgentContentService_ReleaseContentNow_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ReleaseContentNow"
-	AgentContentService_SetContentTrial_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentContentService/SetContentTrial"
-	AgentContentService_ContinueContentTrial_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/ContinueContentTrial"
-	AgentContentService_DropContentTrial_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/DropContentTrial"
+	AgentContentService_RequestContentLoad_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentContentService/RequestContentLoad"
+	AgentContentService_GetContentRollout_FullMethodName       = "/edr.internal.agentmanagement.v1.AgentContentService/GetContentRollout"
+	AgentContentService_ListContentReleases_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentReleases"
+	AgentContentService_ListContentLoads_FullMethodName        = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentLoads"
+	AgentContentService_StartContentRelease_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/StartContentRelease"
+	AgentContentService_ReleaseContentNow_FullMethodName       = "/edr.internal.agentmanagement.v1.AgentContentService/ReleaseContentNow"
+	AgentContentService_SetContentTrial_FullMethodName         = "/edr.internal.agentmanagement.v1.AgentContentService/SetContentTrial"
+	AgentContentService_ContinueContentTrial_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ContinueContentTrial"
+	AgentContentService_DropContentTrial_FullMethodName        = "/edr.internal.agentmanagement.v1.AgentContentService/DropContentTrial"
+	AgentContentService_PauseContentRelease_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/PauseContentRelease"
+	AgentContentService_ResumeContentRelease_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ResumeContentRelease"
+	AgentContentService_ReturnToPreviousContent_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/ReturnToPreviousContent"
 )
 
 // AgentContentServiceClient is the client API for AgentContentService service.
@@ -61,6 +64,16 @@ type AgentContentServiceClient interface {
 	// Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
 	// bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
 	DropContentTrial(ctx context.Context, in *DropContentTrialRequest, opts ...grpc.CallOption) (*DropContentTrialResponse, error)
+	// Nút Tạm dừng ở bản đang thử hoặc đang phát hành (mục 27.2): từ đó không Máy nào được phép nạp nó, Máy đã nạp vẫn dùng. Không
+	// xét revision, vì lúc gấp phải bấm được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn mở hoặc đã tạm dừng.
+	PauseContentRelease(ctx context.Context, in *PauseContentReleaseRequest, opts ...grpc.CallOption) (*PauseContentReleaseResponse, error)
+	// Nút Chạy tiếp ở một bản đang tạm dừng (mục 26.5 và 27.2). Không gỡ được việc bị giữ lại. Lỗi: FAILED_PRECONDITION
+	// (RELEASE_ENDED) khi bản đó không tạm dừng, đang bị giữ, hay không còn mở.
+	ResumeContentRelease(ctx context.Context, in *ResumeContentReleaseRequest, opts ...grpc.CallOption) (*ResumeContentReleaseResponse, error)
+	// Nút Quay lại bản trước ở bản đang phát hành (mục 27.2): bản đó bị đánh dấu lỗi và rút khỏi Máy, bản trước được phát hành lại,
+	// bản đang thử thôi thử. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE, RELEASE_ENDED); INVALID_ARGUMENT
+	// khi lý do không đủ 10–500 ký tự.
+	ReturnToPreviousContent(ctx context.Context, in *ReturnToPreviousContentRequest, opts ...grpc.CallOption) (*ReturnToPreviousContentResponse, error)
 }
 
 type agentContentServiceClient struct {
@@ -161,6 +174,36 @@ func (c *agentContentServiceClient) DropContentTrial(ctx context.Context, in *Dr
 	return out, nil
 }
 
+func (c *agentContentServiceClient) PauseContentRelease(ctx context.Context, in *PauseContentReleaseRequest, opts ...grpc.CallOption) (*PauseContentReleaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PauseContentReleaseResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_PauseContentRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentContentServiceClient) ResumeContentRelease(ctx context.Context, in *ResumeContentReleaseRequest, opts ...grpc.CallOption) (*ResumeContentReleaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResumeContentReleaseResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_ResumeContentRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentContentServiceClient) ReturnToPreviousContent(ctx context.Context, in *ReturnToPreviousContentRequest, opts ...grpc.CallOption) (*ReturnToPreviousContentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReturnToPreviousContentResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_ReturnToPreviousContent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentContentServiceServer is the server API for AgentContentService service.
 // All implementations must embed UnimplementedAgentContentServiceServer
 // for forward compatibility.
@@ -190,6 +233,16 @@ type AgentContentServiceServer interface {
 	// Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
 	// bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
 	DropContentTrial(context.Context, *DropContentTrialRequest) (*DropContentTrialResponse, error)
+	// Nút Tạm dừng ở bản đang thử hoặc đang phát hành (mục 27.2): từ đó không Máy nào được phép nạp nó, Máy đã nạp vẫn dùng. Không
+	// xét revision, vì lúc gấp phải bấm được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn mở hoặc đã tạm dừng.
+	PauseContentRelease(context.Context, *PauseContentReleaseRequest) (*PauseContentReleaseResponse, error)
+	// Nút Chạy tiếp ở một bản đang tạm dừng (mục 26.5 và 27.2). Không gỡ được việc bị giữ lại. Lỗi: FAILED_PRECONDITION
+	// (RELEASE_ENDED) khi bản đó không tạm dừng, đang bị giữ, hay không còn mở.
+	ResumeContentRelease(context.Context, *ResumeContentReleaseRequest) (*ResumeContentReleaseResponse, error)
+	// Nút Quay lại bản trước ở bản đang phát hành (mục 27.2): bản đó bị đánh dấu lỗi và rút khỏi Máy, bản trước được phát hành lại,
+	// bản đang thử thôi thử. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE, RELEASE_ENDED); INVALID_ARGUMENT
+	// khi lý do không đủ 10–500 ký tự.
+	ReturnToPreviousContent(context.Context, *ReturnToPreviousContentRequest) (*ReturnToPreviousContentResponse, error)
 	mustEmbedUnimplementedAgentContentServiceServer()
 }
 
@@ -226,6 +279,15 @@ func (UnimplementedAgentContentServiceServer) ContinueContentTrial(context.Conte
 }
 func (UnimplementedAgentContentServiceServer) DropContentTrial(context.Context, *DropContentTrialRequest) (*DropContentTrialResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DropContentTrial not implemented")
+}
+func (UnimplementedAgentContentServiceServer) PauseContentRelease(context.Context, *PauseContentReleaseRequest) (*PauseContentReleaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PauseContentRelease not implemented")
+}
+func (UnimplementedAgentContentServiceServer) ResumeContentRelease(context.Context, *ResumeContentReleaseRequest) (*ResumeContentReleaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResumeContentRelease not implemented")
+}
+func (UnimplementedAgentContentServiceServer) ReturnToPreviousContent(context.Context, *ReturnToPreviousContentRequest) (*ReturnToPreviousContentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReturnToPreviousContent not implemented")
 }
 func (UnimplementedAgentContentServiceServer) mustEmbedUnimplementedAgentContentServiceServer() {}
 func (UnimplementedAgentContentServiceServer) testEmbeddedByValue()                             {}
@@ -410,6 +472,60 @@ func _AgentContentService_DropContentTrial_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentContentService_PauseContentRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PauseContentReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).PauseContentRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_PauseContentRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).PauseContentRelease(ctx, req.(*PauseContentReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentContentService_ResumeContentRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeContentReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).ResumeContentRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_ResumeContentRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).ResumeContentRelease(ctx, req.(*ResumeContentReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentContentService_ReturnToPreviousContent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReturnToPreviousContentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).ReturnToPreviousContent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_ReturnToPreviousContent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).ReturnToPreviousContent(ctx, req.(*ReturnToPreviousContentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentContentService_ServiceDesc is the grpc.ServiceDesc for AgentContentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -452,6 +568,18 @@ var AgentContentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DropContentTrial",
 			Handler:    _AgentContentService_DropContentTrial_Handler,
+		},
+		{
+			MethodName: "PauseContentRelease",
+			Handler:    _AgentContentService_PauseContentRelease_Handler,
+		},
+		{
+			MethodName: "ResumeContentRelease",
+			Handler:    _AgentContentService_ResumeContentRelease_Handler,
+		},
+		{
+			MethodName: "ReturnToPreviousContent",
+			Handler:    _AgentContentService_ReturnToPreviousContent_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

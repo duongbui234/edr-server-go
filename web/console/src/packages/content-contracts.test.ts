@@ -3,14 +3,14 @@ import { ApiError } from "../api";
 import { contentStateLabels, machineListSchema } from "../machines/contracts";
 import {
   contentFailureText, contentLoadPageSchema, markedBadText, releaseActions, releaseProblemText, releaseReasonSchema, releaseStageText,
-  rolloutLines, rolloutSchema, versionStateText, type ContentRelease, type ContentRollout,
+  quarantineEventsPath, returnBlockedText, rolloutLines, rolloutSchema, versionStateText, type ContentRelease, type ContentRollout,
 } from "./content-contracts";
 
 // Một lần phát hành đúng khuôn của API Gateway (internal/apigateway/content_rollout.go); phần khác biệt đưa vào change.
 const release = (change: Partial<ContentRelease> = {}): ContentRelease => ({
   release_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", version: "1.1.0", origin: "release", stage: "released", available: true,
   started_at: "2027-01-14T06:52:00Z", started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0,
-  held_at: null, paused_at: null, released_at: "2027-01-14T06:52:00Z", ended_reason: null, ended_at: null, ended_note: null, bad: false,
+  held_at: null, paused_reason: null, paused_at: null, released_at: "2027-01-14T06:52:00Z", ended_reason: null, ended_at: null, ended_note: null, bad: false,
   machines: 1000, loaded: 940, failed: 2, clock_from: null, release_due_at: null, silent: 0, waiting_for: null,
   unreviewed_failures: 0, unreviewed_files: 0, unreviewed_lost: 0, not_retrying: 0, quarantined_files: 0, held_reason: null, hold_due_at: null,
   ...change,
@@ -60,6 +60,26 @@ describe("khối tình hình phát hành", () => {
     expect(progress({ ...late, ...due, waiting_for: "package" })).toMatch(/nhập lại tệp\. Quá \d{2}:\d{2} 15\/01 mà vẫn vậy thì bản này bị giữ lại\.$/);
     expect(progress({ ...clock, unreviewed_files: 10 })).toMatch(/^Sớm nhất/); // 10 tệp chưa phải là quá.
   });
+});
+
+it("nói bản đang tạm dừng giao gì cho Máy chưa nhận, và câu sau khôi phục đứng đầu", () => {
+  const paused = release({ paused_at: "2027-01-14T07:00:00Z", paused_reason: "manual" });
+  const previous = release({ version: "1.0.0", stage: "previous" });
+  expect(rolloutLines(rollout({ released: paused, previous }), now)).toContain("1.1.0 đang tạm dừng: 60 Máy chưa nhận được giao 1.0.0.");
+  expect(rolloutLines(rollout({ released: paused }), now))
+    .toContain("1.1.0 đang tạm dừng: 60 Máy chưa nhận thì giữ nguyên bản đang chạy. Không có bản trước để giao.");
+  expect(rolloutLines(rollout({ released: { ...paused, paused_reason: "restored" } }), now)[0])
+    .toBe("Database vừa được khôi phục. Kiểm tra bản này có đúng là bản nên dùng không, rồi bấm Chạy tiếp.");
+  const trial = release({ version: "1.2.0", stage: "trial", paused_at: "2027-01-14T07:00:00Z" });
+  expect(rolloutLines(rollout({ trial }), now)).toContain("1.2.0 đang tạm dừng ở nhóm thử: Máy thử chưa nhận thì không nhận thêm.");
+});
+
+it("nút Quay lại nói vì sao đang tắt, và đường Sự kiện lọc từ lúc bản ra mọi Máy", () => {
+  const previous = release({ version: "1.0.0", stage: "previous" });
+  expect(returnBlockedText({ previous: null })).toBe("Chưa có bản trước. Muốn chặn Máy chưa nhận thì bấm Tạm dừng.");
+  expect(returnBlockedText({ previous: { ...previous, available: false } })).toBe("Gói 1.0.0 không còn trong kho nên chưa quay lại được. Nhập lại tệp.");
+  expect(returnBlockedText({ previous })).toBeNull();
+  expect(quarantineEventsPath({ released_at: "2027-01-14T06:52:00Z" })).toBe("/events?class_uid=7002&from=2027-01-14T06%3A52%3A00.000Z");
 });
 
 it("trạng thái của một phiên bản theo lần phát hành đang mở, rồi theo dấu lỗi trong lịch sử", () => {

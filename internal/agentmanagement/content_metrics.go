@@ -49,6 +49,9 @@ type ContentMetrics struct {
 	held prometheus.Gauge
 	// jumps đếm số lần lượt quét thấy đồng hồ PostgreSQL nhảy; khác 0 thì xem lại NTP của máy chạy PostgreSQL.
 	jumps prometheus.Counter
+	// restores đếm lần Agent Management tự nhận ra database vừa dựng lại từ bản sao mà chưa ai chạy "command restored". Khác 0
+	// thì chạy lệnh đó cho các phần còn lại (06.20 mục 27.3).
+	restores prometheus.Counter
 	// sweptAt là lúc lượt quét gần nhất thành công (nano giây Unix, giờ tiến trình), ban đầu là lúc khởi động. Số đo tuổi quá 120
 	// giây thì không bản nào được tự ra.
 	sweptAt atomic.Int64
@@ -67,6 +70,13 @@ func (m *ContentMetrics) swept(unsure int, jumped, held bool) {
 	}
 	if jumped {
 		m.jumps.Inc()
+	}
+}
+
+// restored đếm một lần tự nhận ra bản sao vừa nạp. m nil thì bỏ qua, như refuse.
+func (m *ContentMetrics) restored() {
+	if m != nil {
+		m.restores.Inc()
 	}
 }
 
@@ -97,6 +107,10 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 			Name: "edr_agent_management_clock_jumps_total",
 			Help: "Number of times the database clock was seen to jump against this process's monotonic clock.",
 		}),
+		restores: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "edr_agent_management_content_restore_detected_total",
+			Help: "Number of times a database rebuilt from a backup was noticed at startup without the restore command.",
+		}),
 	}
 	m.sweptAt.Store(time.Now().UnixNano())
 	age := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -111,7 +125,7 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 	for _, reason := range []string{contentIgnoredVersion, contentIgnoredFailure, contentIgnoredFuture, contentIgnoredNewer} {
 		m.ignored.WithLabelValues(reason)
 	}
-	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored, m.unsure, m.held, m.jumps, age} {
+	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored, m.unsure, m.held, m.jumps, m.restores, age} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo bộ nhận diện: %w", err)
 		}

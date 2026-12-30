@@ -304,6 +304,12 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		rt.Log.WarnContext(ctx, "chưa khoá được việc nâng cấp sau khi khôi phục, vòng quét làm lại", "err", err)
 	}
 
+	// Cũng trước khi mở cổng và trước mọi bên đọc: database dựng lại từ bản sao mà chưa ai chạy command restored thì một bản đã bị
+	// bỏ hay quay lại có thể được giao tiếp (06.20 mục 27.3). Không kiểm được thì không chạy, để không giao nhầm.
+	if _, err := CheckRestoredContent(ctx, db, recorder, rt.Log, contentMetrics); err != nil {
+		return fmt.Errorf("kiểm bản database cho phần bộ nhận diện: %w", err)
+	}
+
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {

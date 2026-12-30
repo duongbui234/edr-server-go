@@ -166,6 +166,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): hai tuyến Cho đi tiếp và Bỏ của [06.20 mục 25.3](20-update-service.md#253-rest) đã có mã, cùng ba hành động kiểm toán `content.hold`, `content.continue`, `content.drop`. Sửa theo: bảng tuyến. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 19 của Phase 6): ba tuyến Tạm dừng, Chạy tiếp và Quay lại của [06.20 mục 25.3](20-update-service.md#253-rest) đã có mã, cùng ba hành động kiểm toán `content.pause`, `content.resume`, `content.return`. Quyền không đổi. Sửa theo: bảng tuyến. Chưa sửa theo: không.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1179,6 +1181,9 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `PUT /content-rollout/trial` | `packages.write` | Chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp, thân `{group_id, hours, revision}`; `group_id` rỗng là không thử. 400 khi chọn nhóm gốc hay giờ ngoài 1–72, 404 khi không có nhóm, 409 `ROLLOUT_CHANGED`. |
 | `POST /content-releases/{release_id}/continue` | `packages.write` | Cho bản đang thử bị giữ đi tiếp, thân `{revision, failures_seen, files_seen, lost_seen}`. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`. Kiểm toán `content.continue`. |
 | `POST /content-releases/{release_id}/drop` | `packages.write` | Bỏ bản đang thử, thân `{revision, reason}`, `reason` không bắt buộc, tối đa 500 ký tự. 409 như trên. Kiểm toán `content.drop`. Server tự giữ lại thì ghi `content.hold`. |
+| `POST /content-releases/{release_id}/pause` | `packages.write` | Tạm dừng bản đang thử hoặc đang phát hành, thân `{}`. Không xét `revision`. 409 `RELEASE_ENDED`. Kiểm toán `content.pause`. |
+| `POST /content-releases/{release_id}/resume` | `packages.write` | Chạy tiếp một bản đang tạm dừng, thân `{revision}`. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`. Kiểm toán `content.resume`. |
+| `POST /content-releases/{release_id}/return` | `packages.write` | Quay lại bản trước, thân `{revision, reason}`, `reason` dài 10 tới 500 ký tự. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`, `NO_PREVIOUS_CONTENT`, `CONTENT_UNAVAILABLE`. Kiểm toán `content.return`. |
 | `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.

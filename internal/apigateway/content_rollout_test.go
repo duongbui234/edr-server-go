@@ -347,3 +347,69 @@ func TestContentTrialDecisionRoutes(t *testing.T) {
 		})
 	}
 }
+
+func (c *contentClient) PauseContentRelease(_ context.Context, in *am.PauseContentReleaseRequest, _ ...grpc.CallOption) (*am.PauseContentReleaseResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.PauseContentReleaseResponse{Rollout: c.rollout}, nil
+}
+
+func (c *contentClient) ResumeContentRelease(_ context.Context, in *am.ResumeContentReleaseRequest, _ ...grpc.CallOption) (*am.ResumeContentReleaseResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.ResumeContentReleaseResponse{Rollout: c.rollout}, nil
+}
+
+func (c *contentClient) ReturnToPreviousContent(_ context.Context, in *am.ReturnToPreviousContentRequest, _ ...grpc.CallOption) (*am.ReturnToPreviousContentResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.ReturnToPreviousContentResponse{Rollout: c.rollout}, nil
+}
+
+// TestContentPauseResumeReturnRoutes: ba nút của một bản đã ra Máy đi đúng đường và phương thức mà Console gọi, chuyển nguyên yêu
+// cầu; thân sai thì không tới Agent Management (06.20 mục 25.3, 27.2).
+func TestContentPauseResumeReturnRoutes(t *testing.T) {
+	base := releasesPath + "/" + sampleRelease
+	client := &contentClient{rollout: sampleRollout}
+	for _, tt := range []struct {
+		name, path, body string
+		want             proto.Message
+	}{
+		{"Tạm dừng không gửi revision", base + "/pause", `{}`,
+			&am.PauseContentReleaseRequest{Actor: policyActor(), ReleaseId: sampleRelease}},
+		{"Chạy tiếp", base + "/resume", `{"revision":12}`,
+			&am.ResumeContentReleaseRequest{Actor: policyActor(), ReleaseId: sampleRelease, Revision: 12}},
+		{"Quay lại", base + "/return", `{"revision":12,"reason":"  Bắt nhầm phần mềm kế toán  "}`,
+			&am.ReturnToPreviousContentRequest{Actor: policyActor(), ReleaseId: sampleRelease, Revision: 12, Reason: "Bắt nhầm phần mềm kế toán"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := contentDo(t, client, http.MethodPost, tt.path, "packages.write", tt.body)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.True(t, proto.Equal(tt.want, client.in), "%v", client.in)
+			require.JSONEq(t, sampleRolloutBody, w.Body.String())
+		})
+	}
+	for name, tt := range map[string]struct{ path, body string }{
+		"Tạm dừng kèm trường lạ": {base + "/pause", `{"revision":1}`},
+		"mã sai khuôn":           {releasesPath + "/1/pause", `{}`},
+		"Chạy tiếp thiếu":        {base + "/resume", `{}`},
+		"Quay lại thiếu":         {base + "/return", `{"reason":"Bắt nhầm phần mềm kế toán"}`},
+		"Quay lại không lý do":   {base + "/return", `{"revision":1}`},
+		"lý do ngắn":             {base + "/return", `{"revision":1,"reason":"ngắn"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client.in = nil
+			requireCommandError(t, contentDo(t, client, http.MethodPost, tt.path, "packages.write", tt.body), http.StatusBadRequest, "INVALID_REQUEST")
+			require.Nil(t, client.in)
+		})
+	}
+	refused := &contentClient{err: rpcerr.New(codes.FailedPrecondition, "agentmanagement.edr", "NO_PREVIOUS_CONTENT", "bí mật")}
+	w := contentDo(t, refused, http.MethodPost, base+"/return", "packages.write", `{"revision":1,"reason":"Bắt nhầm phần mềm kế toán"}`)
+	requireCommandError(t, w, http.StatusConflict, "NO_PREVIOUS_CONTENT")
+}

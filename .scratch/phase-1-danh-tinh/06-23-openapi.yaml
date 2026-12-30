@@ -4062,6 +4062,139 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/pause:
+    post:
+      summary: Tạm dừng một bản bộ nhận diện
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Máy chưa nhận thì thôi nhận; không xét revision. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: pauseContentRelease
+      x-internal-rpc: PauseContentRelease
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/resume:
+    post:
+      summary: Chạy tiếp bản đang tạm dừng
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Không gỡ được việc bị giữ lại. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: resumeContentRelease
+      x-internal-rpc: ResumeContentRelease
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/return:
+    post:
+      summary: Quay lại bản trước
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Bản đang phát hành bị đánh dấu lỗi và Máy nhận lệnh rút. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: returnToPreviousContent
+      x-internal-rpc: ReturnToPreviousContent
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, reason]
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                reason: {type: string, minLength: 10, maxLength: 500, description: 'Lý do, một dòng.'}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED, RELEASE_ENDED, NO_PREVIOUS_CONTENT hoặc CONTENT_UNAVAILABLE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /packages/{package_id}:
     delete:
       summary: Xoá một gói khỏi kho
