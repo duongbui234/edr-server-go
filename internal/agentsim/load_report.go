@@ -171,6 +171,8 @@ type loadReportInput struct {
 	policy policyInput
 	// download: downloads.csv và gateway-downloads.tsv, chỉ có ở bài download.
 	download downloadInput
+	// rollout: content.csv, content-rollout.tsv và gateway-downloads.tsv, chỉ có ở bài content.
+	rollout rolloutInput
 }
 
 // reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
@@ -186,7 +188,7 @@ type loadWindow struct {
 	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string // Tên bài: steady, network, clickhouse, detection, policy hoặc download.
+	test       string // Tên bài: steady, network, clickhouse, detection, policy download hoặc content.
 }
 
 // steadyLoad cho biết bài phát tải đều suốt, không có sự cố: các bài steady,
@@ -340,6 +342,11 @@ func readLoadReport(dir string) (loadReportInput, error) {
 	}
 	if in.meta["TEST"] == testDownload {
 		if err := readTable(filepath.Join(dir, "gateway-downloads.tsv"), '\t', 4, false, in.addGatewayDownloads); err != nil {
+			return in, err
+		}
+	}
+	if in.meta["TEST"] == testContent {
+		if err := readRollout(dir, &in); err != nil {
 			return in, err
 		}
 	}
@@ -727,6 +734,8 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		title = "Thử tải đổi policy (Phase 4)"
 	case testDownload:
 		title = "Thử tải cả nhóm cùng tải gói (Phase 6)"
+	case testContent:
+		title = "Thử tải phát hành bộ nhận diện (Phase 6)"
 	}
 	fmt.Fprintf(&b, "# %s: %s\n\n", title, w.test)
 	fmt.Fprintf(&b, "Commit `%s`, project `%s`. Bắt đầu %s UTC, phát %s, %s Agent × %s sự kiện/giây.",
@@ -932,6 +941,8 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		special = analyzePolicy(in, w, add)
 	case testDownload:
 		special = analyzeDownload(in, w, add)
+	case testContent:
+		special = analyzeRollout(in, w, add)
 	}
 
 	var catchUp catchUpResult

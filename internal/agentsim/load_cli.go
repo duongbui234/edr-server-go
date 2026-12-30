@@ -3,6 +3,7 @@ package agentsim
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -94,8 +95,15 @@ type LoadCLIConfig struct {
 	// phút chờ ngẫu nhiên là số của Q35.
 	DownloadAfter  time.Duration `env:"EDR_AGENT_SIM_LOAD_DOWNLOAD_AFTER" envDefault:"3m"`
 	DownloadSpread time.Duration `env:"EDR_AGENT_SIM_LOAD_DOWNLOAD_SPREAD" envDefault:"1m"`
+	// ContentSeedVersion: phiên bản bộ nhận diện mà Agent coi như đã có sẵn tệp (bài content của lab-load). Có giá trị thì mọi
+	// Agent nhận và nạp bộ nhận diện; rỗng thì không khai hỗ trợ.
+	ContentSeedVersion string `env:"EDR_AGENT_SIM_LOAD_CONTENT_SEED_VERSION"`
+	// ContentSeedDir: thư mục chứa các tệp của ContentSeedVersion, cùng hệ tệp với Dir để hard link được.
+	ContentSeedDir string `env:"EDR_AGENT_SIM_LOAD_CONTENT_SEED_DIR"`
+	// ContentLoadTime: công cụ quét giả nạp một gói trong bao lâu, như CLIConfig. Không được âm.
+	ContentLoadTime time.Duration `env:"EDR_AGENT_SIM_CONTENT_LOAD_TIME" envDefault:"1s"`
 	// PackageKeysDir: khoá công khai kiểm chữ ký số của gói, như CLIConfig. Chỉ đọc
-	// khi có DownloadVersion.
+	// khi có DownloadVersion hoặc ContentSeedVersion.
 	PackageKeysDir string `env:"EDR_AGENT_SIM_PACKAGE_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
 }
 
@@ -160,6 +168,19 @@ func loadSetup() (Config, LoadConfig, error) {
 			return Config{}, LoadConfig{}, err
 		}
 		lc.Download = &LoadDownload{Version: request.Version, Keys: request.Keys, After: cfg.DownloadAfter, Spread: cfg.DownloadSpread}
+	}
+	if cfg.ContentSeedVersion != "" {
+		if cfg.ContentSeedDir == "" {
+			return Config{}, LoadConfig{}, errors.New("EDR_AGENT_SIM_LOAD_CONTENT_SEED_DIR không được rỗng khi có EDR_AGENT_SIM_LOAD_CONTENT_SEED_VERSION")
+		}
+		if cfg.ContentLoadTime < 0 {
+			return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_CONTENT_LOAD_TIME = %s, không được âm", cfg.ContentLoadTime)
+		}
+		keys, err := packagecontract.LoadTrustedKeys(cfg.PackageKeysDir)
+		if err != nil {
+			return Config{}, LoadConfig{}, fmt.Errorf("đọc khoá công khai của gói: %w", err)
+		}
+		lc.Content = &LoadRollout{Keys: keys, SeedVersion: cfg.ContentSeedVersion, SeedDir: cfg.ContentSeedDir, LoadTime: cfg.ContentLoadTime}
 	}
 	// Kiểm cấu hình bài thử trước khi đọc tệp, để lỗi nêu đúng biến sai.
 	if err := lc.validate(); err != nil {

@@ -23,6 +23,11 @@
 #               tải đều của chính lượt đó (Q35). Bài này không nằm trong danh sách mặc
 #               định: nó đo một trần đã chọn xong, chỉ cần chạy lại khi đổi trần, đổi cách
 #               Gateway gửi gói hay đổi đường ghi sự kiện.
+#   content     bộ nhận diện 300 MB gồm 100 tệp (ticket 16 Phase 6; 06.20 mục 24; Q35). Mọi Agent chạy bản cũ,
+#               tải đều một quãng, rồi Administrator bấm Phát hành bản đổi 2 tệp; Agent tải qua Gateway, xin phép, nạp
+#               và báo trong Status. Đạt khi mọi Agent chỉ tải 2 tệp và lên bản mới trong 10 phút. Đường ra của cổng
+#               Agent bóp như bài download. Vì 100 Máy giả chung một đĩa, tệp của bản cũ và tệp không đổi được hard
+#               link thay vì tải và chép (internal/agentsim/load_rollout.go). Không nằm trong danh sách mặc định.
 # Bài có sự cố phát 1 phút trước, 5 phút trong và 5 phút sau sự cố, để thấy
 # hệ thống bắt kịp trong 5 phút khi Agent vẫn phát.
 #
@@ -60,6 +65,13 @@
 #                             bài download: quãng tải đều làm nền, khoảng chờ ngẫu nhiên của mỗi
 #                             Agent, và thời gian vẫn phát sự kiện tính từ lúc giao gói
 #                             (180, 60, 660). Agent nào chưa xong lúc hết bài thì bài không đạt.
+#   EDR_LOAD_CONTENT_JITTER   bài content: EDR_AGENT_MANAGEMENT_CONTENT_JITTER (5m, mặc định của sản phẩm; lab thường
+#                             đặt 5s)
+#   EDR_LOAD_CONTENT_FILE_BYTES  bài content: cỡ mỗi tệp trong 100 tệp (3000000, cả gói 300 MB)
+#   EDR_LOAD_CONTENT_QUIET_SECONDS, EDR_LOAD_CONTENT_SECONDS
+#                             bài content: từ lúc bắt đầu phát tới lúc bấm Phát hành bản mới, và thời gian vẫn phát
+#                             sự kiện sau đó (420, 660). Quãng đầu gồm cả lúc Agent nạp bản cũ.
+#   Bài content dùng chung EDR_LOAD_DOWNLOAD_LIMIT và EDR_LOAD_DOWNLOAD_MBIT.
 #   EDR_LOAD_LAB_PROJECT      tiền tố project Compose (edr-load-<pid>); project
 #                             của một bài là <tiền tố>-<bài>
 #   EDR_LOAD_LAB_PORT         cổng HTTPS của API Gateway trên 127.0.0.1 (17443)
@@ -90,6 +102,15 @@ download_spread="${EDR_LOAD_DOWNLOAD_SPREAD_SECONDS:-60}"
 download_seconds="${EDR_LOAD_DOWNLOAD_SECONDS:-660}"
 # Phiên bản của gói thử; project nào cũng có kho riêng nên không trùng với ai.
 download_version=1.1.0
+content_jitter="${EDR_LOAD_CONTENT_JITTER:-5m}"
+content_file_bytes="${EDR_LOAD_CONTENT_FILE_BYTES:-3000000}"
+content_quiet="${EDR_LOAD_CONTENT_QUIET_SECONDS:-420}"
+content_seconds="${EDR_LOAD_CONTENT_SECONDS:-660}"
+# Số tệp của gói và số tệp đổi giữa hai bản là số của Q35, không phải tham số.
+content_files=100
+content_changed=2
+content_old=1.1.0
+content_new=1.2.0
 # Nhóm gốc "Toàn tổ chức", ID cố định do migration 00025 của Agent Management tạo.
 root_group=00000000-0000-4000-8000-000000000001
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
@@ -116,8 +137,8 @@ for tool in jq curl docker flock; do
   command -v "$tool" >/dev/null || { echo "lab-load cần $tool" >&2; exit 1; }
 done
 for t in "${tests[@]}"; do
-  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection || "$t" == policy || "$t" == download ]] ||
-    { echo "bài không có: $t (steady, network, clickhouse, detection, policy, download)" >&2; exit 1; }
+  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection || "$t" == policy || "$t" == download || "$t" == content ]] ||
+    { echo "bài không có: $t (steady, network, clickhouse, detection, policy, download, content)" >&2; exit 1; }
 done
 # Mỗi lần đổi được chờ policy_step trừ 5 giây. Chờ ngắn hơn ngưỡng 60 giây thì một
 # lần chậm không có số đo.
@@ -191,7 +212,7 @@ run_test() (
   tmp="$(mktemp -d)"
   local env_file="$tmp/deploy/compose/.env" override="$tmp/override.yaml"
   local -a compose=(docker compose -p "$project" --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" -f "$override")
-  local stop_file="$tmp/stop" sampler_pid="" lag_pid=""
+  local stop_file="$tmp/stop" sampler_pid="" lag_pid="" rollout_pid=""
   mkdir -p "$dir"
 
   # cleanup dừng bộ lấy mẫu, gỡ container one-off (kể cả Agent đang chạy),
@@ -201,6 +222,7 @@ run_test() (
     touch "$stop_file"
     if [[ -n "$sampler_pid" ]]; then wait "$sampler_pid" 2>/dev/null || true; fi
     if [[ -n "$lag_pid" ]]; then wait "$lag_pid" 2>/dev/null || true; fi
+    if [[ -n "$rollout_pid" ]]; then wait "$rollout_pid" 2>/dev/null || true; fi
     if [[ -f "$override" && -f "$env_file" ]]; then
       if ((status != 0)); then
         "${compose[@]}" logs --tail 60 --no-color >"$dir/compose-tail.log" 2>&1 || true
@@ -214,6 +236,8 @@ run_test() (
       docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
     fi
     # Tệp trạng thái chứa khoá riêng của Agent: không để lại trong kết quả.
+    # Thư mục bộ nhận diện và tệp mẫu của bài content: hàng trăm MB, không để lại trong kết quả.
+    find "$dir" \( -name 'agent-*.db-content' -o -name seed \) -type d -prune -exec rm -rf {} + 2>/dev/null || true
     find "$dir" -name 'agent-*.db*' -delete 2>/dev/null || true
     rm -rf "$tmp"
   }
@@ -398,19 +422,26 @@ run_test() (
   # import_package đóng, ký và nhập gói Agent $download_version có tệp chính $download_bytes byte
   # ngẫu nhiên, qua đúng các tuyến mà trang Gói cập nhật dùng. Trả 1 khi một bước hỏng, kèm phản hồi.
   import_package() {
-    local pkg_dir="$tmp/package" size part n out id state="" until
+    local pkg_dir="$tmp/package"
     mkdir -p "$pkg_dir"
     head -c "$download_bytes" /dev/urandom >"$pkg_dir/edr-agent.msi"
     "${compose[@]}" build package-tool >>"$dir/setup.log" 2>&1 || return 1
     "${compose[@]}" run --rm -T --no-deps -u "$user" -v "$pkg_dir:/work" package-tool build --kind agent \
       --version "$download_version" --min-server 0.6.0 --key /keys/agent.key --out goi.edrpkg edr-agent.msi >>"$dir/setup.log" 2>&1 ||
       { echo "[$test] không đóng được gói, xem $dir/setup.log" >&2; return 1; }
-    size="$(stat -c %s "$pkg_dir/goi.edrpkg")"
+    upload_package "$pkg_dir/goi.edrpkg" || return 1
+    rm -rf "$pkg_dir"
+  }
+
+  # upload_package nhập tệp .edrpkg $1 qua các tuyến mà trang Gói cập nhật dùng, chờ tới khi gói dùng được.
+  upload_package() {
+    local package="$1" size part n out id state="" until
+    size="$(stat -c %s "$package")"
     out="$(rule_call /api/v1/package-uploads "{\"file_name\":\"goi.edrpkg\",\"size_bytes\":$size}")" || return 1
     id="$(jq -er '.upload.id' <<<"$out")" || { echo "[$test] không mở được lượt nhập gói: $out" >&2; return 1; }
     part="$(jq -er '.part_bytes' <<<"$out")" || return 1
     for ((n = 0; n * part < size; n++)); do
-      out="$(dd if="$pkg_dir/goi.edrpkg" bs="$part" skip="$n" count=1 status=none |
+      out="$(dd if="$package" bs="$part" skip="$n" count=1 status=none |
         console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/octet-stream' -X PUT \
           --data-binary @- "$base/api/v1/package-uploads/$id/content?offset=$((n * part))")" || return 1
       jq -e '.upload.state | IN("receiving", "verifying", "done")' <<<"$out" >/dev/null ||
@@ -423,7 +454,63 @@ run_test() (
       out="$(console_curl -b "$admin_jar" "$base/api/v1/package-uploads/$id")" || return 1
       state="$(jq -r '.upload.state' <<<"$out")"
     done
+  }
+
+  # import_content đóng, ký và nhập hai bản bộ nhận diện của bài content: bản cũ gồm $content_files tệp ngẫu nhiên, bản mới
+  # đổi $content_changed tệp đầu. Tệp của bản cũ được chép vào $dir/all/seed làm mẫu cho Agent. Trả 1 khi một bước hỏng.
+  import_content() {
+    local pkg_dir="$tmp/content" n name version
+    local -a names=()
+    mkdir -p "$pkg_dir" "$dir/all/seed"
+    for ((n = 0; n < content_files; n++)); do
+      name="$(printf 'f%03d.bin' "$n")"
+      names+=("$name")
+      head -c "$content_file_bytes" /dev/urandom >"$pkg_dir/$name"
+      cp "$pkg_dir/$name" "$dir/all/seed/$name"
+    done
+    "${compose[@]}" build package-tool >>"$dir/setup.log" 2>&1 || return 1
+    for version in "$content_old" "$content_new"; do
+      if [[ "$version" == "$content_new" ]]; then
+        for ((n = 0; n < content_changed; n++)); do head -c "$content_file_bytes" /dev/urandom >"$pkg_dir/${names[$n]}"; done
+      fi
+      rm -f "$pkg_dir/goi.edrpkg"
+      "${compose[@]}" run --rm -T --no-deps -u "$user" -v "$pkg_dir:/work" package-tool build --kind content \
+        --version "$version" --min-server 0.6.0 --key /keys/content.key --out goi.edrpkg "${names[@]}" >>"$dir/setup.log" 2>&1 ||
+        { echo "[$test] không đóng được bộ nhận diện $version, xem $dir/setup.log" >&2; return 1; }
+      upload_package "$pkg_dir/goi.edrpkg" || return 1
+    done
     rm -rf "$pkg_dir"
+  }
+
+  # content_page in giá trị của biểu thức jq $1 trên tình hình phát hành, như trang Gói cập nhật nhận.
+  content_page() { console_curl -b "$admin_jar" "$base/api/v1/content-rollout" | jq -r "$1"; }
+
+  # release_content bấm Phát hành bản $1. Server chỉ nhận sau khi Update Service đã báo gói cho Agent Management, nên thử
+  # lại tới 90 giây. Ghi giờ của lần bấm được nhận vào biến released_at. Trả 1 khi hết hạn, kèm phản hồi cuối.
+  release_content() {
+    local revision out="" until=$((SECONDS + 90))
+    while ((SECONDS < until)); do
+      revision="$(content_page .revision)" || revision=""
+      released_at="$(now_ms)"
+      out="$(rule_call /api/v1/content-rollout/release "{\"version\":\"$1\",\"revision\":${revision:-0}}")" || out=""
+      [[ "$(jq -r '.released.version // empty' <<<"$out" 2>/dev/null)" != "$1" ]] || return 0
+      sleep 2
+    done
+    echo "[$test] không bấm Phát hành được $1: ${out:0:1000}" >&2
+    return 1
+  }
+
+  # sample_rollout ghi mỗi 2 giây một dòng vào content-rollout.tsv: giờ, phiên bản đang phát hành, số Máy đã nạp, số Máy
+  # lỗi. Hỏi không được thì các cột số để trống. Dừng khi có tệp $stop_file.
+  sample_rollout() {
+    set +e
+    local ts row
+    while [[ ! -e "$stop_file" ]]; do
+      ts="$(now_ms)"
+      row="$(content_page '[.released.version, .released.loaded, .released.failed] | @tsv' 2>/dev/null)"
+      printf '%s\t%s\n' "$ts" "${row:-$'\t\t'}" >>"$dir/content-rollout.tsv"
+      sleep 2
+    done
   }
 
   # gateway_tc chạy script $1 trong một container có tc, dùng chung ngăn mạng với Agent Gateway.
@@ -544,6 +631,9 @@ services:
     environment:
       EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE: '1000'
       EDR_AGENT_GATEWAY_MAX_DOWNLOADS: '$download_limit'
+  agent-management:
+    environment:
+      EDR_AGENT_MANAGEMENT_CONTENT_JITTER: '$([[ "$test" == content ]] && echo "$content_jitter" || echo 5s)'
   api-gateway:
     environment:
       EDR_API_GATEWAY_ORIGIN: '$base'
@@ -633,6 +723,18 @@ YAML
       -e EDR_AGENT_SIM_LOAD_DOWNLOAD_SPREAD="${download_spread}s")
   fi
 
+  # Bài content nhập hai bản và phát hành bản cũ trước khi phát: Agent nhận nó ngay khi mở phiên đầu.
+  local released_at=0
+  if [[ "$test" == content ]]; then
+    echo "[$test] nhập bộ nhận diện $content_old và $content_new, $content_files tệp × $content_file_bytes byte"
+    import_content
+    release_content "$content_old"
+    if ((download_mbit > 0)); then
+      shape_gateway || { echo "[$test] không bóp được đường ra của Gateway (đặt EDR_LOAD_DOWNLOAD_MBIT=0 để bỏ qua)" >&2; return 1; }
+    fi
+    load_env=(-e EDR_AGENT_SIM_LOAD_CONTENT_SEED_VERSION="$content_old" -e EDR_AGENT_SIM_LOAD_CONTENT_SEED_DIR=/load/seed)
+  fi
+
   # Hai nhóm Agent của bài: network tách 99 Agent bị ngắt (cut) và một Agent
   # gửi đều (steady) vào hai container; bài khác một container (all).
   local -a runs firsts counts
@@ -645,6 +747,7 @@ YAML
   if [[ "$test" == steady || "$test" == detection ]]; then duration="$steady_seconds" faulty=0; fi
   if [[ "$test" == policy ]]; then duration=$((policy_quiet + 4 * policy_step)) faulty=0; fi
   if [[ "$test" == download ]]; then duration=$((download_quiet + download_seconds)) faulty=0; fi
+  if [[ "$test" == content ]]; then duration=$((content_quiet + content_seconds)) faulty=0; fi
 
   local i reader_pw
   echo "[$test] đăng ký $agents Agent"
@@ -681,6 +784,11 @@ YAML
   elif [[ "$test" == download ]]; then
     sample_gateway_downloads &
     lag_pid=$!
+  elif [[ "$test" == content ]]; then
+    sample_gateway_downloads &
+    lag_pid=$!
+    sample_rollout &
+    rollout_pid=$!
   fi
 
   local fault_start=0 fault_end=0
@@ -704,6 +812,15 @@ YAML
       echo "DOWNLOAD_MBIT=$download_mbit"
       echo "DOWNLOAD_BYTES=$download_bytes"
       echo "DOWNLOAD_SPREAD_SECONDS=$download_spread"
+    elif [[ "$test" == content ]]; then
+      echo "CONTENT_OLD_VERSION=$content_old"
+      echo "CONTENT_VERSION=$content_new"
+      echo "CONTENT_FILES=$content_files"
+      echo "CONTENT_CHANGED=$content_changed"
+      echo "CONTENT_FILE_BYTES=$content_file_bytes"
+      echo "CONTENT_JITTER=$content_jitter"
+      echo "DOWNLOAD_LIMIT=$download_limit"
+      echo "DOWNLOAD_MBIT=$download_mbit"
     fi
   } >"$dir/meta.env"
   echo "[$test] phát từ $start_at trong $duration giây"
@@ -732,6 +849,19 @@ YAML
       echo "FAULT_END_MS=$fault_end"
       if [[ "$test" == network ]]; then echo "FAULT_RUN=cut"; echo "STEADY_RUN=steady"; fi
     } >>"$dir/meta.env"
+  fi
+  if [[ "$test" == content ]]; then
+    sleep_until $((start + content_quiet))
+    echo "[$test] server thấy $(content_page .released.loaded)/$agents Máy đang chạy $content_old; bấm Phát hành $content_new"
+    release_content "$content_new"
+    echo "RELEASE_AT_MS=$released_at" >>"$dir/meta.env"
+    local until_loaded=$((SECONDS + 600)) loaded=0
+    while ((SECONDS < until_loaded)); do
+      loaded="$(content_page .released.loaded)" || loaded=0
+      [[ "$loaded" != "$agents" ]] || break
+      sleep 2
+    done
+    echo "[$test] $loaded/$agents Máy đã nạp $content_new sau $((($(now_ms) - released_at) / 1000)) giây"
   fi
   if [[ "$test" == policy ]]; then
     change_policies "$start"
@@ -775,9 +905,10 @@ YAML
   touch "$stop_file"
   wait "$sampler_pid" 2>/dev/null || true
   sampler_pid=""
-  if [[ "$test" == download ]]; then
+  if [[ "$test" == download || "$test" == content ]]; then
     wait "$lag_pid" 2>/dev/null || true
     lag_pid=""
+    if [[ -n "$rollout_pid" ]]; then wait "$rollout_pid" 2>/dev/null || true; rollout_pid=""; fi
     # Số byte và gói tin rớt của từng hàng đợi, để thấy việc bóp đường ra có tác dụng thật.
     if ((download_mbit > 0)); then gateway_tc 'tc -s qdisc show' >"$dir/tc.txt" 2>&1 || true; fi
   fi
