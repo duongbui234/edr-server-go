@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiError, apiErrorMessage } from "../api";
 import { policyStateLabels, type GroupRef, type PolicyState } from "../groups/contracts";
 import { listLabels } from "../groups/list-policy";
 
@@ -64,7 +65,7 @@ const upgradeSchema = z.object({
   detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
   blocked: z.string().nullable(), // Vì sao server chưa cho cài; câu ở upgradeBlockedText.
   changed_at: time.nullable(), // null là Agent chưa bắt đầu việc nào với đích này.
-  retryable: z.boolean(), // Bấm Thử lại được.
+  retryable: z.boolean(), // Server sẽ nhận lần Thử lại; sai thì trang không có nút.
   downgrade_confirmed_at: time.nullable(), // Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi Cao hơn đích.
 });
 export type MachineUpgrade = z.infer<typeof upgradeSchema>;
@@ -255,6 +256,20 @@ const upgradeBlocks: Readonly<Record<string, string>> = {
 // Vì sao Máy đang chờ hay đang tải mà server chưa cho cài (06.21 mục 5.2). Mã chưa biết hiện nguyên.
 export function upgradeBlockedText(code: string): string {
   return upgradeBlocks[code] ?? code;
+}
+
+// Vì sao Thử lại không được (06.21 mục 12.4). Nút chỉ hiện khi bấm được, nên các mã này nghĩa là trang vừa cũ đi; trang tự đọc
+// lại chi tiết Máy sau đó.
+const retryRefusals: Readonly<Record<string, string>> = {
+  UPGRADE_NOT_FAILED: "Máy không còn lỗi ở phiên bản này: có người vừa bấm Thử lại, hoặc phiên bản đích vừa đổi.",
+  AGENT_VERSION_UNAVAILABLE: "Gói của phiên bản này không còn trong kho. Nhập lại gói hoặc chọn phiên bản khác cho nhóm.",
+  NOT_FOUND: "Không tìm thấy bản cài này nữa, hoặc Máy đã sang nhóm ngoài phạm vi của bạn.",
+};
+
+// Đổi lỗi của lần Thử lại thành câu cho người dùng. Không biết server đã ghi hay chưa thì nói bấm lại vẫn an toàn.
+export function upgradeRetryError(error: unknown): string {
+  if (!(error instanceof ApiError) || error.status >= 500) return "Chưa biết đã ghi lần thử lại hay chưa. Bấm lại vẫn an toàn.";
+  return retryRefusals[error.code] ?? apiErrorMessage(error);
 }
 
 // Nhóm đã đặt lịch đang có hiệu lực. Nhóm ngoài phạm vi thì không có tên để hiện (Đ13).

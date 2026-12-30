@@ -2516,6 +2516,56 @@ paths:
                 - $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/LifecycleUnavailable'
+  /machines/{machine_id}/agents/{agent_id}/retry-upgrade:
+    post:
+      summary: Thử lại việc nâng cấp Agent trên một Máy
+      description: Phase 6. 06.21 mục 9.4, 12.4. Chỉ Máy này tải lại; dùng được cả khi server đang ngừng phiên bản đó.
+      operationId: retryUpgrade
+      x-internal-rpc: RetryUpgrade
+      x-edr-action: agents.retry_upgrade
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/MachinePathID'
+      - $ref: '#/components/parameters/InstallationPathID'
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              additionalProperties: false
+              properties:
+                version: {type: string, description: Phiên bản Agent đích đang hiện ở trang Máy.}
+      responses:
+        '204':
+          description: Đã ghi lần thử lại. Máy về Đang chờ và tự tải theo giờ của nó.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có cặp Máy và bản cài này, bản cài đã kết thúc, hoặc Máy ở ngoài phạm vi nhóm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            UPGRADE_NOT_FAILED khi Máy không lỗi ở phiên bản này, hoặc phiên bản này không còn là đích;
+            AGENT_VERSION_UNAVAILABLE khi gói không còn trong kho.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /machines/{machine_id}/agents/{agent_id}/uninstall-codes:
     post:
       summary: Lấy một mã gỡ
@@ -5463,7 +5513,7 @@ components:
           enum: [halted, package_missing, restore_locked, null]
           description: Vì sao server chưa cho cài; chỉ có khi state là waiting hoặc downloading.
         changed_at: {type: [string, 'null'], format: date-time, description: Lần đổi trạng thái gần nhất; null khi Agent chưa bắt đầu.}
-        retryable: {type: boolean, description: Bấm Thử lại được.}
+        retryable: {type: boolean, description: 'Tuyến retry-upgrade sẽ nhận: Máy đang lỗi, hoặc đang chờ sau một lần thử mà phiên bản bị ngừng; và gói còn trong kho.'}
         downgrade_confirmed_at:
           type: [string, 'null']
           format: date-time

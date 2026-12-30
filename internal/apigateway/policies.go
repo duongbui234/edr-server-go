@@ -17,7 +17,7 @@ func WithAgentPolicies(client am.AgentPolicyServiceClient) Option {
 }
 
 // WithAgentUpgrades gắn client mTLS của đường phiên bản Agent (06.21 mục 12.3), chạy cùng cổng với phần quản trị. Không
-// gắn, hoặc gắn nil, thì GET /agent-versions trả 503.
+// gắn, hoặc gắn nil, thì GET /agent-versions và tuyến Thử lại trả 503.
 func WithAgentUpgrades(client am.AgentUpgradeServiceClient) Option {
 	return func(g *gateway) { g.upgrades = client }
 }
@@ -34,7 +34,19 @@ func (g *gateway) registerPolicies() {
 	g.protected(http.MethodGet, contract.PolicyVersionsPath, contract.PoliciesReadAction, g.withPolicies(g.listPolicyVersions))
 	g.protected(http.MethodGet, contract.PolicyVersionPath, contract.PoliciesReadAction, g.withPolicies(g.getPolicyVersion))
 	g.protected(http.MethodPost, contract.RestorePolicyPath, contract.PoliciesWriteAction, g.withPolicies(g.restorePolicyVersion))
-	g.protected(http.MethodGet, contract.AgentVersionsPath, updates.PackagesRead, g.listAgentVersions)
+	g.protected(http.MethodGet, contract.AgentVersionsPath, updates.PackagesRead, g.withUpgrades(g.listAgentVersions))
+	g.protected(http.MethodPost, contract.RetryUpgradePath, contract.RetryUpgradeAction, g.withUpgrades(g.retryUpgrade))
+}
+
+// withUpgrades như withPolicies, cho các tuyến phiên bản Agent.
+func (g *gateway) withUpgrades(handler protectedHandler) protectedHandler {
+	return func(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
+		if g.upgrades == nil {
+			writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+			return
+		}
+		handler(w, r, session, identity)
+	}
 }
 
 // withPolicies chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
@@ -65,4 +77,5 @@ var groupRefusals = map[string]string{
 
 	contract.AgentVersionUnavailable: "Phiên bản này không còn trong kho gói.",
 	contract.AgentVersionHalted:      "Server đang ngừng phiên bản này.",
+	contract.UpgradeNotFailed:        "Máy không còn lỗi ở phiên bản này.",
 }
