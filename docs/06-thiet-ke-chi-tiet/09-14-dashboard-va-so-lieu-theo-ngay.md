@@ -101,7 +101,7 @@ Không áp dụng thì là đạt: nhóm không đặt phiên bản đích, tổ
 Hai quy tắc bắt buộc với mọi câu dùng chuỗi này:
 
 - **Một mốc giờ.** Mọi phép so dùng `presence_clock.as_of`, là một giá trị truyền vào, không gọi `now()` ở từng tiêu chí. Khối trên trang ghi đúng giờ này.
-- **Tắt JIT và kế hoạch dùng chung** trong giao dịch đọc: `SET LOCAL jit = off` và `SET LOCAL plan_cache_mode = force_custom_plan`. JIT là việc PostgreSQL dịch câu truy vấn ra mã máy trước khi chạy. Câu này có hàng trăm biểu thức, nên riêng bước dịch mất khoảng 13 giây, trong khi chạy không dịch chỉ mất 0,3 giây (mục 18.2).
+- **Tắt JIT và kế hoạch dùng chung** trong giao dịch đọc: `SET LOCAL jit = off` và `SET LOCAL plan_cache_mode = force_custom_plan`. JIT là việc PostgreSQL dịch câu truy vấn ra mã máy trước khi chạy. Câu này có hàng trăm biểu thức, nên để JIT như mặc định thì mất 2,7 giây, tắt đi còn 0,3 giây (mục 18.2).
 
 ### 3.3 Đoạn bộ nhận diện, viết lại để chạy nhanh
 
@@ -257,8 +257,6 @@ GROUP BY GROUPING SETS ((), (version), (link), (upgrade_state), (content_state))
 
 ```sql
 -- +goose Up
-SET LOCAL lock_timeout = '5s'; -- Khoá ngoại và GRANT chạm bảng đang dùng: không chờ lâu làm nghẽn việc khác.
-
 -- Mỗi ngày một dòng: ngày đó đã có số liệu, ghi lúc nào, theo mốc nào (LLD 9.14 mục 5).
 CREATE TABLE compliance_day (
   day date PRIMARY KEY, -- Ngày theo giờ Việt Nam. Khoá này là thứ giữ cho mỗi ngày chỉ có một bản, dù nhiều tiến trình cùng ghi.
@@ -412,14 +410,14 @@ GROUP BY d.day, c.day ORDER BY d.day
 ```sql
 -- Mỗi giờ một lần. Tối đa 10 ngày một lượt để giao dịch ngắn. $1: giờ PostgreSQL.
 DELETE FROM compliance_day WHERE day IN (
-  SELECT day FROM compliance_day
-  WHERE day < ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - 365
-    -- Chỉ xoá khi hôm qua có số liệu. Đồng hồ nhảy tới một năm thì hôm qua trống, nên không mất lịch sử thật.
-    AND EXISTS (SELECT 1 FROM compliance_day y WHERE y.day = ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - 1)
+  SELECT t.day FROM compliance_day t
+  WHERE t.day < ($1::timestamptz AT TIME ZONE INTERVAL '+07:00')::date - 365
+    -- Chỉ xoá khi còn đủ 365 ngày mới hơn. Đồng hồ nhảy tới một năm thì mọi ngày đều "quá hạn", nhưng chỉ mất nhiều nhất bằng số ngày ghi sai.
+    AND (SELECT count(*) FROM compliance_day newer WHERE newer.day > t.day) >= 365
   ORDER BY day LIMIT 10);
 ```
 
-Service vừa dừng một ngày thì việc xoá đợi thêm một ngày. Không ai thấy khác, vì trang và báo cáo chỉ đọc tới 365 ngày.
+Trước câu này cũng có phép so hai đồng hồ như lượt ghi: lệch quá 2 phút thì bỏ lượt. Năm nào có 10 ngày trống thì 10 ngày cũ nhất được giữ thêm tới khi có số mới thay. Không ai thấy khác, vì trang và báo cáo chỉ đọc tới 365 ngày.
 
 ## 6. Hai khối về cảnh báo
 
@@ -528,6 +526,7 @@ SELECT status, severity_id, count(*) FROM (
 
 - Người có toàn bộ nhóm thì không có điều kiện phạm vi nào, như hiện nay `$1` là `true`.
 - **Đừng gộp lại thành một câu có tham số bật tắt**, kiểu `$1 OR a.alert_id IN (…)`: đã thử, câu chạy quá 2 phút chưa xong. PostgreSQL xét chữ `OR` trước khi biết `$1` là gì, nên không đổi được `IN` thành phép nối. Mã phải chọn câu theo loại người xem.
+- Câu đếm **còn tiếp diễn** và câu **Mới chờ lâu nhất** giữ `visibleAlert` như cũ: chúng đọc một chỉ mục nhỏ hoặc một trạng thái, nên không chậm.
 - Hai cách viết phải cho cùng kết quả; có bài so ở mục 14.
 
 ## 7. Mỗi con số dẫn tới danh sách nào
@@ -556,6 +555,21 @@ Quy tắc: danh sách mở ra dùng **cùng điều kiện SQL** với phép đ�
 - `compliance` không kèm `rule` là kết quả chung của Máy; kèm `rule` là kết quả của đúng tiêu chí đó. `rule` không kèm `compliance` thì 400.
 - Trang Máy có thêm cột **Đánh giá** (Đạt, Không đạt, Chưa biết) và ngăn chi tiết ghi từng tiêu chí với lý do, ví dụ "Không thấy từ 06/01, quá 7 ngày".
 - Điều kiện thêm vào câu của `ListMachines`: `($c = '' OR NOT $ended AND CASE $r WHEN '' THEN verdict.result WHEN 'protection' THEN rule.protection … END = $c)`. Máy đã kết thúc không có đánh giá.
+
+**Trang Máy chọn trang trước, đánh giá sau.** Đánh giá không có chỉ mục, nên ghép thẳng chuỗi mục 3.2 vào câu của `ListMachines` thì PostgreSQL đánh giá đủ 10.000 Máy rồi mới lấy 51 dòng: trang chậm từ 0,15 lên 0,62 giây ở mọi lượt mở, kể cả khi không ai lọc. Vì vậy khi bộ lọc không cần mảnh 4 tới 7 của chuỗi:
+
+```sql
+/* machinePresenceClock */, page AS MATERIALIZED ( -- 51 Máy của trang, bằng đúng câu đang có: cùng bộ lọc, cùng thứ tự, cùng mốc phân trang.
+  SELECT a.agent_id FROM agent a JOIN machine m USING (machine_id)
+  /* machineConnectionJoin, machinePolicyJoin, upgradeStateJoin */
+  WHERE /* điều kiện đang có */ ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id LIMIT $15
+)
+SELECT /* machineColumns */, verdict.result, rule.* FROM page JOIN agent a USING (agent_id) JOIN machine m USING (machine_id)
+/* chuỗi phép nối ở mục 3.2 */
+ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id -- Phép nối không giữ thứ tự của page.
+```
+
+Có lọc theo đánh giá, bộ nhận diện hoặc lớp bảo vệ thì buộc phải đánh giá trước, và dùng một câu (0,6 giây). Cả hai câu đều cần `SET LOCAL jit = off`; mã hiện nay chỉ đặt `plan_cache_mode`.
 
 ## 8. Mốc đánh giá Máy
 
@@ -592,6 +606,7 @@ WHERE revision = $8 RETURNING revision
 - Lưu mà không khác gì thì trả bản đang có, không tăng `revision`, không ghi kiểm toán.
 - Có hiệu lực ngay ở lần đọc kế tiếp của mọi nơi, vì không có gì được tính sẵn. Số liệu của ngày đã ghi không đổi.
 - Tiêu chí lớp bảo vệ không có mốc: tắt là vi phạm ngay (Q24).
+- Khôi phục từ bản sao thì `revision` lùi theo. Trang mở từ trước lúc khôi phục có thể trùng số và lưu đè lên mốc mới hơn. Chấp nhận, như `revision` của nhóm và của danh sách IoC: kiểm toán giữ đủ mốc cũ và mới, đổi lại được ngay.
 
 ## 9. Hợp đồng
 
@@ -709,7 +724,20 @@ message UpdateComplianceThresholdsRequest {
 message UpdateComplianceThresholdsResponse {
   ComplianceThresholds thresholds = 1;
 }
+```
 
+Thêm vào `agent_administration.proto` ([06.11](11-dang-ky-agent.md) giữ bản gốc). Đánh giá của một Máy nằm ở tệp này, không ở tệp mới, vì tệp mới đã `import` nó:
+
+```proto
+// Thêm vào message Machine:
+  MachineCompliance compliance = 15; // Vắng khi Máy chỉ còn lịch sử.
+
+// Thêm vào message ListMachinesRequest:
+  string compliance = 13; // ok, violated hoặc unknown; rỗng là không lọc.
+  string compliance_rule = 14; // Một tiêu chí: compliance áp cho đúng tiêu chí đó. Có mà thiếu compliance thì INVALID_ARGUMENT.
+  string agent_version = 15; // Đúng bằng phiên bản Agent khai; rỗng là không lọc.
+
+// Các khai báo mới:
 // Đánh giá của một Máy.
 message MachineCompliance {
   string result = 1; // ok, violated hoặc unknown.
@@ -720,18 +748,6 @@ message MachineRule {
   string rule = 1; // Như RuleCount.rule.
   string result = 2; // ok, violated hoặc unknown.
 }
-```
-
-`Machine` và `ListMachinesRequest` nằm ở `agent_administration.proto`. Tệp mới đã `import` tệp đó, nên hai message `MachineCompliance`, `MachineRule` phải đặt ở `agent_administration.proto` để không thành vòng; khối trên ghi chúng cho dễ đọc, lúc viết mã thì chuyển. Thêm vào `agent_administration.proto`:
-
-```proto
-// Thêm vào message Machine:
-  MachineCompliance compliance = 15; // Vắng khi Máy chỉ còn lịch sử.
-
-// Thêm vào message ListMachinesRequest:
-  string compliance = 13; // ok, violated hoặc unknown; rỗng là không lọc.
-  string compliance_rule = 14; // Một tiêu chí: compliance áp cho đúng tiêu chí đó. Có mà thiếu compliance thì INVALID_ARGUMENT.
-  string agent_version = 15; // Đúng bằng phiên bản Agent khai; rỗng là không lọc.
 ```
 
 `upgrade_state` nhận thêm giá trị `none`. Số 11 và 12 của `ListMachinesRequest`, 13 và 14 của `Machine` thuộc 06.20 và LLD 9.4.
@@ -811,7 +827,7 @@ message WaitingAlert {
 
 - `GET /machines` thêm `compliance`, `rule`, `agent_version` và giá trị `upgrade_state=none`; mỗi Máy thêm `compliance`.
 - `GET /alerts` thêm `object_type` (`hash`, `ip`, `account`) và `object`. `group_id` gửi thẳng sang Alert Management thay vì hỏi Agent Management trước.
-- Hàng chờ đầy thì 503 `DASHBOARD_BUSY` kèm `Retry-After: 5`. Không dùng 429: người gọi không làm gì quá tay.
+- Hàng chờ đầy, hoặc một người đã có bốn yêu cầu đang chạy hay đang chờ, thì 503 `DASHBOARD_BUSY`. Trang tự thử lại một lần sau 5 tới 10 giây chọn ngẫu nhiên, để các trình duyệt không cùng quay lại một lúc; vẫn bận thì đợi lượt làm mới kế tiếp.
 - Mỗi tuyến một lời gọi gRPC, hạn 5 giây. Gateway không gộp, không giữ lại kết quả nào.
 - 04.3 và ADR 0020 viết "API Gateway hỏi song song". Ở đây trình duyệt gọi song song bốn tuyến qua một kết nối HTTP/2, mỗi tuyến một service. Ý của quyết định giữ nguyên: mỗi service đếm phần của mình, một service dừng chỉ mất khối của nó (Đ6).
 
@@ -836,6 +852,7 @@ Thứ tự nâng cấp như mọi phase: Identity & Access, Agent Management, Al
 | Xem mốc đánh giá | Có | Có | Có | Không theo nhóm: mốc không chứa dữ liệu của nhóm nào | Không ghi |
 | Đổi mốc đánh giá | Có, khi có phạm vi toàn bộ | 403 | 403 | Toàn bộ | `compliance_thresholds.update`, mốc cũ và mới. Bị từ chối cũng ghi |
 
+- Các RPC mới vào danh sách danh tính được phép của hai service, chỉ cho API Gateway. Quên dòng này thì mọi lời gọi bị `PERMISSION_DENIED`. Report Service được thêm ở ticket 30.
 - Mọi câu đếm luôn có điều kiện phạm vi, kể cả cho người có mọi nhóm: không có nhánh nào để quên.
 - Người chỉ được cấp nhóm con thấy số của nhóm con, và trang không nói tổng của cả tổ chức. Tên nhóm cha hiện ở ô chọn nhóm theo quy tắc đang có của trang Nhóm.
 - Trang tự làm mới 403 thì dừng hỏi lại, để không ghi một dòng kiểm toán mỗi phút.
@@ -870,7 +887,7 @@ Mục mới **Dashboard** ở thanh điều hướng, đường dẫn `/dashboar
 | ClickHouse dừng | Không dùng tới | Không đổi |
 | PostgreSQL của một service dừng | Service đó trả 503. Số liệu theo ngày: lượt ghi hỏng, phút sau thử lại, ghi bù trong ngày | Như service đó dừng |
 | Câu đếm quá 5 giây | PostgreSQL huỷ câu, trả `DEADLINE_EXCEEDED` | Khối đó báo lỗi, có **Thử lại** |
-| Hơn hai câu đếm cùng lúc trên một service | Câu thứ ba xếp hàng trong hạn 5 giây; quá 20 câu đang chờ thì từ chối ngay | "Đang bận. Tự thử lại sau 5 giây" |
+| Hơn hai câu đếm cùng lúc trên một service | Câu thứ ba xếp hàng trong hạn 5 giây; quá 20 câu đang chờ thì từ chối ngay | "Đang bận. Sẽ tự thử lại" |
 | Nhóm đang chọn bị xoá | Đọc theo nhóm đã xoá: 0 Máy hiện tại, còn số liệu cũ và cảnh báo cũ | "Nhóm này đã bị xoá", vẫn xem được số cũ |
 | Chưa chép được cây nhóm lần nào | 503 `GROUP_TREE_NOT_READY` khi có chọn nhóm | "Chưa đọc được cây nhóm. Bỏ chọn nhóm để xem toàn bộ" |
 | Hai Administrator cùng đổi mốc | Người sau nhận 409 | Thấy mốc của người trước, chọn lại |
@@ -882,7 +899,7 @@ Mục mới **Dashboard** ở thanh điều hướng, đường dẫn `/dashboar
 
 Không có biến môi trường mới. Giờ ghi 03:00, 365 ngày, 100.000 cảnh báo, hai câu cùng lúc và hàng chờ 20 là hằng trong mã, đổi thì phải đo lại.
 
-**Giới hạn cùng lúc (Đ11).** Mỗi tiến trình có một bộ đếm hai chỗ cho các câu đếm của dashboard, riêng với danh sách và chi tiết. Nhóm kết nối tới PostgreSQL có 10 kết nối; hai chỗ để lại tám cho việc nhận tin của Agent. Việc ghi 03:00 không qua bộ đếm này.
+**Giới hạn cùng lúc (Đ11).** Mỗi tiến trình có một bộ đếm hai chỗ cho các câu đếm của dashboard, riêng với danh sách và chi tiết. Nhóm kết nối tới PostgreSQL có 10 kết nối; hai chỗ để lại tám cho việc nhận tin của Agent. Yêu cầu xếp hàng **trước** khi lấy kết nối. Mỗi người chỉ được bốn yêu cầu đang chạy hoặc đang chờ trên một tiến trình, đủ cho hai trang cùng làm mới; người mở hai mươi thẻ không chiếm hết hàng chờ của người khác. Việc ghi 03:00 không qua bộ đếm này.
 
 | Số đo | Loại, nhãn | Cần chú ý khi |
 | --- | --- | --- |
@@ -906,7 +923,7 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | 1 | Chuỗi mục 3.2 | Mỗi tiêu chí: ngay trước mốc, đúng mốc, ngay sau mốc một giây | Đạt, đạt, vi phạm | Đổi `>` thành `>=`: ca đúng mốc phải đỏ |
 | 2 | Như trên | Đủ mọi giá trị của `protection.state`, `ps.policy_state`, `content.state`, `up.state`, `va.blocked` | Đúng bảng mục 3.1 | Bỏ nhánh `no_content` |
 | 3 | Như trên | Máy vừa vi phạm vừa chưa biết; chỉ chưa biết; không gì cả | Không đạt; chưa biết; đạt | Đổi thứ tự hai nhánh của `verdict` |
-| 4 | Như trên | Agent Phase 1 không khai mục nào, đăng ký 200 ngày trước, vẫn online (Đ2 của bản cũ, mục 9.4) | Chưa biết, không phải không đạt | Bỏ nhánh `unknown` của quét |
+| 4 | Như trên | Agent Phase 1 không khai mục nào, đăng ký 200 ngày trước, vẫn online (mục 9.4) | Chưa biết, không phải không đạt | Bỏ nhánh `unknown` của quét |
 | 5 | Như trên | Phiên bản đích bị ngừng 10 ngày, rồi mở lại (Đ2) | Không vi phạm lúc ngừng; vi phạm 7 ngày sau khi mở | Bỏ `resumed.at` |
 | 6 | Như trên | Mỗi ngày một bộ nhận diện, Máy đứng yên 4 ngày; Máy luôn chậm 1 ngày (Đ3) | Vi phạm; đạt | Thay `lag.since` bằng `ref.effective_from` |
 | 7 | Mục 3.3 | 2.000 trạng thái sinh ngẫu nhiên, có lệnh rút, bản tạm dừng, dấu khác nhau | `content.state` bằng đúng câu cũ ở mọi Máy | Bỏ điều kiện `withdraw_above` |
@@ -917,18 +934,19 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | 12 | Như trên | Tổng số riêng của mọi nhóm so với dòng toàn bộ ở mục 4, có nhóm mồ côi và nhóm đã xoá còn Máy | Bằng nhau | Đổi `LEFT JOIN tree` thành `JOIN` |
 | 13 | Mục 5.4 | Dời "Kho" khỏi "Kế toán" rồi đọc lại; người chỉ có "Kế toán" | Số cũ không đổi; không gồm "Kho" | Dùng cây hiện tại thay cho `path` |
 | 14 | Như trên | Ngày thiếu, ngày có nhóm 0 Máy, hôm nay trước 03:00 | Ba kết quả khác nhau | Đọc `recorded_at` NULL thành 0 |
-| 15 | Mục 5.5 | Đồng hồ nhảy tới 400 ngày | Không xoá dòng nào | Bỏ điều kiện hôm qua |
+| 15 | Mục 5.5 | Đồng hồ nhảy tới 400 ngày, đứng ở đó ba ngày và ghi ba dòng | Mất nhiều nhất ba ngày cũ nhất | Bỏ điều kiện 365 ngày mới hơn: mất cả năm |
 | 16 | Mục 6.1 | Agent Management dừng, chọn nhóm cha (Đ7) | Hai khối và trang Cảnh báo đúng như lúc nó chạy | Gọi `ResolveGroupFilter` như cũ |
 | 17 | Mục 6.2 | Đối tượng có ở cảnh báo sai, ở nhóm khác, ở cảnh báo hệ thống không gắn Máy, khác hoa thường (Đ8) | Đúng số Máy, số cảnh báo; danh sách mở ra bằng số cảnh báo | Bộ lọc không nối `alert_agent` |
 | 18 | Như trên | 100.000 và 100.001 cảnh báo trong khoảng; dồn ở nhóm khác (Đ9) | Không cắt; cắt và `truncated`; nhóm này không bị cắt | Bỏ câu 2 |
 | 19 | Mục 6.3 | Cảnh báo Mới 20 ngày tuổi, chọn 24 giờ (Đ10) | Vẫn đứng đầu danh sách chờ | Thêm `from` vào câu |
 | 20 | Mục 6.4 | So hai cách đếm trên dữ liệu ngẫu nhiên có cảnh báo chung | Bằng nhau từng ô | Bỏ vế thứ hai |
 | 21 | Mục 8 | Hai người cùng đổi; giá trị ngoài giới hạn; Administrator một nhóm; kiểm toán hỏng | 409; 400; 403; không đổi | Bỏ `WHERE revision` |
-| 22 | Mục 13 | 30 yêu cầu cùng lúc trong khi Agent đang gửi tin (Đ11) | Nhiều nhất 2 câu chạy, 20 chờ, còn lại 503; việc nhận tin không chậm quá 20% | Bỏ bộ đếm |
+| 22 | Mục 13 | 30 người cùng hỏi trong khi Agent đang gửi tin; một người gửi 30 yêu cầu (Đ11) | Nhiều nhất 2 câu chạy, 20 chờ, còn lại 503, việc nhận tin không chậm quá 20%; người thứ hai vẫn được phục vụ | Bỏ bộ đếm; bỏ trần theo người |
 | 23 | Hiệu năng | 10.000 Máy, 1 triệu cảnh báo, 50 lượt mỗi tuyến (Đ1, Q35) | p95 dưới 2 giây; có trần 1 giây cho `summary` | Bỏ `OFFSET 0`, bật JIT |
 | 24 | REST và Console | Dừng lần lượt từng service ở bảng mục 12 (Đ6) | Chỉ khối của nó báo lỗi | — |
 | 25 | Console | Tự làm mới 40 phút không thao tác; thẻ ẩn | Phiên hết hạn đúng giờ; không gửi yêu cầu | — |
 | 26 | Nâng cấp | Gateway mới với Agent Management cũ, có `compliance=` | 503, không phải mọi Máy | — |
+| 27 | Mục 7, `ListMachines` | Đi hết các trang bằng câu chọn trang trước và bằng câu ghép thẳng, có Máy trùng tên | Cùng dòng, cùng thứ tự, cùng đánh giá | Bỏ `ORDER BY` ngoài cùng |
 
 ## 15. Tài liệu sửa sau khi duyệt
 
@@ -938,9 +956,10 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | [06.21](21-nang-cap-agent.md) | Mục 5.2: câu cuối về 7 ngày trỏ về mục 3.4, thêm mốc mở lại và mở khoá; `upgrade_state=none` |
 | [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) | Mục 24: bảng tiêu chí trỏ về mục 3.4 |
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Mục 23.4: trang Cảnh báo bung nhóm ở Alert Management; trang Sự kiện giữ cách cũ |
+| [06.11](11-dang-ky-agent.md) | Khối `agent_administration.proto`: các trường và message của mục 9.1 |
 | [06.19](19-alert-management.md) | Mục 6.2, 6.3, 9.1: bộ lọc đối tượng, `under_group_id`, hai RPC mới, cách đếm ở mục 6.4 |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Mục 1.2 và 3: sáu tuyến mới, hành động `compliance_thresholds.write`, tham số mới của hai danh sách |
-| [04.3](../03-kien-truc-backend.md) | Mục 9.12 bước 2, 11.5, 12.2, 18, cùng mã |
+| [04.3](../03-kien-truc-backend.md) | Mục 9.12 bước 2, 11.5, 12.2; dòng Hiện trạng của mục 9.14 và mục 18 khi có mã |
 | [GLOSSARY](../../GLOSSARY.md) | Thêm **Mốc đánh giá Máy**; **Số liệu theo ngày** nói rõ số riêng và đường đi |
 | `scripts/proto-sync.sh` | Khối `machine_compliance.proto` của mục 9.1 |
 | Ticket 26–29 | Yêu cầu mới ở mục 16 |
@@ -967,4 +986,78 @@ Bước 4 không phụ thuộc bước 3. Làm sớm thì có số liệu sớm:
 
 ## 18. Kiểm tra bản nháp
 
-CHỜ ĐIỀN
+Ngày 30/12/2026. SQL và Protobuf trích thẳng từ tài liệu này bằng một script rồi mới chạy, nên câu đã thử là đúng câu đang đọc. PostgreSQL 16.16 trong container tạm. Mọi câu đọc và ghi chạy bằng **role runtime**; migration chạy bằng role migration, sau 29 migration đang có của Agent Management, migration ở 06.20 mục 32 và ở LLD 9.4 mục 23.
+
+### 18.1 Đúng và sai
+
+"Đối chứng" là số lần cố ý sửa câu cho sai rồi chạy lại; lần nào bài cũng phải báo hỏng.
+
+| Phần | Đã chạy | Kết quả | Đối chứng |
+| --- | --- | --- | --- |
+| Migration mục 5.1 và 8 | Lên, xuống, lên lại; 12 thao tác theo quyền của role runtime; 5 dòng dữ liệu sai ràng buộc | Đạt. Role runtime không sửa được số đã ghi, không thêm hay xoá được dòng mốc | 1, bắt được |
+| Sáu tiêu chí (3.4) | Khoảng 50 ca: ngay trước, đúng và ngay sau từng mốc; Agent Phase 1; ngừng, mở lại, khoá phiên bản; phát hành mỗi ngày; tạm dừng; bản lỗi; bị rút | Đạt | 12, bắt được cả |
+| Đoạn bộ nhận diện (3.3) so với câu ở 06.20 mục 28 | 50 lượt, mỗi lượt 40 Máy và một lịch sử phát hành ngẫu nhiên | `content.state` trùng ở cả 2.000 Máy | 3, bắt được cả |
+| Con số và danh sách về Máy (4, 7) | 34 con số × 4 người xem: toàn bộ, chọn nhóm lớn, chỉ được cấp nửa số nhóm con, cả hai; 10.000 Máy | Không lệch số nào | 2, bắt được cả |
+| Trang Máy (7) | Câu chọn trang trước so với câu ghép thẳng, trang đầu | Cùng 51 dòng, từng cột | — |
+| Số liệu theo ngày (5) | Mọi dòng của bảng 5.3 trừ mất điện; 8 tiến trình cùng ghi; dời nhóm; người xem bị giới hạn; ngày thiếu; xoá sau 365 ngày | Đạt | 10, bắt được cả |
+| Bung nhóm (6.1) | 41 nhóm, có nhóm đã xoá; nhóm chưa kịp chép; cây hỏng có vòng | Đạt | 2, bắt được cả |
+| Đối tượng (6.2) và danh sách mở ra | 4.000 cảnh báo ngẫu nhiên, 3 bộ dữ liệu; 7 người xem × 5 cách chọn nhóm × 4 khoảng; so với phép đếm viết lại bằng Python | Đúng mười đối tượng, đúng số Máy, đúng số cảnh báo | 7, bắt được cả |
+| Trần 100.000 (6.2) | Trần thu nhỏ: thiếu một, vừa đủ, thừa một. Trên 1 triệu cảnh báo: trần thật giữ lại đúng 100.000, và 40 dòng xếp hạng đều bằng danh sách mở ra | Đạt | 3, bắt được cả |
+| Đếm hai vế (6.4) so với `visibleAlert` | 6 người bị giới hạn × 5 × 4, trên cùng 3 bộ dữ liệu, có cảnh báo chung và bản tin không ghi nhóm | Trùng từng ô | 3, bắt được cả |
+| Đổi mốc (8) | 12 người cùng lưu từ một `revision` | Đúng một người lưu được | 1: bỏ `WHERE revision` thì cả 12 lưu được |
+| Protobuf (9) | Ghép vào bản chép của `proto/`: `buf lint`, `buf build`, `buf breaking` so với `b1bfb87a` | Đạt | 1, bắt được |
+
+Ba lỗi của bản nháp do các bài này tìm ra, đã sửa ở trên:
+
+- Câu 1 của mục 5.2 lúc đầu chỉ so giờ ghi. Đồng hồ lùi về 09:00 của một ngày cũ thì nó xoá số đúng của ngày đó. Vì vậy có cột `seq`.
+- Lệnh xoá ở mục 5.5 lúc đầu chỉ đòi hôm qua có số liệu. Đồng hồ sai quá một ngày thì điều kiện đó đúng, và cả năm bị xoá.
+- Trang Máy ghép thẳng chuỗi đánh giá thì chậm gấp bốn ở mọi lượt mở (mục 7).
+
+### 18.2 Số đo
+
+**Điều kiện.** Máy phát triển i7-12700H, 20 luồng, 38 GB RAM, chạy chung với việc khác (tải 3–8 trong lúc đo). Container giới hạn 4 CPU và 4 GB RAM, cấu hình PostgreSQL mặc định (`shared_buffers` 128 MB, `work_mem` 4 MB), chỉ đổi `max_wal_size`. Agent Management: 10.000 Máy, thêm 1.500 bản cài đã kết thúc, 1.000 nhóm trong cây năm tầng, 400 lần phát hành bộ nhận diện. Alert Management: 1 triệu cảnh báo, **541.000 trong 30 ngày gần nhất**, nặng hơn nhiều so với rải đều một năm (82.000). Mỗi dòng là cả giao dịch đọc, 20 lượt ở phần Máy và 12 lượt ở phần cảnh báo.
+
+| Câu | Trường hợp | p50 | p95 |
+| --- | --- | --- | --- |
+| Đếm Máy (mục 4) | Toàn bộ | 0,38 giây | 0,54 giây |
+| | Toàn bộ, hai câu cùng lúc | 0,31 giây | 0,34 giây |
+| | Chọn một nhóm có 100 nhóm con | 0,16 giây | 0,18 giây |
+| | Ca xấu: mọi Máy ở bản cũ, 1.900 lần phát hành | 0,33 giây | 0,38 giây (chậm nhất) |
+| Trang Máy, 51 dòng (mục 7) | Như đang có, chưa có đánh giá | 0,15 giây | 0,16 giây |
+| | Chọn trang trước, có đánh giá | 0,16 giây | 0,26 giây |
+| | Ghép thẳng, hoặc lọc Không đạt | 0,61–0,62 giây | 0,67 giây |
+| Ghi một ngày (mục 5.2) | 1.000 nhóm | 0,24 giây | 0,28 giây (chậm nhất trong 5) |
+| Xu hướng (mục 5.4) | 30 ngày, toàn bộ; chọn nhóm lớn | 0,03; 0,08 giây | 0,05; 0,09 giây |
+| | 365 ngày, toàn bộ; chọn nhóm lớn | 0,10; 0,07 giây | 0,11; 0,08 giây |
+| Đối tượng (mục 6.2) | 24 giờ, toàn bộ | 0,32 giây | 1,80 giây: lượt đầu đọc từ đĩa |
+| | 7 ngày, toàn bộ | 1,17 giây | **2,64 giây**: lượt đầu đọc từ đĩa |
+| | 30 ngày, toàn bộ | 1,19 giây | 1,42 giây |
+| | 30 ngày, người được cấp 100 nhóm | 1,20 giây | 1,64 giây |
+| | Như trên, hai câu cùng lúc | 1,79 giây | **2,13 giây** |
+| | 30 ngày, người được cấp một nhóm nhỏ | 0,03 giây | 0,07 giây |
+| Tình hình xử lý (mục 6.3) | 30 ngày, toàn bộ | 0,17 giây | 0,18 giây |
+| | 30 ngày, người được cấp 100 nhóm | 0,84 giây | 0,92 giây |
+
+Hai chỗ **vượt 2 giây** của Q35 đều ở khối Đối tượng: khi dữ liệu chưa có trong bộ nhớ, và khi hai người cùng xem khoảng rộng nhất. Chưa sửa, vì bộ dữ liệu nặng gấp sáu lần mức rải đều và 128 MB bộ nhớ đệm là mức mặc định; khối vẫn xong trong hạn 5 giây. Ca kiểm 23 đo lại trên mã thật, với 50 lượt; vẫn vượt thì hạ trần xuống 50.000.
+
+Các cách viết đã thử và bỏ, để người sau không thử lại (đo trước đó, lúc tải 4–20):
+
+| Cách viết | Thời gian |
+| --- | --- |
+| Đếm Máy: ghép nguyên câu ở 06.20 mục 28, JIT mặc định | 10,5–19,6 giây |
+| Như trên, tắt JIT; thêm `OFFSET 0` | 1,5–1,9; 0,45–0,6 giây. Ca xấu: 2,6–3,3 giây vì `EXISTS` |
+| Đếm Máy: câu ở mục 3.3, để JIT mặc định | 2,7 giây |
+| Đối tượng: không có trần, 30 ngày | 5,1–5,2 giây, quá hạn |
+| Đối tượng: gộp tìm mốc cắt và xếp hạng vào một câu | 16–19 giây, vì PostgreSQL đoán sai số dòng |
+| Đếm cảnh báo: `$1 OR a.alert_id IN (…)` | Quá 2 phút, phải dừng |
+| Đếm cảnh báo: `visibleAlert` như đang có, 100 nhóm, 30 ngày | 2,0–2,1 giây; hai vế: 0,66 giây |
+
+Bảng `compliance_day_group` với 365 ngày × 1.000 nhóm có 365.000 dòng, 75 MB dữ liệu và 23 MB chỉ mục. Câu của Alert Management không cần tắt JIT: bật hay tắt đo như nhau.
+
+### 18.3 Chưa chạy
+
+- Mã Go, REST, Console: chưa có. Bộ đếm hai chỗ, trần theo người, phép so hai đồng hồ, kiểm toán và mọi chữ trên trang mới chỉ là thiết kế.
+- Mất điện giữa giao dịch (60 giây rồi nhả khoá) và nâng cấp từ bản cũ (mục 9.4): cần lab.
+- Dashboard ảnh hưởng thế nào tới việc nhận tin của Agent khi chạy cùng lúc (ca kiểm 22).
+- Trang Máy: so hai câu mới ở trang đầu, chưa đi hết các trang (ca kiểm 27).
+- Cây nhóm và kiểu người xem trong số đo là dữ liệu tự sinh, không phải của tổ chức thật.
