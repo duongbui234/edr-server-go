@@ -39,6 +39,8 @@ type LoadConfig struct {
 	// Download: cả nhóm cùng tải một gói giữa bài, ghi downloads.csv; nil thì
 	// không tải gì.
 	Download *LoadDownload
+	// Content: mọi Agent nhận và nạp bộ nhận diện như Agent thật, ghi content.csv; nil thì Agent không khai hỗ trợ.
+	Content *LoadRollout
 	// Agents: số Agent trong tiến trình, dương.
 	Agents int
 	// FirstIndex: chỉ số của Agent đầu; Agent i có tên Máy LOAD-NNN và tệp
@@ -183,6 +185,7 @@ type loadRun struct {
 	acks      []ackRow
 	policies  []policyRow
 	downloads []downloadRow // Mỗi Agent một dòng khi bài có Download.
+	contents  []contentRow  // Sự kiện bộ nhận diện của mọi Agent khi bài có Content.
 	// prober: vòng hỏi mẫu; nil khi không hỏi Event Search.
 	prober *sampleProber
 }
@@ -241,6 +244,13 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 			a.cfg.Files = &FileSupport{} // Để khai thêm ba mục về tệp; vòng gửi của bài tải không chạy khu cách ly.
 			a.cfg.policy = newPolicyAgent(a.cfg, a.st, newMachineTime(clock, a.cfg.Policy), nil)
 		}
+		if lc.Content != nil {
+			// Trước OpenSession: phiên đọc cfg.content và cfg.policy để khai hỗ trợ và nhận nội dung.
+			if err := run.openContent(ctx, a, *lc.Content, clock); err != nil {
+				return LoadSummary{}, fmt.Errorf("%s: mở bộ nhận diện: %w", a.hostname, err)
+			}
+			defer a.cfg.content.close() // Chạy sau stopContent bên dưới, vì defer đi ngược.
+		}
 		a.cfg.Hostname = a.hostname // Status cập nhật tên Máy theo Agent.
 		a.cfg.OnAck = run.onAck(a)
 		if watcher != nil {
@@ -248,6 +258,9 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		}
 		a.sender = newUplinkSender(a.cfg, a.id, a.st)
 	}
+	// Bộ nhận diện chạy từ trước khi mở phiên tới sau lần gửi cuối: bản cũ phải được nạp xong trong quãng làm nền.
+	stopContent := startContent(ctx, agents)
+	defer stopContent()
 	// Mở phiên đầu (gửi phần hàng đợi còn sót và một Status) trước giờ bắt
 	// đầu, để bắt tay TLS của mọi Agent không rơi vào thời gian đo.
 	if err := forEachLimited(ctx, agents, orDefault(lc.EnrollConcurrency, 16), func(a *loadAgent) error {
@@ -318,6 +331,7 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 	wg.Wait()
 	close(stopProbe)
 	<-probeDone
+	stopContent() // Trước khi đọc run.contents.
 
 	summary := LoadSummary{StartedAt: start, Pages: len(pages)}
 	var samples []probeSample
@@ -333,7 +347,7 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		summary.Agents = append(summary.Agents, res)
 	}
 	run.mu.Lock()
-	acks, policies, downloads := run.acks, run.policies, run.downloads
+	acks, policies, downloads, contents := run.acks, run.policies, run.downloads, run.contents
 	run.mu.Unlock()
 	summary.Acks, summary.Policies = len(acks), len(policies)
 	for _, row := range downloads {
@@ -342,6 +356,9 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		}
 	}
 	if err := writeLoadFiles(lc.Dir, summary.Agents, acks, samples, pages, policies, downloads); err != nil {
+		return summary, err
+	}
+	if err := writeContentEvents(lc.Dir, contents); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -652,15 +669,17 @@ func (a *loadAgent) enqueue(ctx context.Context, items [][]byte, times []time.Ti
 func (a *loadAgent) deliver(ctx context.Context, clock Clock, genDone <-chan struct{}, statusEvery time.Duration) error {
 	lastStatus := clock.Now() // Phiên đầu vừa gửi một Status.
 	for {
-		final := false
+		final, contentChanged := false, false
 		select {
+		case <-a.cfg.content.changes(): // Vừa nạp xong: gửi Status ngay như Hold. nil khi bài không có Content.
+			contentChanged = true
 		case <-a.notify:
 		case <-genDone:
 			final = true
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		withStatus := statusEvery > 0 && clock.Now().Sub(lastStatus) >= statusEvery
+		withStatus := contentChanged || (statusEvery > 0 && clock.Now().Sub(lastStatus) >= statusEvery)
 		if err := a.sender.send(ctx, withStatus); err != nil {
 			return err
 		}

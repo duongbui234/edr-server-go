@@ -48,6 +48,9 @@ type contentDisk struct {
 	saved []byte
 	// writeFile ghi trọn một tệp và đưa xuống đĩa; bài thử thay để đóng vai đĩa đầy.
 	writeFile func(name string, data []byte) error
+	// linkUnchanged: tệp không đổi được hard link thay vì chép. Chỉ bài tải "content" đặt, vì 100 Máy giả chung một đĩa và
+	// mỗi Máy giữ hai bản 300 MB là 60 GB. Agent thật phải chép (06.20 mục 24.3 bước 3): hỏng một tệp không được hỏng cả hai.
+	linkUnchanged bool
 }
 
 // openContentDisk mở thư mục bộ nhận diện cạnh stateFile, tạo nếu chưa có. Phía gọi gọi close. Trả lỗi của đĩa.
@@ -323,6 +326,12 @@ func (d *contentDisk) copyUnchanged(ctx context.Context, into contentRef, manife
 // copy chép tệp source thành name và đưa xuống đĩa; dở dang thì xoá bản chép. Nguồn không mở được thì thôi, không phải lỗi. Trả
 // lỗi khi đọc, ghi hỏng.
 func (d *contentDisk) copy(source, name string) error {
+	if d.linkUnchanged { // Bài tải: xem chú thích của trường.
+		if err := d.root.Link(source, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil // Nguồn vừa mất: bên tải sẽ tải tệp này.
+	}
 	in, err := d.root.Open(source)
 	if err != nil {
 		return nil //nolint:nilerr // Nguồn vừa mất: bên tải sẽ tải tệp này.
