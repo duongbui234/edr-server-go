@@ -20,6 +20,8 @@
 
 **Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: tự ngừng và cảnh báo (mục 9.2), Cho chạy tiếp (mục 9.3), danh sách Máy lỗi, khoá và mở khoá sau khôi phục (mục 4.2, 10.1), dọn mỗi ngày (mục 9.5), phần phiên bản của trang Gói cập nhật cùng dải và hộp mở khoá (mục 15), hai chỗ mở khoá của `lab-smoke`. Khối proto ở mục 12.3 gộp làm một, được `make proto-sync` so trọn. Sửa theo: Trạng thái, mục 9, 12.3, 20, việc mở 6; tuyến REST ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và OpenAPI nháp, giải quyết phần "Chưa sửa theo" của dòng đầu tiên. (2) `command restored` xoá luôn dấu xác nhận hạ, vì việc đó nằm trong cùng giao dịch với việc khoá (mục 10); ticket 14 chỉ còn bài thử với dấu do server ghi thật. Sửa theo: mục 20. (3) Đồng hồ 30 phút của mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, vì các việc đó không nói gì về chuyện Máy có vào được server không. Sửa theo: mục 9. (4) Còn một dấu khôi phục chưa khoá thì trang không hiện khoá nào và `UnlockAgentUpgrades` trả `UPGRADES_NOT_LOCKED`, kể cả khi bản sao có sẵn một dòng khoá chưa mở: `lock_id` của dòng đó sắp được thay. Sửa theo: mục 10.1. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026, Q46). (1) Nhận kết quả đo `Ack` p95 của ticket 11, giữ trần 32. Sửa theo: Việc còn mở dòng 1. Chưa sửa theo: không còn chỗ nào.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -1459,7 +1461,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 
 | # | Việc | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không. **Đã chốt một phần** (tự duyệt, 30/12/2026, ticket 11): giữ 32; `Ack` p95 đạt theo định nghĩa của Q33 ở cả bảy lượt. Còn mở: nền dính `RETRY_LATER` và máy đo dùng chung nên số đo chưa đủ nhạy với mức 20%. Đề xuất của người viết, chưa chốt: nhận kết quả này cho ticket 11, và lượt đo lại các ngưỡng Q35 của ticket 36 phải chạy trên máy rảnh | Q35, mục 11 | Người dùng | Ticket 36 |
+| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không. **Đã chốt một phần** (tự duyệt, 30/12/2026, ticket 11): giữ 32; `Ack` p95 đạt theo định nghĩa của Q33 ở cả bảy lượt. Còn mở: nền dính `RETRY_LATER` và máy đo dùng chung nên số đo chưa đủ nhạy với mức 20%. **Đã chốt** (người dùng, 30/12/2026, Q46): nhận kết quả này cho ticket 11; lượt đo lại các ngưỡng Q35 của ticket 36 phải chạy trên máy rảnh | Q35, mục 11 | Người dùng | Ticket 36 |
 | 2 | Khôi phục database về lúc đích còn **cao hơn** thì Máy lên lại bản vừa bị hạ. Có cần khoá mọi việc nâng cấp sau khôi phục cho tới khi Administrator xác nhận không | **Đã chốt** (người dùng, 30/12/2026, Q37): có khoá, thiết kế ở mục 10.1 | Người dùng | Ticket 13 |
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |

@@ -18,7 +18,7 @@
 - Bảy lượt đầy đủ (trần 16 hai lượt, 32 ba lượt, 64 hai lượt): Agent cuối tải xong sau 84–92 giây, không mất hay trùng sự kiện nào.
 - `Ack` p95 lúc cả nhóm tải bằng 0,09–1,06 lần lúc tải đều, tính từ lần gửi đầu của lô như Q33 định nghĩa.
 
-**Chưa chứng minh được:** dấu tích ở dòng `Ack` là theo đúng định nghĩa của ngưỡng, nhưng số đo chưa đủ nhạy. Lúc tải đều đã có 10–17% số lô phải chờ một giây vì `RETRY_LATER`, nên p95 của nền là khoảng chờ này. Chỉ tính lần gửi được nhận thì sáu trong bảy lượt chậm hơn quá 20%, trên một máy dùng chung mà hai quãng không tải gì cũng lệch nhau tới 2,9 lần. Người dùng quyết có nhận kết quả này không (06.21 việc mở 1).
+**Chưa chứng minh được:** dấu tích ở dòng `Ack` là theo đúng định nghĩa của ngưỡng, nhưng số đo chưa đủ nhạy. Lúc tải đều đã có 10–17% số lô phải chờ một giây vì `RETRY_LATER`, nên p95 của nền là khoảng chờ này. Chỉ tính lần gửi được nhận thì sáu trong bảy lượt chậm hơn quá 20%, trên một máy dùng chung mà hai quãng không tải gì cũng lệch nhau tới 2,9 lần. Người dùng quyết có nhận kết quả này không (06.21 việc mở 1). **Đã nhận** (người dùng, 30/12/2026, Q46).
 
 **Để lại cho [ticket 16](16-phat-hanh-bo-nhan-dien.md):** chỗ đếm nhận sẵn loại gói thứ hai. Tuyến `/pkg/content/` đã dùng chung trần với gói Agent và có chỗ riêng cho mỗi Agent, không phải sửa gì ở Gateway.
 
