@@ -67,6 +67,8 @@ type pushHandlers struct {
 	// upgradeAck: nhận trả lời của một UpgradeReport; nil thì bị bỏ. Không đi qua replies vì Agent hỏi việc nâng cấp trong lúc
 	// một lô khác đang chờ Ack.
 	upgradeAck func(*uplinkv1.UpgradeAck)
+	// contentAnswer: nhận trả lời của một ContentLoadRequest; nil thì bị bỏ. Không đi qua replies vì cùng lý do.
+	contentAnswer func(*uplinkv1.ContentLoadAnswer)
 }
 
 // startFrameReader chạy goroutine đọc của một phiên. Goroutine thoát khi
@@ -186,6 +188,12 @@ func (r *frameReader) route(f *uplinkv1.GatewayFrame) {
 			return
 		}
 		r.push.upgradeAck(body.UpgradeAck)
+	case *uplinkv1.GatewayFrame_ContentLoadAnswer:
+		if r.push.contentAnswer == nil {
+			r.drop(f)
+			return
+		}
+		r.push.contentAnswer(body.ContentLoadAnswer)
 	default:
 		// Loại frame bản này chưa biết: bỏ qua, phiên chạy tiếp.
 		r.drop(f)

@@ -257,16 +257,19 @@ func TestCrashListForgetsTheLowestVersion(t *testing.T) {
 func TestReenrollKeepsOrClearsMarks(t *testing.T) {
 	same, other := []byte("CA một"), []byte("CA hai")
 	before := contentLedger{
-		CA: same, Content: targetOf(t, v2, 600), Running: setOf(v3, 700), Previous: setOf(v2, 600), SeenMark: 900, Quarantined: 4,
+		AgentID: "cũ", CA: same, Content: targetOf(t, v2, 600), Running: setOf(v3, 700), Previous: setOf(v2, 600), SeenMark: 900, Quarantined: 4,
 		Withdrawals: []contentWithdrawal{{Above: "3.0.0", Mark: 900}}, Crashes: diedOf(v4),
 		Failure: &contentFailure{contentRef: v4, Mark: 800, Reason: contentCrash}, RunID: []byte("mã"), Stop: stoppedClean,
 	}
 	kept := before
-	kept.Quarantined = 0
-	require.Equal(t, kept, before.enrolled(same))
-	require.Equal(t, contentLedger{
-		CA: other, Running: setOf(v3, 0), Previous: setOf(v2, 0), Crashes: diedOf(v4), RunID: []byte("mã"), Stop: stoppedClean,
-	}, before.enrolled(other))
+	kept.AgentID, kept.Quarantined = "mới", 0
+	require.Equal(t, kept, before.enrolled("mới", same))
+	cleared := contentLedger{
+		AgentID: "mới", CA: other, Running: setOf(v3, 0), Previous: setOf(v2, 0), Crashes: diedOf(v4), RunID: []byte("mã"), Stop: stoppedClean,
+	}
+	require.Equal(t, cleared, before.enrolled("mới", other))
+	cleared.CA = nil
+	require.Equal(t, cleared, before.enrolled("mới", nil), "không biết CA thì coi là server khác: dấu cũ có thể che mất lệnh của server mới")
 	require.Equal(t, int64(700), before.Running.Mark)
 }
 

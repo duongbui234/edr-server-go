@@ -327,8 +327,12 @@ func (p *Program) switchSlot(trialID string) error {
 	return err
 }
 
+// contentRestartDelay: Windows chờ chừng này rồi bật lại dịch vụ vừa chết vì bộ nhận diện.
+const contentRestartDelay = 5 * time.Second
+
 // RunPrograms chạy Agent như một dịch vụ có bộ khởi động đứng trước: chọn ngăn, chạy chương trình, và khi chương trình báo
-// ErrRestartToUpgrade thì làm lại từ đầu trong cùng tiến trình (mục 8.5).
+// ErrRestartToUpgrade thì làm lại từ đầu trong cùng tiến trình (mục 8.5). Chương trình chết vì bộ nhận diện (ErrContentCrashed)
+// thì được bật lại sau contentRestartDelay, như Windows làm; Agent tự bỏ bản hỏng sau ba lần chết nên không lặp mãi.
 //
 // Tham số:
 //   - ctx:              huỷ thì chương trình phải dừng và trả về.
@@ -344,6 +348,15 @@ func RunPrograms(ctx context.Context, stateFile string, first packagecontract.Ve
 			return err
 		}
 		err = run(ctx, program)
+		if errors.Is(err, ErrContentCrashed) {
+			program.abandon()
+			select {
+			case <-ctx.Done():
+				return nil // Máy tắt trong lúc dịch vụ chưa kịp bật lại.
+			case <-time.After(contentRestartDelay):
+			}
+			continue
+		}
 		if errors.Is(err, ErrProgramDied) {
 			program.abandon()
 			return err
@@ -360,7 +373,7 @@ func RunPrograms(ctx context.Context, stateFile string, first packagecontract.Ve
 //
 // Trả như Hold, thêm ErrRestartToUpgrade khi vừa cài xong bản mới, và ErrProgramDied khi gói đóng vai tự tắt.
 func (p *Program) Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
-	cfg.Version = p.Version.String()
+	cfg.Version, cfg.onTrial = p.Version.String(), p.OnTrial()
 	switch p.behavior {
 	case behaviorCrash:
 		return ErrProgramDied

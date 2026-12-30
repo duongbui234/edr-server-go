@@ -193,3 +193,26 @@ func TestLabPackagesPlayBrokenPrograms(t *testing.T) {
 		})
 	}
 }
+
+// Chương trình chết vì bộ nhận diện thì được bật lại sau vài giây như Windows làm, và lần chạy thử thấy đó là một lần khởi động dở;
+// chết vì chính nó thì để phía gọi quyết định.
+func TestContentCrashRestartsTheProgram(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		var runs []time.Duration
+		err := RunPrograms(t.Context(), filepath.Join(t.TempDir(), "agent.db"), version100, func(context.Context, *Program) error {
+			if runs = append(runs, time.Since(began)); len(runs) < 3 {
+				return ErrContentCrashed
+			}
+			return ErrProgramDied
+		})
+		require.ErrorIs(t, err, ErrProgramDied)
+		require.Equal(t, []time.Duration{0, contentRestartDelay, 2 * contentRestartDelay}, runs)
+
+		ctx, stop := context.WithCancel(t.Context())
+		require.NoError(t, RunPrograms(ctx, filepath.Join(t.TempDir(), "agent.db"), version100, func(context.Context, *Program) error {
+			stop() // Máy tắt trong lúc dịch vụ chưa kịp bật lại.
+			return ErrContentCrashed
+		}))
+	})
+}

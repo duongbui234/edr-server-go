@@ -116,6 +116,10 @@ func newCommandRunner(cfg Config, st *State) *commandRunner {
 	if cfg.upgrader != nil {
 		r.saved = cfg.upgrader.wake
 	}
+	if cfg.content != nil && r.files != nil {
+		r.files.held = cfg.content.quarantined
+		cfg.content.attach(r.files)
+	}
 	return r
 }
 

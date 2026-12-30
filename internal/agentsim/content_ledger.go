@@ -121,7 +121,9 @@ type contentLedger struct {
 	Stop stopMarker `json:"stop"`
 	// Quarantined: số tệp đã cách ly từ lúc nạp R.
 	Quarantined uint32 `json:"quarantined"`
-	// CA: SHA-256 của chứng chỉ CA gốc lúc đăng ký, để biết đăng ký lại có phải với cùng server không.
+	// AgentID: bản cài mà sổ này đã theo. Khác danh tính đang dùng nghĩa là Máy vừa đăng ký lại.
+	AgentID string `json:"agent_id"`
+	// CA: SHA-256 của chứng chỉ CA gốc ở lần đăng ký đó, để biết đăng ký lại có phải với cùng server không. nil là không biết.
 	CA []byte `json:"ca,omitempty"`
 }
 
@@ -231,6 +233,14 @@ func (l contentLedger) absorb(target contentTarget) contentLedger {
 		l.Running = &running
 	}
 	return l
+}
+
+// runningRef trả gói R; giá trị rỗng khi không có.
+func (l contentLedger) runningRef() contentRef {
+	if l.Running == nil {
+		return contentRef{}
+	}
+	return l.Running.contentRef
 }
 
 // runs cho biết R là đúng gói ref.
@@ -414,14 +424,14 @@ func (l contentLedger) quiet(more time.Duration) contentLedger {
 	return l
 }
 
-// enrolled ghi việc Máy vừa đăng ký xong với server có CA gốc mang chuỗi băm ca (Đ37).
+// enrolled ghi việc Máy vừa có danh tính agentID, do server có CA gốc mang chuỗi băm ca cấp (Đ37). ca nil là không biết.
 //
 // Cùng server thì giữ nguyên sổ, trừ số tệp đã cách ly: dấu vẫn do server đó cấp nên vẫn so được. Server khác, hoặc sổ chưa
 // biết CA của lần trước, thì xoá mọi dấu, các lệnh rút, lần lỗi và nội dung; giữ bộ nhận diện và số lần chết, vì chúng nói về
 // gói và về Máy.
-func (l contentLedger) enrolled(ca []byte) contentLedger {
-	l.Quarantined = 0
-	if bytes.Equal(l.CA, ca) {
+func (l contentLedger) enrolled(agentID string, ca []byte) contentLedger {
+	l.AgentID, l.Quarantined = agentID, 0
+	if len(ca) > 0 && bytes.Equal(l.CA, ca) {
 		return l
 	}
 	l.CA, l.Content, l.Withdrawals, l.SeenMark, l.Failure = ca, nil, nil, 0, nil
