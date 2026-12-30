@@ -34,10 +34,13 @@ import (
 // này, nên ngưỡng này cũng là dung sai lệch đồng hồ giữa hai máy.
 const behindAfter = time.Minute
 
-// server trả lời API Gateway về luật (LLD 06.16 mục 10): kiểm người gọi và tham
-// số, đọc sổ khớp, đổi lỗi sang mã gRPC. Không có SQL ở đây.
+// server trả lời ba dịch vụ gRPC của Detection engine: luật và IoC (LLD 06.16 mục 10), gói luật cho Update Service và
+// gói luật cho API Gateway (mục 20 tới 24). Nó kiểm người gọi và tham số, gọi sổ khớp, đổi lỗi sang mã gRPC. Không có SQL
+// ở đây.
 type server struct {
 	dev1.UnimplementedDetectionEngineServiceServer
+	dev1.UnimplementedRulePackageServiceServer
+	dev1.UnimplementedRulePackageAdminServiceServer
 	book    *ledger.Ledger                                   // Nơi đọc và ghi luật, đọc tình trạng chạy.
 	audit   *audit.Recorder                                  // Ghi bằng chứng kiểm toán của mọi thay đổi luật.
 	horizon func(context.Context) (eventread.Horizon, error) // Đồng hồ kho, để biết luật có chậm lịch không.
@@ -46,11 +49,21 @@ type server struct {
 	// stixReading đúng khi đang có một lượt kiểm hay nhập tệp STIX. Mỗi lượt giữ cả tệp 16 MiB
 	// cùng mọi đối tượng của nó, nên chỉ cho một lượt một lúc để bộ nhớ có trần (Đ49).
 	stixReading atomic.Bool
-	applied     prometheus.Observer // edr_ioc_source_apply_seconds: thời gian một giao dịch giao danh sách nguồn.
+	timings     Timings // Nơi ghi thời gian của các giao dịch nặng.
+	// Hai chỗ đọc tệp rules.json (mục 20). Tách ra để người chỉ được xem không làm chậm việc nhận và áp dụng gói.
+	previewReader, writeReader fileReader
+	previewing                 userTurns // Ai đang có một lượt xem trước.
+}
+
+// Timings là các số đo thời gian mà cổng gRPC ghi. Bên gọi NewGRPCServer tạo và tự đăng ký chúng.
+type Timings struct {
+	SourceApply  prometheus.Observer // edr_ioc_source_apply_seconds: một giao dịch giao danh sách nguồn IoC.
+	PackageApply prometheus.Observer // edr_detection_rule_package_apply_seconds: một lần áp dụng gói luật.
 }
 
 // rpcPolicy là bảng quyền gọi của cổng gRPC: API Gateway gọi mọi RPC của trang Luật và trang IoC; Integration Service
-// chỉ gọi hai RPC danh sách của nguồn (06.17 mục 25.3). RPC thiếu trong bảng bị từ chối.
+// chỉ gọi hai RPC danh sách của nguồn (06.17 mục 25.3); Update Service chỉ gọi hai RPC giao gói luật. RPC thiếu trong
+// bảng bị từ chối.
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
 		dev1.DetectionEngineService_ListRules_FullMethodName:          {mtls.APIGateway}, // Danh sách luật.
@@ -76,6 +89,15 @@ func rpcPolicy() mtls.RPCPolicy {
 		// Integration Service không gọi được RPC nào khác: bị chiếm thì nó vẫn không nhập tệp hay thu hồi được.
 		dev1.DetectionEngineService_ApplySourceIocList_FullMethodName:  {mtls.IntegrationService}, // Giao danh sách của nguồn.
 		dev1.DetectionEngineService_DeleteSourceIocList_FullMethodName: {mtls.IntegrationService}, // Xoá danh sách của nguồn.
+
+		// Update Service giao gói nhưng không áp dụng được: áp dụng luôn cần một người đã xem trước.
+		dev1.RulePackageService_SyncRulePackages_FullMethodName: {mtls.UpdateService}, // Báo các gói còn trong kho.
+		dev1.RulePackageService_PutRulePackage_FullMethodName:   {mtls.UpdateService}, // Giao nội dung một gói.
+
+		dev1.RulePackageAdminService_ListRulePackages_FullMethodName:   {mtls.APIGateway}, // Các gói đang giữ.
+		dev1.RulePackageAdminService_PreviewRulePackage_FullMethodName: {mtls.APIGateway}, // Xem trước một gói.
+		dev1.RulePackageAdminService_ApplyRulePackage_FullMethodName:   {mtls.APIGateway}, // Áp dụng bản đã xem trước.
+		dev1.RulePackageAdminService_RemoveRulePackage_FullMethodName:  {mtls.APIGateway}, // Gỡ một gói.
 	}
 }
 
@@ -91,21 +113,27 @@ func rpcPolicy() mtls.RPCPolicy {
 //   - identity: chứng chỉ server của dịch vụ (cặp nhận lời gọi, không phải cặp
 //     dùng để gọi Agent Management) và Internal CA, từ mtls.Load.
 //   - log:      logger của tiến trình.
-//   - applied:  nơi ghi thời gian giao dịch giao danh sách nguồn (newSourceApplyDuration).
+//   - timings:  nơi ghi thời gian của các giao dịch nặng; cả hai trường đều phải có.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), now func() time.Time, identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger, applied prometheus.Observer) *grpc.Server {
+func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), now func() time.Time, identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger, timings Timings) *grpc.Server {
 	policy := rpcPolicy()
 	srv := grpc.NewServer(
 		// Từ chối danh tính khác ngay ở bước bắt tay.
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway, mtls.IntegrationService))),
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway, mtls.IntegrationService, mtls.UpdateService))),
 		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()), // Kiểm RPC luồng (ApplySourceIocList).
-		// Mặc định 4 MiB không chứa được tệp STIX 16 MiB; 1 MiB thêm cho các trường còn lại của
-		// ImportIocList. Chunk của lần giao danh sách nguồn (2.000 giá trị) nhỏ hơn nhiều.
-		grpc.MaxRecvMsgSize(contract.MaxStixFile+1<<20),
+		// Mặc định 4 MiB không chứa được tệp rules.json 20 MiB hay tệp STIX 16 MiB.
+		grpc.MaxRecvMsgSize(contract.MaxReceiveBytes),
 	)
-	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, now: now, log: log, applied: applied})
+	s := &server{
+		book: book, audit: recorder, horizon: horizon, now: now, log: log, timings: timings,
+		previewReader: newFileReader(), // Riêng cho xem trước.
+		writeReader:   newFileReader(), // Chung cho nhận gói và áp dụng.
+	}
+	dev1.RegisterDetectionEngineServiceServer(srv, s)
+	dev1.RegisterRulePackageServiceServer(srv, s)
+	dev1.RegisterRulePackageAdminServiceServer(srv, s)
 	return srv
 }
 

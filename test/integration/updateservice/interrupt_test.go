@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -50,15 +51,16 @@ const stepMark = "bước: "
 
 // childConfig là cấu hình của tiến trình con.
 type childConfig struct {
-	DSN      string // Database của lab, role runtime.
-	StoreDir string // Kho gói của lab.
-	KeysDir  string // Thư mục khoá của lab.
-	Identity string // Volume danh tính của Update Service.
-	Kill     int    // Chết ở bước thứ mấy, đếm từ 1; 0 là không chết.
+	DSN      string         // Database của lab, role runtime.
+	StoreDir string         // Kho gói của lab.
+	KeysDir  string         // Thư mục khoá của lab.
+	Identity string         // Volume danh tính của Update Service.
+	Kill     int            // Chết ở bước thứ mấy, đếm từ 1; 0 là không chết.
+	Catalog  catalogAddress // Agent Management mà dịch vụ báo; Address rỗng là không có.
 }
 
 // runChild chạy dịch vụ tới khi stdin đóng. In địa chỉ cổng gRPC ở dòng đầu của stdout; mỗi
-// dòng đọc được từ stdin là một lần nhờ soát kho, trả lời bằng một dòng. Trả mã thoát.
+// dòng đọc được từ stdin là một lần nhờ soát kho hoặc báo danh mục, trả lời bằng một dòng. Trả mã thoát.
 func runChild(raw string) int {
 	if err := serveChild(raw); err != nil {
 		fmt.Fprintln(os.Stderr, "tiến trình con:", err)
@@ -95,22 +97,34 @@ func serveChild(raw string) error {
 	if err != nil {
 		return err
 	}
-	importer, server, err := assembly{db: db, files: files, keysDir: cfg.KeysDir, identity: identity, minFree: minFree, now: time.Now,
-		log: slog.New(slog.NewTextHandler(os.Stderr, nil)), metrics: prometheus.NewRegistry()}.build()
+	parts := assembly{db: db, files: files, keysDir: cfg.KeysDir, identity: identity, minFree: minFree, now: time.Now,
+		log: slog.New(slog.NewTextHandler(os.Stderr, nil)), metrics: prometheus.NewRegistry()}
+	if cfg.Catalog.Address != "" {
+		if parts.catalog, err = cfg.Catalog.dial(); err != nil {
+			return err
+		}
+	}
+	service, err := parts.build()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background() // Tiến trình thoát là dừng mọi thứ.
-	go importer.Run(ctx)
-	<-importer.Ready()
+	go service.importer.Run(ctx)
+	<-service.importer.Ready()
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
-	go func() { _ = server.Serve(listener) }()
+	go func() { _ = service.server.Serve(listener) }()
 	fmt.Println(listener.Addr())
 	for asks := bufio.NewScanner(os.Stdin); asks.Scan(); {
-		if err := importer.Sweep(ctx); err != nil {
+		// Có Agent Management thì chạy trọn một lượt báo, trong đó có lượt soát. Vòng báo không tự chạy:
+		// số bước phải như nhau ở mọi lần chạy.
+		work := service.importer.Sweep
+		if parts.catalog != nil {
+			work = func(ctx context.Context) error { return service.catalog.Report(ctx, service.importer) }
+		}
+		if err := work(ctx); err != nil {
 			return err
 		}
 		fmt.Println("đã soát")
@@ -132,7 +146,7 @@ func (s *stage) runUntil(t *testing.T, kill int, drive func(i importer) error) e
 	t.Helper()
 	identity := identities(t)
 	config, err := json.Marshal(childConfig{DSN: dsnFor(s.database, "update_service_runtime"), StoreDir: s.storeDir, KeysDir: s.keysDir,
-		Identity: filepath.Join(identity, mtls.UpdateService), Kill: kill})
+		Identity: filepath.Join(identity, mtls.UpdateService), Kill: kill, Catalog: s.catalogAddress()})
 	require.NoError(t, err)
 	command := exec.CommandContext(t.Context(), os.Args[0]) // #nosec G204 -- chính tệp test đang chạy
 	// Mặc định tiến trình dựng với -race ngủ một giây trước khi thoát.
@@ -183,6 +197,24 @@ type stage struct {
 	want   map[string]string // Kho phải có đúng các tệp này khi xong.
 	poke   func()            // Nhờ dịch vụ xét lại ngay trong lúc chờ kiểm; nil thì chỉ chờ.
 	ids    []string          // Mã các gói của phần chuẩn bị, theo nghĩa riêng của từng câu chuyện.
+	host   *catalogHost      // Agent Management của câu chuyện; nil khi việc đó không cần nó.
+}
+
+// serving là cách chạy dịch vụ của câu chuyện trong tiến trình của test.
+func (s *stage) serving(t *testing.T) serving {
+	t.Helper()
+	if s.host == nil {
+		return serving{}
+	}
+	return serving{catalog: s.host.client(t), byHand: true}
+}
+
+// catalogAddress là cách tiến trình con gọi Agent Management của câu chuyện.
+func (s *stage) catalogAddress() catalogAddress {
+	if s.host == nil {
+		return catalogAddress{}
+	}
+	return s.host.address
 }
 
 // sender là người gửi của câu chuyện, gọi vào client.
@@ -481,7 +513,7 @@ func (st story) newStage(t *testing.T) *stage {
 // đổi gì.
 func (st story) settle(t *testing.T, s *stage) {
 	t.Helper()
-	service := s.start(t, serving{})
+	service := s.start(t, s.serving(t))
 	i := s.sender(service.client)
 	require.NoError(t, st.drive(t, i, s))
 	st.finish(t, service, i, s)
@@ -491,7 +523,7 @@ func (st story) settle(t *testing.T, s *stage) {
 func (st story) finish(t *testing.T, service *running, i importer, s *stage) {
 	t.Helper()
 	for range 2 {
-		service.sweep(t)
+		service.round(t)
 		tree := s.tree(t)
 		if _, compared := s.want["agent/1.0.0/package.manifest"]; !compared && len(s.want) > 0 {
 			delete(tree, "agent/1.0.0/package.manifest")
@@ -505,7 +537,7 @@ func (st story) finish(t *testing.T, service *running, i importer, s *stage) {
 // TestKilledServiceFinishesTheJobAfterRestart giết dịch vụ ở từng bước của từng câu chuyện.
 func TestKilledServiceFinishesTheJobAfterRestart(t *testing.T) {
 	t.Parallel()
-	for _, st := range stories() {
+	for _, st := range slices.Concat(stories(), revocationStories(), removalStories()) {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			run := func(t *testing.T, kill int) ending {
@@ -569,7 +601,7 @@ func TestFileDamagedWhileTheServiceIsDown(t *testing.T) {
 // PostgreSQL chưa nhận được COMMIT lẫn khi đã ghi xong. Dịch vụ không khởi động lại.
 func TestLostCommitAnswerDoesNotRepeatTheJob(t *testing.T) {
 	t.Parallel()
-	for _, st := range stories() {
+	for _, st := range slices.Concat(stories(), revocationStories(), removalStories()) {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			// run chạy trọn câu chuyện, đứt ở lần commit thứ n theo kiểu how. Trả số lần commit.
@@ -587,9 +619,17 @@ func TestLostCommitAnswerDoesNotRepeatTheJob(t *testing.T) {
 				})
 				require.NoError(t, err)
 				t.Cleanup(func() { _ = db.Close() })
-				service := s.start(t, serving{db: db})
+				run := s.serving(t)
+				run.db = db
+				service := s.start(t, run)
 				i := s.sender(service.client)
-				s.poke = func() { _ = service.importer.Sweep(t.Context()) } // Lượt gặp đúng lần đứt thì lỗi; lần sau làm lại.
+				s.poke = func() { // Lượt gặp đúng lần đứt thì lỗi; lần sau làm lại.
+					if s.host != nil {
+						_ = service.catalog.Report(t.Context(), service.importer)
+						return
+					}
+					_ = service.importer.Sweep(t.Context())
+				}
 				for attempt := 1; ; attempt++ {
 					err := st.drive(t, i, s)
 					if err == nil {
@@ -599,8 +639,10 @@ func TestLostCommitAnswerDoesNotRepeatTheJob(t *testing.T) {
 					require.Less(t, attempt, 3, "chỉ đứt một lần nên không được lỗi mãi")
 				}
 				s.poke()
+				// Lượt báo nào cũng ghi giờ báo được, nên các lượt của finish không thuộc câu chuyện nữa.
+				told := int(commits.Load())
 				st.finish(t, service, i, s)
-				return int(commits.Load())
+				return told
 			}
 			total := run(t, 0, noFault)
 			require.Positive(t, total)

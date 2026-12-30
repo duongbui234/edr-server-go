@@ -113,7 +113,10 @@ func newEngine(t *testing.T) *engine {
 	identity, err := mtls.Load(filepath.Join(serverPair, "ca.crt"), filepath.Join(serverPair, "tls.crt"), filepath.Join(serverPair, "tls.key"), mtls.DetectionEngine)
 	require.NoError(t, err)
 	server := detectionengine.NewGRPCServer(e.ledger, horizon, time.Now, identity, recorder, log,
-		prometheus.NewHistogram(prometheus.HistogramOpts{Name: "edr_ioc_source_apply_seconds"}))
+		detectionengine.Timings{
+			SourceApply:  prometheus.NewHistogram(prometheus.HistogramOpts{Name: "edr_ioc_source_apply_seconds"}),
+			PackageApply: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "edr_detection_rule_package_apply_seconds"}),
+		})
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	e.certs, e.addr = dir, listener.Addr().String()

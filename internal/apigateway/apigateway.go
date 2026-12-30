@@ -84,7 +84,7 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 }
 
 // DialDetectionEngine tạo kết nối tới Detection engine ở addr với danh tính API Gateway, hạn
-// ruleRPCTimeout cho mỗi lời gọi và hạn dài hơn cho lượt nhập IoC (longRPCs). Run và test
+// ruleRPCTimeout cho mỗi lời gọi và hạn dài hơn cho nhập IoC, xem trước và áp dụng gói luật (longRPCs). Run và test
 // tích hợp cùng dùng, để test đi qua đúng các hạn của bản chạy thật.
 func DialDetectionEngine(addr string, id *mtls.Identity) (*grpc.ClientConn, error) {
 	return dialInternal(addr, id, mtls.DetectionEngine, ruleRPCTimeout)
@@ -165,6 +165,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		emailRules = alertsv1.NewEmailRuleServiceClient(alertConn)
 	}
 	var detection dev1.DetectionEngineServiceClient
+	var rulePackageClient dev1.RulePackageAdminServiceClient // Cùng cổng và danh tính với luật.
 	if cfg.DetectionEngineAddr != "" {
 		detectionConn, err := DialDetectionEngine(cfg.DetectionEngineAddr, identity)
 		if err != nil {
@@ -172,6 +173,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 		defer func() { _ = detectionConn.Close() }()
 		detection = dev1.NewDetectionEngineServiceClient(detectionConn)
+		rulePackageClient = dev1.NewRulePackageAdminServiceClient(detectionConn)
 	}
 	// Dựng kết nối không nối ngay, nên Integration Service chưa chạy không làm Gateway hỏng
 	// lúc khởi động; lời gọi đầu tiên mới nối và lỗi thì tuyến trả 503.
@@ -205,7 +207,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentPolicies(am.NewAgentPolicyServiceClient(adminConn)),  // Như trên.
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
-		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection),
+		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection), WithRulePackages(rulePackageClient),
 		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient),
 		WithIocSourceAdmin(iocSourceClient), WithUpdateService(packageClient))
 	if err != nil {

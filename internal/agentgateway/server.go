@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -108,8 +109,8 @@ type Options struct {
 	// Revocations: danh sách thu hồi trong bộ nhớ (NewRevocationList); phía
 	// gọi chạy Run của nó. Phiên, tải gói và Enroll mang chứng chỉ tra ở đây.
 	Revocations *RevocationList
-	// Packages: thư mục gói mở bằng os.Root (Config.PackageDir), để phục vụ
-	// GET /pkg/agent/{version}/{file}. Phía gọi mở và đóng nó.
+	// Packages: kho gói mở bằng os.Root (Config.PackageDir), để phục vụ
+	// GET /pkg/<loại gói>/{version}/{file}. Phía gọi mở và đóng nó.
 	Packages *os.Root
 	// RawWriter: bộ ghi envelope lên agent.events.raw (06.1 "Trình tự ghi
 	// lô" bước 3). Bắt buộc: thiếu thì Gateway không có chỗ lưu bền lô trước
@@ -290,19 +291,27 @@ func NewServer(opts Options) *http.Server {
 
 // routeRequests phân luồng theo request (06.1, "Một cổng cho đăng ký, phiên
 // và tải gói"): gRPC (HTTP/2, content-type application/grpc) sang grpcSrv;
-// GET /pkg/agent/{version}/{file} sang packages; còn lại 404.
+// GET /pkg/<loại gói>/{version}/{file} sang packages; còn lại 404.
 //
 // Tham số:
 //   - grpcSrv:  gRPC server của cổng agent (Enroll, AgentSession), do NewServer tạo.
-//   - packages: handler tải gói.
+//   - packages: phần tải gói; mỗi loại gói Agent tải được có một tuyến.
 //
 // Trả handler gắn vào http.Server của cổng agent.
-func routeRequests(grpcSrv *grpc.Server, packages http.Handler) http.Handler {
+func routeRequests(grpcSrv *grpc.Server, packages *packageHandler) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(packagecontract.AgentServePattern, packages)
+	for _, kind := range packagecontract.ServedKinds() {
+		mux.Handle(packagecontract.ServePattern(kind), packages.serve(kind))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			grpcSrv.ServeHTTP(w, r)
+			return
+		}
+		// ServeMux trả lời đường dẫn có ".." hay "//" bằng một chuyển hướng tới dạng gọn.
+		// Không URL đúng nào của hợp đồng như vậy, nên trả 404 luôn.
+		if path.Clean(r.URL.Path) != r.URL.Path {
+			http.NotFound(w, r)
 			return
 		}
 		// ServeMux trả 404 cho đường dẫn khác, 405 cho phương thức khác GET/HEAD.

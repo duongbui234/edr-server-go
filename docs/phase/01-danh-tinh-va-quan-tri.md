@@ -139,7 +139,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm bên gửi, dữ li�
 69. [Hàng đợi SQLite](../../internal/agentsim/queue.go) đọc `Enqueue`, `pending` và `ack` để xác định phần dữ liệu còn phải gửi.
 70. [Phiên phía Agent](../../internal/agentsim/session.go) theo `OpenSession` và `Flush` từ mốc của Gateway tới lô kế tiếp.
 71. [Lệnh giữ phiên](../../internal/agentsim/cli.go) đọc `runSessionCommand` để biết vì sao chạy `session` gửi bù mà không tạo thêm bản ghi.
-72. [Tải tiếp gói](../../internal/agentsim/package.go) đọc `PackageClient` và `DownloadPackage` để tìm cấu hình proxy và vị trí bắt đầu của yêu cầu Range.
+72. [Tải tiếp gói](../../internal/agentsim/package.go) đọc `PackageClient` và `FetchPackage` để tìm cấu hình proxy và vị trí bắt đầu của yêu cầu Range.
 
 ### 3.5. Đọc bằng chứng và cách chạy
 

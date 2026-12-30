@@ -70,6 +70,10 @@ var (
 	fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
+// ValidPackageName cho biết name dùng làm tên gói luật được: chữ thường, số và dấu gạch ngang,
+// tối đa 64 ký tự. Mã luật trong rules.json cũng theo khuôn này (06.16 mục 18).
+func ValidPackageName(name string) bool { return packageNamePattern.MatchString(name) }
+
 // windowsDeviceNames là các tên Windows dành cho thiết bị. Mở "NUL" hay
 // "com1.txt" trên Windows là mở thiết bị chứ không phải tệp, nên Agent không ghi
 // được tệp mang tên đó. Tên viết hoa; so sau khi đổi hoa và bỏ đuôi.
@@ -214,7 +218,7 @@ func (m Manifest) checkNames() error {
 		}
 		return nil
 	}
-	if !packageNamePattern.MatchString(m.Name) {
+	if !ValidPackageName(m.Name) {
 		return reject(ReasonManifest, "name", "tên gói %q phải gồm 1 tới 64 chữ thường, số hoặc dấu gạch ngang, không bắt đầu bằng gạch ngang", m.Name)
 	}
 	// Byte không phải UTF-8 không ghi được vào manifest và vào PostgreSQL.

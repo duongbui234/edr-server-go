@@ -46,11 +46,12 @@ var errTargetTaken = errors.New("chỗ đích đang có một thư mục không 
 
 // Run đưa các lượt đã nhận đủ vào kho và soát kho, lần lượt, tới khi ctx bị huỷ. Chỉ một
 // goroutine chạy hàm này, một lần cho mỗi Importer: nó là nơi duy nhất đổi chỗ thư mục trong
-// kho, nên hai việc không bao giờ chen nhau.
+// kho, nên hai việc không bao giờ chen nhau. Ngoại lệ là dropDamaged của vòng báo gói luật: nó dời
+// một tệp hỏng, trong khoá kho.
 //
 // Lúc khởi động, tình trạng các gói được tính lại trước rồi mới đóng Ready. Sau đó lượt đang
 // chờ được xét mỗi khi có người đánh thức và mỗi 30 giây; kho được soát ngay, mỗi 60 giây và
-// mỗi khi có người gọi Sweep.
+// mỗi khi có người gọi Sweep; gói đang xoá được làm nốt khi vòng báo có câu trả lời (settleRemoval).
 func (i *Importer) Run(ctx context.Context) {
 	if err := i.start(ctx); err != nil && ctx.Err() == nil {
 		// Vẫn mở cổng: trang hiện tình trạng cũ thêm một lúc, còn hơn không vào được để xem.
@@ -60,17 +61,17 @@ func (i *Importer) Run(ctx context.Context) {
 	finishing, sweeping := time.NewTicker(finishInterval), time.NewTicker(sweepInterval)
 	defer finishing.Stop()
 	defer sweeping.Stop()
-	due := true            // Lượt này có soát kho không.
-	var asker chan<- error // Người đang chờ kết quả; nil khi lượt này chạy theo nhịp.
+	due := true    // Lượt này có soát kho không.
+	var job errand // Việc có người nhờ và đang chờ; rỗng khi lượt này chạy theo nhịp.
 	for {
-		err := i.pass(ctx, due)
-		if err != nil && ctx.Err() == nil { // Dịch vụ đang dừng thì mọi lỗi chỉ là do huỷ.
+		err := i.pass(ctx, due, job.removal)
+		switch {
+		case job.done != nil:
+			job.done <- err // Người nhờ ghi log. Có đệm nên không chờ, kể cả khi họ đã bỏ đi.
+		case err != nil && ctx.Err() == nil: // Dịch vụ đang dừng thì mọi lỗi chỉ là do huỷ.
 			i.log.ErrorContext(ctx, "chưa soát xong kho gói, sẽ thử lại", "after", sweepInterval, "err", err)
 		}
-		if asker != nil {
-			asker <- err // Có đệm nên không chờ, kể cả khi người hỏi đã bỏ đi.
-		}
-		due, asker = false, nil
+		due, job = false, errand{}
 		select {
 		case <-ctx.Done():
 			return
@@ -78,8 +79,8 @@ func (i *Importer) Run(ctx context.Context) {
 		case <-finishing.C:
 		case <-sweeping.C:
 			due = true
-		case asker = <-i.asks:
-			due = true
+		case job = <-i.asks:
+			due = job.removal == nil
 		}
 	}
 }
@@ -88,16 +89,27 @@ func (i *Importer) Run(ctx context.Context) {
 // kênh này rồi mới mở cổng gRPC, để trang không hiện "dùng được" cho gói đã mất tệp.
 func (i *Importer) Ready() <-chan struct{} { return i.ready }
 
-// Sweep nhờ goroutine Run xét lượt đang chờ và soát kho ngay, rồi chờ tới khi xong. Lượt báo
-// danh sách gói (ticket 07) gọi hàm này trước mỗi lần báo, để không báo gói đã mất tệp hay
-// thiếu gói còn tệp.
+// errand là một việc nhờ goroutine Run làm ngay.
+type errand struct {
+	removal *removal     // Câu trả lời cho một gói đang xoá; nil là nhờ soát kho.
+	done    chan<- error // Nơi nhận kết quả, đệm một phần tử.
+}
+
+// Sweep nhờ goroutine Run xét lượt đang chờ và soát kho ngay, rồi chờ tới khi xong. Vòng báo
+// (catalog_sync.go) gọi hàm này trước mỗi lần báo, để không báo gói đã mất tệp hay thiếu gói
+// còn tệp.
 //
 // Trả nil khi đã soát hết, kể cả khi có thư mục chưa xử lý được vì lỗi đĩa. Trả lỗi khi
 // PostgreSQL không trả lời, hoặc ctx bị huỷ trong lúc chờ.
-func (i *Importer) Sweep(ctx context.Context) error {
+func (i *Importer) Sweep(ctx context.Context) error { return i.ask(ctx, errand{}) }
+
+// ask gửi job cho goroutine Run rồi chờ kết quả. Trả lỗi của việc đó, hoặc của ctx khi bị huỷ trong
+// lúc chờ; khi đó việc vẫn có thể đã được làm.
+func (i *Importer) ask(ctx context.Context, job errand) error {
 	done := make(chan error, 1) // Đệm một: Run trả kết quả xong là đi tiếp.
+	job.done = done
 	select {
-	case i.asks <- done:
+	case i.asks <- job:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -110,25 +122,60 @@ func (i *Importer) Sweep(ctx context.Context) error {
 }
 
 // start là lượt soát trước khi mở cổng gRPC: tính lại tình trạng mọi gói, và dời khỏi chỗ
-// Agent tải mọi thư mục mà không khoá nào đang tin đã ký. Không băm gì, vì nhận lại vài GB có
-// thể lâu và dịch vụ chưa trả lời được ai trong lúc đó. Trả lỗi của PostgreSQL.
+// Agent tải mọi thư mục mà không khoá nào đang tin đã ký, kể cả gói của lượt đang dở. Đây là lúc
+// một khoá vừa bị gỡ có hiệu lực (06.20 mục 7.3). Không băm gì, vì nhận lại vài GB có thể lâu và
+// dịch vụ chưa trả lời được ai trong lúc đó. Trả lỗi của PostgreSQL.
 func (i *Importer) start(ctx context.Context) error {
-	var busy store.Dir
 	u, err := i.packages.verifying(ctx)
-	if err == nil {
-		busy = store.PackageDir(u.Kind, u.Name, u.Version)
-	} else if !errors.Is(err, errUploadNotFound) {
+	if errors.Is(err, errUploadNotFound) {
+		return i.sweep(ctx, "", false)
+	}
+	if err != nil {
 		return err
+	}
+	busy := u.home()
+	if why := i.revokedUpload(u); why != nil {
+		// Gói có thể đã tới chỗ Agent tải mà chưa kịp có dòng, nên không để tới lúc finish xét.
+		err := i.abandon(ctx, u.ID, why)
+		if err != nil && !settledAlone(err) {
+			return err
+		}
+		if err == nil {
+			busy = "" // Lượt đã kết thúc nên chỗ đích của nó được soát như mọi chỗ khác.
+		} else {
+			i.log.ErrorContext(ctx, "chưa bỏ được lượt tải lên có khoá ký đã gỡ, sẽ thử lại", "upload_id", u.ID, "err", err)
+		}
 	}
 	return i.sweep(ctx, busy, false)
 }
 
-// pass xét lượt đang chờ, nếu có, soát kho khi due, rồi đếm lại gói cho số đo.
+// revokedUpload trả lý do từ chối khi không khoá nào đang tin đã ký gói của lượt u đang chạy; nil
+// khi còn khoá, khi chưa nhận được phần đầu, hoặc khi không đọc được nó. Hai ca sau để bước xử lý
+// kế tiếp của lượt kết luận.
+func (i *Importer) revokedUpload(u upload) *packagecontract.RejectError {
+	dir := store.Staging(u.ID)
+	if u.State == uploadVerifying {
+		// Như storeUpload: không còn .staging tức là lần trước đã đổi chỗ xong.
+		if waiting, err := i.files.Exists(dir); err == nil && !waiting {
+			dir = u.home()
+		}
+	}
+	_, err := i.readPackage(dir, u)
+	rejected, _ := errors.AsType[*packagecontract.RejectError](err)
+	if !untrustedSigner(rejected) {
+		return nil
+	}
+	return rejected
+}
+
+// pass xét lượt đang chờ, nếu có, làm nốt việc xoá của removal khi khác nil, soát kho khi due, rồi
+// đếm lại gói cho số đo.
 //
 // Lượt đang chờ đứng trước: tiến trình trước có thể đã chết sau khi đổi chỗ, và gói ở chỗ đích
 // là của lượt đó chứ không phải thư mục lạ. Lượt đó chưa kết luận được thì chỉ ghi log, và kho
-// vẫn được soát trừ đúng chỗ đích của nó. Trả lỗi khi PostgreSQL không trả lời hoặc ctx bị huỷ.
-func (i *Importer) pass(ctx context.Context, due bool) error {
+// vẫn được soát trừ đúng chỗ đích của nó. Trả lỗi khi PostgreSQL không trả lời, ctx bị huỷ, hoặc
+// chưa làm nốt được việc xoá.
+func (i *Importer) pass(ctx context.Context, due bool, removal *removal) error {
 	var busy store.Dir // Chỗ đích của lượt chưa kết luận được; rỗng khi không có.
 	u, err := i.packages.verifying(ctx)
 	switch {
@@ -141,7 +188,12 @@ func (i *Importer) pass(ctx context.Context, due bool) error {
 				return ctx.Err() // Dịch vụ đang dừng. Lượt còn verifying nên lần khởi động sau làm tiếp.
 			}
 			i.log.ErrorContext(ctx, "chưa xét xong gói đang chờ vào kho, sẽ thử lại", "upload_id", u.ID, "after", finishInterval, "err", err)
-			busy = store.PackageDir(u.Kind, u.Name, u.Version)
+			busy = u.home()
+		}
+	}
+	if removal != nil {
+		if err := i.finishRemoval(ctx, *removal, busy); err != nil {
+			return err
 		}
 	}
 	if due {
@@ -246,7 +298,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 		}
 		// Kho có thể đã đổi từ lúc nhận phần đầu tiên, nên xét lại từ đầu. Chữ ký số vừa được
 		// kiểm ở readPackage bằng khoá đang tin; khoá không đổi khi dịch vụ đang chạy.
-		accepted, err := decide(ctx, tx, i.keys, p, true, true)
+		accepted, err := decide(ctx, tx, i.keys, p, true)
 		if err != nil {
 			return err
 		}
@@ -270,7 +322,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 		done, err = i.record(ctx, tx, current, p, accepted.Stored)
 		return err
 	}
-	err = i.packages.inStoreLock(ctx, commit)
+	err = i.inStoreLock(ctx, commit)
 	if errors.Is(err, errTargetTaken) {
 		// Có thể phải băm trọn thư mục đó, nên làm khi không giữ khoá kho. Chỉ một lần: lần sau
 		// chỗ đích vẫn bị chiếm thì swap dời nó đi mà không đọc gì.
@@ -278,7 +330,7 @@ func (i *Importer) storeUpload(ctx context.Context, u upload) error {
 			return err
 		}
 		examined, trash = true, nil
-		err = i.packages.inStoreLock(ctx, commit)
+		err = i.inStoreLock(ctx, commit)
 	}
 	if err != nil || done.State != uploadDone {
 		return err
@@ -402,11 +454,12 @@ func (i *Importer) addSignatures(dir store.Dir, base packagecontract.Header, p p
 // thì không làm gì. Trả *store.Error.
 func (i *Importer) moveOld(target store.Dir, old livePackage) error {
 	from := target
-	// Gói bị khoá nằm ở .locked; lúc đó thứ gì ở chỗ đích cũng không phải của nó.
-	switch locked, err := i.files.Exists(store.Locked(old.ID)); {
+	// Gói bị khoá nằm ở .locked; lúc đó thứ gì ở chỗ đích cũng không phải của nó, kể cả khi
+	// .locked đã mất thư mục đó.
+	switch shelved, err := i.files.Exists(store.Locked(old.ID)); {
 	case err != nil:
 		return err
-	case locked:
+	case shelved, old.condition() == stateLocked:
 		from = store.Locked(old.ID)
 	}
 	present, err := i.files.Exists(from)
@@ -463,14 +516,15 @@ func (i *Importer) record(ctx context.Context, tx *sql.Tx, u upload, p packageco
 	return u, saveUpload(ctx, tx, u)
 }
 
-// confirmStored xét lượt gửi lại đúng gói đang có trong kho, khi mới nhận phần đầu tiên
+// confirmStored xét lượt gửi lại đúng gói đang có trong kho, khi vừa nhận phần đầu tiên
 // (06.20 mục 6.3, "Kiểm lại trước khi nói đã có"). Tệp trong kho có thể đã hỏng mà cỡ không
 // đổi, nên băm lại chúng trước khi trả lời.
 //
-// Tệp còn tốt thì thêm chữ ký số mới nếu có và lượt done. Tệp hỏng thì dời riêng tệp đó, gói
-// thành missing, và lượt trở về nhận tiếp phần còn lại. Gói đã đổi trạng thái trong lúc băm
-// thì cũng nhận tiếp. Lỗi như storeUpload; đĩa lỗi khi đọc gói trong kho không phải là lỗi mà
-// là tệp hỏng.
+// Tệp còn tốt thì thêm chữ ký số mới nếu có và lượt done; thư mục đứng yên nên Agent đang tải
+// không thấy gì. Tệp hỏng thì dời riêng tệp đó, gói thành missing, và lượt được xử lý như một
+// gói mới: chưa nhận đủ thì nhận tiếp phần còn lại, đã đủ thì vào kho từ .staging. Gói đã đổi
+// trạng thái trong lúc băm thì cũng vậy. Lỗi như storeUpload; đĩa lỗi khi đọc gói trong kho
+// không phải là lỗi mà là tệp hỏng.
 func (i *Importer) confirmStored(ctx context.Context, u upload) error {
 	staging, target := store.Staging(u.ID), store.PackageDir(u.Kind, u.Name, u.Version)
 	p, err := i.readPackage(staging, u)
@@ -485,7 +539,7 @@ func (i *Importer) confirmStored(ctx context.Context, u upload) error {
 	i.metrics.verify.Observe(i.now().Sub(started).Seconds())
 	out := u
 	trash := store.Trash(uuid.New()) // Chỗ cất tệp hỏng, xoá hẳn sau commit.
-	err = i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err = i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		current, err := lockUpload(ctx, tx, u.ID)
 		if err != nil {
 			return err
@@ -564,6 +618,11 @@ func (i *Importer) confirm(ctx context.Context, tx *sql.Tx, u upload, target sto
 //
 // Đọc lỗi thì thử lại đủ số lần rồi coi tệp đó là hỏng. Chỉ trả lỗi khi ctx bị huỷ.
 func (i *Importer) damagedFile(ctx context.Context, target store.Dir, p packagecontract.Package) (string, error) {
+	// Gói vừa bị khoá lúc khởi động nên đã rời chỗ này, hoặc mất cả thư mục: thử lại không làm nó
+	// trở về, nên không chờ như khi đĩa lỗi.
+	if present, err := i.files.Exists(target); err == nil && !present {
+		return packagecontract.ManifestFileName, nil
+	}
 	err := i.retryDisk(ctx, func() error {
 		stored, err := i.files.Header(target)
 		if err != nil {
@@ -608,7 +667,7 @@ func (i *Importer) moveDamaged(target store.Dir, file string, to store.Dir) erro
 func (i *Importer) abandon(ctx context.Context, id uuid.UUID, why *packagecontract.RejectError) error {
 	var out upload
 	aside := store.Trash(uuid.New())
-	err := i.packages.inStoreLock(ctx, func(tx *sql.Tx) error {
+	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		u, err := lockUpload(ctx, tx, id)
 		if err != nil {
 			return err
@@ -686,7 +745,10 @@ func (i *Importer) withdraw(ctx context.Context, tx *sql.Tx, u upload, live *liv
 		return err
 	}
 	home := target
-	if live.State == stateLocked {
+	// Gói cũ có thể chỉ có chữ ký số của khoá vừa gỡ: trả nó về chỗ Agent tải thì Agent tải được
+	// cho tới khi lượt soát khoá nó. Không đọc được phần đầu thì revoked xét theo dòng.
+	old, _ := i.search(live.ManifestSHA256, store.Trash(live.ID))
+	if live.condition() == stateLocked || i.revoked(*live, old) {
 		home = store.Locked(live.ID)
 	}
 	err = i.files.Move(store.Trash(live.ID), home)

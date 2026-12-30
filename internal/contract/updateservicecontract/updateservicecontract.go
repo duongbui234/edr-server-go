@@ -10,6 +10,8 @@ import (
 const (
 	// PackagesPath: tuyến REST đọc kho gói cập nhật (GET), chuyển sang ListPackages.
 	PackagesPath = "/api/v1/packages"
+	// PackagePath: xoá một gói (DELETE), chuyển sang RemovePackage.
+	PackagePath = PackagesPath + "/{package_id}"
 	// PackageUploadsPath: tuyến REST mở một lượt tải lên (POST), chuyển sang BeginUpload.
 	PackageUploadsPath = "/api/v1/package-uploads"
 	// PackageUploadPath: xem tiến độ một lượt (GET), chuyển sang GetUpload.
@@ -86,6 +88,17 @@ const (
 	ReasonStoreFull = "PACKAGE_STORE_FULL"
 )
 
+// Nhóm thứ ba là vì sao một gói không xoá được. Là reason của lỗi gRPC và REST, và cũng nằm trong cột
+// package.remove_error vì kết quả có thể tới sau khi yêu cầu xoá đã xong.
+const (
+	// ReasonPackageInUse: Agent Management trả lời gói đang được dùng, ví dụ đang là phiên bản đích.
+	ReasonPackageInUse = "PACKAGE_IN_USE"
+	// ReasonCatalogRejected: Agent Management không hiểu yêu cầu. Hai dịch vụ lệch bản; gọi lại cũng vậy.
+	ReasonCatalogRejected = "CATALOG_REJECTED"
+	// ReasonRemoveUnsupported: gói luật không xoá được từ trang này.
+	ReasonRemoveUnsupported = "PACKAGE_REMOVE_UNSUPPORTED"
+)
+
 // kindNames là tên loại gói ở REST: đúng tên loại trong gói và tên thư mục khoá, để người
 // vận hành thấy trên trang chữ nào thì tìm thư mục tên đó.
 var kindNames = map[updatev1.StoredPackageKind]string{
@@ -110,6 +123,33 @@ var stateNames = map[updatev1.PackageState]string{
 // StateName đổi tình trạng gói sang tên ở REST. Trả chuỗi rỗng khi giá trị là UNSPECIFIED
 // hoặc ngoài enum.
 func StateName(state updatev1.PackageState) string { return stateNames[state] }
+
+// useNames là tên ở REST của việc mà gói đang được dùng, trùng chữ với cột package.uses.
+var useNames = map[updatev1.PackageUseKind]string{
+	updatev1.PackageUseKind_PACKAGE_USE_KIND_UNSPECIFIED: "unknown",  // Việc mà bản này chưa biết: vẫn phải hiện là đang dùng.
+	updatev1.PackageUseKind_PACKAGE_USE_KIND_TARGET:      "target",   // Phiên bản đích của một nhóm.
+	updatev1.PackageUseKind_PACKAGE_USE_KIND_RELEASED:    "released", // Bộ nhận diện đang phát hành.
+	updatev1.PackageUseKind_PACKAGE_USE_KIND_TRIAL:       "trial",    // Đang thử hoặc đang bị giữ lại.
+	updatev1.PackageUseKind_PACKAGE_USE_KIND_PREVIOUS:    "previous", // Bản trước, để quay lại.
+}
+
+// UseName đổi việc đang dùng gói sang tên ở REST và trong database. Giá trị ngoài enum thành "unknown".
+func UseName(use updatev1.PackageUseKind) string {
+	if name, ok := useNames[use]; ok {
+		return name
+	}
+	return useNames[updatev1.PackageUseKind_PACKAGE_USE_KIND_UNSPECIFIED]
+}
+
+// PackageUse đổi tên trong database sang giá trị của hợp đồng; tên lạ thành UNSPECIFIED.
+func PackageUse(name string) updatev1.PackageUseKind {
+	for use, candidate := range useNames {
+		if candidate == name {
+			return use
+		}
+	}
+	return updatev1.PackageUseKind_PACKAGE_USE_KIND_UNSPECIFIED
+}
 
 // uploadStateNames là tên tình trạng lượt tải lên ở REST, trùng chữ với cột
 // package_upload.state.

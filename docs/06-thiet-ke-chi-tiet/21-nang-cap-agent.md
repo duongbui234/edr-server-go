@@ -3,10 +3,10 @@
 | Thuộc tính | Giá trị |
 | --- | --- |
 | Trạng thái | Đã duyệt (tự duyệt, 30/12/2026), chưa có mã. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.49, mục 9.5, 11.2, 11.3, 11.6, 16 |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.52, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
-**Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.49, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
+**Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.52, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1394,7 +1394,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 
 Ngày 30/12/2026, bằng container tạm. SQL và Protobuf trích thẳng từ tài liệu này.
 
-- **SQL, PostgreSQL 16.16.** Chạy 27 migration đang có, bảng `package_catalog` của 06.20, rồi migration ở mục 14: lên, xuống, lên lại. 58 ca ràng buộc và quyền chạy bằng role runtime đều đạt.
+- **SQL, PostgreSQL 16.16.** Chạy 28 migration đang có, gồm `package_catalog` của 06.20, rồi migration ở mục 14: lên, xuống, lên lại. 58 ca ràng buộc và quyền chạy bằng role runtime đều đạt.
 - **Nội dung ghép trong SQL (mục 4.2).** Bốn tổ hợp có hoặc không có xác nhận và thử lại, giải mã bằng descriptor của chính các khối Protobuf trên: giống hệt mã hoá một lần. 11 ca điều kiện đạt: xác nhận áp dụng được; vào nhóm và đăng ký sau xác nhận; dấu ở tương lai; gói không còn; đang ngừng; thử lại trước và sau khi ngừng; bỏ đích; chưa từng có quyết định; nhóm thiếu dòng.
 - **Tự ngừng (mục 9.2).** 11 ca ngưỡng đạt, gồm lỗi không `counted` và Máy đã kết thúc. 100 lượt hai vòng quét cùng lúc: luôn đúng một dòng. 200 lượt chạy tiếp cùng lúc với vòng quét: không lần nào bị ngừng lại; bỏ khoá chung thì hơn 170 lần bị ngừng lại bằng số cũ.
 - **Im lặng rồi chạy tiếp (mục 7.2, 9.3).** Chín Máy im lặng, phiên bản bị ngừng, Máy thứ mười im lặng sau đó, rồi Cho chạy tiếp: không Máy nào được tải lại, bấm Thử lại thì được; luật ở vòng bốn cho cả mười tải lại. Im lặng mà phiên bản chưa từng bị ngừng: được tải. Xin tải đúng lúc Cho chạy tiếp, 200 lượt: không lọt lượt nào.

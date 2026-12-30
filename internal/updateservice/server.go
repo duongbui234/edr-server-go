@@ -29,6 +29,8 @@ type ServerOptions struct {
 	Log          *slog.Logger                // Ghi chi tiết lỗi, vì phản hồi gRPC chỉ mang câu chung.
 	TrustedKeys  packagecontract.TrustedKeys // Khoá đọc lúc khởi động.
 	MinFreeBytes uint64                      // Chỗ phải còn trống sau khi nhập gói.
+	Rules        *RuleSync                   // Vòng báo cho Detection engine: trang cảnh báo khi quá lâu chưa báo được.
+	Catalog      *CatalogSync                // Vòng báo cho Agent Management: trang cảnh báo khi quá lâu chưa báo được.
 }
 
 // server là cổng gRPC của Update Service (06.20 mục 9.2): kiểm người gọi, đọc hai kho và
@@ -41,6 +43,8 @@ type server struct {
 	log      *slog.Logger            // Log của tiến trình.
 	keys     []*updatev1.TrustedKeys // Phần khoá của câu trả lời, dựng một lần vì khoá không đổi khi đang chạy.
 	minFree  uint64                  // Chỗ phải còn trống.
+	rules    *RuleSync               // Vòng báo cho Detection engine.
+	catalog  *CatalogSync            // Vòng báo cho Agent Management.
 }
 
 // newServer dựng phần xử lý RPC trên hai kho.
@@ -52,14 +56,15 @@ func newServer(packages *Packages, files *store.Store, importer *Importer, optio
 		log:      options.Log,                             // Chi tiết lỗi chỉ ghi ở đây, không trả cho người gọi.
 		keys:     trustedKeysMessage(options.TrustedKeys), // Dùng lại cho mọi lời gọi; không ai sửa sau đó.
 		minFree:  options.MinFreeBytes,                    // Trang ghi cạnh chỗ trống.
+		rules:    options.Rules,                           // Chỉ hỏi Overdue.
+		catalog:  options.Catalog,                         // Chỉ hỏi Overdue.
 	}
 }
 
 // ListPackages trả kho gói, khoá đang tin và chỗ trống cho trang Gói cập nhật. Cả ba vai
 // trò được xem: câu trả lời không có tên nhóm hay Máy nào.
 //
-// Lượt tải lên chỉ trả cho người nhập được gói. Chưa có tình trạng ở Detection engine và giờ
-// báo cho hai bên nhận: các trường đó để trống tới khi có phần ghi chúng (ticket 07 và 22).
+// Lượt tải lên chỉ trả cho người nhập được gói.
 //
 // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được một
 // trong hai kho.
@@ -77,11 +82,30 @@ func (s *server) ListPackages(ctx context.Context, req *updatev1.ListPackagesReq
 		s.log.ErrorContext(ctx, "đọc chỗ trống của kho gói", "request_id", req.GetRequestId(), "err", err)
 		return nil, status.Error(codes.Unavailable, "chưa đọc được kho gói")
 	}
+	// Hai giờ báo đọc từ database để còn sau khi dịch vụ khởi động lại; quá hạn hay chưa thì hai vòng báo tự tính.
+	rulesSynced, err := s.packages.syncedAt(ctx, receiverDetectionEngine)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc giờ báo danh sách gói luật", "request_id", req.GetRequestId(), "err", err)
+		return nil, status.Error(codes.Unavailable, "chưa đọc được kho gói")
+	}
+	catalogSynced, err := s.packages.syncedAt(ctx, receiverAgentManagement)
+	if err != nil {
+		s.log.ErrorContext(ctx, "đọc giờ báo danh sách gói", "request_id", req.GetRequestId(), "err", err)
+		return nil, status.Error(codes.Unavailable, "chưa đọc được kho gói")
+	}
 	out := &updatev1.ListPackagesResponse{
-		TrustedKeys:   s.keys,                        // Đủ ba loại, kể cả loại chưa có khoá.
-		FreeBytes:     free,                          // Chỗ trống lúc này.
-		MinFreeBytes:  s.minFree,                     // Để người dùng biết còn nhập được bao nhiêu.
-		ServerVersion: packagecontract.ServerVersion, // Để người dùng đối chiếu với min_server_version của gói (06.20 mục 4.4).
+		TrustedKeys:    s.keys,                        // Đủ ba loại, kể cả loại chưa có khoá.
+		FreeBytes:      free,                          // Chỗ trống lúc này.
+		MinFreeBytes:   s.minFree,                     // Để người dùng biết còn nhập được bao nhiêu.
+		ServerVersion:  packagecontract.ServerVersion, // Để người dùng đối chiếu với min_server_version của gói (06.20 mục 4.4).
+		RulesOverdue:   s.rules.Overdue(),             // Gói luật mới nhập có thể chưa xem trước được.
+		CatalogOverdue: s.catalog.Overdue(),           // Gói mới nhập có thể chưa chọn làm đích được.
+	}
+	if rulesSynced.Valid {
+		out.RulesSyncedAt = timestamppb.New(rulesSynced.V)
+	}
+	if catalogSynced.Valid {
+		out.CatalogSyncedAt = timestamppb.New(catalogSynced.V)
 	}
 	for _, p := range stored {
 		out.Packages = append(out.Packages, packageMessage(p))
@@ -186,6 +210,28 @@ func (s *server) CancelUpload(ctx context.Context, req *updatev1.CancelUploadReq
 	return &updatev1.CancelUploadResponse{Upload: u.message()}, nil
 }
 
+// RemovePackage xoá một gói cho Administrator có phạm vi toàn bộ nhóm và chờ kết quả một lúc ngắn. Chưa có
+// kết quả thì trả pending, và việc xoá tự làm tiếp. Lỗi như ghi ở package_admin.proto.
+func (s *server) RemovePackage(ctx context.Context, req *updatev1.RemovePackageRequest) (*updatev1.RemovePackageResponse, error) {
+	request := requestID(req.GetRequestId())
+	who, err := s.requireImporter(ctx, req.GetActor(), request, auditRemove, req.GetPackageId())
+	if err != nil {
+		return nil, err
+	}
+	id, err := uuid.Parse(req.GetPackageId())
+	if err != nil {
+		return nil, s.importError(ctx, "xoá gói", request, errPackageNotFound)
+	}
+	if err := s.importer.remove(ctx, who, request, id); err != nil {
+		return nil, s.importError(ctx, "xoá gói", request, err)
+	}
+	pending, err := s.importer.awaitRemoval(ctx, id)
+	if err != nil {
+		return nil, s.importError(ctx, "chờ kết quả xoá gói", request, err)
+	}
+	return &updatev1.RemovePackageResponse{Pending: pending}, nil
+}
+
 // uploadID đọc mã lượt tải lên. Sai khuôn thì trả NOT_FOUND như mã không có thật.
 func uploadID(value string) (uuid.UUID, error) {
 	id, err := uuid.Parse(value)
@@ -213,6 +259,8 @@ func (s *server) importError(ctx context.Context, op string, request uuid.UUID, 
 	switch {
 	case errors.Is(err, errUploadNotFound):
 		return status.Error(codes.NotFound, errUploadNotFound.Error())
+	case errors.Is(err, errPackageNotFound):
+		return status.Error(codes.NotFound, errPackageNotFound.Error())
 	case errors.Is(err, errNotCreator):
 		return rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, errNotCreator.Error())
 	case isPublic(err):
@@ -234,7 +282,7 @@ func mayImport(actor *am.AdminActor) bool {
 // Identity & Access chặn và ghi kiểm toán, nên ở đây chỉ là lớp thứ hai. Phạm vi nhóm thì
 // chỉ kiểm ở đây, nên lần bị từ chối cũng được ghi ở đây.
 //
-// action và object là việc đã thử và mã lượt tải lên, cho bản ghi kiểm toán. Trả người gọi;
+// action và object là việc đã thử và mã lượt tải lên hoặc mã gói, cho bản ghi kiểm toán. Trả người gọi;
 // PERMISSION_DENIED, kèm reason FORBIDDEN khi là người dùng thiếu quyền.
 func (s *server) requireImporter(ctx context.Context, actor *am.AdminActor, request uuid.UUID, action, object string) (caller, error) {
 	if err := requireViewer(actor); err != nil {
@@ -248,12 +296,12 @@ func (s *server) requireImporter(ctx context.Context, actor *am.AdminActor, requ
 	if actor.GetRole() == auth.RoleAdministrator {
 		s.importer.refused(ctx, who, request, action, object)
 	}
-	return caller{}, rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "nhập gói cần Administrator có phạm vi toàn bộ nhóm")
+	return caller{}, rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "nhập và xoá gói cần Administrator có phạm vi toàn bộ nhóm")
 }
 
 // packageMessage đổi một dòng của kho sang thông điệp.
 func packageMessage(p storedPackage) *updatev1.StoredPackage {
-	return &updatev1.StoredPackage{
+	out := &updatev1.StoredPackage{
 		PackageId:        p.ID.String(),
 		Kind:             kindMessage(p.Kind),
 		Name:             p.Name,
@@ -268,7 +316,15 @@ func packageMessage(p storedPackage) *updatev1.StoredPackage {
 		ImportedByName:   p.ImportedByName,
 		ImportedAt:       timestamppb.New(p.ImportedAt),
 		State:            stateMessage(p.State),
+		RuleReview:       contract.Review(p.Review.State), // UNSPECIFIED ở hai loại kia.
+		RuleProblems:     p.Review.Problems.message(),
+		RuleProblemCount: p.Review.Count,
+		RemoveError:      p.RemoveError, // Mã mà Console đổi thành câu.
 	}
+	for _, use := range p.Uses {
+		out.Uses = append(out.Uses, contract.PackageUse(use))
+	}
+	return out
 }
 
 // kindMessage đổi loại gói sang giá trị của hợp đồng. CHECK của bảng chỉ cho ba loại, nên

@@ -35,9 +35,11 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -122,11 +124,22 @@ func startPostgres(ctx context.Context) error {
 	if serverDB, err = postgres.Open(ctx, dsn); err != nil {
 		return err
 	}
-	owner, err := postgres.Open(ctx, dsnFor(templateDB, "update_service_migration"))
+	if err := migrateTemplate(ctx, templateDB, "update_service_migration", updateservice.Migrate); err != nil {
+		return err
+	}
+	if err := migrateTemplate(ctx, engineTemplateDB, "detection_engine_migration", detectionengine.Migrate); err != nil {
+		return err
+	}
+	return migrateTemplate(ctx, catalogTemplateDB, "agent_management_migration", agentmanagement.Migrate)
+}
+
+// migrateTemplate chạy migration của một dịch vụ trên database mẫu của nó, bằng role migration.
+func migrateTemplate(ctx context.Context, database, role string, migrate func(context.Context, *sql.DB) error) error {
+	owner, err := postgres.Open(ctx, dsnFor(database, role))
 	if err != nil {
 		return err
 	}
-	if err := updateservice.Migrate(ctx, owner); err != nil {
+	if err := migrate(ctx, owner); err != nil {
 		return err
 	}
 	return owner.Close() // CREATE DATABASE … TEMPLATE từ chối khi còn ai nối vào bản mẫu.
@@ -226,33 +239,52 @@ func loadIdentity(t *testing.T, dir, name string) *mtls.Identity {
 
 // serving là cách chạy dịch vụ trong một test. Giá trị zero là bình thường.
 type serving struct {
-	caller  string           // Danh tính bên gọi; rỗng là API Gateway.
-	minFree uint64           // Mức phải còn trống; 0 là minFree của test.
-	idle    bool             // Không chạy goroutine của kho, để dựng lại lúc dịch vụ chết ngay trước việc đó.
-	now     func() time.Time // Đồng hồ của dịch vụ; nil là giờ thật.
-	db      *sql.DB          // Pool của dịch vụ; nil là pool role runtime của lab.
+	caller  string                         // Danh tính bên gọi; rỗng là API Gateway.
+	minFree uint64                         // Mức phải còn trống; 0 là minFree của test.
+	idle    bool                           // Không chạy goroutine của kho, để dựng lại lúc dịch vụ chết ngay trước việc đó.
+	now     func() time.Time               // Đồng hồ của dịch vụ; nil là giờ thật.
+	db      *sql.DB                        // Pool của dịch vụ; nil là pool role runtime của lab.
+	catalog am.PackageCatalogServiceClient // Agent Management; nil thì không có, và vòng báo cho nó không chạy.
+	rules   dev1.RulePackageServiceClient  // Detection engine; nil thì không có, và vòng báo cho nó không chạy.
+	byHand  bool                           // Có bên nhận nhưng không vòng báo nào tự chạy: test gọi round hay report cho từng lượt.
 }
 
 // assembly là những thứ cần để dựng dịch vụ. Tiến trình con cũng dựng từ đây nên không có
 // *testing.T.
 type assembly struct {
-	db       *sql.DB              // Role runtime.
-	files    *store.Store         // Kho gói.
-	keysDir  string               // Thư mục khoá, đọc một lần như lúc khởi động.
-	identity *mtls.Identity       // Chứng chỉ server của dịch vụ.
-	minFree  uint64               // Mức phải còn trống.
-	now      func() time.Time     // Đồng hồ.
-	log      *slog.Logger         // Lý do từ chối nằm ở đây.
-	metrics  *prometheus.Registry // Registry riêng của lần chạy này.
+	db       *sql.DB                        // Role runtime.
+	files    *store.Store                   // Kho gói.
+	keysDir  string                         // Thư mục khoá, đọc một lần như lúc khởi động.
+	identity *mtls.Identity                 // Chứng chỉ server của dịch vụ.
+	minFree  uint64                         // Mức phải còn trống.
+	now      func() time.Time               // Đồng hồ.
+	log      *slog.Logger                   // Lý do từ chối nằm ở đây.
+	metrics  *prometheus.Registry           // Registry riêng của lần chạy này.
+	catalog  am.PackageCatalogServiceClient // Agent Management; nil khi bài đó không cần, lúc đó đừng chạy vòng báo cho nó.
+	rules    dev1.RulePackageServiceClient  // Detection engine; nil khi bài đó không cần, lúc đó đừng chạy vòng báo cho nó.
 }
 
-// build dựng phần nhập gói và cổng gRPC bằng đúng các hàm của dịch vụ.
-func (a assembly) build() (*updateservice.Importer, *grpc.Server, error) {
+// built là dịch vụ đã dựng mà chưa chạy goroutine nào.
+type built struct {
+	importer *updateservice.Importer    // Goroutine của kho nằm ở Run của nó.
+	catalog  *updateservice.CatalogSync // Vòng báo cho Agent Management.
+	rules    *updateservice.RuleSync    // Vòng báo cho Detection engine.
+	server   *grpc.Server               // Cổng gRPC, chưa lắng nghe.
+}
+
+// build dựng phần nhập gói, vòng báo và cổng gRPC bằng đúng các hàm của dịch vụ.
+func (a assembly) build() (built, error) {
 	keys, err := packagecontract.LoadTrustedKeys(a.keysDir)
 	if err != nil {
-		return nil, nil, err
+		return built{}, err
 	}
 	packages := updateservice.NewPackages(a.db)
+	catalog := updateservice.NewCatalogSync(packages, a.catalog, updateservice.CatalogSyncOptions{
+		Log: a.log, Metrics: a.metrics, Now: a.now, // Như Importer bên dưới.
+	})
+	rules := updateservice.NewRuleSync(packages, a.rules, updateservice.RuleSyncOptions{
+		Log: a.log, Metrics: a.metrics, Now: a.now, // Như Importer bên dưới.
+	})
 	importer, err := updateservice.NewImporter(packages, a.files, updateservice.ImporterOptions{
 		Log:          a.log,                                           // Như bản chạy thật.
 		Metrics:      a.metrics,                                       // Test đọc số đo từ đây.
@@ -260,15 +292,18 @@ func (a assembly) build() (*updateservice.Importer, *grpc.Server, error) {
 		TrustedKeys:  keys,                                            // Khoá đang có trong thư mục lúc này.
 		MinFreeBytes: a.minFree,                                       // Kiểm trước mỗi phần.
 		Now:          a.now,                                           // Đồng hồ của test.
+		Changed:      func() { catalog.Wake(); rules.Wake() },         // Như Run của dịch vụ.
 	})
 	if err != nil {
-		return nil, nil, err
+		return built{}, err
 	}
-	return importer, updateservice.NewGRPCServer(packages, a.files, importer, a.identity, updateservice.ServerOptions{
+	return built{importer: importer, catalog: catalog, rules: rules, server: updateservice.NewGRPCServer(packages, a.files, importer, a.identity, updateservice.ServerOptions{
 		Log:          a.log,     // Chi tiết lỗi của kho nằm ở đây.
 		TrustedKeys:  keys,      // Như lúc khởi động.
 		MinFreeBytes: a.minFree, // Hiện cạnh chỗ trống.
-	}), nil
+		Catalog:      catalog,   // Trang hỏi đã quá lâu chưa báo được chưa.
+		Rules:        rules,     // Như trên.
+	})}, nil
 }
 
 // running là một lần chạy dịch vụ trong tiến trình của test.
@@ -276,6 +311,9 @@ type running struct {
 	client   updatev1.PackageAdminServiceClient // Gọi vào cổng gRPC.
 	importer *updateservice.Importer            // Để nhờ soát kho ngay thay vì chờ một phút.
 	metrics  *prometheus.Registry               // Số đo của lần chạy này.
+	catalog  *updateservice.CatalogSync         // Vòng báo cho Agent Management.
+	reports  bool                               // Có Agent Management, nên round báo được.
+	rules    *updateservice.RuleSync            // Vòng báo cho Detection engine.
 	stop     func()                             // Dừng êm và chờ dừng xong; gọi nhiều lần được. Tự gọi khi test xong.
 }
 
@@ -309,23 +347,29 @@ func (l *lab) start(t *testing.T, how serving) *running {
 		how.db = l.runtime
 	}
 	dir, metrics := identities(t), prometheus.NewRegistry()
-	importer, server, err := assembly{db: how.db, files: l.files, keysDir: l.keysDir, minFree: how.minFree, now: how.now, log: logger(t), metrics: metrics,
-		identity: loadIdentity(t, filepath.Join(dir, mtls.UpdateService), mtls.UpdateService)}.build()
+	service, err := assembly{db: how.db, files: l.files, keysDir: l.keysDir, minFree: how.minFree, now: how.now, log: logger(t), metrics: metrics,
+		catalog: how.catalog, rules: how.rules, identity: loadIdentity(t, filepath.Join(dir, mtls.UpdateService), mtls.UpdateService)}.build()
 	require.NoError(t, err)
 	listener := bufconn.Listen(1 << 20)
-	go func() { _ = server.Serve(listener) }()
+	go func() { _ = service.server.Serve(listener) }()
 	ctx, cancel := context.WithCancel(context.Background()) // Không dùng t.Context(): nó bị huỷ trước Cleanup.
 	var worker sync.WaitGroup
 	if !how.idle {
-		worker.Go(func() { importer.Run(ctx) })
-		<-importer.Ready() // Dịch vụ thật cũng chờ rồi mới mở cổng.
+		worker.Go(func() { service.importer.Run(ctx) })
+		<-service.importer.Ready() // Dịch vụ thật cũng chờ rồi mới mở cổng.
+		if how.catalog != nil && !how.byHand {
+			worker.Go(func() { service.catalog.Run(ctx, service.importer) })
+		}
+		if how.rules != nil && !how.byHand {
+			worker.Go(func() { service.rules.Run(ctx, service.importer) })
+		}
 	}
-	stop := func() { server.Stop(); cancel(); worker.Wait() } // Chờ xong rồi mới đóng kho và database.
+	stop := func() { service.server.Stop(); cancel(); worker.Wait() } // Chờ xong rồi mới đóng kho và database.
 	t.Cleanup(stop)
 
 	client := dial(t, dir, how.caller, "update-service",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
-	return &running{client: client, importer: importer, metrics: metrics, stop: stop}
+	return &running{client: client, importer: service.importer, catalog: service.catalog, reports: how.catalog != nil, rules: service.rules, metrics: metrics, stop: stop}
 }
 
 // dial trả client gọi vào cổng gRPC của Update Service ở address, bằng chứng chỉ của dịch vụ
@@ -352,7 +396,20 @@ func (r *running) sweep(t *testing.T) {
 	require.NoError(t, r.importer.Sweep(ctx))
 }
 
-// gauge đọc một số đo không nhãn.
+// round chạy trọn một lượt báo cho Agent Management, trong đó có một lượt soát kho. Dịch vụ chạy không
+// có Agent Management thì chỉ soát kho. Không dùng khi vòng báo đang tự chạy.
+func (r *running) round(t *testing.T) {
+	t.Helper()
+	if !r.reports {
+		r.sweep(t)
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	require.NoError(t, r.catalog.Report(ctx, r.importer))
+}
+
+// gauge đọc một số đo chỉ có một giá trị.
 func (r *running) gauge(t *testing.T, name string) float64 {
 	t.Helper()
 	families, err := r.metrics.Gather()
@@ -363,6 +420,23 @@ func (r *running) gauge(t *testing.T, name string) float64 {
 		}
 	}
 	require.Fail(t, "không có số đo "+name)
+	return 0
+}
+
+// syncAge đọc số giây từ lần báo được gần nhất cho một bên nhận: "agent_management" hoặc "detection_engine". Hai vòng
+// báo dùng chung một tên số đo, khác nhãn receiver.
+func (r *running) syncAge(t *testing.T, receiver string) float64 {
+	t.Helper()
+	families, err := r.metrics.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			if family.GetName() == "edr_update_sync_age_seconds" && metric.GetLabel()[0].GetValue() == receiver {
+				return metric.GetGauge().GetValue()
+			}
+		}
+	}
+	require.Fail(t, "không có số đo cho bên nhận "+receiver)
 	return 0
 }
 

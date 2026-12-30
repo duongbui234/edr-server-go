@@ -11,13 +11,16 @@ const emptyStore = {
   ],
   packages: [] as object[],
   uploads: [] as object[], // Server chỉ gửi lượt nhập cho người nhập được gói.
+  rules_synced_at: "2026-12-30T02:00:00.000Z" as string | null, rules_overdue: false, // Detection engine vừa nhận danh sách gói luật.
+  catalog_synced_at: "2026-12-30T03:05:00.000Z" as string | null, catalog_overdue: false, // Agent Management nhận danh sách gói đều đặn.
 };
 
 // Một gói đúng hợp đồng; phần khác biệt đưa vào change.
 const stored = (change: object) => ({
   id: "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90", kind: "agent", name: "", title: "", version: "1.10.0", min_server_version: "0.6.0",
   released_at: "2026-12-01T02:00:00.000Z", file_count: 2, total_bytes: 48 * 1024 ** 2, manifest_sha256: "ab".repeat(32),
-  key_ids: ["0123456789abcdef"], imported_by_name: "quan-tri", imported_at: "2026-12-30T02:00:00.000Z", state: "available", ...change,
+  key_ids: ["0123456789abcdef"], imported_by_name: "quan-tri", imported_at: "2026-12-30T02:00:00.000Z", state: "available",
+  rule_review: "", rule_problems: [] as object[], rule_problem_count: 0, uses: [] as string[], remove_error: "", ...change,
 });
 
 const me = "aaf55c44-85fa-4e20-9ab0-69b04c48350a"; // Tài khoản của phiên giả.
@@ -102,6 +105,60 @@ test("Trang Gói cập nhật xếp gói theo loại và nói rõ tình trạng"
   await expect(page.getByRole("group", { name: "Danh sách Gói Agent" })).toBeFocused();
 });
 
+// Gói luật còn đi tiếp sang Detection engine, nên dòng của nó nói đang ở đâu bên đó và dẫn tới việc kế tiếp.
+test("Gói luật nói rõ đang ở đâu bên Detection engine, gói bị từ chối liệt kê luật sai", async ({ page }) => {
+  const rules = (version: string, change: object) => stored({ id: version, kind: "rules", name: "windows-co-ban", title: "Luật Windows cơ bản", version, ...change });
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, rules_overdue: true, packages: [
+    rules("3.4.0", { rule_review: "waiting" }),
+    rules("3.3.0", { rule_review: "waiting", rule_problems: [{ rule_key: "", code: "RULE_PACKAGE_INVALID", detail: "" }], rule_problem_count: 1 }),
+    rules("3.2.0", { rule_review: "rejected", rule_problem_count: 2, rule_problems: [
+      { rule_key: "certutil-tai-tep", code: "FIELD_TYPE", detail: "severity_id" }, { rule_key: "", code: "KEY_INVALID", detail: "luật thứ 17" },
+    ] }),
+    rules("3.1.0", { rule_review: "pending" }), rules("3.0.0", { rule_review: "applied" }),
+  ] } }));
+  await page.goto("/packages");
+  const section = page.getByRole("region", { name: "Gói luật" });
+  await expect(section).toContainText(/Detection engine chưa nhận danh sách gói luật từ \d\d:00 30\/12.*\. Gói luật mới nhập chưa xem trước được\./);
+  const rows = section.getByRole("row");
+  for (const [index, text] of ["Đang chờ Detection engine", "Detection engine không nhận gói này", "Bị từ chối", "Chờ xem trước", "Đang dùng"].entries()) {
+    await expect(rows.nth(index + 1)).toContainText(text);
+  }
+  await expect(section.getByRole("link")).toHaveCount(1); // Chỉ gói chờ xem trước mới có chỗ để đi tiếp.
+  await expect(section.getByRole("link", { name: "Chờ xem trước Gói luật windows-co-ban 3.1.0" })).toHaveAttribute("href", "/rules/packages/3.1.0");
+
+  await page.getByRole("button", { name: "Xem chi tiết Gói luật windows-co-ban 3.2.0" }).click();
+  const dialog = page.getByRole("dialog", { name: "Gói luật windows-co-ban 3.2.0" });
+  await expect(dialog).toContainText("Bị từ chối: 2 luật sai.");
+  await expect(dialog.getByRole("row").nth(1)).toHaveText(/^certutil-tai-tep.*Giá trị sai kiểu: severity_id$/);
+  await expect(dialog.getByRole("row").nth(2)).toHaveText(/^—.*Thiếu mã luật hoặc mã sai khuôn: luật thứ 17$/);
+  await expect(dialog).toContainText("Nếu server vừa nâng cấp, hãy gỡ rồi nhập lại để kiểm lại.");
+  await expect(dialog).not.toContainText("Danh sách chỉ hiện các lỗi đầu tiên");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Xem chi tiết Gói luật windows-co-ban 3.1.0" }).click();
+  await expect(page.getByRole("dialog")).not.toContainText("Bị từ chối");
+});
+
+// Detection engine chạy lại thì gói đang chờ tự thành "Chờ xem trước", người vận hành không phải tải lại trang.
+test("Gói luật đang chờ Detection engine tự cập nhật trên trang", async ({ page }) => {
+  await page.clock.install();
+  let review = "waiting", reads = 0;
+  await mockAPI(page, "read_only", () => {
+    reads++;
+    return { json: { ...emptyStore, packages: [stored({ kind: "rules", name: "windows-co-ban", version: "3.0.0", rule_review: review })] } };
+  });
+  await page.goto("/packages");
+  const section = page.getByRole("region", { name: "Gói luật" });
+  await expect(section).toContainText("Đang chờ Detection engine");
+  review = "pending";
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(section.getByRole("link", { name: /^Chờ xem trước/ })).toBeVisible({ timeout: 100 });
+  }).toPass();
+  const seen = reads;
+  await page.clock.runFor(60_000);
+  expect(reads).toBe(seen); // Gói đã tới nơi thì trang thôi hỏi.
+});
+
 // Update Service dừng: trang nói tạm thời không dùng được, nút thử lại dùng được bằng bàn phím, và các mục khác của
 // Console vẫn mở được.
 test("Trang Gói cập nhật báo tạm thời không dùng được và thử lại được", async ({ page }) => {
@@ -153,6 +210,133 @@ test("Chi tiết một gói mở và đóng được bằng bàn phím", async (
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
+});
+
+// Dòng của gói còn nhớ một khoá đang tin nhưng tệp trong kho không có chữ ký số đó: chỉ khoá ấy được ghi chú.
+test("Chi tiết gói bị khoá nói tệp trong kho thiếu chữ ký số nào", async ({ page }) => {
+  const [trusted] = emptyStore.trusted_keys[0].key_ids, removed = "fedcba9876543210";
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, packages: [stored({ state: "locked", key_ids: [removed, trusted] })] } }));
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Xem chi tiết Gói Agent 1.10.0" }).click();
+  await expect(page.getByRole("dialog", { name: "Gói Agent 1.10.0" }).getByRole("definition").nth(1))
+    .toHaveText(`${removed}${trusted}Tệp trong kho thiếu chữ ký số này, hãy nhập lại.`);
+});
+
+// Dựng trang với các gói packages rồi trả lời lần bấm Xoá kế tiếp bằng answer. answer đổi được packages, như server đổi
+// kho trước khi trả lời. Trả danh sách mã gói mà trang đã xin xoá.
+async function openWithRemoval(page: Page, packages: () => object[], answer: (route: Route) => Promise<void>): Promise<string[]> {
+  const asked: string[] = [];
+  await mockAPI(page, "administrator", () => ({ json: { ...emptyStore, packages: packages() } }));
+  await page.route("**/api/v1/packages/*", async (route) => { // Tuyến gắn sau được hỏi trước.
+    expect(route.request().method()).toBe("DELETE");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    asked.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+    await answer(route);
+  });
+  await page.goto("/packages");
+  await expect(page.getByRole("region", { name: "Gói Agent" }).getByRole("table")).toBeVisible();
+  return asked;
+}
+
+const removeButton = (page: Page) => page.getByRole("button", { name: "Xoá Gói Agent 1.10.0", exact: true });
+const removeDialog = (page: Page) => page.getByRole("dialog", { name: "Xoá Gói Agent 1.10.0?" });
+const agentRow = (page: Page) => page.getByRole("region", { name: "Gói Agent" }).getByRole("row").nth(1);
+
+test("Xoá gói bằng bàn phím: hỏi trước, xong thì dòng biến mất", async ({ page }) => {
+  let packages = [stored({})];
+  let release!: () => void;
+  const answered = new Promise<void>((resolve) => { release = resolve; }); // Giữ câu trả lời để nhìn được lúc đang xoá.
+  const asked = await openWithRemoval(page, () => packages, async (route) => {
+    await answered;
+    packages = [];
+    await route.fulfill({ status: 204 });
+  });
+  await removeButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(removeDialog(page)).toHaveAccessibleDescription("Lấy lại 48 MB trên đĩa máy chủ. Muốn dùng lại phải nhập lại tệp.");
+  await expect(page.getByRole("button", { name: "Không xoá", exact: true })).toBeFocused(); // Enter lỡ tay thì không xoá gì.
+  await page.keyboard.press("Escape");
+  await expect(removeDialog(page)).toHaveCount(0);
+  await expect(removeButton(page)).toBeFocused();
+  expect(asked).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Đang xoá…" })).toBeDisabled();
+  await page.keyboard.press("Escape"); // Đang chờ kết quả thì hộp không đóng.
+  await expect(removeDialog(page)).toBeVisible();
+  release();
+  await expect(removeDialog(page)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Đã xoá Gói Agent 1.10.0." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Gói Agent" })).toContainText("Chưa có gói loại này.");
+  await expect(page.getByRole("heading", { name: "Gói cập nhật", level: 1 })).toBeFocused(); // Nút vừa bấm đã biến mất.
+  expect(asked).toEqual([stored({}).id]);
+});
+
+// Agent Management dừng: dòng đứng ở "Đang xoá" và tự đổi khi có kết quả, vì trang tự đọc lại. Lần này bên kia trả lời
+// là gói đang được dùng, nên lý do phải hiện ở dòng: người bấm không còn hộp thoại nào để xem.
+test("Xoá gói khi Agent Management dừng: đang xoá, rồi hiện lý do bị từ chối", async ({ page }) => {
+  await page.clock.install();
+  let packages = [stored({})];
+  await openWithRemoval(page, () => packages, async (route) => {
+    packages = [stored({ state: "removing" })];
+    await route.fulfill({ status: 202, json: { state: "removing" } });
+  });
+  await removeButton(page).click();
+  await page.getByRole("button", { name: "Xoá gói", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Server tự xoá nốt khi Agent Management trả lời." })).toBeVisible();
+  await expect(agentRow(page)).toContainText("Đang xoá, chờ Agent Management");
+  await expect(removeButton(page)).toHaveCount(0);
+  packages = [stored({ uses: ["target"], remove_error: "PACKAGE_IN_USE" })];
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(agentRow(page)).toContainText(/Dùng được.*Lần xoá gần nhất không được: gói đang được dùng\..*Phiên bản đích/, { timeout: 100 });
+  }).toPass();
+  await expect(removeButton(page)).toBeVisible();
+});
+
+test("Không xoá được thì hộp nói vì sao và để bấm lại; gói người khác vừa xoá thì chỉ báo", async ({ page }) => {
+  let packages = [stored({})];
+  let answer: { status: number; json: object } = { status: 409, json: { code: "PACKAGE_IN_USE" } };
+  const asked = await openWithRemoval(page, () => packages, async (route) => {
+    packages = [stored({ uses: ["target"], remove_error: "PACKAGE_IN_USE" })];
+    await route.fulfill(answer);
+  });
+  await removeButton(page).click();
+  const confirm = page.getByRole("button", { name: "Xoá gói", exact: true });
+  await confirm.click();
+  await expect(removeDialog(page).getByRole("alert")).toHaveText("Không xoá được: gói đang được dùng.");
+  await expect(agentRow(page)).toContainText("Phiên bản đích"); // Dòng phía sau hộp đã đọc lại.
+  answer = { status: 403, json: { code: "FORBIDDEN" } };
+  await confirm.click();
+  await expect(removeDialog(page).getByRole("alert")).toHaveText("Chỉ Administrator có phạm vi toàn bộ nhóm xoá được gói.");
+  answer = { status: 404, json: { code: "NOT_FOUND" } };
+  await confirm.click();
+  await expect(page.getByRole("status").filter({ hasText: "Gói Agent 1.10.0 không còn trong kho." })).toBeVisible();
+  await expect(removeDialog(page)).toHaveCount(0);
+  expect(asked).toHaveLength(3);
+});
+
+// Nút Xoá chỉ có ở gói Agent và bộ nhận diện của Administrator: hai vai trò kia không có quyền, gói luật chưa xoá được từ
+// đây, và gói đang xoá thì chỉ còn chờ.
+for (const role of ["administrator", "soc_analyst", "read_only"]) {
+  test(`Nút Xoá gói đúng chỗ với ${role}`, async ({ page }) => {
+    await mockAPI(page, role, () => ({ json: { ...emptyStore, packages: [
+      stored({ id: "1" }), stored({ id: "2", version: "1.9.0", state: "removing" }), stored({ id: "3", version: "1.8.0", state: "locked" }),
+      stored({ id: "4", kind: "content", version: "2.0.0", state: "missing" }), stored({ id: "5", kind: "rules", name: "windows-co-ban", version: "3.0.0" }),
+    ] } }));
+    await page.goto("/packages");
+    await expect(page.getByRole("button", { name: /^Xem chi tiết / })).toHaveCount(5);
+    const names = await page.getByRole("button", { name: /^Xoá / }).evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+    expect(names).toEqual(role === "administrator" ? ["Xoá Gói Agent 1.10.0", "Xoá Gói Agent 1.8.0", "Xoá Bộ nhận diện 2.0.0"] : []);
+  });
+}
+
+test("Cảnh báo khi Agent Management lâu chưa nhận danh sách gói", async ({ page }) => {
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, catalog_overdue: true } }));
+  await page.goto("/packages");
+  await expect(page.getByText(/^Agent Management chưa nhận danh sách gói từ .*30\/12\/26.*\. Gói mới nhập chưa chọn được\.$/)).toBeVisible();
 });
 
 const partBytes = 4 * 1024 ** 2; // Cỡ mỗi phần, 06.20 mục 6.1.
@@ -350,7 +534,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 390, height: 844 });
     await mockAPI(page, "administrator", () => ({ json: {
-      ...emptyStore, packages: [stored({}), stored({ id: "2", version: "1.9.0", state: "missing" })],
+      ...emptyStore, packages: [stored({}), stored({ id: "2", version: "1.9.0", state: "missing", uses: ["target"], remove_error: "PACKAGE_IN_USE" })],
       uploads: [upload({ ...known, received_bytes: partBytes }), upload({ id: "2", state: "failed", error_code: "PACKAGE_SIGNATURE" })],
     } }));
     await page.goto("/packages");

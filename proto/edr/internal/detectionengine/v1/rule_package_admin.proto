@@ -1,0 +1,114 @@
+// Hợp đồng nội bộ API Gateway → Detection engine về gói luật ở trang Luật (06.16 mục 24). Chỉ danh tính api-gateway
+// được gọi.
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/detectionengine/v1/detection_engine.proto";
+import "edr/internal/detectionengine/v1/rule_package.proto";
+import "google/protobuf/timestamp.proto";
+
+service RulePackageAdminService {
+  // ListRulePackages trả mọi gói Detection engine đang giữ, sắp theo tên rồi phiên bản mới trước. Lỗi: PERMISSION_DENIED,
+  // UNAVAILABLE.
+  rpc ListRulePackages(ListRulePackagesRequest) returns (ListRulePackagesResponse);
+  // PreviewRulePackage tính việc sẽ làm nếu áp dụng ngay bây giờ. Không ghi gì. Lỗi: NOT_FOUND, ABORTED
+  // (RULE_PACKAGE_CHANGED), FAILED_PRECONDITION (RULE_PACKAGE_INVALID), RESOURCE_EXHAUSTED (RULE_PACKAGE_PREVIEW_BUSY),
+  // UNAVAILABLE.
+  rpc PreviewRulePackage(PreviewRulePackageRequest) returns (PreviewRulePackageResponse);
+  // ApplyRulePackage áp dụng đúng bản đã xem trước, tất cả hoặc không gì cả. Lỗi: PERMISSION_DENIED, NOT_FOUND, ABORTED
+  // (RULE_PACKAGE_CHANGED, RULE_PACKAGE_PREVIEW_STALE), FAILED_PRECONDITION (RULE_PACKAGE_KEY_REMOVED,
+  // RULE_PACKAGE_NOT_NEWER, RULE_PACKAGE_INVALID), UNAVAILABLE.
+  rpc ApplyRulePackage(ApplyRulePackageRequest) returns (ApplyRulePackageResponse);
+  // RemoveRulePackage gỡ một gói ở tình trạng bất kỳ. Lỗi: PERMISSION_DENIED, NOT_FOUND, ABORTED (RULE_PACKAGE_CHANGED),
+  // UNAVAILABLE.
+  rpc RemoveRulePackage(RemoveRulePackageRequest) returns (RemoveRulePackageResponse);
+}
+
+// Vì sao gói không áp dụng được lúc này.
+enum RulePackageBlock {
+  RULE_PACKAGE_BLOCK_UNSPECIFIED = 0; // Không bị chặn.
+  RULE_PACKAGE_BLOCK_KEY_REMOVED = 1; // Không khoá nào của gói còn được tin. Với gói đang dùng: luật vẫn chạy, trang ghi rõ.
+  RULE_PACKAGE_BLOCK_NOT_NEWER = 2; // Đang dùng một phiên bản bằng hoặc mới hơn, khoá còn tin.
+}
+
+message RulePackage {
+  string package_id = 1; // Lần nhập hiện tại; dùng để xem trước, áp dụng và gỡ.
+  string name = 2; // Tên gói.
+  string title = 3; // Tên cho người đọc.
+  string version = 4; // Ba số.
+  google.protobuf.Timestamp released_at = 5; // Giờ phát hành.
+  string imported_by_name = 6; // Người nhập; rỗng khi nhận lại từ kho.
+  google.protobuf.Timestamp received_at = 7; // Lúc Detection engine nhận nội dung.
+  RulePackageState state = 8; // PENDING_REVIEW, REJECTED hoặc APPLIED.
+  uint32 rule_count = 9; // Số luật trong tệp.
+  RulePackageBlock blocked = 10; // Vì sao không áp dụng được; bên gọi cũ gặp giá trị lạ thì coi là bị chặn.
+  repeated RuleProblem problems = 11; // Khi REJECTED; tối đa 100 dòng và 32 KiB.
+  uint32 problem_count = 12; // Tổng số luật sai.
+  google.protobuf.Timestamp applied_at = 13; // Khi APPLIED.
+  string applied_by_name = 14; // Khi APPLIED.
+  uint32 running_count = 15; // Khi APPLIED: số luật mang tên gói đang chạy, tức số luật sẽ Tạm dừng nếu gỡ.
+}
+
+message ListRulePackagesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+}
+
+message ListRulePackagesResponse {
+  repeated RulePackage packages = 1; // Mọi gói đang giữ.
+}
+
+message PreviewRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string package_id = 2; // Gói đang chờ xem trước.
+}
+
+message PreviewRulePackageResponse {
+  RulePackage package = 1; // Gói đang xem.
+  string preview_token = 2; // 64 chữ số hex; gửi lại khi áp dụng.
+  string replaces_version = 3; // Phiên bản đang dùng sẽ bị thay; rỗng khi áp dụng lần đầu.
+  repeated RuleChange changes = 4; // Theo thứ tự trong gói, rồi tới luật bị bỏ theo mã luật.
+  uint32 unchanged = 5; // Số luật còn lại: có trong bản đang dùng, không đổi nội dung lẫn chế độ, không thiếu chỗ.
+  repeated string drops_versions = 6; // Các phiên bản nhỏ hơn đang chờ hay bị từ chối, sẽ rời kho cùng lúc.
+}
+
+enum RuleChangeKind {
+  RULE_CHANGE_KIND_UNSPECIFIED = 0; // Không dùng.
+  RULE_CHANGE_KIND_ADDED = 1; // Bản đang dùng không có, kể cả luật từng bị bỏ nay trở lại.
+  RULE_CHANGE_KIND_CHANGED = 2; // Có trong cả hai bản: đổi nội dung, đổi chế độ, hoặc vẫn Tạm dừng vì hết chỗ.
+  RULE_CHANGE_KIND_DROPPED = 3; // Có trong bản đang dùng, bản mới không có.
+}
+
+message RuleChange {
+  RuleChangeKind kind = 1; // Danh sách mà luật này nằm trong.
+  string rule_key = 2; // Mã luật trong gói.
+  string rule_id = 3; // Để mở luật đang có; với luật mới là ID nó sẽ có.
+  string name = 4; // Tên trong bản mới; luật bị bỏ thì tên hiện tại.
+  bool counting = 5; // true: luật đếm.
+  RuleMode mode_before = 6; // UNSPECIFIED khi luật chưa có.
+  RuleMode mode_after = 7; // Chế độ sau khi áp dụng.
+  bool no_slot = 8; // Hết chỗ nên vào Nháp, bị Tạm dừng, hoặc không chạy lại được.
+  RuleMode mode_remembered = 9; // Khi mode_before là PAUSED: chế độ trước lúc tạm dừng.
+  bool rest_skipped = 10; // Luật chạy lại và đoạn đã nghỉ ghi là đã bỏ qua (dòng 7 mục 21.2). Chạy lại mà false: đoạn đó chờ người quyết.
+}
+
+message ApplyRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người áp dụng, ghi vào kiểm toán.
+  string package_id = 2; // Gói đã xem trước.
+  string preview_token = 3; // Mã của bản xem trước người dùng vừa đọc.
+}
+
+message ApplyRulePackageResponse {
+  RulePackage package = 1; // Gói sau khi áp dụng.
+}
+
+message RemoveRulePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gỡ, ghi vào kiểm toán.
+  string package_id = 2; // Gói cần gỡ.
+  RulePackageState expected_state = 3; // Tình trạng người gỡ đang thấy (mục 23).
+}
+
+message RemoveRulePackageResponse {
+  uint32 paused = 1; // Số luật vừa bị Tạm dừng.
+}

@@ -7,6 +7,7 @@ package updateservice_test
 import (
 	"crypto/ecdsa"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
@@ -166,9 +168,7 @@ func TestUnreadableFileIsReplacedByReimport(t *testing.T) {
 			l.requireTree(t, before)
 			service.sweep(t)
 			require.Equal(t, available, i.states(t)["1.0.0"])
-			if size > partBytes { // Gói vừa một phần đã nằm đủ ở server nên thay luôn, không qua "Thiếu tệp".
-				require.Equal(t, "a.bin", l.audit(t, "package.missing")[0].Details["detail"])
-			}
+			require.Equal(t, "a.bin", l.audit(t, "package.missing")[0].Details["detail"])
 		})
 	}
 }
@@ -614,74 +614,114 @@ func TestFailedUploadIsNotTakenBack(t *testing.T) {
 // nhưng phải đang rảnh.
 func (l *lab) snapshot(t *testing.T) string {
 	t.Helper()
-	name := "backup_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	l.copyDatabase(t, l.database, name)
-	return name
+	return snapshotDatabase(t, l.database, "update_service_migration", l.runtime, l.admin)
 }
 
 // restore thay database của lab bằng bản sao lưu name, giữ nguyên tên để dịch vụ đang chạy nối
 // lại được.
 func (l *lab) restore(t *testing.T, name string) {
 	t.Helper()
-	l.disconnect()
-	_, err := serverDB.ExecContext(t.Context(), "DROP DATABASE "+l.database+" WITH (FORCE)")
+	restoreDatabase(t, name, l.database, "update_service_migration", l.runtime, l.admin)
+}
+
+// snapshotDatabase chép database ra một bản sao lưu và trả tên bản đó. owner là role migration của
+// dịch vụ, pools là các pool của test đang nối vào database.
+func snapshotDatabase(t *testing.T, database, owner string, pools ...*sql.DB) string {
+	t.Helper()
+	name := "backup_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	copyDatabase(t, database, name, owner, pools)
+	return name
+}
+
+// restoreDatabase thay database bằng bản sao lưu backup. Tham số như snapshotDatabase.
+func restoreDatabase(t *testing.T, backup, database, owner string, pools ...*sql.DB) {
+	t.Helper()
+	disconnect(pools)
+	_, err := serverDB.ExecContext(t.Context(), "DROP DATABASE "+database+" WITH (FORCE)")
 	require.NoError(t, err)
-	l.copyDatabase(t, name, l.database)
+	copyDatabase(t, backup, database, owner, pools)
 }
 
 // copyDatabase chép database from thành to. PostgreSQL đòi không ai đang nối vào from.
-func (l *lab) copyDatabase(t *testing.T, from, to string) {
+func copyDatabase(t *testing.T, from, to, owner string, pools []*sql.DB) {
 	t.Helper()
-	l.disconnect()
-	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+to+" TEMPLATE "+from+" OWNER update_service_migration")
+	disconnect(pools)
+	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+to+" TEMPLATE "+from+" OWNER "+owner)
 	require.NoError(t, err)
 }
 
-// disconnect đóng các kết nối đang rảnh của dịch vụ và của test.
-func (l *lab) disconnect() {
-	for _, db := range []*sql.DB{l.runtime, l.admin} {
+// disconnect đóng các kết nối đang rảnh trong pools, là pool của dịch vụ và của test.
+func disconnect(pools []*sql.DB) {
+	for _, db := range pools {
 		db.SetMaxIdleConns(0) // Đóng ngay các kết nối đang rảnh; từ đây mỗi câu mở một kết nối mới.
 	}
 }
 
-// remove đóng vai việc xoá gói của ticket 07: dòng thành removed và thư mục mất.
-func (l *lab) remove(t *testing.T, i importer, version string) {
-	t.Helper()
-	for _, p := range i.livePackages(t) {
-		if p.GetVersion() == version {
-			l.removeRow(t, p.GetPackageId(), "agent/"+version)
-			return
+// honest trả hàm kiểm mỗi danh sách sắp gửi cho Agent Management: có đúng các gói Agent đang đủ tệp trong
+// kho, không thừa gói thiếu tệp, không sót gói còn tệp. Sót một gói là Agent Management quên một phiên bản
+// có thể đang là đích.
+func (l *lab) honest(t *testing.T) func([]*am.CatalogPackage) {
+	return func(sent []*am.CatalogPackage) {
+		t.Helper()
+		var names, dirs []string
+		for _, p := range sent {
+			names = append(names, p.GetVersion())
+			l.verify(t, "agent/"+p.GetVersion()) // Băm lại mọi tệp.
 		}
+		entries, err := os.ReadDir(l.at("agent"))
+		if !errors.Is(err, os.ErrNotExist) {
+			require.NoError(t, err)
+		}
+		for _, entry := range entries {
+			dirs = append(dirs, entry.Name())
+		}
+		require.ElementsMatch(t, dirs, names)
 	}
-	require.Fail(t, "không có gói "+version)
 }
 
 // TestRestoredDatabaseMatchesTheStore (06.20 mục 15, ca 21): khôi phục database về một lúc
 // trước đó, khi dịch vụ đang dừng và khi đang chạy. Không gói nào còn tệp bị mất, không gói nào
-// thiếu tệp hiện là dùng được.
+// thiếu tệp hiện là dùng được, và danh mục của Agent Management theo đúng kho. Chỉ việc xoá đã có người yêu
+// cầu từ trước lúc sao lưu mới được làm nốt.
 func TestRestoredDatabaseMatchesTheStore(t *testing.T) {
 	t.Parallel()
 	type world struct {
 		*lab
 		importer                   // Người nhập gói, trên lần chạy hiện tại của dịch vụ.
+		service  *running          // Lần chạy hiện tại; vòng báo do test gọi từng lượt.
+		host     *catalogHost      // Agent Management.
 		key      *ecdsa.PrivateKey // Khoá ký gói Agent.
 		files    map[string][]byte // Tệp .edrpkg đã ký, theo phiên bản.
+	}
+	// press bấm Xoá 1.0.0 mà chưa có lượt báo nào chạy, nên gói đứng ở "Đang xoá".
+	press := func(t *testing.T, w world) {
+		t.Helper()
+		w.store(t, w.files["1.0.0"])
+		require.NoError(t, w.press(t, w.find(t, "1.0.0").GetPackageId()))
+	}
+	// again xoá xong 1.0.0 rồi nhập lại đúng gói đó.
+	again := func(t *testing.T, w world) {
+		t.Helper()
+		w.service.removeNow(t, w.importer, "1.0.0")
+		w.store(t, w.files["1.0.0"])
 	}
 	tests := []struct {
 		name   string                           // Tên ca.
 		before func(t *testing.T, w world)      // Trước lúc sao lưu.
 		after  func(t *testing.T, w world)      // Sau lúc sao lưu, trước lúc khôi phục.
 		skew   time.Duration                    // Đồng hồ server lệch bấy nhiêu khi khôi phục.
+		silent bool                             // Agent Management đang dừng lúc khôi phục.
+		gone   bool                             // Khôi phục xong thì kho không còn tệp nào.
 		want   map[string]updatev1.PackageState // Tình trạng sau khi khôi phục và soát kho.
 		audits map[string]int                   // Số bản ghi mỗi loại trong database đã khôi phục.
-		then   func(t *testing.T, w world)      // Việc người dùng làm tiếp; nil là không.
+		then   func(t *testing.T, w world)      // Việc xảy ra tiếp; nil là không.
 	}{
 		{
 			name:   "về trước lúc nhập",
 			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]) },
 			after:  func(t *testing.T, w world) { w.store(t, w.files["1.1.0"]) },
 			want:   map[string]updatev1.PackageState{"1.0.0": available, "1.1.0": available},
-			audits: map[string]int{"package.adopt": 1, "package.missing": 0},
+			audits: map[string]int{"package.adopt": 1, "package.missing": 0, "package.remove": 0},
 			then: func(t *testing.T, w world) {
 				live := w.livePackages(t)
 				require.Equal(t, "Hệ thống", live[0].GetImportedByName()) // Phiên bản mới đứng trước.
@@ -695,72 +735,81 @@ func TestRestoredDatabaseMatchesTheStore(t *testing.T) {
 			after:  func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]) },
 			skew:   -365 * 24 * time.Hour,
 			want:   map[string]updatev1.PackageState{"1.0.0": available},
-			audits: map[string]int{"package.adopt": 1},
+			audits: map[string]int{"package.adopt": 1, "package.remove": 0},
 		},
 		{
 			name:   "về trước lúc xoá",
 			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]); w.store(t, w.files["1.1.0"]) },
-			after:  func(t *testing.T, w world) { w.remove(t, w.importer, "1.0.0") },
+			after:  func(t *testing.T, w world) { w.service.removeNow(t, w.importer, "1.0.0") },
 			want:   map[string]updatev1.PackageState{"1.0.0": missing, "1.1.0": available},
-			audits: map[string]int{"package.adopt": 0, "package.missing": 1},
+			audits: map[string]int{"package.adopt": 0, "package.missing": 1, "package.remove": 0},
 			then: func(t *testing.T, w world) {
 				w.store(t, w.files["1.0.0"])
 				require.Equal(t, available, w.states(t)["1.0.0"])
 			},
 		},
 		{
-			name:   "về trước lúc xoá rồi nhập lại đúng gói đó",
+			name:   "về trước lúc xoá rồi nhập lại đúng gói đó, gói đang là đích",
 			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]) },
 			after: func(t *testing.T, w world) {
-				w.remove(t, w.importer, "1.0.0")
-				w.store(t, w.files["1.0.0"])
+				again(t, w)
+				w.host.use(packagecontract.KindAgent, "1.0.0", false, target)
 			},
 			want:   map[string]updatev1.PackageState{"1.0.0": available},
-			audits: map[string]int{"package.adopt": 0, "package.missing": 0, "package.recover": 0},
+			audits: map[string]int{"package.adopt": 0, "package.missing": 0, "package.recover": 0, "package.remove": 0},
 		},
 		{
 			name:   "phiên bản mà database đã quên",
 			before: func(*testing.T, world) {},
 			after: func(t *testing.T, w world) {
 				w.store(t, w.files["1.0.0"])
-				w.remove(t, w.importer, "1.0.0")
+				w.service.removeNow(t, w.importer, "1.0.0")
 			},
 			want:   map[string]updatev1.PackageState{},
-			audits: map[string]int{"package.adopt": 0},
+			audits: map[string]int{"package.adopt": 0, "package.remove": 0},
 			then: func(t *testing.T, w world) {
 				_, other := agentPackage(t, "1.0.0", 77, w.key)
 				w.store(t, other) // Không còn gì nhắc rằng số này đã dùng.
+				w.service.round(t)
+				require.True(t, w.host.has(t, "agent/1.0.0"))
 			},
 		},
 		{
-			name: "sao lưu đúng lúc gói đang xoá, rồi gói được nhập lại",
-			before: func(t *testing.T, w world) {
-				w.store(t, w.files["1.0.0"])
-				_, err := w.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removing', state_before = 'available', remove_request_id = gen_random_uuid()`)
-				require.NoError(t, err)
-			},
+			name:   "sao lưu đúng lúc gói đang xoá, rồi gói được nhập lại",
+			before: press,
+			after:  again,
+			// Người dùng đã yêu cầu xoá trước lúc sao lưu, và không ai dùng gói này (06.20 mục 13).
+			want:   map[string]updatev1.PackageState{},
+			gone:   true,
+			audits: map[string]int{"package.adopt": 0, "package.missing": 0, "package.remove": 1},
+		},
+		{
+			name:   "sao lưu đúng lúc gói đang xoá, rồi gói được nhập lại và chọn làm đích",
+			before: press,
 			after: func(t *testing.T, w world) {
-				w.remove(t, w.importer, "1.0.0")
-				w.store(t, w.files["1.0.0"])
+				again(t, w)
+				w.host.use(packagecontract.KindAgent, "1.0.0", false, target)
 			},
-			// Ticket 07 làm nốt việc xoá; tới lúc đó gói vẫn đủ tệp và Agent vẫn tải được.
-			want:   map[string]updatev1.PackageState{"1.0.0": removing},
-			audits: map[string]int{"package.adopt": 0, "package.missing": 0},
+			want:   map[string]updatev1.PackageState{"1.0.0": available},
+			audits: map[string]int{"package.adopt": 0, "package.missing": 0, "package.remove": 1},
+			then: func(t *testing.T, w world) {
+				require.Equal(t, contract.ReasonPackageInUse, w.find(t, "1.0.0").GetRemoveError())
+			},
 		},
 		{
-			name: "gói đang xoá mà mất tệp",
-			before: func(t *testing.T, w world) {
-				w.store(t, w.files["1.0.0"])
-				_, err := w.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removing', state_before = 'available', remove_request_id = gen_random_uuid()`)
-				require.NoError(t, err)
-			},
-			after:  func(t *testing.T, w world) { w.remove(t, w.importer, "1.0.0") },
+			name:   "gói đang xoá mà mất tệp, Agent Management đang dừng",
+			before: press,
+			after:  func(t *testing.T, w world) { w.service.removeNow(t, w.importer, "1.0.0") },
+			silent: true,
 			want:   map[string]updatev1.PackageState{"1.0.0": removing},
-			audits: map[string]int{"package.missing": 1},
+			audits: map[string]int{"package.missing": 1, "package.remove": 0},
 			then: func(t *testing.T, w world) {
 				var before string
 				require.NoError(t, w.admin.QueryRowContext(t.Context(), `SELECT state_before FROM package`).Scan(&before))
-				require.Equal(t, "missing", before)
+				require.Equal(t, "missing", before, "bị từ chối xoá thì phải về Thiếu tệp, không về Dùng được")
+				w.host.start(t)
+				w.service.round(t)
+				require.Empty(t, w.livePackages(t))
 			},
 		},
 	}
@@ -768,30 +817,48 @@ func TestRestoredDatabaseMatchesTheStore(t *testing.T) {
 		for mode, live := range map[string]bool{"dịch vụ đang dừng": false, "dịch vụ đang chạy": true} {
 			t.Run(tt.name+", "+mode, func(t *testing.T) {
 				t.Parallel()
-				l, hands := newLab(t), newClock()
+				l, host, hands := newLab(t), newCatalogHost(t), newClock()
 				key := l.signingKey(t, "agent/k1.pem")
-				service := l.start(t, serving{now: hands.now})
-				w := world{lab: l, importer: newImporter(service.client), key: key, files: map[string][]byte{}}
+				how := serving{now: hands.now, byHand: true, catalog: tap{PackageCatalogServiceClient: host.client(t), sync: l.honest(t)}}
+				service := l.start(t, how)
+				w := world{lab: l, importer: newImporter(service.client), service: service, host: host, key: key, files: map[string][]byte{}}
 				for n, version := range []string{"1.0.0", "1.1.0"} {
 					_, w.files[version] = agentPackage(t, version, byte(n), key)
 				}
 				tt.before(t, w)
-				service.sweep(t) // Dịch vụ phải rảnh thì mới sao lưu được.
+				service.sweep(t) // Dịch vụ phải rảnh thì mới sao lưu được. Lượt soát không làm nốt việc xoá.
 				backup := l.snapshot(t)
 				tt.after(t, w)
-				service.sweep(t)
+				service.round(t)
 				kept := l.tree(t)
+				if tt.gone {
+					kept = map[string]string{}
+				}
 				if !live {
 					service.stop()
 				}
 				hands.add(tt.skew)
 				l.restore(t, backup)
+				if tt.silent {
+					host.stop()
+				}
 				if !live {
-					service = l.start(t, serving{now: hands.now})
-					w.importer.client = service.client
+					w.service = l.start(t, how)
+					w.importer.client = w.service.client
 				}
 				for range 2 { // Lượt thứ hai không được đổi gì.
-					service.sweep(t)
+					if tt.silent {
+						require.Error(t, w.service.catalog.Report(t.Context(), w.service.importer))
+					} else {
+						w.service.round(t)
+						var names []string
+						for version, state := range tt.want {
+							if state == available {
+								names = append(names, "agent/"+version)
+							}
+						}
+						require.True(t, host.has(t, names...), "danh mục phải theo đúng kho")
+					}
 					require.Equal(t, tt.want, w.states(t))
 					require.Equal(t, kept, l.tree(t), "khôi phục database không được làm mất hay thêm tệp nào")
 					for action, n := range tt.audits {
@@ -800,6 +867,89 @@ func TestRestoredDatabaseMatchesTheStore(t *testing.T) {
 				}
 				if tt.then != nil {
 					tt.then(t, w)
+				}
+			})
+		}
+	}
+}
+
+// TestRestoredCatalogIsCorrectedByTheNextReport (06.20 mục 15, ca 21): khôi phục database của Agent
+// Management về một lúc trước đó, khi nó đang dừng và khi đang chạy. Lượt báo kế tiếp đưa danh mục về đúng
+// như trước lúc khôi phục, và kho gói không đổi gì.
+func TestRestoredCatalogIsCorrectedByTheNextReport(t *testing.T) {
+	t.Parallel()
+	type world struct {
+		importer                   // Người nhập gói.
+		service  *running          // Update Service, chạy suốt.
+		files    map[string][]byte // Tệp .edrpkg đã ký, theo phiên bản.
+	}
+	tests := []struct {
+		name   string                      // Tên ca.
+		before func(t *testing.T, w world) // Trước lúc sao lưu.
+		after  func(t *testing.T, w world) // Sau lúc sao lưu, trước lúc khôi phục.
+		// same: bản sao lưu đã đúng phiên bản và nội dung, chỉ khác giờ vào kho. Giờ cũ được giữ, để gói nhập
+		// lại không bị tính là vừa có (06.20 mục 8.2).
+		same bool
+	}{
+		{
+			name:   "về trước lúc nhập",
+			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]) },
+			after:  func(t *testing.T, w world) { w.store(t, w.files["1.1.0"]) },
+		},
+		{
+			name:   "về trước lúc xoá",
+			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]); w.store(t, w.files["1.1.0"]) },
+			after:  func(t *testing.T, w world) { w.service.removeNow(t, w.importer, "1.0.0") },
+		},
+		{
+			name:   "về trước lúc xoá rồi nhập lại",
+			before: func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]) },
+			after: func(t *testing.T, w world) {
+				w.service.removeNow(t, w.importer, "1.0.0")
+				w.store(t, w.files["1.0.0"])
+			},
+			same: true,
+		},
+		{
+			name:   "về lúc chưa có gì",
+			before: func(*testing.T, world) {},
+			after:  func(t *testing.T, w world) { w.store(t, w.files["1.0.0"]); w.store(t, w.files["1.1.0"]) },
+		},
+	}
+	for _, tt := range tests {
+		for mode, live := range map[string]bool{"Agent Management đang dừng": false, "Agent Management đang chạy": true} {
+			t.Run(tt.name+", "+mode, func(t *testing.T) {
+				t.Parallel()
+				l, host := newLab(t), newCatalogHost(t)
+				key := l.signingKey(t, "agent/k1.pem")
+				service := l.start(t, serving{byHand: true, catalog: tap{PackageCatalogServiceClient: host.client(t), sync: l.honest(t)}})
+				w := world{importer: newImporter(service.client), service: service, files: map[string][]byte{}}
+				for n, version := range []string{"1.0.0", "1.1.0"} {
+					_, w.files[version] = agentPackage(t, version, byte(n), key)
+				}
+				tt.before(t, w)
+				service.round(t)
+				backup := host.snapshot(t)
+				tt.after(t, w)
+				service.round(t)
+				wantCatalog, wantStates, wantTree, removals := host.catalog(t), w.states(t), l.tree(t), len(l.audit(t, "package.remove"))
+				if !live {
+					host.stop()
+				}
+				host.restore(t, backup)
+				require.NotEqual(t, wantCatalog, host.catalog(t), "bản sao lưu phải khác thì bài thử mới có nghĩa")
+				if tt.same {
+					wantCatalog = host.catalog(t)
+				}
+				if !live {
+					host.start(t)
+				}
+				for range 2 {
+					service.round(t)
+					require.Equal(t, wantCatalog, host.catalog(t))
+					require.Equal(t, wantStates, w.states(t))
+					require.Equal(t, wantTree, l.tree(t))
+					require.Len(t, l.audit(t, "package.remove"), removals, "không gói nào bị xoá mà không ai yêu cầu")
 				}
 			})
 		}

@@ -94,9 +94,9 @@ test("Phase 6 · Gói cập nhật: ba vai trò mở được bằng bàn phím,
   }
 });
 
-// Phiếu 04: gói do chính công cụ của bên phát hành đóng và ký, đi qua trình duyệt, API Gateway và Update Service thật.
+// Phiếu 04 và 07: gói do chính công cụ của bên phát hành đóng và ký, đi qua trình duyệt, API Gateway và Update Service thật.
 // Chạy sau ca trên, vì ca đó cần kho còn trống.
-test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi gửi tiếp, xem bằng Read-only", async ({ page, context, browser, baseURL }) => {
+test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi gửi tiếp, xem bằng Read-only, xoá", async ({ page, context, browser, baseURL }) => {
   test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
   test.setTimeout(300_000);
   await page.clock.install(); // Để chạy nhanh qua các lần chờ gửi lại; ngoài lúc đó đồng hồ chạy như thật.
@@ -169,6 +169,19 @@ test("Phase 6 · Nhập gói: gói tốt, gói sai khoá, mất mạng rồi g�
     await expect(rows.nth(2)).toContainText("1.1.0");
     await expect(other.getByRole("button", { name: "Nhập gói" })).toHaveCount(0);
     await expect(other.getByText("Lượt nhập gần đây")).toHaveCount(0);
+    await expect(other.getByRole("button", { name: /^Xoá / })).toHaveCount(0);
+
+    // Phiếu 07: xoá bản cũ. Agent Management thật được hỏi, và đồng ý vì chưa nhóm Máy nào chọn phiên bản này.
+    await page.getByRole("button", { name: "Xoá Gói Agent 1.1.0", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Xoá Gói Agent 1.1.0?" })).toContainText("Muốn dùng lại phải nhập lại tệp.");
+    await page.getByRole("button", { name: "Xoá gói", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Đã xoá Gói Agent 1.1.0." })).toBeVisible({ timeout: gatewayWait });
+    await expect(agent.getByRole("row")).toHaveCount(2);
+    await expect(page.getByText("Gói Agent 1/10", { exact: true })).toBeVisible();
+    expect(await auditRows("action = 'package.remove' AND outcome = 'success' AND actor_type = 'user'", "edr_update_service")).toBe("1");
+    await other.reload();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1)).toContainText("1.3.0");
   } finally {
     await reader?.context.close();
     await rm(work, { recursive: true, force: true });
