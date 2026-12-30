@@ -31,10 +31,16 @@ type upgradeLab struct {
 	jitter    uint32 // jitter_seconds của mọi đích.
 	free      int64  // Số byte trống mà Máy báo.
 	step      func(UpgradeStep) error
+	body      string                   // behavior.json của mọi gói; rỗng là một bản chạy tốt.
+	plays     programBehavior          // Vai của bản đang chạy thử; rỗng là chạy tốt.
+	power     func() error             // upgradeDisk.power; nil thì đĩa ghi như thường.
+	target    *uplinkv1.AgentVersionV1 // Nội dung server giao gần nhất.
+	keepState bool                     // Dùng một tệp trạng thái cho mọi lần khởi động, khi bài thử không xét tệp đó.
 
 	st      *State
 	program *Program
-	up      *upgrader
+	watch   *trialWatch // Bên canh lần chạy thử; nil khi ngăn đã chốt.
+	up      *upgrader   // nil khi bản đang chạy treo hoặc tự tắt trước khi tới phần nâng cấp.
 	link    *upgradeLink
 	stop    context.CancelFunc
 	done    chan error // Kết quả của upgrader.run.
@@ -52,7 +58,13 @@ type upgradeLab struct {
 // newUpgradeLab dựng Máy đang chạy 1.0.0. Gọi trong synctest.
 func newUpgradeLab(t *testing.T) *upgradeLab {
 	t.Helper()
-	l := &upgradeLab{t: t, path: filepath.Join(t.TempDir(), "agent.db"), publisher: packagetest.NewPublisher(t), free: math.MaxInt64, began: time.Now()}
+	return newUpgradeLabAt(t, tempState(t))
+}
+
+// newUpgradeLabAt như newUpgradeLab, trên tệp trạng thái có sẵn ở path.
+func newUpgradeLabAt(t *testing.T, path string) *upgradeLab {
+	t.Helper()
+	l := &upgradeLab{t: t, path: path, publisher: packagetest.NewPublisher(t), free: math.MaxInt64, began: time.Now()}
 	l.boot()
 	t.Cleanup(func() {
 		if l.stop != nil {
@@ -65,13 +77,28 @@ func newUpgradeLab(t *testing.T) *upgradeLab {
 // boot khởi động Agent từ đĩa, chưa có phiên.
 func (l *upgradeLab) boot() {
 	l.t.Helper()
-	program, err := StartProgram(l.path, version100)
+	require.NoError(l.t, l.tryBoot())
+}
+
+// tryBoot như boot, nhưng trả lỗi của bộ khởi động. Khi đó không có gì đang chạy.
+func (l *upgradeLab) tryBoot() error {
+	l.t.Helper()
+	disk, err := openUpgradeDisk(l.path)
 	require.NoError(l.t, err)
-	st, err := OpenState(l.t.Context(), l.path)
-	require.NoError(l.t, err)
-	skipSync(l.t, st)
-	l.program, l.st, l.done = program, st, make(chan error, 1)
-	l.up = newUpgrader(l.t.Context(), Config{
+	disk.power = l.power
+	program, err := startProgram(disk, version100)
+	if err != nil {
+		disk.close()
+		return err
+	}
+	if l.st == nil {
+		l.st, err = program.OpenState(l.t.Context(), l.path)
+		require.NoError(l.t, err)
+		skipSync(l.t, l.st)
+	}
+	ctx, cancel := context.WithCancel(l.t.Context())
+	l.program, l.up, l.watch, l.stop, l.done = program, nil, nil, cancel, make(chan error, 1)
+	cfg := Config{
 		Log: slog.New(slog.DiscardHandler), Random: half, // Lịch mới nằm giữa khoảng rải, jitter của lần thử lại bằng 0.
 		Upgrade: &UpgradeSupport{
 			Program: program, Keys: l.publisher.Keys(l.t), Step: l.step,
@@ -87,12 +114,28 @@ func (l *upgradeLab) boot() {
 				return fetch(ctx, req)
 			},
 		},
-	}, Identity{}, st)
-	ctx, cancel := context.WithCancel(l.t.Context())
-	done, up := l.done, l.up
-	go func() { done <- up.run(ctx) }()
-	l.stop = cancel
+	}
+	done := l.done
+	go func() { done <- program.supervise(ctx, cfg, l.play) }()
 	synctest.Wait()
+	return nil
+}
+
+// play thay Program.play: chạy phần nâng cấp, còn phiên thì bài thử đóng vai qua open và offline.
+func (l *upgradeLab) play(ctx context.Context, cfg Config) error {
+	l.watch = cfg.trial
+	if l.program.OnTrial() {
+		switch l.plays {
+		case behaviorCrash:
+			return ErrProgramDied
+		case behaviorHang:
+			<-ctx.Done()
+			return nil
+		}
+	}
+	cfg.trial.ready()
+	l.up = newUpgrader(ctx, cfg, Identity{}, l.st)
+	return l.up.run(ctx)
 }
 
 // shutdown đóng phiên và dừng Agent như khi Máy tắt bình thường.
@@ -103,7 +146,30 @@ func (l *upgradeLab) shutdown() {
 	require.NoError(l.t, <-l.done)
 	l.stop = nil
 	require.NoError(l.t, l.program.Stop())
+	l.closeState()
+}
+
+// kill dừng Agent như khi Máy mất điện: không có dấu dừng sạch.
+func (l *upgradeLab) kill() {
+	l.t.Helper()
+	l.offline()
+	l.stop()
+	if err := <-l.done; err != nil {
+		l.t.Logf("Agent dừng lúc mất điện: %v", err) // Mất điện lúc nào cũng được, nên kết quả nào cũng đúng.
+	}
+	l.stop = nil
+	l.program.abandon()
+	l.closeState()
+}
+
+// closeState đóng tệp trạng thái, trừ khi bài thử giữ nó.
+func (l *upgradeLab) closeState() {
+	l.t.Helper()
+	if l.keepState {
+		return
+	}
 	require.NoError(l.t, l.st.Close())
+	l.st = nil
 }
 
 // reboot tắt rồi bật Máy.
@@ -116,9 +182,25 @@ func (l *upgradeLab) reboot() {
 // restarted chờ Agent tự xin khởi động lại, rồi khởi động bản mới.
 func (l *upgradeLab) restarted() {
 	l.t.Helper()
-	require.ErrorIs(l.t, <-l.done, ErrRestartToUpgrade)
+	l.replaced(ErrRestartToUpgrade)
+}
+
+// rolledBack kiểm bộ khởi động vừa quay về bản cũ, rồi khởi động bản đó.
+func (l *upgradeLab) rolledBack() {
+	l.t.Helper()
+	synctest.Wait()
+	require.Len(l.t, l.done, 1, "chưa quay về bản cũ")
+	l.replaced(ErrRolledBack)
+	require.False(l.t, l.program.OnTrial())
+}
+
+// replaced chờ chương trình dừng vì want rồi khởi động chương trình của ngăn đang được trỏ tới, như RunPrograms.
+func (l *upgradeLab) replaced(want error) {
+	l.t.Helper()
+	require.ErrorIs(l.t, <-l.done, want)
 	l.done <- nil
-	l.reboot()
+	l.kill()
+	l.boot()
 }
 
 // online mở một phiên với server nhận báo cáo nâng cấp. Trả việc mà Hello kể.
@@ -134,9 +216,44 @@ func (l *upgradeLab) open(accepts bool) *uplinkv1.UpgradeStatus {
 	link := newUpgradeLink(nil)
 	link.frames = func(f *uplinkv1.AgentFrame) error { l.receive(link, f.GetUpgradeReport()); return nil }
 	l.link = link
+	l.watch.dialing()
+	l.watch.reached()
+	l.watch.entered(accepts) // OpenSession báo theo đúng thứ tự này.
 	l.up.opened(link, &uplinkv1.HelloResult{AcceptsUpgradeReport: accepts})
 	synctest.Wait()
 	return hello
+}
+
+// refuse là một lần mở phiên hỏng. tcp cho biết có nối được TCP không; err là lý do.
+func (l *upgradeLab) refuse(tcp bool, err error) {
+	l.watch.dialing()
+	if tcp {
+		l.watch.reached()
+	}
+	l.watch.lost(err)
+}
+
+// refusing để server từ chối mọi lần mở phiên trong within, mỗi 30 giây một lần như lịch thử lại, tới khi chương trình bị dừng.
+// Tham số tcp, err như refuse. Trả thời gian đã trôi.
+func (l *upgradeLab) refusing(within time.Duration, tcp bool, err error) time.Duration {
+	l.t.Helper()
+	const every = 30 * time.Second
+	var passed time.Duration
+	for ; passed < within && len(l.done) == 0; passed += every {
+		l.refuse(tcp, err)
+		l.after(every)
+	}
+	return passed
+}
+
+// accepted giữ bản đang chạy thử trong một phiên bình thường tới khi nó được chốt.
+func (l *upgradeLab) accepted() {
+	l.t.Helper()
+	l.online()
+	require.NoError(l.t, l.resend())
+	l.after(defaultTrialPeriod)
+	require.False(l.t, l.program.OnTrial(), "đủ điều kiện mà chưa chốt")
+	require.Nil(l.t, l.progress().Task)
 }
 
 // offline đóng phiên đang mở, nếu có.
@@ -146,6 +263,7 @@ func (l *upgradeLab) offline() {
 	}
 	l.link.close()
 	l.up.closed(l.link)
+	l.watch.lost(errStreamEndedWithoutClose)
 	l.link = nil
 	synctest.Wait()
 }
@@ -209,7 +327,11 @@ func (l *upgradeLab) after(d time.Duration) {
 func (l *upgradeLab) packageOf(version packagecontract.Version) (packagecontract.Header, []packagetest.Content) {
 	manifest := agentPackage()
 	manifest.Version = version
-	files := []packagetest.Content{behaviorContent(`{"behavior":"ok"}`)}
+	body := l.body
+	if body == "" {
+		body = `{"behavior":"ok"}`
+	}
+	files := []packagetest.Content{behaviorContent(body)}
 	return l.publisher.Sign(l.t, manifest, packagecontract.KindAgent, files...), files
 }
 
@@ -250,9 +372,16 @@ func (l *upgradeLab) assign(version packagecontract.Version, change func(*uplink
 	return l.policy(target)
 }
 
+// resend giao lại đích gần nhất, như server làm khi Hello khai chuỗi băm rỗng.
+func (l *upgradeLab) resend() error {
+	l.t.Helper()
+	return l.policy(l.target)
+}
+
 // policy giao một nội dung bất kỳ của mục phiên bản Agent, rồi báo là đã áp.
 func (l *upgradeLab) policy(target *uplinkv1.AgentVersionV1) error {
 	l.t.Helper()
+	l.target = target
 	content, err := proto.Marshal(target)
 	require.NoError(l.t, err)
 	if err := l.up.store(l.t.Context(), content, func() error { return nil }); err != nil {
@@ -296,7 +425,7 @@ func (l *upgradeLab) blockProgress(blocked bool) {
 }
 
 // Agent hỏi server trước khi tải và trước khi cài, rồi chạy bản mới từ ngăn kia. Bản mới chốt ngăn khi đã nhận và báo áp một
-// đích, và không để lại gói hay việc dở nào.
+// đích và ở trong phiên đủ 10 phút, và không để lại gói hay việc dở nào.
 func TestUpgradeAsksBeforeDownloadAndInstall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newUpgradeLab(t)
@@ -317,8 +446,10 @@ func TestUpgradeAsksBeforeDownloadAndInstall(t *testing.T) {
 		require.Nil(t, l.up.digest(), "đang chạy thử thì khai chuỗi băm rỗng để server gửi lại đích")
 		hello := l.online()
 		require.Equal(t, stateRestarting, hello.GetState())
-		require.True(t, l.program.OnTrial(), "mới có HelloResult thì chưa chốt")
 		require.NoError(t, l.assign(version110, nil))
+		l.after(defaultTrialPeriod - time.Second)
+		require.True(t, l.program.OnTrial(), "chưa đủ 10 phút trong phiên thì chưa chốt")
+		l.after(time.Second)
 		require.False(t, l.program.OnTrial())
 		require.NotNil(t, l.up.digest())
 		require.Nil(t, l.progress().Task)
@@ -329,7 +460,7 @@ func TestUpgradeAsksBeforeDownloadAndInstall(t *testing.T) {
 }
 
 // Server không nhận báo cáo nâng cấp (Gateway hay Agent Management bản cũ): Agent giữ lịch mà không hỏi, không tải. Nối sang
-// server mới thì làm tiếp. Bản vừa cài mà gặp server cũ thì chốt ngay, vì server đó không bao giờ gửi đích.
+// server mới thì làm tiếp. Bản vừa cài mà gặp server cũ thì được chốt mà không cần nhận đích, vì server đó không bao giờ gửi.
 func TestOldServerNeverStartsAnUpgrade(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newUpgradeLab(t)
@@ -343,6 +474,7 @@ func TestOldServerNeverStartsAnUpgrade(t *testing.T) {
 		l.online()
 		l.restarted()
 		l.open(false)
+		l.after(defaultTrialPeriod)
 		require.False(t, l.program.OnTrial())
 	})
 }

@@ -54,20 +54,41 @@ type activeSlot struct {
 	TrialID  string   `json:"trial_id,omitempty"` // Mã lần chạy thử, 16 byte ngẫu nhiên viết hex.
 }
 
-// trialLog là sổ chạy thử. Mọi con số và kết luận trong đó chỉ nói về lần chạy thử TrialID. Hai số phút và kết luận do phần
-// quay về bản cũ ghi (mục 8.4).
+// trialLog là sổ chạy thử, chỉ bộ khởi động ghi (mục 8.4). Mọi con số và kết luận trong đó chỉ nói về lần chạy thử TrialID.
 type trialLog struct {
-	TrialID             string `json:"trial_id"`               // Chép từ active; khác nhau nghĩa là sổ của lần trước.
-	UncleanStarts       int    `json:"unclean_starts"`         // Số lần khởi động mà chưa có dấu dừng sạch.
-	MinutesInSession    int    `json:"minutes_in_session"`     // Số phút ở trong phiên.
-	MinutesOutOfSession int    `json:"minutes_out_of_session"` // Số phút bật mà không ở trong phiên.
-	Verdict             string `json:"verdict"`                // Kết luận; rỗng là chưa kết luận.
+	TrialID       string `json:"trial_id"`       // Chép từ active; khác nhau nghĩa là sổ của lần trước.
+	UncleanStarts int    `json:"unclean_starts"` // Số lần khởi động mà chưa có dấu dừng sạch.
+	// MinutesInSession: số phút ở trong phiên của các lần chạy đã dừng sạch. Lần chạy bị sập thì không được cộng.
+	MinutesInSession int `json:"minutes_in_session"`
+	// MinutesOutOfSession: số phút Máy bật mà không ở trong phiên, từ lần rời phiên gần nhất. Ghi lại mỗi phút, nên Máy hay
+	// mất điện cũng không đếm lại từ đầu.
+	MinutesOutOfSession int       `json:"minutes_out_of_session"`
+	Verdict             trialSign `json:"verdict"` // Kết luận; rỗng là chưa kết luận.
 }
 
 // upgradeDisk đọc và ghi thư mục nâng cấp của một Máy. Mọi đường dẫn mở qua os.Root nên không thoát ra ngoài thư mục.
 type upgradeDisk struct {
 	dir  string // Đường dẫn thư mục, để giao cho bên tải gói và bên đo chỗ trống.
 	root *os.Root
+	// power được hỏi trước từng lần đổi đĩa; lỗi của nó bỏ lần đó. Chỉ bài thử đặt, để cắt điện giữa hai lần ghi bất kỳ; khi đó
+	// không đẩy gì xuống đĩa thật, vì máy chạy bài thử không mất điện.
+	power func() error
+}
+
+// powered hỏi power nếu có.
+func (d *upgradeDisk) powered() error {
+	if d.power == nil {
+		return nil
+	}
+	return d.power()
+}
+
+// sync đưa nội dung của f xuống đĩa. Trả lỗi của đĩa.
+func (d *upgradeDisk) sync(f *os.File) error {
+	if d.power != nil {
+		return nil
+	}
+	return f.Sync()
 }
 
 // openUpgradeDisk mở thư mục nâng cấp cạnh stateFile, tạo nếu chưa có. Phía gọi gọi close. Trả lỗi của đĩa.
@@ -124,6 +145,19 @@ func (d *upgradeDisk) read(name string, into any) (found bool, err error) {
 	return true, nil
 }
 
+// verdict trả kết luận trong sổ chạy thử cho đúng lần trialID; signNone khi sổ là của lần khác hoặc lần đó chưa có kết luận.
+// Trả lỗi khi không đọc được sổ.
+func (d *upgradeDisk) verdict(trialID string) (trialSign, error) {
+	var log trialLog
+	if _, err := d.read(trialFile, &log); err != nil {
+		return signNone, err
+	}
+	if trialID == "" || log.TrialID != trialID {
+		return signNone, nil
+	}
+	return log.Verdict, nil
+}
+
 // write thay một tệp JSON trong một bước: mất điện lúc nào cũng còn trọn bản cũ hoặc trọn bản mới.
 //
 // Tham số:
@@ -140,6 +174,9 @@ func (d *upgradeDisk) write(name string, value any) error {
 	if err := d.writeFile(partial, data); err != nil {
 		return fmt.Errorf("ghi tệp %s: %w", name, err)
 	}
+	if err := d.powered(); err != nil {
+		return fmt.Errorf("thay tệp %s: %w", name, err)
+	}
 	if err := d.root.Rename(partial, name); err != nil {
 		return fmt.Errorf("thay tệp %s: %w", name, err)
 	}
@@ -148,13 +185,16 @@ func (d *upgradeDisk) write(name string, value any) error {
 
 // writeFile ghi trọn data vào name và đưa xuống đĩa trước khi trả về. Trả lỗi của đĩa.
 func (d *upgradeDisk) writeFile(name string, data []byte) error {
+	if err := d.powered(); err != nil {
+		return err
+	}
 	f, err := d.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(data)
 	// Sync trước khi đổi tên: thiếu nó thì mất điện có thể để lại một tệp mang tên thật mà rỗng.
-	return errors.Join(err, f.Sync(), f.Close())
+	return errors.Join(err, d.sync(f), f.Close())
 }
 
 // syncDir đưa các lần tạo và đổi tên trong thư mục name xuống đĩa. Trả lỗi của đĩa.
@@ -163,7 +203,7 @@ func (d *upgradeDisk) syncDir(name string) error {
 	if err != nil {
 		return fmt.Errorf("mở thư mục nâng cấp: %w", err)
 	}
-	if err := errors.Join(dir.Sync(), dir.Close()); err != nil {
+	if err := errors.Join(d.sync(dir), dir.Close()); err != nil {
 		return fmt.Errorf("ghi thư mục nâng cấp: %w", err)
 	}
 	return nil
@@ -181,6 +221,9 @@ func (d *upgradeDisk) keepDownloads(keep string) error {
 	for _, entry := range entries {
 		if entry.Name() == keep {
 			continue
+		}
+		if err := d.powered(); err != nil {
+			return fmt.Errorf("xoá gói đã tải: %w", err)
 		}
 		if err := d.root.RemoveAll(filepath.Join(downloadsDir, entry.Name())); err != nil {
 			return fmt.Errorf("xoá gói đã tải: %w", err)

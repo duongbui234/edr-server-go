@@ -152,6 +152,8 @@ type Session struct {
 	// upgrades: bên tự nâng cấp và đường hỏi của nó trong phiên này; cả hai nil khi Agent không tự nâng cấp.
 	upgrades *upgrader
 	upgrade  *upgradeLink
+	// trial: Config.trial; nil khi chương trình không chạy thử.
+	trial *trialWatch
 	// log: Config.Log, cho việc chạy nền của phiên.
 	log *slog.Logger
 	// held: các luồng Gateway của phiên này không nhận, giữ bản ghi tới phiên sau
@@ -177,6 +179,16 @@ type Session struct {
 // khi Gateway đóng phiên thay vì trả HelloResult; lỗi gRPC hoặc TLS khi
 // không kết nối được (chứng chỉ bị từ chối lúc bắt tay hiện ở đây).
 func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Session, error) {
+	cfg.trial.dialing()
+	s, err := openSession(ctx, cfg, id, st)
+	if err != nil {
+		cfg.trial.lost(err) // Phiên đã mở rồi mới đóng thì goroutine đọc frame báo.
+	}
+	return s, err
+}
+
+// openSession là thân của OpenSession, không báo kết quả cho bên canh lần chạy thử.
+func openSession(ctx context.Context, cfg Config, id Identity, st *State) (*Session, error) {
 	if id.AgentID == "" {
 		return nil, errors.New("máy giả lập chưa đăng ký")
 	}
@@ -215,6 +227,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		clock:        cfg.clock(),       // Đo Ack và hạn chờ bằng cùng đồng hồ với lịch thử lại.
 		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
 		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
+		trial:        cfg.trial,         // Lô bị từ chối vì sai cấu trúc là dấu hiệu bản mới hỏng.
 		log:          cfg.logger(),      // Lỗi đĩa khi lưu bí mật giữa phiên không có ai để trả về.
 	}
 	codeVersion := cfg.uninstallCodeVersion()
@@ -231,11 +244,15 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		s.upgrades, s.upgrade = cfg.upgrader, newUpgradeLink(s.send)
 		push.upgradeAck = s.upgrade.ack
 	}
-	if first := push.hello; cfg.upgrader != nil || cfg.greeted != nil {
+	if cfg.trial != nil {
+		push.ended = cfg.trial.lost
+	}
+	if first := push.hello; cfg.upgrader != nil || cfg.greeted != nil || cfg.trial != nil {
 		push.hello = func(hello *uplinkv1.HelloResult) {
 			if first != nil {
 				first(hello)
 			}
+			cfg.trial.entered(hello.GetAcceptsUpgradeReport())
 			if s.upgrades != nil {
 				s.upgrades.opened(s.upgrade, hello) // Trước mọi PolicyUpdate của phiên, nên đích mới luôn có người để hỏi.
 			}
@@ -602,7 +619,8 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
-			if r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION && heldForNextSession(stream, version) {
+			unsupported := r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION
+			if unsupported && (heldForNextSession(stream, version) || (s.trial.active() && stream == uplinkv1.Stream_STREAM_STATUS)) {
 				if s.held == nil {
 					s.held = map[uplinkv1.Stream]bool{}
 				}
@@ -611,7 +629,7 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			}
 			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì
 			// lần chạy sau vẫn không gửi lại lô lỗi.
-			if stopsStream(r.GetCode()) {
+			if stopsStream(r.GetCode()) && !s.trial.refused() {
 				if err := s.st.stopStream(ctx, stream, r.GetCode(), r.GetFirstSeq()); err != nil {
 					return res, err
 				}

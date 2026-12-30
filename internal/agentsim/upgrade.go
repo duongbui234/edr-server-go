@@ -118,10 +118,8 @@ type upgrader struct {
 	readyAt   time.Time                // Lúc tải xong, để giới hạn thời gian chờ quét.
 	stopWork  context.CancelFunc       // Dừng lượt tải đang chạy; nil khi không tải.
 
-	// Ba điều kiện chốt ngăn mới, tính từ lúc tiến trình này bắt đầu (mục 8.4).
-	greeted  bool // Đã nhận HelloResult.
-	accepts  bool // Server của phiên gần nhất nhận báo cáo nâng cấp.
-	reported bool // Đã báo áp một AgentVersionV1 nhận trong tiến trình này.
+	// trial: ngăn đang dùng chưa được chốt, theo lần xem gần nhất. Bộ khởi động chốt lúc nào cũng được; settle nhận ra và dọn.
+	trial    bool
 	received bool // Đã ghi được một AgentVersionV1 trong tiến trình này.
 }
 
@@ -137,8 +135,9 @@ type upgrader struct {
 func newUpgrader(ctx context.Context, cfg Config, id Identity, st *State) *upgrader {
 	u := &upgrader{
 		support: cfg.Upgrade, program: cfg.Upgrade.Program, cfg: cfg, id: id, st: st, clock: cfg.clock(), random: cfg.random(),
-		log: cfg.logger(), changed: make(chan struct{}, 1), purge: true,
+		log: cfg.logger(), changed: make(chan struct{}, 1), purge: true, trial: cfg.Upgrade.Program.OnTrial(),
 	}
+	cfg.trial.notify(u.wake)
 	var loaded upgradeProgress
 	found, err := u.program.disk.read(progressFile, &loaded)
 	if err == nil && loaded.Content != nil {
@@ -151,8 +150,15 @@ func newUpgrader(ctx context.Context, cfg Config, id Identity, st *State) *upgra
 	u.progress = loaded
 	next := loaded
 	running := u.program.Version.String()
-	if task := next.Task; !u.program.OnTrial() && next.installing() {
+	if task := next.Task; !u.trial && next.installing() {
+		sign, err := u.program.disk.verdict(task.TrialID)
+		if err != nil {
+			u.log.WarnContext(ctx, "không đọc được kết luận của lần chạy thử, sẽ hỏi lại server", "version", task.Version, "err", err)
+		}
 		switch {
+		case sign != signNone: // Bản mới đã chạy và không được chốt.
+			u.log.WarnContext(ctx, "đã quay về bản cũ", "running", running, "version", task.Version, "sign", string(sign))
+			next = next.concluded(sign)
 		case task.Version == running: // Đã chốt ngăn mà chưa kịp xoá việc.
 			next.Task, next.Schedule = nil, nil
 		case task.InstallAttempts >= maxInstallAttempts:
@@ -162,10 +168,7 @@ func newUpgrader(ctx context.Context, cfg Config, id Identity, st *State) *upgra
 			next = next.moved(task.Version, task.RetryAt, uplinkv1.UpgradeState_UPGRADE_STATE_DOWNLOADING)
 		}
 	}
-	if task := next.Task; u.program.OnTrial() && task != nil && task.Version != running {
-		u.log.WarnContext(ctx, "chương trình trong ngăn mới khai phiên bản khác với gói đã cài, không chốt ngăn", "running", running, "installed", task.Version)
-	}
-	next, u.notices = next.decide(u.program.Version, u.program.OnTrial(), u.clock.Now(), u.random)
+	next, u.notices = next.decide(u.program.Version, u.trial, u.clock.Now(), u.random)
 	if found || next.Content != nil { // Máy chưa từng nhận đích thì chưa cần có tệp.
 		u.put(ctx, next)
 	}
@@ -248,7 +251,7 @@ func (u *upgrader) section() policySection {
 func (u *upgrader) digest() []byte {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.progress.Content == nil || (u.program.OnTrial() && !u.received) {
+	if u.progress.Content == nil || (u.trial && !u.received) {
 		return nil
 	}
 	sum := sha256.Sum256(u.progress.Content)
@@ -262,7 +265,8 @@ func (u *upgrader) digest() []byte {
 //   - beforeCommit: chạy ngay trước khi ghi; lỗi của nó bỏ lần ghi.
 //
 // Trả lỗi đánh dấu errInvalidContent khi sai khuôn, lỗi của beforeCommit, hoặc lỗi đĩa. Lỗi đĩa còn làm phiên bản đó thành
-// FAILED với STORAGE, vì Agent không được bắt đầu việc mà nó không nhớ được.
+// FAILED với STORAGE, vì Agent không được bắt đầu việc mà nó không nhớ được. Đang cài hay đang chạy thử thì không: kết quả của
+// phiên bản đó do bộ khởi động nói, và không ghi được đích là lý do để nó không chốt ngăn.
 func (u *upgrader) store(ctx context.Context, content []byte, beforeCommit func() error) error {
 	target, err := parseAgentVersion(content)
 	if err != nil {
@@ -271,12 +275,12 @@ func (u *upgrader) store(ctx context.Context, content []byte, beforeCommit func(
 	defer u.wake()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	next, notices := u.progress.receive(content, target).decide(u.program.Version, u.program.OnTrial(), u.clock.Now(), u.random)
+	next, notices := u.progress.receive(content, target).decide(u.program.Version, u.trial, u.clock.Now(), u.random)
 	if err := beforeCommit(); err != nil {
 		return err
 	}
 	if err := u.program.disk.write(progressFile, next); err != nil {
-		if s := next.Schedule; s != nil {
+		if s := next.Schedule; s != nil && !u.trial && !next.installing() {
 			u.log.WarnContext(ctx, "bỏ bản cập nhật vì không ghi được tiến độ", "version", s.Version, "err", err)
 			u.drop(ctx, s.Version, s.RetryAt, uplinkv1.UpgradeFailure_UPGRADE_FAILURE_STORAGE, err)
 		}
@@ -304,9 +308,11 @@ func sameAttempt(a, b *upgradeSchedule) bool {
 // policyReported ghi rằng server đã được báo mục phiên bản Agent vừa áp xong; một điều kiện để chốt ngăn mới.
 func (u *upgrader) policyReported() {
 	u.mu.Lock()
-	u.reported = u.received
+	received := u.received
 	u.mu.Unlock()
-	u.wake()
+	if received {
+		u.cfg.trial.applied()
+	}
 }
 
 // hello trả việc gần nhất cho Hello.upgrade; nil khi không có gì để kể.
@@ -323,8 +329,8 @@ func (u *upgrader) hello() *uplinkv1.UpgradeStatus {
 // opened nối phiên vừa mở vào. Chạy trên goroutine đọc frame, trước mọi frame tới sau HelloResult.
 func (u *upgrader) opened(link *upgradeLink, hello *uplinkv1.HelloResult) {
 	u.mu.Lock()
-	u.greeted, u.accepts, u.link = true, hello.GetAcceptsUpgradeReport(), nil
-	if u.accepts {
+	u.link = nil
+	if hello.GetAcceptsUpgradeReport() {
 		u.link = link
 	}
 	u.restart() // Phiên mới thì hỏi lại từ đầu, kể cả khi đang tải dở. Phần đã tải còn trên đĩa.
@@ -498,7 +504,7 @@ func (u *upgrader) plan(ctx context.Context) upgradeMove {
 		}
 		return upgradeMove{do: moveTell, link: u.link, job: u.job, status: u.notices[0]}
 	}
-	if u.progress.Schedule == nil || u.unsaved || u.program.OnTrial() || u.progress.installing() {
+	if u.progress.Schedule == nil || u.unsaved || u.trial || u.progress.installing() {
 		return idle(upgradeTick)
 	}
 	downloading := u.progress.Task.about(u.progress.Schedule.Version, u.progress.Schedule.RetryAt) &&
@@ -542,11 +548,22 @@ func (u *upgrader) plan(ctx context.Context) upgradeMove {
 	return move
 }
 
-// settle chốt ngăn mới khi đủ điều kiện, dọn gói thừa, rồi ghi lại tiến độ còn nợ. Gọi khi đang giữ mu, trên goroutine của
+// settle kết thúc việc nâng cấp khi ngăn mới vừa được chốt, dọn gói thừa, rồi ghi lại tiến độ còn nợ. Gọi khi đang giữ mu, trên goroutine của
 // run: lúc này không có lượt tải nào đang ghi vào thư mục bị dọn.
 func (u *upgrader) settle(ctx context.Context) {
-	u.commitTrial(ctx)
-	if u.purge && !u.program.OnTrial() && !u.progress.installing() {
+	if u.trial && !u.program.OnTrial() {
+		// Bộ khởi động đã bỏ mã khỏi active rồi mới tới lượt xoá việc: mất điện ở giữa thì newUpgrader xoá nốt.
+		u.trial = false
+		next := u.progress
+		next.Task, next.Schedule = nil, nil
+		next, notices := next.decide(u.program.Version, false, u.clock.Now(), u.random)
+		u.purge = true
+		u.put(ctx, next)
+		for _, status := range notices {
+			u.announce(status)
+		}
+	}
+	if u.purge && !u.trial && !u.progress.installing() {
 		u.purge = false
 		// Không đặt đích thì giữ phần đã tải, để dùng tiếp khi phiên bản được chạy lại.
 		if keep := u.progress.target().GetVersion(); keep != "" {
@@ -560,35 +577,6 @@ func (u *upgrader) settle(ctx context.Context) {
 	}
 	if u.unsaved {
 		u.put(ctx, u.progress)
-	}
-}
-
-// commitTrial chốt ngăn đang chạy thử (mục 8.4, bốn điều đầu): đúng phiên bản vừa cài, có HelloResult (mở được phiên thì đã đọc
-// được danh tính và hàng đợi), và đã báo áp một đích nhận trong lúc chạy thử. Điều cuối bỏ qua khi server không nhận báo cáo
-// nâng cấp, vì server đó không gửi đích. Gọi khi đang giữ mu.
-//
-// TODO(ticket 12): thêm điều 5, ở trong phiên đủ 10 phút, cùng phần quay về bản cũ.
-func (u *upgrader) commitTrial(ctx context.Context) {
-	task := u.progress.Task
-	switch {
-	case !u.program.OnTrial() || !u.greeted || (u.accepts && !u.reported):
-		return
-	case task != nil && task.Version != u.program.Version.String():
-		return // Gói dán nhầm số: bộ khởi động phải quay về, không được chốt.
-	}
-	// Bộ khởi động bỏ mã trước, Agent xoá việc sau: mất điện ở giữa thì newUpgrader xoá nốt.
-	if err := u.program.commit(); err != nil {
-		u.log.WarnContext(ctx, "chưa chốt được ngăn mới", "err", err)
-		return
-	}
-	u.log.InfoContext(ctx, "đã chốt bản mới", "version", u.program.Version.String(), "slot", u.program.Slot())
-	next := u.progress
-	next.Task, next.Schedule = nil, nil
-	next, notices := next.decide(u.program.Version, false, u.clock.Now(), u.random)
-	u.purge = true
-	u.put(ctx, next)
-	for _, status := range notices {
-		u.announce(status)
 	}
 }
 
@@ -845,7 +833,7 @@ func (u *upgrader) askInstall(ctx context.Context, move upgradeMove) error {
 func (u *upgrader) reconsider(ctx context.Context) {
 	u.restart()
 	u.purge = true
-	next, notices := u.progress.decide(u.program.Version, u.program.OnTrial(), u.clock.Now(), u.random)
+	next, notices := u.progress.decide(u.program.Version, u.trial, u.clock.Now(), u.random)
 	u.put(ctx, next)
 	for _, status := range notices {
 		u.announce(status)

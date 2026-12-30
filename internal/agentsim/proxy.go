@@ -37,6 +37,13 @@ func dialGateway(cfg Config, cert *tls.Certificate) (*grpc.ClientConn, error) {
 		// bố service config (TestAgentSimulatorDoesNotWaitForDNSServiceConfig).
 		grpc.WithDisableServiceConfig(),
 	}
+	// dial mở TCP tới Gateway; nil thì để gRPC tự mở.
+	var dial func(context.Context, string) (net.Conn, error)
+	if cfg.trial != nil {
+		dial = func(ctx context.Context, addr string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "tcp", addr)
+		}
+	}
 	if cfg.ProxyURL != "" {
 		proxyAddr, err := httpProxyAddr(cfg.ProxyURL)
 		if err != nil {
@@ -45,8 +52,16 @@ func dialGateway(cfg Config, cert *tls.Certificate) (*grpc.ClientConn, error) {
 		// Proxy phân giải địa chỉ Gateway. passthrough giữ nguyên host:port
 		// của đích cho CONNECT thay vì để resolver gRPC đổi host thành IP.
 		target = "passthrough:///" + target
+		dial = func(ctx context.Context, addr string) (net.Conn, error) { return dialHTTPConnect(ctx, proxyAddr, addr) }
+	}
+	if dial != nil {
 		opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
-			return dialHTTPConnect(ctx, proxyAddr, addr)
+			conn, err := dial(ctx, addr)
+			if err == nil {
+				// Tới được server mà không vào được phiên thì mới có thể là lỗi của bản đang chạy thử.
+				cfg.trial.reached()
+			}
+			return conn, err
 		}))
 	}
 	conn, err := grpc.NewClient(target, opts...)
