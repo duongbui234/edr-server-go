@@ -1,0 +1,267 @@
+package apigateway
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	updates "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// Phát hành bộ nhận diện mã độc trên REST (06.20 mục 25.3). Agent Management quyết mọi việc; Gateway kiểm khuôn của yêu cầu
+// và đổi tên trường.
+
+// WithContentRollout gắn client mTLS của phần phát hành bộ nhận diện, chạy cùng cổng với phần quản trị của Agent Management.
+// Không gắn, hoặc gắn nil, thì các tuyến này trả 503.
+func WithContentRollout(client am.AgentContentServiceClient) Option {
+	return func(g *gateway) { g.contents = client }
+}
+
+// registerContentRollout nối các tuyến phát hành bộ nhận diện với hành động mà Identity & Access phải trả về cho đúng mẫu
+// tuyến đó. Dùng chung hai quyền với kho gói: ai xem được kho thì xem được bản nào đang ra Máy.
+func (g *gateway) registerContentRollout() {
+	g.protected(http.MethodGet, contract.ContentRolloutPath, updates.PackagesRead, g.withContents(g.getContentRollout))
+	g.protected(http.MethodGet, contract.ContentReleasesPath, updates.PackagesRead, g.withContents(g.listContentReleases))
+	g.protected(http.MethodGet, contract.ContentReleaseMachinesPath, updates.PackagesRead, g.withContents(g.listContentMachines))
+	g.protected(http.MethodPost, contract.ReleaseContentPath, updates.PackagesWrite, g.withContents(g.startContentRelease))
+	g.protected(http.MethodPost, contract.ReleaseContentNowPath, updates.PackagesWrite, g.withContents(g.releaseContentNow))
+}
+
+// withContents chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
+func (g *gateway) withContents(handler protectedHandler) protectedHandler {
+	return func(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
+		if g.contents == nil {
+			writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+			return
+		}
+		handler(w, r, session, identity)
+	}
+}
+
+// contentRolloutJSON là tình hình phát hành hiện tại: thân của GET /content-rollout và phản hồi của hai nút phát hành.
+type contentRolloutJSON struct {
+	Revision   int64               `json:"revision"`    // Gửi lại ở mọi thao tác ghi, để không quyết trên tình hình đã cũ.
+	Trial      *contentReleaseJSON `json:"trial"`       // Đang thử; null khi không có.
+	Released   *contentReleaseJSON `json:"released"`    // Đang phát hành; null khi chưa phát hành lần nào.
+	Previous   *contentReleaseJSON `json:"previous"`    // Bản trước; null khi chưa có.
+	TrialGroup *groupRefJSON       `json:"trial_group"` // Nhóm thử cho lần kế tiếp; null là chưa chọn, nên bản mới ra thẳng mọi Máy.
+	TrialHours uint32              `json:"trial_hours"` // Thời gian thử cho lần kế tiếp.
+}
+
+// contentReleaseJSON là một lần phát hành.
+type contentReleaseJSON struct {
+	ReleaseID     string        `json:"release_id"`      // Khoá của lần phát hành.
+	Version       string        `json:"version"`         // Ba số.
+	Origin        string        `json:"origin"`          // release, release_now hoặc return.
+	Stage         string        `json:"stage"`           // trial, released, previous hoặc ended.
+	Available     bool          `json:"available"`       // Gói còn trong kho; false thì không Máy nào nhận thêm.
+	StartedAt     *time.Time    `json:"started_at"`      // Lúc bấm.
+	StartedByName string        `json:"started_by_name"` // Người bấm.
+	Reason        *string       `json:"reason"`          // Lý do người bấm ghi; null khi bấm Phát hành.
+	TrialGroup    *groupRefJSON `json:"trial_group"`     // Nhóm thử lúc bấm; null khi không thử.
+	TrialHours    uint32        `json:"trial_hours"`     // Thời gian thử lúc bấm; 0 khi không thử.
+	ClockFrom     *time.Time    `json:"clock_from"`      // Mốc tính giờ thử; null khi chưa Máy nào nạp.
+	ReleaseDueAt  *time.Time    `json:"release_due_at"`  // Lúc sớm nhất tự ra mọi Máy; null khi đồng hồ chưa chạy hoặc đang đứng.
+	HeldReason    *string       `json:"held_reason"`     // Vì sao bị giữ lại; null khi không bị giữ.
+	HeldAt        *time.Time    `json:"held_at"`         // Lúc bị giữ lại.
+	PausedReason  *string       `json:"paused_reason"`   // manual hoặc restored; null khi không tạm dừng.
+	PausedAt      *time.Time    `json:"paused_at"`       // Lúc tạm dừng.
+	ReleasedAt    *time.Time    `json:"released_at"`     // Lúc ra mọi Máy; null khi chưa.
+	EndedReason   *string       `json:"ended_reason"`    // Vì sao kết thúc; null khi chưa kết thúc.
+	EndedAt       *time.Time    `json:"ended_at"`        // Lúc kết thúc.
+	EndedNote     *string       `json:"ended_note"`      // Lời người kết thúc để lại.
+	Bad           bool          `json:"bad"`             // Bị đánh dấu lỗi: phát hành lại phải xác nhận thêm.
+	Machines      uint32        `json:"machines"`        // Số Máy đang được giao bản này.
+	Loaded        uint32        `json:"loaded"`          // Trong đó đã báo đang chạy.
+	Failed        uint32        `json:"failed"`          // Trong đó báo không nạp được.
+	NotRetrying   uint32        `json:"not_retrying"`    // Trong số lỗi: Máy không tự thử lại bản này nữa.
+}
+
+// contentLoadJSON là một Máy với một lần phát hành.
+type contentLoadJSON struct {
+	MachineID string        `json:"machine_id"` // Để mở trang Máy.
+	Hostname  string        `json:"hostname"`   // Tên Máy.
+	Group     *groupRefJSON `json:"group"`      // Nhóm hiện tại.
+	State     string        `json:"state"`      // loading, loaded hoặc failed.
+	Failure   *string       `json:"failure"`    // Mã lý do; null khi không lỗi.
+	Detail    *string       `json:"detail"`     // Lời của Agent; Console phải hiện như văn bản thường.
+	ChangedAt *time.Time    `json:"changed_at"` // Lúc nạp, lỗi, hoặc được phép.
+	Gone      bool          `json:"gone"`       // Bản cài này đã gỡ hoặc đã được cài lại.
+	Crashes   uint32        `json:"crashes"`    // Số lần chết đột ngột với bản này; 0 khi Máy đang chạy bản khác.
+}
+
+// getContentRollout trả tình hình hiện tại cho cả ba vai trò. Tham số truy vấn nào cũng là 400.
+//
+// Tham số, như mọi handler trong tệp này:
+//   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
+//   - actor:   danh tính do Check trả, không lấy gì từ trình duyệt.
+func (g *gateway) getContentRollout(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	if r.URL.RawQuery != "" {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.GetContentRollout(r.Context(), &am.GetContentRolloutRequest{Actor: adminActor(actor)})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
+// listContentReleases trả một trang các lần phát hành, mới nhất trước. Lỗi: 400 khi limit hay cursor sai.
+func (g *gateway) listContentReleases(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	query, limit, ok := adminListQuery(r)
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.ListContentReleases(r.Context(), &am.ListContentReleasesRequest{
+		Actor: adminActor(actor), Limit: limit, Cursor: query.Get("cursor"),
+	})
+	if err != nil {
+		writeContentError(w, session.GetRequestId(), err)
+		return
+	}
+	page := adminPageJSON[contentReleaseJSON]{Items: make([]contentReleaseJSON, 0, len(out.GetItems())), NextCursor: cursorJSON(out.GetNextCursor())}
+	for _, item := range out.GetItems() {
+		page.Items = append(page.Items, *toContentReleaseJSON(item))
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// listContentMachines trả một trang các Máy đã được phép nạp một lần phát hành, chỉ Máy trong phạm vi người xem, kèm số Máy
+// ngoài phạm vi. state đi nguyên vẹn: Agent Management biết giá trị nào hợp lệ. Lỗi: 400; 404 khi không có lần phát hành đó.
+func (g *gateway) listContentMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := r.PathValue("release_id")
+	query, limit, ok := adminListQuery(r, "state")
+	if !ok || len(id) != 36 || uuid.Validate(id) != nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.ListContentLoads(r.Context(), &am.ListContentLoadsRequest{
+		Actor: adminActor(actor), ReleaseId: id, State: query.Get("state"), Limit: limit, Cursor: query.Get("cursor"),
+	})
+	if err != nil {
+		writeContentError(w, session.GetRequestId(), err)
+		return
+	}
+	page := struct {
+		adminPageJSON[contentLoadJSON]
+		OutsideScope uint32 `json:"outside_scope"` // Số Máy cùng loại mà người xem không được thấy tên.
+	}{
+		adminPageJSON[contentLoadJSON]{Items: make([]contentLoadJSON, 0, len(out.GetItems())), NextCursor: cursorJSON(out.GetNextCursor())},
+		out.GetOutsideScope(),
+	}
+	for _, item := range out.GetItems() {
+		page.Items = append(page.Items, contentLoadJSON{
+			MachineID: item.GetMachineId(), Hostname: item.GetHostname(), Group: toGroupRefJSON(item.GetGroup()), State: item.GetState(),
+			Failure: optionalMachineText(item.GetFailure()), Detail: optionalMachineText(item.GetDetail()),
+			ChangedAt: optionalTime(item.GetChangedAt()), Gone: item.GetGone(), Crashes: item.GetCrashes(),
+		})
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// startContentRelease là nút Phát hành: vào nhóm thử, hoặc ra mọi Máy khi chưa chọn nhóm thử. Trả tình hình mới. Lỗi: 400 khi
+// thiếu trường; 409 với các mã ở contentRefusals.
+func (g *gateway) startContentRelease(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct {
+		Version    string `json:"version"`     // Phiên bản trong kho.
+		Revision   *int64 `json:"revision"`    // Tình hình người bấm đang thấy; thiếu thì không biết họ quyết trên cái gì.
+		ConfirmBad bool   `json:"confirm_bad"` // Đã đọc cảnh báo "từng bị đánh dấu lỗi"; vắng là chưa.
+	}
+	if r.URL.RawQuery != "" || !readBody(w, r, &in) || in.Revision == nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.StartContentRelease(r.Context(), &am.StartContentReleaseRequest{
+		Actor: adminActor(actor), Version: in.Version, Revision: *in.Revision, ConfirmBad: in.ConfirmBad,
+	})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
+// releaseContentNow là nút Phát hành ngay: ra mọi Máy không qua nhóm thử, bắt buộc có lý do 10–500 ký tự. Trả và lỗi như
+// startContentRelease.
+func (g *gateway) releaseContentNow(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var in struct {
+		Version    string `json:"version"`
+		Revision   *int64 `json:"revision"`
+		Reason     string `json:"reason"` // Vào nhật ký kiểm toán và lịch sử phát hành.
+		ConfirmBad bool   `json:"confirm_bad"`
+	}
+	if r.URL.RawQuery != "" || !readBody(w, r, &in) || in.Revision == nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	reason, ok := contract.CleanContentReason(in.Reason)
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.contents.ReleaseContentNow(r.Context(), &am.ReleaseContentNowRequest{
+		Actor: adminActor(actor), Version: in.Version, Revision: *in.Revision, Reason: reason, ConfirmBad: in.ConfirmBad,
+	})
+	writeContentRollout(w, session, out.GetRollout(), err)
+}
+
+// writeContentRollout trả tình hình, hoặc lỗi của lời gọi đã lấy nó. rollout vắng mà không có lỗi là hợp đồng bị phá: 503,
+// thay vì một tình hình rỗng trông như "chưa phát hành bản nào".
+func writeContentRollout(w http.ResponseWriter, session *iam.SessionRequest, rollout *am.ContentRollout, err error) {
+	if err != nil || rollout == nil {
+		writeContentError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, contentRolloutJSON{
+		Revision: rollout.GetRevision(),
+		Trial:    toContentReleaseJSON(rollout.GetTrial()), Released: toContentReleaseJSON(rollout.GetReleased()), Previous: toContentReleaseJSON(rollout.GetPrevious()),
+		TrialGroup: toGroupRefJSON(rollout.GetTrialGroup()), TrialHours: rollout.GetTrialHours(),
+	})
+}
+
+// toContentReleaseJSON đổi một lần phát hành sang JSON; nil khi vắng.
+func toContentReleaseJSON(in *am.ContentRelease) *contentReleaseJSON {
+	if in == nil {
+		return nil
+	}
+	return &contentReleaseJSON{
+		ReleaseID: in.GetReleaseId(), Version: in.GetVersion(), Origin: in.GetOrigin(), Stage: in.GetStage(), Available: in.GetAvailable(),
+		StartedAt: optionalTime(in.GetStartedAt()), StartedByName: in.GetStartedByName(), Reason: optionalMachineText(in.GetReason()),
+		TrialGroup: toGroupRefJSON(in.GetTrialGroup()), TrialHours: in.GetTrialHours(),
+		ClockFrom: optionalTime(in.GetClockFrom()), ReleaseDueAt: optionalTime(in.GetReleaseDueAt()),
+		HeldReason: optionalMachineText(in.GetHeldReason()), HeldAt: optionalTime(in.GetHeldAt()),
+		PausedReason: optionalMachineText(in.GetPausedReason()), PausedAt: optionalTime(in.GetPausedAt()),
+		ReleasedAt:  optionalTime(in.GetReleasedAt()),
+		EndedReason: optionalMachineText(in.GetEndedReason()), EndedAt: optionalTime(in.GetEndedAt()), EndedNote: optionalMachineText(in.GetEndedNote()),
+		Bad: in.GetBad(), Machines: in.GetMachines(), Loaded: in.GetLoaded(), Failed: in.GetFailed(), NotRetrying: in.GetNotRetrying(),
+	}
+}
+
+// contentRefusals là câu cho người dùng của mỗi lý do Agent Management từ chối phát hành. Mọi lý do trong bảng ra HTTP 409 với
+// mã cùng tên; Console rẽ nhánh theo mã chứ không theo câu.
+var contentRefusals = map[string]string{
+	contract.RolloutChanged:     "Tình hình vừa đổi, xem lại rồi bấm.",
+	contract.ContentUnavailable: "Bộ nhận diện này không còn trong kho gói.",
+	contract.ReleaseNotNewer:    "Bản này không cao hơn bản đang phát hành hoặc bản đang thử.",
+	contract.ReleaseMarkedBad:   "Bản này từng bị đánh dấu lỗi. Xác nhận rồi mới phát hành lại được.",
+	contract.TrialGroupGone:     "Nhóm thử đã chọn vừa bị xoá.",
+}
+
+// writeContentError đổi lỗi của Agent Management sang mã HTTP của 06.20 mục 25.3. Mã chưa biết, lỗi kho và hết hạn là 503,
+// không lộ chi tiết.
+func writeContentError(w http.ResponseWriter, id string, err error) {
+	code, reason := status.Code(err), rpcerr.Reason(err)
+	switch {
+	case code == codes.InvalidArgument && reason == auth.InvalidRequest, code == codes.PermissionDenied && reason == auth.Forbidden:
+		writeAuthError(w, id, reason)
+	case code == codes.NotFound && reason == auth.NotFound:
+		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy lần phát hành.")
+	case code == codes.FailedPrecondition && contentRefusals[reason] != "":
+		writeError(w, id, http.StatusConflict, reason, contentRefusals[reason])
+	default:
+		writeAuthError(w, id, auth.Unavailable)
+	}
+}

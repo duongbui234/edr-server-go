@@ -28,6 +28,20 @@ type machineJSON struct {
 	PolicySlow     bool       `json:"policy_slow"`  // Online quá 5 phút mà chưa áp policy mới.
 	// Upgrade là việc nâng cấp Agent; null khi nhóm không có đích, chỉ còn lịch sử, hoặc Agent Management bản cũ.
 	Upgrade *machineUpgradeJSON `json:"upgrade"`
+	// Content là bộ nhận diện mã độc của Máy; null khi chỉ còn lịch sử, hoặc Agent Management bản cũ.
+	Content *machineContentJSON `json:"content"`
+}
+
+// machineContentJSON là bộ nhận diện mã độc của Agent hiện hành (06.20 mục 28).
+type machineContentJSON struct {
+	Version    *string    `json:"version"`     // Bản đang chạy theo Status gần nhất; null khi chưa có hoặc chưa biết.
+	State      string     `json:"state"`       // Một trong contract.ContentStates.
+	Expected   *string    `json:"expected"`    // Bản đem ra so; null khi chưa phát hành bản nào.
+	Failure    *string    `json:"failure"`     // Mã lý do không nạp được bản đang giao; null khi không lỗi.
+	Detail     *string    `json:"detail"`      // Lời của Agent; Console phải hiện như văn bản thường.
+	Overdue    bool       `json:"overdue"`     // Quá 3 ngày chưa lên bản đem ra so.
+	InTrial    bool       `json:"in_trial"`    // Máy đang được giao bản đang thử.
+	ReportedAt *time.Time `json:"reported_at"` // Giờ nhận Status gần nhất; null khi chưa có.
 }
 
 // machineUpgradeJSON là việc nâng cấp của Agent hiện hành (06.21 mục 5.2 và 15).
@@ -99,7 +113,7 @@ type machineLastScanJSON struct {
 // Management giới hạn trang và nhóm; lỗi dưới RPC dùng mã HTTP của 06.11. lifecycle đi nguyên vẹn, gồm cả ended, unenrolled
 // và uninstalled (LLD 9.7 mục 8.4): Agent Management biết giá trị nào hợp lệ.
 func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
-	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow", "upgrade_state")
+	query, limit, ok := adminListQuery(r, "q", "group_id", "connection", "lifecycle", "policy_state", "policy_slow", "upgrade_state", "content_state")
 	slow := query.Get("policy_slow")
 	if !ok || query.Has("policy_slow") && slow != "true" && slow != "false" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
@@ -117,6 +131,7 @@ func (g *gateway) listMachines(w http.ResponseWriter, r *http.Request, session *
 		Connection: query.Get("connection"), Lifecycle: query.Get("lifecycle"),
 		PolicyState: query.Get("policy_state"), PolicySlow: slow == "true",
 		UpgradeState: query.Get("upgrade_state"), // Agent Management biết giá trị nào hợp lệ, như lifecycle.
+		ContentState: query.Get("content_state"), // Như trên.
 	})
 	if err != nil {
 		writeAgentAdministrationError(w, session.GetRequestId(), err)
@@ -223,7 +238,19 @@ func toMachineJSON(machine *am.Machine) machineJSON {
 		Connection: optionalMachineText(machine.GetConnection()), Lifecycle: optionalMachineText(machine.GetLifecycle()),
 		LastSeenAt:  optionalTime(machine.GetLastSeenAt()),
 		PolicyState: optionalMachineText(machine.GetPolicyState()), PolicySlow: machine.GetPolicySlow(),
-		Upgrade: toMachineUpgradeJSON(machine.GetUpgrade()),
+		Upgrade: toMachineUpgradeJSON(machine.GetUpgrade()), Content: toMachineContentJSON(machine.GetContent()),
+	}
+}
+
+// toMachineContentJSON chuyển bộ nhận diện của một Máy, giữ null khi vắng.
+func toMachineContentJSON(content *am.MachineContent) *machineContentJSON {
+	if content == nil {
+		return nil
+	}
+	return &machineContentJSON{
+		Version: optionalMachineText(content.GetVersion()), State: content.GetState(), Expected: optionalMachineText(content.GetExpected()),
+		Failure: optionalMachineText(content.GetFailure()), Detail: optionalMachineText(content.GetDetail()),
+		Overdue: content.GetOverdue(), InTrial: content.GetInTrial(), ReportedAt: optionalTime(content.GetReportedAt()),
 	}
 }
 

@@ -61,6 +61,8 @@ type gateway struct {
 	policies am.AgentPolicyServiceClient
 	// upgrades là đường phiên bản Agent của Agent Management (06.21 mục 12.3), vắng khi chưa gắn.
 	upgrades am.AgentUpgradeServiceClient
+	// contents là đường phát hành bộ nhận diện mã độc của Agent Management (06.20 mục 25.3), vắng khi chưa gắn.
+	contents am.AgentContentServiceClient
 	// quarantine là đường tệp cách ly và ngoại lệ tệp của Agent Management, vắng khi chưa gắn.
 	quarantine am.AgentQuarantineServiceClient
 	// lifecycle là đường huỷ đăng ký, mã gỡ và cấp lại bí mật của Agent Management, vắng khi chưa gắn.
@@ -164,6 +166,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerIocSources()
 	g.registerEmailHistory()
 	g.registerPackages()
+	g.registerContentRollout()
 	g.registerRulePackages()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {

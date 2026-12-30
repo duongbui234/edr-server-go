@@ -130,6 +130,48 @@ func TestMachineUpgradeFieldsAndFilter(t *testing.T) {
 	}
 }
 
+// TestMachineContentFieldsAndFilter kiểm bộ nhận diện ở danh sách và chi tiết Máy (06.20 mục 25.3, 28): đủ mọi trường, vắng thì
+// null, và bộ lọc tới Agent Management nguyên vẹn.
+func TestMachineContentFieldsAndFilter(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		content *am.MachineContent
+		want    string
+	}{
+		{"không nạp được bản mới", &am.MachineContent{Version: "1.0.0", State: "failed", Expected: "2.0.0", Failure: "engine", Detail: "<b>tệp hỏng</b>",
+			Overdue: true, InTrial: true, ReportedAt: timestamppb.New(time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC))},
+			`{"version":"1.0.0","state":"failed","expected":"2.0.0","failure":"engine","detail":"<b>tệp hỏng</b>","overdue":true,"in_trial":true,"reported_at":"2026-12-30T09:15:00Z"}`},
+		{"chưa phát hành bản nào", &am.MachineContent{State: "none"},
+			`{"version":null,"state":"none","expected":null,"failure":null,"detail":null,"overdue":false,"in_trial":false,"reported_at":null}`},
+		{"Agent Management bản cũ", nil, `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			machine := &am.Machine{MachineId: sampleMachineID, Content: tt.content}
+			client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{machine}}, machine: &am.GetMachineResponse{Machine: machine}}
+			get := alertGateway(t, "machines.read", nil, client)
+
+			w := get("/api/v1/machines?content_state=behind")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, "behind", client.list.GetContentState())
+			var page struct {
+				Items []struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.JSONEq(t, tt.want, string(page.Items[0].Content))
+
+			w = get("/api/v1/machines/" + sampleMachineID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var detail struct {
+				Content json.RawMessage `json:"content"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+			require.JSONEq(t, tt.want, string(detail.Content))
+		})
+	}
+}
+
 // TestGetMachinePolicySections kiểm phần policy của chi tiết Máy: lỗi kèm lý do, mục chưa có báo cáo, và Máy
 // chỉ còn lịch sử có mảng rỗng chứ không phải null.
 func TestGetMachinePolicySections(t *testing.T) {
