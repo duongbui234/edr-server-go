@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api";
 import {
-  isActive, isRuleHandoff, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, rulesOverdueText, sizeText,
+  catalogOverdueText, isActive, isRuleHandoff, keyNote, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, packageUsesText,
+  rejectionText, removeErrorText, removeProblemText, rulesOverdueText, sizeText,
   uploadPackageText, uploadPercent, uploadReplySchema, uploadResultText, type PackageUpload, type StoredPackage,
 } from "./contracts";
 
@@ -15,7 +17,9 @@ const body = JSON.parse(`{"server_version":"0.6.0","free_bytes":8589934592,"min_
     "version":"1.10.0","min_server_version":"0.6.0","released_at":"2026-12-01T02:00:00.000Z","file_count":3,"total_bytes":4096,
     "manifest_sha256":"ab","key_ids":["0123456789abcdef"],"imported_by_name":"quan-tri","imported_at":"2026-12-30T02:00:00.000Z",
     "state":"locked","rule_review":"rejected","rule_problems":[{"rule_key":"luat-1","code":"QUERY_INVALID","detail":"cột 5"}],
-    "rule_problem_count":2000}],"uploads":[],"rules_synced_at":"2026-12-30T03:00:00.000Z","rules_overdue":true}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
+    "rule_problem_count":2000,"uses":["target","previous","unknown"],"remove_error":"PACKAGE_IN_USE"}],"uploads":[],
+  "rules_synced_at":"2026-12-30T03:00:00.000Z","rules_overdue":true,
+  "catalog_synced_at":"2026-12-30T03:05:00.000Z","catalog_overdue":true}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
 
 // Thân của một lượt nhập, cùng chuỗi với receivingJSON ở internal/apigateway/package_uploads_test.go.
 const receiving = uploadReplySchema.parse({ upload: JSON.parse(`{"id":"0b9b8f0e-3a55-4d4e-9d0a-6f1d3f6a7c11",
@@ -33,7 +37,7 @@ describe("hợp đồng kho gói", () => {
   });
 
   // Tình trạng hay loại lạ là lỗi tải, không được vẽ thành một gói dùng được.
-  it.each([{ state: "unknown" }, { kind: "driver" }, { version: null }, { rule_review: "unknown" }])("từ chối gói sai khuôn %o", (wrong) => {
+  it.each([{ state: "unknown" }, { kind: "driver" }, { version: null }, { rule_review: "unknown" }, { uses: ["moi"] }])("từ chối gói sai khuôn %o", (wrong) => {
     expect(packageStoreSchema.safeParse({ ...body, packages: [{ ...body.packages[0], ...wrong }] }).success).toBe(false);
   });
 });
@@ -102,6 +106,46 @@ describe("tình trạng của một gói", () => {
     expect(rulesOverdueText({ rules_overdue: true, rules_synced_at: null }, now))
       .toBe("Detection engine chưa nhận danh sách gói luật lần nào. Gói luật mới nhập chưa xem trước được.");
   });
+});
+
+describe("xoá gói", () => {
+  const store = packageStoreSchema.parse(body);
+
+  it("nói gói đang dùng vào việc gì, kể cả việc mà Gateway chưa biết", () => {
+    expect(packageUsesText(store.packages[0])).toBe("Phiên bản đích, Bản trước, Đang dùng");
+    expect(packageUsesText({ uses: [] })).toBe("—");
+  });
+
+  it("dòng của gói giữ lý do bị từ chối, trừ khi đang xoá lại", () => {
+    expect(removeErrorText(store.packages[0])).toBe("Lần xoá gần nhất không được: gói đang được dùng.");
+    expect(removeErrorText({ state: "removing", remove_error: "PACKAGE_IN_USE" })).toBe("");
+    expect(removeErrorText({ state: "available", remove_error: "" })).toBe("");
+    expect(removeErrorText({ state: "available", remove_error: "MA_MOI" })).toContain("server từ chối (MA_MOI)");
+  });
+
+  it("mỗi lý do bấm Xoá không xong một câu riêng", () => {
+    const texts = [
+      new ApiError(409, "PACKAGE_IN_USE"), new ApiError(409, "CATALOG_REJECTED"), new ApiError(409, "PACKAGE_REMOVE_UNSUPPORTED"),
+      new ApiError(403, "FORBIDDEN"), new ApiError(403, "CSRF_INVALID"), new ApiError(503, "TEMPORARILY_UNAVAILABLE"),
+    ].map(removeProblemText);
+    expect(new Set(texts).size).toBe(texts.length);
+    for (const text of texts) expect(text).not.toMatch(/[A-Z]+_[A-Z]+/);
+    // Đứt mạng thì server có thể đã nhận yêu cầu, nên không được nói là chưa xoá.
+    expect(removeProblemText(new TypeError("Failed to fetch"))).toContain("chưa biết gói đã được xoá chưa");
+  });
+
+  it("cảnh báo từ lúc nào Agent Management chưa nhận danh sách gói", () => {
+    const time = (value: string) => value.slice(11, 16);
+    expect(catalogOverdueText(store, time)).toBe("Agent Management chưa nhận danh sách gói từ 03:05. Gói mới nhập chưa chọn được.");
+    expect(catalogOverdueText({ ...store, catalog_synced_at: null }, time)).toContain("chưa nhận danh sách gói lần nào.");
+    expect(catalogOverdueText({ ...store, catalog_overdue: false }, time)).toBe("");
+  });
+});
+
+it("gói bị khoá dù còn mã khoá đang tin thì nói tệp trong kho thiếu chữ ký số đó", () => {
+  expect(keyNote({ state: "locked" }, "k2", ["k2", "k3"])).toBe("Tệp trong kho thiếu chữ ký số này, hãy nhập lại.");
+  expect(keyNote({ state: "locked" }, "k1", ["k2", "k3"])).toBe(""); // Khoá đã gỡ: tình trạng của gói đã nói rồi.
+  expect(keyNote({ state: "available" }, "k2", ["k2"])).toBe("");
 });
 
 it("đổi cỡ sang chữ theo bậc 1.024", () => {

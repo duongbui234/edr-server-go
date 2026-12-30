@@ -60,7 +60,7 @@ type Importer struct {
 	now      func() time.Time            // Đồng hồ.
 	wake     chan struct{}               // Đánh thức Run. Đệm một phần tử: nhiều lần gọi gộp thành một lượt xét.
 	ready    chan struct{}               // Run đóng khi tình trạng các gói đã được tính lại lúc khởi động.
-	asks     chan chan<- error           // Lời nhờ soát kho ngay, từ Sweep. Không đệm: Run đang bận thì bên nhờ chờ.
+	asks     chan errand                 // Việc nhờ Run làm ngay, từ Sweep và settleRemoval. Không đệm: Run đang bận thì bên nhờ chờ.
 	changed  func()                      // ImporterOptions.Changed; không bao giờ nil.
 
 	// Hai trường dưới chỉ goroutine Run dùng nên không cần khoá.
@@ -94,18 +94,10 @@ func NewImporter(packages *Packages, files *store.Store, options ImporterOptions
 		now:      options.Now,
 		wake:     make(chan struct{}, 1),
 		ready:    make(chan struct{}),
-		asks:     make(chan chan<- error),
+		asks:     make(chan errand),
 		changed:  changed,
 		judged:   map[store.Dir]judgement{},
 	}, nil
-}
-
-// TrustedRuleKeys trả mã các khoá đang tin của gói luật, dạng 16 ký tự hex, rỗng khi không có
-// khoá nào. Vòng báo Detection engine (ticket 22) gửi danh sách này ở mọi lượt, để bên đó không
-// áp dụng một gói đã nhận mà khoá ký vừa bị gỡ (06.20 mục 7.3 và 8.3). Không đổi khi dịch vụ
-// đang chạy, nên gọi từ goroutine nào cũng được.
-func (i *Importer) TrustedRuleKeys() []string {
-	return keyIDs(i.keys, packagecontract.KindRules)
 }
 
 // inStoreLock là Packages.inStoreLock, cộng việc gọi Changed khi giao dịch có đổi gói nào. Mọi thay đổi
@@ -131,6 +123,14 @@ func (i *Importer) inStoreLock(ctx context.Context, work func(tx *sql.Tx) error)
 		i.changed()
 	}
 	return err
+}
+
+// TrustedRuleKeys trả mã các khoá đang tin của gói luật, dạng 16 ký tự hex, rỗng khi không có
+// khoá nào. Vòng báo Detection engine (rule_sync.go) gửi danh sách này ở mọi lượt, để bên đó không
+// áp dụng một gói đã nhận mà khoá ký vừa bị gỡ (06.20 mục 7.3 và 8.3). Không đổi khi dịch vụ
+// đang chạy, nên gọi từ goroutine nào cũng được.
+func (i *Importer) TrustedRuleKeys() []string {
+	return keyIDs(i.keys, packagecontract.KindRules)
 }
 
 // caller là người gọi đã kiểm: đúng Administrator, có phạm vi toàn bộ nhóm.
@@ -310,7 +310,7 @@ func (i *Importer) inspect(ctx context.Context, tx *sql.Tx, u *upload, data []by
 	if want := header.Size() + p.Manifest.ContentSize(); want != u.Size {
 		return p, verdict{}, refuse(packagecontract.ReasonSizeMismatch, "tệp dài %d byte, manifest cho biết phải dài %d", u.Size, want)
 	}
-	accepted, err := decide(ctx, tx, i.keys, p, int64(len(data)) == u.Size, false)
+	accepted, err := decide(ctx, tx, i.keys, p, false)
 	return p, accepted, err
 }
 
@@ -413,6 +413,44 @@ func (i *Importer) cancel(ctx context.Context, who caller, request, id uuid.UUID
 	return out, nil
 }
 
+// failRevoked kết thúc lượt đang nhận mà không khoá nào còn tin gói của nó, thay vì chờ tới phần
+// kế tiếp (06.20 mục 7.3): lượt như vậy không vào kho được nữa mà vẫn chặn mọi lượt khác. Chỉ có
+// thể xảy ra sau khi dịch vụ chạy lại với một khoá đã gỡ, vì khoá được đọc một lần. Trả lỗi của
+// PostgreSQL.
+func (i *Importer) failRevoked(ctx context.Context) error {
+	u, err := i.packages.receiving(ctx)
+	if errors.Is(err, errUploadNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	why := i.revokedUpload(u) // Đọc trước, không giữ khoá dòng: thường thì không có gì phải làm.
+	if why == nil {
+		return nil
+	}
+	var out upload
+	err = i.packages.inTx(ctx, func(tx *sql.Tx) error {
+		current, err := lockUpload(ctx, tx, u.ID)
+		if errors.Is(err, errUploadNotFound) || err == nil && current.State != uploadReceiving {
+			return nil // Có người vừa huỷ, hoặc phần kế tiếp vừa bị từ chối vì cùng lý do.
+		}
+		if err != nil {
+			return err
+		}
+		out, err = i.fail(ctx, tx, current, nil, why)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("bỏ lượt %s có khoá ký đã gỡ: %w", u.ID, err)
+	}
+	if out.State == uploadFailed {
+		i.metrics.finished(out)
+		i.discard(ctx, store.Staging(out.ID))
+	}
+	return nil
+}
+
 // expireIdle huỷ lượt đã quá uploadIdleLimit không có phần mới, trả lại chỗ trên đĩa và để
 // người khác nhập được. Bản ghi kiểm toán đứng tên người mở lượt, vì đó là kết cục của lần
 // nhập của họ. Trả lỗi của PostgreSQL.
@@ -456,24 +494,28 @@ func (i *Importer) expireIdle(ctx context.Context) error {
 // refused ghi kiểm toán một việc bị từ chối vì thiếu quyền mà Identity & Access không thấy
 // được: thiếu phạm vi toàn bộ nhóm, hoặc gửi vào lượt của người khác (06.20 mục 10).
 //
-// action là việc đã thử; object là mã lượt tải lên, rỗng khi chưa có. Không ghi được thì vẫn
-// từ chối; Recorder đã ghi log và đếm.
+// action là việc đã thử; object là mã lượt tải lên, hoặc mã gói khi việc đó là xoá; rỗng khi chưa có.
+// Không ghi được thì vẫn từ chối; Recorder đã ghi log và đếm.
 func (i *Importer) refused(ctx context.Context, who caller, request uuid.UUID, action, object string) {
 	// Trình duyệt bỏ yêu cầu giữa chừng cũng không xoá được dấu vết.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancel()
+	objectType := auditUploadObject
+	if action == auditRemove {
+		objectType = auditPackageObject
+	}
 	_ = i.recorder.Record(ctx, i.packages.db, audit.Event{
-		OccurredAt: i.now(),           // Giờ từ chối.
-		EventType:  auditEventType,    // Như mọi việc trên kho gói.
-		ActorType:  "user",            // Người dùng đã đăng nhập.
-		ActorID:    who.ID.String(),   // Tài khoản.
-		ActorIP:    who.IP,            // IP.
-		Action:     action,            // Việc đã thử.
-		ObjectType: auditUploadObject, // Lượt tải lên.
-		ObjectID:   object,            // Rỗng khi chưa mở được lượt nào.
-		Outcome:    "failure",         // Không có gì thay đổi.
-		ReasonCode: auth.Forbidden,    // Cùng mã với API.
-		RequestID:  request,           // Lượt HTTP.
+		OccurredAt: i.now(),         // Giờ từ chối.
+		EventType:  auditEventType,  // Như mọi việc trên kho gói.
+		ActorType:  "user",          // Người dùng đã đăng nhập.
+		ActorID:    who.ID.String(), // Tài khoản.
+		ActorIP:    who.IP,          // IP.
+		Action:     action,          // Việc đã thử.
+		ObjectType: objectType,      // Lượt tải lên, hoặc gói trong kho.
+		ObjectID:   object,          // Rỗng khi chưa mở được lượt nào.
+		Outcome:    "failure",       // Không có gì thay đổi.
+		ReasonCode: auth.Forbidden,  // Cùng mã với API.
+		RequestID:  request,         // Lượt HTTP.
 	})
 }
 

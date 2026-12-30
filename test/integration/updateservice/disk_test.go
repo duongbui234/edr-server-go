@@ -86,7 +86,8 @@ func (l *lab) newBox(t *testing.T, sizeMB int) *box {
 	b.env = []string{
 		"EDR_UPDATE_SERVICE_DATABASE_URL=postgres://update_service_runtime:" + password + "@" + address + ":5432/" + l.database + "?sslmode=disable",
 		"EDR_UPDATE_SERVICE_KAFKA_BROKERS=127.0.0.1:9",         // Không ai nghe; bản sao kiểm toán nằm chờ.
-		"EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR=127.0.0.1:9", // Không ai nghe; bài này không có gói luật.
+		"EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR=127.0.0.1:9", // Không ai nghe; bài này không xoá gói.
+		"EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR=127.0.0.1:9", // Như trên; bài này không có gói luật.
 		"EDR_KAFKA_USER=update-service",
 		"EDR_KAFKA_PASSWORD=" + password,
 		"EDR_KAFKA_CA_FILE=/etc/edr/internal-tls/ca.crt",

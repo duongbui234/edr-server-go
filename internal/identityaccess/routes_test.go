@@ -245,7 +245,8 @@ func TestPackagePermissions(t *testing.T) {
 	action, ok := routeAction("GET", "/api/v1/packages")
 	require.True(t, ok)
 	require.Equal(t, "packages.read", action)
-	for _, route := range [][2]string{ // Mọi tuyến về lượt nhập gói, kể cả tuyến xem tiến độ.
+	for _, route := range [][2]string{ // Xoá gói, và mọi tuyến về lượt nhập gói, kể cả tuyến xem tiến độ.
+		{"DELETE", "/api/v1/packages/{package_id}"},
 		{"POST", "/api/v1/package-uploads"},
 		{"PUT", "/api/v1/package-uploads/{upload_id}/content"},
 		{"GET", "/api/v1/package-uploads/{upload_id}"},

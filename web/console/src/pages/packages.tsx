@@ -1,25 +1,27 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
-import { FormAlert } from "../components/auth-form";
+import { FormAlert, FormNotice } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import {
-  isActive, isRuleHandoff, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema,
-  rulesOverdueText, sizeText, uploadPackageText, uploadResultText, type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
+  catalogOverdueText, isActive, isRuleHandoff, keyNote, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText,
+  packageStoreSchema, packageUsesText, removeErrorText, rulesOverdueText, sizeText, uploadPackageText, uploadResultText,
+  type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
 } from "../packages/contracts";
 import { PackageImport } from "../packages/import";
+import { RemovePackageDialog } from "../packages/remove";
 import { RuleProblems } from "../rules/packages/problems";
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 
 // Trang Gói cập nhật (06.20 mục 12): phiên bản EDR Server, chỗ trống của kho, và gói đang có theo ba loại. Cả ba vai
-// trò xem được; Administrator còn nhập được gói và thấy các lượt nhập gần đây. Xoá gói là phần sau.
+// trò xem được; Administrator còn nhập và xoá được gói, và thấy các lượt nhập gần đây.
 export function PackagesPage() {
   // Bấm nút là người dùng đang thao tác, nên phiên được gia hạn; riêng việc tải trang thì không.
   const { signalActivity } = useSessionActivity();
@@ -42,13 +44,14 @@ function PackageStoreView() {
     queryKey: ["packages"], // Khoá duy nhất của QueryClient riêng của trang.
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
     queryFn: async ({ signal }) => packageStoreSchema.parse(await request<unknown>("/packages", { signal })),
-    // Có lượt nhập không do tab này gửi thì tự đọc lại để thấy nó tiến và kết thúc: mỗi giây khi server đang kiểm, mỗi
-    // 5 giây khi đang nhận. Gói luật đang chờ Detection engine cũng vậy, thưa dần thành 30 giây khi đã quá hạn báo. Tab này
-    // đang gửi thì không: đọc lỗi một lần sẽ gỡ khối đang gửi khỏi trang.
+    // Có lượt nhập không do tab này gửi, hay có gói đang chờ xoá, thì tự đọc lại để thấy nó tiến và kết thúc: mỗi giây
+    // khi server đang kiểm, còn lại mỗi 5 giây. Gói luật đang chờ Detection engine cũng vậy, thưa dần thành 30 giây khi đã
+    // quá hạn báo. Tab này đang gửi thì không: đọc lỗi một lần sẽ gỡ khối đang gửi khỏi trang.
     refetchInterval: ({ state: { data } }) => {
       if (importing || !data) return false;
       const active = data.uploads.find(isActive);
-      if (active) return active.state === "verifying" ? 1_000 : 5_000;
+      if (active?.state === "verifying") return 1_000;
+      if (active || data.packages.some(({ state }) => state === "removing")) return 5_000;
       return data.packages.some(isRuleHandoff) && (data.rules_overdue ? 30_000 : 5_000);
     },
   });
@@ -88,13 +91,13 @@ function loadErrorText(error: Error | null): string {
 // Nội dung trang khi đã có kho: số liệu đầu trang, phần nhập gói, cảnh báo về khoá, rồi mỗi loại gói một phần.
 function PackageStoreDetail({ store, reload, onImporting }: {
   store: PackageStore; // Đã kiểm bằng zod.
-  reload: () => Promise<unknown>; // Đọc lại kho sau khi nhập.
+  reload: () => Promise<unknown>; // Đọc lại kho sau khi nhập hay xoá.
   onImporting: (busy: boolean) => void; // Báo tab này đang gửi gói hay không.
 }) {
   const { session } = useAuth();
   // Administrator chỉ được cấp vài nhóm vẫn thấy nút; server từ chối và trang nói vì sao, vì Console không biết phạm vi.
-  const canImport = session?.role === "administrator";
-  const noKeys = noKeysText(store);
+  const canWrite = session?.role === "administrator";
+  const warnings = [noKeysText(store), catalogOverdueText(store, (value) => dateTime.format(new Date(value)))].filter(Boolean);
   const recent = store.uploads.filter((upload) => !isActive(upload));
   return <div className="grid gap-5">
     <dl className="grid w-fit grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
@@ -102,17 +105,17 @@ function PackageStoreDetail({ store, reload, onImporting }: {
       <dt className="text-muted-foreground">Chỗ trống của kho</dt>
       <dd>{sizeText(store.free_bytes)} (phải còn ít nhất {sizeText(store.min_free_bytes)} sau khi nhập)</dd>
       <dt className="text-muted-foreground">Số gói</dt>
-      <dd>{packageCountTexts(store, canImport).map((text) => <span key={text} className="block">{text}</span>)}</dd>
+      <dd>{packageCountTexts(store, canWrite).map((text) => <span key={text} className="block">{text}</span>)}</dd>
     </dl>
-    {canImport && <PackageImport store={store} reload={reload} onBusy={onImporting} />}
-    {noKeys && <Notice text={noKeys} />}
+    {canWrite && <PackageImport store={store} reload={reload} onBusy={onImporting} />}
+    {warnings.map((text) => <Notice key={text} text={text} />)}
     {store.packages.length === 0 && <p className="text-sm">
-      Chưa có gói nào. {canImport ? "Bấm Nhập gói rồi chọn tệp .edrpkg do bên phát hành ký." : "Chỉ Administrator nhập được gói do bên phát hành ký."}
+      Chưa có gói nào. {canWrite ? "Bấm Nhập gói rồi chọn tệp .edrpkg do bên phát hành ký." : "Chỉ Administrator nhập được gói do bên phát hành ký."}
     </p>}
     {packageKinds.map((kind) => <KindSection key={kind} kind={kind}
       keys={store.trusted_keys.find((keys) => keys.kind === kind)}
       overdue={kind === "rules" ? rulesOverdueText(store, new Date()) : ""}
-      packages={store.packages.filter((item) => item.kind === kind)} />)}
+      packages={store.packages.filter((item) => item.kind === kind)} canWrite={canWrite} reload={reload} />)}
     {recent.length > 0 && <RecentUploads uploads={recent} serverVersion={store.server_version} />}
   </div>;
 }
@@ -125,54 +128,85 @@ function Notice({ text }: { text: string }) {
   </p>;
 }
 
-// Phần của một loại gói: các câu về khoá, rồi bảng gói.
-function KindSection({ kind, keys, overdue, packages }: {
+// Phần của một loại gói: các câu về khoá và về bên nhận, kết quả lần xoá vừa rồi, rồi bảng gói.
+function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
   kind: PackageKind; // Loại của phần này.
   keys: TrustedKeys | undefined; // Khoá đang tin cho loại này.
   overdue: string; // Câu báo bên nhận lâu quá chưa nhận danh sách; rỗng khi vẫn đều.
   packages: StoredPackage[]; // Gói của loại này, phiên bản mới trước.
+  canWrite: boolean; // Người xem là Administrator.
+  reload: () => Promise<unknown>; // Đọc lại kho sau khi xoá.
 }) {
   const headingId = useId(); // Tên vùng là tiêu đề, để trình đọc màn hình và test tìm đúng phần.
   const [open, setOpen] = useState<StoredPackage | null>(null); // Gói đang mở chi tiết.
+  const [removing, setRemoving] = useState<StoredPackage | null>(null); // Gói đang hỏi có xoá không.
+  const [notice, setNotice] = useState(""); // Kết quả của lần xoá vừa rồi ở tab này.
+  // Xoá xong thì nút đã mở hộp biến mất cùng dòng của nó, nên đưa tiêu điểm về tiêu đề trang thay vì để mất.
+  useEffect(() => {
+    if (notice) document.getElementById("page-heading")?.focus({ preventScroll: true });
+  }, [notice]);
   const label = packageKindLabels[kind];
-  // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất.
-  const columns = [...(kind === "rules" ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng", "Chi tiết"];
+  const rules = kind === "rules";
+  const canRemove = canWrite && !rules; // Gói luật do Detection engine giữ: chưa xoá được từ trang này, server cũng từ chối.
+  // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất. Ngược lại, chỉ hai loại kia được
+  // Agent Management dùng.
+  const columns = [...(rules ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng",
+    ...(rules ? [] : ["Đang dùng"]), "Thao tác"];
   return <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">{label}</h2>
     {keyNotices(kind, keys).map((text) => <Notice key={text} text={text} />)}
     {overdue && <Notice text={overdue} />}
+    {notice && <FormNotice>{notice}</FormNotice>}
     {packages.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có gói loại này.</p>
       : <DetailTable label={`Danh sách ${label}`} columns={columns} rows={packages.map((item) => ({
         key: item.id,
         cells: [
-          ...(kind === "rules" ? [item.title || item.name] : []),
+          ...(rules ? [item.title || item.name] : []),
           item.version, <Time value={item.released_at} />, sizeText(item.total_bytes), item.imported_by_name,
-          <Time value={item.imported_at} />, <StateCell item={item} />,
-          <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>,
+          <Time value={item.imported_at} />, <StateText item={item} />, ...(rules ? [] : [packageUsesText(item)]),
+          <div className="flex gap-2">
+            <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>
+            {canRemove && item.state !== "removing" && <Button variant="outline" aria-label={`Xoá ${uploadPackageText(item)}`}
+              onClick={() => { setNotice(""); setRemoving(item); }}>Xoá</Button>}
+          </div>,
         ],
       }))} />}
-    {open && <PackageDialog item={open} onClose={() => setOpen(null)} />}
+    {open && <PackageDialog item={open} trusted={keys?.key_ids ?? []} onClose={() => setOpen(null)} />}
+    {removing && <RemovePackageDialog item={removing} reload={reload} onClose={() => setRemoving(null)}
+      onDone={(message) => { setRemoving(null); setNotice(message); void reload(); }} />}
   </section>;
 }
 
-// Tình trạng của một gói. Gói luật chờ xem trước thì câu đó dẫn thẳng tới bản xem trước, việc kế tiếp của người vận hành.
-function StateCell({ item }: { item: StoredPackage }) {
+// Ô tình trạng: câu tình trạng, và vì sao lần xoá gần nhất không được nếu có. Gói luật chờ xem trước thì câu đó dẫn
+// thẳng tới bản xem trước, việc kế tiếp của người vận hành.
+function StateText({ item }: { item: StoredPackage }) {
   const text = packageStateText(item);
-  if (item.state !== "available" || item.rule_review !== "pending") return text;
-  // aria-label: đọc rời khỏi bảng, "Chờ xem trước" không nói là của gói nào.
-  return <Link className="text-primary underline" to={`/rules/packages/${item.id}`} aria-label={`${text} ${uploadPackageText(item)}`}>{text}</Link>;
+  const refused = removeErrorText(item);
+  return <>
+    {/* aria-label: đọc rời khỏi bảng, "Chờ xem trước" không nói là của gói nào. */}
+    {item.state === "available" && item.rule_review === "pending"
+      ? <Link className="text-primary underline" to={`/rules/packages/${item.id}`} aria-label={`${text} ${uploadPackageText(item)}`}>{text}</Link> : text}
+    {refused && <span className="block text-muted-foreground">{refused}</span>}
+  </>;
 }
 
 // Những thứ của một gói mà người vận hành chỉ cần khi đối chiếu với bên phát hành: mã nội dung và mã khoá in ra ở
 // "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu. Gói luật bị từ chối thì thêm các luật sai.
-function PackageDialog({ item, onClose }: { item: StoredPackage; onClose: () => void }) {
+function PackageDialog({ item, trusted, onClose }: {
+  item: StoredPackage; // Gói đang xem.
+  trusted: string[]; // Mã khoá server đang tin cho loại này, để nói vì sao gói bị khoá.
+  onClose: () => void; // Đóng hộp thoại.
+}) {
   const headingId = useId();
   return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className="w-full max-w-xl">
     <h2 id={headingId} className="mb-3 text-base font-bold wrap-anywhere">{uploadPackageText(item)}</h2>
     <dl className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
       <dt className="text-muted-foreground">Mã nội dung</dt><dd className="font-mono wrap-anywhere">{item.manifest_sha256}</dd>
       <dt className="text-muted-foreground">Khoá đã ký</dt>
-      <dd className="font-mono">{item.key_ids.map((id) => <span key={id} className="block">{id}</span>)}</dd>
+      <dd>{item.key_ids.map((id) => {
+        const note = keyNote(item, id, trusted);
+        return <span key={id} className="block"><span className="font-mono">{id}</span>{note && <span className="block">{note}</span>}</span>;
+      })}</dd>
       <dt className="text-muted-foreground">Số tệp</dt><dd>{item.file_count}</dd>
       <dt className="text-muted-foreground">Cần EDR Server từ</dt><dd>{item.min_server_version}</dd>
     </dl>

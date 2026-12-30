@@ -72,6 +72,9 @@ type ServerOptions struct {
 	// PolicyMetrics đếm báo cáo policy sai và đo thời gian Agent áp policy; lab
 	// dựng gRPC riêng có thể để nil.
 	PolicyMetrics *PolicyMetrics
+	// PackageUses cho biết phiên bản nào trong kho gói đang được dùng, nên không xoá được (06.20 mục 8.2).
+	// nil là chưa có gì dùng tới gói. Test của phép đua với việc đặt đích truyền hàm riêng.
+	PackageUses PackageUses
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -92,6 +95,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	if opts.LostAfter == 0 {
 		opts.LostAfter = 30 * 24 * time.Hour
 	}
+	if opts.PackageUses == nil {
+		opts.PackageUses = noPackageUses
+	}
 	if opts.Audit == nil {
 		// Lab tích hợp dựng gRPC riêng bằng logger, ngoài khung chạy app.
 		opts.Audit = audit.New("agent-management", opts.Log, prometheus.NewRegistry())
@@ -99,7 +105,8 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
 	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway. Detection
 	// engine và Event Search (worker xuất tệp) chỉ được gọi đúng một RPC đọc phạm vi
-	// bị chặn; Alert Management chỉ được đọc danh sách nhóm.
+	// bị chặn; Alert Management chỉ được đọc danh sách nhóm; Update Service chỉ được
+	// báo danh mục gói và xin xoá một phiên bản.
 	policy := mtls.RPCPolicy{
 		amv1.AgentAdministrationService_GetUplinkHolds_FullMethodName:             {mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch}, // Bên đọc kho cần ảnh chụp trước mỗi lượt.
 		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
@@ -152,10 +159,12 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentLifecycleService_IssueUninstallCode_FullMethodName:              {mtls.APIGateway},
 		amv1.AgentLifecycleService_RotateUninstallSecret_FullMethodName:           {mtls.APIGateway},
 		amv1.GroupDirectoryService_GetGroupDirectory_FullMethodName:               {mtls.AlertManagement}, // Bản chép cây nhóm cho quy tắc email (06.19 mục 20).
+		amv1.PackageCatalogService_SyncPackages_FullMethodName:                    {mtls.UpdateService},   // Danh mục gói (06.20 mục 9.3).
+		amv1.PackageCatalogService_RetirePackage_FullMethodName:                   {mtls.UpdateService},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch, mtls.AlertManagement))),
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch, mtls.AlertManagement, mtls.UpdateService))),
 		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm quyền trước khi RPC một lượt chạy.
 		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
 	)
@@ -188,6 +197,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		lostAfter: opts.LostAfter,
 	})
 	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
+	amv1.RegisterPackageCatalogServiceServer(srv, &catalogService{db: db, log: opts.Log, uses: opts.PackageUses})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{
 		db: db, audit: opts.Audit, // Lệnh khôi phục, ngoại lệ và kiểm toán nằm trong một giao dịch.
 		downlink:  opts.Downlink, // Gợi ý "policy đổi" và "có lệnh mới" sau commit.

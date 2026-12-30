@@ -55,7 +55,7 @@ scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enr
 scripts/compose.sh run --rm agent-sim enroll                                          # chạy lại: "reused agent_id=…"
 scripts/compose.sh run --rm agent-sim kt05                                            # KT-05: gửi ba lần đăng nhập sai, nhận Ack; bị tắt giữa chừng thì lần sau gửi tiếp
 scripts/compose.sh run --rm agent-sim certutil                                        # Word → cmd → ba lần certutil -urlcache: một cảnh báo số lần 3, mở được cây tiến trình
-scripts/compose.sh run --rm agent-sim fetch-package                                   # tải gói lab qua GET /pkg/…, có Range
+scripts/compose.sh run --rm -e EDR_AGENT_SIM_PACKAGE_VERSION=<phiên bản> agent-sim fetch-package   # tải một gói trong kho qua GET /pkg/…, kiểm chữ ký số và mã băm; đứt thì tải tiếp
 ```
 
 Tệp trạng thái của agent giả lập (khoá, chứng chỉ, `agent_id`, `queue_epoch`, bản ghi chưa nhận `Ack`) nằm trong volume `agent-sim-data` và còn nguyên khi tiến trình bị tắt hay bị giết giữa chừng. Xoá volume đó là cài mới: phải có token để Enroll lại, ra `agent_id` mới, số thứ tự bắt đầu lại từ 1.

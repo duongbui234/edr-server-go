@@ -28,6 +28,7 @@ var longRPCs = map[string]time.Duration{
 	dev1.RulePackageAdminService_PreviewRulePackage_FullMethodName: rules.PreviewRulePackageTimeout,
 	dev1.RulePackageAdminService_ApplyRulePackage_FullMethodName:   rules.ApplyRulePackageTimeout,
 	updatev1.PackageAdminService_AppendUpload_FullMethodName:       packagePartRPCTimeout,
+	updatev1.PackageAdminService_RemovePackage_FullMethodName:      packageRemoveRPCTimeout,
 }
 
 // rpcTimeout trả hạn của một lời gọi nội bộ. method là tên đầy đủ do gRPC đưa vào

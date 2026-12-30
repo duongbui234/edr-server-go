@@ -43,8 +43,9 @@ func (l *lab) config(t *testing.T, dir string) updateservice.Config {
 	client := filepath.Join(identity, mtls.ClientPairDir)
 	return updateservice.Config{
 		Base:                   config.Base{ShutdownTimeout: 15 * time.Second}, // Hạn dừng như mặc định khi chạy thật.
-		DetectionEngineAddr:    freeAddress(t),                                 // Không ai nghe: dịch vụ vẫn phải chạy khi Detection engine dừng.
-		InternalClientCertFile: filepath.Join(client, "tls.crt"),               // Chứng chỉ để gọi Detection engine.
+		AgentManagementAddr:    freeAddress(t),                                 // Không ai nghe: dịch vụ vẫn phải chạy khi Agent Management dừng.
+		DetectionEngineAddr:    freeAddress(t),                                 // Như trên, khi Detection engine dừng.
+		InternalClientCertFile: filepath.Join(client, "tls.crt"),               // Chứng chỉ để gọi Agent Management và Detection engine.
 		InternalClientKeyFile:  filepath.Join(client, "tls.key"),               // Khoá riêng của chứng chỉ đó.
 		DatabaseURL:            dsnFor(l.database, "update_service_runtime"),   // Role runtime, đúng quyền của lab.
 		KafkaBrokers:           []string{freeAddress(t)},                       // Không ai nghe ở đây.
@@ -155,7 +156,8 @@ func TestUnfinishedUploadSurvivesStoppedStores(t *testing.T) {
 
 // TestServiceRefusesToStart: thiếu thư mục khoá hoặc thư mục kho là lỗi gắn volume. Dịch vụ
 // dừng ngay và nêu đúng biến cùng đường dẫn, thay vì chạy với kho không tin được gì. Thiếu địa chỉ hoặc
-// cặp khoá để gọi Detection engine cũng vậy: chạy tiếp thì không gói luật nào xem trước được.
+// cặp khoá để gọi các bên nhận cũng vậy: chạy tiếp thì không gói nào chọn làm đích hay xoá được, và không gói luật nào
+// xem trước được.
 func TestServiceRefusesToStart(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
@@ -168,9 +170,10 @@ func TestServiceRefusesToStart(t *testing.T) {
 	}{
 		{"thiếu thư mục khoá", func(cfg *updateservice.Config) { cfg.TrustedKeysDir = missing }, []string{"EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR", missing}},
 		{"thiếu thư mục kho", func(cfg *updateservice.Config) { cfg.StoreDir = missing }, []string{"EDR_UPDATE_SERVICE_STORE_DIR", missing}},
+		{"địa chỉ Agent Management rỗng", func(cfg *updateservice.Config) { cfg.AgentManagementAddr = "" }, []string{"EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR"}},
 		{"địa chỉ Detection engine rỗng", func(cfg *updateservice.Config) { cfg.DetectionEngineAddr = "" }, []string{"EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR"}},
-		// Volume cấp trước Phase 6 ticket 22 chưa có cặp khoá này: phải chạy lại ca provision-internal.
-		{"thiếu cặp khoá gọi Detection engine", func(cfg *updateservice.Config) { cfg.InternalClientCertFile = missing }, []string{"provision-internal", missing}},
+		// Volume cấp trước ticket 07 chưa có cặp khoá này: phải chạy lại ca provision-internal.
+		{"thiếu cặp khoá gọi các bên nhận", func(cfg *updateservice.Config) { cfg.InternalClientCertFile = missing }, []string{"provision-internal", missing}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

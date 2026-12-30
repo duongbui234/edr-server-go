@@ -3579,6 +3579,46 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/PackageUnavailable'
+  /packages/{package_id}:
+    delete:
+      summary: Xoá một gói khỏi kho
+      description: >-
+        Agent Management quyết gói có đang được dùng không. Chưa có câu trả lời sau 5 giây thì trả 202, việc xoá tự làm
+        tiếp và kết quả nằm ở state và remove_error của danh sách gói. Cần phạm vi toàn bộ nhóm, Update Service kiểm.
+      operationId: removePackage
+      x-internal-rpc: RemovePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      responses:
+        '202':
+          description: Còn chờ Agent Management trả lời.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: {type: string, enum: [removing]}
+        '204':
+          description: Đã xoá xong; Agent tải gói này nhận 404.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
   /package-uploads:
     post:
       summary: Mở lượt nhập gói cập nhật
@@ -4174,6 +4214,12 @@ components:
       required: true
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
+    PackageID:
+      name: package_id
+      in: path
+      required: true
+      description: Gói trong kho.
+      schema: {type: string, format: uuid}
     PackageUploadID:
       name: upload_id
       in: path
@@ -4207,7 +4253,7 @@ components:
         updated_at: {type: [string, 'null'], format: date-time}
     PackageStore:
       type: object
-      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads]
+      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads, catalog_synced_at, catalog_overdue]
       properties:
         server_version: {type: string}
         free_bytes: {type: integer, minimum: 0}
@@ -4232,7 +4278,7 @@ components:
           items:
             type: object
             required: [id, kind, name, title, version, min_server_version, released_at, file_count, total_bytes, manifest_sha256,
-              key_ids, imported_by_name, imported_at, state]
+              key_ids, imported_by_name, imported_at, state, uses, remove_error]
             properties:
               id: {type: string, format: uuid}
               kind: {type: string, enum: [agent, content, rules]}
@@ -4250,11 +4296,25 @@ components:
               imported_by_name: {type: string}
               imported_at: {type: [string, 'null'], format: date-time}
               state: {type: string, enum: [available, missing, locked, removing]}
+              uses:
+                type: array
+                description: Gói đang được dùng vào việc gì, theo lượt báo gần nhất của Agent Management. unknown là việc bản này chưa biết.
+                items: {type: string, enum: [target, released, trial, previous, unknown]}
+              remove_error:
+                type: string
+                description: Vì sao lần xoá gần nhất không được, ví dụ PACKAGE_IN_USE; rỗng khi không có.
         uploads:
           type: array
           description: Lượt đang chạy và 10 lượt gần nhất; rỗng với người không nhập được gói.
           items:
             $ref: '#/components/schemas/PackageUpload'
+        catalog_synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần gần nhất Agent Management nhận danh sách gói; null khi chưa lần nào.
+        catalog_overdue:
+          type: boolean
+          description: Đã quá 5 phút không báo được danh sách cho Agent Management.
     SmtpStatus:
       type: object
       required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,

@@ -25,6 +25,10 @@ service PackageAdminService {
   // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
   // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
   rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+  // phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
 }
 
 // Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
@@ -120,7 +124,7 @@ message PackageUpload {
   string name = 13; // Như trên; chỉ gói luật.
   string version = 14; // Như trên.
   string package_id = 15; // Gói trong kho khi DONE.
-  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì gói cũ đã được thay bằng bản vừa gửi.
+  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì server đã nhận trọn gói: tệp trong kho vừa được kiểm lại là tốt, hoặc gói cũ đã được thay bằng bản vừa gửi.
   bool signatures_added = 17; // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
   google.protobuf.Timestamp released_at = 18; // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
   uint32 file_count = 19; // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.
@@ -193,4 +197,14 @@ message CancelUploadRequest {
 
 message CancelUploadResponse {
   PackageUpload upload = 1; // Đã CANCELLED.
+}
+
+message RemovePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string package_id = 3; // Gói cần xoá.
+}
+
+message RemovePackageResponse {
+  bool pending = 1; // true: bên nhận chưa trả lời, việc xoá tự làm tiếp.
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -57,15 +58,21 @@ type CLIConfig struct {
 	// Seed: hạt giống sinh bản ghi của kịch bản KT-05 và mã băm tệp của run-file;
 	// cùng seed cho cùng dữ liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
-	// PackageVersion, PackageFile: gói lệnh fetch-package tải. Mặc định là
-	// gói lab Compose mount vào Gateway (deploy/compose/packages).
-	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION" envDefault:"0.0.0-lab"`
-	PackageFile    string `env:"EDR_AGENT_SIM_PACKAGE_FILE" envDefault:"edr-agent-lab.bin"`
-	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab.
-	// Tệp đang tải dở nằm ở đây với đuôi .part, để lần chạy sau tải tiếp.
+	// PackageKind, PackageVersion: gói lệnh fetch-package tải, như server giao cho Agent:
+	// loại "agent" (phần mềm Agent) hoặc "content" (bộ nhận diện), và phiên bản như
+	// "1.1.0". Phiên bản không có mặc định vì kho chỉ có gói người vận hành đã nhập.
+	PackageKind    string `env:"EDR_AGENT_SIM_PACKAGE_KIND" envDefault:"agent"`
+	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION"`
+	// PackageKeysDir: thư mục khoá công khai kiểm chữ ký số của gói, mỗi loại gói một thư
+	// mục con. Đóng vai khoá có sẵn trong bộ cài Agent; lab gắn cùng thư mục với Update
+	// Service.
+	PackageKeysDir string `env:"EDR_AGENT_SIM_PACKAGE_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
+	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab. Gói nằm ở
+	// <loại>/<phiên bản>/, tệp đang tải dở cũng ở đó để lần chạy sau tải tiếp.
 	DownloadDir string `env:"EDR_AGENT_SIM_DOWNLOAD_DIR" envDefault:"/var/lib/edr-agent-sim/downloads"`
-	// DeliverTimeout: hạn của phần gửi trong lệnh kt05. Lệnh gửi theo lịch
-	// thử lại Q34 như Agent thật; không có hạn thì Gateway hỏng hẳn làm lệnh
+	// DeliverTimeout: hạn của phần gửi trong lệnh kt05 và phần tải trong lệnh
+	// fetch-package. Cả hai theo lịch thử lại Q34 như Agent thật; không có hạn
+	// thì Gateway hỏng hẳn làm lệnh
 	// (và smoke đang chờ nó) treo mãi. Mặc định 2 phút: đủ cho các bước 1, 2,
 	// 4… giây đầu của lịch khi lab vừa khởi động. Phải dương.
 	DeliverTimeout time.Duration `env:"EDR_AGENT_SIM_DELIVER_TIMEOUT" envDefault:"2m"`
@@ -239,9 +246,11 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	hello    mở phiên bằng định danh đã lưu, in mốc telemetry server báo
 //	         trong HelloResult rồi đóng, không gửi lô.
 //	fetch-package
-//	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
-//	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
-//	         trước đứt thì tải tiếp.
+//	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_KIND /
+//	         EDR_AGENT_SIM_PACKAGE_VERSION về EDR_AGENT_SIM_DOWNLOAD_DIR, kiểm
+//	         chữ ký số bằng khoá trong EDR_AGENT_SIM_PACKAGE_KEYS_DIR và mã băm
+//	         từng tệp (06.20 mục 4.3). Đứt thì tải tiếp tới khi hết
+//	         EDR_AGENT_SIM_DELIVER_TIMEOUT; lần chạy sau cũng tải tiếp.
 //	queue-full
 //	         trên tệp trạng thái mới: gửi tới mốc 41, xếp 42–1000 khi mất
 //	         kết nối, làm đầy hàng đợi để bỏ 42–1000, rồi nối lại gửi
@@ -383,7 +392,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     starts=… done=…", hoặc "policy-state none" khi chưa nhận bản nào
 //     (policy-state);
 //     "hello agent_id=… telemetry=…" (hello);
-//     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
+//     "package kind=… version=… content=… files=… bytes=… downloaded=…
+//     resumed=… dir=…" khi gói đã đủ và đúng (fetch-package);
 //     "run-file agent_id=… sha256=… batches=… acked=… acked_seq=…" (run-file);
 //     "queue-full agent_id=… gap_first=… gap_last=… dropped=… level=…
 //     batches=… acked=… acked_seq=…" (queue-full);
@@ -402,8 +412,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // EDR_AGENT_SIM_QUEUE_LIMIT_BYTES hay EDR_AGENT_SIM_PLAN_UNTIL không dương,
 // hoặc biến của chế độ tải sai (LoadConfig.validate); CA hay tệp trạng thái
 // đọc không được; Enroll thất bại; với kt05, kt05-plan, queue-full,
-// new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi tên
-// tệp gói không hợp lệ, không tạo được thư mục tải, hay tải gói lỗi (xem
+// new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi cấu
+// hình gói sai, không có khoá công khai, hay gói bị từ chối hoặc tải lỗi (xem
 // DownloadPackage); với load khi đăng ký hay bài thử lỗi (RunLoad); với
 // load-report khi không đọc được kết quả thô hoặc có phép kiểm không đạt.
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
@@ -696,38 +706,69 @@ func runRunFileCommand(ctx context.Context, env cliEnv) error {
 	return err
 }
 
-// runFetchPackage là lệnh con fetch-package: đăng ký nếu chưa, tải gói đã
-// cấu hình, tải tiếp nếu lần trước đứt.
+// runFetchPackage là lệnh con fetch-package: đăng ký nếu chưa, tải và kiểm gói
+// đã cấu hình, tải tiếp nếu bị đứt.
 //
 // Tham số:
-//   - ctx: huỷ khi nhận tín hiệu dừng; phần đã tải giữ ở tệp .part.
-//   - env: cấu hình (gói, thư mục tải), trạng thái và stdout do Main dựng.
+//   - ctx: huỷ khi nhận tín hiệu dừng; phần đã tải còn lại cho lần sau.
+//   - env: cấu hình (gói, khoá công khai, thư mục tải), trạng thái và stdout do
+//     Main dựng.
 //
-// Trả lỗi khi tên tệp gói không phải một tên tệp đơn, Enroll thất bại,
-// không tạo được thư mục tải, tải gói lỗi, hay in không được.
+// Trả lỗi khi cấu hình gói sai, không có khoá nào cho loại gói, Enroll thất bại,
+// DownloadPackage lỗi hay hết DeliverTimeout, hoặc in không được. Bản cài đã bị
+// thu hồi chứng chỉ thì được dọn trước khi trả (rememberEnd).
 func runFetchPackage(ctx context.Context, env cliEnv) error {
-	ref := packagecontract.Ref{Version: env.cfg.PackageVersion, File: env.cfg.PackageFile}
-	// Tên tệp gói cũng là tên tệp đích: phải là một tên đơn, không "..",
-	// không "/", để không ghi ra ngoài thư mục tải.
-	if !filepath.IsLocal(ref.File) || filepath.Base(ref.File) != ref.File {
-		return fmt.Errorf("EDR_AGENT_SIM_PACKAGE_FILE %q không phải một tên tệp", ref.File)
+	// Báo cấu hình sai trước khi Enroll tiêu một lượt của token.
+	req, err := packageRequest(env.cfg)
+	if err != nil {
+		return err
 	}
 	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
 	if err != nil {
 		return err
 	}
-	// 0o700: thư mục chứa gói chưa kiểm chữ ký, chỉ tiến trình agent được
-	// đọc ghi, như thư mục dữ liệu của agent thật (04.2).
-	if err := os.MkdirAll(env.cfg.DownloadDir, 0o700); err != nil {
-		return fmt.Errorf("tạo thư mục tải: %w", err)
-	}
-	res, err := DownloadPackage(ctx, env.sim, id, ref, filepath.Join(env.cfg.DownloadDir, ref.File))
+	// Tính từ sau Enroll, vốn có thể chờ duyệt lâu.
+	downloadCtx, cancel := context.WithTimeout(ctx, env.cfg.DeliverTimeout)
+	defer cancel()
+	got, err := DownloadPackage(downloadCtx, env.sim, id, req)
 	if err != nil {
 		return rememberEnd(ctx, env.st, id.AgentID, err)
 	}
-	_, err = fmt.Fprintf(env.stdout, "package path=%s bytes=%d resumed_from=%d sha256=%s\n",
-		res.Path, res.Bytes, res.ResumedFrom, res.SHA256)
+	manifest := got.Package.Manifest
+	_, err = fmt.Fprintf(env.stdout, "package kind=%s version=%s content=%x files=%d bytes=%d downloaded=%d resumed=%d dir=%s\n",
+		manifest.Kind, manifest.Version, got.Package.Header.ContentID(), len(manifest.Files), manifest.ContentSize(),
+		got.Downloaded, got.Resumed, req.Dir)
 	return err
+}
+
+// packageRequest đổi cấu hình của lệnh fetch-package thành yêu cầu tải.
+//
+// cfg: cấu hình đọc từ biến môi trường.
+//
+// Trả lỗi khi loại gói không tải được từ Gateway, phiên bản thiếu hay sai dạng, không
+// đọc được thư mục khoá, hoặc không có khoá nào tin được cho loại gói đó: thiếu khoá thì
+// mọi gói đều bị từ chối vì chữ ký số, và người chạy không biết lỗi ở máy mình.
+func packageRequest(cfg CLIConfig) (PackageRequest, error) {
+	kind := packagecontract.Kind(cfg.PackageKind)
+	if !slices.Contains(packagecontract.ServedKinds(), kind) {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_KIND = %q, phải là một trong %v", cfg.PackageKind, packagecontract.ServedKinds())
+	}
+	version, err := packagecontract.ParseVersion(cfg.PackageVersion)
+	if err != nil {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_VERSION: %w", err)
+	}
+	keys, err := packagecontract.LoadTrustedKeys(cfg.PackageKeysDir)
+	if err != nil {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_KEYS_DIR: %w", err)
+	}
+	if len(keys.For(kind)) == 0 {
+		return PackageRequest{}, fmt.Errorf("%s không có khoá công khai nào dùng được cho gói loại %s (tệp bị bỏ qua: %v)",
+			cfg.PackageKeysDir, kind, keys.Ignored())
+	}
+	return PackageRequest{
+		Kind: kind, Version: version, Keys: keys,
+		Dir: filepath.Join(cfg.DownloadDir, string(kind), version.String()), // Hai đoạn sau đã kiểm nên không thoát ra ngoài.
+	}, nil
 }
 
 // runQueueFullCommand là lệnh con queue-full: chạy ca "Hàng đợi đầy" của

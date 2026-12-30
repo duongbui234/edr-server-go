@@ -185,10 +185,15 @@ func (i importer) refuse(t *testing.T, file []byte, reason packagecontract.Reaso
 	return u
 }
 
+// unreadable thay cho mã băm của tệp không đọc được trong kết quả của tree.
+const unreadable = "không đọc được"
+
 // tree trả mã băm của mọi tệp trong kho theo đường dẫn, kể cả chỗ nhận và thùng rác.
 //
 // Dịch vụ dọn .staging và .trash sau khi lượt đã báo kết thúc, nên một tệp có thể biến mất đúng
-// lúc đang duyệt. Tệp như vậy coi như không có; mất cả thư mục gốc thì vẫn là lỗi.
+// lúc đang duyệt. Tệp như vậy coi như không có; mất cả thư mục gốc thì vẫn là lỗi. Tệp mà test đã
+// cố ý bỏ quyền đọc thì mang chữ unreadable thay cho mã băm: nó có thể còn nằm trong .trash, và
+// requireTree chờ tới khi nó được dọn.
 func (l *lab) tree(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -203,8 +208,12 @@ func (l *lab) tree(t *testing.T) map[string]string {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		sum := sha256.Sum256(data)
 		name, _ := filepath.Rel(l.storeDir, path) // Luôn nằm dưới storeDir.
+		if errors.Is(err, fs.ErrPermission) {
+			out[name] = unreadable
+			return nil
+		}
+		sum := sha256.Sum256(data)
 		out[name] = hex.EncodeToString(sum[:])
 		return err
 	}))
@@ -522,7 +531,8 @@ func TestOneUploadAtATime(t *testing.T) {
 	require.Equal(t, updatev1.UploadState_UPLOAD_STATE_DONE, people[loser].store(t, file).GetState(), "huỷ xong thì mở được lượt mới")
 }
 
-// removeRow đánh dấu một gói đã bị xoá như ticket 07 sẽ làm, và xoá thư mục của nó.
+// removeRow đánh dấu một gói luật đã bị xoá và xoá thư mục của nó, đóng vai ticket 23: hiện chưa xoá được
+// gói luật. Gói Agent và bộ nhận diện thì test xoá thật (removal_test.go).
 func (l *lab) removeRow(t *testing.T, packageID, dir string) {
 	t.Helper()
 	_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET state = 'removed', state_before = NULL, remove_request_id = gen_random_uuid() WHERE package_id = $1`, packageID)
@@ -536,7 +546,8 @@ func TestVersionBelongsToOneContentForever(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
 	key := l.signingKey(t, "agent/k1.pem")
-	i := newImporter(l.serve(t, serving{}))
+	service := l.start(t, serving{catalog: newCatalogHost(t).client(t), byHand: true})
+	i := newImporter(service.client)
 	original := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("bản gốc")}).sign(t, key)
 	other := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("bản khác")}).sign(t, key)
 
@@ -544,7 +555,7 @@ func TestVersionBelongsToOneContentForever(t *testing.T) {
 	before := l.tree(t)
 	i.refuse(t, other, contract.ReasonVersionReused)
 	l.requireTree(t, before)
-	l.removeRow(t, first.GetPackageId(), "agent/1.0.0")
+	service.removeNow(t, i, "1.0.0")
 	i.refuse(t, other, contract.ReasonVersionReused)
 	l.requireTree(t, map[string]string{})
 
@@ -790,10 +801,14 @@ func TestDatabaseRefusalAfterTheSwapWithdrawsThePackage(t *testing.T) {
 	t.Parallel()
 	l := newLab(t)
 	key := l.signingKey(t, "agent/k1.pem")
-	i := newImporter(l.serve(t, serving{}))
-	// Gói đang có bị hỏng nên lần nhập lại phải thay nó, tức là cũng phải trả nó về chỗ cũ.
-	file := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("nội dung")}).sign(t, key)
+	service := l.start(t, serving{})
+	i := newImporter(service.client)
+	// Gói đang có thiếu một tệp nên lần nhập lại phải thay nó, tức là cũng phải trả nó về chỗ cũ.
+	file := newDraft(t, packagecontract.KindAgent, "1.0.0", part{"a.bin", []byte("nội dung")}, part{"b.bin", []byte("tệp mất")}).sign(t, key)
 	i.store(t, file)
+	require.NoError(t, os.Remove(l.at("agent/1.0.0/b.bin")))
+	service.sweep(t)
+	require.Equal(t, missing, i.states(t)["1.0.0"])
 	before := l.tree(t)
 	_, err := l.admin.ExecContext(t.Context(), `ALTER TABLE package ADD CONSTRAINT chan CHECK (imported_at < '2000-01-01') NOT VALID`)
 	require.NoError(t, err)

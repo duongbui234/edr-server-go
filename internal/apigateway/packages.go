@@ -5,15 +5,23 @@ import (
 	"net/http"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	packages "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 )
 
-// packageRPCTimeout là hạn của mọi RPC tới Update Service trừ AppendUpload: chúng chỉ đụng
-// PostgreSQL, hỏi chỗ trống hay xoá phần dở của một lượt, nên quá hạn này là dịch vụ treo.
+// packageRPCTimeout là hạn của mọi RPC tới Update Service trừ AppendUpload và RemovePackage:
+// chúng chỉ đụng PostgreSQL, hỏi chỗ trống hay xoá phần dở của một lượt, nên quá hạn này là dịch
+// vụ treo.
 const packageRPCTimeout = 5 * time.Second
+
+// packageRemoveRPCTimeout là hạn của RemovePackage. Update Service tự trả "còn chờ" sau 5 giây,
+// nên hạn phải dài hơn, nếu không câu trả lời đó không bao giờ tới Console.
+const packageRemoveRPCTimeout = 8 * time.Second
 
 // WithUpdateService gắn client mTLS của Update Service. Không gắn, hoặc gắn nil, thì tuyến
 // Gói cập nhật trả 503.
@@ -25,6 +33,7 @@ func WithUpdateService(client updatev1.PackageAdminServiceClient) Option {
 // phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerPackages() {
 	g.protected(http.MethodGet, packages.PackagesPath, packages.PackagesRead, g.withPackages(g.listPackages))
+	g.protected(http.MethodDelete, packages.PackagePath, packages.PackagesWrite, g.withPackages(g.removePackage))
 	g.protected(http.MethodPost, packages.PackageUploadsPath, packages.PackagesWrite, g.withPackages(g.beginUpload))
 	g.protected(http.MethodPut, packages.PackageUploadContentPath, packages.PackagesWrite, g.withPackages(g.appendUpload))
 	g.protected(http.MethodGet, packages.PackageUploadPath, packages.PackagesWrite, g.withPackages(g.getUpload))
@@ -41,6 +50,9 @@ type packagesJSON struct {
 	Uploads       []uploadJSON      `json:"uploads"`         // Lượt đang chạy và 10 lượt gần nhất, mới trước; [] với người không nhập được gói.
 	RulesSyncedAt *string           `json:"rules_synced_at"` // Lần gần nhất Detection engine nhận danh sách gói luật; null là chưa lần nào.
 	RulesOverdue  bool              `json:"rules_overdue"`   // Quá 5 phút chưa báo được: gói luật mới nhập chưa xem trước được.
+	// Lần gần nhất Agent Management nhận danh sách gói. Gói nhập sau giờ này chưa chọn làm đích được.
+	CatalogSyncedAt *string `json:"catalog_synced_at"` // null khi chưa lần nào.
+	CatalogOverdue  bool    `json:"catalog_overdue"`   // Đã quá 5 phút không báo được: trang phải cảnh báo.
 }
 
 // trustedKeysJSON là khoá công khai server đang tin cho một loại gói.
@@ -69,6 +81,8 @@ type packageJSON struct {
 	RuleReview       string            `json:"rule_review"`        // Tình trạng ở Detection engine: waiting, pending, rejected, applied; rỗng khi không phải gói luật.
 	RuleProblems     []ruleProblemJSON `json:"rule_problems"`      // Các luật sai, đã cắt. Có khi đang waiting: Detection engine không nhận cả gói.
 	RuleProblemCount uint32            `json:"rule_problem_count"` // Tổng số luật sai, kể cả phần bị cắt.
+	Uses             []string          `json:"uses"`               // Tên ở contract.UseName; [] khi không ai dùng. Lấy ở lượt báo gần nhất.
+	RemoveError      string            `json:"remove_error"`       // Vì sao lần xoá gần nhất không được; rỗng khi không có.
 }
 
 // listPackages trả kho gói cập nhật cho cả ba vai trò. Tham số truy vấn nào cũng là 400;
@@ -106,14 +120,16 @@ func (g *gateway) listPackages(w http.ResponseWriter, r *http.Request, session *
 // hơn: báo tạm thời không dùng được thay vì hiện một gói với tình trạng sai.
 func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 	body := packagesJSON{
-		ServerVersion: in.GetServerVersion(),
-		FreeBytes:     in.GetFreeBytes(),
-		MinFreeBytes:  in.GetMinFreeBytes(),
-		RulesSyncedAt: optionalEventTime(in.GetRulesSyncedAt()),
-		RulesOverdue:  in.GetRulesOverdue(),
-		TrustedKeys:   make([]trustedKeysJSON, 0, len(in.GetTrustedKeys())), // make thay vì nil để JSON là [] chứ không phải null.
-		Packages:      make([]packageJSON, 0, len(in.GetPackages())),        // Như trên.
-		Uploads:       make([]uploadJSON, 0, len(in.GetUploads())),          // Như trên.
+		ServerVersion:   in.GetServerVersion(),
+		FreeBytes:       in.GetFreeBytes(),
+		MinFreeBytes:    in.GetMinFreeBytes(),
+		RulesSyncedAt:   optionalEventTime(in.GetRulesSyncedAt()),
+		RulesOverdue:    in.GetRulesOverdue(),
+		CatalogSyncedAt: optionalEventTime(in.GetCatalogSyncedAt()),
+		CatalogOverdue:  in.GetCatalogOverdue(),
+		TrustedKeys:     make([]trustedKeysJSON, 0, len(in.GetTrustedKeys())), // make thay vì nil để JSON là [] chứ không phải null.
+		Packages:        make([]packageJSON, 0, len(in.GetPackages())),        // Như trên.
+		Uploads:         make([]uploadJSON, 0, len(in.GetUploads())),          // Như trên.
 	}
 	for _, keys := range in.GetTrustedKeys() {
 		kind := packages.KindName(keys.GetKind())
@@ -130,6 +146,10 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 		review, known := packages.ReviewName(p.GetRuleReview())
 		if kind == "" || state == "" || !known {
 			return packagesJSON{}, false
+		}
+		uses := make([]string, 0, len(p.GetUses())) // [] chứ không phải null.
+		for _, use := range p.GetUses() {
+			uses = append(uses, packages.UseName(use)) // Việc chưa biết vẫn hiện là đang dùng, không làm hỏng cả trang.
 		}
 		body.Packages = append(body.Packages, packageJSON{
 			ID:               p.GetPackageId(),
@@ -149,6 +169,8 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 			RuleReview:       review,
 			RuleProblems:     publicRuleProblems(p.GetRuleProblems()),
 			RuleProblemCount: p.GetRuleProblemCount(),
+			Uses:             uses,
+			RemoveError:      p.GetRemoveError(),
 		})
 	}
 	for _, u := range in.GetUploads() {
@@ -159,4 +181,35 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 		body.Uploads = append(body.Uploads, upload)
 	}
 	return body, true
+}
+
+// removePackage xoá một gói khỏi kho, không có thân yêu cầu (06.20 mục 7.2).
+//
+// Trả 204 khi đã xoá xong; 202 {"state":"removing"} khi Agent Management chưa trả lời, lúc đó việc
+// xoá tự làm tiếp và trang xem kết quả ở danh sách. Lỗi: 400; 403; 404 khi gói không còn; 409
+// PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED; 503, khi đó yêu cầu có thể đã được ghi
+// nên trang phải đọc lại danh sách. Tham số như listPackages.
+func (g *gateway) removePackage(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := session.GetRequestId()
+	if r.URL.RawQuery != "" {
+		writeAuthError(w, id, auth.InvalidRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), packageRemoveRPCTimeout)
+	defer cancel()
+	out, err := g.packages.RemovePackage(ctx, &updatev1.RemovePackageRequest{
+		Actor: adminActor(actor), RequestId: id, PackageId: r.PathValue("package_id"),
+	})
+	switch {
+	case status.Code(err) == codes.NotFound:
+		writeError(w, id, http.StatusNotFound, auth.NotFound, "Không tìm thấy gói này. Có thể gói đã được xoá.")
+	case err != nil:
+		writePackageError(w, id, err)
+	case out.GetPending():
+		writeJSON(w, http.StatusAccepted, struct {
+			State string `json:"state"` // Luôn là removing, đúng tên ở danh sách gói.
+		}{packages.StateName(updatev1.PackageState_PACKAGE_STATE_REMOVING)})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

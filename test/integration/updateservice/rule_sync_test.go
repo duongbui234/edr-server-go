@@ -7,6 +7,7 @@ package updateservice_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -494,43 +495,122 @@ func TestFailedDeliveryDoesNotBlockOtherPackages(t *testing.T) {
 func TestReportNamesEveryRulePackageAndKey(t *testing.T) {
 	t.Parallel()
 	l, double := newLab(t), &engineDouble{}
-	key := l.signingKey(t, "rules/k1.pem")
-	keyID, err := packagecontract.KeyIDOf(&key.PublicKey)
+	kept, leaked := l.signingKey(t, "rules/k1.pem"), l.signingKey(t, "rules/k2.pem")
+	keptID, err := packagecontract.KeyIDOf(&kept.PublicKey)
+	require.NoError(t, err)
+	leakedID, err := packagecontract.KeyIDOf(&leaked.PublicKey)
 	require.NoError(t, err)
 	_, agent := agentPackage(t, "1.0.0", 1, l.signingKey(t, "agent/k2.pem"))
 	service := l.start(t, serving{rules: double, byHand: true})
 	i := newImporter(service.client)
 	i.store(t, agent)
-	versions := []string{"3.0.0", "3.1.0", "3.2.0", "3.3.0"}
-	for _, version := range versions {
-		i.store(t, rulePackage(t, version, rulesJSON(t, 1, version, 4)).sign(t, key))
-		double.answers(version, needed)
+	ids := map[string]string{} // Mã lần nhập theo phiên bản.
+	signedBy := []struct {
+		version string            // Phiên bản, tăng dần vì kho không nhận bản cũ hơn.
+		key     *ecdsa.PrivateKey // Khoá duy nhất đã ký gói.
+		id      string            // Mã khoá đó.
+	}{{"3.0.0", kept, keptID.String()}, {"3.1.0", leaked, leakedID.String()}, {"3.2.0", leaked, leakedID.String()}, {"3.3.0", kept, keptID.String()}}
+	for _, p := range signedBy {
+		ids[p.version] = i.store(t, rulePackage(t, p.version, rulesJSON(t, 1, p.version, 4)).sign(t, p.key)).GetPackageId()
+		double.answers(p.version, needed)
 	}
 	require.NoError(t, os.RemoveAll(l.at("rules/windows-co-ban/3.0.0")))
-	// Đóng vai việc gỡ khoá (ticket 06) và việc xoá đang chờ trả lời (ticket 07, 23).
-	for version, state := range map[string]string{"3.1.0": `state = 'locked'`, "3.2.0": `state = 'removing', state_before = 'locked', remove_request_id = gen_random_uuid()`} {
-		_, err := l.admin.ExecContext(t.Context(), `UPDATE package SET `+state+` WHERE version = $1`, version)
-		require.NoError(t, err)
-	}
+
+	service.stop()
+	l.revoke(t, "rules/k2.pem")
+	service = l.start(t, serving{rules: double, byHand: true})
+	l.startRemoving(t, ids["3.2.0"]) // Đóng vai việc xoá đang chờ trả lời (ticket 23), của gói đã bị khoá.
 	service.report(t)
+	require.Equal(t, []string{"missing", "locked", "removing/locked", "available"},
+		[]string{l.rowState(t, ids["3.0.0"]), l.rowState(t, ids["3.1.0"]), l.rowState(t, ids["3.2.0"]), l.rowState(t, ids["3.3.0"])})
 	sent := double.lastReport(t)
-	require.Equal(t, []string{keyID.String()}, sent.GetTrustedKeyIds())
-	got := []string{}
-	for _, p := range sent.GetPackages() {
-		got = append(got, p.GetVersion())
-		require.Equal(t, []string{keyID.String()}, p.GetKeyIds())
+	require.Equal(t, []string{keptID.String()}, sent.GetTrustedKeyIds())
+	require.Len(t, sent.GetPackages(), len(signedBy))
+	for n, p := range sent.GetPackages() {
+		require.Equal(t, signedBy[n].version, p.GetVersion())
+		require.Equal(t, ids[p.GetVersion()], p.GetPackageId())
+		require.Equal(t, []string{signedBy[n].id}, p.GetKeyIds())
 	}
-	require.Equal(t, versions, got)
 	require.Equal(t, []string{"3.3.0"}, double.versions())
 
 	service.stop()
-	require.NoError(t, os.Remove(filepath.Join(l.keysDir, "rules/k1.pem")))
+	l.revoke(t, "rules/k1.pem")
 	service = l.start(t, serving{rules: double, byHand: true})
 	before := len(double.reports)
 	service.report(t)
 	require.Len(t, double.reports, before+1)
 	require.Empty(t, double.lastReport(t).GetTrustedKeyIds())
-	require.Len(t, double.lastReport(t).GetPackages(), len(versions))
+	require.Len(t, double.lastReport(t).GetPackages(), len(signedBy))
+	require.Equal(t, []string{"3.3.0"}, double.versions(), "không gửi thêm nội dung gói nào")
+}
+
+// TestRemovedRuleKeyBlocksWaitingPackages (06.20 mục 8.3, 06.16 mục 21.4 và 22): khoá ký gói luật bị lộ. Người vận hành xoá
+// tệp khoá rồi khởi động lại Update Service. Gói đang chờ xem trước, ký bằng khoá đó, không áp dụng được nữa, kể cả bằng
+// mã xem trước lấy từ trước lúc gỡ; gói mà Detection engine chưa kịp nhận thì không bao giờ được gửi. Gỡ nốt khoá cuối
+// cùng thì danh sách khoá rỗng vẫn tới nơi và chặn các gói còn lại. Đặt lại khoá là áp dụng được như cũ.
+func TestRemovedRuleKeyBlocksWaitingPackages(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	leaked, last := l.signingKey(t, "rules/lo.pem"), l.signingKey(t, "rules/cuoi.pem")
+	how := serving{rules: host.store(t), byHand: true}
+	service := l.start(t, how)
+	i, who := newImporter(service.client), actor(auth.RoleAdministrator)
+	// Ba tên gói khác nhau, để không gói nào bị chặn chỉ vì có bản mới hơn.
+	add := func(name string, key *ecdsa.PrivateKey) string {
+		d := rulePackage(t, "3.0.0", rulesJSON(t, 2, name, 4))
+		d.manifest.Name = name
+		return i.store(t, d.sign(t, key)).GetPackageId()
+	}
+	waiting, other := add("ky-khoa-lo", leaked), add("ky-khoa-cuoi", last)
+	service.report(t)
+	late := add("chua-kip-giao", leaked) // Vào kho sau lượt báo, nên Detection engine chưa biết.
+
+	console := host.console(t)
+	look := func(id string) *dev1.PreviewRulePackageResponse {
+		got, err := console.PreviewRulePackage(t.Context(), &dev1.PreviewRulePackageRequest{Actor: who, PackageId: id})
+		require.NoError(t, err)
+		return got
+	}
+	refused := func(id, token string) {
+		t.Helper()
+		_, err := console.ApplyRulePackage(t.Context(), &dev1.ApplyRulePackageRequest{Actor: who, PackageId: id, PreviewToken: token})
+		require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
+		require.Equal(t, engine.RulePackageKeyRemovedReason, rpcerr.Reason(err))
+	}
+	// restart chạy lại Update Service sau khi thư mục khoá đổi, rồi báo một lượt.
+	restart := func() {
+		service.stop()
+		service = l.start(t, how)
+		i.client = service.client
+		service.report(t)
+	}
+	tokens := map[string]string{waiting: look(waiting).GetPreviewToken(), other: look(other).GetPreviewToken()}
+	require.Equal(t, dev1.RulePackageBlock_RULE_PACKAGE_BLOCK_UNSPECIFIED, look(waiting).GetPackage().GetBlocked())
+
+	l.revoke(t, "rules/lo.pem")
+	restart()
+	require.Equal(t, "locked", l.rowState(t, waiting))
+	require.Equal(t, dev1.RulePackageBlock_RULE_PACKAGE_BLOCK_KEY_REMOVED, look(waiting).GetPackage().GetBlocked())
+	refused(waiting, tokens[waiting])
+	refused(waiting, look(waiting).GetPreviewToken())
+	require.Equal(t, dev1.RulePackageBlock_RULE_PACKAGE_BLOCK_UNSPECIFIED, look(other).GetPackage().GetBlocked(), "gói ký bằng khoá còn tin không bị ảnh hưởng")
+	_, err := console.PreviewRulePackage(t.Context(), &dev1.PreviewRulePackageRequest{Actor: who, PackageId: late})
+	require.Equal(t, codes.NotFound, status.Code(err), "nội dung gói bị khoá không được gửi đi")
+
+	l.revoke(t, "rules/cuoi.pem")
+	restart()
+	require.Empty(t, service.importer.TrustedRuleKeys())
+	refused(other, tokens[other])
+	var rules int
+	require.NoError(t, host.admin.QueryRowContext(t.Context(), `SELECT count(*) FROM rule`).Scan(&rules))
+	require.Zero(t, rules, "chưa lần từ chối nào ghi luật")
+
+	l.trust(t, "rules/lo.pem", "rules/cuoi.pem")
+	restart()
+	for _, id := range []string{waiting, other, late} {
+		require.Equal(t, "available", l.rowState(t, id))
+		host.apply(t, id)
+	}
 }
 
 // TestNothingIsReportedWithoutASweep (06.20 mục 8.4): soát kho hỏng thì không gửi gì, vì danh sách có thể gồm gói đã mất tệp.
@@ -576,7 +656,7 @@ func TestPageWarnsWhenRuleReportIsOverdue(t *testing.T) {
 	synced := hands.now()
 	require.False(t, page(t, service).GetRulesOverdue())
 	require.WithinDuration(t, synced, page(t, service).GetRulesSyncedAt().AsTime(), time.Millisecond)
-	require.Zero(t, service.gauge(t, "edr_update_sync_age_seconds"))
+	require.Zero(t, service.syncAge(t, "detection_engine"))
 
 	host.stop()
 	for range 2 { // Lượt nào cũng hỏng sau đúng hạn 5 giây: mốc không được nhích.
@@ -585,7 +665,7 @@ func TestPageWarnsWhenRuleReportIsOverdue(t *testing.T) {
 	}
 	require.True(t, page(t, service).GetRulesOverdue())
 	require.WithinDuration(t, synced, page(t, service).GetRulesSyncedAt().AsTime(), time.Millisecond)
-	require.InDelta(t, 360, service.gauge(t, "edr_update_sync_age_seconds"), 1)
+	require.InDelta(t, 360, service.syncAge(t, "detection_engine"), 1)
 	host.start(t)
 	service.report(t)
 	require.False(t, page(t, service).GetRulesOverdue())
@@ -606,7 +686,11 @@ func TestTwentyFullyRejectedPackages(t *testing.T) {
 		d.manifest.Name = fmt.Sprintf("goi-%d", n) // Kho giữ tối đa 5 phiên bản của một tên, và 20 tên.
 		i.store(t, d.sign(t, key))
 	}
-	service.report(t)
+	// Lượt này kiểm 40.000 luật: khoảng 11 giây khi chạy một mình với -race, lâu hơn nhiều khi máy bận, nên không dùng
+	// waitLimit của report. Mỗi lời gọi vẫn có hạn riêng như chạy thật.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	require.NoError(t, service.rules.Report(ctx, service.importer))
 	got := i.livePackages(t)
 	require.Len(t, got, packages)
 	for _, p := range got {

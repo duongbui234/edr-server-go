@@ -109,7 +109,9 @@ scrape_configs:
         action: keep
   # Update Service (LLD 06.20 mục 14): chỗ trống của kho gói, cùng "up" cho biết service còn
   # sống. Dưới 10 GB trống là cần dọn đĩa. edr_update_unowned_dirs khác 0 quá một giờ là có
-  # thư mục không thuộc gói nào: xem log của service để biết đường dẫn.
+  # thư mục không thuộc gói nào: xem log của service để biết đường dẫn. edr_update_sync_age_seconds
+  # quá 300 là chưa báo được danh sách gói cho bên nhận ở nhãn receiver. agent_management: gói mới
+  # nhập chưa chọn được; detection_engine: gói luật mới nhập chưa xem trước được.
   - job_name: update-service
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:

@@ -52,7 +52,9 @@ func (i *Importer) settleUnowned(ctx context.Context, busy store.Dir, full bool,
 	// Chỗ đích của lượt chưa kết luận được cũng có chủ.
 	owned := map[store.Dir]bool{busy: true}
 	for _, l := range live {
-		owned[l.home()], owned[store.Locked(l.ID)] = true, true
+		owned[store.Locked(l.ID)] = true
+		// Gói bị khoá không có gì ở chỗ Agent tải, nên thứ đang nằm ở đó là thư mục lạ.
+		owned[l.home()] = owned[l.home()] || l.condition() != stateLocked
 		if l.condition() == stateAvailable && slices.Contains(shelved, store.Locked(l.ID)) {
 			left[store.Locked(l.ID)] = partialCopy // settlePackage vừa xét và để yên nó.
 		}
@@ -99,7 +101,7 @@ func (i *Importer) settleDir(ctx context.Context, dir store.Dir, full bool) (lef
 
 	// Phần đầu tiên không cần băm nên làm trọn trong một giao dịch.
 	rest := leftover{Dir: dir} // Kết quả nếu dừng ở đây.
-	var heir *livePackage      // Gói đang thiếu tệp mà thư mục này có thể trả lại; nil khi không có.
+	var heir *livePackage      // Gói thiếu tệp hoặc bị khoá mà thư mục này có thể cứu; nil khi không có.
 	var trash []store.Dir      // Bản thừa, xoá hẳn sau commit.
 	hash := false              // Còn phải băm mới kết luận được.
 	err = i.inStoreLock(ctx, func(tx *sql.Tx) error {
@@ -109,8 +111,8 @@ func (i *Importer) settleDir(ctx context.Context, dir store.Dir, full bool) (lef
 			return err
 		}
 		if live != nil && live.condition() == stateAvailable {
-			extra, err := i.isWholeCopy(dir, header)
-			if err != nil || !extra {
+			missing, err := i.firstGap(dir, header)
+			if err != nil || missing != "" {
 				rest.Why = partialCopy
 				return err
 			}
@@ -168,18 +170,18 @@ func untrustedSigner(rejected *packagecontract.RejectError) bool {
 	return rejected != nil && (rejected.Reason == packagecontract.ReasonSignature || rejected.Reason == packagecontract.ReasonWrongKey)
 }
 
-// isWholeCopy cho biết dir có đủ tệp, đúng cỡ, của gói mang phần đầu header không.
+// firstGap trả tên tệp đầu tiên thiếu hay sai cỡ trong dir, theo manifest của phần đầu header;
+// rỗng khi đủ.
 //
 // Đọc manifest không qua chữ ký số là được ở đây: bên gọi vừa thấy nó trùng mã nội dung với một
-// gói đang có trong kho, tức là trùng từng byte với manifest đã kiểm lúc nhập gói đó. Trả
-// *store.Error khi không đọc được đĩa.
-func (i *Importer) isWholeCopy(dir store.Dir, header packagecontract.Header) (bool, error) {
+// gói đang có dòng, tức là trùng từng byte với manifest đã kiểm lúc nhập gói đó. Trả *store.Error
+// khi không đọc được đĩa.
+func (i *Importer) firstGap(dir store.Dir, header packagecontract.Header) (string, error) {
 	m, err := header.UnverifiedManifest()
 	if err != nil {
-		return false, nil // Không tới được khi gói kia đã vào kho; coi như chưa đủ để không xoá gì.
+		return packagecontract.ManifestFileName, nil // Không tới được khi gói kia đã vào kho; coi như chưa đủ để không xoá gì.
 	}
-	missing, err := i.files.Incomplete(dir, m.Files)
-	return missing == "", err
+	return i.files.Incomplete(dir, m.Files)
 }
 
 // shelve cất một thư mục không được để ở chỗ Agent tải vào .locked dưới một tên ngẫu nhiên. Đã
@@ -203,7 +205,7 @@ func (i *Importer) shelve(ctx context.Context, dir store.Dir, why string) (lefto
 //   - dir:  thư mục.
 //   - home: chỗ Agent tải của gói này.
 //   - p:    gói, đã kiểm chữ ký số.
-//   - heir: gói đang thiếu tệp có cùng nội dung; nil thì thêm một dòng mới.
+//   - heir: gói thiếu tệp hoặc bị khoá có cùng nội dung; nil thì thêm một dòng mới.
 //
 // Không kiểm giờ phát hành và phiên bản server, và không tính trần số gói: đồng hồ lùi, server
 // hạ phiên bản hay kho đầy không được làm mất một gói đã từng nhập. Trả như settleDir.
@@ -252,7 +254,7 @@ func (i *Importer) adopt(ctx context.Context, dir, home store.Dir, p packagecont
 	return stay("chưa nhận lại được: " + err.Error())
 }
 
-// handOver giao thư mục dir, vừa kiểm đúng, cho gói id đang thiếu tệp: đặt nó vào một trong ba
+// handOver giao thư mục dir, vừa kiểm đúng, cho gói id đang thiếu tệp hoặc bị khoá: đặt nó vào một trong ba
 // chỗ của gói rồi để settlePackage chọn và ghi như mọi khi. Chết giữa hai bước thì lượt soát sau
 // thấy thư mục đã có chủ và làm nốt. Trả *store.Error hoặc lỗi PostgreSQL.
 func (i *Importer) handOver(ctx context.Context, dir store.Dir, id uuid.UUID) error {
@@ -275,7 +277,7 @@ func (i *Importer) handOver(ctx context.Context, dir store.Dir, id uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	return i.settlePackage(ctx, id)
+	return i.settlePackage(ctx, id, false)
 }
 
 // insertAdopted thêm dòng cho gói p đang nằm ở dir, đưa nó tới home khi chưa ở đó, và ghi kiểm
