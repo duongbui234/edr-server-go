@@ -13,6 +13,6 @@
 - [ ] Agent chưa khai hỗ trợ thì hiện "Agent chưa hỗ trợ" và không nhận mục này.
 - [ ] Mục này không làm trạng thái policy chung của Máy thành chậm áp dụng: danh sách mục dùng để gửi tách khỏi danh sách dùng để tính trạng thái.
 - [ ] Một migration tạo đủ các bảng của phần nâng cấp, gồm `agent_upgrade_lock` và cột `agent_restore_mark.upgrades_locked` của khoá sau khi khôi phục database, để ticket 10–14 không sửa lược đồ.
-- [ ] Câu tính đích của Agent (06.21 mục 4.2) đã đọc hai chỗ đó: đang khoá thì Agent không nhận phiên bản nào. Lệnh khoá và nút mở làm ở ticket 13.
+- [ ] Câu tính đích của Agent (06.21 mục 4.2) chưa đọc hai chỗ đó. Ticket 13 thêm phần `restore_locked`, cùng lúc với lệnh khoá và nút mở: đọc sớm hơn thì sau một lần khôi phục lab không ai mở được.
 - [ ] Console bản cũ lưu hay quay về một phiên bản policy thì thiết đặt đích không đổi.
 - [ ] Chỉ Administrator đặt được; mỗi lần đặt có kiểm toán.

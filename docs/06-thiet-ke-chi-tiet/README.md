@@ -97,7 +97,7 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 30/12/2026** Thêm và duyệt [06.21](21-nang-cap-agent.md) (tự duyệt, 30/12/2026, sau năm vòng review độc lập; ticket 08 của Phase 6), trừ bốn chỗ đang chờ người dùng trả lời: phần 2 giờ của Đ4, Đ10, lỗi vì im lặng ở mục 7.2, việc mở 2. Sửa theo: danh mục tính năng, đoạn dưới danh mục, kiểm tra bản nháp, 04.3 v1.45, 06.1, 06.20, 06.23, LLD 9.3, ADR 0022. Chưa sửa theo: 06.19, các khối Protobuf của 06.1 và LLD 9.3, sửa cùng mã của ticket 09, 10 và 13.
 
-**Thay đổi 30/12/2026** [06.21](21-nang-cap-agent.md): bốn chỗ ở dòng trên đã có trả lời (người dùng, 30/12/2026, Q36–Q38 của Phase 6), đều theo đề xuất; thêm mục 10.1, khoá nâng cấp sau khi khôi phục database (tự duyệt, 30/12/2026, sau review độc lập). Sửa theo: danh mục tính năng, 04.3 v1.49, 06.23, LLD 9.3. Chưa sửa theo: tuyến REST ở 06.23, sửa cùng mã của ticket 13.
+**Thay đổi 30/12/2026** [06.21](21-nang-cap-agent.md): bốn chỗ ở dòng trên đã có trả lời (người dùng, 30/12/2026, Q36–Q38 của Phase 6), đều theo đề xuất; thêm mục 10.1, khoá nâng cấp sau khi khôi phục database (tự duyệt, 30/12/2026, sau review độc lập). Sửa theo: danh mục tính năng, 04.3 v1.49, 06.23, LLD 9.3, LLD 9.7. Chưa sửa theo: tuyến REST ở 06.23, sửa cùng mã của ticket 13.
 
 ## Phạm vi duyệt Phase 2
 
