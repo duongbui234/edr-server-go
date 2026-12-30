@@ -306,7 +306,20 @@ func TestRestoredDatabaseForgetsUpgradeProgress(t *testing.T) {
 				require.Equal(t, want, list[i].row("1.1.0"), rows[i])
 			}
 			require.Equal(t, 1, l.count(`SELECT count(*) FROM agent_upgrade WHERE detail = 'thoát mã 3' AND retry_at IS NOT NULL AND finished_at IS NOT NULL`))
+			// Lệnh khoá luôn trong giao dịch của nó (06.21 mục 10.1): không còn dấu nào chưa khoá, và có kiểm toán.
+			openLock := func() string {
+				var id string
+				require.NoError(t, l.super.QueryRowContext(t.Context(), `SELECT lock_id FROM agent_upgrade_lock WHERE released_at IS NULL`).Scan(&id))
+				return id
+			}
+			first := openLock()
+			require.Zero(t, l.count(`SELECT count(*) FROM agent_restore_mark WHERE NOT upgrades_locked`))
+			require.Len(t, l.auditsOf(contract.AuditUpgradeLock), 1)
+
 			require.NoError(t, agentmanagement.Command(t.Context(), []string{"command", "restored", choice}, &out), "chạy lại không hỏng gì")
+			require.NotEqual(t, first, openLock(), "chạy lại là khoá mới, nên trang mở từ trước không mở được")
+			require.Equal(t, 1, l.count(`SELECT count(*) FROM agent_upgrade_lock`))
+			require.Len(t, l.auditsOf(contract.AuditUpgradeLock), 2)
 		})
 	}
 }
