@@ -35,6 +35,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract/packagetest"
 	"github.com/duongbui234/edr-server-go/internal/dlq"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
@@ -335,65 +336,72 @@ type lab struct {
 	// revocationPoll: chu kỳ Gateway hỏi danh sách thu hồi, cũng là độ trễ
 	// tối đa từ lúc thu hồi tới lúc Gateway từ chối chứng chỉ.
 	revocationPoll time.Duration
-	// packageBytes: nội dung gói labPackage, để so với bản tải về.
-	packageBytes []byte
-	// packageFile: đường dẫn trên đĩa của gói labPackage, để test đổi gói
-	// giữa hai lần tải.
-	packageFile string
+	// packages: kho gói mà Gateway đọc, để test thêm, sửa gói và so bản tải về.
+	packages labPackages
 	// rawWriter: bộ ghi bus thật, chưa bọc. Test dựng thêm Gateway "khởi
 	// động lại" bằng nó khi Gateway đầu dùng bộ ghi điều khiển được.
 	rawWriter agentgateway.RawBatchWriter
 }
 
-// labPackage là gói lab mà startLabWith đặt vào thư mục gói của Gateway.
-var labPackage = packagecontract.Ref{Version: "1.0.0", File: "edr-agent-lab.bin"}
+// labPackage là tệp chính của gói Agent mà startLabWith đặt vào kho gói của Gateway.
+var labPackage = packagecontract.Ref{Kind: packagecontract.KindAgent, Version: packagecontract.Version{1, 0, 0}, File: "edr-agent-lab.bin"}
 
-// writeLabPackages dựng thư mục gói cho Gateway của test:
+// labManifest là manifest của gói chứa labPackage; danh sách tệp do packagetest điền.
 //
-//	<base>/secret.txt                     tệp NGOÀI thư mục gói, không được tải
+// Giờ phát hành nằm hẳn trong quá khứ: Last-Modified của gói khác lúc test chạy, nên
+// If-Range chỉ khớp khi Agent gửi đúng giờ phát hành đã ký.
+func labManifest() packagecontract.Manifest {
+	return packagecontract.Manifest{
+		Kind: labPackage.Kind, Version: labPackage.Version, MinServerVersion: packagecontract.Version{0, 6, 0},
+		ReleasedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+}
+
+// labPackages là kho gói của một lab: thư mục mà Gateway đọc, và bên phát hành đã ký gói
+// trong đó. Test tự đặt gói vào kho thay cho Update Service.
+type labPackages struct {
+	store     string                 // Gốc của kho, như volume package-store.
+	publisher *packagetest.Publisher // Giữ khoá ký; Keys của nó là khoá mà Agent tin.
+	bytes     []byte                 // Nội dung của labPackage, để so với bản tải về.
+}
+
+// writeLabPackages dựng kho gói cho Gateway của test:
+//
+//	<base>/secret.txt                               tệp NGOÀI kho, không được tải
+//	<base>/packages/agent/1.0.0/package.manifest    phần đầu có chữ ký số
 //	<base>/packages/agent/1.0.0/edr-agent-lab.bin   64 KiB ngẫu nhiên
-//	<base>/packages/agent/1.0.0/.hidden   tệp ẩn, không được tải
+//	<base>/packages/agent/1.0.0/notes.txt           tệp nhỏ thứ hai
 //
-// Tham số:
-//   - t: test đang chạy.
-//
-// Trả thư mục gói đã mở bằng os.Root (đóng khi test xong), nội dung gói và
-// đường dẫn tệp gói trên đĩa.
-func writeLabPackages(t *testing.T) (*os.Root, []byte, string) {
+// Trả thư mục kho đã mở bằng os.Root (đóng khi test xong) và thông tin của kho.
+func writeLabPackages(t *testing.T) (*os.Root, labPackages) {
 	t.Helper()
 	base := t.TempDir()
-	dir := filepath.Join(base, "packages", "agent", "1.0.0")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
 	// 64 KiB: đủ lớn để có đoạn giữa (Range 100-199) và phần tải tiếp.
-	content := make([]byte, 64<<10)
-	if _, err := rand.Read(content); err != nil {
+	packages := labPackages{store: filepath.Join(base, "packages"), publisher: packagetest.NewPublisher(t), bytes: make([]byte, 64<<10)}
+	if _, err := rand.Read(packages.bytes); err != nil {
 		t.Fatal(err)
 	}
-	files := map[string][]byte{
-		filepath.Join(dir, "edr-agent-lab.bin"): content,
-		filepath.Join(dir, ".hidden"):           []byte("tệp ẩn"),
-		filepath.Join(base, "secret.txt"):       []byte("bí mật ngoài thư mục gói"),
+	packages.publisher.Publish(t, packages.store, labManifest(), packages.files()...)
+	if err := os.WriteFile(filepath.Join(base, "secret.txt"), []byte("bí mật ngoài thư mục gói"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	// Thời điểm sửa cố định trong quá khứ: Last-Modified của gói khác hẳn
-	// lúc test chạy, nên agent phải lưu đúng Last-Modified (không phải giờ
-	// ghi tệp .part) thì If-Range mới khớp khi tải tiếp.
-	modTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for p, b := range files {
-		if err := os.WriteFile(p, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(p, modTime, modTime); err != nil {
-			t.Fatal(err)
-		}
-	}
-	root, err := os.OpenRoot(filepath.Join(base, "packages"))
+	root, err := os.OpenRoot(packages.store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = root.Close() })
-	return root, content, filepath.Join(dir, "edr-agent-lab.bin")
+	return root, packages
+}
+
+// files trả hai tệp của gói lab, đúng thứ tự trong manifest.
+func (p labPackages) files() []packagetest.Content {
+	return []packagetest.Content{{Name: labPackage.File, Data: p.bytes}, {Name: "notes.txt", Data: []byte("ghi chú phát hành")}}
+}
+
+// request trả yêu cầu tải gói lab về một thư mục mới, với khoá mà Agent của lab tin.
+func (p labPackages) request(t *testing.T) agentsim.PackageRequest {
+	t.Helper()
+	return agentsim.PackageRequest{Kind: labPackage.Kind, Version: labPackage.Version, Keys: p.publisher.Keys(t), Dir: t.TempDir()}
 }
 
 // labOptions là tuỳ chọn của startLabWith; giá trị 0 lấy mặc định của lab.
@@ -567,7 +575,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	packages, packageBytes, packageFile := writeLabPackages(t)
+	packageRoot, packages := writeLabPackages(t)
 	instanceID := "test-" + t.Name()
 	var publisher *agentgateway.StatusPublisher
 	stopPublisher := func() {}
@@ -633,8 +641,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		// InstanceID: tên test, để log phân biệt các lab chạy song song.
 		InstanceID:      instanceID,
 		StatusPublisher: publisher, // Chỉ các ca dùng broker mới phát tin trạng thái.
-		// Packages: thư mục gói lab riêng của test (writeLabPackages).
-		Packages: packages,
+		// Packages: kho gói lab riêng của test (writeLabPackages).
+		Packages: packageRoot,
 		// Revocations: danh sách thu hồi đã nạp ở trên.
 		Revocations: revocations,
 		// RawWriter: ghi envelope lên agent.events.raw trước khi xác nhận lô.
@@ -680,10 +688,9 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 			// không dương, và literal này không đi qua bước đọc biến môi trường.
 			LostAfter: 720 * time.Hour,
 		},
-		revocations:  revocations,
-		packageBytes: packageBytes,
-		packageFile:  packageFile,
-		rawWriter:    kafkaWriter,
+		revocations: revocations,
+		packages:    packages,
+		rawWriter:   kafkaWriter,
 	}
 }
 

@@ -3,14 +3,11 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -123,8 +120,7 @@ func TestAgentThroughHTTPConnect(t *testing.T) {
 				} else if !strings.Contains(err.Error(), "nối HTTP proxy") {
 					t.Fatalf("mong đợi lỗi nối proxy khi mở phiên: %v", err)
 				}
-				dest := filepath.Join(t.TempDir(), labPackage.File)
-				if _, err := agentsim.DownloadPackage(ctx, reachable, id, labPackage, dest); err == nil ||
+				if _, err := agentsim.FetchPackage(ctx, reachable, id, lab.packages.request(t)); err == nil ||
 					!strings.Contains(err.Error(), "nối HTTP proxy") {
 					t.Fatalf("mong đợi lỗi nối proxy khi tải gói: %v", err)
 				}
@@ -216,8 +212,10 @@ func checkProxyTLS(t *testing.T, ctx context.Context, cfg agentsim.Config, id ag
 		} else if !strings.Contains(err.Error(), "x509:") || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("Connect phải từ chối TLS (%s): %v", tc.want, err)
 		}
-		dest := filepath.Join(t.TempDir(), labPackage.File)
-		if _, err := agentsim.DownloadPackage(ctx, tc.cfg, id, labPackage, dest); err == nil ||
+		// Khoá công khai không ảnh hưởng ở đây: TLS hỏng trước khi có byte nào của gói.
+		if _, err := agentsim.FetchPackage(ctx, tc.cfg, id, agentsim.PackageRequest{
+			Kind: labPackage.Kind, Version: labPackage.Version, Dir: t.TempDir(),
+		}); err == nil ||
 			!strings.Contains(err.Error(), "x509:") || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("GET phải từ chối TLS (%s): %v", tc.want, err)
 		}
@@ -257,38 +255,31 @@ func checkProxyFlush(t *testing.T, ctx context.Context, session *agentsim.Sessio
 
 // checkProxyRange cắt kết nối giữa lúc tải từ lab rồi tải phần tiếp theo
 // qua đường trong cfg. id trình chứng chỉ Agent, ctx làm hạn. Dừng ca kiểm
-// nếu không tải tiếp đúng byte hoặc file đích khác gói gốc.
+// nếu không tải tiếp đúng byte hoặc gói đích khác gói gốc.
 func checkProxyRange(t *testing.T, ctx context.Context, lab *lab, cfg agentsim.Config, id agentsim.Identity) {
 	t.Helper()
-	dest := filepath.Join(t.TempDir(), labPackage.File)
-	var have int64
+	req := lab.packages.request(t)
+	cut := cfg
+	var tunnel *connectProxy
 	if cfg.ProxyURL == "" {
-		have = interruptedDownload(t, lab, id, dest)
+		cut.GatewayAddr = cuttingProxy(t, lab.gatewayAddr, 24<<10)
 	} else {
-		cutProxy := startConnectProxy(t, "", lab.gatewayAddr, 24<<10)
-		cutCfg := cfg
-		cutCfg.ProxyURL = cutProxy.server.URL
-		if _, err := agentsim.DownloadPackage(ctx, cutCfg, id, labPackage, dest); err == nil {
-			t.Fatal("tải gói qua proxy cắt kết nối không báo lỗi")
-		}
-		info, err := os.Stat(dest + agentsim.PartialSuffix)
-		if err != nil || info.Size() == 0 || info.Size() >= int64(len(lab.packageBytes)) || cutProxy.accepted.Load() != 1 {
-			t.Fatalf("cắt đường hầm phải để lại một phần gói: thông tin tệp=%v, lỗi=%v, số đường hầm=%d",
-				info, err, cutProxy.accepted.Load())
-		}
-		have = info.Size()
+		tunnel = startConnectProxy(t, "", lab.gatewayAddr, 24<<10)
+		cut.ProxyURL = tunnel.server.URL
 	}
-	got, err := agentsim.DownloadPackage(ctx, cfg, id, labPackage, dest)
+	have := interruptedFetch(t, cut, id, req)
+	if tunnel != nil && tunnel.accepted.Load() != 1 {
+		t.Fatalf("lần tải bị cắt mở %d đường hầm, mong đợi 1", tunnel.accepted.Load())
+	}
+	got, err := agentsim.FetchPackage(ctx, cfg, id, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := os.ReadFile(dest)
-	want := sha256.Sum256(lab.packageBytes)
-	if err != nil || got.ResumedFrom != have || !bytes.Equal(content, lab.packageBytes) ||
-		got.SHA256 != hex.EncodeToString(want[:]) {
-		t.Fatalf("gói tải tiếp từ %d, mong đợi từ %d và đủ byte gốc: lỗi=%v", got.ResumedFrom, have, err)
+	if got.Resumed != have {
+		t.Fatalf("gói tải tiếp từ byte %d, mong đợi từ %d", got.Resumed, have)
 	}
-	t.Logf("tải tiếp Range bytes=%d-, đủ %d byte, SHA-256=%s", have, got.Bytes, got.SHA256)
+	requireLabPackage(t, lab, req)
+	t.Logf("tải tiếp Range bytes=%d-, đủ %d byte, mã nội dung %x", have, got.Package.Manifest.ContentSize(), got.Package.Header.ContentID())
 }
 
 // connectProxy giữ HTTP server, bộ đếm tunnel và thao tác ngắt cả listener

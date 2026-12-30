@@ -62,6 +62,8 @@
 
 **Thay đổi 29/12/2026** **Đã chốt** (người dùng, 29/12/2026), việc mở 5: đổi Q26 để nhận khuôn IP của MISP. (1) Cặp `type` và `value` của cùng một đầu kết nối `network-traffic` tính là một IP; mọi `AND` khác vẫn bỏ cả mẫu. Sửa theo: mục 18.2, 18.3, 31; Q26 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-5), [spec Phase 5](../../.scratch/phase-5-siem-email-tip/spec.md), [hướng dẫn Phase 5](../phase/05-siem-email-va-nguon-ioc.md). Chưa sửa theo: không có. (2) Đọc lại `misp_to_stix2.py`: `ip-src` xuất thành `src_ref`, không phải `dst_ref` như việc mở 5 đã ghi; nhận cả hai (tự duyệt, 29/12/2026). Sửa theo: mục 18.3, 31. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** Theo [06.16 mục 27](16-detection-engine-va-luat.md#27-gói-luật-cấu-hình-số-đo-triển-khai) (tự duyệt, 30/12/2026; ticket 22 của Phase 6): trần nhận thông điệp gRPC của Detection engine là 21 MiB. Giới hạn của tệp IoC không đổi. Sửa theo: mục 19. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -748,7 +750,7 @@ họ         = "'ipv4-addr'" | "'ipv6-addr'"
 
 API Gateway cũng chỉ giữ thân một tệp STIX một lúc: lượt thứ hai nhận 429 `IOC_IMPORT_BUSY` trước khi thân được đọc, vì Detection engine chỉ từ chối được sau khi đã nhận trọn thông điệp.
 
-Server gRPC của Detection engine nâng `MaxRecvMsgSize` lên 17 MiB (mặc định 4 MiB). API Gateway giới hạn thân yêu cầu theo `format`: 3 MiB cho CSV, 16 MiB cho STIX. `ReadTimeout` 30 giây của cổng HTTPS giữ nguyên, nên tải 16 MiB cần đường ≥ 4,3 Mbit/s.
+Server gRPC của Detection engine nâng `MaxRecvMsgSize` lên 17 MiB (mặc định 4 MiB); từ Phase 6 là 21 MiB để vừa cả gói luật ([06.16 mục 27](16-detection-engine-va-luat.md#27-gói-luật-cấu-hình-số-đo-triển-khai)). API Gateway giới hạn thân yêu cầu theo `format`: 3 MiB cho CSV, 16 MiB cho STIX. `ReadTimeout` 30 giây của cổng HTTPS giữ nguyên, nên tải 16 MiB cần đường ≥ 4,3 Mbit/s.
 
 API Gateway đặt hạn 5 giây cho mọi RPC tới Detection engine (`ruleRPCTimeout`), và context con không nới được hạn đó. Riêng `ImportIocList` được **20 giây**, chọn theo tên method trong interceptor của kết nối. Lỗi 413 nêu trần theo `format`.
 

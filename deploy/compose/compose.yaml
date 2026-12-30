@@ -691,7 +691,7 @@ services:
       EDR_KAFKA_USER: agent-gateway
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_GATEWAY_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
-      # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
+      # Kho gói cho GET /pkg/<loại gói>/{version}/{file} (volume package-store).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
       # Không có EDR_AGENT_GATEWAY_DATABASE_URL: từ Phase 2 mốc nhận thuộc Agent
       # Management (ADR 0010); Gateway runtime không mở database của mình.
@@ -704,8 +704,9 @@ services:
       - gateway-tls:/etc/edr/gateway-tls:ro
       # Cặp khoá dùng để gọi RPC, độc lập với cặp nhận Agent trên 8443.
       - agent-gateway-internal-tls:/etc/edr/internal-tls:ro
-      # Gói lab, chỉ đọc: Gateway phục vụ chứ không ghi gói.
-      - ./packages:/srv/edr/packages:ro
+      # Kho gói cập nhật, chỉ đọc: Update Service ghi, Gateway đọc thẳng volume nên Agent vẫn
+      # tải được khi Update Service dừng (LLD 06.20 mục 3).
+      - package-store:/srv/edr/packages:ro
     depends_on:
       ca-gateway-cert:
         condition: service_completed_successfully
@@ -1043,9 +1044,15 @@ services:
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_UPDATE_SERVICE_STORE_DIR: /srv/edr/packages
       EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR: /etc/edr/package-keys
+      # Nơi nhận danh mục gói và quyết có được xoá một gói không (LLD 06.20 mục 8). Dừng thì gói mới nhập chưa chọn
+      # được và gói đang xoá phải chờ; mọi việc khác của Update Service vẫn chạy, nên không có trong depends_on.
+      EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR: agent-management:8080
       # Chỗ phải còn trống sau khi nhập gói, kiểm ở mỗi phần gửi lên: 1 GiB, thấp hơn mặc
       # định 5 GB vì máy chạy lab thường ít đĩa trống.
       EDR_UPDATE_SERVICE_MIN_FREE_BYTES: "1073741824"
+      # Nơi nhận gói luật (LLD 06.20 mục 8.3). Nó dừng thì gói luật đứng ở "đang chờ", phần khác vẫn chạy, nên
+      # không có trong depends_on.
+      EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR: detection-engine:8080
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       update-service-migrate:
@@ -1059,7 +1066,8 @@ services:
         restart: true
     volumes:
       - *store-ca
-      # Danh tính server mTLS riêng của Update Service; không có khoá ký CA.
+      # Hai danh tính mTLS của riêng Update Service, không có khoá ký CA: cặp ở gốc để nhận lời gọi của API
+      # Gateway, cặp ở client/ để gọi Agent Management và Detection engine.
       - update-service-internal-tls:/etc/edr/internal-tls:ro
       # Kho gói. Dịch vụ này là nơi duy nhất ghi.
       - package-store:/srv/edr/packages
@@ -1079,7 +1087,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
-    # backend: PostgreSQL và gRPC cho API Gateway; data: Redpanda và cổng số đo cho
+    # backend: PostgreSQL, gRPC cho API Gateway và Detection engine; data: Redpanda và cổng số đo cho
     # Prometheus.
     networks: [backend, data]
 
@@ -1372,7 +1380,8 @@ services:
   # Agent giả lập, chạy theo yêu cầu (profile "tools" nên "up" không dựng):
   #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN=<token> agent-sim enroll
   #   scripts/compose.sh run --rm agent-sim kt05            (kịch bản KT-05, nhận Ack)
-  #   scripts/compose.sh run --rm agent-sim fetch-package   (tải gói lab, có Range)
+  #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_PACKAGE_VERSION=<phiên bản> agent-sim fetch-package
+  #                                                         (tải và kiểm một gói trong kho)
   agent-sim:
     build:
       context: ../..
@@ -1390,6 +1399,14 @@ services:
       - ca-public:/etc/edr/ca-public:ro
       # Trạng thái máy giả lập, giữ qua các lần chạy.
       - agent-sim-data:/var/lib/edr-agent-sim
+      # Khoá công khai mà Agent thật mang sẵn trong bộ cài, để kiểm chữ ký số của gói. Cùng
+      # thư mục và cùng lý do cho create_host_path với update-service.
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/public
+        target: /etc/edr/package-keys
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -120,6 +120,10 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
 ENTRYPOINT ["/app/edr-agent-management"]
 
 FROM runtime AS edr-agent-gateway
+# Gốc của kho gói (xem tầng build). Gateway chỉ đọc kho, nhưng Docker lấy quyền của volume
+# mới từ image gắn đầu tiên: Gateway thường lên trước Update Service, và thiếu thư mục này
+# thì volume package-store thuộc root nên Update Service không ghi được.
+COPY --from=build --chown=nonroot:nonroot /out/fs/srv/edr/packages /srv/edr/packages
 # Cổng agent TLS (EDR_AGENT_GATEWAY_LISTEN_ADDR), cổng duy nhất công bố ra ngoài.
 EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \

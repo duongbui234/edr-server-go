@@ -24,8 +24,11 @@ const iocImportRPCTimeout = 20 * time.Second
 // longRPCs là các RPC được hạn khác với hạn chung của kết nối nội bộ, theo tên đầy đủ của
 // method. Context con không nới được hạn của context cha, nên phải chọn ngay ở interceptor.
 var longRPCs = map[string]time.Duration{
-	dev1.DetectionEngineService_ImportIocList_FullMethodName: iocImportRPCTimeout,
-	updatev1.PackageAdminService_AppendUpload_FullMethodName: packagePartRPCTimeout,
+	dev1.DetectionEngineService_ImportIocList_FullMethodName:       iocImportRPCTimeout,
+	dev1.RulePackageAdminService_PreviewRulePackage_FullMethodName: rules.PreviewRulePackageTimeout,
+	dev1.RulePackageAdminService_ApplyRulePackage_FullMethodName:   rules.ApplyRulePackageTimeout,
+	updatev1.PackageAdminService_AppendUpload_FullMethodName:       packagePartRPCTimeout,
+	updatev1.PackageAdminService_RemovePackage_FullMethodName:      packageRemoveRPCTimeout,
 }
 
 // rpcTimeout trả hạn của một lời gọi nội bộ. method là tên đầy đủ do gRPC đưa vào

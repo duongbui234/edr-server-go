@@ -3559,7 +3559,7 @@ paths:
   /packages:
     get:
       summary: Kho gói cập nhật
-      description: Khuôn theo 06.20 mục 9.5. Tình trạng ở Detection engine thêm ở ticket 22 của Phase 6.
+      description: Khuôn theo 06.20 mục 9.5.
       operationId: listPackages
       x-internal-rpc: ListPackages
       x-edr-action: packages.read
@@ -3577,6 +3577,46 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /packages/{package_id}:
+    delete:
+      summary: Xoá một gói khỏi kho
+      description: >-
+        Agent Management quyết gói có đang được dùng không. Chưa có câu trả lời sau 5 giây thì trả 202, việc xoá tự làm
+        tiếp và kết quả nằm ở state và remove_error của danh sách gói. Cần phạm vi toàn bộ nhóm, Update Service kiểm.
+      operationId: removePackage
+      x-internal-rpc: RemovePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      responses:
+        '202':
+          description: Còn chờ Agent Management trả lời.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: {type: string, enum: [removing]}
+        '204':
+          description: Đã xoá xong; Agent tải gói này nhận 404.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/PackageUnavailable'
   /package-uploads:
@@ -3759,6 +3799,135 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/PackageUnavailable'
+  /rule-packages:
+    get:
+      summary: Các gói luật Detection engine đang giữ
+      description: Khuôn theo 06.16 mục 24.3. Không nhận tham số nào.
+      operationId: listRulePackages
+      x-internal-rpc: ListRulePackages
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Gói đang dùng, đang chờ xem trước và bị từ chối.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packages]
+                properties:
+                  packages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RulePackage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/preview:
+    get:
+      summary: Việc sẽ xảy ra nếu áp dụng gói luật ngay bây giờ
+      description: Chỉ đọc, không ghi gì. Gói bị chặn áp dụng vẫn xem được, lý do ở package.blocked.
+      operationId: previewRulePackage
+      x-internal-rpc: PreviewRulePackage
+      x-edr-action: packages.read
+      x-edr-activity: none
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      responses:
+        '200':
+          description: Bản xem trước.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulePackagePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_CHANGED khi gói không còn chờ áp dụng, RULE_PACKAGE_INVALID khi bản server này không nhận một luật trong gói.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RULE_PACKAGE_PREVIEW_BUSY khi người này đang có một lượt xem trước khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/apply:
+    post:
+      summary: Áp dụng gói luật đúng như bản đã xem trước
+      description: >-
+        Tất cả hoặc không gì cả. Cần phạm vi toàn bộ nhóm, Detection engine kiểm. 503 không có nghĩa là chưa áp dụng:
+        câu trả lời có thể mất đúng lúc vừa ghi xong, nên phải đọc lại tình trạng gói.
+      operationId: applyRulePackage
+      x-internal-rpc: ApplyRulePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [preview_token]
+              properties:
+                preview_token: {type: string, description: Mã của bản xem trước vừa đọc., pattern: '^[0-9a-f]{64}$'}
+      responses:
+        '200':
+          description: Gói sau khi áp dụng.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [package]
+                properties:
+                  package:
+                    $ref: '#/components/schemas/RulePackage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_PREVIEW_STALE khi luật đã đổi từ lúc xem trước, RULE_PACKAGE_CHANGED, RULE_PACKAGE_KEY_REMOVED,
+            RULE_PACKAGE_NOT_NEWER hoặc RULE_PACKAGE_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
   /integrations/smtp:
     get:
       summary: Cấu hình máy chủ email, không có mật khẩu
@@ -4174,6 +4343,12 @@ components:
       required: true
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
+    PackageID:
+      name: package_id
+      in: path
+      required: true
+      description: Gói trong kho.
+      schema: {type: string, format: uuid}
     PackageUploadID:
       name: upload_id
       in: path
@@ -4207,7 +4382,8 @@ components:
         updated_at: {type: [string, 'null'], format: date-time}
     PackageStore:
       type: object
-      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads]
+      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads, rules_synced_at, rules_overdue,
+        catalog_synced_at, catalog_overdue]
       properties:
         server_version: {type: string}
         free_bytes: {type: integer, minimum: 0}
@@ -4232,7 +4408,7 @@ components:
           items:
             type: object
             required: [id, kind, name, title, version, min_server_version, released_at, file_count, total_bytes, manifest_sha256,
-              key_ids, imported_by_name, imported_at, state]
+              key_ids, imported_by_name, imported_at, state, rule_review, rule_problems, rule_problem_count, uses, remove_error]
             properties:
               id: {type: string, format: uuid}
               kind: {type: string, enum: [agent, content, rules]}
@@ -4250,11 +4426,105 @@ components:
               imported_by_name: {type: string}
               imported_at: {type: [string, 'null'], format: date-time}
               state: {type: string, enum: [available, missing, locked, removing]}
+              rule_review:
+                type: string
+                description: Gói luật đang ở đâu bên Detection engine; rỗng với hai loại kia.
+                enum: ['', waiting, pending, rejected, applied]
+              rule_problems:
+                type: array
+                description: Các luật sai đầu tiên của gói bị từ chối.
+                items:
+                  $ref: '#/components/schemas/RulePackageProblem'
+              rule_problem_count: {type: integer, minimum: 0, description: Tổng số luật sai kể cả phần bị cắt.}
+              uses:
+                type: array
+                description: Gói đang được dùng vào việc gì, theo lượt báo gần nhất của Agent Management. unknown là việc bản này chưa biết.
+                items: {type: string, enum: [target, released, trial, previous, unknown]}
+              remove_error:
+                type: string
+                description: Vì sao lần xoá gần nhất không được, ví dụ PACKAGE_IN_USE; rỗng khi không có.
         uploads:
           type: array
           description: Lượt đang chạy và 10 lượt gần nhất; rỗng với người không nhập được gói.
           items:
             $ref: '#/components/schemas/PackageUpload'
+        rules_synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần gần nhất Detection engine nhận danh sách gói luật; null khi chưa lần nào.
+        rules_overdue:
+          type: boolean
+          description: Đã quá 5 phút không báo được danh sách cho Detection engine.
+        catalog_synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần gần nhất Agent Management nhận danh sách gói; null khi chưa lần nào.
+        catalog_overdue:
+          type: boolean
+          description: Đã quá 5 phút không báo được danh sách cho Agent Management.
+    RulePackageProblem:
+      type: object
+      required: [rule_key, code, detail]
+      properties:
+        rule_key: {type: string, description: Mã luật trong gói; rỗng là lỗi của cả gói.}
+        code: {type: string, description: 'Mã lỗi ổn định, ví dụ QUERY_INVALID.'}
+        detail: {type: string, maxLength: 200}
+    RulePackage:
+      type: object
+      required: [package_id, name, title, version, released_at, imported_by_name, received_at, state, rule_count, blocked,
+        problems, problem_count, applied_at, applied_by_name, running_count]
+      properties:
+        package_id: {type: string, format: uuid, description: Lần nhập; nhập lại thì đổi mã.}
+        name: {type: string}
+        title: {type: string}
+        version: {type: string}
+        released_at: {type: [string, 'null'], format: date-time}
+        imported_by_name: {type: string, description: Rỗng khi gói được nhận lại từ kho.}
+        received_at: {type: [string, 'null'], format: date-time}
+        state: {type: string, enum: [pending, rejected, applied]}
+        rule_count: {type: integer, minimum: 0}
+        blocked:
+          type: string
+          description: Vì sao không áp dụng được. unknown là lý do bản này chưa biết, vẫn là bị chặn.
+          enum: [none, key_removed, not_newer, unknown]
+        problems:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RulePackageProblem'
+        problem_count: {type: integer, minimum: 0}
+        applied_at: {type: [string, 'null'], format: date-time}
+        applied_by_name: {type: string}
+        running_count: {type: integer, minimum: 0, description: Số luật của gói đang chạy.}
+    RulePackagePreview:
+      type: object
+      required: [package, preview_token, replaces_version, changes, unchanged, drops_versions]
+      properties:
+        package:
+          $ref: '#/components/schemas/RulePackage'
+        preview_token: {type: string, description: Gửi lại khi áp dụng.}
+        replaces_version: {type: string, description: Phiên bản đang dùng sẽ bị thay; rỗng khi áp dụng lần đầu.}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [kind, rule_key, rule_id, name, counting, mode_after, no_slot, rest_skipped]
+            properties:
+              kind: {type: string, enum: [added, changed, dropped]}
+              rule_key: {type: string}
+              rule_id: {type: string, format: uuid}
+              name: {type: string}
+              counting: {type: boolean, description: true là luật đếm.}
+              mode_before: {type: string, enum: [draft, trial, alert, paused], description: Vắng khi luật chưa có.}
+              mode_after: {type: string, enum: [draft, trial, alert, paused]}
+              no_slot: {type: boolean, description: Hết chỗ nên không chạy được.}
+              mode_remembered: {type: string, enum: [draft, trial, alert, paused], description: Chế độ trước lúc tạm dừng.}
+              rest_skipped: {type: boolean, description: Luật chạy lại và đoạn đã nghỉ được ghi là bỏ qua.}
+        unchanged: {type: integer, minimum: 0}
+        drops_versions:
+          type: array
+          description: Phiên bản nhỏ hơn đang chờ hay bị từ chối sẽ rời kho cùng lúc.
+          items: {type: string}
     SmtpStatus:
       type: object
       required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,

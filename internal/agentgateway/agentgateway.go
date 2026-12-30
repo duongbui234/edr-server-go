@@ -120,9 +120,9 @@ type Config struct {
 	// RevocationCallTimeout: hạn chờ mỗi lần gọi ListRevokedCertificates.
 	// Thiếu thì một lần Agent Management treo làm vòng làm mới dừng mãi.
 	RevocationCallTimeout time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_CALL_TIMEOUT" envDefault:"5s"`
-	// PackageDir: thư mục gói cho GET /pkg/agent/{version}/{file}, xếp theo
-	// agent/<version>/<file>; trong lab là thư mục mount chỉ đọc. Bắt buộc:
-	// thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
+	// PackageDir: kho gói cho GET /pkg/<loại gói>/{version}/{file}, là volume
+	// package-store do Update Service ghi và Gateway gắn chỉ đọc (06.20 mục 3).
+	// Bắt buộc: thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
 	PackageDir string `env:"EDR_AGENT_GATEWAY_PACKAGE_DIR,required"`
 	// InstanceID: tiền tố tuỳ chọn của ID tiến trình Gateway. UUID sinh lúc
 	// khởi động giúp lần chạy mới có ID riêng cả khi dùng lại tiền tố.

@@ -137,13 +137,20 @@ func (l *Ledger) SetMode(ctx context.Context, rec *audit.Recorder, by Author, ch
 		if untrialled && !change.ConfirmUntrialled {
 			return ErrRuleNotTrialled
 		}
+		var safe time.Time // Mốc an toàn của kho; chỉ đọc khi luật sắp bắt đầu hay chạy lại.
+		if change.Mode != "paused" && (r.mode == "draft" || r.mode == "paused") {
+			if safe, rewound, err = safeMark(ctx, tx, horizon); err != nil {
+				return err
+			}
+		}
 		switch {
 		case change.Mode == "paused":
 			err = pauseRule(ctx, tx, change.Rule)
 		case r.mode == "draft":
-			rewound, err = startRule(ctx, tx, change, horizon)
+			err = startRule(ctx, tx, change.Rule, change.Mode, safe)
 		case r.mode == "paused":
-			rewound, err = resumeRule(ctx, tx, change, horizon)
+			// waiting: người trực quyết có quét bù đoạn đã nghỉ không.
+			err = resumeRule(ctx, tx, change.Rule, change.Mode, "waiting", safe)
 		default: // trial và alert đổi qua lại.
 			err = switchRule(ctx, tx, change)
 		}
@@ -227,27 +234,23 @@ func safeMark(ctx context.Context, tx *sql.Tx, horizon func(context.Context) (ev
 // startRule đưa luật Nháp vào chạy (06.16 mục 3.2): đổi chế độ và tạo việc quét.
 //
 // Tham số:
-//   - change:  yêu cầu đã qua các phép kiểm của SetMode.
-//   - horizon: đọc mốc an toàn của kho, làm mốc đầu của luật.
+//   - id:   luật Nháp đã khoá.
+//   - mode: trial hoặc alert.
+//   - safe: mốc an toàn của kho do safeMark đọc, làm mốc đầu của luật.
 //
-// Trả việc có đưa mốc của các luật khác về trước hay không, hoặc ErrHorizonUnknown
-// hay lỗi PostgreSQL.
-func startRule(ctx context.Context, tx *sql.Tx, change ModeChange, horizon func(context.Context) (eventread.Horizon, error)) (bool, error) {
-	safe, rewound, err := safeMark(ctx, tx, horizon)
-	if err != nil {
-		return false, err
-	}
-	if err := writeMode(ctx, tx, change.Rule, change.Mode); err != nil {
-		return false, err
+// Trả lỗi PostgreSQL.
+func startRule(ctx context.Context, tx *sql.Tx, id uuid.UUID, mode string, safe time.Time) error {
+	if err := writeMode(ctx, tx, id, mode); err != nil {
+		return err
 	}
 	// Một mốc cho cả ba cột: chưa xét gì trước mốc (scan_from), luật bắt đầu chạy từ
 	// đó (live_since) và phiên bản này cũng vậy (version_since). next_run_at mặc định
 	// là bây giờ nên luật được nhận ngay.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_task (task_id, rule_id, kind, state, scan_from, live_since, version_since)
-		VALUES ($1, $2, 'live', 'active', $3, $3, $3)`, uuid.New(), change.Rule, safe); err != nil {
-		return false, fmt.Errorf("tạo việc quét của luật: %w", err)
+		VALUES ($1, $2, 'live', 'active', $3, $3, $3)`, uuid.New(), id, safe); err != nil {
+		return fmt.Errorf("tạo việc quét của luật: %w", err)
 	}
-	return rewound, nil
+	return nil
 }
 
 // switchRule đổi giữa Chạy thử và Bật (06.16 mục 3.2). Mốc giữ nguyên nên không
@@ -288,20 +291,19 @@ func pauseRule(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 }
 
 // resumeRule cho luật tạm dừng chạy lại (06.16 mục 3.2): mốc mới là mốc an toàn hiện
-// tại, và đoạn đã bỏ qua thành khoảng trống 'paused' chờ người quyết có quét bù không
-// (mục 7). Số lần lỗi về 0, vì chúng thuộc về lần chạy trước. live_since giữ nguyên.
+// tại, và đoạn đã nghỉ thành khoảng trống 'paused' (mục 7). Số lần lỗi về 0, vì chúng
+// thuộc về lần chạy trước. live_since giữ nguyên.
 //
 // Tham số:
-//   - change:  yêu cầu đã qua các phép kiểm của SetMode.
-//   - horizon: đọc mốc an toàn của kho, làm mốc mới của luật.
+//   - id:   luật tạm dừng đã khoá.
+//   - mode: trial hoặc alert.
+//   - rest: trạng thái của đoạn đã nghỉ: waiting là chờ người quyết có quét bù không;
+//     skipped là bỏ qua luôn, khi luật nghỉ vì nằm ngoài gói (mục 21.2 dòng 7).
+//   - safe: mốc an toàn của kho, làm mốc mới của luật. Phải do safeMark đọc trước lời gọi
+//     này: safeMark có thể vừa lùi mốc cũ của luật.
 //
-// Trả việc có đưa mốc của mọi luật về trước hay không, hoặc ErrHorizonUnknown hay
-// lỗi PostgreSQL.
-func resumeRule(ctx context.Context, tx *sql.Tx, change ModeChange, horizon func(context.Context) (eventread.Horizon, error)) (bool, error) {
-	safe, rewound, err := safeMark(ctx, tx, horizon) // Trước khi đọc mốc cũ: nó có thể vừa lùi.
-	if err != nil {
-		return false, err
-	}
+// Trả lỗi PostgreSQL.
+func resumeRule(ctx context.Context, tx *sql.Tx, id uuid.UUID, mode, rest string, safe time.Time) error {
 	var (
 		task   uuid.UUID // Việc quét đang dừng của luật.
 		from   time.Time // Mốc lúc dừng: chưa xét gì từ đó.
@@ -309,25 +311,25 @@ func resumeRule(ctx context.Context, tx *sql.Tx, change ModeChange, horizon func
 	)
 	if err := tx.QueryRowContext(ctx, `SELECT t.task_id, t.scan_from, coalesce(r.resume_mode, r.mode)
 		FROM scan_task t JOIN rule r USING (rule_id) WHERE t.rule_id = $1 AND t.kind = 'live' FOR UPDATE OF t`,
-		change.Rule).Scan(&task, &from, &before); err != nil {
-		return false, fmt.Errorf("khoá việc quét của luật: %w", err)
+		id).Scan(&task, &from, &before); err != nil {
+		return fmt.Errorf("khoá việc quét của luật: %w", err)
 	}
 	to := from // Mốc an toàn chưa qua mốc cũ thì không đoạn nào bị bỏ, và mốc không lùi.
 	if safe.After(from) {
 		to = safe
 		// ID, task: luật và mốc của nó; From, To: đoạn bị bỏ lại khi tạm dừng.
-		if err := extendGap(ctx, tx, Rule{ID: change.Rule, task: task, mode: before}, "paused", "waiting", eventread.Slice{From: from, To: to}); err != nil {
-			return false, err
+		if err := extendGap(ctx, tx, Rule{ID: id, task: task, mode: before}, "paused", rest, eventread.Slice{From: from, To: to}); err != nil {
+			return err
 		}
 	}
-	if err := writeMode(ctx, tx, change.Rule, change.Mode); err != nil {
-		return false, err
+	if err := writeMode(ctx, tx, id, mode); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET state = 'active', scan_from = $2, version_since = $2,
 		failures = 0, last_error = NULL, next_run_at = clock_timestamp() WHERE task_id = $1`, task, to); err != nil {
-		return false, fmt.Errorf("chạy lại việc quét của luật: %w", err)
+		return fmt.Errorf("chạy lại việc quét của luật: %w", err)
 	}
-	return rewound, nil
+	return nil
 }
 
 // writeMode đổi cột mode của luật id sang một chế độ đang chạy và tăng change_seq.

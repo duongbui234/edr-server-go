@@ -6,10 +6,30 @@
 
 **Status:** ready-for-agent
 
-- [ ] Gói mới nhập có trong danh mục của Agent Management trong vòng một phút, kể cả khi trước đó Agent Management đang dừng.
-- [ ] Xoá xong thì Agent tải nhận 404 và chỗ trên đĩa được trả lại.
-- [ ] Agent Management dừng lúc bấm Xoá, hoặc câu trả lời bị mất: gói ở trạng thái "Đang xoá" rồi tự xong, hai bên không lệch nhau.
-- [ ] Xoá đua với giao dịch chọn phiên bản đó: đúng một bên thắng, không kẹt.
-- [ ] Khôi phục database của từng bên: danh mục và kho khớp lại sau một phút, và không gói nào bị xoá mà không ai yêu cầu.
-- [ ] Một gói không xoá được không làm gói mới nhập phải chờ.
+- [x] Gói mới nhập có trong danh mục của Agent Management trong vòng một phút, kể cả khi trước đó Agent Management đang dừng.
+- [x] Xoá xong thì Agent tải nhận 404 và chỗ trên đĩa được trả lại.
+- [x] Agent Management dừng lúc bấm Xoá, hoặc câu trả lời bị mất: gói ở trạng thái "Đang xoá" rồi tự xong, hai bên không lệch nhau.
+- [x] Xoá đua với giao dịch chọn phiên bản đó: đúng một bên thắng, không kẹt.
+- [x] Khôi phục database của từng bên: danh mục và kho khớp lại sau một phút, và không gói nào bị xoá mà không ai yêu cầu.
+- [x] Một gói không xoá được không làm gói mới nhập phải chờ.
 - [ ] `lab-smoke` xoá gói nó vừa nhập ở cuối bài, để chạy nhiều lần trên cùng một lab không đầy kho.
+
+**Kết quả (30/12/2026):** code và tài liệu đã xong, còn chờ chạy trên lab. Update Service báo toàn bộ danh sách gói Agent và bộ nhận diện cho Agent Management mỗi phút và ngay sau mỗi thay đổi; Agent Management quyết gói nào được xoá. Mã ở `internal/updateservice/catalog_sync.go`, `removal.go` và `internal/agentmanagement/package_catalog.go`; thiết kế ở [06.20 mục 7.2 và 8](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md). Tuyến mới `DELETE /api/v1/packages/{package_id}`; trang Gói cập nhật có nút Xoá và cột "Đang dùng".
+
+Trừ các bài ghi rõ, bài thử nằm ở `test/integration/updateservice/`, qua cổng gRPC thật và PostgreSQL thật, với danh mục thật của Agent Management. "404" là câu trả lời của một Agent Gateway thật đọc cùng thư mục kho.
+
+- Có trong danh mục trong một phút: `TestCatalogFollowsTheStore`; `TestCatalogCatchesUpWhenAgentManagementReturns` nhập và bấm Xoá khi Agent Management đang dừng, rồi chờ đúng nhịp thật của vòng báo.
+- 404 và trả lại chỗ: `TestRemovedPackageFreesTheDisk` kiểm kho không còn tệp nào của gói, kể cả ở `.trash`. `TestLockedPackageCanBeRemoved` cho gói bị khoá.
+- Tự xong, không lệch: `TestLostAnswerDoesNotLeaveTheTwoSidesApart` cho câu trả lời mất sau khi Agent Management đã commit; bốn tình huống xoá thêm vào `TestKilledServiceFinishesTheJobAfterRestart` và `TestLostCommitAnswerDoesNotRepeatTheJob` giết Update Service, hoặc cắt kết nối, ở từng bước; `TestPackageRemovalOverHTTP` cho 202 qua API Gateway.
+- Xoá đua với chọn phiên bản: `TestRetireRacesWithSettingTheTarget` chạy 200 lượt, `TestRetireSeesATargetCommittedWhileItWaits` dựng đúng thứ tự khó cho cả hai chiều. Cả hai ở `test/integration/package_catalog_test.go`, với một bảng đích của riêng bài thử vì bảng thật thuộc ticket 09.
+- Khôi phục: `TestRestoredDatabaseMatchesTheStore`, `TestRestoredCatalogIsCorrectedByTheNextReport`, `TestRestoredVolumeMatchesTheDatabase`.
+- Gói kẹt không chặn gói mới: `TestStuckPackageDoesNotDelayOthers`. Mọi lời xin xoá của một lượt chạy cùng lúc và chung một hạn 5 giây.
+
+Tiêu chí cuối để trống. `scripts/lab-smoke.sh` đã có bước xoá: dừng Agent Management, bấm Xoá, thấy "Đang xoá", chạy lại Agent Management, chờ gói biến mất rồi kiểm đĩa. Script mới qua `bash -n`, **chưa chạy trên lab**, vì lab trên máy này đang được dùng cho việc khác.
+
+Còn lại, đều cần lab:
+
+- Chạy `lab-smoke` hai lần liền trên cùng một lab.
+- Chạy `lab-console`: ca "Nhập gói" trong `web/console/tests/phase6.spec.ts` nay xoá gói ở cuối và xem lại bằng Read-only (06.20 mục 15, ca 29).
+
+Gói luật chưa xoá được từ trang: server trả `PACKAGE_REMOVE_UNSUPPORTED`, làm ở ticket 23.
