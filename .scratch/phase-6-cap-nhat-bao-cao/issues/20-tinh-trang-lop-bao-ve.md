@@ -12,17 +12,22 @@
 - [ ] Quan hệ với cảnh báo can thiệp đang có đúng như LLD đã chốt.
 - [ ] Lọc được trang Máy theo tình trạng này.
 
-**Thêm theo [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ), bản nháp, chưa duyệt.** Thứ tự làm ở mục 28. Ba điểm Đ14, Đ15, Đ17 đang chờ người dùng (mục 18.3); chưa có trả lời thì chỉ làm bước 1. Các tiêu chí dưới viết theo đề xuất.
+**Thêm theo [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ), bản nháp, chưa duyệt.** Thứ tự làm ở mục 28. Đ14, Đ15, Đ17 đã chốt (người dùng, 30/12/2026, Q40–Q42). Còn một câu chờ người dùng: Máy chưa từng có bộ nhận diện thì sau bao lâu mới báo (mục 18.3). Câu đó chỉ chặn bước 4, và bước 4 còn đợi [ticket 16](16-phat-hanh-bo-nhan-dien.md).
 
-- [ ] 15 phút là tổng thời gian lớp bảo vệ không chạy, theo giờ của server. Bật đủ 5 phút mới tính lại từ đầu (mục 20, Đ15).
+- [ ] 15 phút là tổng thời gian lớp bảo vệ không chạy, theo giờ của server. Bật liền đủ 5 phút mới tính lại từ đầu (mục 20, Đ15, Q42).
 - [ ] Agent khởi động lại mỗi 14 phút vẫn ra cảnh báo; khởi động lại mỗi ngày trong lúc vẫn tắt thì không có cảnh báo mới. `Status` không có trường này chỉ đổi trang sang "Chưa biết" (mục 19).
 - [ ] Phiên vẫn sống mà `Status` cách nhau hơn 3 phút: vẫn được cộng và vẫn cảnh báo (mục 20).
 - [ ] Máy đang nối mà quá 3 phút không có `Status`: cột, bộ lọc và ngăn chi tiết đều ghi "Chưa biết" (mục 24).
-- [ ] Máy im lặng khi tin cuối nói đang tắt: cảnh báo khi đủ 15 phút tính cả lúc im lặng. Agent Management, Redpanda dừng hay đồng hồ nhảy thì không báo giả (mục 20.1, Đ14).
-- [ ] 21 Máy tắt cùng lúc: đúng một cảnh báo chung, không cảnh báo riêng nào. 21 Máy rải trong một giờ: các Máy đầu có cảnh báo riêng, tới Máy thứ 21 thì mở một cảnh báo chung có đủ 21 Máy (mục 22.1, Đ17). Đúng như vậy khi tin tồn được đọc bù sau một giờ.
-- [ ] Đợt chung đã nguội không nhận thêm Máy lẻ: Máy tắt sau đó có cảnh báo riêng (mục 22.1).
+- [ ] **Tắt máy bình thường và khởi động lại không sinh cảnh báo nào**, kể cả khi Agent làm sai và gửi `OFF` vài giây trước khi mất kết nối. Trang vẫn ghi trạng thái trước đó (mục 20, 24, Đ21).
+- [ ] `agent-sim` lúc dừng thì giữ trạng thái trước đó, nhiều nhất 5 phút; có cờ để làm sai luật này (mục 21.1, Đ22).
+- [ ] Lớp bảo vệ tắt suốt mà Máy chỉ nối vài giây mỗi 14 phút: vẫn có cảnh báo (mục 20).
+- [ ] Máy đã nói đang tắt được khoảng 1 phút rồi im lặng: cảnh báo khi đủ 15 phút tính cả lúc im lặng, dù tin cuối cùng không có trường này. Agent Management, Redpanda dừng hay đồng hồ nhảy thì không báo giả (mục 20.1, Đ14, Q40).
+- [ ] 21 Máy tắt cùng lúc: đúng một cảnh báo chung, không cảnh báo riêng nào. 21 Máy rải trong một giờ: các Máy đầu có cảnh báo riêng, tới Máy thứ 21 thì mở một cảnh báo chung có đủ 21 Máy, cảnh báo riêng đã gửi thì giữ (mục 22.1, Đ17, Q41). Đúng như vậy khi tin tồn được đọc bù sau một giờ.
+- [ ] Đợt chung đã nguội không nhận thêm Máy lẻ: Máy tắt sau đó có cảnh báo riêng. Đợt chung chỉ nhận Máy trong một giờ kể từ lúc mở (mục 22.1, Đ18).
+- [ ] Cảnh báo riêng được gửi ngay, kể cả khi một cảnh báo chung còn đang đợi 90 giây (mục 22.4).
 - [ ] 200 Máy cùng tắt: bản tin đầu tiên và email có đủ 200 Máy. Bị giết rồi gửi lại không tăng số lần (mục 22.4).
-- [ ] Chưa phát hành bộ nhận diện nào thì `NO_CONTENT` không sinh cảnh báo. Máy đã từng bật rồi mất bộ nhận diện thì có (mục 20).
+- [ ] Chưa phát hành bộ nhận diện nào thì `NO_CONTENT` không sinh cảnh báo. Máy đã từng bật rồi mất bộ nhận diện thì có, ở phút 15 (mục 20).
+- [ ] Bước 4: đã phát hành mà Máy nối mạng đủ 4 giờ vẫn chưa có bộ nhận diện thì có cảnh báo (mục 20, Đ19). Con số 4 giờ **chờ người dùng**.
 - [ ] Cảnh báo ghi trạng thái, lý do và số phút, không chép lời của Agent (mục 22.2). Trang Cảnh báo có nhãn cho `edr.protection_burst`.
 - [ ] Một `Status` có phần bảo vệ sai dạng vẫn cập nhật được tên Máy và số đo hàng đợi (mục 21.3).
 - [ ] Không gộp với cảnh báo can thiệp; hai cảnh báo dẫn tới nhau qua trang Máy (mục 22.3).
