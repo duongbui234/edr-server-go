@@ -185,10 +185,15 @@ func (i importer) refuse(t *testing.T, file []byte, reason packagecontract.Reaso
 	return u
 }
 
+// unreadable thay cho mã băm của tệp không đọc được trong kết quả của tree.
+const unreadable = "không đọc được"
+
 // tree trả mã băm của mọi tệp trong kho theo đường dẫn, kể cả chỗ nhận và thùng rác.
 //
 // Dịch vụ dọn .staging và .trash sau khi lượt đã báo kết thúc, nên một tệp có thể biến mất đúng
-// lúc đang duyệt. Tệp như vậy coi như không có; mất cả thư mục gốc thì vẫn là lỗi.
+// lúc đang duyệt. Tệp như vậy coi như không có; mất cả thư mục gốc thì vẫn là lỗi. Tệp mà test đã
+// cố ý bỏ quyền đọc thì mang chữ unreadable thay cho mã băm: nó có thể còn nằm trong .trash, và
+// requireTree chờ tới khi nó được dọn.
 func (l *lab) tree(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -203,8 +208,12 @@ func (l *lab) tree(t *testing.T) map[string]string {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		sum := sha256.Sum256(data)
 		name, _ := filepath.Rel(l.storeDir, path) // Luôn nằm dưới storeDir.
+		if errors.Is(err, fs.ErrPermission) {
+			out[name] = unreadable
+			return nil
+		}
+		sum := sha256.Sum256(data)
 		out[name] = hex.EncodeToString(sum[:])
 		return err
 	}))
