@@ -32,10 +32,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// agentVersion: phiên bản gửi trong HostInfo (Enroll) và Hello (phiên), để
-// console và log phía server phân biệt máy giả lập với EDR Agent thật.
-const agentVersion = "0.0.0-sim"
-
 // enrollTimeout: hạn chờ một lần Enroll. Dài hơn hạn 5 giây Gateway chờ
 // Agent Management, để agent nhận được SERVER_UNAVAILABLE thay vì tự bỏ trước.
 const enrollTimeout = 30 * time.Second
@@ -120,11 +116,29 @@ type Config struct {
 	// (LLD 9.4). nil là Agent Đợt 2: không khai ba mục policy đó và lệnh khôi
 	// phục, không gửi bản kê. Cần Commands và Policy đi kèm.
 	Files *FileSupport
+	// Version: phiên bản Agent khai trong HostInfo và Hello, dạng ba số. Rỗng thì là DefaultVersion. Program.Hold đặt trường này
+	// theo ngăn đang dùng.
+	Version string
+	// Upgrade: cách máy giả lập tự nâng cấp (06.21). nil là Agent bản cũ: không khai mục phiên bản Agent của policy nên trang
+	// Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nâng cấp, và cần Policy đi kèm vì đích đi qua policy.
+	Upgrade *UpgradeSupport
 
 	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	runner *commandRunner
 	// policy: bên nhận policy mà Hold hoặc chế độ tải gắn vào; nil ở nơi khác.
 	policy *policyAgent
+	// upgrader: bên tự nâng cấp mà Hold gắn vào các phiên của nó; nil ở nơi khác.
+	upgrader *upgrader
+	// greeted: gọi ở mỗi HelloResult, trên goroutine đọc frame; Program.Hold dùng để hẹn giờ hỏng của các gói late_*.
+	greeted func()
+}
+
+// version trả phiên bản Agent phải khai.
+func (c Config) version() string {
+	if c.Version == "" {
+		return DefaultVersion
+	}
+	return c.Version
 }
 
 // uninstallCodeVersion trả phiên bản mã gỡ khai trong Hello; 0 là Agent chưa biết kiểm mã.
@@ -366,7 +380,7 @@ func requestCertificate(ctx context.Context, cfg Config, st *State, slot install
 			MachineGuid:  stored.machineGUID,
 			Hostname:     cfg.Hostname,
 			OsVersion:    "EDR Agent giả lập",
-			AgentVersion: agentVersion,
+			AgentVersion: cfg.version(),
 		},
 	})
 	if err != nil {

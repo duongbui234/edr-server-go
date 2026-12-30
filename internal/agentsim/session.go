@@ -149,6 +149,9 @@ type Session struct {
 	// stopSecrets, secretsDone: như stopPolicy, policyDone, cho goroutine nhận bí
 	// mật mã gỡ giữa phiên. Cả hai nil khi Agent không khai biết kiểm mã.
 	stopSecrets, secretsDone chan struct{}
+	// upgrades: bên tự nâng cấp và đường hỏi của nó trong phiên này; cả hai nil khi Agent không tự nâng cấp.
+	upgrades *upgrader
+	upgrade  *upgradeLink
 	// log: Config.Log, cho việc chạy nền của phiên.
 	log *slog.Logger
 	// held: các luồng Gateway của phiên này không nhận, giữ bản ghi tới phiên sau
@@ -196,6 +199,10 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			return nil, err
 		}
 	}
+	var upgrade *uplinkv1.UpgradeStatus
+	if cfg.upgrader != nil {
+		upgrade = cfg.upgrader.hello()
+	}
 	cert := id.TLSCertificate()
 	conn, err := dialGateway(cfg, &cert)
 	if err != nil {
@@ -220,6 +227,23 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	case cfg.policy != nil:
 		push.hello = cfg.policy.time.opened
 	}
+	if cfg.upgrader != nil {
+		s.upgrades, s.upgrade = cfg.upgrader, newUpgradeLink(s.send)
+		push.upgradeAck = s.upgrade.ack
+	}
+	if first := push.hello; cfg.upgrader != nil || cfg.greeted != nil {
+		push.hello = func(hello *uplinkv1.HelloResult) {
+			if first != nil {
+				first(hello)
+			}
+			if s.upgrades != nil {
+				s.upgrades.opened(s.upgrade, hello) // Trước mọi PolicyUpdate của phiên, nên đích mới luôn có người để hỏi.
+			}
+			if cfg.greeted != nil {
+				cfg.greeted()
+			}
+		}
+	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	var reply *uplinkv1.GatewayFrame
 	if err == nil {
@@ -234,13 +258,14 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		reply, err = s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
 			InstallId:               id.InstallID,
 			MachineGuid:             machineGUID,
-			AgentVersion:            agentVersion,
+			AgentVersion:            cfg.version(), // Server so với đích; đây là nơi duy nhất nói "đã lên".
 			LastSeenAck:             acks,
 			QueueEpoch:              epoch,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
 			SupportedCommands:       commands,                    // Rỗng thì server không gửi lệnh.
 			PolicySections:          policies,                    // Mục nào vắng thì server không gửi mục đó.
 			UninstallCodeVersion:    codeVersion,                 // 0 thì server không cấp mã gỡ cho Máy này.
+			Upgrade:                 upgrade,                     // Việc nâng cấp gần nhất; server bỏ qua khi không có.
 		}}})
 	}
 	if err == nil {
@@ -698,6 +723,10 @@ func (s *Session) close() {
 	if s.secretsDone != nil {
 		close(s.stopSecrets)
 		<-s.secretsDone
+	}
+	if s.upgrades != nil {
+		s.upgrade.close()
+		s.upgrades.closed(s.upgrade)
 	}
 	if s.frames != nil {
 		_ = s.stream.CloseSend()

@@ -49,14 +49,18 @@ var errReenrolledElsewhere = errors.New("máy đã đăng ký lại bằng lện
 // Trả nil khi ctx bị huỷ; lỗi vĩnh viễn như Deliver, gồm lý do đóng phiên mà
 // Agent không được nối lại (CERT_REVOKED và UNENROLLED thì bản cài được dọn trong
 // st và lần chạy sau cũng dừng); ErrUninstalling khi Máy đang gỡ Agent; lỗi của
-// ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có cfg.Files mà
-// thiếu cfg.Policy.
+// ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có cfg.Files hay
+// cfg.Upgrade mà thiếu cfg.Policy; ErrRestartToUpgrade khi vừa cài xong bản mới, phía
+// gọi phải nạp lại mọi thứ từ đĩa (RunPrograms).
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	if cfg.Policy != nil && cfg.Commands == nil {
 		return errors.New("nhận policy cần bộ quét: đặt Config.Commands cùng Config.Policy")
 	}
 	if cfg.Files != nil && cfg.Policy == nil {
 		return errors.New("khu cách ly cần danh sách ngoại lệ từ policy: đặt Config.Policy cùng Config.Files")
+	}
+	if cfg.Upgrade != nil && cfg.Policy == nil {
+		return errors.New("đích nâng cấp đi qua policy: đặt Config.Policy cùng Config.Upgrade")
 	}
 	release, err := st.holdSession(ctx)
 	if err != nil {
@@ -74,6 +78,15 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 			stop(err)
 		}
 	})
+	if cfg.Upgrade != nil {
+		cfg.upgrader = newUpgrader(ctx, cfg, id, st)
+		// Tải và cài chạy tiếp qua các lần mất phiên nên sống theo Hold, không theo phiên.
+		watching.Go(func() {
+			if err := cfg.upgrader.run(holdCtx); err != nil {
+				stop(err)
+			}
+		})
+	}
 	err = hold(holdCtx, cfg, id, st, ready)
 	taken := context.Cause(holdCtx) // Vì sao tự dừng; nil khi hold dừng vì lỗi của phiên.
 	stop(nil)
