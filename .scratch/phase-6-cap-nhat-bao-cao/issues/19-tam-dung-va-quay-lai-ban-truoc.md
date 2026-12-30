@@ -21,6 +21,9 @@
 - [ ] Quay lại tới được cả Máy từng chết ba lần vì bản đích, Máy đầy đĩa và Máy mất mạng ngay sau khi nhận lệnh (ca 114, 127).
 - [ ] Phát hành lại một bản đã rút: Máy đang chạy sẵn nó không phải nạp lại, Máy đã rời nạp lại được (ca 120).
 - [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3). Trang mở từ trước lúc khôi phục không bấm được nữa. Cho đi tiếp sau đó là thử lại đủ giờ (ca 102). Trang nhắc bấm Chạy tiếp bản đang tạm dừng. Quên lệnh thì bản đang thử vẫn bị giữ khi có Máy thử đã nhận quyết định mới hơn database (ca 126).
+- [ ] `command restored` không xoá dòng nào của từng Máy: Máy đã chết lặng trước lúc sao lưu vẫn là chưa ổn (ca 132).
+- [ ] Quên chạy lệnh sau khi nạp lại bản sao: Agent Management tự nhận ra lúc khởi động, làm đúng phần của lệnh dành cho bộ nhận diện, một lần (ca 135).
+- [ ] Chạy tiếp không gỡ được việc bị giữ lại (ca 137).
 - [ ] Máy tắt lúc một bản bị rút, bật lên thì lên thẳng bản sau: bản sau hỏng thì Máy không tự về bản đã rút (ca 103).
 - [ ] Tạm dừng bản đang phát hành khi không có bản trước: trang nói rõ, Máy không bị tính là quá hạn, và tiêu chí không thành "chưa phát hành bản nào" (ca 107).
 - [ ] Phát hành lại bản đã bị đánh dấu lỗi phải xác nhận thêm một lần.

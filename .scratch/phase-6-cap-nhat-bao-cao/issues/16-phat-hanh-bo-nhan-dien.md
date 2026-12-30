@@ -15,10 +15,12 @@
 **Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
 
 - [ ] Agent tải xong thì hỏi server ngay trước khi thay; không được trả lời thì giữ bản đang chạy (mục 24.4, 26.1).
-- [ ] Phía Agent là ba bảng: sổ (mục 24.1), thứ tự ưu tiên (mục 24.2), định nghĩa lần chết (mục 24.4). Thứ tự ưu tiên là một hàm thuần, test đi hết các dòng bằng dữ liệu (mục 24.5). Bốn điều ở mục 20.4 luôn đúng.
-- [ ] Windows, Agent hay công cụ quét chết đột ngột ba lần trước khi bản mới chạy yên đủ 8 giờ cộng dồn thì Máy tự về bản cũ và báo lỗi (ca 63, 83, 121). Tắt mở bình thường bao nhiêu lần, ở lúc nào, cũng không tính (ca 115, 119). Máy chết quá sớm để tự báo: sau ba quãng chạy server ghi lỗi.
-- [ ] Gói đã hỏng trên một Máy chỉ được thử lại khi Máy đó không còn bản nào dùng được, 24 giờ một lần (ca 116).
-- [ ] Công cụ quét nạp quá 10 phút chưa xong: Agent khởi động lại nó với bản cũ và báo lỗi.
+- [ ] Phía Agent là ba bảng: sổ (mục 24.1), thứ tự ưu tiên (mục 24.2), định nghĩa lần chết (mục 24.4). Thứ tự ưu tiên là một hàm thuần, test đi hết các dòng bằng dữ liệu (mục 24.5). Năm điều ở mục 20.4 luôn đúng.
+- [ ] Windows, Agent hay công cụ quét chết đột ngột ba lần trước khi bản mới chạy yên đủ 8 giờ cộng dồn thì Máy tự về bản cũ và báo lỗi (ca 63, 83, 121). Tắt mở bình thường bao nhiêu lần, ở lúc nào, cũng không tính (ca 115, 119), kể cả khi Windows tắt công cụ quét trước Agent (ca 134). Máy chết quá sớm để tự báo: sau ba quãng chạy server ghi lỗi.
+- [ ] Gói đã hỏng trên một Máy chỉ được thử lại khi Máy đó không còn bản nào dùng được, 24 giờ một lần (ca 116, 138).
+- [ ] Công cụ quét nạp quá 10 phút chưa xong: Agent khởi động lại nó với bản cũ và báo lỗi. Không tính lúc Máy ngủ (ca 133).
+- [ ] Mỗi `Status` mang số lần chết của bản đang chạy, từ tin đầu tiên sau khi bật lại (mục 25.1).
+- [ ] Đĩa hết sạch chỗ thì Agent vẫn ghi được sổ và rời được bản đã rút (ca 136).
 - [ ] Mọi nội dung kèm tối đa 16 lệnh rút. Agent chép vào sổ và dùng một phép so để biết phải rời, được về, được nạp bản nào (mục 23.3). Phải rời thì về bản trước trên đĩa ngay, không cần mạng (ca 127, thử bằng nội dung dựng sẵn). Còn lần lỗi chưa báo được thì chưa xin nạp gì thêm.
 - [ ] Nội dung đổi giữa lúc nạp thì nạp xong là xét lại ngay (ca 123).
 - [ ] Agent chết giữa lúc nạp thì chạy bản cũ và xin phép lại, không tải lại; đã đổi xong thì chạy tiếp bản mới (ca 104).

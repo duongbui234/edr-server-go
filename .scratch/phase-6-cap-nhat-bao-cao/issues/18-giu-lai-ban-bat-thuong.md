@@ -19,6 +19,7 @@
 - [ ] Cho đi tiếp thì không bị giữ lại vì đúng lỗi và đúng tệp đã xem. Máy khác lỗi hay thêm hơn 10 tệp mới thì giữ lại lần nữa, là một cảnh báo mới. Tình hình xấu đi trong lúc người bấm đang xem thì phải xem lại, không cho qua.
 - [ ] Ba con số trên trang, kết luận của lượt quét và nút Cho đi tiếp đọc từ cùng câu lệnh (mục 26.3, 26.4). Máy báo lỗi hay im lặng rồi bị gỡ, cài lại, rời nhóm thì vẫn tính, tới khi có người thấy con số đó và bấm Cho đi tiếp (ca 100, 117, 118).
 - [ ] Máy đã được cho qua mà hỏng vì lý do khác, hoặc chạy được rồi mới hỏng, thì giữ bản lại lần nữa (ca 101, 122).
+- [ ] Cho đi tiếp không xoá số lần chết: Máy đã chết vì bản này vẫn là chưa ổn tới khi chạy yên đủ 8 giờ (ca 129). Nút này không áp vào một bản chỉ bị tạm dừng (ca 137).
 - [ ] Hộp Cho đi tiếp nêu số Máy sẽ không thử lại vì đã chết hoặc không trả lời ba lần (mục 26.5, 33).
 - [ ] Bỏ bản này sinh một lệnh rút: Máy thử đã nạp phải rời nó, kể cả Máy đang tắt, Máy vừa được phép nạp đúng lúc đó, và Máy từng chết vì bản đang phát hành (ca 57, 114).
 - [ ] Bản kê tệp cách ly cũ không làm bản mới bị giữ.
