@@ -17,5 +17,6 @@
 - [ ] Khôi phục thêm lần nữa thì trang mở từ trước không mở được khoá mới. Hai người cùng mở thì chỉ một lần có hiệu lực.
 - [ ] Khôi phục bằng lệnh của Agent Management bản cũ trong lúc đang lùi: bản mới chạy lại thì khoá trước khi mở cổng. Bước này lỗi thì cây nhóm vẫn được sửa, Agent vẫn bị chặn, và vòng quét làm lại.
 - [ ] `lab-smoke` mở khoá trước bước nâng cấp đầu tiên nếu lab đang khoá sẵn, và sau bước khôi phục Agent Management. Lab từng khôi phục trong lúc làm ticket 09–12 thì bị khoá ngay khi bản của ticket này chạy lên.
+- [ ] Vòng quét dọn mỗi ngày theo [06.21 mục 9.5](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md): dòng tiến độ quá 365 ngày mà phiên bản không còn là đích, lần ngừng đã chạy tiếp và khoá đã mở quá 365 ngày, và phiên bản policy của mục phiên bản Agent đi cùng phiên bản policy của nó (việc mở 6 của 06.21, tự duyệt, 30/12/2026).
 
 **Đã chốt** (người dùng, 30/12/2026): 06.21 Đ4 (Q38) và mục 7.2 (Q36) theo đề xuất, làm ở ticket 12; tiêu chí ở trên không đổi.

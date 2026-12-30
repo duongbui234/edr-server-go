@@ -1471,7 +1471,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
 | 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. **Đã chốt** (tự duyệt, 30/12/2026, ticket 10): dời nhóm trả `impact.upgrade` như quay về phiên bản (mục 6.2) | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
-| 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. Đề xuất của người viết, chưa chốt: làm cùng ticket 13, ngay trong vòng quét | Mục 9.5, 20 | Người viết | Ticket 13 |
+| 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. **Đã chốt** (tự duyệt, 30/12/2026): làm cùng ticket 13, ngay trong vòng quét | Mục 9.5, 20 | Người viết | Ticket 13 |
 
 ## 22. Kiểm tra bản nháp
 
