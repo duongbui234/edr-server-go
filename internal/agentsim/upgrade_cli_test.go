@@ -236,7 +236,11 @@ func TestSessionCommandUpgradesTheAgent(t *testing.T) {
 	session := c.startSession()
 	session.await("program version=1.1.0 ")
 	session.await("session agent_id=" + c.agentID)
-	require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
+	// Ngăn được chốt trước, việc và gói đã tải được dọn ngay sau đó. Chỉ chờ chốt thì phiên có thể bị dừng giữa hai bước.
+	require.Eventually(t, func() bool {
+		state := c.upgradeState()
+		return !state.OnTrial && state.Task == nil && len(state.Downloads) == 0
+	}, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới và dọn xong")
 	session.finish()
 
 	require.Equal(t, UpgradeState{Version: "1.1.0", Slot: "b", Target: "1.1.0", Failed: []UpgradeRecord{}, Downloads: map[string]int64{}}, c.upgradeState())
