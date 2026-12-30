@@ -1,0 +1,137 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
+import { useCallback, useId, type ReactNode } from "react";
+import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
+import { apiErrorMessage } from "../api";
+import { useAuth } from "../auth/auth-provider";
+import { FormAlert, FormField } from "../components/auth-form";
+import { Button } from "../components/ui/button";
+import {
+  agentVersionFormSchema, agentVersionFormValues, formAgentVersion, sameAgentVersion, versionOptions, type AgentVersionFormValues,
+} from "./agent-version-form";
+import { agentVersionsSchema, rootGroupID, type AgentVersionSetting, type GroupPolicy, type UpgradeCounts } from "./contracts";
+import { agentVersionText, effectiveVersionText, isVersionLockedAbove, upgradeProgressText, versionImpactText, versionLockText } from "./text";
+import { useSectionEditor, type SectionProps } from "./use-section-editor";
+
+const radioClass = "flex min-h-8 cursor-pointer items-center gap-2 text-sm";
+const selectClass = "min-h-10 w-full max-w-xs rounded-[7px] border border-input bg-card px-3 text-sm text-foreground aria-invalid:border-destructive";
+
+// Phần "Phiên bản Agent đích" của một nhóm (06.21 mục 15): đích đang có hiệu lực kèm nguồn, tiến độ của các Máy, rồi
+// biểu mẫu sửa cho người có quyền. Agent Management bản cũ không trả hai trường này thì không có phần này.
+//
+// - upgrade: số Máy theo trạng thái nâng cấp của nhóm, gồm nhóm con; null khi cả nhánh không có Máy nào có đích.
+export function AgentVersionSection({ upgrade, ...props }: SectionProps & { upgrade: UpgradeCounts | null }) {
+  const { groupID, policy, canEdit } = props;
+  const titleID = useId();
+  const lockID = useId();
+  const effective = policy.effective_agent_version;
+  if (!policy.agent_version || !effective) return null;
+  const lock = versionLockText(policy, groupID);
+  return <section aria-labelledby={titleID} className="space-y-3 rounded-lg border border-border bg-card p-4">
+    <h3 id={titleID} className="font-bold">Phiên bản Agent đích</h3>
+    <div className="space-y-1 text-sm">
+      <p className="text-base font-semibold wrap-anywhere">{effectiveVersionText(effective, groupID)}</p>
+      {lock && <p id={lockID} className="wrap-anywhere">{lock}</p>}
+      {effective.version !== null && !effective.available && <Warning>
+        Gói {effective.version} không còn trong kho nên Máy chưa nhận được. Nhập lại gói hoặc chọn bản khác.</Warning>}
+      {effective.halted && <Warning>Server đang ngừng {effective.version}.</Warning>}
+      {upgrade && <p>{upgradeProgressText(upgrade)}</p>}
+    </div>
+    {canEdit && <AgentVersionForm {...props} lockID={isVersionLockedAbove(policy, groupID) ? lockID : undefined} />}
+  </section>;
+}
+
+// Một câu người vận hành cần xử lý. Chữ đã đủ nghĩa nên icon ẩn với trình đọc màn hình.
+function Warning({ children }: { children: ReactNode }) {
+  return <p className="flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2.5">
+    <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600" /><span className="wrap-anywhere">{children}</span>
+  </p>;
+}
+
+// Biểu mẫu sửa phiên bản đích của riêng nhóm.
+//
+// - lockID: id của câu nói nhóm nào đang khoá, khi nhóm phía trên khoá mục này; vắng thì sửa được.
+function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string }) {
+  const { groupID, name, policy } = props;
+  const { request } = useAuth();
+  const selectID = useId();
+  const lockHelpID = useId();
+  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<AgentVersionFormValues, unknown, AgentVersionSetting>({
+    resolver: zodResolver(agentVersionFormSchema), defaultValues: agentVersionFormValues(policy),
+  });
+  const values = useWatch({ control }) as AgentVersionFormValues;
+  const locked = lockID !== undefined;
+  const choosing = values.choice === "version";
+  // Chỉ đọc kho khi người dùng đang chọn phiên bản: các lần xem trang khác không cần tới.
+  const versions = useQuery({
+    queryKey: ["agent-versions"],
+    enabled: choosing && !locked,
+    queryFn: async ({ signal }) => agentVersionsSchema.parse(await request<unknown>("/agent-versions", { signal })),
+  });
+  const { refetch } = versions;
+  const editor = useSectionEditor({
+    ...props, section: "agent_version", label: "Phiên bản Agent đích", current: formAgentVersion(values), same: sameAgentVersion, locked,
+    load: useCallback((next: GroupPolicy) => reset(agentVersionFormValues(next)), [reset]),
+    onRefused: useCallback(() => void refetch(), [refetch]), // Gói có thể vừa bị xoá hay ngừng: đọc lại danh sách.
+  });
+  const isRoot = groupID === rootGroupID;
+  const saved = editor.base.agent_version?.version ?? null;
+
+  return <div ref={editor.area} tabIndex={-1} className="space-y-3 outline-none">
+    {editor.messages}
+    <form noValidate aria-label="Sửa phiên bản Agent đích" className="space-y-4 border-t border-border pt-3" onChange={editor.edited}
+      onSubmit={handleSubmit(editor.confirm)}>
+      <fieldset disabled={locked} aria-describedby={lockID} className="space-y-4 disabled:opacity-60">
+        <legend className="sr-only">Phiên bản đích của riêng nhóm này</legend>
+        <div>
+          {/* Chữ khác với ô của lịch quét, để nghe tên ô là biết đang ở mục nào. */}
+          <label className={radioClass}><input type="radio" value="inherit" {...register("choice")} />{isRoot ? "Chưa đặt đích" : "Theo đích của nhóm cha"}</label>
+          <label className={radioClass}><input type="radio" value="keep" {...register("choice")} />Giữ nguyên bản đang chạy</label>
+          <label className={radioClass}><input type="radio" value="version" {...register("choice")} />Đặt phiên bản</label>
+        </div>
+        {choosing && !locked && <div className="space-y-2 border-l-2 border-border pl-4">
+          {versions.isPending && <p role="status" className="text-sm">Đang tải danh sách phiên bản…</p>}
+          {versions.isError && <div className="space-y-2">
+            <FormAlert>Chưa đọc được danh sách phiên bản. {apiErrorMessage(versions.error)}</FormAlert>
+            <Button variant="outline" onClick={() => void refetch()}>Thử lại danh sách phiên bản</Button>
+          </div>}
+          {/* Chỉ dựng ô khi đã có danh sách, để phiên bản điền sẵn được chọn đúng. */}
+          {versions.data && <VersionSelect id={selectID} options={versionOptions(versions.data.versions, saved)}
+            error={errors.version?.message} field={register("version")} />}
+          {!versions.data && errors.version && <p className="text-sm text-destructive">{errors.version.message}</p>}
+        </div>}
+        <div>
+          <label className={radioClass}><input type="checkbox" aria-describedby={lockHelpID} {...register("locked")} />Khoá phiên bản đích cho các nhóm bên dưới</label>
+          <p id={lockHelpID} className="pl-5.5 text-xs text-muted-foreground">
+            Mọi nhóm bên dưới dùng đúng đích đang có hiệu lực ở đây. Đích riêng và khoá riêng của chúng bị xoá.
+          </p>
+        </div>
+      </fieldset>
+      <Button type="submit" disabled={locked || !editor.changed}>Lưu<span className="sr-only"> phiên bản Agent đích</span></Button>
+    </form>
+    {editor.dialog(`Lưu phiên bản Agent đích của ${name}?`, "phiên bản Agent đích",
+      (setting) => <p>Phần của nhóm này sẽ là: {setting && agentVersionText(setting, groupID)}.</p>,
+      (impact, setting) => versionImpactText(impact, setting?.version ?? null))}
+  </div>;
+}
+
+// Ô chọn phiên bản. Danh sách rỗng là kho chưa có gói Agent nào dùng được.
+//
+// - options: kết quả của versionOptions.
+// - error:   câu lỗi của ô, từ luật kiểm của biểu mẫu.
+// - field:   phần register("version") của react-hook-form.
+function VersionSelect({ id, options, error, field }: {
+  id: string;
+  options: ReturnType<typeof versionOptions>;
+  error?: string;
+  field: UseFormRegisterReturn;
+}) {
+  if (options.length === 0) return <p className="text-sm">Kho chưa có gói Agent nào dùng được. Nhập gói ở trang Gói cập nhật.</p>;
+  return <FormField id={id} label="Phiên bản" error={error}>
+    <select id={id} required aria-invalid={Boolean(error)} aria-describedby={error && `${id}-error`} className={selectClass} {...field}>
+      <option value="">Chọn phiên bản</option>
+      {options.map(({ version, label, disabled }) => <option key={version} value={version} disabled={disabled}>{label}</option>)}
+    </select>
+  </FormField>;
+}

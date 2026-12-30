@@ -152,9 +152,12 @@ export function packageUsesText({ uses }: Pick<StoredPackage, "uses">): string {
 }
 
 // Vì sao không được xoá, theo mã của server, để ghép sau dấu hai chấm. Mã lạ thì hiện chính mã đó để còn tra được.
-function removeRefusal(code: string): string {
+//   kind: loại gói bị từ chối; "đang được dùng" của gói Agent chỉ có một nghĩa nên nói thẳng ra (06.21 mục 6.4).
+function removeRefusal(code: string, kind: PackageKind): string {
   switch (code) {
-    case "PACKAGE_IN_USE": return "gói đang được dùng.";
+    case "PACKAGE_IN_USE": return kind === "agent"
+      ? "gói đang là phiên bản đích của ít nhất một nhóm Máy. Chọn phiên bản khác cho các nhóm đó ở trang Nhóm rồi xoá."
+      : "gói đang được dùng.";
     case "CATALOG_REJECTED": return "Agent Management không nhận yêu cầu. Xem log của Update Service.";
     case "PACKAGE_REMOVE_UNSUPPORTED": return "gói luật chưa xoá được từ trang này.";
     default: return `server từ chối (${code}).`;
@@ -163,18 +166,18 @@ function removeRefusal(code: string): string {
 
 // Câu ở dòng của gói khi lần xoá gần nhất bị từ chối; rỗng khi không có, hoặc khi đang xoá lại. Lời từ chối có thể tới
 // sau khi người bấm đã rời trang, nên phải đọc được ở đây.
-export function removeErrorText({ state, remove_error }: Pick<StoredPackage, "state" | "remove_error">): string {
-  return remove_error && state !== "removing" ? `Lần xoá gần nhất không được: ${removeRefusal(remove_error)}` : "";
+export function removeErrorText({ kind, state, remove_error }: Pick<StoredPackage, "kind" | "state" | "remove_error">): string {
+  return remove_error && state !== "removing" ? `Lần xoá gần nhất không được: ${removeRefusal(remove_error, kind)}` : "";
 }
 
 // Câu trong hộp xác nhận khi bấm Xoá mà không xong. Mất liên lạc giữa chừng thì server có thể đã nhận yêu cầu, nên câu
 // không nói là chưa xoá; bấm lại là an toàn.
-export function removeProblemText(error: unknown): string {
+export function removeProblemText(error: unknown, kind: PackageKind): string {
   if (!(error instanceof ApiError) || error.status >= 500) {
     return "Mất liên lạc với EDR Server nên chưa biết gói đã được xoá chưa. Xem lại tình trạng của gói, rồi bấm lần nữa nếu cần.";
   }
   if (error.code === "FORBIDDEN") return "Chỉ Administrator có phạm vi toàn bộ nhóm xoá được gói.";
-  return error.status === 409 ? `Không xoá được: ${removeRefusal(error.code)}` : apiErrorMessage(error);
+  return error.status === 409 ? `Không xoá được: ${removeRefusal(error.code, kind)}` : apiErrorMessage(error);
 }
 
 // Cảnh báo đầu trang khi quá 5 phút chưa báo được danh sách gói cho Agent Management; rỗng khi vẫn báo đều.

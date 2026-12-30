@@ -5,7 +5,7 @@ import { deletedOptions, treeOptions } from "./options";
 const id = (n: number) => `6f1d1c58-4b4e-4c7e-9a3e-${String(n).padStart(12, "0")}`;
 const node = (group_id: string, name: string, parent_id: string | null): GroupNode => ({
   group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines: 0,
-  policy: { applied: 0, pending: 0, slow: 0, failed: 0, unsupported: 0 }, has_own_policy: false,
+  policy: { applied: 0, pending: 0, slow: 0, failed: 0, unsupported: 0 }, has_own_policy: false, upgrade: null,
 });
 const deleted = (n: number, name: string, deleted_at: string): GroupTree["deleted"][number] => ({ group_id: id(n), name, deleted_at });
 

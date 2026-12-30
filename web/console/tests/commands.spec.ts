@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Command, CommandTarget } from "../src/commands/contracts";
 import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
-import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
+import { deletedGroup, emptyLists, groupNode, noAgentVersion, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-25T07:35:10Z";
 const group = { group_id: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", name: "Kế toán", created_at: created };
@@ -55,7 +55,7 @@ async function open(page: Page, { role = "soc_analyst", machineDetail = detail, 
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
   await serveTree(page, tree, [deletedGroup]);
   await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: {
-    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, saved_at: null, saved_by_name: null,
+    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, ...noAgentVersion, saved_at: null, saved_by_name: null,
   } }));
   await serveQuarantine(page);
   await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: machineDetail }));

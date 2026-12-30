@@ -381,8 +381,8 @@ test("lưu mất câu trả lời rồi gửi lại: nhận ra danh sách đã �
 test("khoá liệt kê nhóm mất danh sách; nhóm không mất lịch thì không nói tới lịch", async ({ page }) => {
   const server = await open(page, { policies: { [rootGroupID]: policy({ app_blocks: list([psexec]), effective_blocks: { entries: from(root, psexec), locked_by: null } }) } });
   const losses = impact({ groups: 4, machines: 54, losses_digest: digest("a"), losses: [
-    { group_id: accounting, name: "Kế toán", scan_schedule: null, lists: [{ section: "app_blocks", entries: 3, locked: false }] },
-    { group_id: people, name: "Nhân sự", scan_schedule: null, lists: [{ section: "app_blocks", entries: 0, locked: true }] },
+    { group_id: accounting, name: "Kế toán", scan_schedule: null, lists: [{ section: "app_blocks", entries: 3, locked: false }], agent_version: null },
+    { group_id: people, name: "Nhân sự", scan_schedule: null, lists: [{ section: "app_blocks", entries: 0, locked: true }], agent_version: null },
   ] });
   server.write = () => ({ json: { version: 1, impact: losses } });
   await page.goto("/groups");

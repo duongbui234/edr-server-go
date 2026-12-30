@@ -20,16 +20,18 @@ const isRefusal = (error: unknown) => error instanceof ApiError && error.status 
 // - title:     câu hỏi của hộp.
 // - submit:    chữ trên nút xác nhận.
 // - subject:   phần sẽ đổi trong câu ảnh hưởng, ví dụ "lịch". Vắng là "policy": quay về và dời nhóm đổi được nhiều mục.
+// - summary:   câu ảnh hưởng thay cho câu mặc định, cho mục cần nói thêm như số Máy sẽ nâng cấp.
 // - children:  nội dung sẽ áp dụng, đứng trên phần ảnh hưởng.
 // - send:      gửi yêu cầu với hai trường ở ImpactOptions; trả phản hồi có impact.
 // - onDone:    đã lưu. Hộp chờ Promise này rồi mới thôi trạng thái đang gửi.
 // - onRefused: server từ chối vì lý do khác danh sách mất giá trị; gọi đúng một lần cho mỗi lỗi. Nơi gọi đóng hộp và nói lý
 //              do, có thể sau khi đọc lại dữ liệu; tới lúc đó hộp khoá nút xác nhận.
 // - onClose:   người dùng thôi.
-export function ImpactDialog<T extends { impact: Impact }>({ title, submit, subject = "policy", children, send, onDone, onRefused, onClose }: {
+export function ImpactDialog<T extends { impact: Impact }>({ title, submit, subject = "policy", summary, children, send, onDone, onRefused, onClose }: {
   title: string;
   submit: string;
   subject?: string;
+  summary?: (impact: Impact) => string;
   children?: ReactNode;
   send: (options: ImpactOptions, signal?: AbortSignal) => Promise<T>;
   onDone: (result: T) => Promise<void>;
@@ -70,7 +72,7 @@ export function ImpactDialog<T extends { impact: Impact }>({ title, submit, subj
     <h2 id={titleID} className="text-base font-semibold wrap-anywhere">{title}</h2>
     {children}
     <div role="status" className="font-semibold">
-      {preview.isFetching ? "Đang tính ảnh hưởng…" : impact && !preview.isError ? impactText(impact, subject) : ""}
+      {preview.isFetching ? "Đang tính ảnh hưởng…" : impact && !preview.isError ? summary?.(impact) ?? impactText(impact, subject) : ""}
     </div>
     {!busy && Boolean(error) && !refused && <div ref={problem} tabIndex={-1}>
       <FormAlert>{preview.isError ? "Chưa tính được ảnh hưởng, chưa lưu gì. Vui lòng thử lại."
