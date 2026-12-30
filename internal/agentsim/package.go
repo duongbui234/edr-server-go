@@ -151,6 +151,8 @@ type FetchedPackage struct {
 	// Resumed: số byte dùng lại từ tệp tải dở của lần trước, kể cả khi phần đó về sau hoá
 	// ra sai và phải bỏ.
 	Resumed int64
+	// Files: số tệp chưa có sẵn trong PackageRequest.Dir nên phải hỏi Gateway. Đổi 2 tệp trong 100 thì là 2.
+	Files int
 }
 
 // FetchPackage tải và kiểm một gói theo hợp đồng của mọi Agent ở 06.20 mục 4.3, một lượt:
@@ -367,6 +369,7 @@ func (p *packageFetch) fetchFile(ctx context.Context, file packagecontract.File)
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
+	p.got.Files++
 	var rejected error
 	for range 2 {
 		err := p.download(ctx, file)

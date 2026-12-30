@@ -15,6 +15,7 @@ const machine = (n: number, upgrade: Partial<MachineUpgrade> | null, change: Par
   upgrade: upgrade && {
     state: "waiting", target: "1.1.0", reason: null, detail: null, blocked: null, changed_at: created, retryable: false, downgrade_confirmed_at: null, ...upgrade,
   },
+  content: null,
   ...change,
 });
 const detail = (item: Machine): MachineDetail => ({

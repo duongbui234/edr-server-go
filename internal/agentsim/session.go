@@ -152,6 +152,9 @@ type Session struct {
 	// upgrades: bên tự nâng cấp và đường hỏi của nó trong phiên này; cả hai nil khi Agent không tự nâng cấp.
 	upgrades *upgrader
 	upgrade  *upgradeLink
+	// content: bên giữ bộ nhận diện và đường xin nạp của nó trong phiên này; cả hai nil khi Agent không nhận bộ nhận diện.
+	content     *contentAgent
+	contentLink *contentLink
 	// trial: Config.trial; nil khi chương trình không chạy thử.
 	trial *trialWatch
 	// log: Config.Log, cho việc chạy nền của phiên.
@@ -244,10 +247,14 @@ func openSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		s.upgrades, s.upgrade = cfg.upgrader, newUpgradeLink(s.send)
 		push.upgradeAck = s.upgrade.ack
 	}
+	if cfg.content != nil {
+		s.content, s.contentLink = cfg.content, newContentLink(s.send)
+		push.contentAnswer = s.contentLink.answer
+	}
 	if cfg.trial != nil {
 		push.ended = cfg.trial.lost
 	}
-	if first := push.hello; cfg.upgrader != nil || cfg.greeted != nil || cfg.trial != nil {
+	if first := push.hello; cfg.upgrader != nil || cfg.content != nil || cfg.greeted != nil || cfg.trial != nil {
 		push.hello = func(hello *uplinkv1.HelloResult) {
 			if first != nil {
 				first(hello)
@@ -255,6 +262,9 @@ func openSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			cfg.trial.entered(hello.GetAcceptsUpgradeReport())
 			if s.upgrades != nil {
 				s.upgrades.opened(s.upgrade, hello) // Trước mọi PolicyUpdate của phiên, nên đích mới luôn có người để hỏi.
+			}
+			if s.content != nil {
+				s.content.sessionOpened(s.contentLink, hello)
 			}
 			if cfg.greeted != nil {
 				cfg.greeted()
@@ -745,6 +755,10 @@ func (s *Session) close() {
 	if s.upgrades != nil {
 		s.upgrade.close()
 		s.upgrades.closed(s.upgrade)
+	}
+	if s.content != nil {
+		s.contentLink.close()
+		s.content.sessionClosed(s.contentLink)
 	}
 	if s.frames != nil {
 		_ = s.stream.CloseSend()

@@ -69,6 +69,30 @@ const upgradeSchema = z.object({
   downgrade_confirmed_at: time.nullable(), // Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi Cao hơn đích.
 });
 export type MachineUpgrade = z.infer<typeof upgradeSchema>;
+// Bộ nhận diện của một Máy so với bản đang phát hành (06.20 mục 28), theo thứ tự hiện ở ô lọc. Tên trùng contract.ContentStates
+// của Agent Management.
+export const contentStateLabels = {
+  current: "Đang dùng bản đang phát hành",
+  ahead: "Cao hơn bản đang phát hành",
+  behind: "Bản cũ",
+  withdrawn: "Đang dùng bản đã bị rút",
+  failed: "Không nạp được bản mới",
+  unsupported: "Agent chưa hỗ trợ",
+  unknown: "Chưa biết",
+  none: "Chưa phát hành bộ nhận diện nào",
+} as const;
+export type ContentState = keyof typeof contentStateLabels;
+const contentSchema = z.object({
+  version: z.string().nullable(), // Bản đang chạy theo lần Máy báo gần nhất; null khi chưa có hoặc chưa biết.
+  state: z.enum(Object.keys(contentStateLabels) as [ContentState, ...ContentState[]]),
+  expected: z.string().nullable(), // Bản đem ra so; null khi chưa phát hành bản nào.
+  failure: z.string().nullable(), // Mã lý do không nạp được; câu ở contentFailureText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  overdue: z.boolean(), // Quá hạn lên bản để so; dành cho trang tổng quan.
+  in_trial: z.boolean(), // Máy đang được giao bản đang thử.
+  reported_at: time.nullable(), // null là Máy chưa báo lần nào.
+});
+export type MachineContent = z.infer<typeof contentSchema>;
 const policyState = z.enum(Object.keys(policyStateLabels) as [PolicyState, ...PolicyState[]]);
 // Máy chỉ còn lịch sử (bộ lọc Đã kết thúc) thì agent_id, connection và policy_state là null; lifecycle là của bản cài mới nhất
 // (LLD 9.7 mục 8.4).
@@ -85,6 +109,7 @@ const machineSchema = z.object({
   policy_state: policyState.nullable(), // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
   upgrade: upgradeSchema.nullable().default(null), // null khi nhóm không có đích, Máy đã kết thúc hoặc server là bản cũ.
+  content: contentSchema.nullable().default(null), // Bộ nhận diện; null khi Máy đã kết thúc hoặc server là bản cũ.
 });
 
 // Tình trạng một mục policy trên Agent hiện hành.

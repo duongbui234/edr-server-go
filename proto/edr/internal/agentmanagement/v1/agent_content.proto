@@ -1,0 +1,160 @@
+// 06.20 mục 20 trở đi: phát hành bộ nhận diện mã độc.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_policy.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "google/protobuf/timestamp.proto";
+
+// RequestContentLoad chỉ cho Agent Gateway; phần còn lại chỉ cho API Gateway. Mọi thao tác ghi đòi Administrator có phạm vi
+// toàn bộ, trả tình hình mới, và có lỗi chung FAILED_PRECONDITION (ROLLOUT_CHANGED) khi revision không còn đúng.
+service AgentContentService {
+  // Ghi việc Agent xin nạp và trả lời được hay không (mục 25.1). Lỗi: như ReportPolicy.
+  rpc RequestContentLoad(RequestContentLoadRequest) returns (RequestContentLoadResponse);
+  // Tình hình hiện tại. Cả ba vai trò.
+  rpc GetContentRollout(GetContentRolloutRequest) returns (GetContentRolloutResponse);
+  // Các lần phát hành, mới nhất trước. Cả ba vai trò.
+  rpc ListContentReleases(ListContentReleasesRequest) returns (ListContentReleasesResponse);
+  // Máy đã được phép nạp một lần phát hành. Cả ba vai trò, chỉ Máy trong phạm vi.
+  rpc ListContentLoads(ListContentLoadsRequest) returns (ListContentLoadsResponse);
+  // Nút Phát hành: vào nhóm thử, hoặc ra mọi Máy khi chưa chọn nhóm thử. Lỗi: FAILED_PRECONDITION (CONTENT_UNAVAILABLE,
+  // RELEASE_NOT_NEWER, RELEASE_MARKED_BAD, TRIAL_GROUP_GONE).
+  rpc StartContentRelease(StartContentReleaseRequest) returns (StartContentReleaseResponse);
+  // Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
+  rpc ReleaseContentNow(ReleaseContentNowRequest) returns (ReleaseContentNowResponse);
+}
+
+message RequestContentLoadRequest {
+  string gateway_instance_id = 1; // Như ReportPolicyRequest.
+  SessionRef session = 2; // Phiên đã nhận ContentLoadRequest.
+  string version = 3; // Chép từ ContentLoadRequest.
+  int64 mark = 4; // Như trên.
+  bytes run_id = 5; // Như trên.
+  bool no_usable = 6; // Như trên.
+}
+
+message RequestContentLoadResponse {
+  bool proceed = 1; // Chép vào ContentLoadAnswer.
+}
+
+// Tình hình phát hành, đủ để vẽ trang.
+message ContentRollout {
+  int64 revision = 1; // Gửi lại ở mọi thao tác ghi trừ Tạm dừng.
+  ContentRelease trial = 2; // Đang thử, kể cả đang bị giữ; vắng khi không có.
+  ContentRelease released = 3; // Đang phát hành; vắng khi chưa phát hành lần nào.
+  ContentRelease previous = 4; // Bản trước; vắng khi chưa có hoặc vừa quay lại.
+  GroupRef trial_group = 5; // Nhóm thử cho lần kế tiếp; vắng khi chưa chọn. Ngoài phạm vi người xem thì có mà không có mã lẫn tên.
+  uint32 trial_hours = 6; // Thời gian thử cho lần kế tiếp, 1–72.
+  string newest_version = 7; // Phiên bản cao nhất còn dùng được; rỗng khi chưa nhập lần nào.
+  google.protobuf.Timestamp newest_imported_at = 8; // Lần nhập gần nhất làm phiên bản đó cao lên; vắng khi chưa nhập lần nào.
+  bool import_overdue = 9; // Đã quá 7 ngày kể từ mốc trên.
+}
+
+// Một lần phát hành.
+message ContentRelease {
+  string release_id = 1; // Khoá của lần phát hành.
+  string version = 2; // Ba số.
+  string origin = 3; // release, release_now hoặc return.
+  string stage = 4; // trial, released, previous hoặc ended.
+  bool available = 5; // Gói còn trong danh mục. false thì không Máy nào nhận thêm.
+  google.protobuf.Timestamp started_at = 6; // Lúc bấm. Phát hành ngay chính bản đang thử thì là lần bấm Phát hành ngay.
+  string started_by_name = 7; // Người bấm lần đó.
+  string reason = 8; // Lý do của lần bấm đó: Phát hành ngay hoặc Quay lại; rỗng khi bấm Phát hành.
+  GroupRef trial_group = 9; // Nhóm thử lúc bấm; vắng khi không thử. Ngoài phạm vi thì như trên.
+  uint32 trial_hours = 10; // Thời gian thử lúc bấm.
+  google.protobuf.Timestamp clock_from = 11; // Mốc tính giờ thử; vắng khi chưa Máy nào nạp.
+  google.protobuf.Timestamp release_due_at = 12; // Lúc sớm nhất tự ra mọi Máy; vắng khi đồng hồ thử chưa chạy hoặc đang đứng.
+  string held_reason = 13; // not_loaded, load_failed, quarantine, silent, package_missing hoặc restored; rỗng khi không bị giữ.
+  google.protobuf.Timestamp held_at = 14; // Lúc bị giữ lại.
+  string paused_reason = 15; // manual hoặc restored; rỗng khi không tạm dừng.
+  google.protobuf.Timestamp paused_at = 16; // Lúc tạm dừng.
+  google.protobuf.Timestamp released_at = 17; // Lúc ra mọi Máy; vắng khi chưa.
+  string ended_reason = 18; // replaced, superseded, dropped, returned hoặc stopped; rỗng khi chưa kết thúc.
+  google.protobuf.Timestamp ended_at = 19; // Lúc kết thúc.
+  bool bad = 20; // Bị đánh dấu lỗi.
+  uint32 machines = 21; // Số Máy đang được giao bản này.
+  uint32 loaded = 22; // Trong đó đã báo đang chạy.
+  uint32 failed = 23; // Trong đó báo không nạp được.
+  uint32 silent = 24; // Trong đó chưa ổn (mục 26.4), kể cả Máy đã gỡ, cài lại hay rời nhóm thử, trừ Máy đã có người cho qua.
+  uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử, tính tới khi giữ lại; dừng đếm ở 1.000.
+  // Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
+  // giờ, hoặc không đang thử.
+  string waiting_for = 26;
+  uint32 unreviewed_failures = 27; // Số Máy nạp lỗi mà chưa ai cho qua, từ câu cuối mục 26.3. Gửi lại nguyên ở Cho đi tiếp.
+  uint32 unreviewed_files = 28; // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
+  string ended_note = 29; // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
+  uint32 not_retrying = 30; // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
+  uint32 unreviewed_lost = 31; // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+}
+
+message GetContentRolloutRequest {
+  AdminActor actor = 1; // Danh tính.
+}
+
+message GetContentRolloutResponse {
+  ContentRollout rollout = 1; // Tình hình hiện tại.
+}
+
+message ListContentReleasesRequest {
+  AdminActor actor = 1; // Danh tính.
+  int32 limit = 2; // 1–100, mặc định 50.
+  string cursor = 3; // Chép từ next_cursor của trang trước; rỗng là trang đầu.
+}
+
+message ListContentReleasesResponse {
+  repeated ContentRelease items = 1; // Mới nhất trước.
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+message ListContentLoadsRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi.
+  string release_id = 2; // Lần phát hành cần xem.
+  string state = 3; // loading, loaded, failed, silent (chưa ổn), lost (chưa ổn mà đã gỡ, cài lại hay rời nhóm, và chưa ai cho qua), hoặc quarantined (có tệp bị cách ly trong lúc thử); rỗng là tất cả.
+  int32 limit = 4; // 1–100, mặc định 50.
+  string cursor = 5; // Chép từ next_cursor của trang trước.
+}
+
+message ListContentLoadsResponse {
+  repeated ContentLoad items = 1; // Theo tên Máy.
+  string next_cursor = 2; // Rỗng khi hết.
+  uint32 outside_scope = 3; // Số Máy cùng loại ngoài phạm vi người xem; chỉ có số, không có tên.
+}
+
+// Một Máy với một lần phát hành.
+message ContentLoad {
+  string machine_id = 1; // Để mở trang Máy.
+  string hostname = 2; // Tên Máy.
+  GroupRef group = 3; // Nhóm hiện tại.
+  string state = 4; // loading, loaded, failed hoặc silent; rỗng khi chưa được phép lần nào mà chỉ có tệp bị cách ly.
+  string failure = 5; // package_invalid, storage, engine, crash, no_answer hoặc other; rỗng khi không lỗi.
+  string detail = 6; // Lời của Agent, đã làm sạch.
+  google.protobuf.Timestamp changed_at = 7; // Lúc nạp, lỗi, hoặc được phép; vắng khi Máy chưa được phép lần nào.
+  uint32 quarantined_files = 8; // Tệp của Máy này đã tính vào giới hạn 10 tệp: số lớn hơn giữa sự kiện nhận được và số Agent tự đếm.
+  bool gone = 9; // Bản cài này đã gỡ, đã được cài lại, hoặc đã rời nhóm thử.
+  uint32 crashes = 10; // ContentStatus.crashes khi Máy đang chạy đúng bản này; 0 khi đang chạy bản khác. Lớn hơn 0 thì trang ghi "vừa chết đột ngột".
+}
+
+message StartContentReleaseRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string version = 2; // Phiên bản trong kho.
+  int64 revision = 3; // ContentRollout.revision đang xem.
+  bool confirm_bad = 4; // Người bấm biết bản này từng bị đánh dấu lỗi.
+}
+
+message StartContentReleaseResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message ReleaseContentNowRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string version = 2; // Trong kho, đang thử hoặc đang bị giữ.
+  int64 revision = 3; // Như trên.
+  string reason = 4; // 10–500 ký tự, vào kiểm toán.
+  bool confirm_bad = 5; // Như trên.
+}
+
+message ReleaseContentNowResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}

@@ -766,6 +766,7 @@ type OpenSessionResponse struct {
 	CommandsWaiting      bool          `protobuf:"varint,4,opt,name=commands_waiting,json=commandsWaiting,proto3" json:"commands_waiting,omitempty"`                  // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 	PolicyWaiting        bool          `protobuf:"varint,5,opt,name=policy_waiting,json=policyWaiting,proto3" json:"policy_waiting,omitempty"`                        // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 	AcceptsUpgradeReport bool          `protobuf:"varint,6,opt,name=accepts_upgrade_report,json=acceptsUpgradeReport,proto3" json:"accepts_upgrade_report,omitempty"` // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không nâng cấp.
+	AcceptsContentLoad   bool          `protobuf:"varint,7,opt,name=accepts_content_load,json=acceptsContentLoad,proto3" json:"accepts_content_load,omitempty"`       // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không đổi bộ nhận diện.
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -838,6 +839,13 @@ func (x *OpenSessionResponse) GetPolicyWaiting() bool {
 func (x *OpenSessionResponse) GetAcceptsUpgradeReport() bool {
 	if x != nil {
 		return x.AcceptsUpgradeReport
+	}
+	return false
+}
+
+func (x *OpenSessionResponse) GetAcceptsContentLoad() bool {
+	if x != nil {
+		return x.AcceptsContentLoad
 	}
 	return false
 }
@@ -1742,7 +1750,7 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\x16uninstall_code_version\x18\r \x01(\rH\x00R\x14uninstallCodeVersion\x88\x01\x01\x12:\n" +
 	"\aupgrade\x18\x0e \x01(\v2 .edr.lab.uplink.v1.UpgradeStatusR\aupgrade\x12#\n" +
 	"\rreads_upgrade\x18\x0f \x01(\bR\freadsUpgradeB\x19\n" +
-	"\x17_uninstall_code_version\"\x8e\x02\n" +
+	"\x17_uninstall_code_version\"\xc0\x02\n" +
 	"\x13OpenSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
@@ -1750,7 +1758,8 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\breceived\x18\x03 \x03(\v2\x19.edr.lab.uplink.v1.CursorR\breceived\x12)\n" +
 	"\x10commands_waiting\x18\x04 \x01(\bR\x0fcommandsWaiting\x12%\n" +
 	"\x0epolicy_waiting\x18\x05 \x01(\bR\rpolicyWaiting\x124\n" +
-	"\x16accepts_upgrade_report\x18\x06 \x01(\bR\x14acceptsUpgradeReport\"\x92\x01\n" +
+	"\x16accepts_upgrade_report\x18\x06 \x01(\bR\x14acceptsUpgradeReport\x120\n" +
+	"\x14accepts_content_load\x18\a \x01(\bR\x12acceptsContentLoad\"\x92\x01\n" +
 	"\x19GetUninstallSecretRequest\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
 	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\"y\n" +

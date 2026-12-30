@@ -61,6 +61,10 @@ type CLIConfig struct {
 	// SupportsUpgrade: lệnh session khai nhận mục phiên bản Agent và tự nâng cấp; tắt để đóng vai Agent bản cũ, mà trang Máy ghi
 	// "Agent chưa hỗ trợ". Cần cả Commands và Policy khác off; thiếu thì phần này cũng tắt theo.
 	SupportsUpgrade bool `env:"EDR_AGENT_SIM_SUPPORTS_UPGRADE" envDefault:"true"`
+	// SupportsContent: lệnh session nhận và nạp bộ nhận diện mã độc; tắt để đóng vai Agent bản cũ, như SupportsUpgrade.
+	SupportsContent bool `env:"EDR_AGENT_SIM_SUPPORTS_CONTENT" envDefault:"true"`
+	// ContentLoadTime: công cụ quét giả nạp một bộ nhận diện trong bao lâu.
+	ContentLoadTime time.Duration `env:"EDR_AGENT_SIM_CONTENT_LOAD_TIME" envDefault:"1s"`
 	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt. Mặc định 10 phút như Agent thật; lab rút ngắn để
 	// không chờ. Phải dương.
 	TrialPeriod time.Duration `env:"EDR_AGENT_SIM_TRIAL_PERIOD" envDefault:"10m"`
@@ -73,7 +77,7 @@ type CLIConfig struct {
 	PackageKind    string `env:"EDR_AGENT_SIM_PACKAGE_KIND" envDefault:"agent"`
 	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION"`
 	// PackageKeysDir: thư mục khoá công khai kiểm chữ ký số của gói, mỗi loại gói một thư
-	// mục con; cho lệnh fetch-package và cho việc tự nâng cấp. Đóng vai khoá có sẵn trong bộ cài Agent; lab gắn cùng thư mục với Update
+	// mục con; cho lệnh fetch-package, việc tự nâng cấp và bộ nhận diện. Đóng vai khoá có sẵn trong bộ cài Agent; lab gắn cùng thư mục với Update
 	// Service.
 	PackageKeysDir string `env:"EDR_AGENT_SIM_PACKAGE_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
 	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab. Gói nằm ở
@@ -188,11 +192,13 @@ const (
 	cmdInstallState = "install-state"
 	// cmdUpgradeState: in phiên bản đang chạy và tiến độ nâng cấp trên đĩa, không nối Gateway.
 	cmdUpgradeState = "upgrade-state"
+	// cmdContentState: in bộ nhận diện đang chạy và sổ của nó trên đĩa, không nối Gateway.
+	cmdContentState = "content-state"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
 		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdPolicyLists +
 		" | " + cmdDiskPut + " | " + cmdDiskLink + " | " + cmdDiskRemove + " | " + cmdDiskList + " | " + cmdQuarantineList +
-		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdUpgradeState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdUpgradeState + " | " + cmdContentState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -264,6 +270,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdReenroll:     runReenrollCommand,
 	cmdInstallState: runInstallStateCommand,
 	cmdUpgradeState: runUpgradeStateCommand,
+	cmdContentState: runContentStateCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -317,6 +324,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         in phiên bản đang chạy và tiến độ nâng cấp trên đĩa (UpgradeState)
 //	         thành một dòng JSON; xem "Nâng cấp" dưới đây. Chạy được cả khi
 //	         lệnh session đang chạy.
+//	content-state
+//	         in bộ nhận diện đang chạy và sổ của nó trên đĩa (ContentState)
+//	         thành một dòng JSON; xem "Bộ nhận diện" dưới đây. Chạy được cả
+//	         khi lệnh session đang chạy.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -439,6 +450,22 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // late_silent, no_upgrade (programBehavior). Bản crash và late_crash làm lệnh session thoát mã 3; bật lại là việc của phía gọi,
 // như Windows bật lại dịch vụ, và lần bật thứ tư thì chạy bản cũ.
 //
+// # Bộ nhận diện (LLD 06.20 mục 24)
+//
+// Các gói và sổ nằm trong thư mục "<tệp trạng thái>-content". Lệnh session nhận bản được giao qua policy, tải các tệp đã đổi, xin
+// phép server rồi nạp; tự về bản trước khi bản đang chạy bị rút hay làm Agent chết ba lần. Mỗi việc in một dòng; version rỗng ở
+// content-running là không còn bản nào:
+//
+//	content-download version=1.1.0 files=<số tệp phải tải> downloaded=<byte> resumed=<byte> err="…"
+//	content-ask version=1.1.0 answer=proceed|refused|none no_usable=false
+//	content-running version=1.1.0
+//	content-failed version=1.1.0 failure=storage|package_invalid|engine|crash detail="…"
+//	content-crashed version=1.1.0
+//
+// Gói lab mang behavior.json để đóng vai bản hỏng: ok (mặc định), engine, hang, crash, early_crash, late_crash, crash_once, silent,
+// silent_early, quarantine:N (contentBehavior). Agent chết vì bộ nhận diện thì lệnh tự chạy lại chương trình sau vài giây, không
+// thoát.
+//
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
 //   - args:   os.Args[1:].
@@ -449,7 +476,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "not-installed" khi Máy không có Agent nào (uninstall);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
 //     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp và
-//     in thêm các dòng policy, schedule, program, upgrade ở trên);
+//     in thêm các dòng policy, schedule, program, upgrade, content ở trên);
 //     "policy-state section=scan_schedule digest=… mode=… days=… time=… day=…
 //     starts=… done=…", hoặc "policy-state none" khi chưa nhận bản nào
 //     (policy-state);
@@ -522,6 +549,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if (noPolicy || cfg.Files == FilesOff) && cfg.FilesCrashAt != "" {
 		return fmt.Errorf("EDR_AGENT_SIM_FILES_CRASH_AT = %s cần Agent có khu cách ly: EDR_AGENT_SIM_FILES khác off", cfg.FilesCrashAt)
 	}
+	if cfg.ContentLoadTime < 0 { // 0 là nạp xong ngay.
+		return fmt.Errorf("EDR_AGENT_SIM_CONTENT_LOAD_TIME = %s, không được âm", cfg.ContentLoadTime)
+	}
 	if cfg.RunTimes <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_RUN_TIMES = %d, phải dương", cfg.RunTimes)
 	}
@@ -580,6 +610,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 		first:  first,
 		stdout: stdout,
 		stdin:  os.Stdin,
+	}
+	if cfg.SupportsContent {
+		env.sim.Content = &ContentSupport{} // Để mọi lệnh có đăng ký đều ghi lại server đã cấp danh tính; lệnh session đặt lại đủ trường.
 	}
 	if args[0] == cmdSession {
 		return run(ctx, env) // Tự mở tệp trạng thái: mỗi lần nâng cấp là một lần nạp lại từ đĩa.
@@ -652,6 +685,7 @@ func runSessionProgram(ctx context.Context, env cliEnv, program *Program) error 
 		return err
 	}
 	cfg := env.sim
+	cfg.Content = nil
 	cfg.ReplyTimeout = sessionReplyTimeout
 	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
 	crash := func() { os.Exit(crashExitCode) } // Thoát thẳng, không dọn gì: đúng như tiến trình bị giết.
@@ -662,6 +696,7 @@ func runSessionProgram(ctx context.Context, env cliEnv, program *Program) error 
 		env.cfg.PolicyFail.apply(cfg.Policy)
 		cfg.Files = SimulatedFiles(env.cfg.Files, env.cfg.FilesCrashAt, crash)
 		cfg.Upgrade = env.upgradeSupport(ctx, program, out)
+		cfg.Content = env.contentSupport(ctx, out)
 	}
 	err = program.Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
 		_, err := fmt.Fprintf(out, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)

@@ -196,9 +196,18 @@ type trialWatch struct {
 	log     *slog.Logger
 	changed chan struct{} // Đánh thức run. Sức chứa 1: nhiều tin dồn lại chỉ cần xét một lần.
 
-	mu        sync.Mutex
-	state     trialRun
-	onSettled func() // Báo cho bên nâng cấp là ngăn vừa được chốt; nil khi không có ai nghe.
+	mu    sync.Mutex
+	state trialRun
+	// onSettled: những bên cần biết ngăn vừa được chốt, gọi theo thứ tự đăng ký: bên giữ bộ nhận diện rồi bên nâng cấp.
+	onSettled []func()
+}
+
+// trialPeriod trả thời gian chạy thử của cấu hình này: TrialPeriod, hoặc defaultTrialPeriod khi để 0.
+func (c Config) trialPeriod() time.Duration {
+	if c.TrialPeriod <= 0 {
+		return defaultTrialPeriod
+	}
+	return c.TrialPeriod
 }
 
 // newTrialWatch bắt đầu canh chương trình đang chạy thử.
@@ -207,13 +216,9 @@ type trialWatch struct {
 //   - program: chương trình của ngăn chưa chốt, do bộ khởi động vừa chọn.
 //   - cfg:     TrialPeriod, đồng hồ và log.
 func newTrialWatch(program *Program, cfg Config) *trialWatch {
-	period := cfg.TrialPeriod
-	if period <= 0 {
-		period = defaultTrialPeriod
-	}
 	return &trialWatch{
 		program: program, clock: cfg.clock(), log: cfg.logger(), changed: make(chan struct{}, 1),
-		state: newTrialRun(program.trial, period, cfg.clock().Now()),
+		state: newTrialRun(program.trial, cfg.trialPeriod(), cfg.clock().Now()),
 	}
 }
 
@@ -265,13 +270,14 @@ func (w *trialWatch) refused() bool {
 	return true
 }
 
-// notify đặt hàm được gọi ngay sau khi ngăn được chốt. Gọi trước run.
+// notify thêm một hàm được gọi ngay sau khi ngăn được chốt, từ goroutine của run và không giữ khoá nào của bên canh. Gọi trước
+// lần chốt, tức trước khi mở phiên đầu tiên.
 func (w *trialWatch) notify(settled func()) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
-	w.onSettled = settled
+	w.onSettled = append(w.onSettled, settled)
 	w.mu.Unlock()
 }
 
@@ -321,8 +327,8 @@ func (w *trialWatch) check(ctx context.Context) (sign trialSign, settled bool, w
 	w.mu.Lock()
 	onSettled := w.onSettled
 	w.mu.Unlock()
-	if onSettled != nil {
-		onSettled()
+	for _, settled := range onSettled {
+		settled()
 	}
 	return signNone, true, 0
 }

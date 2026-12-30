@@ -14,6 +14,7 @@ import {
   packageStoreSchema, packageUsesText, removeErrorText, rulesOverdueText, sizeText, uploadPackageText, uploadResultText,
   type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
 } from "../packages/contracts";
+import { useContentRollout } from "../packages/content-rollout";
 import { PackageImport } from "../packages/import";
 import { RemovePackageDialog } from "../packages/remove";
 import { RuleProblems } from "../rules/packages/problems";
@@ -171,11 +172,13 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload, upgrades
   }, [notice]);
   const label = packageKindLabels[kind];
   const rules = kind === "rules";
+  // Bộ nhận diện còn được phát hành tới Máy từ chính bảng này (06.20 mục 33).
+  const content = useContentRollout(kind === "content", canWrite, setNotice);
   // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất. Ngược lại, chỉ hai loại kia được
   // Agent Management dùng. Gói Agent còn có số Máy đã lên và đang lỗi (06.21 mục 15).
   const agent = kind === "agent";
   const columns = [...(rules ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng",
-    ...(rules ? [] : ["Đang dùng"]), ...(agent ? ["Đã lên", "Lỗi"] : []), "Thao tác"];
+    ...(kind === "content" ? content.columns : rules ? [] : ["Đang dùng"]), ...(agent ? ["Đã lên", "Lỗi"] : []), "Thao tác"];
   const upgradeOf = (version: string) => upgrades.find((row) => row.version === version);
   // Phiên bản đang ngừng mà gói không còn trong kho vẫn có một dòng, để còn chỗ cho chạy tiếp và xem Máy lỗi.
   const orphans = upgrades.filter((row) => row.halt && !packages.some((item) => item.version === row.version));
@@ -186,6 +189,7 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload, upgrades
     {keyNotices(kind, keys).map((text) => <Notice key={text} text={text} />)}
     {overdue && <Notice text={overdue} />}
     {notice && <FormNotice>{notice}</FormNotice>}
+    {content.status}
     {packages.length === 0 && orphans.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có gói loại này.</p>
       : <DetailTable label={`Danh sách ${label}`} columns={columns} rows={[...packages.map((item) => ({
         key: item.id,
@@ -194,9 +198,10 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload, upgrades
           item.version, <Time value={item.released_at} />, sizeText(item.total_bytes), item.imported_by_name,
           <Time value={item.imported_at} />,
           <><StateText item={item} />{upgradeOf(item.version)?.halt && <span className="mt-1 block"><HaltedBadge /></span>}</>,
-          ...(rules ? [] : [packageUsesText(item)]),
+          ...(kind === "content" ? content.cells(item) : rules ? [] : [packageUsesText(item)]),
           ...(agent ? upgradeCountCells(upgradeOf(item.version)) : []),
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {kind === "content" && content.actions(item)}
             <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>
             {canRemove(canWrite, item) && item.state !== "removing" && <Button variant="outline" aria-label={`Xoá ${uploadPackageText(item)}`}
               onClick={() => { setNotice(""); setRemoving(item); }}>Xoá</Button>}
@@ -213,6 +218,7 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload, upgrades
     {viewed && <VersionDialog row={viewed} reload={reloadUpgrades} onClose={() => setViewing(null)} />}
     {open && <PackageDialog item={open} trusted={keys?.key_ids ?? []} onClose={() => setOpen(null)}
       upgrade={agent ? upgradeOf(open.version) : undefined} reloadUpgrades={reloadUpgrades} />}
+    {content.dialogs}
     {removing && <RemovePackageDialog item={removing} reload={reload} onClose={() => setRemoving(null)}
       onDone={(message) => { setRemoving(null); setNotice(message); void reload(); }} />}
   </section>;

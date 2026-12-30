@@ -55,12 +55,15 @@ type sessionServer struct {
 	// upgrades: client của đường nâng cấp Agent, cùng kết nối với am; chỉ gọi
 	// ReportUpgrade (answerUpgradeReport).
 	upgrades amv1.AgentUpgradeServiceClient
+	// contents: client của đường phát hành bộ nhận diện, cùng kết nối với am; chỉ gọi RequestContentLoad
+	// (answerContentLoad).
+	contents amv1.AgentContentServiceClient
 	// heartbeat: chu kỳ heartbeat báo cho agent trong HelloResult; Gateway
 	// đóng phiên sau missedHeartbeats chu kỳ không nhận frame nào.
 	heartbeat time.Duration
 	// amTimeout: hạn chờ mỗi lời gọi tới Agent Management của phiên:
 	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands,
-	// FetchPolicy, ReportPolicy, ReportUpgrade và các RPC mã gỡ (Options.AgentManagementTimeout).
+	// FetchPolicy, ReportPolicy, ReportUpgrade, RequestContentLoad và các RPC mã gỡ (Options.AgentManagementTimeout).
 	// Thiếu thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent Management
 	// treo. Riêng đường lệnh và policy quá hạn chỉ ghi log, lần đối chiếu sau hỏi
 	// lại (deliverCommands, deliverPolicy).
@@ -107,6 +110,10 @@ type sessionServer struct {
 	// bộ đếm là edr_agent_gateway_upgrade_report_throttled_total.
 	upgradeReportLimit     *agentLimiter
 	upgradeReportThrottled prometheus.Counter
+	// contentLoadLimit, contentLoadThrottled: như trên, cho ContentLoadRequest (06.20 mục 25.1); bộ đếm là
+	// edr_agent_gateway_content_load_throttled_total.
+	contentLoadLimit     *agentLimiter
+	contentLoadThrottled prometheus.Counter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
 	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
@@ -319,6 +326,8 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		// Agent chỉ hỏi về nâng cấp khi thấy trường này. Chép của Agent Management: bản cũ không có
 		// ReportUpgrade nên để vắng, và Agent giữ bản đang chạy (06.21 mục 12.5).
 		AcceptsUpgradeReport: opened.GetAcceptsUpgradeReport(),
+		// Như trên, cho ContentLoadRequest: vắng thì Agent biết server chưa trả lời lời xin nạp, và xử theo mục 25.4 của 06.20.
+		AcceptsContentLoad: opened.GetAcceptsContentLoad(),
 	}}}); err != nil {
 		// Gửi HelloResult lỗi thì offer không bao giờ được truyền: xoá bí mật
 		// khỏi bộ nhớ như mọi nhánh thoát khác sau khi đã nhận offer.
@@ -462,6 +471,10 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			}
 		case *uplinkv1.AgentFrame_UpgradeReport:
 			if err := s.answerUpgradeReport(ctx, stream, ref, body.UpgradeReport, log); err != nil {
+				return err
+			}
+		case *uplinkv1.AgentFrame_ContentLoadRequest:
+			if err := s.answerContentLoad(ctx, stream, ref, body.ContentLoadRequest, log); err != nil {
 				return err
 			}
 		default:

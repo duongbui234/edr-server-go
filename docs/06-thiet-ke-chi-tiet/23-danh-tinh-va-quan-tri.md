@@ -160,6 +160,8 @@
 
 **Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán)): thêm tuyến Máy lỗi theo phiên bản với `packages.read`, Cho chạy tiếp và mở khoá nâng cấp với `packages.write`; `GET /agent-versions` trả thêm số Máy, việc ngừng và khoá. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến nâng cấp mà các dòng của ticket 08, 09, 12 và dòng về 06.21 mục 10.1 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
 
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 25.3 và 31](20-update-service.md#31-quyền-và-kiểm-toán)): thêm năm tuyến phát hành bộ nhận diện với `packages.read` và `packages.write`; `GET /machines` và `GET /machines/{machine_id}` trả thêm `content`, danh sách lọc được theo `content_state`. Quyền không đổi. Hai hành động kiểm toán mới `content.release` và `content.release_now`, `object_type` là `content_release`. Sửa theo: mục 3 (Phần bổ sung Phase 6). Chưa sửa theo: OpenAPI nháp; các tuyến của nhóm thử, tạm dừng và quay lại (ticket 17 tới 19).
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1164,6 +1166,11 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `GET /rule-packages/{package_id}/preview` | `packages.read` | Luật nào thêm, đổi, bỏ, luật nào hết chỗ, và `preview_token` để áp dụng đúng bản đã xem. Không ghi gì. Mỗi người một lượt một lúc, lượt thứ hai nhận 429. |
 | `POST /rule-packages/{package_id}/apply` | `packages.write` | Áp dụng bản đã xem trước, thân `{preview_token}`. Tất cả hoặc không gì cả. Luật đã đổi từ lúc xem thì 409 và phải xem lại. Mã lỗi ở [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán). |
 | `POST /rule-packages/{package_id}/remove` | `packages.write` | Gỡ một gói, thân `{expected_state}` là tình trạng người bấm đang thấy (`pending`, `rejected`, `applied`). Trả `{paused}`, số luật vừa Tạm dừng. Gói đã đổi tình trạng thì 409. |
+| `GET /content-rollout` | `packages.read` | Bản bộ nhận diện đang phát hành, bản trước, bản đang thử, số Máy được giao, đã nạp và lỗi, và `revision` mà mọi thao tác ghi phải gửi lại. Không nhận tham số nào. |
+| `GET /content-releases` | `packages.read` | Lịch sử phát hành, mới nhất trước, phân trang bằng `cursor`. |
+| `GET /content-releases/{release_id}/machines` | `packages.read` | Máy của một lần phát hành, lọc bằng `state`. Tên Máy chỉ trong phạm vi nhóm, ngoài phạm vi chỉ có số. |
+| `POST /content-rollout/release` | `packages.write` | Phát hành một phiên bản trong kho, thân `{version, revision, confirm_bad}`. Mã lỗi ở [06.20 mục 25.3](20-update-service.md#253-rest). |
+| `POST /content-rollout/release-now` | `packages.write` | Như trên, thêm `reason` dài 10 tới 500 ký tự. |
 | `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
