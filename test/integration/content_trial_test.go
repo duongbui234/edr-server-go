@@ -189,6 +189,31 @@ func TestContentTrialReleasesOnItsOwn(t *testing.T) {
 	l.requireNoErrors()
 }
 
+// Phát hành ngay chính bản đang thử (ca 99): mọi Máy nạp được, và lịch sử ghi người bấm lần này cùng lý do, không phải người đã
+// đưa bản vào nhóm thử. Lý do cũng nằm trong kiểm toán.
+func TestContentTrialReleasedNowByAnotherPerson(t *testing.T) {
+	l := startTrialLab(t)
+	require.NoError(t, l.tryStart("2.0.0", false)) // Do "lan" bấm.
+	tester, outside := l.contentAgents(l.trialGroup, 1)[0], l.contentAgents(l.otherGroup, 1)[0]
+	actor := commandActor("administrator")
+	actor.Username = "minh"
+	_, err := l.content.ReleaseContentNow(t.Context(), &am.ReleaseContentNowRequest{
+		Actor: actor, Version: "2.0.0", Revision: l.rollout().GetRevision(), Reason: releaseReason})
+	require.NoError(t, err)
+	l.requireReleased("2.0.0")
+	for _, a := range []*contentAgent{tester, outside} {
+		require.True(t, a.askTarget(run(1)))
+	}
+	history, err := l.content.ListContentReleases(t.Context(), &am.ListContentReleasesRequest{Actor: commandActor("read_only")})
+	require.NoError(t, err)
+	got := history.GetItems()[0]
+	require.Equal(t, []string{"2.0.0", contract.ContentOriginReleaseNow, "minh", releaseReason},
+		[]string{got.GetVersion(), got.GetOrigin(), got.GetStartedByName(), got.GetReason()})
+	audits := l.contentAudits(actor)
+	require.Len(t, audits, 1)
+	require.Contains(t, audits[0].Details, releaseReason)
+}
+
 // Phát hành bản khác khi đang thử thì bản mới thay chỗ và tính giờ lại. Giờ thử chỉ tính từ tin của lần bấm này.
 func TestContentTrialClockRestartsAndIgnoresOldNews(t *testing.T) {
 	l := startTrialLab(t)
