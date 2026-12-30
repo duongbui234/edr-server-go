@@ -962,7 +962,7 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | [04.3](../03-kien-truc-backend.md) | Mục 9.12 bước 2, 11.5, 12.2; dòng Hiện trạng của mục 9.14 và mục 18 khi có mã |
 | [GLOSSARY](../../GLOSSARY.md) | Thêm **Mốc đánh giá Máy**; **Số liệu theo ngày** nói rõ số riêng và đường đi |
 | `scripts/proto-sync.sh` | Khối `machine_compliance.proto` của mục 9.1 |
-| Ticket 26–29 | Yêu cầu mới ở mục 16 |
+| Ticket 26–30 | Bảng thứ hai ở mục 16 |
 
 ## 16. Thứ tự làm
 
@@ -974,6 +974,16 @@ Mọi bài SQL chạy trên PostgreSQL 16 thật, bằng role runtime. Cột "Đ
 | 4 | Hai bảng số liệu, vòng ghi, xu hướng | 29 |
 
 Bước 4 không phụ thuộc bước 3. Làm sớm thì có số liệu sớm: ngày nào chưa ghi là mất hẳn.
+
+Yêu cầu của ticket đổi theo LLD này, sửa khi duyệt:
+
+| Ticket | Đổi gì |
+| --- | --- |
+| 26 | Tiêu chí bộ nhận diện dùng câu ở mục 3.3 và đếm từ `lag.since` (Đ3, nếu người dùng đồng ý), không từ `ref.effective_from`. Thêm bộ lọc `compliance`, `rule`, `agent_version`, `upgrade_state=none`. Trang Máy chọn trang trước, đánh giá sau (mục 7). `SET LOCAL jit = off` |
+| 27 | Thêm bộ đếm hai chỗ và trần theo người (mục 13), 503 `DASHBOARD_BUSY` |
+| 28 | Thêm bộ lọc `object_type`, `object`; trang Cảnh báo bung nhóm ở Alert Management; trần 100.000 cảnh báo có ghi rõ trên khối |
+| 29 | "Ghi cả số riêng và số gồm nhóm con" thành "ghi số riêng kèm đường đi của nhóm; đọc ra được cả hai số" (Đ4). Thêm ca đồng hồ nhảy tới và lùi về (mục 5.3) |
+| 30 | Báo cáo đọc xu hướng bằng câu ở mục 5.4 và danh sách Máy bằng chuỗi mục 3.2; còn việc mở 4 |
 
 ## 17. Việc còn mở
 

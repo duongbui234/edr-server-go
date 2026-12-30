@@ -6,13 +6,15 @@
 
 **Status:** ready-for-agent
 
-- [ ] Có đúng một chỗ định nghĩa sáu tiêu chí, dùng cho dashboard, bộ lọc, số liệu theo ngày và báo cáo.
-- [ ] Có câu đếm chạy thử trên 10.000 Máy và 1 triệu cảnh báo, kèm số đo.
-- [ ] Có cách ghi số liệu 03:00 đúng một lần khi nhiều tiến trình, khi service dừng, khi đồng hồ lùi (phần còn lại của điểm (j)).
-- [ ] Có bảng: mỗi con số dẫn tới danh sách nào, với bộ lọc nào.
+- [x] Có đúng một chỗ định nghĩa sáu tiêu chí, dùng cho dashboard, bộ lọc, số liệu theo ngày và báo cáo.
+- [x] Có câu đếm chạy thử trên 10.000 Máy và 1 triệu cảnh báo, kèm số đo.
+- [x] Có cách ghi số liệu 03:00 đúng một lần khi nhiều tiến trình, khi service dừng, khi đồng hồ lùi (phần còn lại của điểm (j)).
+- [x] Có bảng: mỗi con số dẫn tới danh sách nào, với bộ lọc nào.
 - [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
 - [ ] LLD đã duyệt. Ticket 26–29 sửa lại nếu LLD đổi yêu cầu.
 
 **Đầu vào từ ticket 15, đã duyệt (tự duyệt, 30/12/2026).** Bộ nhận diện của từng Máy đọc bằng một câu ở [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 28; lớp bảo vệ đọc theo bảng ở [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ) mục 24. Không viết lại phép so ở chỗ khác.
 
-- [ ] Xét việc phát hành bộ nhận diện mỗi ngày làm mốc 3 ngày dời mỗi ngày (06.20 việc mở 8).
+- [x] Xét việc phát hành bộ nhận diện mỗi ngày làm mốc 3 ngày dời mỗi ngày (06.20 việc mở 8).
+
+**Ghi chú 30/12/2026.** Bản nháp xong bước 1–3: [LLD 9.14](../../../docs/06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Còn review độc lập, câu trả lời của người dùng cho Đ3 (06.20 việc mở 8), rồi mới duyệt.
