@@ -429,32 +429,12 @@ func TestContentTrialMachinesThatLeft(t *testing.T) {
 	l.requireReleased("2.0.0")
 }
 
-// Những điều chặn việc tự ra ngay cả khi Máy đều khoẻ và đã đủ giờ: một Máy nạp lỗi, quá 10 tệp bị cách ly, Máy thử đã thấy một
-// dấu mà database không có, và gói không còn trong kho. Việc giữ lại và báo người là phiếu 18.
-func TestContentTrialBlockers(t *testing.T) {
+// Đúng 10 tệp bị cách ly chưa phải là quá: bản vẫn tự ra. Các lý do chặn bản lại nằm ở TestContentTrialIsHeld.
+func TestContentTrialTenQuarantinedFilesDoNotBlock(t *testing.T) {
 	l := startTrialLab(t)
 	l.tried("2.0.0", 6)
 	l.elapse(4*time.Hour + time.Minute)
-	blocked := func(name, block, undo string) {
-		t.Helper()
-		l.exec(block)
-		l.sweep()
-		require.Equal(t, []string{"2.0.0", "1.0.0", ""}, l.stages(), name)
-		l.exec(undo)
-	}
-	one := `(SELECT agent_id FROM content_load ORDER BY agent_id LIMIT 1)`
-	blocked("nạp lỗi", `UPDATE content_load SET state = 'failed', failure = 'engine', failed_at = statement_timestamp() WHERE agent_id = `+one,
-		`UPDATE content_load SET state = 'loaded', failure = NULL, failed_at = NULL`)
-	blocked("11 tệp bị cách ly", `UPDATE content_load SET quarantined = 11 WHERE agent_id = `+one, `UPDATE content_load SET quarantined = 0`)
-	blocked("database về bản cũ", `UPDATE agent_status_report SET content_seen = (SELECT last_mark + 1 FROM content_rollout) WHERE agent_id = `+one,
-		`UPDATE agent_status_report SET content_seen = content_mark`)
-	l.exec(`CREATE TABLE kept AS SELECT * FROM package_catalog WHERE version = '2.0.0'`)
-	l.exec(`DELETE FROM package_catalog WHERE version = '2.0.0'`)
-	l.sweep()
-	require.Equal(t, []string{"2.0.0", "1.0.0", ""}, l.stages(), "gói mất khỏi kho")
-	require.Equal(t, contract.ContentWaitingPackage, l.rollout().GetTrial().GetWaitingFor())
-	l.exec(`INSERT INTO package_catalog SELECT * FROM kept`)
-	l.exec(`UPDATE content_load SET quarantined = 10 WHERE agent_id = ` + one) // 10 tệp chưa phải là quá.
+	l.exec(`UPDATE content_load SET quarantined = 10 WHERE agent_id = (SELECT agent_id FROM content_load ORDER BY agent_id LIMIT 1)`)
 	l.sweep()
 	l.requireReleased("2.0.0")
 }

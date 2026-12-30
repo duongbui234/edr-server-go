@@ -353,6 +353,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() { // Lượt quét đưa bản đang thử ra mọi Máy (06.20 mục 26.4).
 		NewContentSweeper(db, time.Now, rt.Log, contentMetrics, recorder, policyNotices, cfg.ContentJitter).Run(workerCtx)
 	})
+	workers.Go(func() { // Cảnh báo giữ lại và nhắc nhập bộ nhận diện (06.20 mục 30).
+		NewContentAlertPublisher(db, producer, rt.Log, unsendable).Run(workerCtx)
+	})
 	workers.Go(func() { NewSecretRotationCounter(db, time.Now, rt.Log, uninstallMetrics).Run(workerCtx) })
 	workers.Go(func() {
 		policyNotices.Run(workerCtx) // Bỏ ngay phần chưa phát khi huỷ, nên không kéo dài quá trình tắt.

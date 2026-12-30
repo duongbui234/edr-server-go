@@ -27,10 +27,18 @@ const auditRolloutObject = "content_rollout"
 // tốt lên. Đây là định nghĩa duy nhất của "chưa ổn".
 const contentTrialMachinesSQL = `
 	SELECT x.agent_id, x.unsure, x.unsure AND x.gone AS lost, -- lost: chưa ổn, mà cũng không chờ được tin gì nữa.
+	       x.content_at, -- Cho dòng Máy trên trang: "Không báo về từ …".
+	       CASE WHEN NOT x.unsure THEN '' -- why: vì sao chưa ổn, cho trang; vướng nhiều điều thì lấy điều đầu tiên. Không tham gia kết luận.
+	            WHEN x.content_at IS NULL OR x.content_at < $1::timestamptz - interval '5 minutes' THEN 'silent'
+	            WHEN x.content_crashes > 0 THEN 'crashed'
+	            WHEN NOT x.running THEN 'not_running'
+	            WHEN x.content_at >= x.content_steady_from + interval '10 minutes' AND $1::timestamptz < x.allowed_at + interval '30 minutes' THEN 'just_allowed'
+	            ELSE 'reconnected' END AS why,
 	       x.gone AND x.written_off_at IS NOT NULL AND NOT (x.running AND x.content_at > x.written_off_at) AS written_off, -- Người đã biết và cho qua. Sau đó nó lại báo đang chạy bản này thì xét lại.
 	       NOT x.unsure AND x.present AS healthy -- Không vướng điều nào dưới đây, và là bản cài còn dùng.
 	FROM (
-		SELECT l.agent_id, l.written_off_at, s.content_at,
+		SELECT l.agent_id, l.written_off_at, s.content_at, s.content_crashes, s.content_steady_from,
+		       GREATEST(l.asked_at, l.loaded_at) AS allowed_at,
 		       s.content_version IS NOT DISTINCT FROM ctr.version AS running,
 		       a.lifecycle IN ('active', 'lost') AS present, -- Bản cài còn dùng.
 		       a.lifecycle NOT IN ('active', 'lost') OR ctg.group_id IS NULL AS gone, -- Đã gỡ, đã cài lại, hoặc đã rời nhóm thử.
@@ -51,25 +59,46 @@ const contentTrialFactsSQL = `
 	       count(*) FILTER (WHERE lost) AS lost
 	FROM (` + contentTrialMachinesSQL + `) t WHERE NOT (lost AND written_off)`
 
-// contentTrialFreshSQL đếm những gì chưa ai cho qua ở bản đang thử (06.20 mục 26.3): Máy báo nạp lỗi, và tệp bị cách ly. Không
-// lọc theo vòng đời: Máy đã báo lỗi rồi mới bị gỡ thì lỗi đó vẫn là chuyện của bản này.
+// contentTrialUnreviewedSQL là định nghĩa duy nhất của "chưa ai cho qua" ở bản đang thử (06.20 mục 26.3), mỗi Máy một dòng. Kết
+// luận, con số trên trang và nút Cho đi tiếp đều đọc từ đây. Không lọc theo vòng đời: Máy đã báo lỗi rồi mới bị gỡ thì lỗi đó
+// vẫn là chuyện của bản này.
+const contentTrialUnreviewedSQL = `
+	SELECT agent_id, l.failed_at IS NOT NULL AND NOT l.acknowledged AS new_failure, l.failed_at,
+	       -- Tệp cách ly có hai nguồn: sự kiện cách ly, và số Agent tự đếm trong Status. Lấy nguồn lớn hơn chứ không cộng.
+	       GREATEST(0, GREATEST(f.n, l.quarantined) - GREATEST(f.ok, l.quarantined_ok)) AS new_files, l.quarantined
+	FROM (SELECT agent_id, count(*) AS n, count(*) FILTER (WHERE acknowledged) AS ok FROM content_trial_file
+	      WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial') GROUP BY agent_id) f
+	FULL JOIN (SELECT agent_id, failed_at, acknowledged, quarantined, quarantined_ok FROM content_load
+	      WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')) l USING (agent_id)`
+
+// contentTrialFreshSQL đếm những gì chưa ai cho qua ở bản đang thử.
 const contentTrialFreshSQL = `
-	SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files FROM (
-		SELECT l.failed_at IS NOT NULL AND NOT l.acknowledged AS new_failure,
-		       -- Tệp cách ly có hai nguồn: sự kiện cách ly, và số Agent tự đếm trong Status. Lấy nguồn lớn hơn chứ không cộng.
-		       GREATEST(0, GREATEST(f.n, l.quarantined) - GREATEST(f.ok, l.quarantined_ok)) AS new_files
-		FROM (SELECT agent_id, count(*) AS n, count(*) FILTER (WHERE acknowledged) AS ok FROM content_trial_file
-		      WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial') GROUP BY agent_id) f
-		FULL JOIN (SELECT agent_id, failed_at, acknowledged, quarantined, quarantined_ok FROM content_load
-		      WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')) l USING (agent_id)
-	) n`
+	SELECT count(*) FILTER (WHERE new_failure) AS failures, COALESCE(sum(new_files), 0) AS files
+	FROM (` + contentTrialUnreviewedSQL + `) n`
 
 // contentTrialReadySQL là điều kiện về Máy để tự ra (Q39): có ít nhất một Máy thử khoẻ, và số Máy chưa ổn dưới 2 hoặc không quá
 // 20%. Câu dùng nó đặt tên kết quả của contentTrialFactsSQL là f.
 const contentTrialReadySQL = `f.healthy > 0 AND NOT (f.unsure >= 2 AND f.unsure * 5 > f.total)`
 
-// fillContentTrial điền vào item, lần phát hành đang thử, số Máy chưa ổn, những gì chưa ai cho qua, và đang chờ gì khi đã đủ
-// giờ thử mà chưa ra (06.20 mục 25.2). db là ảnh chụp hoặc giao dịch đang đọc item. Trả lỗi database.
+// contentTrialCountsSQL đếm Máy của nhóm thử, kể cả khi bản đang thử bị giữ hay tạm dừng: lúc đó server không giao nó cho ai nên
+// phép đếm chung (contentReleaseJoin) ra 0, mà trang và hộp Cho đi tiếp vẫn phải biết bao nhiêu Máy đang chạy nó. Kèm số tệp bị
+// cách ly trong lúc thử, dừng ở $1. Theo thứ tự: machines, loaded, failed, not_retrying, quarantined_files.
+const contentTrialCountsSQL = `
+	SELECT count(*), count(*) FILTER (WHERE cs.content_version = ctr.version),
+	       count(*) FILTER (WHERE cl.state = 'failed' AND cs.content_version IS DISTINCT FROM ctr.version),
+	       count(*) FILTER (WHERE cl.state = 'failed' AND cs.content_version IS DISTINCT FROM ctr.version AND cl.failure IN ('crash', 'no_answer')),
+	       (SELECT LEAST($1::bigint, COALESCE(sum(GREATEST(f.n, l.quarantined)), 0))
+	        FROM (SELECT agent_id, count(*) AS n FROM content_trial_file
+	              WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial') GROUP BY agent_id) f
+	        FULL JOIN (SELECT agent_id, quarantined FROM content_load
+	              WHERE release_id = (SELECT release_id FROM content_release WHERE stage = 'trial')) l USING (agent_id))
+	FROM agent a` + contentTargetJoin + `
+	LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id
+	LEFT JOIN content_load cl ON cl.release_id = ctr.release_id AND cl.agent_id = a.agent_id
+	WHERE a.lifecycle IN ('active', 'lost') AND ctg.group_id IS NOT NULL`
+
+// fillContentTrial điền vào item, lần phát hành đang thử, số Máy của nhóm thử, số Máy chưa ổn, những gì chưa ai cho qua, và đang
+// chờ gì khi đã đủ giờ thử mà chưa ra (06.20 mục 25.2). db là ảnh chụp hoặc giao dịch đang đọc item. Trả lỗi database.
 func fillContentTrial(ctx context.Context, db treeReader, item *am.ContentRelease) error {
 	var now sql.NullTime
 	if err := db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
@@ -90,6 +119,10 @@ func fillContentTrial(ctx context.Context, db treeReader, item *am.ContentReleas
 		return fmt.Errorf("đếm Máy thử của bản đang thử: %w", err)
 	}
 	item.WaitingFor = waiting
+	if err := db.QueryRowContext(ctx, contentTrialCountsSQL, contract.MaxTrialQuarantineFiles).
+		Scan(&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying, &item.QuarantinedFiles); err != nil {
+		return fmt.Errorf("đếm Máy của nhóm thử: %w", err)
+	}
 	return nil
 }
 

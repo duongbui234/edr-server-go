@@ -1,6 +1,9 @@
 package agentmanagementcontract
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Phát hành bộ nhận diện mã độc (06.20 mục 20 trở đi). Agent Management quyết và ghi, API Gateway và Console dùng lại đúng
 // các chữ, đường dẫn và mã lỗi ở đây.
@@ -13,6 +16,8 @@ const (
 	ContentTrialPath           = ContentRolloutPath + "/trial"                  // Chọn nhóm thử và số giờ thử.
 	ContentReleasesPath        = "/api/v1/content-releases"                     // Mọi lần phát hành, mới nhất trước.
 	ContentReleaseMachinesPath = ContentReleasesPath + "/{release_id}/machines" // Máy đã được phép nạp một lần phát hành.
+	ContinueContentPath        = ContentReleasesPath + "/{release_id}/continue" // Nút Cho đi tiếp ở bản đang thử bị giữ.
+	DropContentPath            = ContentReleasesPath + "/{release_id}/drop"     // Nút Bỏ bản này ở bản đang thử.
 )
 
 // Trạng thái bộ nhận diện của một Máy so với bản đang phát hành (06.20 mục 28): MachineContent.state, bộ lọc content_state và
@@ -71,9 +76,35 @@ const (
 	ContentWaitingPackage  = "package"  // Gói không còn trong kho đúng nội dung đang thử.
 )
 
-// ContentLoadStates là mọi giá trị nhận được ở bộ lọc state. Máy chưa ổn, Máy đã rời nhóm thử và Máy có tệp bị cách ly
-// chỉ có nghĩa với bản đang thử bị giữ lại, nên việc giữ lại bản bất thường (phiếu Phase 6 số 18) thêm chúng vào đây.
-var ContentLoadStates = []string{ContentLoadLoading, ContentLoadLoaded, ContentLoadFailed}
+// ContentLoadStates là các giá trị của bộ lọc ListContentLoads.state (06.20 mục 25.2). Ba giá trị đầu là cột content_load.state;
+// silent và lost chỉ có Máy của bản đang thử, quarantined là Máy có tệp bị cách ly trong lúc thử.
+var ContentLoadStates = []string{ContentLoadLoading, ContentLoadLoaded, ContentLoadFailed, ContentLoadSilent, ContentLoadLost, ContentLoadQuarantined}
+
+// Bộ lọc của ListContentLoads không phải cột content_load.state. ContentLoadSilent còn là ContentLoad.state của một Máy thử chưa ổn.
+const (
+	ContentLoadSilent      = "silent"      // Máy thử chưa ổn (mục 26.4).
+	ContentLoadLost        = "lost"        // Chưa ổn mà đã gỡ, cài lại hay rời nhóm thử, và chưa ai cho qua.
+	ContentLoadQuarantined = "quarantined" // Có tệp bị cách ly trong lúc thử.
+)
+
+// Vì sao một Máy thử chưa ổn (ContentLoad.unsure_reason), theo thứ tự ưu tiên khi vướng nhiều điều.
+const (
+	ContentUnsureSilent      = "silent"       // 5 phút nay không có Status, hoặc chưa từng báo.
+	ContentUnsureCrashed     = "crashed"      // Đã chết đột ngột vì bản này, chưa chạy yên đủ 8 giờ.
+	ContentUnsureNotRunning  = "not_running"  // Được phép nạp mà đang chạy bản khác.
+	ContentUnsureReconnected = "reconnected"  // Vừa nối lại, chưa báo đều đủ 10 phút.
+	ContentUnsureJustAllowed = "just_allowed" // Vừa được phép hay vừa nạp, chưa đủ 30 phút.
+)
+
+// Lý do một bản đang thử bị giữ lại: cột held_reason và ContentRelease.held_reason (06.20 mục 26.4).
+const (
+	ContentHeldNotLoaded      = "not_loaded"      // Sau 24 giờ chưa Máy thử nào nạp.
+	ContentHeldLoadFailed     = "load_failed"     // Có Máy nạp lỗi.
+	ContentHeldQuarantine     = "quarantine"      // Quá 10 tệp bị cách ly trong lúc thử.
+	ContentHeldSilent         = "silent"          // Đợi thêm 24 giờ sau giờ thử mà chưa đủ Máy thử ổn.
+	ContentHeldPackageMissing = "package_missing" // Đợi thêm 24 giờ mà gói vẫn không còn trong kho.
+	ContentHeldRestored       = "restored"        // Máy thử đã thấy dấu mà database không có: vừa khôi phục.
+)
 
 // Reason của FAILED_PRECONDITION ở các thao tác phát hành; API Gateway trả 409 với đúng mã này.
 const (
@@ -83,6 +114,7 @@ const (
 	ReleaseMarkedBad   = "RELEASE_MARKED_BAD"  // Lần phát hành gần nhất của bản này bị đánh dấu lỗi; bấm lại với confirm_bad.
 	TrialGroupGone     = "TRIAL_GROUP_GONE"    // Nhóm thử đã chọn vừa bị xoá.
 	TrialGroupInUse    = "TRIAL_GROUP_IN_USE"  // Xoá một nhóm đang là nhóm thử.
+	ReleaseEnded       = "RELEASE_ENDED"       // Lần phát hành người bấm đang xem không còn ở trạng thái nhận được nút này.
 )
 
 // Hành động kiểm toán của phần này (06.20 mục 31).
@@ -91,15 +123,21 @@ const (
 	ContentReleaseNowAction = "content.release_now"    // Bấm Phát hành ngay.
 	ContentTrialAction      = "content.trial_settings" // Chọn nhóm thử và số giờ thử.
 	ContentAutoRelease      = "content.auto_release"   // Lượt quét tự đưa bản đang thử ra mọi Máy.
+	ContentHoldAction       = "content.hold"           // Lượt quét giữ bản đang thử lại.
+	ContentContinueAction   = "content.continue"       // Bấm Cho đi tiếp.
+	ContentDropAction       = "content.drop"           // Bấm Bỏ bản này.
 )
 
 // Giới hạn của phần này. Đều nằm trong mã, không thành biến cấu hình (06.20 mục 35).
 const (
-	MinContentReason  = 10 // Số ký tự ít nhất của lý do Phát hành ngay; nhiều nhất là MaxLifecycleReason.
-	MaxWithdrawals    = 16 // Số lệnh rút tối đa trong nội dung gửi một Agent (06.20 mục 23.3).
-	ContentRunIDBytes = 16 // Độ dài ContentLoadRequest.run_id.
-	MinTrialHours     = 1  // Số giờ thử ít nhất (Q21); bảng content_rollout cũng chặn.
-	MaxTrialHours     = 72 // Số giờ thử nhiều nhất.
+	MinContentReason  = 10  // Số ký tự ít nhất của lý do Phát hành ngay; nhiều nhất là MaxLifecycleReason.
+	MaxWithdrawals    = 16  // Số lệnh rút tối đa trong nội dung gửi một Agent (06.20 mục 23.3).
+	ContentRunIDBytes = 16  // Độ dài ContentLoadRequest.run_id.
+	MinTrialHours     = 1   // Số giờ thử ít nhất (Q21); bảng content_rollout cũng chặn.
+	MaxTrialHours     = 72  // Số giờ thử nhiều nhất.
+	MaxContentNote    = 500 // Số ký tự nhiều nhất của lời để lại khi Bỏ; bảng content_release cũng chặn.
+	// MaxTrialQuarantineFiles là trần số tệp chưa ai cho qua ghi cho một bản đang thử, và trần số hiện trên trang (Đ21).
+	MaxTrialQuarantineFiles = 1000
 )
 
 // CleanContentReason bỏ khoảng trắng hai đầu và kiểm lý do Phát hành ngay là một dòng 10–500 ký tự, không có ký tự điều
@@ -112,4 +150,19 @@ func CleanContentReason(raw string) (string, bool) {
 		return "", false
 	}
 	return reason, true
+}
+
+// CleanContentNote bỏ khoảng trắng hai đầu và kiểm lời để lại khi Bỏ một bản: rỗng là không ghi, không thì là một dòng tối đa
+// MaxContentNote ký tự, không có ký tự điều khiển. API Gateway và Agent Management cùng dùng.
+//
+// Trả lời đã bỏ khoảng trắng và true; chuỗi rỗng và false khi không hợp lệ.
+func CleanContentNote(raw string) (string, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return "", true
+	}
+	note, ok := CleanLifecycleReason(raw)
+	if !ok || utf8.RuneCountInString(note) > MaxContentNote {
+		return "", false
+	}
+	return note, true
 }

@@ -31,6 +31,9 @@ type quarantineWriter struct {
 	// skipped gom lý do của mọi mục và phần bị bỏ. Bên gọi chỉ đếm vào số đo sau khi commit, để lô bị thử lại không
 	// được đếm nhiều lần.
 	skipped []string
+	// quarantined là mã các mục mà sự kiện cách ly trong lô vừa chuyển sang đang cách ly. Bản kê không tính: nó liệt kê cả tệp
+	// cách ly từ trước. Bản đang thử đếm theo danh sách này (06.20 mục 26.3).
+	quarantined []string
 }
 
 // apply áp một bản ghi của luồng SCAN tại số thứ tự seq. Bản ghi không phải sự kiện cách ly hay bản kê thì không làm gì.
@@ -56,7 +59,10 @@ func (w *quarantineWriter) applyEvent(ctx context.Context, event *scanv1.Quarant
 	if item == nil {
 		return nil
 	}
-	dropped, err := w.save(ctx, []quarantineItem{*item}, present, seq)
+	dropped, turned, err := w.save(ctx, []quarantineItem{*item}, present, seq)
+	if present {
+		w.quarantined = append(w.quarantined, turned...)
+	}
 	if err != nil || dropped == 0 {
 		return err
 	}
@@ -88,8 +94,8 @@ func (w *quarantineWriter) applyInventory(ctx context.Context, inventory *scanv1
 	if err != nil {
 		return fmt.Errorf("ghi tệp đã rời khu cách ly theo bản kê: %w", err)
 	}
-	w.kept -= int(gone) // Chưa đếm thì số này bị ghi đè lúc đếm.
-	dropped, err := w.save(ctx, part.items, true, seq)
+	w.kept -= int(gone)                                   // Chưa đếm thì số này bị ghi đè lúc đếm.
+	dropped, _, err := w.save(ctx, part.items, true, seq) // Không đếm cho bản đang thử.
 	if err != nil {
 		return err
 	}
@@ -120,22 +126,24 @@ func (w *quarantineWriter) applyInventory(ctx context.Context, inventory *scanv1
 //   - present: true khi tin nói tệp đang trong khu cách ly, false khi tệp đã rời.
 //   - seq:     số bản ghi, nửa sau của vị trí.
 //
+// Trả thêm turned: mã các mục vừa đổi trạng thái theo present (mục mới, hoặc đổi từ trạng thái kia sang).
+//
 // Trả số mục mới bị bỏ vì chạm trần (Đ9): quá MaxQuarantineItems tệp đang cách ly, hoặc quá MaxQuarantineRows dòng tính
 // cả dấu của tệp đã rời. Mục đã có dòng luôn được cập nhật. Tin nói tệp đã rời chỉ tính trần sau, vì dấu đó chặn tin
 // cách ly tới muộn làm tệp hiện lại.
-func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, present bool, seq int64) (dropped int, err error) {
+func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, present bool, seq int64) (dropped int, turned []string, err error) {
 	if len(items) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 	known, err := w.knownItems(ctx, items)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	admitted := make([]quarantineItem, 0, len(items))
 	for _, item := range items {
 		if _, exists := known[item.id]; !exists {
 			if err := w.count(ctx); err != nil {
-				return 0, err
+				return 0, nil, err
 			}
 			if w.total >= contract.MaxQuarantineRows || present && w.kept >= contract.MaxQuarantineItems {
 				dropped++
@@ -150,9 +158,12 @@ func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, pre
 	}
 	applied, err := w.upsert(ctx, admitted, present, seq)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, id := range applied {
+		if was, exists := known[id]; !exists || was != present {
+			turned = append(turned, id)
+		}
 		switch was, exists := known[id]; {
 		case !exists, was == present: // Mục mới đã cộng ở trên.
 		case present:
@@ -161,7 +172,7 @@ func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, pre
 			w.kept--
 		}
 	}
-	return dropped, nil
+	return dropped, turned, nil
 }
 
 // count đọc số dòng và số tệp đang cách ly của bản cài, một lần cho cả lô. Trả lỗi database.
@@ -299,6 +310,38 @@ func markQuarantineIncomplete(ctx context.Context, db interface {
 		INSERT INTO agent_quarantine_inventory AS i (agent_id, skipped, dirty) VALUES ($1, true, $2)
 		ON CONFLICT (agent_id) DO UPDATE SET skipped = true, dirty = i.dirty OR EXCLUDED.dirty`, agentID, dirty); err != nil {
 		return fmt.Errorf("ghi dấu danh sách tệp cách ly đang thiếu: %w", err)
+	}
+	return nil
+}
+
+// saveTrialFiles ghi các tệp vừa bị cách ly vào bản đang thử, trong cùng giao dịch ghi danh sách cách ly (06.20 mục 26.3). Không
+// có bản đang thử, Máy không thuộc nhóm thử và chưa được phép nạp, hoặc lô tới trước lần cho phép đầu tiên thì không ghi gì.
+//
+// Tham số:
+//   - agentID:    bản cài đã gửi lô.
+//   - receivedAt: giờ server nhận lô, không phải giờ Máy ghi: Máy sai giờ không được làm bản xấu lọt qua.
+//   - items:      mã các mục vừa chuyển sang đang cách ly.
+//
+// Trả lỗi database; bên gọi phải rollback cả lô.
+func saveTrialFiles(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, receivedAt time.Time, items []string) error {
+	if len(items) == 0 {
+		return nil
+	}
+	// Trần: quá 10 tệp là đã giữ lại, không cần đếm hết 10.000 tệp của một Máy. Trần tính phần chưa ai cho qua của cả bản.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO content_trial_file (release_id, agent_id, item_id, received_at)
+		SELECT ctr.release_id, a.agent_id, i.item_id, $3
+		FROM agent a`+contentTargetJoin+`
+		CROSS JOIN unnest($2::text[]) AS i(item_id)
+		WHERE a.agent_id = $1 AND ctr.release_id IS NOT NULL
+		  AND (ctg.group_id IS NOT NULL OR EXISTS (SELECT 1 FROM content_load l WHERE l.release_id = ctr.release_id AND l.agent_id = a.agent_id))
+		  -- Chỉ tính từ lúc Máy đầu tiên được phép nạp: trước đó thì tệp do bản cũ bắt.
+		  AND $3 >= (SELECT min(first_asked_at) FROM content_load WHERE release_id = ctr.release_id)
+		  -- Quá 10 tệp là đã giữ lại, không cần đếm hết 10.000 tệp của một Máy (Đ21).
+		  AND (SELECT count(*) FROM content_trial_file WHERE release_id = ctr.release_id AND NOT acknowledged) < $4::bigint
+		ON CONFLICT DO NOTHING`, // Tin trùng, hoặc cùng tệp được báo lại.
+		agentID, items, receivedAt, contract.MaxTrialQuarantineFiles); err != nil {
+		return fmt.Errorf("ghi tệp bị cách ly trong lúc thử: %w", err)
 	}
 	return nil
 }

@@ -45,6 +45,8 @@ type ContentMetrics struct {
 	ignored *prometheus.CounterVec
 	// unsure là số Máy thử chưa ổn ở lượt quét gần nhất. Trên 20% số Máy đã được phép nạp mà đã hết giờ thử thì bản không tự ra.
 	unsure prometheus.Gauge
+	// held bằng 1 khi bản đang thử đang bị giữ lại, theo lượt quét gần nhất: cần người vào xem (06.20 mục 35).
+	held prometheus.Gauge
 	// jumps đếm số lần lượt quét thấy đồng hồ PostgreSQL nhảy; khác 0 thì xem lại NTP của máy chạy PostgreSQL.
 	jumps prometheus.Counter
 	// sweptAt là lúc lượt quét gần nhất thành công (nano giây Unix, giờ tiến trình), ban đầu là lúc khởi động. Số đo tuổi quá 120
@@ -53,12 +55,16 @@ type ContentMetrics struct {
 }
 
 // swept ghi kết quả một lượt quét thành công. m nil thì bỏ qua, như refuse.
-func (m *ContentMetrics) swept(unsure int, jumped bool) {
+func (m *ContentMetrics) swept(unsure int, jumped, held bool) {
 	if m == nil {
 		return
 	}
 	m.sweptAt.Store(time.Now().UnixNano())
 	m.unsure.Set(float64(unsure))
+	m.held.Set(0)
+	if held {
+		m.held.Set(1)
+	}
 	if jumped {
 		m.jumps.Inc()
 	}
@@ -83,6 +89,10 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 			Name: "edr_agent_management_content_unsure_machines",
 			Help: "Number of trial machines that have not yet proven the trial malware definitions work.",
 		}),
+		held: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_agent_management_content_held",
+			Help: "1 while the trial malware definitions are held back and need an administrator.",
+		}),
 		jumps: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "edr_agent_management_clock_jumps_total",
 			Help: "Number of times the database clock was seen to jump against this process's monotonic clock.",
@@ -101,7 +111,7 @@ func NewContentMetrics(registry prometheus.Registerer) (*ContentMetrics, error) 
 	for _, reason := range []string{contentIgnoredVersion, contentIgnoredFailure, contentIgnoredFuture, contentIgnoredNewer} {
 		m.ignored.WithLabelValues(reason)
 	}
-	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored, m.unsure, m.jumps, age} {
+	for _, collector := range []prometheus.Collector{m.machines, m.refused, m.ignored, m.unsure, m.held, m.jumps, age} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo bộ nhận diện: %w", err)
 		}

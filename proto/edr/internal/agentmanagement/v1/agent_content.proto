@@ -27,6 +27,36 @@ service AgentContentService {
   // Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
   // INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
   rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+  // Nút Cho đi tiếp ở một bản đang thử bị giữ lại (mục 26.5). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn bị
+  // giữ; ROLLOUT_CHANGED cả khi ba số người bấm thấy đã xấu hơn.
+  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
+  // Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
+  // bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
+  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
+}
+
+message ContinueContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang bị giữ mà người bấm đang xem.
+  int64 revision = 3; // ContentRollout.revision đang xem.
+  uint32 failures_seen = 4; // ContentRelease.unreviewed_failures đang hiện.
+  uint32 files_seen = 5; // ContentRelease.unreviewed_files đang hiện.
+  uint32 lost_seen = 6; // ContentRelease.unreviewed_lost đang hiện.
+}
+
+message ContinueContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message DropContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang thử mà người bấm đang xem.
+  int64 revision = 3; // Như trên.
+  string reason = 4; // Lời để lại, không bắt buộc, tối đa 500 ký tự.
+}
+
+message DropContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
 }
 
 message SetContentTrialRequest {
@@ -64,6 +94,7 @@ message ContentRollout {
   string newest_version = 7; // Phiên bản cao nhất còn dùng được; rỗng khi chưa nhập lần nào.
   google.protobuf.Timestamp newest_imported_at = 8; // Lần nhập gần nhất làm phiên bản đó cao lên; vắng khi chưa nhập lần nào.
   bool import_overdue = 9; // Đã quá 7 ngày kể từ mốc trên.
+  uint32 trial_group_machines = 10; // Số Máy đang dùng trong nhóm thử cho lần kế tiếp, gồm nhóm con; 0 khi chưa chọn. Hộp Phát hành ghi số này.
 }
 
 // Một lần phát hành.
@@ -92,7 +123,7 @@ message ContentRelease {
   uint32 loaded = 22; // Trong đó đã báo đang chạy.
   uint32 failed = 23; // Trong đó báo không nạp được.
   uint32 silent = 24; // Trong đó chưa ổn (mục 26.4), kể cả Máy đã gỡ, cài lại hay rời nhóm thử, trừ Máy đã có người cho qua.
-  uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử, tính tới khi giữ lại; dừng đếm ở 1.000.
+  uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử trong lúc thử, tính cả phần đã cho qua; chỉ có ở bản đang thử; dừng đếm ở 1.000.
   // Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
   // giờ, hoặc không đang thử.
   string waiting_for = 26;
@@ -148,6 +179,9 @@ message ContentLoad {
   uint32 quarantined_files = 8; // Tệp của Máy này đã tính vào giới hạn 10 tệp: số lớn hơn giữa sự kiện nhận được và số Agent tự đếm.
   bool gone = 9; // Bản cài này đã gỡ, đã được cài lại, hoặc đã rời nhóm thử.
   uint32 crashes = 10; // ContentStatus.crashes khi Máy đang chạy đúng bản này; 0 khi đang chạy bản khác. Lớn hơn 0 thì trang ghi "vừa chết đột ngột".
+  // Vì sao Máy thử này chưa ổn (mục 26.4): silent, crashed, not_running, reconnected hoặc just_allowed; rỗng khi state khác silent.
+  string unsure_reason = 11;
+  google.protobuf.Timestamp reported_at = 12; // Giờ nhận của Status gần nhất; chỉ điền cùng unsure_reason, vắng khi Máy chưa từng báo.
 }
 
 message StartContentReleaseRequest {

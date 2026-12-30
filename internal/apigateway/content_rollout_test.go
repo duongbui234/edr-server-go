@@ -65,6 +65,22 @@ func (c *contentClient) ReleaseContentNow(_ context.Context, in *am.ReleaseConte
 	return &am.ReleaseContentNowResponse{Rollout: c.rollout}, nil
 }
 
+func (c *contentClient) ContinueContentTrial(_ context.Context, in *am.ContinueContentTrialRequest, _ ...grpc.CallOption) (*am.ContinueContentTrialResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.ContinueContentTrialResponse{Rollout: c.rollout}, nil
+}
+
+func (c *contentClient) DropContentTrial(_ context.Context, in *am.DropContentTrialRequest, _ ...grpc.CallOption) (*am.DropContentTrialResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.DropContentTrialResponse{Rollout: c.rollout}, nil
+}
+
 func (c *contentClient) SetContentTrial(_ context.Context, in *am.SetContentTrialRequest, _ ...grpc.CallOption) (*am.SetContentTrialResponse, error) {
 	c.in = in
 	if c.err != nil {
@@ -110,12 +126,13 @@ var (
 	contentAt     = time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
 	sampleRollout = &am.ContentRollout{
 		Revision: 12, TrialHours: 24, TrialGroup: &am.GroupRef{OutsideScope: true},
+		TrialGroupMachines: 10, NewestVersion: "3.0.0", NewestImportedAt: timestamppb.New(contentAt), ImportOverdue: true,
 		Trial: &am.ContentRelease{
 			ReleaseId: sampleRelease, Version: "3.0.0", Origin: "release", Stage: "trial", Available: true,
 			StartedAt: timestamppb.New(contentAt), StartedByName: "lan", TrialGroup: &am.GroupRef{GroupId: sampleGroup, Name: "Kế toán"}, TrialHours: 24,
 			ClockFrom: timestamppb.New(contentAt.Add(time.Hour)), ReleaseDueAt: timestamppb.New(contentAt.Add(25 * time.Hour)),
 			Machines: 5, Loaded: 3, Failed: 1, NotRetrying: 1,
-			Silent: 2, WaitingFor: "machines", UnreviewedFailures: 1, UnreviewedFiles: 7, UnreviewedLost: 1,
+			Silent: 2, WaitingFor: "machines", UnreviewedFailures: 1, UnreviewedFiles: 7, UnreviewedLost: 1, QuarantinedFiles: 7,
 		},
 		Released: &am.ContentRelease{
 			ReleaseId: sampleRelease, Version: "2.0.0", Origin: "release_now", Stage: "released",
@@ -125,17 +142,17 @@ var (
 	}
 )
 
-const sampleRolloutBody = `{"revision":12,"trial_hours":24,"trial_group":{"group_id":null,"name":null,"outside_scope":true},"previous":null,
+const sampleRolloutBody = `{"revision":12,"trial_hours":24,"trial_group_machines":10,"newest_version":"3.0.0","newest_imported_at":"2026-12-30T08:00:00Z","import_overdue":true,"trial_group":{"group_id":null,"name":null,"outside_scope":true},"previous":null,
 	"trial":{"release_id":"` + sampleRelease + `","version":"3.0.0","origin":"release","stage":"trial","available":true,"started_at":"2026-12-30T08:00:00Z",
 		"started_by_name":"lan","reason":null,"trial_group":{"group_id":"` + sampleGroup + `","name":"Kế toán","outside_scope":false},"trial_hours":24,
 		"clock_from":"2026-12-30T09:00:00Z","release_due_at":"2026-12-31T09:00:00Z","held_reason":null,"held_at":null,"paused_reason":null,"paused_at":null,
 		"released_at":null,"ended_reason":null,"ended_at":null,"ended_note":null,"bad":false,"machines":5,"loaded":3,"failed":1,"not_retrying":1,
-		"silent":2,"waiting_for":"machines","unreviewed_failures":1,"unreviewed_files":7,"unreviewed_lost":1},
+		"silent":2,"waiting_for":"machines","unreviewed_failures":1,"unreviewed_files":7,"unreviewed_lost":1,"quarantined_files":7},
 	"released":{"release_id":"` + sampleRelease + `","version":"2.0.0","origin":"release_now","stage":"released","available":false,"started_at":"2026-12-30T08:00:00Z",
 		"started_by_name":"lan","reason":"Mẫu mới đang lan nhanh","trial_group":null,"trial_hours":0,"clock_from":null,"release_due_at":null,
 		"held_reason":null,"held_at":null,"paused_reason":"manual","paused_at":"2026-12-30T09:00:00Z","released_at":"2026-12-30T08:00:00Z",
 		"ended_reason":null,"ended_at":null,"ended_note":null,"bad":true,"machines":0,"loaded":0,"failed":0,"not_retrying":0,
-		"silent":0,"waiting_for":null,"unreviewed_failures":0,"unreviewed_files":0,"unreviewed_lost":0}}`
+		"silent":0,"waiting_for":null,"unreviewed_failures":0,"unreviewed_files":0,"unreviewed_lost":0,"quarantined_files":0}}`
 
 // TestContentRolloutJSON: tuyến đọc và hai nút trả cùng một tình hình, đủ mọi trường, và yêu cầu tới Agent Management nguyên
 // vẹn (06.20 mục 25.3). Lý do Phát hành ngay được bỏ khoảng trắng hai đầu.
@@ -161,7 +178,8 @@ func TestContentRolloutJSON(t *testing.T) {
 		})
 	}
 	w := contentDo(t, &contentClient{rollout: &am.ContentRollout{TrialHours: 24}}, http.MethodGet, rolloutPath, "packages.read", "")
-	require.JSONEq(t, `{"revision":0,"trial":null,"released":null,"previous":null,"trial_group":null,"trial_hours":24}`, w.Body.String(), "chưa phát hành lần nào")
+	require.JSONEq(t, `{"revision":0,"trial":null,"released":null,"previous":null,"trial_group":null,"trial_hours":24,
+		"trial_group_machines":0,"newest_version":null,"newest_imported_at":null,"import_overdue":false}`, w.Body.String(), "chưa phát hành lần nào")
 }
 
 // TestContentReleaseListsJSON: lịch sử và danh sách Máy phân trang, giữ nguyên bộ lọc, trang rỗng là mảng rỗng, và chỉ có con
@@ -173,7 +191,8 @@ func TestContentReleaseListsJSON(t *testing.T) {
 		}}},
 		loads: &am.ListContentLoadsResponse{NextCursor: "sau", OutsideScope: 3, Items: []*am.ContentLoad{
 			{MachineId: sampleMachineID, Hostname: "KT-05", Group: &am.GroupRef{GroupId: sampleGroup, Name: "Kế toán"}, State: "failed",
-				Failure: "crash", Detail: "<b>chết ba lần</b>", ChangedAt: timestamppb.New(contentAt), Gone: true, Crashes: 2},
+				Failure: "crash", Detail: "<b>chết ba lần</b>", ChangedAt: timestamppb.New(contentAt), Gone: true, Crashes: 2, QuarantinedFiles: 3},
+			{MachineId: sampleMachineID, Hostname: "KT-07", State: "silent", UnsureReason: "silent", ReportedAt: timestamppb.New(contentAt)},
 			{MachineId: sampleMachineID, Hostname: "KT-06", State: "loading"},
 		}},
 	}
@@ -195,8 +214,10 @@ func TestContentReleaseListsJSON(t *testing.T) {
 	require.True(t, proto.Equal(&am.ListContentLoadsRequest{Actor: policyActor(), ReleaseId: sampleRelease, State: "failed", Limit: 2}, client.in), "%v", client.in)
 	require.JSONEq(t, `{"next_cursor":"sau","outside_scope":3,"items":[
 		{"machine_id":"`+sampleMachineID+`","hostname":"KT-05","group":{"group_id":"`+sampleGroup+`","name":"Kế toán","outside_scope":false},
-			"state":"failed","failure":"crash","detail":"<b>chết ba lần</b>","changed_at":"2026-12-30T08:00:00Z","gone":true,"crashes":2},
-		{"machine_id":"`+sampleMachineID+`","hostname":"KT-06","group":null,"state":"loading","failure":null,"detail":null,"changed_at":null,"gone":false,"crashes":0}]}`,
+			"state":"failed","failure":"crash","detail":"<b>chết ba lần</b>","changed_at":"2026-12-30T08:00:00Z","gone":true,"crashes":2,"quarantined_files":3,"unsure_reason":null,"reported_at":null},
+		{"machine_id":"`+sampleMachineID+`","hostname":"KT-07","group":null,"state":"silent","failure":null,"detail":null,"changed_at":null,"gone":false,"crashes":0,
+			"quarantined_files":0,"unsure_reason":"silent","reported_at":"2026-12-30T08:00:00Z"},
+		{"machine_id":"`+sampleMachineID+`","hostname":"KT-06","group":null,"state":"loading","failure":null,"detail":null,"changed_at":null,"gone":false,"crashes":0,"quarantined_files":0,"unsure_reason":null,"reported_at":null}]}`,
 		w.Body.String())
 
 	empty := &contentClient{releases: &am.ListContentReleasesResponse{}, loads: &am.ListContentLoadsResponse{}}
@@ -268,6 +289,7 @@ func TestContentRefusals(t *testing.T) {
 		{codes.FailedPrecondition, "CONTENT_UNAVAILABLE", http.StatusConflict, "CONTENT_UNAVAILABLE", "không còn trong kho"},
 		{codes.FailedPrecondition, "RELEASE_NOT_NEWER", http.StatusConflict, "RELEASE_NOT_NEWER", "không cao hơn"},
 		{codes.FailedPrecondition, "RELEASE_MARKED_BAD", http.StatusConflict, "RELEASE_MARKED_BAD", "từng bị đánh dấu lỗi"},
+		{codes.FailedPrecondition, "RELEASE_ENDED", http.StatusConflict, "RELEASE_ENDED", "không còn ở trạng thái đó"},
 		{codes.FailedPrecondition, "TRIAL_GROUP_GONE", http.StatusConflict, "TRIAL_GROUP_GONE", "vừa bị xoá"},
 		{codes.NotFound, "NOT_FOUND", http.StatusNotFound, "NOT_FOUND", "Không tìm thấy lần phát hành"},
 		{codes.PermissionDenied, "FORBIDDEN", http.StatusForbidden, "FORBIDDEN", ""},
@@ -281,6 +303,47 @@ func TestContentRefusals(t *testing.T) {
 			requireCommandError(t, w, tt.status, tt.want)
 			require.Contains(t, w.Body.String(), tt.message)
 			requireCommandError(t, contentDo(t, client, http.MethodGet, releaseMachinePath, "packages.read", ""), tt.status, tt.want)
+		})
+	}
+}
+
+// TestContentTrialDecisionRoutes: hai nút của bản đang thử đi đúng đường dẫn mà Console gọi, chuyển nguyên yêu cầu, và thiếu một
+// trong ba số người bấm đã thấy thì không tới Agent Management (06.20 mục 25.3, 26.5).
+func TestContentTrialDecisionRoutes(t *testing.T) {
+	continuePath, dropPath := releasesPath+"/"+sampleRelease+"/continue", releasesPath+"/"+sampleRelease+"/drop"
+	client := &contentClient{rollout: sampleRollout}
+	for _, tt := range []struct {
+		name, path, body string
+		want             proto.Message
+	}{
+		{"Cho đi tiếp", continuePath, `{"revision":12,"failures_seen":1,"files_seen":7,"lost_seen":0}`,
+			&am.ContinueContentTrialRequest{Actor: policyActor(), ReleaseId: sampleRelease, Revision: 12, FailuresSeen: 1, FilesSeen: 7}},
+		{"Bỏ, không ghi lời", dropPath, `{"revision":12}`,
+			&am.DropContentTrialRequest{Actor: policyActor(), ReleaseId: sampleRelease, Revision: 12}},
+		{"Bỏ kèm lời", dropPath, `{"revision":12,"reason":"  Bắt nhầm  "}`,
+			&am.DropContentTrialRequest{Actor: policyActor(), ReleaseId: sampleRelease, Revision: 12, Reason: "Bắt nhầm"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := contentDo(t, client, http.MethodPost, tt.path, "packages.write", tt.body)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.True(t, proto.Equal(tt.want, client.in), "%v", client.in)
+			require.JSONEq(t, sampleRolloutBody, w.Body.String())
+		})
+	}
+	for name, tt := range map[string]struct{ path, body string }{
+		"thiếu số lỗi":      {continuePath, `{"revision":1,"files_seen":0,"lost_seen":0}`},
+		"thiếu số tệp":      {continuePath, `{"revision":1,"failures_seen":0,"lost_seen":0}`},
+		"thiếu số Máy mất":  {continuePath, `{"revision":1,"failures_seen":0,"files_seen":0}`},
+		"số âm":             {continuePath, `{"revision":1,"failures_seen":-1,"files_seen":0,"lost_seen":0}`},
+		"mã sai khuôn":      {releasesPath + "/1/continue", `{"revision":1,"failures_seen":0,"files_seen":0,"lost_seen":0}`},
+		"Bỏ thiếu revision": {dropPath, `{}`},
+		"lời dài 501 ký tự": {dropPath, `{"revision":1,"reason":"` + strings.Repeat("ẩ", 501) + `"}`},
+		"lời có xuống dòng": {dropPath, `{"revision":1,"reason":"a\nb"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client.in = nil
+			requireCommandError(t, contentDo(t, client, http.MethodPost, tt.path, "packages.write", tt.body), http.StatusBadRequest, "INVALID_REQUEST")
+			require.Nil(t, client.in)
 		})
 	}
 }
