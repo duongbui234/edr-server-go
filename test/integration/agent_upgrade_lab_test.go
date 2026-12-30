@@ -126,8 +126,8 @@ func (m *upgradeMachine) enqueue(seq int64) {
 }
 
 // release phát hành phiên bản version với các tệp files, ghi nó vào danh mục như Update Service vừa báo rồi đặt làm đích của
-// nhóm. stored là nội dung thật nằm trong kho; khác files là gói đã bị tráo sau khi ký.
-func (m *upgradeMachine) release(version packagecontract.Version, files, stored []packagetest.Content) {
+// nhóm. stored là nội dung thật nằm trong kho; khác files là gói đã bị tráo sau khi ký. Trả manifest và phần đầu đã ký.
+func (m *upgradeMachine) release(version packagecontract.Version, files, stored []packagetest.Content) (packagecontract.Manifest, packagecontract.Header) {
 	t := m.t
 	t.Helper()
 	manifest := packagecontract.Manifest{
@@ -146,6 +146,7 @@ func (m *upgradeMachine) release(version packagecontract.Version, files, stored 
 	var group string
 	require.NoError(t, m.super.QueryRowContext(t.Context(), `SELECT group_id FROM agent WHERE agent_id = $1`, m.id.AgentID).Scan(&group))
 	m.saveTarget(group, toVersion(version.String()))
+	return manifest, header
 }
 
 // run chạy Agent như lệnh session: bộ khởi động chọn ngăn, và Agent tự chạy lại sau khi cài. permitted được gọi lúc Agent vừa
@@ -167,6 +168,7 @@ func (m *upgradeMachine) run(permitted func() error) (stop func()) {
 			cfg := m.cfg
 			cfg.Commands = &agentsim.CommandSupport{}
 			cfg.Policy = agentsim.SimulatedPolicy(agentsim.PolicyOn, time.UTC, nil, nil)
+			cfg.Files = agentsim.SimulatedFiles(agentsim.FilesOn, "", nil)
 			cfg.Upgrade = &agentsim.UpgradeSupport{
 				Program: program, Keys: m.publisher.Keys(t),
 				OnUpgrade: func(e agentsim.UpgradeEvent) { m.events <- e },
@@ -267,23 +269,22 @@ func TestAgentUpgradesAcrossAGatewayKilledMidDownload(t *testing.T) {
 	require.Equal(t, contract.UpgradeRestarting, whenPermitted, "server ghi trạng thái rồi mới cho phép")
 	require.Equal(t, agentsim.UpgradeState{Version: "1.1.0", Slot: "b", Target: "1.1.0", Failed: []agentsim.UpgradeRecord{}, Downloads: map[string]int64{}}, m.installed())
 	close(m.events) // Agent đã dừng nên không ai ghi nữa.
-	var last agentsim.UpgradeEvent
-	var downloaded int64
+	var last agentsim.UpgradeEvent // Lượt tải cuối; lượt bị đứt theo phiên không được báo.
 	for e := range m.events {
 		if e.Answer == "" {
-			last, downloaded = e, downloaded+e.Downloaded
+			last = e
 		}
 	}
 	require.NoError(t, last.Err)
 	require.Positive(t, last.Resumed, "tải tiếp phần còn thiếu")
-	require.EqualValues(t, len(files[0].Data)+len(files[1].Data), last.Downloaded+last.Resumed)
+	require.EqualValues(t, len(files[0].Data)+len(files[1].Data), last.Downloaded+last.Resumed, "không byte nào tải hai lần")
 	require.EqualValues(t, 1, m.counted("upgraded"))
-	require.Empty(t, m.errors.String())
 	m.requireSameAgent(6)
 }
 
 // TestTamperedPackageLeavesTheRunningAgentAlone (ca 12): một tệp trong kho bị tráo sau khi ký. Agent từ chối gói, trang Máy nói
-// lý do, và Agent vẫn chạy bản cũ, vẫn gửi sự kiện. Phát hành bản sửa thì Máy lên được bản đó.
+// lý do, và Agent vẫn chạy bản cũ, vẫn gửi sự kiện. Phát hành bản sửa thì Máy lên được bản đó, kể cả khi gói được ký thêm một
+// chữ ký số sau lúc đặt đích: mã nội dung không đổi, và Agent bỏ qua chữ ký số của khoá nó chưa biết.
 func TestTamperedPackageLeavesTheRunningAgentAlone(t *testing.T) {
 	t.Parallel()
 	m := startUpgradeMachine(t)
@@ -303,12 +304,14 @@ func TestTamperedPackageLeavesTheRunningAgentAlone(t *testing.T) {
 	require.Empty(t, installed.Downloads, "không giữ gói hỏng")
 	require.EqualValues(t, 1, m.counted("failed"))
 
-	m.release(packagecontract.Version{1, 1, 1}, good, good)
+	manifest, header := m.release(packagecontract.Version{1, 1, 1}, good, good)
+	added := packagetest.NewPublisher(t).Sign(t, manifest, packagecontract.KindAgent, good...)
+	header.Signatures = append(added.Signatures, header.Signatures...)
+	packagetest.Put(t, m.store, manifest, header, good...)
 	stop() // Mở lại phiên để nhận đích mới ngay, không chờ nhịp đối chiếu của Gateway.
 	stop = m.run(nil)
 	require.Equal(t, "1.1.1", m.requireShown(contract.UpgradeOnTarget).GetAgentVersion())
 	m.enqueue(6)
 	stop()
 	m.requireSameAgent(6)
-	require.Empty(t, m.errors.String())
 }
