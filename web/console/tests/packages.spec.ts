@@ -40,6 +40,11 @@ async function mockAPI(page: Page, role: string, reply: () => { status?: number;
       } });
     } else if (path === "/api/v1/auth/session/activity") {
       await route.fulfill({ status: 204 });
+    } else if (path === "/api/v1/content-rollout") {
+      // Chưa phát hành bộ nhận diện nào; phần phát hành có bài riêng ở content.spec.ts.
+      await route.fulfill({ json: { revision: 0, trial: null, released: null, previous: null, trial_group: null, trial_hours: 4 } });
+    } else if (path === "/api/v1/content-releases") {
+      await route.fulfill({ json: { items: [], next_cursor: null } });
     } else if (path === "/api/v1/packages") {
       await route.fulfill(await reply());
     } else {

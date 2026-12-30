@@ -12,7 +12,7 @@ const accounting = "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11";
 const machine: Machine = {
   machine_id: "5d2f8b34-7c1a-4e96-b0d3-6f4a9c8e2b17", identity_status: "verified", hostname: "KT-05", group_id: accounting,
   agent_id: "0b9e6c1e-52a0-4c58-8a53-0d3a8f6b1c05", agent_version: "1.4.0", connection: "online", lifecycle: "active", last_seen_at: now,
-  policy_state: "failed", policy_slow: false, upgrade: null,
+  policy_state: "failed", policy_slow: false, upgrade: null, content: null,
 };
 const applied = { state: "applied" as const, slow: false, failure: null, detail: null, reported_at: now };
 const detail: MachineDetail = {
