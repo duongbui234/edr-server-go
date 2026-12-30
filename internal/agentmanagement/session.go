@@ -38,7 +38,8 @@ import (
 // (LLD 9.7 mục 8.2).
 //
 // Khả năng nhận lệnh Agent khai ghi đè khả năng đã lưu (LLD 9.3 mục 6.3), và
-// tình trạng từng mục policy cũng vậy (mục 21). Cả hai là lời Agent tự khai: giá
+// tình trạng từng mục policy cũng vậy (mục 21). Việc nâng cấp gần nhất Agent nhớ
+// thì cập nhật tiến độ theo 06.21 mục 7.3. Cả ba là lời Agent tự khai: giá
 // trị lạ bị làm sạch trước khi mở giao dịch chứ không làm hỏng lần mở phiên, vì
 // khi đó Agent nối lại mãi và không gửi được sự kiện.
 //
@@ -199,6 +200,16 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		s.opts.Log.ErrorContext(ctx, "lưu tình trạng policy khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
+	// Sau khi persistSession ghi agent_version: "Đã lên" nghĩa là Agent mở phiên với đúng phiên bản đích.
+	upgraded, err := openUpgrades(ctx, tx, agentID, openedUpgrades{
+		running: req.GetAgentVersion(), // Bản vừa khai, không phải bản cũ còn lưu khi Hello để trống.
+		upgrade: req.GetUpgrade(),      // Việc gần nhất Agent nhớ; vắng khi không có hoặc Gateway bản cũ.
+		reads:   req.GetReadsUpgrade(), // Gateway bản cũ để false, khi đó vắng upgrade không có nghĩa.
+	}, s.opts.UpgradeMetrics, s.opts.Log)
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "cập nhật tiến độ nâng cấp khi mở phiên", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
 	// Đọc sau khi lưu khả năng mới, trong lúc còn khoá Agent: lệnh tạo trước đó đã
 	// nằm trong kết quả, lệnh tạo sau đó sẽ có thông báo riêng. Hạn của lệnh xét
 	// bằng đồng hồ Agent Management, không bằng now của PostgreSQL (LLD 9.3 mục 5.3).
@@ -211,6 +222,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		s.opts.Log.ErrorContext(ctx, "commit OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
+	s.opts.UpgradeMetrics.finish(upgraded...)
 	if replaced {
 		publishAgentDownlink(ctx, s.opts.Downlink, s.opts.Log, agentID, amv1.AgentDownlinkKind_AGENT_DOWNLINK_KIND_SESSION_REPLACED)
 	}
@@ -222,5 +234,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		CommandsWaiting: waiting,
 		// Gateway gọi FetchPolicy sau HelloResult, như trên.
 		PolicyWaiting: policyDue,
+		// Gateway chép vào HelloResult. Bản cũ không có trường này, nên Agent không hỏi và không nâng cấp.
+		AcceptsUpgradeReport: true,
 	}, nil
 }

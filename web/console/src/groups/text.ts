@@ -97,6 +97,13 @@ export function versionImpactText({ groups, machines, upgrade }: Impact, target:
   return sentences.join(" ");
 }
 
+// Câu ảnh hưởng của lần dời nhóm (06.21 mục 6.2). Mỗi nhóm trong nhánh có thể nhận một đích khác nhau nên câu không nêu
+// phiên bản. upgrade vắng là không nhóm nào đổi đích, hoặc Agent Management là bản cũ.
+export function moveImpactText(impact: Impact): string {
+  const changed = impactText(impact, "policy");
+  return impact.upgrade ? `${changed} ${upgradeText(impact.upgrade, null)}` : changed;
+}
+
 // Những mục policy mà nhóm phía trên đang khoá, cho lần quay về bị từ chối: server không nói mục nào. null khi bản vừa đọc
 // không còn mục nào bị khoá.
 export function lockedSectionsText(policy: GroupPolicy, groupID: string): string | null {

@@ -2278,6 +2278,11 @@ paths:
         in: query
         description: Chỉ Máy online quá 5 phút mà chưa áp policy mới. Thiếu là không lọc.
         schema: {type: boolean, enum: [true]}
+      - name: upgrade_state
+        in: query
+        description: Lọc theo trạng thái nâng cấp Agent (06.21 mục 5.2). Phase 6. Giá trị lạ là 400.
+        schema:
+          $ref: '#/components/schemas/UpgradeState'
       - name: lifecycle
         in: query
         description: Thiếu là mọi Máy còn Agent hiện hành. ended là Máy chỉ còn bản cài đã huỷ đăng ký hoặc đã gỡ; unenrolled và
@@ -2285,8 +2290,8 @@ paths:
         schema: {type: string, enum: [active, lost, ended, unenrolled, uninstalled]}
       responses:
         '200':
-          description: MachinePage. Mỗi phần tử của items có thêm policy_state và policy_slow. Máy đã kết thúc có agent_id,
-            connection và policy_state là null, và lifecycle của bản cài mới nhất.
+          description: MachinePage. Mỗi phần tử của items có thêm policy_state, policy_slow và upgrade. Máy đã kết thúc có
+            agent_id, connection, policy_state và upgrade là null, và lifecycle của bản cài mới nhất.
           content:
             application/json:
               schema:
@@ -2297,7 +2302,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [agent_id, connection, lifecycle, policy_state, policy_slow]
+                      required: [agent_id, connection, lifecycle, policy_state, policy_slow, upgrade]
                       properties:
                         agent_id: {type: [string, 'null'], format: uuid, description: null khi Máy đã kết thúc.}
                         connection:
@@ -2311,6 +2316,8 @@ paths:
                           - $ref: '#/components/schemas/PolicyState'
                           - type: 'null'
                         policy_slow: {type: boolean, description: 'Đã nằm trong pending.'}
+                        upgrade:
+                          $ref: '#/components/schemas/NullableMachineUpgrade'
                   next_cursor: {type: [string, 'null'], description: Gắn với đúng bộ lọc.}
                   groups:
                     type: array
@@ -2398,8 +2405,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [policy, supports_scan, last_scan, lifecycle, installations]
+                required: [policy, supports_scan, last_scan, lifecycle, installations, upgrade]
                 properties:
+                  upgrade:
+                    $ref: '#/components/schemas/NullableMachineUpgrade'
                   lifecycle:
                     type: [string, 'null']
                     enum: [active, lost, replaced, unenrolled, uninstalled, null]
@@ -5427,6 +5436,38 @@ components:
         unsupported: {type: integer, minimum: 0, description: Máy có Agent chưa hỗ trợ.}
         download_bytes: {type: integer, minimum: 0, description: Lượng tải ước tính.}
         machines: {type: integer, minimum: 0, description: Tổng số Máy của các nhóm nhận đích.}
+    UpgradeState:
+      type: string
+      enum: [on_target, waiting, downloading, restarting, failed, higher, unsupported]
+      description: Trạng thái nâng cấp Agent của một Máy, xét theo thứ tự ở 06.21 mục 5.2.
+    NullableMachineUpgrade:
+      description: Việc nâng cấp của Agent hiện hành; null khi nhóm không có phiên bản Agent đích, Máy đã kết thúc hoặc Agent
+        Management là bản cũ.
+      oneOf:
+      - $ref: '#/components/schemas/MachineUpgrade'
+      - type: 'null'
+    MachineUpgrade:
+      type: object
+      required: [state, target, reason, detail, blocked, changed_at, retryable, downgrade_confirmed_at]
+      properties:
+        state:
+          $ref: '#/components/schemas/UpgradeState'
+        target: {type: string, description: Phiên bản Agent đích của nhóm chứa Máy.}
+        reason:
+          type: [string, 'null']
+          enum: [package_invalid, storage, install_failed, start_failed, silent, other, null]
+          description: Chỉ có khi state là failed.
+        detail: {type: [string, 'null'], description: Lời giải thích của Agent khi failed. Hiện như văn bản thường.}
+        blocked:
+          type: [string, 'null']
+          enum: [halted, package_missing, restore_locked, null]
+          description: Vì sao server chưa cho cài; chỉ có khi state là waiting hoặc downloading.
+        changed_at: {type: [string, 'null'], format: date-time, description: Lần đổi trạng thái gần nhất; null khi Agent chưa bắt đầu.}
+        retryable: {type: boolean, description: Bấm Thử lại được.}
+        downgrade_confirmed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi state là higher.
     UpgradeCounts:
       type: object
       required: [on_target, waiting, downloading, restarting, failed, higher, unsupported]

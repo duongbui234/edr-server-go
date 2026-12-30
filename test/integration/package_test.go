@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -330,12 +331,14 @@ func (gateClock) Now() time.Time { return time.Now() }
 // After bỏ qua thời gian chờ và trả kênh open.
 func (c gateClock) After(time.Duration) <-chan time.Time { return c.open }
 
-// holdingProxy là proxy TCP đứng giữa Agent và Gateway. Kết nối đầu tiên chỉ chuyển limit
-// byte về Agent rồi đứng yên tới release; các kết nối sau chuyển bình thường.
+// holdingProxy là proxy TCP đứng giữa Agent và Gateway. Kết nối đầu tiên chuyển đủ limit byte
+// về Agent thì đứng yên tới release; mọi kết nối khác chuyển bình thường. Phiên của Agent
+// nhận rất ít byte, nên khi phiên và lượt tải cùng đi qua proxy thì limit đủ lớn chọn đúng
+// lượt tải.
 type holdingProxy struct {
 	addr    string        // Địa chỉ Agent nối tới.
-	held    chan struct{} // Đóng khi kết nối đầu đã chuyển đủ limit byte và đang đứng yên.
-	release func()        // Cho kết nối đầu đóng; gọi nhiều lần không sao.
+	held    chan struct{} // Đóng khi một kết nối đã chuyển đủ limit byte và đang đứng yên.
+	release func()        // Cho kết nối đó đóng; gọi nhiều lần không sao.
 }
 
 // startHoldingProxy mở holdingProxy tới target. limit tính cả byte bắt tay TLS. Proxy dừng và
@@ -348,7 +351,8 @@ func startHoldingProxy(t *testing.T, target string, limit int64) *holdingProxy {
 	p := &holdingProxy{addr: ln.Addr().String(), held: make(chan struct{}), release: sync.OnceFunc(func() { close(released) })}
 
 	var relays sync.WaitGroup
-	relay := func(client net.Conn, first bool) {
+	var used atomic.Bool // Đã có một kết nối bị giữ; từ đó proxy chỉ còn chuyển byte.
+	relay := func(client net.Conn) {
 		defer func() { _ = client.Close() }()
 		server, err := net.Dial("tcp", target)
 		if err != nil {
@@ -357,22 +361,23 @@ func startHoldingProxy(t *testing.T, target string, limit int64) *holdingProxy {
 		defer func() { _ = server.Close() }()
 		// Goroutine này dừng khi client đóng: do Agent, hoặc do defer ở trên.
 		relays.Go(func() { _, _ = io.Copy(server, client) })
-		if !first {
-			_, _ = io.Copy(client, server)
-			return
-		}
-		if n, _ := io.CopyN(client, server, limit); n == limit {
+		n, _ := io.CopyN(client, server, limit)
+		switch {
+		case n < limit: // Một đầu đã đóng.
+		case used.CompareAndSwap(false, true):
 			close(p.held)
 			<-released
+		default:
+			_, _ = io.Copy(client, server)
 		}
 	}
 	relays.Go(func() {
-		for first := true; ; first = false {
+		for {
 			client, err := ln.Accept()
 			if err != nil {
 				return // Listener đã đóng khi test xong.
 			}
-			relays.Go(func() { relay(client, first) })
+			relays.Go(func() { relay(client) })
 		}
 	})
 	t.Cleanup(func() {

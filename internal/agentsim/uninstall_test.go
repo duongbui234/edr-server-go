@@ -542,6 +542,44 @@ func TestHoldStopsWhenInstallChangesElsewhere(t *testing.T) {
 	require.False(t, errors.Is(err, ErrUnenrolled))
 }
 
+// Phiên cũ gãy trước khi Hold kịp nhìn lại bản cài: đồng hồ đứng yên nên bên theo dõi chỉ nhìn một lần, lúc bắt đầu, rồi
+// server đóng phiên vì chứng chỉ cũ bị thu hồi. Hold vẫn phải nói đúng lý do Máy đổi bản cài.
+func TestHoldNamesTheChangeWhenOldSessionFailsFirst(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(t *testing.T, l *uninstallLab) // Việc tiến trình khác làm trên cùng tệp.
+		want   error
+	}{
+		{name: "đăng ký lại", want: errReenrolledElsewhere, change: func(t *testing.T, l *uninstallLab) {
+			_, err := Reenroll(t.Context(), l.cfg, l.st)
+			require.NoError(t, err)
+		}},
+		{name: "đang gỡ", want: ErrUninstalling, change: func(t *testing.T, l *uninstallLab) {
+			require.NoError(t, l.st.markUninstalling(t.Context(), l.id.AgentID, l.expiry()))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			closing := make(chan struct{})
+			l := newUninstallLab(t, true, func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
+				if err := ackUntil(stream, closing, func(*uplinkv1.UplinkBatch) {}); err != nil {
+					return err
+				}
+				return stream.Send(closedFrame(uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED, 0))
+			})
+			_, held := startHold(t, l.cfg, l.id, l.st)
+			// Chờ tới khi phiên đã gửi hết và bên theo dõi đã nhìn xong lần đầu; hai hẹn giờ này tới theo thứ tự bất kỳ.
+			for waiting := map[time.Duration]bool{holdStatusEvery: true, holdWatchEvery: true}; len(waiting) > 0; {
+				delete(waiting, receive(t, l.clock.added))
+			}
+			tt.change(t, l)
+			close(closing)
+			err := receive(t, held)
+			require.ErrorIs(t, err, tt.want)
+			require.NotErrorIs(t, err, ErrCertRevoked)
+		})
+	}
+}
+
 // Mã hết hạn trong lúc Agent còn đang chờ lệnh session nhường: vẫn báo, vì server cho lệch 5 phút. Chỉ lần chạy sau, khi Máy đã
 // tắt rồi bật lại, mới không báo nữa.
 func TestUninstallReportsWhenCodeExpiresWhileStarting(t *testing.T) {

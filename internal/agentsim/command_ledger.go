@@ -323,6 +323,18 @@ func (s *State) unfinishedCommands(ctx context.Context) ([]commandRecord, error)
 	return list, nil
 }
 
+// scanningByCommand cho biết Agent có đang quét theo lệnh không. Lần quét đó bị ngắt thì không tự chạy lại, nên việc nâng cấp
+// chờ nó (06.21 mục 8.3 bước 4). Lệnh mới nhận mà chưa quét thì không tính: khởi động lại xong nó vẫn chạy. Trả lỗi khi đọc
+// tệp lỗi.
+func (s *State) scanningByCommand(ctx context.Context) (bool, error) {
+	var scanning bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM command WHERE state = ? AND kind = ?)`,
+		int32(uplinkv1.CommandState_COMMAND_STATE_RUNNING), int32(uplinkv1.CommandKind_COMMAND_KIND_SCAN)).Scan(&scanning); err != nil {
+		return false, fmt.Errorf("đọc sổ lệnh: %w", err)
+	}
+	return scanning, nil
+}
+
 // snapshotQueued là điều kiện "ảnh chụp cuối đã xếp hàng nói đúng dòng sổ hiện tại". So cả lý
 // do: lệnh đang ở Đã nhận mà chuyển sang chờ lần quét theo lịch thì trạng thái không đổi, nhưng
 // trang Lệnh phải biết (LLD 9.3 mục 24 bước 10).

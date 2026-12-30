@@ -1384,6 +1384,10 @@ services:
   #   scripts/compose.sh run --rm agent-sim kt05            (kịch bản KT-05, nhận Ack)
   #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_PACKAGE_VERSION=<phiên bản> agent-sim fetch-package
   #                                                         (tải và kiểm một gói trong kho)
+  #   scripts/compose.sh run --rm agent-sim session         (giữ phiên; tự lên phiên bản Agent mà nhóm đặt)
+  #   scripts/compose.sh run --rm agent-sim upgrade-state   (in phiên bản đang chạy và việc nâng cấp dở, dạng JSON)
+  # Máy mới chạy phiên bản 1.0.0; đổi bằng -e EDR_AGENT_SIM_VERSION=<phiên bản>. Máy đã có ngăn chương trình thì chạy bản
+  # trong ngăn.
   agent-sim:
     build:
       context: ../..

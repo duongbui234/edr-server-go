@@ -65,6 +65,8 @@ type fakeGateway struct {
 	addr string
 	// caFile: CA dạng PEM, đưa vào EDR_AGENT_SIM_CA_FILE.
 	caFile string
+	// tls: chứng chỉ của cổng, để serveFiles mở thêm một cổng cùng danh tính.
+	tls *tls.Config
 }
 
 // Enroll ghi lại req rồi trả kết quả của kịch bản. ctx không dùng vì kịch
@@ -164,14 +166,14 @@ func newFakeGateway(t *testing.T, handle func(g *fakeGateway, n int, req *enroll
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &fakeGateway{handle: handle, ca: ca, caKey: caKey, addr: lis.Addr().String(), caFile: caFile}
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
+	g := &fakeGateway{handle: handle, ca: ca, caKey: caKey, addr: lis.Addr().String(), caFile: caFile, tls: &tls.Config{
 		// Certificates: chứng chỉ cổng trình cho Agent; không đòi chứng chỉ
 		// client vì máy chưa đăng ký chỉ có TLS một chiều.
 		Certificates: []tls.Certificate{{Certificate: [][]byte{serverDER}, PrivateKey: serverKey}},
 		// MinVersion: TLS 1.3 như Gateway thật (04.3 mục 11.2).
 		MinVersion: tls.VersionTLS13,
-	})))
+	}}
+	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(g.tls)))
 	enroll.RegisterAgentEnrollmentServer(srv, g)
 	uplinkv1.RegisterAgentSessionServer(srv, g)
 	go func() { _ = srv.Serve(lis) }() // Serve trả lỗi khi Stop; test không cần lỗi đó.

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { Link } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
@@ -18,6 +18,7 @@ import { scheduleText } from "../groups/tree";
 import { MachineFileExceptions, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { MachineQuarantine } from "../quarantine/items";
 import type { RestoreTarget } from "../quarantine/restore-dialog";
+import { DetailFields } from "./detail-fields";
 import { EmergencyRevocation } from "./emergency-revocation";
 import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
 import {
@@ -27,16 +28,7 @@ import {
 import { awaitsSecret, shownInstallation } from "./lifecycle";
 import { ChangedNotice } from "../alerts/status";
 import { InstallationUninstall, type LifecycleNotice, type LifecycleTarget } from "./uninstall";
-
-// Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
-function DetailFields({ fields }: { fields: [string, ReactNode][] }) {
-  return <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
-    {fields.map(([label, value]) => <div key={label} className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 wrap-anywhere">{value}</dd>
-    </div>)}
-  </dl>;
-}
+import { MachineUpgradeSection } from "./upgrade";
 
 // Lần quét gần nhất của Agent hiện hành, theo lệnh, theo lịch hay do Agent bản cũ báo.
 function LastScan({ scan }: { scan: MachineDetail["last_scan"] }) {
@@ -225,6 +217,10 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove, s
     <section>
       <h3>Policy</h3>
       <MachinePolicy detail={detail} />
+    </section>
+    <section>
+      <h3>Nâng cấp Agent</h3>
+      <MachineUpgradeSection detail={detail} />
     </section>
     <section>
       <h3>Lần quét gần nhất</h3>
