@@ -651,12 +651,13 @@ type ContentRelease struct {
 	QuarantinedFiles uint32                 `protobuf:"varint,25,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"` // Tệp bị cách ly trên Máy thử trong lúc thử, tính cả phần đã cho qua; chỉ có ở bản đang thử; dừng đếm ở 1.000.
 	// Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
 	// giờ, hoặc không đang thử.
-	WaitingFor         string `protobuf:"bytes,26,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
-	UnreviewedFailures uint32 `protobuf:"varint,27,opt,name=unreviewed_failures,json=unreviewedFailures,proto3" json:"unreviewed_failures,omitempty"` // Số Máy nạp lỗi mà chưa ai cho qua, từ câu cuối mục 26.3. Gửi lại nguyên ở Cho đi tiếp.
-	UnreviewedFiles    uint32 `protobuf:"varint,28,opt,name=unreviewed_files,json=unreviewedFiles,proto3" json:"unreviewed_files,omitempty"`          // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
-	EndedNote          string `protobuf:"bytes,29,opt,name=ended_note,json=endedNote,proto3" json:"ended_note,omitempty"`                             // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
-	NotRetrying        uint32 `protobuf:"varint,30,opt,name=not_retrying,json=notRetrying,proto3" json:"not_retrying,omitempty"`                      // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
-	UnreviewedLost     uint32 `protobuf:"varint,31,opt,name=unreviewed_lost,json=unreviewedLost,proto3" json:"unreviewed_lost,omitempty"`             // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+	WaitingFor         string                 `protobuf:"bytes,26,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	UnreviewedFailures uint32                 `protobuf:"varint,27,opt,name=unreviewed_failures,json=unreviewedFailures,proto3" json:"unreviewed_failures,omitempty"` // Số Máy nạp lỗi mà chưa ai cho qua, từ câu cuối mục 26.3. Gửi lại nguyên ở Cho đi tiếp.
+	UnreviewedFiles    uint32                 `protobuf:"varint,28,opt,name=unreviewed_files,json=unreviewedFiles,proto3" json:"unreviewed_files,omitempty"`          // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
+	EndedNote          string                 `protobuf:"bytes,29,opt,name=ended_note,json=endedNote,proto3" json:"ended_note,omitempty"`                             // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
+	NotRetrying        uint32                 `protobuf:"varint,30,opt,name=not_retrying,json=notRetrying,proto3" json:"not_retrying,omitempty"`                      // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
+	UnreviewedLost     uint32                 `protobuf:"varint,31,opt,name=unreviewed_lost,json=unreviewedLost,proto3" json:"unreviewed_lost,omitempty"`             // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+	HoldDueAt          *timestamppb.Timestamp `protobuf:"bytes,32,opt,name=hold_due_at,json=holdDueAt,proto3" json:"hold_due_at,omitempty"`                           // Qua giờ này mà vẫn chưa nạp hay chưa ổn thì bản đang thử bị giữ lại; vắng khi đã bị giữ, đang tạm dừng hay không thử.
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -906,6 +907,13 @@ func (x *ContentRelease) GetUnreviewedLost() uint32 {
 		return x.UnreviewedLost
 	}
 	return 0
+}
+
+func (x *ContentRelease) GetHoldDueAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HoldDueAt
+	}
+	return nil
 }
 
 type GetContentRolloutRequest struct {
@@ -1663,7 +1671,8 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\x12newest_imported_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x10newestImportedAt\x12%\n" +
 	"\x0eimport_overdue\x18\t \x01(\bR\rimportOverdue\x120\n" +
 	"\x14trial_group_machines\x18\n" +
-	" \x01(\rR\x12trialGroupMachines\"\xd0\t\n" +
+	" \x01(\rR\x12trialGroupMachines\"\x8c\n" +
+	"\n" +
 	"\x0eContentRelease\x12\x1d\n" +
 	"\n" +
 	"release_id\x18\x01 \x01(\tR\treleaseId\x12\x18\n" +
@@ -1705,7 +1714,8 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\n" +
 	"ended_note\x18\x1d \x01(\tR\tendedNote\x12!\n" +
 	"\fnot_retrying\x18\x1e \x01(\rR\vnotRetrying\x12'\n" +
-	"\x0funreviewed_lost\x18\x1f \x01(\rR\x0eunreviewedLost\"]\n" +
+	"\x0funreviewed_lost\x18\x1f \x01(\rR\x0eunreviewedLost\x12:\n" +
+	"\vhold_due_at\x18  \x01(\v2\x1a.google.protobuf.TimestampR\tholdDueAt\"]\n" +
 	"\x18GetContentRolloutRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"f\n" +
 	"\x19GetContentRolloutResponse\x12I\n" +
@@ -1838,42 +1848,43 @@ var file_edr_internal_agentmanagement_v1_agent_content_proto_depIdxs = []int32{
 	24, // 17: edr.internal.agentmanagement.v1.ContentRelease.paused_at:type_name -> google.protobuf.Timestamp
 	24, // 18: edr.internal.agentmanagement.v1.ContentRelease.released_at:type_name -> google.protobuf.Timestamp
 	24, // 19: edr.internal.agentmanagement.v1.ContentRelease.ended_at:type_name -> google.protobuf.Timestamp
-	21, // 20: edr.internal.agentmanagement.v1.GetContentRolloutRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	8,  // 21: edr.internal.agentmanagement.v1.GetContentRolloutResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	21, // 22: edr.internal.agentmanagement.v1.ListContentReleasesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	9,  // 23: edr.internal.agentmanagement.v1.ListContentReleasesResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentRelease
-	21, // 24: edr.internal.agentmanagement.v1.ListContentLoadsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	16, // 25: edr.internal.agentmanagement.v1.ListContentLoadsResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentLoad
-	23, // 26: edr.internal.agentmanagement.v1.ContentLoad.group:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	24, // 27: edr.internal.agentmanagement.v1.ContentLoad.changed_at:type_name -> google.protobuf.Timestamp
-	24, // 28: edr.internal.agentmanagement.v1.ContentLoad.reported_at:type_name -> google.protobuf.Timestamp
-	21, // 29: edr.internal.agentmanagement.v1.StartContentReleaseRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	8,  // 30: edr.internal.agentmanagement.v1.StartContentReleaseResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	21, // 31: edr.internal.agentmanagement.v1.ReleaseContentNowRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	8,  // 32: edr.internal.agentmanagement.v1.ReleaseContentNowResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	6,  // 33: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:input_type -> edr.internal.agentmanagement.v1.RequestContentLoadRequest
-	10, // 34: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:input_type -> edr.internal.agentmanagement.v1.GetContentRolloutRequest
-	12, // 35: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:input_type -> edr.internal.agentmanagement.v1.ListContentReleasesRequest
-	14, // 36: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:input_type -> edr.internal.agentmanagement.v1.ListContentLoadsRequest
-	17, // 37: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:input_type -> edr.internal.agentmanagement.v1.StartContentReleaseRequest
-	19, // 38: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:input_type -> edr.internal.agentmanagement.v1.ReleaseContentNowRequest
-	4,  // 39: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:input_type -> edr.internal.agentmanagement.v1.SetContentTrialRequest
-	0,  // 40: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:input_type -> edr.internal.agentmanagement.v1.ContinueContentTrialRequest
-	2,  // 41: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:input_type -> edr.internal.agentmanagement.v1.DropContentTrialRequest
-	7,  // 42: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:output_type -> edr.internal.agentmanagement.v1.RequestContentLoadResponse
-	11, // 43: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:output_type -> edr.internal.agentmanagement.v1.GetContentRolloutResponse
-	13, // 44: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:output_type -> edr.internal.agentmanagement.v1.ListContentReleasesResponse
-	15, // 45: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:output_type -> edr.internal.agentmanagement.v1.ListContentLoadsResponse
-	18, // 46: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:output_type -> edr.internal.agentmanagement.v1.StartContentReleaseResponse
-	20, // 47: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:output_type -> edr.internal.agentmanagement.v1.ReleaseContentNowResponse
-	5,  // 48: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:output_type -> edr.internal.agentmanagement.v1.SetContentTrialResponse
-	1,  // 49: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:output_type -> edr.internal.agentmanagement.v1.ContinueContentTrialResponse
-	3,  // 50: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:output_type -> edr.internal.agentmanagement.v1.DropContentTrialResponse
-	42, // [42:51] is the sub-list for method output_type
-	33, // [33:42] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	24, // 20: edr.internal.agentmanagement.v1.ContentRelease.hold_due_at:type_name -> google.protobuf.Timestamp
+	21, // 21: edr.internal.agentmanagement.v1.GetContentRolloutRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 22: edr.internal.agentmanagement.v1.GetContentRolloutResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 23: edr.internal.agentmanagement.v1.ListContentReleasesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	9,  // 24: edr.internal.agentmanagement.v1.ListContentReleasesResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentRelease
+	21, // 25: edr.internal.agentmanagement.v1.ListContentLoadsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	16, // 26: edr.internal.agentmanagement.v1.ListContentLoadsResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentLoad
+	23, // 27: edr.internal.agentmanagement.v1.ContentLoad.group:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	24, // 28: edr.internal.agentmanagement.v1.ContentLoad.changed_at:type_name -> google.protobuf.Timestamp
+	24, // 29: edr.internal.agentmanagement.v1.ContentLoad.reported_at:type_name -> google.protobuf.Timestamp
+	21, // 30: edr.internal.agentmanagement.v1.StartContentReleaseRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 31: edr.internal.agentmanagement.v1.StartContentReleaseResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 32: edr.internal.agentmanagement.v1.ReleaseContentNowRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 33: edr.internal.agentmanagement.v1.ReleaseContentNowResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	6,  // 34: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:input_type -> edr.internal.agentmanagement.v1.RequestContentLoadRequest
+	10, // 35: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:input_type -> edr.internal.agentmanagement.v1.GetContentRolloutRequest
+	12, // 36: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:input_type -> edr.internal.agentmanagement.v1.ListContentReleasesRequest
+	14, // 37: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:input_type -> edr.internal.agentmanagement.v1.ListContentLoadsRequest
+	17, // 38: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:input_type -> edr.internal.agentmanagement.v1.StartContentReleaseRequest
+	19, // 39: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:input_type -> edr.internal.agentmanagement.v1.ReleaseContentNowRequest
+	4,  // 40: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:input_type -> edr.internal.agentmanagement.v1.SetContentTrialRequest
+	0,  // 41: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:input_type -> edr.internal.agentmanagement.v1.ContinueContentTrialRequest
+	2,  // 42: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:input_type -> edr.internal.agentmanagement.v1.DropContentTrialRequest
+	7,  // 43: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:output_type -> edr.internal.agentmanagement.v1.RequestContentLoadResponse
+	11, // 44: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:output_type -> edr.internal.agentmanagement.v1.GetContentRolloutResponse
+	13, // 45: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:output_type -> edr.internal.agentmanagement.v1.ListContentReleasesResponse
+	15, // 46: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:output_type -> edr.internal.agentmanagement.v1.ListContentLoadsResponse
+	18, // 47: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:output_type -> edr.internal.agentmanagement.v1.StartContentReleaseResponse
+	20, // 48: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:output_type -> edr.internal.agentmanagement.v1.ReleaseContentNowResponse
+	5,  // 49: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:output_type -> edr.internal.agentmanagement.v1.SetContentTrialResponse
+	1,  // 50: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:output_type -> edr.internal.agentmanagement.v1.ContinueContentTrialResponse
+	3,  // 51: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:output_type -> edr.internal.agentmanagement.v1.DropContentTrialResponse
+	43, // [43:52] is the sub-list for method output_type
+	34, // [34:43] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_content_proto_init() }

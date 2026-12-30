@@ -78,6 +78,7 @@ type contentReleaseJSON struct {
 	TrialHours    uint32        `json:"trial_hours"`     // Thời gian thử lúc bấm; 0 khi không thử.
 	ClockFrom     *time.Time    `json:"clock_from"`      // Mốc tính giờ thử; null khi chưa Máy nào nạp.
 	ReleaseDueAt  *time.Time    `json:"release_due_at"`  // Lúc sớm nhất tự ra mọi Máy; null khi đồng hồ chưa chạy hoặc đang đứng.
+	HoldDueAt     *time.Time    `json:"hold_due_at"`     // Qua giờ này mà chưa đạt thì bản đang thử bị giữ lại; null khi không chờ.
 	HeldReason    *string       `json:"held_reason"`     // Vì sao bị giữ lại; null khi không bị giữ.
 	HeldAt        *time.Time    `json:"held_at"`         // Lúc bị giữ lại.
 	PausedReason  *string       `json:"paused_reason"`   // manual hoặc restored; null khi không tạm dừng.
@@ -323,7 +324,7 @@ func toContentReleaseJSON(in *am.ContentRelease) *contentReleaseJSON {
 		ReleaseID: in.GetReleaseId(), Version: in.GetVersion(), Origin: in.GetOrigin(), Stage: in.GetStage(), Available: in.GetAvailable(),
 		StartedAt: optionalTime(in.GetStartedAt()), StartedByName: in.GetStartedByName(), Reason: optionalMachineText(in.GetReason()),
 		TrialGroup: toGroupRefJSON(in.GetTrialGroup()), TrialHours: in.GetTrialHours(),
-		ClockFrom: optionalTime(in.GetClockFrom()), ReleaseDueAt: optionalTime(in.GetReleaseDueAt()),
+		ClockFrom: optionalTime(in.GetClockFrom()), ReleaseDueAt: optionalTime(in.GetReleaseDueAt()), HoldDueAt: optionalTime(in.GetHoldDueAt()),
 		HeldReason: optionalMachineText(in.GetHeldReason()), HeldAt: optionalTime(in.GetHeldAt()),
 		PausedReason: optionalMachineText(in.GetPausedReason()), PausedAt: optionalTime(in.GetPausedAt()),
 		ReleasedAt:  optionalTime(in.GetReleasedAt()),

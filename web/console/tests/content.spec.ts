@@ -25,12 +25,12 @@ const release = (version: string, change: Partial<ContentRelease> = {}): Content
   release_id: `7c9e6679-7425-40de-944b-${version.replaceAll(".", "").padStart(12, "0")}`, version, origin: "release", stage: "released",
   available: true, started_at: at, started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0, held_at: null,
   paused_at: null, released_at: at, ended_reason: null, ended_at: null, ended_note: null, bad: false, machines: 1000, loaded: 940, failed: 2,
-  clock_from: null, release_due_at: null, silent: 0, waiting_for: null, unreviewed_failures: 0, unreviewed_files: 0,
+  clock_from: null, release_due_at: null, hold_due_at: null, held_reason: null, not_retrying: 0, quarantined_files: 0, unreviewed_lost: 0, silent: 0, waiting_for: null, unreviewed_failures: 0, unreviewed_files: 0,
   ...change,
 });
 const rollout = (change: Partial<ContentRollout> = {}): ContentRollout => ({
   revision: 7, trial: null, released: release("1.1.0"), previous: release("1.0.0", { stage: "previous", machines: 0, loaded: 0, failed: 0 }),
-  trial_group: null, trial_hours: 4, ...change,
+  trial_group: null, trial_hours: 4, trial_group_machines: 0, newest_version: null, newest_imported_at: null, import_overdue: false, ...change,
 });
 
 async function session(page: Page, role: string) {
@@ -131,7 +131,8 @@ test("Administrator chọn nhóm thử; trang cũ bị từ chối thì tải l�
       server.rollout = { ...server.rollout!, revision: 8 };
       return route.fulfill({ status: 409, json: { code: "ROLLOUT_CHANGED" } });
     }
-    server.rollout = { ...server.rollout!, revision: 9, trial_group: { group_id: body.group_id, name: "Kế toán" }, trial_hours: body.hours };
+    server.rollout = { ...server.rollout!, revision: 9, trial_group: { group_id: body.group_id, name: "Kế toán" }, trial_hours: body.hours,
+      trial_group_machines: 10 };
     return route.fulfill({ json: server.rollout });
   });
   await page.goto("/packages");
@@ -153,7 +154,7 @@ test("Administrator chọn nhóm thử; trang cũ bị từ chối thì tải l�
   await expect(section(page)).toContainText("Nhóm thử cho lần phát hành kế tiếp: Kế toán, 24 giờ.");
   await page.getByRole("button", { name: "Phát hành Bộ nhận diện 1.2.0", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Phát hành Bộ nhận diện 1.2.0?" }))
-    .toContainText("Bản này vào nhóm thử Kế toán. Ổn thì tự ra mọi Máy sau 24 giờ, tính từ lúc Máy đầu tiên nạp xong.");
+    .toContainText("Bản này vào nhóm thử Kế toán, 10 Máy. Ổn thì tự ra mọi Máy sau 24 giờ, tính từ lúc Máy đầu tiên nạp xong.");
 });
 
 test("Phát hành ngay bắt buộc ghi lý do, làm được bằng bàn phím", async ({ page }) => {
@@ -183,7 +184,8 @@ test("Read only thấy số và lịch sử, lọc Máy của một lần phát 
     const query = new URL(route.request().url()).search;
     queries.push(query);
     const failed = { machine_id: "5d2f8b34-7c1a-4e96-b0d3-000000000001", hostname: "KT-01", group: { group_id: accounting.group_id, name: "Kế toán" },
-      state: "failed", failure: "storage", detail: "<b>đĩa C đầy</b>", changed_at: at, gone: false, crashes: 1 };
+      state: "failed", failure: "storage", detail: "<b>đĩa C đầy</b>", changed_at: at, gone: false, crashes: 1,
+      quarantined_files: 0, unsure_reason: null, reported_at: null };
     const loaded = { ...failed, machine_id: "5d2f8b34-7c1a-4e96-b0d3-000000000002", hostname: "KT-02", state: "loaded", failure: null,
       detail: null, gone: true, crashes: 0 };
     return route.fulfill({ json: { items: query ? [failed] : [failed, loaded], next_cursor: null, outside_scope: 3 } });
@@ -200,7 +202,7 @@ test("Read only thấy số và lịch sử, lọc Máy của một lần phát 
   await expect(machines).toContainText("Máy hết chỗ hoặc không ghi được đĩa");
   await expect(machines).toContainText("Agent giải thích: <b>đĩa C đầy</b>"); // Lời của Agent hiện như chữ thường.
   await expect(machines).toContainText("Chết đột ngột 1 lần khi chạy bản này");
-  await expect(machines).toContainText("Bản cài này đã gỡ hoặc đã cài lại");
+  await expect(machines).toContainText("Bản cài này đã gỡ, đã cài lại hoặc đã rời nhóm thử");
   await expect(dialog).toContainText("Và 3 Máy ngoài phạm vi của bạn.");
   await dialog.getByLabel("Lọc Máy").selectOption("failed");
   await expect(machines.getByRole("row")).toHaveCount(2);
@@ -279,4 +281,107 @@ test("trang Máy: cột Bộ nhận diện, lọc theo trạng thái và mục t
   await expect(panel).toContainText("Bản để so1.1.0");
   await expect(panel).toContainText("Lý do: Công cụ quét không nhận bộ nhận diện này, hoặc nạp quá 10 phút chưa xong; Máy vẫn dùng bản cũ.");
   await expect(panel).toContainText("tệp mẫu bị từ chối");
+});
+
+// Bản đang thử bị giữ lại: 1 Máy lỗi, 11 tệp bị cách ly, 9 Máy đã gỡ, 2 Máy không thử lại.
+const heldTrial = (change: Partial<ContentRelease> = {}) => release("1.2.0", {
+  stage: "trial", trial_group: { group_id: accounting.group_id, name: "Kế toán" }, trial_hours: 4, released_at: null, machines: 10, loaded: 8,
+  failed: 2, not_retrying: 2, held_at: at, held_reason: "load_failed", unreviewed_failures: 1, unreviewed_files: 11, unreviewed_lost: 9,
+  quarantined_files: 11, ...change,
+});
+
+// Trả lời hai nút của bản bị giữ, đúng đường của API Gateway (internal/identityaccess/routes.go). answers như ở servePackages.
+async function serveDecisions(page: Page, server: Awaited<ReturnType<typeof servePackages>>, after: () => Partial<ContentRollout>) {
+  await page.route(/\/api\/v1\/content-releases\/[0-9a-f-]{36}\/(continue|drop)$/, (route) => {
+    server.posts.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() as object });
+    const answer = server.answers.shift();
+    if (answer) {
+      server.rollout = { ...server.rollout!, ...after() };
+      return route.fulfill({ status: answer.status, json: { code: answer.code } });
+    }
+    server.rollout = { ...server.rollout!, revision: server.rollout!.revision + 1,
+      trial: route.request().url().endsWith("/drop") ? null : heldTrial({ held_at: null, held_reason: null }) };
+    return route.fulfill({ json: server.rollout });
+  });
+}
+
+const banner = (page: Page) => page.getByRole("region", { name: "1.2.0 đang bị giữ lại" });
+const trialPath = `/api/v1/content-releases/${heldTrial().release_id}`;
+
+test("bản bị giữ: dải cảnh báo nói lý do; Cho đi tiếp nói cái gì được cho qua, tình hình xấu đi thì phải xem lại", async ({ page }) => {
+  const server = await servePackages(page, "administrator", { trial: heldTrial() });
+  await serveDecisions(page, server, () => ({ trial: heldTrial({ unreviewed_failures: 6 }) }));
+  server.answers = [{ status: 409, code: "ROLLOUT_CHANGED" }];
+  await page.goto("/packages");
+  await expect(banner(page)).toContainText("Lý do: 1 Máy thử không nạp được bản này. Không Máy nào ngoài nhóm thử nhận bản này.");
+  await expect(banner(page)).toContainText("9 Máy đã bị gỡ, cài lại hoặc rời nhóm thử khi chưa ổn.");
+  await banner(page).getByRole("button", { name: "Cho đi tiếp" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cho 1.2.0 đi tiếp?" });
+  await expect(dialog).toContainText("1 Máy lỗi và 11 tệp bị cách ly sẽ được cho qua. Các Máy thử còn lại chạy tiếp.");
+  await expect(dialog).toContainText("Có thể chính bản này làm hỏng chúng. Bấm tiếp là bỏ qua 9 Máy đó.");
+  await expect(dialog).toContainText("2 Máy đã chết hoặc không trả lời ba lần vì bản này: chúng không thử lại");
+  await expect(dialog).not.toContainText("Không còn Máy thử nào chạy bản này");
+
+  await dialog.getByRole("button", { name: "Cho đi tiếp" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Vừa có thêm 5 Máy lỗi. Xem lại rồi bấm.");
+  await expect(dialog).toContainText("6 Máy lỗi và 11 tệp bị cách ly sẽ được cho qua.");
+  await dialog.getByRole("button", { name: "Cho đi tiếp" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+  expect(server.posts).toEqual([
+    { path: `${trialPath}/continue`, body: { revision: 7, failures_seen: 1, files_seen: 11, lost_seen: 9 } },
+    { path: `${trialPath}/continue`, body: { revision: 7, failures_seen: 6, files_seen: 11, lost_seen: 9 } },
+  ]);
+});
+
+test("Bỏ bản này nói Máy thử về đâu và gửi lời để lại; Phát hành ngay nói vì sao bản đang bị giữ", async ({ page }) => {
+  const server = await servePackages(page, "administrator", { trial: heldTrial({ held_reason: "quarantine" }) });
+  await serveDecisions(page, server, () => ({}));
+  await page.goto("/packages");
+  await banner(page).getByRole("button", { name: "Phát hành ngay", exact: true }).click();
+  const now = page.getByRole("dialog", { name: "Phát hành ngay Bộ nhận diện 1.2.0?" });
+  await expect(now).toContainText("Bản này đang bị giữ lại vì 11 tệp bị cách ly trên Máy thử trong lúc thử.");
+  await now.getByRole("button", { name: "Thôi" }).click();
+
+  await banner(page).getByRole("button", { name: "Bỏ bản này" }).click();
+  const dialog = page.getByRole("dialog", { name: "Bỏ bản 1.2.0?" });
+  await expect(dialog).toContainText("8 Máy thử đang dùng bản này sẽ rời nó, về bản trước còn trên đĩa của từng Máy hoặc 1.1.0.");
+  await dialog.getByLabel("Lời để lại (không bắt buộc)").fill("  bắt nhầm phần mềm kế toán ");
+  await dialog.getByRole("button", { name: "Bỏ bản này" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(section(page).getByRole("status")).toHaveText("Đã bỏ bản 1.2.0.");
+  expect(server.posts).toEqual([{ path: `${trialPath}/drop`, body: { revision: 7, reason: "bắt nhầm phần mềm kế toán" } }]);
+});
+
+test("Read only thấy bản bị giữ không có nút, mở được đúng loại Máy; màn hẹp không lỗi trợ năng", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const server = await servePackages(page, "read_only", { trial: heldTrial({ held_reason: "silent", silent: 9 }) });
+  server.history.unshift(heldTrial({ held_reason: "silent", silent: 9 }));
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/content-releases\/[0-9a-f-]{36}\/machines/, (route) => {
+    queries.push(new URL(route.request().url()).search);
+    const lost = { machine_id: "5d2f8b34-7c1a-4e96-b0d3-000000000001", hostname: "KT-01", group: null, state: "silent", failure: null,
+      detail: null, changed_at: at, gone: true, crashes: 0, quarantined_files: 3, unsure_reason: "silent", reported_at: at };
+    return route.fulfill({ json: { items: [lost], next_cursor: null, outside_scope: 0 } });
+  });
+  await page.goto("/packages");
+  await expect(banner(page)).toContainText("9 trên 10 Máy thử chưa ổn");
+  await expect(banner(page).getByRole("button", { name: /Cho đi tiếp|Bỏ bản này|Phát hành ngay/ })).toHaveCount(0);
+
+  await banner(page).getByRole("button", { name: "Xem Máy đã gỡ hoặc rời nhóm" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lịch sử phát hành Bộ nhận diện 1.2.0" });
+  await expect(dialog.getByLabel("Lọc Máy")).toHaveValue("lost");
+  const machines = dialog.getByRole("group", { name: "Máy của lần phát hành" });
+  await expect(machines).toContainText("Không báo về từ 08:00 30/12");
+  await expect(machines).toContainText("3 tệp bị cách ly");
+  expect(queries).toEqual(["?state=lost"]);
+  await dialog.getByRole("button", { name: "Đóng" }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
+  const violations = await page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+    const result = await axe.run("#main-content", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+    return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
+  });
+  expect(violations).toEqual([]);
 });

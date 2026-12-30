@@ -129,6 +129,7 @@ func TestContentTrialIsHeld(t *testing.T) {
 	}{
 		{"24 giờ chưa Máy nào nạp", contract.ContentHeldNotLoaded, func() {
 			require.NoError(t, l.tryStart("2.0.0", false))
+			require.WithinDuration(t, time.Now().Add(24*time.Hour), l.trial().GetHoldDueAt().AsTime(), time.Minute, "trang nói hạn này")
 			l.elapse(24*time.Hour - time.Minute)
 			l.requireNotHeld("chưa đủ 24 giờ")
 			l.elapse(2 * time.Minute)
@@ -157,6 +158,7 @@ func TestContentTrialIsHeld(t *testing.T) {
 			}
 			l.elapse(4*time.Hour + time.Minute)
 			l.requireNotHeld("vừa hết giờ thử thì đợi thêm")
+			require.WithinDuration(t, time.Now().Add(24*time.Hour-time.Minute), l.trial().GetHoldDueAt().AsTime(), time.Minute)
 			l.elapse(23 * time.Hour)
 			l.requireNotHeld("chưa đủ 24 giờ đợi thêm")
 			l.elapse(time.Hour)
@@ -184,6 +186,7 @@ func TestContentTrialIsHeld(t *testing.T) {
 			AND details->>'reason' = $2 AND object_id = $3`, contract.ContentHoldAction, c.reason, l.trial().GetReleaseId()), c.name)
 		require.Empty(t, l.trial().GetWaitingFor(), c.name)
 		require.Nil(t, l.trial().GetReleaseDueAt(), c.name)
+		require.Nil(t, l.trial().GetHoldDueAt(), c.name)
 		// Máy ngoài nhóm và Máy thử chưa nạp đều không được giao bản bị giữ, kể cả khi xin bằng dấu của nó.
 		var mark int64
 		require.NoError(t, l.super.QueryRowContext(t.Context(), `SELECT mark FROM content_release WHERE stage = 'trial'`).Scan(&mark))

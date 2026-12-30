@@ -28,7 +28,14 @@ const contentReleaseColumns = `r.release_id, r.version, r.origin, r.stage,
 	CASE WHEN r.stage = 'trial' AND r.held_at IS NULL AND r.paused_at IS NULL THEN r.clock_from + make_interval(hours => r.trial_hours) END,
 	COALESCE(r.held_reason, ''), r.held_at, COALESCE(r.paused_reason, ''), r.paused_at, r.released_at,
 	COALESCE(r.ended_reason, ''), r.ended_at, r.bad_at IS NOT NULL, COALESCE(r.ended_note, ''),
-	COALESCE(n.machines, 0), COALESCE(n.loaded, 0), COALESCE(n.failed, 0), COALESCE(n.not_retrying, 0)`
+	COALESCE(n.machines, 0), COALESCE(n.loaded, 0), COALESCE(n.failed, 0), COALESCE(n.not_retrying, 0),
+	-- Hạn bị giữ lại, đúng hai mốc 24 giờ của câu kết luận (contentSweepVerdict): chưa Máy nào nạp, hoặc hết giờ thử mà chưa ổn.
+	-- Trang không tự tính được vì Cho đi tiếp và lần dịch vụ chạy lại dời mốc. GREATEST bỏ qua NULL.
+	CASE WHEN r.stage = 'trial' AND r.held_at IS NULL AND r.paused_at IS NULL THEN
+		CASE WHEN r.clock_from IS NULL
+		     THEN GREATEST(r.waiting_since + interval '24 hours', (SELECT resumed_at FROM content_rollout) + interval '1 hour')
+		     ELSE GREATEST(r.clock_from + make_interval(hours => r.trial_hours), (SELECT resumed_at FROM content_rollout), r.waiting_since)
+		          + interval '24 hours' END END`
 
 // contentReleaseJoin nối nhóm thử (kể cả nhóm đã xoá, để lịch sử còn tên) và số Máy của từng lần phát hành r. Số Máy đếm theo
 // bản đang được giao lúc này, nên một lần đã kết thúc thì mọi số là 0. Máy đang chạy đúng bản thì không tính là lỗi, dù lần
@@ -52,21 +59,22 @@ const contentReleaseJoin = `
 func scanContentRelease(rows *sql.Rows, scope adminScope) (*am.ContentRelease, error) {
 	item := &am.ContentRelease{}
 	var (
-		group                                                  uuid.NullUUID
-		groupName                                              string
-		started, clockFrom, due, held, paused, released, ended sql.NullTime
+		group                                                           uuid.NullUUID
+		groupName                                                       string
+		started, clockFrom, due, held, paused, released, ended, holdDue sql.NullTime
 	)
 	if err := rows.Scan(&item.ReleaseId, &item.Version, &item.Origin, &item.Stage, &item.Available,
 		&started, &item.StartedByName, &item.Reason, &group, &groupName, &item.TrialHours, &clockFrom, &due,
 		&item.HeldReason, &held, &item.PausedReason, &paused, &released,
 		&item.EndedReason, &ended, &item.Bad, &item.EndedNote,
-		&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying); err != nil {
+		&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying, &holdDue); err != nil {
 		return nil, fmt.Errorf("đọc một lần phát hành bộ nhận diện: %w", err)
 	}
 	if group.Valid {
 		item.TrialGroup = groupRef(scope, group.UUID, groupName)
 	}
 	item.StartedAt, item.ClockFrom, item.ReleaseDueAt = machineTimestamp(started), machineTimestamp(clockFrom), machineTimestamp(due)
+	item.HoldDueAt = machineTimestamp(holdDue)
 	item.HeldAt, item.PausedAt, item.ReleasedAt, item.EndedAt = machineTimestamp(held), machineTimestamp(paused), machineTimestamp(released), machineTimestamp(ended)
 	return item, nil
 }

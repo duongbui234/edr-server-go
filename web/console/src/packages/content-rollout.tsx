@@ -9,9 +9,10 @@ import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
-  groupName, markedBadText, noTrialGroupText, numberText, releaseActions, releasePageSchema, releaseProblemText, releaseReasonSchema, rolloutLines,
-  rolloutSchema, versionStateText, type ContentRelease, type ContentRollout,
+  groupName, heldCauseText, markedBadText, noTrialGroupText, numberText, releaseActions, releasePageSchema, releaseProblemText, releaseReasonSchema, rolloutLines,
+  rolloutSchema, versionStateText, type ContentRelease, type ContentRollout, type LoadFilter,
 } from "./content-contracts";
+import { ContinueDialog, DropDialog, HeldBanner } from "./content-held";
 import { TrialDialog } from "./content-trial-dialog";
 import { ContentHistoryDialog } from "./content-history";
 import { packageUsesText, uploadPackageText, type StoredPackage } from "./contracts";
@@ -27,8 +28,13 @@ function rolloutInterval(rollout: ContentRollout | undefined): number {
   return moving ? 10_000 : 60_000;
 }
 
-// Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), lịch sử của một phiên bản, hoặc chọn nhóm thử.
-type Open = { kind: "release"; item: StoredPackage; now: boolean } | { kind: "history"; item: StoredPackage } | { kind: "trial" } | null;
+// Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), lịch sử của một phiên bản (kèm lần và bộ lọc Máy mở sẵn),
+// chọn nhóm thử, hoặc một trong hai nút của bản bị giữ.
+type Open = { kind: "release"; version: string; now: boolean } | { kind: "history"; version: string; machines?: { releaseID: string; filter: LoadFilter } }
+  | { kind: "trial" } | { kind: "continue" } | { kind: "drop" } | null;
+
+// Tên đầy đủ của một bản bộ nhận diện, như cột Tên của bảng.
+const contentName = (version: string) => uploadPackageText({ kind: "content", name: "", version });
 
 // Trạng thái phát hành của bảng Bộ nhận diện. enabled sai với bảng của loại gói khác: không hỏi server và không thêm gì.
 //
@@ -74,12 +80,16 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
     const name = uploadPackageText(item);
     const can = releaseActions(item, data);
     return <>
-      {canWrite && can.release && <Button aria-label={`Phát hành ${name}`} onClick={() => setOpen({ kind: "release", item, now: false })}>Phát hành</Button>}
+      {canWrite && can.release && <Button aria-label={`Phát hành ${name}`} onClick={() => setOpen({ kind: "release", version: item.version, now: false })}>Phát hành</Button>}
       {canWrite && can.releaseNow && <Button variant="outline" aria-label={`Phát hành ngay ${name}`}
-        onClick={() => setOpen({ kind: "release", item, now: true })}>Phát hành ngay</Button>}
+        onClick={() => setOpen({ kind: "release", version: item.version, now: true })}>Phát hành ngay</Button>}
       {history.some((release) => release.version === item.version) && <Button variant="outline" aria-label={`Lịch sử phát hành ${name}`}
-        onClick={() => setOpen({ kind: "history", item })}>Lịch sử</Button>}
+        onClick={() => setOpen({ kind: "history", version: item.version })}>Lịch sử</Button>}
     </>;
+  }
+
+  function showMachines(release: ContentRelease, filter: LoadFilter) {
+    setOpen({ kind: "history", version: release.version, machines: { releaseID: release.release_id, filter } });
   }
 
   // Khối tình hình đứng trên bảng, cả khi kho chưa có bộ nhận diện nào.
@@ -90,24 +100,32 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
       <Button variant="outline" aria-busy={rollout.isFetching} onClick={() => void rollout.refetch()}>Thử lại tình hình phát hành</Button>
     </div>}
     {data && rolloutLines(data, new Date()).map((line) => <p key={line}>{line}</p>)}
+    {data?.trial?.held_at && <HeldBanner trial={data.trial} canWrite={canWrite}
+      onMachines={(filter) => showMachines(data.trial!, filter)} onContinue={() => setOpen({ kind: "continue" })}
+      onDrop={() => setOpen({ kind: "drop" })} onReleaseNow={() => setOpen({ kind: "release", version: data.trial!.version, now: true })} />}
     {data && canWrite && <div>
       <Button variant="outline" onClick={() => setOpen({ kind: "trial" })}>{data.trial_group ? "Đổi nhóm thử" : "Chọn nhóm thử"}</Button>
     </div>}
   </div>;
 
+  const reload = async () => (await rollout.refetch()).data;
+  const decided = (message: string) => { setOpen(null); onDone(message); };
   const dialogs = <>
     {open?.kind === "trial" && data && <TrialDialog rollout={data} onClose={() => setOpen(null)}
-      reload={async () => (await rollout.refetch()).data}
+      reload={reload}
       onSaved={(after) => {
         client.setQueryData(rolloutKey, after);
         setOpen(null);
         onDone(after.trial_group ? "Đã lưu nhóm thử cho lần phát hành kế tiếp." : "Đã bỏ nhóm thử. Bản mới sẽ ra thẳng mọi Máy.");
       }} />}
-    {open?.kind === "release" && data && <ReleaseDialog item={open.item} now={open.now} rollout={data} history={history}
+    {open?.kind === "continue" && data?.trial && <ContinueDialog rollout={data} reload={reload} onDone={decided} onClose={() => setOpen(null)}
+      onMachines={(filter) => showMachines(data.trial!, filter)} />}
+    {open?.kind === "drop" && data?.trial && <DropDialog rollout={data} reload={reload} onDone={decided} onClose={() => setOpen(null)} />}
+    {open?.kind === "release" && data && <ReleaseDialog version={open.version} now={open.now} rollout={data} history={history}
       reload={async () => { await Promise.all([rollout.refetch(), releases.refetch()]); }}
       onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); onDone(message); }} />}
-    {open?.kind === "history" && <ContentHistoryDialog version={open.item.version} name={uploadPackageText(open.item)}
-      releases={history.filter((release) => release.version === open.item.version)}
+    {open?.kind === "history" && <ContentHistoryDialog version={open.version} name={contentName(open.version)} initial={open.machines}
+      releases={history.filter((release) => release.version === open.version)}
       more={releases.hasNextPage ? () => void releases.fetchNextPage() : undefined} onClose={() => setOpen(null)} />}
   </>;
 
@@ -116,8 +134,8 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
 
 // Hộp xác nhận của hai nút phát hành (06.20 mục 27.1 và 33). Lần bấm mang revision đang hiện; server trả ROLLOUT_CHANGED nếu tình
 // hình đã đổi, hộp đọc lại và người bấm xem rồi bấm tiếp.
-function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }: {
-  item: StoredPackage; // Gói người dùng chọn.
+function ReleaseDialog({ version, now, rollout, history, reload, onDone, onClose }: {
+  version: string; // Phiên bản người dùng chọn.
   now: boolean; // Phát hành ngay: ra mọi Máy, bắt buộc ghi lý do.
   rollout: ContentRollout;
   history: ContentRelease[]; // Để nói vì sao bản này từng bị đánh dấu lỗi.
@@ -132,13 +150,13 @@ function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }:
   const [problem, setProblem] = useState("");
   const [confirmBad, setConfirmBad] = useState(false); // Server nói bản này từng bị đánh dấu lỗi, người bấm chưa trả lời.
   const { register, handleSubmit, formState: { errors } } = useForm({ resolver: zodResolver(releaseReasonSchema), defaultValues: { reason: "" } });
-  const name = uploadPackageText(item);
-  const held = rollout.trial?.version === item.version && rollout.trial.held_at !== null;
+  const name = contentName(version);
+  const held = rollout.trial?.version === version && rollout.trial.held_at !== null ? rollout.trial : null;
   const title = now ? `Phát hành ngay ${name}?` : `Phát hành ${name}?`;
   const warning = now
-    ? held ? "Bản này đang bị giữ lại. Phát hành ngay đưa nó tới mọi Máy." : "Bản này chưa qua nhóm thử. Phát hành ngay đưa nó tới mọi Máy."
+    ? held ? `Bản này đang bị giữ lại vì ${heldCauseText(held)}. Phát hành ngay đưa nó tới mọi Máy.` : "Bản này chưa qua nhóm thử. Phát hành ngay đưa nó tới mọi Máy."
     : rollout.trial_group
-      ? `Bản này vào nhóm thử ${groupName(rollout.trial_group)}. Ổn thì tự ra mọi Máy sau ${rollout.trial_hours} giờ, tính từ lúc Máy đầu tiên nạp xong.`
+      ? `Bản này vào nhóm thử ${groupName(rollout.trial_group)}, ${numberText(rollout.trial_group_machines)} Máy. Ổn thì tự ra mọi Máy sau ${rollout.trial_hours} giờ, tính từ lúc Máy đầu tiên nạp xong.`
       : noTrialGroupText;
 
   async function send(reason?: string) {
@@ -147,12 +165,12 @@ function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }:
     try {
       const after = rolloutSchema.parse(await request<unknown>(now ? "/content-rollout/release-now" : "/content-rollout/release", {
         method: "POST",
-        body: { version: item.version, revision: rollout.revision, confirm_bad: confirmBad, ...(reason !== undefined && { reason }) },
+        body: { version, revision: rollout.revision, confirm_bad: confirmBad, ...(reason !== undefined && { reason }) },
       }));
       client.setQueryData(rolloutKey, after); // Bảng đổi ngay, không chờ lượt đọc lại.
       void client.invalidateQueries({ queryKey: releasesKey });
       void client.invalidateQueries({ queryKey: ["packages"] }); // Cột Tình trạng và nút Xoá theo việc gói đang được dùng.
-      onDone(after.trial?.version === item.version ? `Đã đưa ${name} vào nhóm thử.` : `Đã phát hành ${name} tới mọi Máy.`);
+      onDone(after.trial?.version === version ? `Đã đưa ${name} vào nhóm thử.` : `Đã phát hành ${name} tới mọi Máy.`);
     } catch (error) {
       await reload();
       if (error instanceof ApiError && error.code === "RELEASE_MARKED_BAD") setConfirmBad(true);
@@ -168,7 +186,7 @@ function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }:
     </Button>
   </div>;
   const notices = <>
-    {confirmBad && <FormAlert>{markedBadText(item.version, history, new Date())}</FormAlert>}
+    {confirmBad && <FormAlert>{markedBadText(version, history, new Date())}</FormAlert>}
     {problem && <FormAlert>{problem}</FormAlert>}
   </>;
 

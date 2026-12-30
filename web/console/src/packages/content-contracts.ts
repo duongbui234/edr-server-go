@@ -26,6 +26,8 @@ export const releaseSchema = z.object({
   trial_hours: count,
   clock_from: time.nullable(), // Mốc tính giờ thử; null khi chưa Máy thử nào nạp.
   release_due_at: time.nullable(), // Lúc sớm nhất tự ra mọi Máy; null khi đồng hồ thử chưa chạy hoặc đang đứng.
+  hold_due_at: time.nullable(), // Qua giờ này mà chưa đạt thì bản đang thử bị giữ lại; null khi không chờ.
+  held_reason: z.string().nullable(), // Vì sao bị giữ lại; chữ ở heldCauseText. null khi không bị giữ.
   held_at: time.nullable(), // Lúc bị giữ lại; null khi không bị giữ.
   paused_at: time.nullable(), // Lúc tạm dừng; null khi không tạm dừng.
   released_at: time.nullable(), // Lúc ra mọi Máy; null khi chưa.
@@ -36,11 +38,14 @@ export const releaseSchema = z.object({
   machines: count, // Số Máy đang được giao bản này.
   loaded: count, // Trong đó đã báo đang chạy.
   failed: count, // Trong đó báo không nạp được.
+  not_retrying: count, // Trong số lỗi: Máy không tự thử lại bản này nữa.
+  quarantined_files: count, // Tệp bị cách ly trên Máy thử trong lúc thử, kể cả phần đã cho qua.
   // Các trường dưới chỉ có giá trị với bản đang thử.
   silent: count, // Số Máy thử chưa ổn.
   waiting_for: z.string().nullable(), // Đủ giờ thử mà chưa ra thì đang chờ: machines hoặc package.
   unreviewed_failures: count, // Số Máy nạp lỗi chưa ai cho qua.
   unreviewed_files: count, // Số tệp bị cách ly chưa ai cho qua.
+  unreviewed_lost: count, // Số Máy chưa ổn đã gỡ, cài lại hay rời nhóm thử mà chưa ai cho qua.
 });
 export type ContentRelease = z.infer<typeof releaseSchema>;
 
@@ -52,6 +57,10 @@ export const rolloutSchema = z.object({
   previous: releaseSchema.nullable(),
   trial_group: group.nullable(), // Nhóm thử cho lần kế tiếp; null là bản mới ra thẳng mọi Máy.
   trial_hours: count,
+  trial_group_machines: count, // Số Máy của nhóm thử đã chọn; 0 khi chưa chọn.
+  newest_version: z.string().nullable(), // Phiên bản cao nhất còn dùng được; null khi chưa nhập lần nào.
+  newest_imported_at: time.nullable(), // Lần nhập gần nhất làm phiên bản đó cao lên.
+  import_overdue: z.boolean(), // Đã quá 7 ngày kể từ mốc trên.
 });
 export type ContentRollout = z.infer<typeof rolloutSchema>;
 
@@ -62,12 +71,15 @@ const contentLoadSchema = z.object({
   machine_id: z.uuid(),
   hostname: z.string(),
   group: group.nullable(),
-  state: z.enum(["loading", "loaded", "failed"]),
+  state: z.enum(["loading", "loaded", "failed", "silent", ""]), // Rỗng khi Máy chỉ có tệp bị cách ly, chưa được phép nạp.
   failure: z.string().nullable(), // Mã lý do; chữ ở contentFailureText.
   detail: z.string().nullable(), // Lời của Agent: dữ liệu không tin được, chỉ hiện như chữ thường.
   changed_at: time.nullable(), // Lúc nạp, lỗi, hoặc được phép.
   gone: z.boolean(), // Bản cài này đã gỡ hoặc đã được cài lại.
   crashes: count, // Số lần chết đột ngột khi chạy bản này.
+  quarantined_files: count, // Tệp của Máy này bị cách ly trong lúc thử.
+  unsure_reason: z.string().nullable(), // Vì sao Máy thử chưa ổn; chữ ở unsureText.
+  reported_at: time.nullable(), // Lần báo gần nhất, đi cùng unsure_reason.
 });
 export type ContentLoad = z.infer<typeof contentLoadSchema>;
 export const contentLoadPageSchema = z.object({
@@ -75,7 +87,74 @@ export const contentLoadPageSchema = z.object({
   outside_scope: count, // Số Máy cùng loại mà người xem không được thấy tên.
 });
 
-export const loadStateLabels: Record<ContentLoad["state"], string> = { loading: "Đang nạp", loaded: "Đã nạp", failed: "Lỗi" };
+export const loadStateLabels: Record<ContentLoad["state"], string> = {
+  loading: "Đang nạp", loaded: "Đã nạp", failed: "Lỗi", silent: "Chưa ổn", "": "Chưa được phép nạp",
+};
+
+// Các bộ lọc của danh sách Máy, đúng tập server nhận (ContentLoadStates ở internal/contract/agentmanagementcontract).
+export const loadFilters = [
+  ["", "Mọi Máy"], ["loading", "Đang nạp"], ["loaded", "Đã nạp"], ["failed", "Lỗi"], ["silent", "Chưa ổn"],
+  ["lost", "Chưa ổn mà đã gỡ hoặc rời nhóm"], ["quarantined", "Có tệp bị cách ly"],
+] as const;
+export type LoadFilter = (typeof loadFilters)[number][0];
+
+// Vì sao một Máy thử chưa ổn (06.20 mục 33); null khi Máy không thuộc loại đó.
+export function unsureText({ unsure_reason, reported_at, crashes }: ContentLoad, now: Date): string | null {
+  switch (unsure_reason) {
+    case null: return null;
+    case "silent": return reported_at ? `Không báo về từ ${shortMoment(reported_at, now)}` : "Chưa báo về lần nào";
+    case "crashed": return `Vừa chết đột ngột ${numberText(crashes)} lần khi chạy bản này, chờ chạy yên đủ 8 giờ`;
+    case "not_running": return "Chưa chạy được bản này";
+    case "reconnected": return "Vừa nối lại, chờ báo đều 10 phút";
+    case "just_allowed": return "Vừa được phép nạp";
+    default: return unsure_reason;
+  }
+}
+
+// Vì sao bản đang thử bị giữ lại (06.20 mục 26.4), không có chữ hoa đầu câu nào ngoài tên riêng.
+export function heldCauseText({ held_reason, unreviewed_failures, unreviewed_files, silent, machines }: ContentRelease): string {
+  switch (held_reason) {
+    case "load_failed": return `${numberText(unreviewed_failures)} Máy thử không nạp được bản này`;
+    case "quarantine": return `${numberText(unreviewed_files)} tệp bị cách ly trên Máy thử trong lúc thử`;
+    case "not_loaded": return "sau 24 giờ chưa Máy thử nào nạp bản này";
+    case "silent": {
+      // Số đếm theo lúc này, có thể đã khác lúc giữ: chỉ ghi khi còn nghĩa.
+      const who = silent > 0 && silent <= machines ? `${numberText(silent)} trên ${numberText(machines)} Máy thử` : "Máy thử";
+      return `đã đợi thêm 24 giờ sau giờ thử mà ${who} chưa ổn: không báo về, vừa chết đột ngột, hoặc chưa chạy được bản này`;
+    }
+    case "package_missing": return "gói không còn trong kho nên không ra mọi Máy được";
+    case "restored": return "database vừa được khôi phục, bản này có thể đã bị bỏ sau đó";
+    default: return held_reason ?? "không rõ lý do";
+  }
+}
+
+// Câu của hộp Cho đi tiếp khi server từ chối vì tình hình đã xấu hơn lúc xem: nói thêm cái gì. seen là số đã hiện.
+export function worseText(seen: ContentRelease, now: ContentRelease): string {
+  const more = ([
+    [now.unreviewed_failures - seen.unreviewed_failures, "Máy lỗi"],
+    [now.unreviewed_files - seen.unreviewed_files, "tệp bị cách ly"],
+    [now.unreviewed_lost - seen.unreviewed_lost, "Máy đã gỡ hoặc rời nhóm"],
+  ] as const).filter(([extra]) => extra > 0).map(([extra, what]) => `${numberText(extra)} ${what}`);
+  return more.length ? `Vừa có thêm ${more.join(", ")}. Xem lại rồi bấm.` : "Tình hình vừa đổi, xem lại rồi bấm.";
+}
+
+// Các câu của hộp Cho đi tiếp: cái gì được cho qua, và cái gì nút này không làm được.
+export function continueTexts(trial: ContentRelease): { accepted: string; lost: string | null; notRetrying: string | null; nobodyLeft: string | null } {
+  const accepted = [
+    ...(trial.unreviewed_failures > 0 ? [`${numberText(trial.unreviewed_failures)} Máy lỗi`] : []),
+    ...(trial.unreviewed_files > 0 ? [`${numberText(trial.unreviewed_files)} tệp bị cách ly`] : []),
+  ];
+  const lost = numberText(trial.unreviewed_lost);
+  return {
+    accepted: accepted.length ? `${accepted.join(" và ")} sẽ được cho qua. Các Máy thử còn lại chạy tiếp.` : "Bản này chạy tiếp ở các Máy thử.",
+    lost: trial.unreviewed_lost > 0 ? `${lost} Máy đã bị gỡ, cài lại hoặc rời nhóm thử khi chưa ổn. Có thể chính bản này làm hỏng chúng. `
+      + `Bấm tiếp là bỏ qua ${lost} Máy đó.` : null,
+    notRetrying: trial.not_retrying > 0 ? `${numberText(trial.not_retrying)} Máy đã chết hoặc không trả lời ba lần vì bản này: `
+      + "chúng không thử lại, dùng bản cũ tới khi có bản khác." : null,
+    nobodyLeft: trial.not_retrying > 0 && trial.not_retrying >= trial.machines
+      ? "Không còn Máy thử nào chạy bản này nên nó không tự ra được. Muốn ra thì bấm Phát hành ngay." : null,
+  };
+}
 
 // Lý do một Máy không nạp được (06.20 mục 33).
 const failureTexts: Readonly<Record<string, string>> = {
@@ -139,7 +218,8 @@ export const numberText = (value: number) => numbers.format(value);
 
 // Các câu của khối tình hình trên bảng (06.20 mục 33).
 //   now: giờ của trình duyệt, chỉ để quyết có ghi năm vào mốc giờ hay không.
-export function rolloutLines({ released, trial, previous, trial_group, trial_hours }: ContentRollout, now: Date): string[] {
+export function rolloutLines(rollout: ContentRollout, now: Date): string[] {
+  const { released, trial, previous, trial_group, trial_hours, import_overdue, newest_version, newest_imported_at } = rollout;
   const lines: string[] = [];
   const unavailable = (release: ContentRelease) =>
     `Gói ${release.version} không còn dùng được trong kho nên không Máy nào nhận thêm. Nhập lại tệp.`;
@@ -152,12 +232,14 @@ export function rolloutLines({ released, trial, previous, trial_group, trial_hou
   if (trial) {
     lines.push(`Đang thử ${trial.version}${trial.trial_group ? ` ở nhóm ${groupName(trial.trial_group)}` : ""}, `
       + `${numberText(trial.loaded)} trên ${numberText(trial.machines)} Máy đã nạp, ${numberText(trial.failed)} Máy lỗi.`);
-    if (trial.held_at) lines.push(`${trial.version} đang bị giữ lại.`);
-    else if (!trial.paused_at) lines.push(...trialProgressLines(trial, now));
+    if (!trial.held_at && !trial.paused_at) lines.push(...trialProgressLines(trial, now)); // Bị giữ thì dải cảnh báo nói.
     if (!trial.available) lines.push(unavailable(trial));
   }
   if (previous) lines.push(`Bản trước: ${previous.version}.`);
   if (!released && !trial) lines.push("Chưa phát hành bộ nhận diện nào. Máy chưa có bộ nhận diện thì lớp bảo vệ báo lỗi.");
+  if (import_overdue && newest_version && newest_imported_at) {
+    lines.push(`Đã quá 7 ngày chưa nhập bộ nhận diện mới. Bản mới nhất là ${newest_version}, nhập lúc ${shortMoment(newest_imported_at, now)}.`);
+  }
   lines.push(trial_group ? `Nhóm thử cho lần phát hành kế tiếp: ${groupName(trial_group)}, ${trial_hours} giờ.` : noTrialGroupText);
   return lines;
 }
@@ -169,13 +251,15 @@ function trialProgressLines(trial: ContentRelease, now: Date): string[] {
     ...(trial.unreviewed_failures > 0 ? [`${numberText(trial.unreviewed_failures)} Máy nạp lỗi`] : []),
     ...(trial.unreviewed_files > 10 ? [`${numberText(trial.unreviewed_files)} tệp bị cách ly trên Máy thử`] : []),
   ];
-  if (blockers.length > 0) return [`Bản này không tự ra mọi Máy được: ${blockers.join(", ")}. Chỉ Phát hành ngay đưa nó ra.`];
-  if (!trial.clock_from) return ["Đồng hồ thử chạy khi Máy đầu tiên nạp xong."];
+  if (blockers.length > 0) return [`Bản này sắp bị giữ lại: ${blockers.join(", ")}.`]; // Lượt quét kế tiếp giữ nó.
+  const holds = (unless: string) => trial.hold_due_at ? ` Quá ${shortMoment(trial.hold_due_at, now)} mà ${unless} thì bản này bị giữ lại.` : "";
+  if (!trial.clock_from) return [`Đồng hồ thử chạy khi Máy đầu tiên nạp xong.${holds("chưa có")}`];
   const done = `Đã đủ ${trial.trial_hours} giờ thử`;
-  if (trial.waiting_for === "package") return [`${done}, nhưng gói không còn trong kho: nhập lại tệp.`];
+  if (trial.waiting_for === "package") return [`${done}, nhưng gói không còn trong kho: nhập lại tệp.${holds("vẫn vậy")}`];
   if (trial.waiting_for === "machines") {
-    return [trial.silent > 0 ? `${done}, đang chờ Máy thử: ${numberText(trial.silent)} Máy chưa ổn, có thể vì đang tắt.`
-      : `${done}, đang chờ một Máy thử chạy ổn bản này.`];
+    const unsure = trial.silent <= trial.machines ? `${numberText(trial.silent)} trên ${numberText(trial.machines)}` : numberText(trial.silent);
+    return [(trial.silent > 0 ? `${done}, đang chờ Máy thử: ${unsure} Máy chưa ổn, có thể vì đang tắt.`
+      : `${done}, đang chờ một Máy thử chạy ổn bản này.`) + holds("vẫn vậy")];
   }
   if (!trial.release_due_at) return [];
   if (new Date(trial.release_due_at) > now) return [`Sớm nhất ${shortMoment(trial.release_due_at, now)} thì ra mọi Máy.`];

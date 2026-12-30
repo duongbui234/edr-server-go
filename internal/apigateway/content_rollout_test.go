@@ -145,11 +145,11 @@ var (
 const sampleRolloutBody = `{"revision":12,"trial_hours":24,"trial_group_machines":10,"newest_version":"3.0.0","newest_imported_at":"2026-12-30T08:00:00Z","import_overdue":true,"trial_group":{"group_id":null,"name":null,"outside_scope":true},"previous":null,
 	"trial":{"release_id":"` + sampleRelease + `","version":"3.0.0","origin":"release","stage":"trial","available":true,"started_at":"2026-12-30T08:00:00Z",
 		"started_by_name":"lan","reason":null,"trial_group":{"group_id":"` + sampleGroup + `","name":"Kế toán","outside_scope":false},"trial_hours":24,
-		"clock_from":"2026-12-30T09:00:00Z","release_due_at":"2026-12-31T09:00:00Z","held_reason":null,"held_at":null,"paused_reason":null,"paused_at":null,
+		"clock_from":"2026-12-30T09:00:00Z","release_due_at":"2026-12-31T09:00:00Z","hold_due_at":null,"held_reason":null,"held_at":null,"paused_reason":null,"paused_at":null,
 		"released_at":null,"ended_reason":null,"ended_at":null,"ended_note":null,"bad":false,"machines":5,"loaded":3,"failed":1,"not_retrying":1,
 		"silent":2,"waiting_for":"machines","unreviewed_failures":1,"unreviewed_files":7,"unreviewed_lost":1,"quarantined_files":7},
 	"released":{"release_id":"` + sampleRelease + `","version":"2.0.0","origin":"release_now","stage":"released","available":false,"started_at":"2026-12-30T08:00:00Z",
-		"started_by_name":"lan","reason":"Mẫu mới đang lan nhanh","trial_group":null,"trial_hours":0,"clock_from":null,"release_due_at":null,
+		"started_by_name":"lan","reason":"Mẫu mới đang lan nhanh","trial_group":null,"trial_hours":0,"clock_from":null,"release_due_at":null,"hold_due_at":null,
 		"held_reason":null,"held_at":null,"paused_reason":"manual","paused_at":"2026-12-30T09:00:00Z","released_at":"2026-12-30T08:00:00Z",
 		"ended_reason":null,"ended_at":null,"ended_note":null,"bad":true,"machines":0,"loaded":0,"failed":0,"not_retrying":0,
 		"silent":0,"waiting_for":null,"unreviewed_failures":0,"unreviewed_files":0,"unreviewed_lost":0,"quarantined_files":0}}`

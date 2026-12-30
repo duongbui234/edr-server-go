@@ -132,6 +132,7 @@ message ContentRelease {
   string ended_note = 29; // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
   uint32 not_retrying = 30; // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
   uint32 unreviewed_lost = 31; // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+  google.protobuf.Timestamp hold_due_at = 32; // Qua giờ này mà vẫn chưa nạp hay chưa ổn thì bản đang thử bị giữ lại; vắng khi đã bị giữ, đang tạm dừng hay không thử.
 }
 
 message GetContentRolloutRequest {
