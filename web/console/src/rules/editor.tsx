@@ -11,7 +11,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useCanWriteRules } from "./access";
-import { ruleDetailSchema, ruleErrorMessage, ruleIDSchema, ruleSchema, type RuleContent } from "./contracts";
+import { cloningRunningText, ruleDetailSchema, ruleErrorMessage, ruleIDSchema, ruleSchema, type RuleContent } from "./contracts";
 import { ruleFormSchema, ruleFormValues, serverFieldErrors, unitLabels, units, type RuleFormValues } from "./form";
 import { QueryField } from "./query-field";
 
@@ -231,7 +231,11 @@ export function RuleEditor({ ruleID }: { ruleID?: string }) {
             <Button variant="outline" onClick={() => void loaded.refetch()}>Thử lại</Button>
           </div>
             : !rule ? <p role="status">Đang tải luật…</p>
-              : !ruleID ? <RuleForm initial={ruleFormValues({ ...rule, name: `${rule.name} (bản sao)` })} onReload={() => undefined} />
+              : !ruleID ? <>
+                {/* Bản sao không thay luật gốc: bật nó lên khi luật gốc còn chạy là hai cảnh báo cho cùng một việc. */}
+                {(rule.mode === "trial" || rule.mode === "alert") && <p className="text-sm font-semibold">{cloningRunningText}</p>}
+                <RuleForm initial={ruleFormValues({ ...rule, name: `${rule.name} (bản sao)` })} onReload={() => undefined} />
+              </>
                 : rule.source !== "soc" ? <FormAlert>{notEditable}</FormAlert>
                   : <RuleForm key={rule.change_seq} initial={ruleFormValues(rule)}
                     target={{ rule_id: ruleID, change_seq: rule.change_seq }} onReload={() => void reload()} />}

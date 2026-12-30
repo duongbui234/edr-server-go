@@ -1,8 +1,8 @@
 package updateservice_test
 
 // Gói luật tự rời kho, và khoá đã gỡ ở phía luật (06.20 mục 7.2, 8.3 và 8.4; ca 16a, 22a và 22d của mục 15). Detection
-// engine quyết bản nào đã bị thay; Update Service chỉ làm theo câu trả lời của lượt báo. Các bài về "ai bị thay" chạy với
-// Detection engine thật, các bài cần một câu trả lời định sẵn thì dùng engineDouble.
+// engine quyết bản nào đã bị thay hay đã bị gỡ; Update Service chỉ làm theo câu trả lời của lượt báo. Các bài về "ai bị
+// thay" chạy với Detection engine thật, các bài cần một câu trả lời định sẵn thì dùng engineDouble.
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	engine "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -77,6 +78,19 @@ func (l *lab) requireSystemRemovals(t *testing.T, n int) {
 	}
 }
 
+// drop gỡ gói id ở trang Gói luật, như Administrator làm khi đang thấy gói ở tình trạng state. Trả số luật vừa bị
+// Tạm dừng.
+func (h *engineHost) drop(t *testing.T, id string, state dev1.RulePackageState) uint32 {
+	t.Helper()
+	got, err := h.console(t).RemoveRulePackage(t.Context(), &dev1.RemoveRulePackageRequest{
+		Actor:         actor(auth.RoleAdministrator), // Gỡ đòi Administrator có phạm vi toàn bộ nhóm.
+		PackageId:     id,                            // Lần nhập cần gỡ.
+		ExpectedState: state,                         // Gói đã đổi tình trạng thì Detection engine từ chối.
+	})
+	require.NoError(t, err)
+	return got.GetPaused()
+}
+
 // TestReplacedRulePackagesLeaveTheStore (06.20 mục 15, ca 22a): bản đang áp dụng ở lại trong kho khi bản mới hơn bị từ
 // chối. Bản bị từ chối rời kho khi có bản mới hơn nữa. Bản đang dùng rời kho khi bản mới được áp dụng, còn bản vừa được
 // áp dụng ngay trước lúc nhập một bản mới hơn thì không.
@@ -108,6 +122,106 @@ func TestReplacedRulePackagesLeaveTheStore(t *testing.T) {
 	require.EqualValues(t, contract.Review(contract.ReviewApplied), i.one(t, "3.2.0").GetRuleReview())
 	l.requireNoFiles(t, "3.0.0", "3.1.0")
 	l.requireSystemRemovals(t, 2)
+}
+
+// TestRemovedPackageFilesLeaveTheStore (06.16 mục 23): gỡ gói ở trang Gói luật thì tệp của nó tự rời kho ở lượt báo kế
+// tiếp, với gói đang dùng, gói đang chờ xem trước và gói bị từ chối. Trang Gói cập nhật không xoá được ba loại này (06.20
+// mục 7.2), nên đây là đường duy nhất trả chỗ trong kho.
+func TestRemovedPackageFilesLeaveTheStore(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	key := l.signingKey(t, "rules/k1.pem")
+	service := l.start(t, serving{rules: host.store(t), byHand: true})
+	i := newImporter(service.client)
+
+	inUse := i.addRules(t, "windows-co-ban", "3.0.0", 4, key)
+	service.report(t)
+	host.apply(t, inUse)
+	waiting := i.addRules(t, "linux-co-ban", "4.0.0", 4, key)
+	broken := i.addRules(t, "may-chu", "5.0.0", 9, key) // Mức độ 9 không có, nên cả gói bị từ chối.
+	service.report(t)
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": applied, "4.0.0": pending, "5.0.0": rejected}, host.states(t))
+
+	require.EqualValues(t, 2, host.drop(t, inUse, applied), "hai luật đang chạy của gói bị Tạm dừng")
+	require.Zero(t, host.drop(t, waiting, pending))
+	require.Zero(t, host.drop(t, broken, rejected))
+	service.report(t)
+
+	require.Empty(t, i.livePackages(t))
+	l.requireNoFiles(t, "3.0.0", "4.0.0", "5.0.0")
+	l.requireSystemRemovals(t, 3)
+}
+
+// TestReimportedRulePackageStaysAfterRemoval (06.20 mục 15, ca 22d, phần gỡ): gỡ gói rồi nhập lại đúng tệp đó trước lượt
+// báo kế tiếp thì gói còn trong kho, được xem trước và áp dụng lại. Database của Update Service sau đó lùi về trước lúc
+// gỡ, tức về mã lần nhập đã gỡ, thì gói đang dùng vẫn không bị xoá, và vẫn gỡ được bằng mã đó.
+func TestReimportedRulePackageStaysAfterRemoval(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	key := l.signingKey(t, "rules/k1.pem")
+	how := serving{rules: host.store(t), byHand: true}
+	service := l.start(t, how)
+	i := newImporter(service.client)
+	d := rulePackage(t, "3.0.0", rulesJSON(t, 2, "Bản đầu.", 4))
+	file := d.sign(t, key) // Một tệp duy nhất, để lần nhập sau đúng là nhập lại.
+
+	first := i.store(t, file).GetPackageId()
+	service.report(t)
+	host.apply(t, first)
+	service.report(t)
+	before := l.snapshot(t) // Bản sao lưu lấy trước lúc gỡ.
+
+	host.drop(t, first, applied)
+	second := i.store(t, file).GetPackageId() // Người dùng nhập lại ngay, trước khi vòng báo kịp hỏi.
+	require.NotEqual(t, first, second, "nhập lại là một lần nhập mới")
+	service.report(t)
+	require.Equal(t, []string{"3.0.0"}, i.versionsShown(t))
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": pending}, host.states(t), "chờ xem trước lại từ đầu")
+	require.Empty(t, l.audit(t, "package.remove"))
+	host.apply(t, second)
+	service.report(t)
+	require.EqualValues(t, contract.Review(contract.ReviewApplied), i.one(t, "3.0.0").GetRuleReview())
+
+	service.stop()
+	l.restore(t, before)
+	service = l.start(t, how)
+	i.client = service.client
+	require.Equal(t, first, i.one(t, "3.0.0").GetPackageId(), "database vừa lùi về mã đã gỡ")
+	service.report(t)
+	require.Equal(t, []string{"3.0.0"}, i.versionsShown(t), "gói đang dùng không bị coi là đã gỡ")
+	require.EqualValues(t, contract.Review(contract.ReviewApplied), i.one(t, "3.0.0").GetRuleReview())
+	require.Empty(t, l.audit(t, "package.remove"))
+
+	require.EqualValues(t, 2, host.drop(t, first, applied))
+	service.report(t)
+	require.Empty(t, i.livePackages(t))
+	l.requireNoFiles(t, "3.0.0")
+}
+
+// TestReimportDuringTheReportKeepsThePackage (06.16 mục 23): nhập lại chen vào giữa lúc vòng báo đã đọc danh sách và lúc
+// nhận câu REMOVED của lần nhập cũ. Câu trả lời đó nói về lần nhập đã bị thay, nên tệp vừa nhập lại phải còn.
+func TestReimportDuringTheReportKeepsThePackage(t *testing.T) {
+	t.Parallel()
+	l, double := newLab(t), &engineDouble{}
+	key := l.signingKey(t, "rules/k1.pem")
+	service := l.start(t, serving{rules: double, byHand: true})
+	i := newImporter(service.client)
+	d := rulePackage(t, "3.0.0", rulesJSON(t, 2, "Bản đầu.", 4))
+	file := d.sign(t, key)
+	first := i.store(t, file).GetPackageId()
+	double.answers("3.0.0", removedState)
+	var second string
+	double.during = func() {
+		double.during = nil // Chỉ chen một lần.
+		second = i.store(t, file).GetPackageId()
+	}
+
+	service.report(t)
+
+	require.NotEqual(t, first, second)
+	require.Equal(t, second, i.one(t, "3.0.0").GetPackageId())
+	require.Equal(t, available, i.one(t, "3.0.0").GetState())
+	require.Empty(t, l.audit(t, "package.remove"))
 }
 
 // TestForgedHighVersionDoesNotBlockTheRealOne (06.20 mục 15, ca 22d, phần khoá đã gỡ): gói giả 999999.0.0 ký bằng khoá

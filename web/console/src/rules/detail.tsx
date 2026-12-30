@@ -16,6 +16,7 @@ import {
 } from "./contracts";
 import { GapSection } from "./gaps";
 import { RuleModeActions } from "./mode";
+import { PackageWarnings } from "./package-warnings";
 import { PreviewSection } from "./preview";
 import { RuleStateBadge } from "./state";
 
@@ -32,16 +33,35 @@ function cooldown({ cooldown_seconds }: RuleContent): string {
   return cooldown_seconds ? duration(cooldown_seconds) : "Không giãn cách";
 }
 
+// Vì sao luật của gói không chạy như gói định, và còn làm gì được (06.16 mục 21.2 và 25). Rỗng khi không có gì để nói.
+function packageNote({ package: link }: Detail): string {
+  if (!link) return "";
+  if (!link.present) {
+    return link.paused_by_package
+      ? "Hệ thống đã Tạm dừng luật này vì nó không còn trong gói: bản mới của gói bỏ nó, hoặc gói đã bị gỡ."
+      : "Luật không còn trong gói: bản mới của gói bỏ nó, hoặc gói đã bị gỡ.";
+  }
+  return link.paused_by_package
+    ? "Gói đã Tạm dừng luật này vì hết chỗ cho luật đang chạy. Khi có chỗ thì bấm Chạy lại, hoặc lần áp dụng gói sau tự chạy lại."
+    : "";
+}
+
 // Hồ sơ đã đọc được: cấu hình và tình trạng của phiên bản đang chạy, rồi mọi phiên bản. Cảnh báo ghi số
 // phiên bản đã sinh ra nó, nên lịch sử cho người xem đối chiếu đúng truy vấn lúc đó.
 function RuleRecord({ rule }: { rule: Detail }) {
   const canWrite = useCanWriteRules();
   const health = rule.health;
+  const note = packageNote(rule);
+  // Luật đến từ gói thì ghi thêm gói nào, bản nào, và mã của nó trong gói.
+  const fromPackage: [string, ReactNode][] = rule.package
+    ? [["Gói luật", `${rule.package.name}, phiên bản ${rule.package.version}`], ["Mã luật trong gói", <code>{rule.package.rule_key}</code>]]
+    : [];
   const fields: [string, ReactNode][] = [
     ["Tình trạng", <RuleStateBadge rule={rule} />],
     ["Chế độ", modeLabels[rule.mode]],
     ["Nguồn", sourceLabels[rule.source]],
     ["Phiên bản", rule.version],
+    ...fromPackage,
     ["Mức độ", severity(rule)],
     ["Điểm rủi ro", rule.risk_score],
     ["Lịch chạy", schedule(rule)],
@@ -57,6 +77,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
   return <>
     <section aria-labelledby="rule-title" className="space-y-4 rounded-lg border border-border bg-card p-4">
       <h2 id="rule-title" className="text-lg font-semibold wrap-anywhere">{rule.name}</h2>
+      <PackageWarnings rule={rule} />
+      {note && <p className="text-sm">{note}</p>}
       {rule.description && <p className="text-sm whitespace-pre-line wrap-anywhere">{rule.description}</p>}
       {rule.query && <pre role="group" aria-label="Truy vấn" tabIndex={0} className="overflow-auto rounded-lg border border-border p-3 text-sm whitespace-pre-wrap wrap-anywhere">
         <code>{rule.query}</code>
@@ -86,7 +108,7 @@ function RuleRecord({ rule }: { rule: Detail }) {
     {scansStore(rule) && <GapSection key={`gaps-${rule.rule_id}`} rule={rule} />}
     {rule.query && <PreviewSection key={rule.rule_id} rule={rule} />}
     <h2 className="text-base font-semibold">Các phiên bản</h2>
-    <DetailTable label="Các phiên bản" columns={versionColumns} rows={rule.versions.map((version) => ({
+    <DetailTable label="Các phiên bản" columns={rule.package ? [...versionColumns, "Phiên bản gói"] : versionColumns} rows={rule.versions.map((version) => ({
       key: String(version.version),
       cells: [
         version.version, machineTime(version.created_at),
@@ -96,6 +118,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
         schedule(version), groupedBy(version), severity(version),
         duration(version.group_seconds), cooldown(version), version.risk_score, version.attack.join(", ") || "Không có",
         <span className="whitespace-pre-line">{version.description}</span>,
+        // Bản do SOC hay hệ thống tạo không đến từ gói nào.
+        ...rule.package ? [version.package_version ?? "—"] : [],
       ],
     }))} />
   </>;

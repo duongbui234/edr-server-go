@@ -356,18 +356,20 @@ type packageDetails struct {
 	Paused    []uuid.UUID `json:"paused"`                     // Luật bị hệ thống tạm dừng.
 }
 
-// packageEvent dựng dòng kiểm toán về gói id. id bằng uuid.Nil là yêu cầu không mang một ID đọc được.
-func (a Author) packageEvent(id uuid.UUID) audit.Event {
-	event := a.event(ActionPackageApply, id)
+// packageEvent dựng dòng kiểm toán của hành động action (ActionPackageApply hoặc ActionPackageRemove) về gói id. id
+// bằng uuid.Nil là yêu cầu không mang một ID đọc được.
+func (a Author) packageEvent(action string, id uuid.UUID) audit.Event {
+	event := a.event(action, id)
 	event.ObjectType = "package" // Cùng loại với dòng package.import của Update Service, để tìm một ID thấy cả hai.
 	return event
 }
 
-// PackageRefused ghi một lần áp dụng bị từ chối bằng giao dịch riêng, như Refused.
+// PackageRefused ghi một lần áp dụng hay gỡ bị từ chối bằng giao dịch riêng, như Refused.
 //
-// Tham số id là gói bị thử, reason là mã cố định, ví dụ "preview_stale". Trả audit.ErrWrite khi không ghi được.
-func (l *Ledger) PackageRefused(ctx context.Context, rec *audit.Recorder, by Author, id uuid.UUID, reason string) error {
-	event := by.packageEvent(id)
+// Tham số action là hành động bị từ chối, id là gói bị thử, reason là mã cố định, ví dụ "preview_stale". Trả
+// audit.ErrWrite khi không ghi được.
+func (l *Ledger) PackageRefused(ctx context.Context, rec *audit.Recorder, by Author, action string, id uuid.UUID, reason string) error {
+	event := by.packageEvent(action, id)
 	event.Outcome, event.ReasonCode = "failure", reason
 	return rec.Record(ctx, l.db, event)
 }
@@ -444,7 +446,7 @@ func (l *Ledger) ApplyPackage(ctx context.Context, rec *audit.Recorder, by Autho
 			return err
 		}
 		out = found[0] // Dòng vừa sửa trong chính giao dịch này nên luôn có.
-		return recordSuccess(ctx, tx, rec, by.packageEvent(file.ID), plan.details(info, same.replaces))
+		return recordSuccess(ctx, tx, rec, by.packageEvent(ActionPackageApply, file.ID), plan.details(info, same.replaces))
 	})
 	if err != nil {
 		return PackageInfo{}, false, err // Giao dịch đã huỷ, nên mốc cũng không lùi.

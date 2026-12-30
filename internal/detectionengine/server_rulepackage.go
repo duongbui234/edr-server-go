@@ -1,9 +1,7 @@
 package detectionengine
 
 // Cổng gRPC của gói luật (06.16 mục 20 tới 24). Update Service báo và giao gói qua SyncRulePackages, PutRulePackage; API
-// Gateway liệt kê, xem trước và áp dụng cho người dùng. Bảng rpcPolicy chặn bên này gọi RPC của bên kia.
-//
-// RemoveRulePackage chưa có ở đây: lời gọi nhận UNIMPLEMENTED từ phần nhúng của server, tới khi ticket 24 viết nó.
+// Gateway liệt kê, xem trước, áp dụng và gỡ cho người dùng. Bảng rpcPolicy chặn bên này gọi RPC của bên kia.
 
 import (
 	"context"
@@ -345,7 +343,7 @@ func packageRefusal(err error) (string, error) {
 // dòng kiểm toán. Trả các mã lỗi ghi ở proto.
 func (s *server) ApplyRulePackage(ctx context.Context, req *dev1.ApplyRulePackageRequest) (*dev1.ApplyRulePackageResponse, error) {
 	id, parseErr := uuid.Parse(req.GetPackageId()) // Sai khuôn thì uuid.Nil, để kiểm toán ghi ô trống.
-	by, err := s.packageWriter(ctx, req.GetActor(), id)
+	by, err := s.packageWriter(ctx, ledger.ActionPackageApply, req.GetActor(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -377,38 +375,87 @@ func (s *server) ApplyRulePackage(ctx context.Context, req *dev1.ApplyRulePackag
 	return &dev1.ApplyRulePackageResponse{Package: packageMessage(applied)}, nil
 }
 
-// packageWriter xác nhận actor được áp dụng gói và trả người làm. Luật của gói chạy trên mọi nhóm, nên Administrator chỉ
-// được cấp vài nhóm không được áp dụng. API Gateway đã kiểm vai trò; ở đây kiểm lại để một lỗi ở đó không thành quyền ghi.
+// RemoveRulePackage gỡ một gói ở tình trạng bất kỳ (06.16 mục 23). Gói đang dùng thì mọi luật của nó rời gói và luật
+// đang chạy bị tạm dừng; gói chờ xem trước hay bị từ chối chỉ rời danh sách. Chỉ Administrator có phạm vi toàn bộ nhóm.
+// Mọi lần bị từ chối để lại một dòng kiểm toán. Trả các mã lỗi ghi ở proto.
+func (s *server) RemoveRulePackage(ctx context.Context, req *dev1.RemoveRulePackageRequest) (*dev1.RemoveRulePackageResponse, error) {
+	id, parseErr := uuid.Parse(req.GetPackageId()) // Sai khuôn thì uuid.Nil, để kiểm toán ghi ô trống.
+	by, err := s.packageWriter(ctx, ledger.ActionPackageRemove, req.GetActor(), id)
+	if err != nil {
+		return nil, err
+	}
+	// Tình trạng người gỡ đang thấy. Không có nó thì không biết họ định gỡ một gói đang chờ hay gói đang dùng.
+	expected := contract.RulePackageStateName(req.GetExpectedState())
+	if expected == "" {
+		return nil, status.Error(codes.InvalidArgument, "expected_state không hợp lệ")
+	}
+	if parseErr != nil {
+		return nil, s.removeFailure(ctx, by, id, ledger.ErrPackageNotFound)
+	}
+	removed, err := s.book.RemovePackage(ctx, s.audit, by, id, expected)
+	if err != nil {
+		return nil, s.removeFailure(ctx, by, id, err)
+	}
+	s.log.InfoContext(ctx, "đã gỡ gói luật", "package_id", id, "name", removed.Name, "version", removed.Version, "paused", removed.Paused)
+	return &dev1.RemoveRulePackageResponse{Paused: uint32(removed.Paused)}, nil // #nosec G115 -- tối đa bằng trần số luật đang chạy.
+}
+
+// removeFailure đổi lỗi gỡ sang lỗi gRPC, và ghi kiểm toán khi bị từ chối vì nghiệp vụ. Lỗi hạ tầng chỉ vào log.
+func (s *server) removeFailure(ctx context.Context, by ledger.Author, id uuid.UUID, err error) error {
+	if errors.Is(err, ledger.ErrPackageChanged) {
+		// Cùng reason với lúc áp dụng, nhưng câu khác: ở đây gói có thể đã được áp dụng hoặc chưa.
+		s.packageRefused(ctx, by, ledger.ActionPackageRemove, id, "package_changed")
+		return rpcerr.New(codes.Aborted, contract.Domain, contract.RulePackageChangedReason, "gói luật không còn ở tình trạng bạn đang thấy")
+	}
+	if reason, refusal := packageRefusal(err); refusal != nil {
+		s.packageRefused(ctx, by, ledger.ActionPackageRemove, id, reason)
+		return refusal
+	}
+	switch {
+	case errors.Is(err, audit.ErrWrite):
+		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
+	case ctx.Err() != nil:
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	s.log.ErrorContext(ctx, "không gỡ được gói luật", "package_id", id, "err", err)
+	return status.Error(codes.Unavailable, "chưa gỡ được gói luật")
+}
+
+// packageWriter xác nhận actor được áp dụng và gỡ gói, rồi trả người làm. Luật của gói chạy trên mọi nhóm, nên
+// Administrator chỉ được cấp vài nhóm không được làm. API Gateway đã kiểm vai trò; ở đây kiểm lại để một lỗi ở đó không
+// thành quyền ghi.
 //
-// id là gói đang thử, cho dòng kiểm toán. Trả PERMISSION_DENIED khi danh tính thiếu, IP sai dạng hoặc thiếu quyền.
-func (s *server) packageWriter(ctx context.Context, actor *am.AdminActor, id uuid.UUID) (ledger.Author, error) {
+// action là hành động đang thử và id là gói đang thử, cho dòng kiểm toán. Trả PERMISSION_DENIED khi danh tính thiếu, IP
+// sai dạng hoặc thiếu quyền.
+func (s *server) packageWriter(ctx context.Context, action string, actor *am.AdminActor, id uuid.UUID) (ledger.Author, error) {
 	by, err := author(ctx, actor)
 	if err != nil {
 		return ledger.Author{}, err
 	}
 	if actor.GetRole() != auth.RoleAdministrator || !actor.GetAllGroups() {
-		s.packageRefused(ctx, by, id, "forbidden")
-		return ledger.Author{}, rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "áp dụng gói luật cần Administrator có phạm vi toàn bộ nhóm")
+		s.packageRefused(ctx, by, action, id, "forbidden")
+		return ledger.Author{}, rpcerr.New(codes.PermissionDenied, contract.Domain, auth.Forbidden, "áp dụng và gỡ gói luật cần Administrator có phạm vi toàn bộ nhóm")
 	}
 	return by, nil
 }
 
-// packageRefused ghi một lần áp dụng bị từ chối. Không ghi được thì vẫn từ chối: Recorder đã ghi log và số đo.
-func (s *server) packageRefused(ctx context.Context, by ledger.Author, id uuid.UUID, reason string) {
-	_ = s.book.PackageRefused(ctx, s.audit, by, id, reason)
+// packageRefused ghi một lần áp dụng hay gỡ (action) bị từ chối. Không ghi được thì vẫn từ chối: Recorder đã ghi log và
+// số đo.
+func (s *server) packageRefused(ctx context.Context, by ledger.Author, action string, id uuid.UUID, reason string) {
+	_ = s.book.PackageRefused(ctx, s.audit, by, action, id, reason)
 }
 
 // applyFailure đổi lỗi áp dụng sang lỗi gRPC, và ghi kiểm toán khi bị từ chối vì nghiệp vụ hay vì kho sự kiện không trả
 // lời. Lỗi hạ tầng khác chỉ vào log.
 func (s *server) applyFailure(ctx context.Context, by ledger.Author, id uuid.UUID, err error) error {
 	if reason, refusal := packageRefusal(err); refusal != nil {
-		s.packageRefused(ctx, by, id, reason)
+		s.packageRefused(ctx, by, ledger.ActionPackageApply, id, reason)
 		return refusal
 	}
 	switch {
 	case errors.Is(err, ledger.ErrHorizonUnknown) && ctx.Err() == nil:
 		s.log.WarnContext(ctx, "không đọc được mốc an toàn của kho để áp dụng gói luật", "package_id", id, "err", err)
-		s.packageRefused(ctx, by, id, "store_unavailable")
+		s.packageRefused(ctx, by, ledger.ActionPackageApply, id, "store_unavailable")
 		return status.Error(codes.Unavailable, "chưa đọc được mốc an toàn của kho sự kiện")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
