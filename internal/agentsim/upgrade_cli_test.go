@@ -303,16 +303,18 @@ func TestSessionCommandRollsBackACrashingPackage(t *testing.T) {
 	require.Equal(t, uplinkv1.UpgradeFailure_UPGRADE_FAILURE_START, last.GetUpgrade().GetFailure())
 }
 
-// Bản không còn nhận được đích thì tự quay về và tự thử lại một lần, rồi mới bị bỏ, tất cả trong một lần chạy lệnh session.
-func TestSessionCommandRollsBackAPackageThatCannotUpgrade(t *testing.T) {
+// Gói no_upgrade chạy qua cổng thật như một bản đã mất phần nâng cấp: Hello không kể gì và không hỏi đích, nên không được chốt
+// dù đã quá thời gian chạy thử. Việc quay về sau một phút do các bài đồng hồ giả kiểm.
+func TestSessionCommandNeverSettlesAPackageThatCannotUpgrade(t *testing.T) {
 	c, server := newUpgradeSim(t, behaviorNoUpgrade)
+	t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "1ns") // Vào phiên là đã đủ giờ.
 	session := c.startSession()
-	for _, version := range []string{"1.0.0", "1.1.0", "1.0.0", "1.1.0", "1.0.0"} {
-		session.await("program version=" + version + " ")
-	}
+	session.await("program version=1.1.0 ")
 	session.await("session ")
-	session.finish()
-	c.requireStartFailed(signNoTarget)
+	session.finish() // Lúc dừng, bên canh còn xét một lần nữa, nên đủ điều kiện là đã chốt.
+	state := c.upgradeState()
+	require.Equal(t, "1.1.0", state.Version)
+	require.True(t, state.OnTrial)
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	require.Equal(t, "1.1.0", server.hellos[1].GetAgentVersion())
@@ -342,14 +344,14 @@ func TestSessionCommandJudgesProtocolErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, server := newUpgradeSim(t, behaviorOK)
 			server.status = tc.status
+			// Hạn của Agent thật: dù máy chậm, server vẫn chê trước khi ngăn mới được chốt. Chốt rồi thì các luật này hết áp dụng.
+			t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "10m")
 			session := c.startSession()
 			session.await("program version=1.1.0 ")
-			if tc.stays {
-				require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
-			} else {
+			if !tc.stays {
 				session.await("program version=1.0.0 ")
 			}
-			session.await("session ")
+			session.await("session ") // In sau khi lô Status đã có câu trả lời.
 			session.finish()
 			c.withState(func(st *State) {
 				progress, err := st.Progress(t.Context(), uplinkv1.Stream_STREAM_STATUS)
@@ -357,13 +359,21 @@ func TestSessionCommandJudgesProtocolErrors(t *testing.T) {
 				require.Zero(t, progress.Stopped)
 			})
 			if tc.stays {
+				require.True(t, c.upgradeState().OnTrial)
+				t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "50ms") // Đủ giờ thì vẫn được chốt.
+				session = c.startSession()
+				session.await("program version=1.1.0 ")
+				require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
+				session.finish()
 				require.Equal(t, "1.1.0", c.upgradeState().Version)
 				return
 			}
 			c.requireStartFailed(signProtocol)
 			server.mu.Lock()
 			defer server.mu.Unlock()
-			require.Equal(t, []string{"1.0.0", "1.1.0", "1.0.0"}, slices.Compact(server.seen), "bản cũ gửi tiếp luồng vừa bị chê")
+			// Trước khi nâng, bản cũ có thể chưa kịp gửi Status lần nào.
+			seen := strings.TrimPrefix(strings.Join(slices.Compact(server.seen), " "), "1.0.0 ")
+			require.Equal(t, "1.1.0 1.0.0", seen, "bản cũ gửi tiếp luồng vừa bị chê")
 		})
 	}
 }

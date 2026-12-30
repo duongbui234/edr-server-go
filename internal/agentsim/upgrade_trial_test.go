@@ -348,6 +348,22 @@ func TestTargetGetsTimeToArriveAfterARestart(t *testing.T) {
 	})
 }
 
+// Rút ngắn thời gian chạy thử cho lab thì hạn chờ đích vẫn là một phút: bản tốt trên máy chậm không bị quay về, còn đích tới là
+// chốt ngay.
+func TestShortTrialStillWaitsForTheTarget(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		l := newTrialLab(t, func(l *upgradeLab) { l.trial = 50 * time.Millisecond })
+		l.online()
+		l.after(targetGrace - time.Second)
+		require.Empty(t, l.done)
+		require.NoError(t, l.assign(version110, nil))
+		l.after(0)
+		require.False(t, l.program.OnTrial())
+		require.Equal(t, version110, l.program.Version)
+	})
+}
+
 // Đích đổi trong lúc bản mới đang chạy thử: quay về rồi thì cài đích mới, không cài lại bản cũ.
 func TestTargetChangedDuringATrial(t *testing.T) {
 	t.Parallel()

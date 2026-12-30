@@ -34,6 +34,7 @@ type upgradeLab struct {
 	body      string                   // behavior.json của mọi gói; rỗng là một bản chạy tốt.
 	plays     programBehavior          // Vai của bản đang chạy thử; rỗng là chạy tốt.
 	power     func() error             // upgradeDisk.power; nil thì đĩa ghi như thường.
+	trial     time.Duration            // Config.TrialPeriod của các lần khởi động sau; 0 là mặc định.
 	target    *uplinkv1.AgentVersionV1 // Nội dung server giao gần nhất.
 	keepState bool                     // Dùng một tệp trạng thái cho mọi lần khởi động, khi bài thử không xét tệp đó.
 
@@ -100,6 +101,7 @@ func (l *upgradeLab) tryBoot() error {
 	l.program, l.up, l.watch, l.stop, l.done = program, nil, nil, cancel, make(chan error, 1)
 	cfg := Config{
 		Log: slog.New(slog.DiscardHandler), Random: half, // Lịch mới nằm giữa khoảng rải, jitter của lần thử lại bằng 0.
+		TrialPeriod: l.trial,
 		Upgrade: &UpgradeSupport{
 			Program: program, Keys: l.publisher.Keys(l.t), Step: l.step,
 			FreeBytes: func(string) (int64, error) { return l.free, nil },

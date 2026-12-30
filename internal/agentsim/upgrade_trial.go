@@ -25,7 +25,8 @@ const (
 	// offlineLimit: Máy bật tổng cộng chừng này mà không ở trong phiên, vì bất kỳ lý do gì, thì quay về.
 	offlineLimit = 2 * time.Hour
 	// targetGrace: tiến trình này phải ở trong phiên ít nhất chừng này rồi mới kết luận là không nhận được đích. Máy tắt lúc
-	// đã đủ gần 10 phút, bật lại thì đích chưa kịp tới mà giờ đã đủ.
+	// đã đủ gần 10 phút, bật lại thì đích chưa kịp tới mà giờ đã đủ. TrialPeriod ngắn hơn cũng không rút mốc này: nếu rút, bản
+	// tốt trên máy chậm bị quay về oan.
 	targetGrace = time.Minute
 	// maxUncleanStarts: số lần khởi động không có dấu dừng sạch thì bản mới bị coi là hỏng.
 	maxUncleanStarts = 3
@@ -153,7 +154,7 @@ func (r *trialRun) sign() trialSign {
 		return signNoSession
 	case !r.inSession && r.outside >= offlineLimit:
 		return signOffline
-	case r.accepts && !r.applied && r.inside >= r.period && r.insideNow >= min(targetGrace, r.period):
+	case r.accepts && !r.applied && r.inside >= r.period && r.insideNow >= targetGrace:
 		return signNoTarget
 	}
 	return signNone
@@ -177,7 +178,7 @@ func (r *trialRun) wait() time.Duration {
 	}
 	if r.inSession {
 		sooner(r.period - r.inside)
-		sooner(min(targetGrace, r.period) - r.insideNow)
+		sooner(targetGrace - r.insideNow)
 		return next
 	}
 	sooner(offlineLimit - r.outside)
