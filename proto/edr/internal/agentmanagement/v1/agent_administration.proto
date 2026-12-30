@@ -99,6 +99,19 @@ message Machine {
   google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
+  MachineUpgrade upgrade = 12; // Vắng khi nhóm không có đích (06.21).
+}
+
+// Việc nâng cấp của một Máy.
+message MachineUpgrade {
+  string state = 1; // on_target, waiting, downloading, restarting, failed, higher hoặc unsupported.
+  string target = 2; // Phiên bản đích.
+  string reason = 3; // package_invalid, storage, install_failed, start_failed, silent hoặc other; rỗng khi không lỗi.
+  string detail = 4; // Lời của Agent, đã làm sạch.
+  string blocked = 5; // halted, package_missing hoặc restore_locked khi server chưa cho cài; rỗng khi không bị chặn.
+  google.protobuf.Timestamp changed_at = 6; // Lần đổi trạng thái gần nhất; vắng khi Agent chưa bắt đầu.
+  bool retryable = 7; // Có thể bấm Thử lại (06.21 mục 9.4).
+  google.protobuf.Timestamp downgrade_confirmed_at = 8; // Lần xác nhận hạ của nhóm khi Máy vẫn là higher; vắng khi chưa ai xác nhận.
 }
 
 // Metadata công khai của chứng chỉ, không chứa nội dung chứng chỉ hay khoá.
@@ -206,6 +219,7 @@ message ListMachinesRequest {
   string lifecycle = 7; // Trống để lấy mọi Máy còn Agent hiện hành; ended là Máy chỉ còn bản cài đã huỷ hoặc đã gỡ.
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
+  string upgrade_state = 10; // Lọc theo MachineUpgrade.state; rỗng là không lọc.
 }
 
 message ListMachinesResponse {

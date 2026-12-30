@@ -773,19 +773,33 @@ Gateway chỉ chuyển tiếp: mỗi phiên một báo cáo đang chờ, báo c�
 Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. Khối đầu là phần đã làm và `make proto-sync` so nó với `proto/`; khối thứ hai là phần còn lại.
 
 ```protobuf
-// 06.21: phiên bản Agent đích. Bản gốc ở 06.21 mục 12.3; phần theo dõi tiến độ, tự ngừng và thử lại chưa có ở đây.
+// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng, thử lại và khoá sau khôi phục chưa có ở đây.
 // Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "edr/lab/uplink/v1/uplink.proto";
 import "google/protobuf/timestamp.proto";
 
-// Chỉ cho API Gateway.
+// ReportUpgrade chỉ cho Agent Gateway; phần còn lại chỉ cho API Gateway.
 service AgentUpgradeService {
+  // Ghi một báo cáo của Agent và trả lời được đi tiếp hay không (mục 7.2). Lỗi: như ReportPolicy.
+  rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
   // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
   rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+}
+
+message ReportUpgradeRequest {
+  string gateway_instance_id = 1; // Như ReportPolicyRequest.
+  SessionRef session = 2; // Phiên đã nhận UpgradeReport.
+  edr.lab.uplink.v1.UpgradeStatus status = 3; // Chép nguyên từ UpgradeReport.
+}
+
+message ReportUpgradeResponse {
+  bool proceed = 1; // Chép vào UpgradeAck.
 }
 
 message ListAgentVersionsRequest {
@@ -813,16 +827,12 @@ message AgentVersionHalt {
 ```
 
 ```protobuf
-// Phần chưa làm. Chép lên khối trên khi ticket làm tới: ReportUpgrade ở ticket 10, lỗi theo Máy và Thử lại ở ticket 12,
-// ngừng, cho chạy tiếp, số đếm và khoá ở ticket 13.
+// Phần chưa làm. Chép lên khối trên khi ticket làm tới: lỗi theo Máy và Thử lại ở ticket 12, ngừng, cho chạy tiếp, số
+// đếm và khoá ở ticket 13.
 
 import "edr/internal/agentmanagement/v1/agent_policy.proto";
-import "edr/internal/agentmanagement/v1/agent_presence.proto";
-import "edr/lab/uplink/v1/uplink.proto";
 
-// Thêm vào service AgentUpgradeService. ReportUpgrade chỉ cho Agent Gateway.
-  // Ghi một báo cáo của Agent và trả lời được đi tiếp hay không (mục 7.2). Lỗi: như ReportPolicy.
-  rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
+// Thêm vào service AgentUpgradeService.
   // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
   rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
   // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
@@ -835,16 +845,6 @@ import "edr/lab/uplink/v1/uplink.proto";
   // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi: NOT_FOUND khi không có Máy hoặc ngoài phạm vi;
   // FAILED_PRECONDITION (UPGRADE_NOT_FAILED, AGENT_VERSION_UNAVAILABLE).
   rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
-
-message ReportUpgradeRequest {
-  string gateway_instance_id = 1; // Như ReportPolicyRequest.
-  SessionRef session = 2; // Phiên đã nhận UpgradeReport.
-  edr.lab.uplink.v1.UpgradeStatus status = 3; // Chép nguyên từ UpgradeReport.
-}
-
-message ReportUpgradeResponse {
-  bool proceed = 1; // Chép vào UpgradeAck.
-}
 
 // Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
