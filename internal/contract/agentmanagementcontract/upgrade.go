@@ -32,4 +32,42 @@ const (
 const (
 	UpgradeBlockedHalted  = "halted"          // Server đang ngừng phiên bản này.
 	UpgradeBlockedPackage = "package_missing" // Gói không còn dùng được trong kho.
+	// UpgradeBlockedRestore: database vừa được khôi phục từ bản sao, mọi việc nâng cấp bị khoá tới khi Administrator mở (06.21
+	// mục 10.1). Câu ở mục 4.2 xét nó sau hai giá trị trên.
+	UpgradeBlockedRestore = "restore_locked"
+)
+
+// Ngừng, cho chạy tiếp, danh sách Máy lỗi và mở khoá sau khôi phục (06.21 mục 9, 10.1, 12.4, 13). Đường REST dùng chung giữa
+// API Gateway và Identity & Access. Hai thao tác ghi còn đòi phạm vi toàn bộ nhóm ở Agent Management, vì mỗi lần bấm có hiệu
+// lực với mọi nhóm.
+const (
+	VersionFailuresPath = AgentVersionsPath + "/{version}/failures" // GET, packages.read.
+	ResumeVersionPath   = AgentVersionsPath + "/{version}/resume"   // POST, packages.write, có CSRF.
+	UnlockUpgradesPath  = "/api/v1/agent-upgrades/unlock"           // POST, packages.write, có CSRF.
+
+	// Ba lý do từ chối, đều là HTTP 409 với mã cùng tên.
+	VersionNotHalted      = "VERSION_NOT_HALTED"      // halt_id không còn mở: người khác đã cho chạy tiếp, hoặc trang đã cũ.
+	UpgradesNotLocked     = "UPGRADES_NOT_LOCKED"     // Khoá đã mở, hoặc database vừa được khôi phục thêm lần nữa.
+	UpgradeTargetsChanged = "UPGRADE_TARGETS_CHANGED" // Đích, xác nhận hạ, việc ngừng hay gói đã khác với lúc xem.
+
+	// Hành động trong bản ghi kiểm toán, và loại đối tượng của chúng.
+	AuditVersionHalt   = "agent_version.halt"   // Server tự ngừng một phiên bản; actor là chính Agent Management.
+	AuditVersionResume = "agent_version.resume" // Administrator cho chạy tiếp.
+	AuditUpgradeLock   = "agent_upgrade.lock"   // Khoá sau khi khôi phục database.
+	AuditUpgradeUnlock = "agent_upgrade.unlock" // Administrator mở khoá.
+
+	AuditVersionObject     = "agent_version"      // ID đối tượng là phiên bản.
+	AuditUpgradeLockObject = "agent_upgrade_lock" // ID đối tượng là lock_id.
+)
+
+// Thử lại một Máy đã lỗi (06.21 mục 9.4, 12.4, 13), dùng chung giữa API Gateway và Identity & Access.
+const (
+	RetryUpgradePath   = machineAgentPath + "/retry-upgrade" // POST, có CSRF.
+	RetryUpgradeAction = "agents.retry_upgrade"              // Chỉ Administrator, Máy trong phạm vi.
+
+	// UpgradeNotFailed: Máy không lỗi ở phiên bản đang nói tới, hoặc phiên bản đó không còn là đích. HTTP 409 cùng tên. Gói
+	// không còn thì là AgentVersionUnavailable.
+	UpgradeNotFailed = "UPGRADE_NOT_FAILED"
+
+	AuditUpgradeRetry = "agent_upgrade.retry" // Hành động trong bản ghi kiểm toán; đối tượng là bản cài.
 )

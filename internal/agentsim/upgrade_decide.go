@@ -68,7 +68,7 @@ type upgradeTask struct {
 	Detail  string                  `json:"detail,omitempty"`
 	// InstallAttempts: số lần đã bắt đầu cài mà chưa thấy bản mới chạy.
 	InstallAttempts int `json:"install_attempts,omitempty"`
-	// TrialAttempts: số lần chạy thử không kết luận được. Phần quay về bản cũ (mục 8.4) ghi.
+	// TrialAttempts: số lần chạy thử không kết luận được (mục 8.4).
 	TrialAttempts int `json:"trial_attempts,omitempty"`
 	// TrialID: mã lần chạy thử đang chờ kết luận; khớp với active và sổ chạy thử.
 	TrialID string `json:"trial_id,omitempty"`
@@ -172,6 +172,23 @@ func (p upgradeProgress) failed(version string, retryAt int64, failure uplinkv1.
 	p.Task = &upgradeTask{
 		Version: version, RetryAt: retryAt, State: uplinkv1.UpgradeState_UPGRADE_STATE_FAILED, Failure: failure, Detail: detail,
 	}
+	return p
+}
+
+// concluded ghi kết luận của lần chạy thử vừa rồi lên việc đang RESTARTING (mục 8.4 luật 3). Bản cũ gọi khi vừa chạy lại, và mã
+// lần chạy thử bị bỏ khỏi việc trong cùng lần ghi, nên một kết luận không bao giờ được tính hai lần.
+//
+// Tham số sign là kết luận trong sổ. Bản mới chắc chắn hỏng, hoặc lần thứ hai không kết luận được, thì phiên bản vào danh sách
+// đã lỗi. Còn lại thì việc về WAITING, giữ lịch và gói đã tải, để xin cài lại.
+func (p upgradeProgress) concluded(sign trialSign) upgradeProgress {
+	task := *p.Task
+	attempts := task.TrialAttempts + 1
+	if brokenSigns[sign] || attempts >= maxTrialAttempts {
+		return p.failed(task.Version, task.RetryAt, uplinkv1.UpgradeFailure_UPGRADE_FAILURE_START, sign.detail())
+	}
+	p = p.moved(task.Version, task.RetryAt, uplinkv1.UpgradeState_UPGRADE_STATE_WAITING)
+	p.Task.TrialAttempts = attempts
+	p.Task.InstallAttempts = 0 // Lần cài đó đã xong; đây chỉ đếm các lần cài dở.
 	return p
 }
 

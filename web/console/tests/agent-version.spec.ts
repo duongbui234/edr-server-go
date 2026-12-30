@@ -56,7 +56,7 @@ test("đặt phiên bản đích: chỉ mời bản dùng được, thấy số 
   await expect(section(page)).toContainText("Phiên bản 1.0.0. Kế thừa từ Toàn tổ chức.");
   await expect(section(page).getByRole("radio", { name: "Theo đích của nhóm cha" })).toBeChecked();
   await expect(save(page)).toBeDisabled();
-  expect(catalog.reads).toBe(0); // Chưa chọn "Đặt phiên bản" thì chưa đọc kho.
+  expect(catalog.reads).toBe(1); // Trang đọc một lần cho dải báo khoá; ô chọn chưa mở thì không đọc thêm.
 
   await section(page).getByRole("radio", { name: "Đặt phiên bản" }).check();
   const select = section(page).getByRole("combobox", { name: "Phiên bản" });

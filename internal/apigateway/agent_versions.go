@@ -5,9 +5,13 @@ import (
 	"net/http"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Phiên bản Agent đích của nhóm trên REST (06.21 mục 12.4).
@@ -58,9 +62,16 @@ type upgradeCountsJSON struct {
 
 // agentVersionSummaryJSON là một phiên bản của GET /agent-versions.
 type agentVersionSummaryJSON struct {
-	Version   string            `json:"version"`   // Ba số.
-	Available bool              `json:"available"` // Còn trong danh mục, tức chọn làm đích được.
-	Halt      *agentVersionHalt `json:"halt"`      // null khi không đang ngừng.
+	Version   string             `json:"version"`   // Ba số.
+	Available bool               `json:"available"` // Còn trong danh mục, tức chọn làm đích được.
+	Groups    uint32             `json:"groups"`    // Số nhóm trong phạm vi đang lấy làm đích.
+	Counts    *upgradeCountsJSON `json:"counts"`    // Máy trong phạm vi có đích là phiên bản này; null khi không Máy nào.
+	// RecentFailed, RecentTried: bộ đếm tự ngừng trong 24 giờ, trên mọi nhóm, kể cả ngoài phạm vi.
+	RecentFailed  uint32            `json:"recent_failed"`
+	RecentTried   uint32            `json:"recent_tried"`
+	Halt          *agentVersionHalt `json:"halt"`            // null khi không đang ngừng.
+	ResumedAt     *time.Time        `json:"resumed_at"`      // Lần cho chạy tiếp gần nhất; null khi chưa có.
+	ResumedByName *string           `json:"resumed_by_name"` // Người cho chạy tiếp lần đó.
 }
 
 // agentVersionHalt là lần ngừng đang mở của một phiên bản.
@@ -71,15 +82,11 @@ type agentVersionHalt struct {
 	Tried    uint32    `json:"tried"`     // Số Máy đã có kết quả lúc ngừng.
 }
 
-// listAgentVersions trả các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước. Không nhận
-// tham số nào.
+// listAgentVersions trả các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước, kèm lock khi việc
+// nâng cấp đang khoá sau khôi phục (06.21 mục 12.4). Không nhận tham số nào.
 func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	if r.URL.RawQuery != "" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
-		return
-	}
-	if g.upgrades == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
 	out, err := g.upgrades.ListAgentVersions(r.Context(), &am.ListAgentVersionsRequest{Actor: adminActor(actor)})
@@ -89,7 +96,14 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 	}
 	versions := make([]agentVersionSummaryJSON, 0, len(out.GetVersions())) // Luôn là mảng.
 	for _, item := range out.GetVersions() {
-		version := agentVersionSummaryJSON{Version: item.GetVersion(), Available: item.GetAvailable()}
+		version := agentVersionSummaryJSON{
+			Version: item.GetVersion(), Available: item.GetAvailable(), Groups: item.GetGroups(), Counts: toUpgradeCountsJSON(item.GetCounts()),
+			RecentFailed: item.GetRecentFailed(), RecentTried: item.GetRecentTried(), ResumedByName: optionalMachineText(item.GetResumedByName()),
+		}
+		if at := item.GetResumedAt(); at != nil {
+			resumed := at.AsTime()
+			version.ResumedAt = &resumed
+		}
 		if halt := item.GetHalt(); halt != nil {
 			version.Halt = &agentVersionHalt{
 				HaltID: halt.GetHaltId(), HaltedAt: halt.GetHaltedAt().AsTime(), Failed: halt.GetFailed(), Tried: halt.GetTried(),
@@ -99,7 +113,38 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Versions []agentVersionSummaryJSON `json:"versions"`
-	}{versions})
+		Lock     *upgradeLockJSON          `json:"lock,omitempty"` // Chỉ có khi đang khoá.
+	}{versions, toUpgradeLockJSON(out.GetLock())})
+}
+
+// retryUpgrade cho một Máy thử lại phiên bản đích mà nó đã lỗi (06.21 mục 9.4) và trả 204. Nút trên trang chỉ hiện khi bấm
+// được, nên 409 nghĩa là trang đã cũ: người khác vừa bấm, đích vừa đổi, hoặc gói vừa bị xoá.
+//
+// Tham số:
+//   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
+//   - actor:   danh tính và phạm vi nhóm do Check trả, không lấy gì từ trình duyệt.
+func (g *gateway) retryUpgrade(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body struct {
+		// Version là phiên bản người bấm đang thấy trên trang. Agent Management kiểm khuôn, và từ chối khi đích đã khác.
+		Version string `json:"version"`
+	}
+	machineID, agentID, ok := installationPath(r)
+	if !ok || !readBodyWithin(w, r, &body, maxLifecycleBody) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	_, err := g.upgrades.RetryUpgrade(r.Context(), &am.RetryUpgradeRequest{
+		Actor: adminActor(actor), MachineId: machineID, AgentId: agentID, Version: body.Version,
+	})
+	if status.Code(err) == codes.NotFound && rpcerr.Reason(err) == auth.NotFound {
+		writeError(w, session.GetRequestId(), http.StatusNotFound, auth.NotFound, "Không tìm thấy bản cài này của Máy.")
+		return
+	}
+	if err != nil {
+		writePolicyError(w, session.GetRequestId(), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // parseAgentVersion đọc agent_version trong thân lưu. raw rỗng là vắng cả mục: trả nil, true, tức giữ nguyên thiết đặt

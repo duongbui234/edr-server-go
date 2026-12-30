@@ -12,13 +12,18 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 )
 
-// Tệp này đóng vai bộ khởi động (06.21 mục 8.4 và 8.5): chọn ngăn, giữ sổ chạy thử, chốt ngăn. Nó nằm ngoài hai ngăn và
-// không đổi khi nâng cấp. Phần quay về ngăn cũ thêm vào đây, không đổi khuôn tệp nào.
+// Tệp này đóng vai bộ khởi động (06.21 mục 8.4 và 8.5): chọn ngăn, giữ sổ chạy thử, chốt ngăn mới hoặc quay về ngăn cũ. Nó nằm
+// ngoài hai ngăn và không đổi khi nâng cấp. Phần canh bản mới trong lúc nó chạy ở upgrade_trial.go.
 
 // DefaultVersion là phiên bản Agent của ngăn đầu tiên khi không ai chọn (EDR_AGENT_SIM_VERSION).
 const DefaultVersion = "1.0.0"
@@ -29,6 +34,9 @@ const lateFailureAfter = time.Minute
 // ErrRestartToUpgrade: Agent đã cài xong bản mới và cần khởi động lại để chạy nó. RunPrograms tự xử lý; phía gọi khác không
 // bao giờ thấy.
 var ErrRestartToUpgrade = errors.New("khởi động lại để chạy bản mới")
+
+// ErrRolledBack: bản mới không được chốt, và active đã trỏ về ngăn cũ. RunPrograms tự xử lý như ErrRestartToUpgrade.
+var ErrRolledBack = errors.New("quay về bản cũ")
 
 // ErrProgramDied: chương trình trong ngăn đang dùng tự tắt, như gói lab crash hay late_crash.
 var ErrProgramDied = errors.New("chương trình trong ngăn tự tắt")
@@ -61,18 +69,30 @@ type Program struct {
 	// Version: phiên bản chương trình tự khai, gửi trong Enroll và Hello.
 	Version  packagecontract.Version
 	behavior programBehavior
-	active   activeSlot // Tệp active đúng như trên đĩa; có TrialID là đang chạy thử.
 	disk     *upgradeDisk
+
+	mu     sync.Mutex // Giữ phần dưới: bên canh lần chạy thử đổi nó trong lúc bên nâng cấp đọc.
+	active activeSlot // Tệp active đúng như trên đĩa; có TrialID là đang chạy thử.
+	trial  trialLog   // Sổ chạy thử đúng như trên đĩa; chỉ có nghĩa khi đang chạy thử.
+	inside int        // Số phút trong phiên tới lúc này; chỉ vào sổ khi dừng sạch.
 }
 
 // Slot trả tên ngăn đang chạy, "a" hoặc "b".
-func (p *Program) Slot() string { return string(p.active.Slot) }
+func (p *Program) Slot() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return string(p.active.Slot)
+}
 
 // OnTrial cho biết chương trình còn đang chạy thử, tức ngăn chưa được chốt.
-func (p *Program) OnTrial() bool { return p.active.TrialID != "" }
+func (p *Program) OnTrial() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.active.TrialID != ""
+}
 
 // StartProgram đóng vai bộ khởi động lúc dịch vụ bật: đọc active, tạo ngăn đầu tiên nếu Máy chưa có ngăn nào, và mở sổ khi
-// đang chạy thử.
+// đang chạy thử. Sổ nói bản mới đã hỏng thì trỏ active về ngăn cũ và trả chương trình của ngăn đó.
 //
 // Tham số:
 //   - stateFile: tệp trạng thái của Máy; hai ngăn nằm cạnh nó.
@@ -110,24 +130,63 @@ func startProgram(disk *upgradeDisk, first packagecontract.Version) (*Program, e
 		}
 	}
 	program := &Program{active: active, disk: disk}
-	if program.Version, program.behavior, err = disk.readProgram(active.Slot); err != nil {
+	if active.TrialID != "" {
+		sign, err := program.openTrial()
+		if err != nil {
+			return nil, err
+		}
+		if sign == signNone {
+			return program, nil
+		}
+		if err := program.rollBack(sign); err != nil {
+			return nil, err
+		}
+	}
+	program.Version, program.behavior, err = disk.readProgram(program.active.Slot)
+	if err != nil {
 		return nil, err
 	}
-	if program.OnTrial() {
-		var log trialLog
-		if _, err := disk.read(trialFile, &log); err != nil {
-			return nil, err
-		}
-		if log.TrialID != active.TrialID {
-			// Lần chạy thử mới: mọi số và kết luận trong sổ là của lần trước.
-			log = trialLog{TrialID: active.TrialID}
-		}
-		log.UncleanStarts++ // Dừng sạch thì Stop trừ lại; tiến trình chết thì số này ở lại.
-		if err := disk.write(trialFile, log); err != nil {
-			return nil, err
-		}
-	}
 	return program, nil
+}
+
+// openTrial mở sổ chạy thử rồi đọc chương trình của ngăn mới (mục 8.4 luật 1 và 2).
+//
+// Trả dấu hiệu buộc phải quay về mà không cần chạy chương trình: sổ đã có kết luận mà active chưa kịp trỏ về, đã đủ ba lần
+// khởi động không có dấu dừng sạch, ngăn mới không đọc được, hoặc chương trình khai phiên bản khác với gói. signNone thì
+// chương trình đã sẵn sàng để chạy. Lỗi khi không đọc hay ghi được sổ.
+func (p *Program) openTrial() (trialSign, error) {
+	if _, err := p.disk.read(trialFile, &p.trial); err != nil {
+		return signNone, err
+	}
+	if p.trial.TrialID != p.active.TrialID {
+		// Lần chạy thử mới: mọi số và kết luận trong sổ là của lần trước.
+		p.trial = trialLog{TrialID: p.active.TrialID}
+	}
+	p.inside = p.trial.MinutesInSession
+	switch {
+	case p.trial.Verdict != signNone:
+		return p.trial.Verdict, nil
+	case p.trial.UncleanStarts >= maxUncleanStarts:
+		return signUnclean, nil
+	}
+	log := p.trial
+	log.UncleanStarts++ // Dừng sạch thì Stop trừ lại; tiến trình chết thì số này ở lại.
+	if err := p.disk.write(trialFile, log); err != nil {
+		return signNone, err
+	}
+	p.trial = log
+	var err error
+	if p.Version, p.behavior, err = p.disk.readProgram(p.active.Slot); err != nil {
+		return signUnreadable, nil //nolint:nilerr // Ngăn mới hỏng thì về ngăn cũ; trả lỗi thì Máy không còn Agent nào chạy.
+	}
+	packaged, err := p.disk.packagedVersion(p.active.Slot)
+	if err != nil {
+		return signUnreadable, nil //nolint:nilerr // Như trên.
+	}
+	if packaged != p.Version {
+		return signVersion, nil
+	}
+	return signNone, nil
 }
 
 // createFirstSlot đặt chương trình phiên bản version vào ngăn a, như bộ cài làm trên Máy mới. Trả lỗi của đĩa.
@@ -168,20 +227,29 @@ func (d *upgradeDisk) readProgram(slot slotName) (packagecontract.Version, progr
 		}
 		return version, program.Behavior, nil
 	}
-	data, err := d.root.ReadFile(filepath.Join(slot.dir(), packagecontract.ManifestFileName))
+	version, err := d.packagedVersion(slot)
 	if err != nil {
 		return fail(err)
 	}
+	return version, program.Behavior, nil
+}
+
+// packagedVersion đọc phiên bản của gói đã cài vào ngăn slot. Trả lỗi khi ngăn không có gói, như ngăn đầu tiên.
+func (d *upgradeDisk) packagedVersion(slot slotName) (packagecontract.Version, error) {
+	data, err := d.root.ReadFile(filepath.Join(slot.dir(), packagecontract.ManifestFileName))
+	if err != nil {
+		return packagecontract.Version{}, err
+	}
 	header, err := packagecontract.ParseHeader(data)
 	if err != nil {
-		return fail(err)
+		return packagecontract.Version{}, err
 	}
 	// Chữ ký số đã kiểm trước lúc cài; bộ khởi động không giữ khoá nào.
 	manifest, err := header.UnverifiedManifest()
 	if err != nil {
-		return fail(err)
+		return packagecontract.Version{}, err
 	}
-	return manifest.Version, program.Behavior, nil
+	return manifest.Version, nil
 }
 
 // InstalledVersion đọc phiên bản Agent trên Máy mà không ghi gì, cho các lệnh mở phiên một lần (enroll, kt05, hello…): chúng
@@ -210,20 +278,17 @@ func InstalledVersion(stateFile string, first packagecontract.Version) (packagec
 }
 
 // Stop ghi dấu dừng sạch rồi đóng thư mục: dịch vụ được yêu cầu dừng, hoặc Windows tắt bình thường. Laptop tắt nhiều lần ở
-// nhà vì vậy không bị tính là bản mới hỏng. Trả lỗi của đĩa.
+// nhà vì vậy không bị tính là bản mới hỏng, và thời gian đã ở trong phiên được cộng tiếp ở lần bật sau. Trả lỗi của đĩa.
 func (p *Program) Stop() error {
 	defer p.disk.close()
-	if !p.OnTrial() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.active.TrialID == "" {
 		return nil
 	}
-	var log trialLog
-	if _, err := p.disk.read(trialFile, &log); err != nil {
-		return err
-	}
-	if log.TrialID != p.active.TrialID || log.UncleanStarts == 0 {
-		return nil
-	}
+	log := p.trial
 	log.UncleanStarts--
+	log.MinutesInSession = p.inside
 	if err := p.disk.write(trialFile, log); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -233,10 +298,55 @@ func (p *Program) Stop() error {
 // abandon đóng thư mục mà không ghi dấu dừng sạch, như tiến trình bị giết.
 func (p *Program) abandon() { p.disk.close() }
 
+// recordMinutes nhận hai số giờ của bên canh. Số phút ngoài phiên vào sổ ngay khi đổi; số phút trong phiên đợi tới lúc dừng
+// sạch, vì lần chạy bị sập không được cộng. Trả lỗi của đĩa; phút sau ghi lại.
+func (p *Program) recordMinutes(inside, outside time.Duration) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.inside = int(inside / time.Minute)
+	log := p.trial
+	log.MinutesOutOfSession = int(outside / time.Minute)
+	if log == p.trial {
+		return nil
+	}
+	if err := p.disk.write(trialFile, log); err != nil {
+		return err
+	}
+	p.trial = log
+	return nil
+}
+
 // commit chốt ngăn đang chạy: bỏ mã lần chạy thử và ngăn cũ khỏi active. Sau bước này không còn quay về được. Trả lỗi của
 // đĩa; khi đó chương trình vẫn đang chạy thử.
 func (p *Program) commit() error {
-	active := activeSlot{Slot: p.active.Slot}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.point(activeSlot{Slot: p.active.Slot})
+}
+
+// rollBack ghi kết luận vào sổ rồi trỏ active về ngăn cũ (mục 8.4 luật 2). Thứ tự này là điều kiện để mất điện ở giữa không
+// làm mất kết luận: làm ngược lại thì bản cũ không biết gì và cài lại bản hỏng.
+//
+// Tham số:
+//   - sign: dấu hiệu làm bản mới không được chốt. Sổ đã có kết luận thì giữ kết luận đó.
+//
+// Trả lỗi của đĩa; lần khởi động sau làm nốt.
+func (p *Program) rollBack(sign trialSign) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.trial.Verdict == signNone {
+		log := p.trial
+		log.Verdict = sign
+		if err := p.disk.write(trialFile, log); err != nil {
+			return err
+		}
+		p.trial = log
+	}
+	return p.point(activeSlot{Slot: p.active.Previous})
+}
+
+// point ghi active rồi mới nhớ nó. Gọi khi đang giữ mu. Trả lỗi của đĩa.
+func (p *Program) point(active activeSlot) error {
 	if err := p.disk.write(activeFile, active); err != nil {
 		return err
 	}
@@ -260,7 +370,10 @@ func newTrialID() string {
 //
 // Trả lỗi khi chép không được, bản chép sai mã băm, hoặc gói không có chương trình chạy được.
 func (p *Program) install(from string, pkg packagecontract.Package) error {
-	slot, disk := p.active.Slot.other(), p.disk
+	slot, disk := slotName(p.Slot()).other(), p.disk
+	if err := disk.powered(); err != nil {
+		return fmt.Errorf("dọn ngăn trống: %w", err)
+	}
 	if err := disk.root.RemoveAll(slot.dir()); err != nil {
 		return fmt.Errorf("dọn ngăn trống: %w", err)
 	}
@@ -302,12 +415,15 @@ func (d *upgradeDisk) copyIn(source *os.Root, slot slotName, name string) error 
 		return fmt.Errorf("mở tệp đã tải: %w", err)
 	}
 	defer func() { _ = in.Close() }() // Chỉ đọc.
+	if err := d.powered(); err != nil {
+		return fmt.Errorf("tạo tệp trong ngăn: %w", err)
+	}
 	out, err := d.root.OpenFile(filepath.Join(slot.dir(), name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("tạo tệp trong ngăn: %w", err)
 	}
 	_, err = io.Copy(out, in)
-	if err := errors.Join(err, out.Sync(), out.Close()); err != nil {
+	if err := errors.Join(err, d.sync(out), out.Close()); err != nil {
 		return fmt.Errorf("chép %s vào ngăn: %w", name, err)
 	}
 	return nil
@@ -316,7 +432,8 @@ func (d *upgradeDisk) copyIn(source *os.Root, slot slotName, name string) error 
 // switchSlot trỏ active sang ngăn vừa cài, kèm mã lần chạy thử và ngăn cũ. Đây là lần ghi cuối trước khi khởi động lại: có nó
 // thì lần bật sau chạy bản mới, thiếu nó thì vẫn chạy bản cũ. Trả lỗi của đĩa; khi đó active chưa đổi.
 func (p *Program) switchSlot(trialID string) error {
-	err := p.disk.write(activeFile, activeSlot{Slot: p.active.Slot.other(), Previous: p.active.Slot, TrialID: trialID})
+	running := slotName(p.Slot())
+	err := p.disk.write(activeFile, activeSlot{Slot: running.other(), Previous: running, TrialID: trialID})
 	if err == nil {
 		return nil
 	}
@@ -327,16 +444,17 @@ func (p *Program) switchSlot(trialID string) error {
 	return err
 }
 
-// RunPrograms chạy Agent như một dịch vụ có bộ khởi động đứng trước: chọn ngăn, chạy chương trình, và khi chương trình báo
-// ErrRestartToUpgrade thì làm lại từ đầu trong cùng tiến trình (mục 8.5).
+// RunPrograms chạy Agent như một dịch vụ có bộ khởi động đứng trước: chọn ngăn, chạy chương trình, và khi vừa cài xong bản mới
+// hay vừa quay về bản cũ thì làm lại từ đầu trong cùng tiến trình (mục 8.5).
 //
 // Tham số:
 //   - ctx:              huỷ thì chương trình phải dừng và trả về.
 //   - stateFile, first: như StartProgram.
-//   - run:              chạy một chương trình tới khi nó dừng. Mỗi lần gọi phải nạp mọi trạng thái lại từ đĩa: đây là chỗ
-//     một tiến trình mới bắt đầu.
+//   - run:              chạy một chương trình tới khi nó dừng, bằng Program.Hold. Mỗi lần gọi phải nạp mọi trạng thái lại từ
+//     đĩa: đây là chỗ một tiến trình mới bắt đầu.
 //
-// Trả lỗi của run hoặc của bộ khởi động.
+// Trả lỗi của run hoặc của bộ khởi động. Chương trình tự dừng vì lỗi thì không có dấu dừng sạch; bật lại là việc của phía gọi,
+// như Windows bật lại dịch vụ, và đủ ba lần thì lần bật sau chạy bản cũ.
 func RunPrograms(ctx context.Context, stateFile string, first packagecontract.Version, run func(context.Context, *Program) error) error {
 	for {
 		program, err := StartProgram(stateFile, first)
@@ -344,27 +462,130 @@ func RunPrograms(ctx context.Context, stateFile string, first packagecontract.Ve
 			return err
 		}
 		err = run(ctx, program)
-		if errors.Is(err, ErrProgramDied) {
+		switch {
+		case errors.Is(err, ErrRolledBack), errors.Is(err, ErrRestartToUpgrade):
+			program.abandon() // Không còn gì phải ghi: lần chạy thử đã có kết luận, hoặc chưa bắt đầu.
+		case ctx.Err() != nil || orderedToStop(err):
+			return errors.Join(err, program.Stop())
+		default:
 			program.abandon()
 			return err
-		}
-		if stopErr := program.Stop(); !errors.Is(err, ErrRestartToUpgrade) {
-			return errors.Join(err, stopErr)
 		}
 	}
 }
 
-// Hold giữ phiên như hàm Hold, và đóng vai cách cư xử mà gói lab trong ngăn đang dùng khai.
+// orderedToStop cho biết chương trình dừng vì được bảo dừng, chứ không phải tự hỏng: lệnh gỡ hay đăng ký lại ở tiến trình khác,
+// server đóng phiên và không cho nối lại, kết nối hỏng theo cách Agent không tự nối lại, hoặc một luồng đã dừng từ trước khi
+// nâng. Server đóng phiên vì sai giao thức thì là lỗi của chương trình.
+func orderedToStop(err error) bool {
+	if code := status.Code(err); code != codes.OK && code != codes.Unknown {
+		return true // Lỗi gRPC: do server hay mạng, và bên canh lần chạy thử tính nó theo thời gian không ở trong phiên.
+	}
+	if _, stopped := errors.AsType[*StreamStoppedError](err); stopped {
+		return true // Luồng dừng trong lúc chạy thử thì không được ghi vào tệp, nên lỗi này có từ trước.
+	}
+	if closed, ok := errors.AsType[*SessionClosedError](err); ok {
+		return closed.Reason != uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR
+	}
+	return err == nil || errors.Is(err, ErrUninstalling) || errors.Is(err, errReenrolledElsewhere) ||
+		errors.Is(err, ErrUnenrolled) || errors.Is(err, ErrCertRevoked)
+}
+
+// OpenState mở tệp trạng thái cho chương trình này. Đang chạy thử thì không đổi khuôn của tệp (mục 8.1): quay về rồi, bản cũ
+// còn phải đọc được danh tính và hàng đợi. Tham số và lỗi như hàm OpenState, thêm errStateLayout khi đang chạy thử mà khuôn
+// trên đĩa không phải khuôn bản này ghi được; khi đó gọi HoldUnreadable.
+func (p *Program) OpenState(ctx context.Context, path string) (*State, error) {
+	return openState(ctx, path, !p.OnTrial())
+}
+
+// HoldUnreadable thay Hold khi không mở được tệp trạng thái. Đang chạy thử thì chương trình đứng yên mà không báo đã đọc xong,
+// nên bộ khởi động quay về sau readyWithin, như với bản mới bị treo.
+//
+// Tham số:
+//   - ctx:   huỷ thì trả về.
+//   - cfg:   như Hold; chỉ dùng đồng hồ và log.
+//   - cause: lỗi lúc mở tệp.
+//
+// Trả ErrRolledBack; nil khi ctx bị huỷ trước đó; cause khi chương trình không chạy thử, vì khi đó không có bản nào để về.
+func (p *Program) HoldUnreadable(ctx context.Context, cfg Config, cause error) error {
+	if !p.OnTrial() {
+		return cause
+	}
+	cfg.logger().WarnContext(ctx, "bản mới không đọc được tệp trạng thái", "version", p.Version.String(), "err", cause)
+	return p.supervise(ctx, cfg, func(ctx context.Context, _ Config) error {
+		<-ctx.Done()
+		return nil
+	})
+}
+
+// Hold giữ phiên như hàm Hold, và đóng vai cách cư xử mà gói lab trong ngăn đang dùng khai. Đang chạy thử thì bộ khởi động canh
+// nó: đủ điều kiện thì chốt ngăn mới, có dấu hiệu hỏng thì dừng nó và quay về ngăn cũ.
 //
 // Tham số như Hold; cfg.Version được thay bằng phiên bản của chương trình.
 //
-// Trả như Hold, thêm ErrRestartToUpgrade khi vừa cài xong bản mới, và ErrProgramDied khi gói đóng vai tự tắt.
+// Trả như Hold, thêm ErrRestartToUpgrade khi vừa cài xong bản mới, ErrRolledBack khi vừa quay về bản cũ, ErrProgramDied khi gói
+// đóng vai tự tắt, và lỗi của đĩa khi không ghi được lần quay về.
 func (p *Program) Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	cfg.Version = p.Version.String()
+	return p.supervise(ctx, cfg, func(ctx context.Context, cfg Config) error { return p.play(ctx, cfg, id, st, ready) })
+}
+
+// supervise chạy play dưới sự canh chừng của bộ khởi động khi ngăn chưa được chốt; ngăn đã chốt thì chạy thẳng.
+//
+// Tham số:
+//   - ctx:  huỷ thì play phải dừng.
+//   - cfg:  cấu hình trao cho play, thêm đường báo tin cho bộ khởi động.
+//   - play: chương trình. ctx của nó còn bị huỷ khi bản mới không được chốt.
+//
+// Trả ErrRolledBack khi đã trỏ active về ngăn cũ; lỗi khi không ghi được điều đó; còn lại trả nguyên kết quả của play.
+func (p *Program) supervise(ctx context.Context, cfg Config, play func(context.Context, Config) error) error {
+	if !p.OnTrial() {
+		return play(ctx, cfg)
+	}
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	cfg.trial = newTrialWatch(p, cfg)
+	var (
+		sign     trialSign
+		watching sync.WaitGroup
+	)
+	watching.Go(func() {
+		if sign = cfg.trial.run(running); sign != signNone {
+			stop()
+		}
+	})
+	err := play(running, cfg)
+	stop()
+	watching.Wait()
+	if sign == signNone {
+		return err
+	}
+	// Bản mới đã dừng hẳn: từ đây chỉ còn bộ khởi động ghi đĩa.
+	if err := p.rollBack(sign); err != nil {
+		return fmt.Errorf("quay về bản cũ: %w", err)
+	}
+	return ErrRolledBack
+}
+
+// play chạy chương trình theo cách cư xử của nó. Tham số và kết quả như Hold.
+func (p *Program) play(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	switch p.behavior {
 	case behaviorCrash:
 		return ErrProgramDied
-	case behaviorHang, behaviorSilent:
+	case behaviorHang:
+		<-ctx.Done()
+		return nil
+	}
+	if cfg.trial != nil {
+		if err := st.readable(ctx); err != nil {
+			cfg.logger().WarnContext(ctx, "bản mới không đọc được danh tính hoặc hàng đợi", "version", cfg.Version, "err", err)
+			<-ctx.Done() // Không báo đã đọc xong, nên bộ khởi động quay về.
+			return nil
+		}
+		cfg.trial.ready()
+	}
+	switch p.behavior {
+	case behaviorSilent:
 		<-ctx.Done()
 		return nil
 	case behaviorNoUpgrade:

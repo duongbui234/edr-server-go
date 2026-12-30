@@ -177,7 +177,8 @@ func TestCommandRoutePermissions(t *testing.T) {
 	}
 }
 
-// Huỷ đăng ký, lấy mã gỡ và cấp lại bí mật chỉ dành cho Administrator (LLD 9.7 mục 9, Q8). SOC Analyst và Read-only chỉ xem
+// Huỷ đăng ký, lấy mã gỡ, cấp lại bí mật (LLD 9.7 mục 9, Q8) và thử lại việc nâng cấp (06.21 mục 13) chỉ dành cho
+// Administrator. SOC Analyst và Read-only chỉ xem
 // trạng thái, qua machines.read. Mỗi tuyến phải ra đúng tên hành động đã chốt (Đ11), vì API Gateway từ chối khi hai bên hiểu
 // khác nhau.
 func TestAgentLifecycleRoutePermissions(t *testing.T) {
@@ -188,6 +189,7 @@ func TestAgentLifecycleRoutePermissions(t *testing.T) {
 		{installation + "/unenroll", "agents.unenroll"},
 		{installation + "/uninstall-codes", "uninstall_codes.write"},
 		{installation + "/uninstall-secret/rotate", "uninstall_codes.write"},
+		{installation + "/retry-upgrade", "agents.retry_upgrade"},
 	} {
 		t.Run(tt.template, func(t *testing.T) {
 			action, ok := routeAction("POST", tt.template)
@@ -197,7 +199,7 @@ func TestAgentLifecycleRoutePermissions(t *testing.T) {
 			require.False(t, roleAllowed(contract.RoleSOCAnalyst, action))
 			require.False(t, roleAllowed(contract.RoleReadOnly, action))
 			_, ok = routeAction("GET", tt.template)
-			require.False(t, ok, "không có tuyến nào đọc lại được mã")
+			require.False(t, ok, "không có tuyến đọc nào, nhất là để đọc lại mã")
 		})
 	}
 }
@@ -245,6 +247,17 @@ func TestPackagePermissions(t *testing.T) {
 	action, ok := routeAction("GET", "/api/v1/packages")
 	require.True(t, ok)
 	require.Equal(t, "packages.read", action)
+	// Phiên bản Agent và Máy lỗi đọc như kho gói; cho chạy tiếp và mở khoá chỉ Administrator (06.21 mục 13).
+	for _, path := range []string{"/api/v1/agent-versions", "/api/v1/agent-versions/{version}/failures"} {
+		action, ok := routeAction("GET", path)
+		require.True(t, ok, path)
+		require.Equal(t, "packages.read", action, path)
+	}
+	for _, path := range []string{"/api/v1/agent-versions/{version}/resume", "/api/v1/agent-upgrades/unlock"} {
+		action, ok := routeAction("POST", path)
+		require.True(t, ok, path)
+		require.Equal(t, "packages.write", action, path)
+	}
 	for _, route := range [][2]string{ // Xoá gói, và mọi tuyến về lượt nhập gói, kể cả tuyến xem tiến độ.
 		{"DELETE", "/api/v1/packages/{package_id}"},
 		{"POST", "/api/v1/package-uploads"},

@@ -1,17 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useCallback, useId, type ReactNode } from "react";
 import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
 import { apiErrorMessage } from "../api";
-import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import {
   agentVersionFormSchema, agentVersionFormValues, formAgentVersion, sameAgentVersion, versionOptions, type AgentVersionFormValues,
 } from "./agent-version-form";
-import { agentVersionsSchema, rootGroupID, type AgentVersionSetting, type GroupPolicy, type UpgradeCounts } from "./contracts";
+import { rootGroupID, type AgentVersionSetting, type GroupPolicy, type UpgradeCounts } from "./contracts";
 import { agentVersionText, effectiveVersionText, isVersionLockedAbove, upgradeProgressText, versionImpactText, versionLockText } from "./text";
+import { useAgentVersions } from "./use-agent-versions";
 import { useSectionEditor, type SectionProps } from "./use-section-editor";
 
 const radioClass = "flex min-h-8 cursor-pointer items-center gap-2 text-sm";
@@ -54,7 +53,6 @@ function Warning({ children }: { children: ReactNode }) {
 // - lockID: id của câu nói nhóm nào đang khoá, khi nhóm phía trên khoá mục này; vắng thì sửa được.
 function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string }) {
   const { groupID, name, policy } = props;
-  const { request } = useAuth();
   const selectID = useId();
   const lockHelpID = useId();
   const { register, handleSubmit, control, reset, formState: { errors } } = useForm<AgentVersionFormValues, unknown, AgentVersionSetting>({
@@ -63,12 +61,8 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
   const values = useWatch({ control }) as AgentVersionFormValues;
   const locked = lockID !== undefined;
   const choosing = values.choice === "version";
-  // Chỉ đọc kho khi người dùng đang chọn phiên bản: các lần xem trang khác không cần tới.
-  const versions = useQuery({
-    queryKey: ["agent-versions"],
-    enabled: choosing && !locked,
-    queryFn: async ({ signal }) => agentVersionsSchema.parse(await request<unknown>("/agent-versions", { signal })),
-  });
+  // Trang Nhóm đã đọc một lần cho dải báo khoá; đang chọn phiên bản thì đọc lại để thấy kho mới nhất.
+  const versions = useAgentVersions(choosing && !locked);
   const { refetch } = versions;
   const editor = useSectionEditor({
     ...props, section: "agent_version", label: "Phiên bản Agent đích", current: formAgentVersion(values), same: sameAgentVersion, locked,
@@ -114,7 +108,10 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
       <Button type="submit" disabled={locked || !editor.changed}>Lưu<span className="sr-only"> phiên bản Agent đích</span></Button>
     </form>
     {editor.dialog(`Lưu phiên bản Agent đích của ${name}?`, "phiên bản Agent đích",
-      (setting) => <p>Phần của nhóm này sẽ là: {setting && agentVersionText(setting, groupID)}.</p>,
+      (setting) => <>
+        <p>Phần của nhóm này sẽ là: {setting && agentVersionText(setting, groupID)}.</p>
+        {versions.data?.lock && <p>Việc nâng cấp Agent đang khoá sau khi khôi phục database. Có hiệu lực sau khi mở khoá.</p>}
+      </>,
       (impact, setting) => versionImpactText(impact, setting?.version ?? null))}
   </div>;
 }

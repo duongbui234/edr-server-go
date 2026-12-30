@@ -61,6 +61,9 @@ type CLIConfig struct {
 	// SupportsUpgrade: lệnh session khai nhận mục phiên bản Agent và tự nâng cấp; tắt để đóng vai Agent bản cũ, mà trang Máy ghi
 	// "Agent chưa hỗ trợ". Cần cả Commands và Policy khác off; thiếu thì phần này cũng tắt theo.
 	SupportsUpgrade bool `env:"EDR_AGENT_SIM_SUPPORTS_UPGRADE" envDefault:"true"`
+	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt. Mặc định 10 phút như Agent thật; lab rút ngắn để
+	// không chờ. Phải dương.
+	TrialPeriod time.Duration `env:"EDR_AGENT_SIM_TRIAL_PERIOD" envDefault:"10m"`
 	// Seed: hạt giống sinh bản ghi của kịch bản KT-05 và mã băm tệp của run-file;
 	// cùng seed cho cùng dữ liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
@@ -216,6 +219,11 @@ func (env cliEnv) withState(ctx context.Context, run func(context.Context, cliEn
 	if err != nil {
 		return err
 	}
+	return env.useState(ctx, st, run)
+}
+
+// useState chạy run với env.st là st rồi đóng st. Trả lỗi như withState, trừ lỗi mở tệp.
+func (env cliEnv) useState(ctx context.Context, st *State, run func(context.Context, cliEnv) error) error {
 	defer func() { _ = st.Close() }() // Mọi lần ghi đã commit; lệnh uninstall đã đóng trước rồi cũng không sao.
 	// Trần áp cho mọi lần xếp hàng của lệnh; quá 1 TiB thì báo lỗi cấu hình.
 	if err := st.SetQueueLimit(env.cfg.QueueLimitBytes); err != nil {
@@ -417,15 +425,19 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // lại từ đĩa. Danh tính, hàng đợi và mốc đã Ack nằm ngoài hai ngăn nên giữ nguyên. Các lệnh khác khai phiên bản của ngăn đang
 // dùng nhưng không tự nâng cấp.
 //
-// Mỗi lần chương trình bắt đầu, mỗi lần hỏi server và mỗi lượt tải in một dòng:
+// Mỗi lần chương trình bắt đầu, mỗi lần hỏi server và mỗi lượt tải in một dòng. Tin đang chờ gửi mà Hello kể thay (như bản đã
+// lỗi, sau khi khởi động lại) cũng in một dòng upgrade, với answer=none:
 //
 //	program version=1.0.0 slot=a trial=false
 //	upgrade version=1.1.0 state=waiting|downloading|restarting|failed|held failure=none|package_invalid|storage|install|start answer=proceed|refused|none detail="…"
 //	upgrade-download version=1.1.0 downloaded=<byte> resumed=<byte> err="…"
 //
+// Bản vừa cài chạy thử: ở trong phiên đủ EDR_AGENT_SIM_TRIAL_PERIOD (mặc định 10m) và nhận được đích thì mới được chốt; có dấu
+// hiệu hỏng thì lệnh session tự quay về ngăn cũ và báo server. Các mốc khác của lần chạy thử không đổi được.
+//
 // Gói lab mang tệp behavior.json {"behavior":"…"} để đóng vai một bản hỏng: ok (mặc định), crash, hang, late_crash, silent,
 // late_silent, no_upgrade (programBehavior). Bản crash và late_crash làm lệnh session thoát mã 3; bật lại là việc của phía gọi,
-// như Windows bật lại dịch vụ.
+// như Windows bật lại dịch vụ, và lần bật thứ tư thì chạy bản cũ.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -460,7 +472,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, gồm EDR_AGENT_SIM_DELIVER_TIMEOUT,
 // EDR_AGENT_SIM_QUEUE_LIMIT_BYTES hay EDR_AGENT_SIM_PLAN_UNTIL không dương,
-// EDR_AGENT_SIM_VERSION sai dạng, hoặc biến của chế độ tải sai
+// EDR_AGENT_SIM_TRIAL_PERIOD không dương, EDR_AGENT_SIM_VERSION sai dạng, hoặc biến của chế độ tải sai
 // (LoadConfig.validate); CA, tệp trạng thái hay ngăn chương trình đọc không
 // được; Enroll thất bại; với kt05, kt05-plan, queue-full,
 // new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi cấu
@@ -488,6 +500,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// hình trước khi mở tệp trạng thái hay kết nối.
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
+	if cfg.TrialPeriod <= 0 { // 0 mà hiểu là mặc định thì người chạy tưởng đã tắt được lần chạy thử.
+		return fmt.Errorf("EDR_AGENT_SIM_TRIAL_PERIOD = %s, phải dương", cfg.TrialPeriod)
 	}
 	if cfg.ScanDuration < 0 { // 0 là quét xong ngay, dùng khi đo thời gian.
 		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
@@ -559,6 +574,7 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret,
 			SupportsUninstallCode:   cfg.SupportsUninstallCode,
 			ClockOffset:             cfg.ClockOffset,
+			TrialPeriod:             cfg.TrialPeriod,    // Chỉ lệnh session dùng.
 			DeliverTimeout:          cfg.DeliverTimeout, // Lệnh kt05 không treo khi Gateway hỏng hẳn.
 		},
 		first:  first,
@@ -594,9 +610,11 @@ const sessionReplyTimeout = 30 * time.Second
 // Trả lỗi như runSessionProgram, và lỗi của bộ khởi động.
 func runSessionCommand(ctx context.Context, env cliEnv) error {
 	return RunPrograms(ctx, env.cfg.StateFile, env.first, func(ctx context.Context, program *Program) error {
-		return env.withState(ctx, func(ctx context.Context, env cliEnv) error {
-			return runSessionProgram(ctx, env, program)
-		})
+		st, err := program.OpenState(ctx, env.cfg.StateFile)
+		if err != nil {
+			return program.HoldUnreadable(ctx, env.sim, err)
+		}
+		return env.useState(ctx, st, func(ctx context.Context, env cliEnv) error { return runSessionProgram(ctx, env, program) })
 	})
 }
 

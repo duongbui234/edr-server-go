@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 )
 
@@ -86,6 +87,16 @@ type LoadCLIConfig struct {
 	// policy của lab-load). Tắt thì Agent như bản chưa hỗ trợ, và số đo của các
 	// bài khác so được với các lần chạy trước.
 	Policy bool `env:"EDR_AGENT_SIM_LOAD_POLICY" envDefault:"false"`
+	// DownloadVersion: phiên bản gói Agent mà cả nhóm cùng tải giữa bài (bài
+	// download của lab-load); rỗng thì không tải.
+	DownloadVersion string `env:"EDR_AGENT_SIM_LOAD_DOWNLOAD_VERSION"`
+	// DownloadAfter, DownloadSpread: như LoadDownload.After và Spread. Mặc định 1
+	// phút chờ ngẫu nhiên là số của Q35.
+	DownloadAfter  time.Duration `env:"EDR_AGENT_SIM_LOAD_DOWNLOAD_AFTER" envDefault:"3m"`
+	DownloadSpread time.Duration `env:"EDR_AGENT_SIM_LOAD_DOWNLOAD_SPREAD" envDefault:"1m"`
+	// PackageKeysDir: khoá công khai kiểm chữ ký số của gói, như CLIConfig. Chỉ đọc
+	// khi có DownloadVersion.
+	PackageKeysDir string `env:"EDR_AGENT_SIM_PACKAGE_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
 }
 
 // Lệnh con của chế độ tải.
@@ -139,6 +150,16 @@ func loadSetup() (Config, LoadConfig, error) {
 		PageEvery:         cfg.PageInterval,      // Chu kỳ đọc trang 50 dòng (EDR_AGENT_SIM_LOAD_PAGE_INTERVAL).
 		GatewayAddrs:      cfg.GatewayAddrs,      // Các Gateway để chia phiên.
 		Policy:            cfg.Policy,            // Khai hỗ trợ và áp policy.
+	}
+	if cfg.DownloadVersion != "" {
+		// Cùng cách kiểm với lệnh fetch-package: sai phiên bản hay thiếu khoá thì dừng ngay, không đợi tới lúc tải.
+		request, err := packageRequest(CLIConfig{
+			PackageKind: string(packagecontract.KindAgent), PackageVersion: cfg.DownloadVersion, PackageKeysDir: cfg.PackageKeysDir,
+		})
+		if err != nil {
+			return Config{}, LoadConfig{}, err
+		}
+		lc.Download = &LoadDownload{Version: request.Version, Keys: request.Keys, After: cfg.DownloadAfter, Spread: cfg.DownloadSpread}
 	}
 	// Kiểm cấu hình bài thử trước khi đọc tệp, để lỗi nêu đúng biến sai.
 	if err := lc.validate(); err != nil {
@@ -221,7 +242,7 @@ func runLoadEnroll(ctx context.Context, stdout io.Writer) error {
 
 // runLoadCommand là lệnh con load: chạy RunLoad và in một dòng tổng
 // "load agents=… generated=… acked=… failed=… acks=… samples=… pages=…
-// policies=…".
+// policies=… downloads=…".
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng; kết quả đã có vẫn được ghi.
@@ -247,8 +268,8 @@ func runLoadCommand(ctx context.Context, stdout io.Writer) error {
 			failed = append(failed, fmt.Sprintf("%s: %s", a.Hostname, a.Error))
 		}
 	}
-	if _, err := fmt.Fprintf(stdout, "load agents=%d generated=%d acked=%d failed=%d acks=%d samples=%d pages=%d policies=%d\n",
-		len(summary.Agents), generated, acked, len(failed), summary.Acks, summary.Samples, summary.Pages, summary.Policies); err != nil {
+	if _, err := fmt.Fprintf(stdout, "load agents=%d generated=%d acked=%d failed=%d acks=%d samples=%d pages=%d policies=%d downloads=%d\n",
+		len(summary.Agents), generated, acked, len(failed), summary.Acks, summary.Samples, summary.Pages, summary.Policies, summary.Downloads); err != nil {
 		return err
 	}
 	if len(failed) > 0 {

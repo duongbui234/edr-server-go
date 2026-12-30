@@ -67,6 +67,8 @@ type pushHandlers struct {
 	// upgradeAck: nhận trả lời của một UpgradeReport; nil thì bị bỏ. Không đi qua replies vì Agent hỏi việc nâng cấp trong lúc
 	// một lô khác đang chờ Ack.
 	upgradeAck func(*uplinkv1.UpgradeAck)
+	// ended: nhận lý do phiên kết thúc, một lần; nil thì không ai cần biết.
+	ended func(error)
 }
 
 // startFrameReader chạy goroutine đọc của một phiên. Goroutine thoát khi
@@ -102,6 +104,9 @@ func (r *frameReader) run() {
 			continue
 		}
 		r.err = endReason(f, err)
+		if r.push.ended != nil {
+			r.push.ended(r.err)
+		}
 		close(r.ended)
 		break
 	}

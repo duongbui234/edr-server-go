@@ -110,6 +110,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): bảy điểm người viết LLD 06.21 và LLD bộ nhận diện hỏi lại, ghi thành Q36–Q42. (1) Máy được tự thử lại khi chưa chắc do bản mới; khoá nâng cấp sau khi khôi phục database; chờ tới 2 giờ mới tính im lặng là lỗi khi không Máy nào khác nối được. Sửa theo: Q20, Q36–Q38, spec Phase 6. Chưa sửa theo: 06.21, ticket 12 và 35. (2) Thêm lý do giữ bản nhận diện và cách cảnh báo lớp bảo vệ. Sửa theo: Q21, Q39–Q42, spec Phase 6. Chưa sửa theo: LLD bộ nhận diện, LLD 9.4, ticket 18 và 20.
 
+**Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): ghi thành Q45–Q46. (1) Hạn của ba tiêu chí Máy không đạt đếm từ lúc Máy bắt đầu đi sau, chỉ tính tới lần cuối server thấy Máy; thay cách đọc Q24 "sau N ngày kể từ bản đang phát hành". Sửa theo: bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25). (2) Nhận kết quả đo của ticket 11. Sửa theo: 06.21 việc mở 1, ticket 11, ticket 36. Chưa sửa theo: không có.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -905,6 +907,9 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 41 | Hơn 20 Máy tắt bảo vệ rải rác trong một giờ: cảnh báo riêng đã gửi thì giữ, thêm một cảnh báo chung | LLD 9.4 |
 | 42 | 15 phút tắt bảo vệ được cộng dồn; bật lại liền đủ 5 phút mới tính từ đầu | LLD 9.4 |
 | 43 | Máy mới cài đã nối server mà sau 4 giờ chưa có bộ nhận diện nào thì cảnh báo (người dùng, 30/12/2026) | LLD 9.4 mục 18.3 |
+| 44 | SOC Analyst có một trong các nhóm của một cảnh báo nhiều Máy thì đóng được cả cảnh báo, giữ luật đang có (người dùng, 30/12/2026) | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) mục 6.1, LLD 9.4 việc mở 8 |
+| 45 | Hạn của ba tiêu chí policy, bộ nhận diện và phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, không đếm lại khi có bản mới hơn, và chỉ tính tới lần cuối server thấy Máy (người dùng, 30/12/2026) | LLD 9.14 (đang viết), bảng Q24 dưới |
+| 46 | Nhận kết quả đo `Ack` p95 của ticket 11 theo cách tính của Q33 và giữ trần 32 lượt tải cùng lúc. Ticket 36 đo lại trên máy rảnh (người dùng, 30/12/2026) | [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) việc mở 1 |
 
 | Tiêu chí của Máy không đạt (Q24) | Không đạt khi |
 | --- | --- |
@@ -914,6 +919,8 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | Bộ nhận diện | Sau 3 ngày chưa lên bản đang phát hành |
 | Phiên bản Agent | Sau 7 ngày chưa lên phiên bản đích |
 | Quét | Không có lần quét nào trong 30 ngày |
+
+Ba mốc 24 giờ, 3 ngày và 7 ngày đếm từ lúc Máy bắt đầu đi sau; có bản mới hơn trong lúc đó thì không đếm lại. Thời gian chỉ tính tới lần cuối server thấy Máy, nên Máy tắt không bị tính vi phạm vì tắt lâu, còn Máy đang bật mà kẹt thì có (Q45). Đổi lại, Máy vừa nối lại sau lâu ngày bị tính không đạt cho tới khi cập nhật xong.
 
 Các ngưỡng dưới đây chưa đo. Lab không đạt thì báo số thật cho người dùng quyết, không tự nới.
 

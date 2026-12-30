@@ -17,6 +17,9 @@ import {
 import { PackageImport } from "../packages/import";
 import { RemovePackageDialog } from "../packages/remove";
 import { RuleProblems } from "../rules/packages/problems";
+import { agentUpgradesSchema, type VersionUpgrade } from "../upgrades/contracts";
+import { UpgradeLockBanner } from "../upgrades/lock";
+import { HaltedBadge, upgradeCountCells, VersionDialog, VersionUpgradePanel, VersionUpgradeTable } from "../upgrades/versions";
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 
@@ -58,6 +61,13 @@ function PackageStoreView() {
   // Đang thử lại sau một lần lỗi thì TanStack Query quay về pending. Vẫn giữ khối báo lỗi, để nút "Thử lại" không
   // biến mất dưới tay người dùng bàn phím.
   const failed = store.isError || (store.isPending && store.errorUpdateCount > 0);
+  // Tình hình nâng cấp Agent và khoá sau khôi phục (06.21 mục 15). Đọc riêng khỏi kho gói: dữ liệu nằm ở Agent Management nên
+  // vẫn hiện khi Update Service dừng.
+  const upgrades = useQuery({
+    queryKey: ["agent-upgrades"],
+    queryFn: async ({ signal }) => agentUpgradesSchema.parse(await request<unknown>("/agent-versions", { signal })),
+  });
+  const upgradesFailed = upgrades.isError || (upgrades.isPending && upgrades.errorUpdateCount > 0);
 
   // Tải lại theo ý người dùng. Lấy được thì nút biến mất, nên đưa focus về tiêu đề trang thay vì mất focus.
   async function retry() {
@@ -67,6 +77,13 @@ function PackageStoreView() {
 
   return <>
     <h1 id="page-heading" tabIndex={-1} className="page-title mb-5">Gói cập nhật</h1>
+    <div className="mb-4 grid gap-2 empty:hidden">
+      <UpgradeLockBanner lock={upgrades.data?.lock} reload={upgrades.refetch} />
+    </div>
+    {upgradesFailed && <div className="mb-4 grid max-w-xl justify-items-start gap-3">
+      <FormAlert>Chưa đọc được tình hình nâng cấp Agent.</FormAlert>
+      <Button variant="outline" aria-busy={upgrades.isFetching} onClick={() => void upgrades.refetch()}>Thử lại tình hình nâng cấp</Button>
+    </div>}
     {store.isPending && !failed && <p role="status">Đang tải kho gói cập nhật…</p>}
     {failed && <div className="grid max-w-xl justify-items-start gap-3">
       <FormAlert>{loadErrorText(store.error)}</FormAlert>
@@ -75,7 +92,9 @@ function PackageStoreView() {
         {store.isFetching ? "Đang thử lại…" : "Thử lại"}
       </Button>
     </div>}
-    {store.isSuccess && <PackageStoreDetail store={store.data} reload={store.refetch} onImporting={setImporting} />}
+    {failed && upgrades.data && <div className="mt-5"><VersionUpgradeTable versions={upgrades.data.versions} reload={upgrades.refetch} /></div>}
+    {store.isSuccess && <PackageStoreDetail store={store.data} reload={() => Promise.all([store.refetch(), upgrades.refetch()])}
+      onImporting={setImporting} upgrades={upgrades.data?.versions ?? []} reloadUpgrades={upgrades.refetch} />}
   </>;
 }
 
@@ -89,10 +108,12 @@ function loadErrorText(error: Error | null): string {
 }
 
 // Nội dung trang khi đã có kho: số liệu đầu trang, phần nhập gói, cảnh báo về khoá, rồi mỗi loại gói một phần.
-function PackageStoreDetail({ store, reload, onImporting }: {
+function PackageStoreDetail({ store, reload, onImporting, upgrades, reloadUpgrades }: {
   store: PackageStore; // Đã kiểm bằng zod.
   reload: () => Promise<unknown>; // Đọc lại kho sau khi nhập hay xoá.
   onImporting: (busy: boolean) => void; // Báo tab này đang gửi gói hay không.
+  upgrades: VersionUpgrade[]; // Tình hình nâng cấp theo phiên bản Agent; rỗng khi chưa đọc được.
+  reloadUpgrades: () => Promise<unknown>; // Đọc lại sau khi cho chạy tiếp hay thử lại.
 }) {
   const { session } = useAuth();
   // Administrator chỉ được cấp vài nhóm vẫn thấy nút; server từ chối và trang nói vì sao, vì Console không biết phạm vi.
@@ -115,7 +136,8 @@ function PackageStoreDetail({ store, reload, onImporting }: {
     {packageKinds.map((kind) => <KindSection key={kind} kind={kind}
       keys={store.trusted_keys.find((keys) => keys.kind === kind)}
       overdue={kind === "rules" ? rulesOverdueText(store, new Date()) : ""}
-      packages={store.packages.filter((item) => item.kind === kind)} canWrite={canWrite} reload={reload} />)}
+      packages={store.packages.filter((item) => item.kind === kind)} canWrite={canWrite} reload={reload}
+      upgrades={kind === "agent" ? upgrades : []} reloadUpgrades={reloadUpgrades} />)}
     {recent.length > 0 && <RecentUploads uploads={recent} serverVersion={store.server_version} />}
   </div>;
 }
@@ -129,7 +151,9 @@ function Notice({ text }: { text: string }) {
 }
 
 // Phần của một loại gói: các câu về khoá và về bên nhận, kết quả lần xoá vừa rồi, rồi bảng gói.
-function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
+function KindSection({ kind, keys, overdue, packages, canWrite, reload, upgrades, reloadUpgrades }: {
+  upgrades: VersionUpgrade[]; // Tình hình nâng cấp theo phiên bản; chỉ có ở phần Gói Agent.
+  reloadUpgrades: () => Promise<unknown>; // Đọc lại tình hình nâng cấp.
   kind: PackageKind; // Loại của phần này.
   keys: TrustedKeys | undefined; // Khoá đang tin cho loại này.
   overdue: string; // Câu báo bên nhận lâu quá chưa nhận danh sách; rỗng khi vẫn đều.
@@ -148,29 +172,47 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
   const label = packageKindLabels[kind];
   const rules = kind === "rules";
   // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất. Ngược lại, chỉ hai loại kia được
-  // Agent Management dùng.
+  // Agent Management dùng. Gói Agent còn có số Máy đã lên và đang lỗi (06.21 mục 15).
+  const agent = kind === "agent";
   const columns = [...(rules ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng",
-    ...(rules ? [] : ["Đang dùng"]), "Thao tác"];
+    ...(rules ? [] : ["Đang dùng"]), ...(agent ? ["Đã lên", "Lỗi"] : []), "Thao tác"];
+  const upgradeOf = (version: string) => upgrades.find((row) => row.version === version);
+  // Phiên bản đang ngừng mà gói không còn trong kho vẫn có một dòng, để còn chỗ cho chạy tiếp và xem Máy lỗi.
+  const orphans = upgrades.filter((row) => row.halt && !packages.some((item) => item.version === row.version));
+  const [viewing, setViewing] = useState<string | null>(null); // Phiên bản không còn gói đang mở.
+  const viewed = upgrades.find((row) => row.version === viewing);
   return <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">{label}</h2>
     {keyNotices(kind, keys).map((text) => <Notice key={text} text={text} />)}
     {overdue && <Notice text={overdue} />}
     {notice && <FormNotice>{notice}</FormNotice>}
-    {packages.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có gói loại này.</p>
-      : <DetailTable label={`Danh sách ${label}`} columns={columns} rows={packages.map((item) => ({
+    {packages.length === 0 && orphans.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có gói loại này.</p>
+      : <DetailTable label={`Danh sách ${label}`} columns={columns} rows={[...packages.map((item) => ({
         key: item.id,
         cells: [
           ...(rules ? [item.title || item.name] : []),
           item.version, <Time value={item.released_at} />, sizeText(item.total_bytes), item.imported_by_name,
-          <Time value={item.imported_at} />, <StateText item={item} />, ...(rules ? [] : [packageUsesText(item)]),
+          <Time value={item.imported_at} />,
+          <><StateText item={item} />{upgradeOf(item.version)?.halt && <span className="mt-1 block"><HaltedBadge /></span>}</>,
+          ...(rules ? [] : [packageUsesText(item)]),
+          ...(agent ? upgradeCountCells(upgradeOf(item.version)) : []),
           <div className="flex gap-2">
             <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>
             {canRemove(canWrite, item) && item.state !== "removing" && <Button variant="outline" aria-label={`Xoá ${uploadPackageText(item)}`}
               onClick={() => { setNotice(""); setRemoving(item); }}>Xoá</Button>}
           </div>,
         ],
-      }))} />}
-    {open && <PackageDialog item={open} trusted={keys?.key_ids ?? []} onClose={() => setOpen(null)} />}
+      })), ...orphans.map((row) => ({
+        key: row.version,
+        cells: [
+          row.version, "—", "—", "—", "—", <>không còn trong kho<span className="mt-1 block"><HaltedBadge /></span></>, "—",
+          ...upgradeCountCells(row),
+          <Button variant="outline" aria-label={`Xem nâng cấp ${row.version}`} onClick={() => setViewing(row.version)}>Xem</Button>,
+        ],
+      }))]} />}
+    {viewed && <VersionDialog row={viewed} reload={reloadUpgrades} onClose={() => setViewing(null)} />}
+    {open && <PackageDialog item={open} trusted={keys?.key_ids ?? []} onClose={() => setOpen(null)}
+      upgrade={agent ? upgradeOf(open.version) : undefined} reloadUpgrades={reloadUpgrades} />}
     {removing && <RemovePackageDialog item={removing} reload={reload} onClose={() => setRemoving(null)}
       onDone={(message) => { setRemoving(null); setNotice(message); void reload(); }} />}
   </section>;
@@ -198,13 +240,15 @@ function StateText({ item }: { item: StoredPackage }) {
 
 // Những thứ của một gói mà người vận hành chỉ cần khi đối chiếu với bên phát hành: mã nội dung và mã khoá in ra ở
 // "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu. Gói luật bị từ chối thì thêm các luật sai.
-function PackageDialog({ item, trusted, onClose }: {
+function PackageDialog({ item, trusted, onClose, upgrade, reloadUpgrades }: {
   item: StoredPackage; // Gói đang xem.
   trusted: string[]; // Mã khoá server đang tin cho loại này, để nói vì sao gói bị khoá.
   onClose: () => void; // Đóng hộp thoại.
+  upgrade: VersionUpgrade | undefined; // Tình hình nâng cấp của gói Agent; vắng ở loại khác và khi chưa đọc được.
+  reloadUpgrades: () => Promise<unknown>; // Đọc lại sau khi cho chạy tiếp hay thử lại.
 }) {
   const headingId = useId();
-  return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className="w-full max-w-xl">
+  return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className={upgrade ? "w-full max-w-4xl" : "w-full max-w-xl"}>
     <h2 id={headingId} className="mb-3 text-base font-bold wrap-anywhere">{uploadPackageText(item)}</h2>
     <dl className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
       <dt className="text-muted-foreground">Mã nội dung</dt><dd className="font-mono wrap-anywhere">{item.manifest_sha256}</dd>
@@ -219,6 +263,7 @@ function PackageDialog({ item, trusted, onClose }: {
     {item.rule_review === "rejected" && <div className="mb-4">
       <RuleProblems label={`Lỗi của ${uploadPackageText(item)}`} problems={item.rule_problems} count={item.rule_problem_count} />
     </div>}
+    {upgrade && <div className="mb-4 border-t border-border pt-3"><VersionUpgradePanel row={upgrade} reload={reloadUpgrades} /></div>}
     <Button variant="outline" onClick={onClose}>Đóng</Button>
   </ModalDialog>;
 }

@@ -76,7 +76,10 @@ var routeActions = map[string]string{
 	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
 	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
 	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
-	"GET " + am.AgentVersionsPath:             packages.PackagesRead, // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.AgentVersionsPath:             packages.PackagesRead,  // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.VersionFailuresPath:           packages.PackagesRead,  // Máy lỗi ở một phiên bản; Agent Management lọc tên Máy theo phạm vi.
+	"POST " + am.ResumeVersionPath:            packages.PackagesWrite, // Hiệu lực với mọi nhóm, nên Agent Management còn đòi phạm vi toàn bộ.
+	"POST " + am.UnlockUpgradesPath:           packages.PackagesWrite, // Mở khoá sau khôi phục; cũng đòi phạm vi toàn bộ.
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
@@ -91,6 +94,7 @@ var routeActions = map[string]string{
 	"POST " + am.UnenrollAgentPath:            am.UnenrollAction,       // Huỷ đăng ký một bản cài (LLD 9.7 mục 3.2).
 	"POST " + am.UninstallCodesPath:           am.UninstallCodesAction, // Lấy mã gỡ; là POST vì mỗi lần lấy ghi một hồ sơ và mã chỉ trả một lần.
 	"POST " + am.RotateUninstallSecretPath:    am.UninstallCodesAction, // Cấp lại bí mật: ai lấy được mã thì cũng huỷ được mã.
+	"POST " + am.RetryUpgradePath:             am.RetryUpgradeAction,   // Thử lại một Máy nâng cấp lỗi (06.21 mục 9.4).
 	"GET " + contract.SessionPath:             contract.SessionReadAction,
 	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
 	"POST " + contract.LogoutPath:             contract.SessionLogoutAction,
@@ -185,6 +189,7 @@ var actionRoles = map[string][]string{
 	am.QuarantineWriteAction:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không khôi phục, không gỡ.
 	am.UnenrollAction:                  {contract.RoleAdministrator},                          // SOC Analyst chỉ xem ai đã huỷ và vì sao (LLD 9.7 mục 9).
 	am.UninstallCodesAction:            {contract.RoleAdministrator},                          // Như trên: thấy hồ sơ cấp mã, không lấy được mã.
+	am.RetryUpgradeAction:              {contract.RoleAdministrator},                          // Người đặt đích là Administrator (06.21 mục 13).
 	contract.SessionReadAction:         everyRole,
 	contract.SessionActivityAction:     everyRole,
 	contract.SessionLogoutAction:       everyRole,

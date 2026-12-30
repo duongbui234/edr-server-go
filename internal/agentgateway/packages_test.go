@@ -33,6 +33,7 @@ type packageStore struct {
 	publisher   *packagetest.Publisher
 	revocations *RevocationList   // Đã nạp, rỗng; bài về thu hồi sửa thẳng.
 	leaf        *x509.Certificate // Chứng chỉ Agent mà mọi request mang.
+	packages    *packageHandler   // Phần tải gói sau handler; bài về giới hạn thay bộ đếm của nó.
 	handler     http.Handler
 }
 
@@ -51,9 +52,11 @@ func newPackageStore(t *testing.T) *packageStore {
 	root, err := os.OpenRoot(s.dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = root.Close() })
-	s.handler = routeRequests(grpc.NewServer(), &packageHandler{
+	s.packages = &packageHandler{
 		root: root, revocations: s.revocations, log: slog.New(slog.NewTextHandler(t.Output(), nil)),
-	})
+		downloads: newDownloadLimiter(32, time.Now, nil), // Mặc định của cấu hình; giới hạn thử ở download_limit_test.go.
+	}
+	s.handler = routeRequests(grpc.NewServer(), s.packages)
 	return s
 }
 

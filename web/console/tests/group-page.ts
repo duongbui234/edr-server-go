@@ -74,6 +74,8 @@ export async function open(page: Page, { role = "administrator", tree = exampleT
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+  // Trang Nhóm đọc khoá nâng cấp ngay khi mở (06.21 mục 15). Bài cần khác thì đăng ký route của mình sau lời gọi này.
+  await page.route("**/api/v1/agent-versions", (route) => route.fulfill({ json: { versions: [] } }));
   await page.route("**/api/v1/agent-groups**", (route) => route.fallback());
   await page.route(/\/api\/v1\/agent-groups/, (route) => {
     const request = route.request();

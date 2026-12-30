@@ -14,12 +14,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -29,6 +31,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -61,20 +64,36 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+// stillClock là đồng hồ chỉ chạy khi bài thử bảo. Giờ thật lẫn vào thì trên máy chậm, 30 phút trừ một nhịp quét có thể đã đủ
+// 30 phút.
+type stillClock struct{ nanos atomic.Int64 }
+
+// now trả giờ hiện tại của đồng hồ.
+func (c *stillClock) now() time.Time { return time.Unix(0, c.nanos.Load()) }
+
+// forward cho đồng hồ chạy tới thêm d.
+func (c *stillClock) forward(d time.Duration) { c.nanos.Add(int64(d)) }
+
 // upgradeLab là một tiến trình Agent Management có số đo và log riêng, gọi bằng danh tính Agent Gateway.
 type upgradeLab struct {
 	*groupTreeLab
-	sessions am.AgentManagementServiceClient // Mở phiên.
+	sessions am.AgentManagementServiceClient // Mở phiên và hỏi danh sách thu hồi.
 	upgrades am.AgentUpgradeServiceClient    // Báo tiến độ.
+	console  am.AgentUpgradeServiceClient    // Danh tính API Gateway: Thử lại.
 	metrics  *prometheus.Registry
-	address  string        // Cổng của Agent Management này, để dựng một Gateway thật nối vào.
-	errors   *lockedBuffer // Chỉ các dòng ERROR: phần nâng cấp bị bỏ vì database từ chối cũng nằm ở đây.
+	address  string                                 // Cổng của Agent Management này, để dựng một Gateway thật nối vào.
+	errors   *lockedBuffer                          // Chỉ các dòng ERROR: phần nâng cấp bị bỏ vì database từ chối cũng nằm ở đây.
+	clock    *stillClock                            // Đồng hồ của vòng quét và của lần Gateway hỏi gần nhất; phần còn lại dùng giờ thật.
+	sweeper  *agentmanagement.UpgradeSweeper        // Vòng quét của tiến trình này; bài thử tự gọi từng vòng.
+	alerts   *kgo.Client                            // Nơi vòng quét dựng sau đó gửi cảnh báo ngừng; nil là không gửi.
+	notices  *agentmanagement.PolicyNotices         // Bộ phát "policy đổi" của vòng quét dựng sau đó; nil là không phát.
+	replica  func() *agentmanagement.UpgradeSweeper // Dựng vòng quét của một bản Agent Management nữa, cũng được Gateway hỏi.
 }
 
-// startUpgradeLab dựng database riêng và tiến trình đó.
-func startUpgradeLab(t *testing.T) *upgradeLab {
+// startUpgradeLab dựng database riêng và tiến trình đó. downlink nối tới broker nhận gợi ý cho Agent; nil là không phát.
+func startUpgradeLab(t *testing.T, downlink *kgo.Client) *upgradeLab {
 	t.Helper()
-	l := &upgradeLab{groupTreeLab: startGroupTreeLab(t), metrics: prometheus.NewRegistry(), errors: &lockedBuffer{}}
+	l := &upgradeLab{groupTreeLab: startGroupTreeLab(t), metrics: prometheus.NewRegistry(), errors: &lockedBuffer{}, clock: &stillClock{}}
 	metrics, err := agentmanagement.NewUpgradeMetrics(l.metrics)
 	require.NoError(t, err)
 	// Khoá niêm mã gỡ cài đặt: đăng ký Agent cần nó. Nội dung không quan trọng, chỉ cần đủ 32 byte.
@@ -82,20 +101,31 @@ func startUpgradeLab(t *testing.T) *upgradeLab {
 	require.NoError(t, os.WriteFile(filepath.Join(keyDir, "test"), make([]byte, 32), 0o600))
 	secrets, err := agentmanagement.LoadUninstallSecrets(keyDir, "test")
 	require.NoError(t, err)
+	log := slog.New(slog.NewJSONHandler(l.errors, &slog.HandlerOptions{Level: slog.LevelError}))
+	contact := agentmanagement.NewGatewayContact(l.clock.now)
+	l.replica = func() *agentmanagement.UpgradeSweeper {
+		return agentmanagement.NewUpgradeSweeper(l.runtime, l.clock.now, log, metrics, contact,
+			audit.New(mtls.AgentManagement, log, prometheus.NewRegistry()), l.alerts, l.notices)
+	}
+	l.sweeper = l.replica()
 	srv := agentmanagement.NewGRPCServer(l.runtime, l.ca, loadInternalIdentity(t, l.identities, mtls.AgentManagement), agentmanagement.ServerOptions{
-		AgentCertTTL: time.Hour, UpgradeMetrics: metrics, UninstallSecrets: secrets,
-		Log: slog.New(slog.NewJSONHandler(l.errors, &slog.HandlerOptions{Level: slog.LevelError})),
+		AgentCertTTL: time.Hour, UpgradeMetrics: metrics, UninstallSecrets: secrets, Log: log, GatewayContact: contact, Downlink: downlink,
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(srv.Stop)
 	l.address = listener.Addr().String()
-	conn, err := grpc.NewClient(l.address, grpc.WithTransportCredentials(credentials.NewTLS(
-		loadInternalIdentity(t, l.identities, mtls.AgentGateway).ClientTLS(mtls.AgentManagement))))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	l.sessions, l.upgrades = am.NewAgentManagementServiceClient(conn), am.NewAgentUpgradeServiceClient(conn)
+	dial := func(service string) *grpc.ClientConn {
+		conn, err := grpc.NewClient(l.address, grpc.WithTransportCredentials(credentials.NewTLS(
+			loadInternalIdentity(t, l.identities, service).ClientTLS(mtls.AgentManagement))))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	gateway := dial(mtls.AgentGateway)
+	l.sessions, l.upgrades = am.NewAgentManagementServiceClient(gateway), am.NewAgentUpgradeServiceClient(gateway)
+	l.console = am.NewAgentUpgradeServiceClient(dial(mtls.APIGateway))
 	return l
 }
 
@@ -228,7 +258,7 @@ func (l *upgradeLab) halt(version string) {
 // bản đó, và mỗi lần nối lại sau đó không tính thêm một lần thành công.
 func TestUpgradeIsDoneOnlyWhenTheAgentOpensWithTheTarget(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0")
 	group := l.group("Kế toán", "")
 	a := l.agents(group, "1.0.0", 1)[0]
@@ -284,7 +314,7 @@ func (l *upgradeLab) machine(id string) *am.Machine {
 // Máy cao hơn đích kèm lần xác nhận chưa áp dụng, Agent chưa hỗ trợ; lý do cũ không dính vào trạng thái mới.
 func TestMachinePageExplainsEachUpgradeState(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -340,7 +370,7 @@ func TestMachinePageExplainsEachUpgradeState(t *testing.T) {
 // Agent nhớ thì dòng đứng yên.
 func TestReconnectingNeverTurnsProgressBack(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -412,11 +442,11 @@ func TestReconnectingNeverTurnsProgressBack(t *testing.T) {
 }
 
 // TestResetDiskIsNotUpgradedForever (06.21 mục 7.3; mục 18, ca 14f): Máy bị trả đĩa về bản 1.0.0 sau mỗi lần bật thì lần
-// bật sau thành lỗi không đếm và không tải lại. Máy thường bị hạ rồi được đặt lại đích, hay sang nhóm khác bị hạ rồi quay
+// bật sau thành lỗi không đếm và không tải lại; bấm Thử lại thì tải thêm đúng một lần. Máy thường bị hạ rồi được đặt lại đích, hay sang nhóm khác bị hạ rồi quay
 // về, thì vẫn nâng.
 func TestResetDiskIsNotUpgradedForever(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.0.0", "1.1.0")
 	group, other := l.group("Kế toán", ""), l.group("Kho", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -440,6 +470,20 @@ func TestResetDiskIsNotUpgradedForever(t *testing.T) {
 		require.False(t, reset.ask("1.1.0", saysDownloading))
 	}
 	require.Zero(t, l.counted("failed"), "bản đó đã chạy được trên Máy")
+	// Bấm Thử lại thì tải đúng một lần nữa. Đĩa lại bị trả về, nên Agent quên cả dấu Thử lại đã dùng và xin tiếp bằng dấu đó.
+	require.NoError(t, reset.retry(t.Context(), commandActor("administrator"), "1.1.0"))
+	delivery, _ := l.delivery(0)
+	again := &uplink.UpgradeStatus{Version: "1.1.0", State: saysDownloading, RetryAtUnixMs: delivery.content(reset.id).GetRetryAtUnixMs()}
+	reset.open("1.0.0", nil)
+	require.True(t, reset.send(again))
+	reset.open("1.1.0", nil)
+	require.Equal(t, "upgraded/-/t", reset.row("1.1.0"))
+	for range 6 {
+		reset.open("1.0.0", nil)
+		require.Equal(t, "failed/other/f", reset.row("1.1.0"))
+		require.False(t, reset.send(again))
+	}
+	require.Zero(t, l.counted("failed"))
 
 	// Sang nhóm khác, bị hạ ở đó, rồi về lại nhóm cũ lúc đang tắt.
 	move := func(a *upgradeAgent, from, to string) {
@@ -471,7 +515,7 @@ func TestResetDiskIsNotUpgradedForever(t *testing.T) {
 // phiên đứt rồi nối lại khi đang cài thì dòng vẫn "restarting".
 func TestInstallInProgressSurvivesAReconnect(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0", "1.2.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -495,7 +539,7 @@ func TestInstallInProgressSurvivesAReconnect(t *testing.T) {
 // PostgreSQL mà không vi phạm ràng buộc nào.
 func TestEveryUpgradeReportCanBeStored(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0", "1.2.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -545,7 +589,7 @@ func TestEveryUpgradeReportCanBeStored(t *testing.T) {
 // phần nâng cấp của lần mở phiên thì phiên vẫn mở, và phần còn lại của lần mở phiên vẫn được lưu.
 func TestSessionOpensWhenTheUpgradePartIsRefused(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, toVersion("1.1.0"))
@@ -574,7 +618,7 @@ func TestSessionOpensWhenTheUpgradePartIsRefused(t *testing.T) {
 // của từng nhóm; dời mà không nhóm nào đổi đích thì không nói gì.
 func TestMovingABranchTellsHowManyMachinesWillUpgrade(t *testing.T) {
 	t.Parallel()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	l.publish("1.1.0", "1.2.0")
 	source, plain := l.group("Có đích", ""), l.group("Không có đích", "")
 	l.saveTarget(source, toVersion("1.1.0"))

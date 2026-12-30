@@ -22,11 +22,15 @@ const detail = (item: Machine): MachineDetail => ({
   supports_scan: true, last_scan: null, policy: [], installations: [],
 });
 
-// Mở Console với danh sách machines. server.machines đổi được giữa chừng, null là 503; queries là phần lọc của mỗi lượt đọc danh sách.
-async function serve(page: Page, machines: Machine[] | null) {
-  const server = { machines, queries: [] as string[] };
+// Mở Console với danh sách machines và vai trò role. server đổi được giữa chừng: machines null là 503; queries là phần lọc của mỗi
+// lượt đọc danh sách; retry trả lời tuyến Thử lại và retried là các lần bấm đã tới server.
+async function serve(page: Page, machines: Machine[] | null, role = "read_only") {
+  const server = {
+    machines, queries: [] as string[], retried: [] as { path: string; body: unknown }[],
+    retry: async (): Promise<{ status: number; json?: object }> => ({ status: 204 }),
+  };
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", username: "hoa", role: "read_only", password_change_required: false, csrf_token: "a".repeat(43),
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", username: "hoa", role, password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
@@ -45,6 +49,13 @@ async function serve(page: Page, machines: Machine[] | null) {
   await page.route(/\/api\/v1\/machines\/[0-9a-f-]{36}$/, (route) => {
     const found = server.machines?.find(({ machine_id }) => route.request().url().endsWith(machine_id));
     return found ? route.fulfill({ json: detail(found) }) : route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
+  });
+  await page.route("**/api/v1/machines/*/agents/*/retry-upgrade", async (route) => {
+    const sent = route.request();
+    expect(sent.method()).toBe("POST");
+    expect(sent.headers()["x-csrf-token"]).toBe("a".repeat(43));
+    server.retried.push({ path: new URL(sent.url()).pathname, body: sent.postDataJSON() });
+    return route.fulfill(await server.retry());
   });
   return server;
 }
@@ -124,6 +135,72 @@ test("ngăn chi tiết: bản đang chạy, đích, giờ đổi, lý do lỗi v
   await expect(await openMachine("KT-05")).toContainText("Máy không có phiên bản Agent đích nên giữ bản đang chạy.");
 });
 
+const retryButton = (page: Page, hostname: string) => upgradeSection(page, hostname).getByRole("button", { name: "Thử lại nâng cấp lên 1.1.0" });
+const failedMachine = machine(7, { state: "failed", reason: "start_failed", retryable: true });
+
+test("Thử lại bằng bàn phím: gửi đúng Máy và phiên bản, khoá nút tới khi trang biết Máy đã về Đang chờ", async ({ page }) => {
+  const server = await serve(page, [failedMachine], "administrator");
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  server.retry = async () => {
+    await answered;
+    server.machines = [machine(7, { state: "waiting" })];
+    return { status: 204 };
+  };
+  await page.goto(`/machines?machine_id=${failedMachine.machine_id}`);
+  await expect(upgradeSection(page, "KT-07")).toContainText("Lý do: Bản mới không chạy được, đã quay về bản cũ.");
+  await retryButton(page, "KT-07").focus();
+  await page.keyboard.press("Enter");
+  await expect(upgradeSection(page, "KT-07").getByRole("button", { name: "Đang gửi…" })).toBeDisabled();
+  answer();
+  const done = upgradeSection(page, "KT-07").getByRole("status");
+  await expect(done).toHaveText("Đã cho Máy thử lại 1.1.0. Máy tải lại khi online.");
+  await expect(done).toBeFocused();
+  await expect(retryButton(page, "KT-07")).toHaveCount(0);
+  await expect(upgradeSection(page, "KT-07").locator("dd").nth(2)).toHaveText("Đang chờ");
+  await expect(region(page).getByRole("cell", { name: "Đang chờ" })).toBeVisible(); // Danh sách cũng đọc lại.
+  expect(server.retried).toEqual([{ path: `/api/v1/machines/${failedMachine.machine_id}/agents/${failedMachine.agent_id}/retry-upgrade`, body: { version: "1.1.0" } }]);
+});
+
+test("Thử lại bị từ chối: nói vì sao, đọc lại trang, và lỗi mạng thì bấm lại được", async ({ page }) => {
+  const server = await serve(page, [failedMachine], "administrator");
+  server.retry = async () => ({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
+  await page.goto(`/machines?machine_id=${failedMachine.machine_id}`);
+  await retryButton(page, "KT-07").click();
+  const alert = upgradeSection(page, "KT-07").getByRole("alert");
+  await expect(alert).toHaveText("Chưa biết đã ghi lần thử lại hay chưa. Bấm lại vẫn an toàn.");
+  await expect(alert.locator("xpath=..")).toBeFocused();
+
+  server.retry = async () => {
+    server.machines = [machine(7, { state: "waiting" })]; // Người khác đã bấm trước.
+    return { status: 409, json: { code: "UPGRADE_NOT_FAILED" } };
+  };
+  await retryButton(page, "KT-07").click();
+  await expect(alert).toContainText("Máy không còn lỗi ở phiên bản này");
+  await expect(retryButton(page, "KT-07")).toHaveCount(0);
+  expect(server.retried).toHaveLength(2);
+});
+
+test("nút Thử lại chỉ có khi server nhận và người xem là Administrator; đang ngừng thì nói chỉ Máy này tải lại", async ({ page }) => {
+  const halted = machine(8, { blocked: "halted", retryable: true });
+  const server = await serve(page, [machine(7, { state: "failed", reason: "storage" }), halted], "administrator");
+  await page.goto(`/machines?machine_id=${server.machines![0]!.machine_id}`);
+  await expect(upgradeSection(page, "KT-07")).toContainText("Lý do:");
+  await expect(retryButton(page, "KT-07")).toHaveCount(0); // Gói không còn, nên thử lại cũng không có gì để tải.
+  await page.goto(`/machines?machine_id=${halted.machine_id}`);
+  await expect(upgradeSection(page, "KT-08")).toContainText("Server đang ngừng phiên bản này. Bấm Thử lại thì chỉ Máy này tải lại.");
+  await expect(retryButton(page, "KT-08")).toBeEnabled();
+});
+
+for (const role of ["soc_analyst", "read_only"]) {
+  test(`vai trò ${role} đọc được lý do lỗi mà không có nút Thử lại`, async ({ page }) => {
+    await serve(page, [failedMachine], role);
+    await page.goto(`/machines?machine_id=${failedMachine.machine_id}`);
+    await expect(upgradeSection(page, "KT-07")).toContainText("Lý do: Bản mới không chạy được");
+    await expect(upgradeSection(page, "KT-07").getByRole("button")).toHaveCount(0);
+  });
+}
+
 test("danh sách lỗi tải thì thử lại được, chưa có Máy thì nói trống", async ({ page }) => {
   const server = await serve(page, null);
   await page.goto("/machines");
@@ -140,10 +217,10 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`cột, bộ lọc và mục Nâng cấp đạt axe trên màn hình hẹp, nền ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 390, height: 844 });
-    const machines = states.map((state, index) => machine(index, { state, blocked: state === "waiting" ? "halted" : null, reason: state === "failed" ? "other" : null }));
-    await serve(page, machines);
+    const machines = states.map((state, index) => machine(index, { state, blocked: state === "waiting" ? "halted" : null, reason: state === "failed" ? "other" : null, retryable: state === "failed" }));
+    await serve(page, machines, "administrator");
     await page.goto(`/machines?machine_id=${machines[4]!.machine_id}`);
-    await expect(upgradeSection(page, "KT-04")).toContainText("Lý do:");
+    await expect(retryButton(page, "KT-04")).toBeVisible();
     await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("axe-core/axe.min.js")) });
     const violations = await page.evaluate(async () => {
       const { axe } = window as unknown as { axe: { run: (context: string, options: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };

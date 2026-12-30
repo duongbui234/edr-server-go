@@ -77,7 +77,7 @@ func (l *lab) startDownloader(t *testing.T) downloader {
 		Revocations:       revocations,                             // Đã nạp, rỗng.
 		Packages:          root,                                    // Kho mà Update Service đang ghi.
 		RawWriter:         struct{ agentgateway.RawBatchWriter }{}, // Bắt buộc có; không lô nào được gửi.
-		HeartbeatInterval: time.Minute, BusWriteTimeout: time.Second, MaxConcurrentBatches: 1,
+		HeartbeatInterval: time.Minute, BusWriteTimeout: time.Second, MaxConcurrentBatches: 1, MaxDownloads: 32,
 		Log: logger(t),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

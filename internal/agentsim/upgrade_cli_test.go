@@ -53,12 +53,15 @@ func (g *fakeGateway) serveFiles(t *testing.T, files http.HandlerFunc) {
 // nhận mọi lô.
 type upgradeServer struct {
 	content []byte // AgentVersionV1 của đích.
+	// status trả lời lô Status của bản 1.1.0 thay cho Ack; nil thì nhận như mọi lô.
+	status *uplinkv1.GatewayFrame
 
 	mu     sync.Mutex
 	hellos []*uplinkv1.Hello
 	acked  int64    // Mốc của luồng telemetry; 0 là chưa nhận gì.
 	epochs [][]byte // queue_epoch của từng phiên.
 	stale  []int64  // Số thứ tự của các bản ghi gửi lại dù đã Ack.
+	seen   []string // Phiên bản đã gửi từng lô Status.
 }
 
 // serve là kịch bản của một phiên.
@@ -98,7 +101,7 @@ func (s *upgradeServer) serve(_ int, stream uplinkv1.AgentSession_ConnectServer)
 		}
 		var reply *uplinkv1.GatewayFrame
 		if batch := frame.GetBatch(); batch != nil {
-			reply = s.receive(batch)
+			reply = s.receive(hello.GetAgentVersion(), batch)
 		}
 		if report := frame.GetUpgradeReport(); report != nil {
 			state := report.GetStatus().GetState()
@@ -107,17 +110,23 @@ func (s *upgradeServer) serve(_ int, stream uplinkv1.AgentSession_ConnectServer)
 			}}}
 		}
 		if reply != nil {
-			if err := stream.Send(reply); err != nil {
+			if err := stream.Send(reply); err != nil || reply.GetSessionClosed() != nil {
 				return err
 			}
 		}
 	}
 }
 
-// receive ghi mốc của một lô và trả Ack.
-func (s *upgradeServer) receive(batch *uplinkv1.UplinkBatch) *uplinkv1.GatewayFrame {
+// receive ghi mốc của một lô mà bản version gửi, và trả Ack hoặc status.
+func (s *upgradeServer) receive(version string, batch *uplinkv1.UplinkBatch) *uplinkv1.GatewayFrame {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if batch.GetStream() == uplinkv1.Stream_STREAM_STATUS {
+		s.seen = append(s.seen, version)
+		if s.status != nil && version == "1.1.0" {
+			return s.status
+		}
+	}
 	if batch.GetStream() == uplinkv1.Stream_STREAM_TELEMETRY {
 		for seq := batch.GetFirstSeq(); seq < batch.GetFirstSeq()+int64(batch.GetCount()); seq++ {
 			if seq <= s.acked {
@@ -150,6 +159,7 @@ func newUpgradeSim(t *testing.T, behavior programBehavior) (*simCLI, *upgradeSer
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	t.Setenv("EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET", "false") // Cổng giả này không gửi bí mật.
 	t.Setenv("EDR_AGENT_SIM_PACKAGE_KEYS_DIR", packages.publisher.KeysDir())
+	t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "50ms") // Giờ thật: 10 phút thì không chờ được.
 	c.agentID = strings.TrimSpace(strings.TrimPrefix(c.run(cmdEnroll), "enrolled agent_id="))
 	return c, server
 }
@@ -226,7 +236,11 @@ func TestSessionCommandUpgradesTheAgent(t *testing.T) {
 	session := c.startSession()
 	session.await("program version=1.1.0 ")
 	session.await("session agent_id=" + c.agentID)
-	require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
+	// Ngăn được chốt trước, việc và gói đã tải được dọn ngay sau đó. Chỉ chờ chốt thì phiên có thể bị dừng giữa hai bước.
+	require.Eventually(t, func() bool {
+		state := c.upgradeState()
+		return !state.OnTrial && state.Task == nil && len(state.Downloads) == 0
+	}, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới và dọn xong")
 	session.finish()
 
 	require.Equal(t, UpgradeState{Version: "1.1.0", Slot: "b", Target: "1.1.0", Failed: []UpgradeRecord{}, Downloads: map[string]int64{}}, c.upgradeState())
@@ -255,33 +269,132 @@ func TestSessionCommandUpgradesTheAgent(t *testing.T) {
 	require.Equal(t, stateRestarting, server.hellos[1].GetUpgrade().GetState(), "bản mới kể nó vừa được cài")
 }
 
-// Gói lab đóng vai bản hỏng: crash làm lệnh thoát mã 3; no_upgrade chạy tốt nhưng không khai mục phiên bản Agent nên không
-// được chốt.
-func TestSessionCommandPlaysBrokenPackages(t *testing.T) {
-	t.Run("crash", func(t *testing.T) {
-		c, _ := newUpgradeSim(t, behaviorCrash)
+// requireStartFailed kiểm lệnh upgrade-state nói 1.1.0 đã bị bỏ vì sign và Máy đang chạy 1.0.0.
+func (c *simCLI) requireStartFailed(sign trialSign) {
+	c.t.Helper()
+	record := UpgradeRecord{Version: "1.1.0", State: "failed", Failure: "start", Detail: sign.detail()}
+	require.Equal(c.t, UpgradeState{
+		Version: "1.0.0", Slot: "a", Target: "1.1.0", Task: &record, Failed: []UpgradeRecord{record}, Downloads: map[string]int64{},
+	}, c.upgradeState())
+}
+
+// Gói crash làm lệnh thoát mã 3 mỗi lần bật. Lần bật thứ tư chạy bản cũ: nó gửi tiếp sự kiện, kể lỗi trong Hello, và chạy lại
+// session thì không thử bản đó nữa.
+func TestSessionCommandRollsBackACrashingPackage(t *testing.T) {
+	c, server := newUpgradeSim(t, behaviorCrash)
+	for range maxUncleanStarts {
 		_, err := c.try(cmdSession)
 		require.ErrorIs(t, err, ErrProgramDied)
 		require.Equal(t, crashExitCode, ExitCode(err))
 		state := c.upgradeState()
 		require.True(t, state.OnTrial)
 		require.Equal(t, "restarting", state.Task.State)
-	})
-	t.Run("no_upgrade", func(t *testing.T) {
-		c, server := newUpgradeSim(t, behaviorNoUpgrade)
+	}
+	c.withState(func(st *State) { enqueueRecords(t, st, 3) })
+	// Lab đọc dòng này để biết bản cũ có kể lại bản lỗi sau mỗi lần khởi động: tin đó đi trong Hello, không gửi riêng.
+	reported := "upgrade version=1.1.0 state=failed failure=start answer=none "
+	for range 2 {
 		session := c.startSession()
-		session.await("program version=1.1.0 ")
-		session.await("session ")
-		session.finish()
-		require.True(t, c.upgradeState().OnTrial)
-		server.mu.Lock()
-		defer server.mu.Unlock()
-		require.Equal(t, "1.1.0", server.hellos[1].GetAgentVersion())
-		require.Nil(t, server.hellos[1].GetUpgrade())
-		for _, section := range server.hellos[1].GetPolicySections() {
-			require.NotEqual(t, uplinkv1.PolicySection_POLICY_SECTION_AGENT_VERSION, section.GetSection())
+		session.await("program version=1.0.0 slot=a trial=false")
+		// Hai dòng in từ hai goroutine nên không cố định dòng nào tới trước.
+		for len(session.starting("session agent_id="+c.agentID)) == 0 || len(session.starting(reported)) == 0 {
+			session.await("")
 		}
-	})
+		session.finish()
+		c.requireStartFailed(signUnclean)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	require.EqualValues(t, 3, server.acked)
+	last := server.hellos[len(server.hellos)-1]
+	require.Equal(t, "1.0.0", last.GetAgentVersion())
+	require.Equal(t, stateFailed, last.GetUpgrade().GetState())
+	require.Equal(t, uplinkv1.UpgradeFailure_UPGRADE_FAILURE_START, last.GetUpgrade().GetFailure())
+}
+
+// Gói no_upgrade chạy qua cổng thật như một bản đã mất phần nâng cấp: Hello không kể gì và không hỏi đích, nên không được chốt
+// dù đã quá thời gian chạy thử. Việc quay về sau một phút do các bài đồng hồ giả kiểm.
+func TestSessionCommandNeverSettlesAPackageThatCannotUpgrade(t *testing.T) {
+	c, server := newUpgradeSim(t, behaviorNoUpgrade)
+	t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "1ns") // Vào phiên là đã đủ giờ.
+	session := c.startSession()
+	session.await("program version=1.1.0 ")
+	session.await("session ")
+	session.finish() // Lúc dừng, bên canh còn xét một lần nữa, nên đủ điều kiện là đã chốt.
+	state := c.upgradeState()
+	require.Equal(t, "1.1.0", state.Version)
+	require.True(t, state.OnTrial)
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	require.Equal(t, "1.1.0", server.hellos[1].GetAgentVersion())
+	require.Nil(t, server.hellos[1].GetUpgrade())
+	for _, section := range server.hellos[1].GetPolicySections() {
+		require.NotEqual(t, uplinkv1.PolicySection_POLICY_SECTION_AGENT_VERSION, section.GetSection())
+	}
+}
+
+// Server chê bản mới sai giao thức thì về bản cũ ngay. Luồng bị chê không được ghi là đã dừng: tệp đó dùng chung, và bản cũ còn
+// phải gửi tiếp luồng này. Gateway cũ không nhận Status thì không phải lỗi của bản mới.
+func TestSessionCommandJudgesProtocolErrors(t *testing.T) {
+	reject := func(code uplinkv1.RejectCode) *uplinkv1.GatewayFrame {
+		return &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_Reject{Reject: &uplinkv1.Reject{Stream: uplinkv1.Stream_STREAM_STATUS, Code: code}}}
+	}
+	for name, tc := range map[string]struct {
+		status *uplinkv1.GatewayFrame
+		stays  bool // Bản mới được chốt.
+	}{
+		"PROTOCOL_ERROR": {status: &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_SessionClosed{SessionClosed: &uplinkv1.SessionClosed{
+			Reason: uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR,
+		}}}},
+		"INVALID_BATCH":             {status: reject(uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH)},
+		"SEQ_CONFLICT":              {status: reject(uplinkv1.RejectCode_REJECT_CODE_SEQ_CONFLICT)},
+		"Gateway không nhận Status": {status: reject(uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION), stays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, server := newUpgradeSim(t, behaviorOK)
+			server.status = tc.status
+			// Hạn của Agent thật: dù máy chậm, server vẫn chê trước khi ngăn mới được chốt. Chốt rồi thì các luật này hết áp dụng.
+			t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "10m")
+			session := c.startSession()
+			session.await("program version=1.1.0 ")
+			if !tc.stays {
+				session.await("program version=1.0.0 ")
+			}
+			session.await("session ") // In sau khi lô Status đã có câu trả lời.
+			session.finish()
+			c.withState(func(st *State) {
+				progress, err := st.Progress(t.Context(), uplinkv1.Stream_STREAM_STATUS)
+				require.NoError(t, err)
+				require.Zero(t, progress.Stopped)
+			})
+			if tc.stays {
+				require.True(t, c.upgradeState().OnTrial)
+				t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", "50ms") // Đủ giờ thì vẫn được chốt.
+				session = c.startSession()
+				session.await("program version=1.1.0 ")
+				require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
+				session.finish()
+				require.Equal(t, "1.1.0", c.upgradeState().Version)
+				return
+			}
+			c.requireStartFailed(signProtocol)
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			// Trước khi nâng, bản cũ có thể chưa kịp gửi Status lần nào.
+			seen := strings.TrimPrefix(strings.Join(slices.Compact(server.seen), " "), "1.0.0 ")
+			require.Equal(t, "1.1.0 1.0.0", seen, "bản cũ gửi tiếp luồng vừa bị chê")
+		})
+	}
+}
+
+// Thời gian chạy thử không dương thì lệnh không chạy.
+func TestTrialPeriodMustBePositive(t *testing.T) {
+	c, _ := newUpgradeSim(t, behaviorOK)
+	for _, period := range []string{"0s", "-1m"} {
+		t.Setenv("EDR_AGENT_SIM_TRIAL_PERIOD", period)
+		_, err := c.try(cmdSession)
+		require.ErrorContains(t, err, "EDR_AGENT_SIM_TRIAL_PERIOD")
+	}
 }
 
 // Không có khoá công khai nào thì Agent vẫn giữ phiên, từ chối gói và ở lại bản đang chạy. Lệnh upgrade-state nói lý do.
