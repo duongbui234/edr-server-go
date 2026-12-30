@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.50 |
+| Phiên bản | 1.52 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0022](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -114,6 +114,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.50).** Theo ticket 07 của Phase 6: Update Service báo danh sách gói cho Agent Management mỗi phút và sau mỗi thay đổi; Administrator xoá được gói Agent và bộ nhận diện khi Agent Management đồng ý. Không đổi container, topic hay luồng. Sửa theo: mục 1 (dòng S7, S8), 8, 8.1, dòng Hiện trạng của mục 9.5 và 9.6, 10.3, 11.6. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.51).** Theo ticket 22 của Phase 6: Update Service giao gói luật cho Detection engine; Administrator xem trước rồi áp dụng gói ở thẻ Gói luật. Không khoá nào của gói còn được tin thì gói đang chờ không áp dụng được, là phần dòng v1.49 để lại. Chưa gỡ được gói, và bản cũ chưa tự rời kho (ticket 23, 24). Không đổi container, topic hay luồng. Sửa theo: mục 1 (dòng S7, S8), 8, 8.1, dòng Hiện trạng và bước 1 của mục 9.10, 10.3, 11.4, 11.6, 18. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026 (v1.52).** Theo quyết định Q37 của Phase 6 (người dùng, 30/12/2026) và [06.21 mục 10.1](06-thiet-ke-chi-tiet/21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database) (tự duyệt, 30/12/2026); chưa có mã. Khôi phục database của Agent Management xong thì mọi việc nâng cấp Agent bị khoá tới khi Administrator xem lại đích và mở khoá. Không đổi container, topic hay luồng. Sửa theo: đoạn dưới bảng của mục 9.5, mục 16. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -354,6 +356,8 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 | 12 | Agent Management | Trong 24 giờ có từ 5 Máy lỗi và hơn 20% số Máy đã thử thì ngừng phiên bản đó: mọi lần hỏi ở bước 7 và 9 đều bị từ chối. Gửi một cảnh báo hệ thống, chờ Administrator cho chạy tiếp. |
 
 Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent cũ lẫn mới.
+
+Khôi phục database của Agent Management thì đích trong đó là đích cũ, nên mọi lần hỏi ở bước 7 và 9 bị từ chối tới khi Administrator xem lại và mở khoá ([06.21 mục 10.1](06-thiet-ke-chi-tiet/21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database)).
 
 ### 9.6 Cập nhật bộ nhận diện mã độc
 
@@ -837,6 +841,8 @@ Server EDR là mục tiêu đáng giá: chiếm được nó là thấy mọi m�
 **Khôi phục PostgreSQL là bảo trì có kế hoạch.** Khôi phục Agent Management từ bản cũ có thể mất phần đang giữ chỗ trong khi sự kiện đã vào kho. Nhận lại lúc đó có thể gán sai nhóm. Quy trình: dừng Agent Gateway, Agent Management, Event Search và Detection engine; khôi phục; chạy lệnh phục hồi để khoanh **phạm vi bị chặn**; rồi mới mở lại. Phần bị chặn không nhận thêm và không hiện khi tra cứu cho tới khi đối soát xong ([ADR 0011](adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md)). Tự phát hiện một lần khôi phục không theo quy trình là việc của Phase 7.
 
 **Từ Phase 4, quy trình trên thêm phần lệnh** ([LLD 9.3 mục 10.3](06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#103-khôi-phục-database)). Trước khi dừng dịch vụ, người vận hành phải chọn cách xử lý lệnh đang chờ trong bản sao: huỷ hết, hoặc gửi tiếp lệnh còn hạn, kể cả lệnh đã bị huỷ sau lúc sao lưu. Sau bước khoanh phạm vi bị chặn, khi dịch vụ còn dừng, đưa hai consumer group của lệnh và báo cáo quét về đầu topic, rồi xử lý lệnh theo lựa chọn đó. Mở lại thì Agent Management đọc lại 7 ngày kết quả lệnh và 72 giờ báo cáo quét. Agent bỏ trùng theo mã lệnh nên không quét lần hai.
+
+**Từ Phase 6, chính lệnh đó cũng khoá mọi việc nâng cấp Agent.** Dịch vụ chạy lại rồi, Administrator xem lại phiên bản đích của các nhóm và mở khoá ở trang Gói cập nhật (mục 9.5).
 
 **Huỷ đăng ký, thu hồi, cấp lại bí mật và thu hồi token** sau lúc sao lưu đều mất, và phải làm lại bằng tay theo trang Kiểm toán: bảy hành động ở [LLD 9.7 mục 11](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#11-hành-vi-khi-lỗi).
 

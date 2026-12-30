@@ -16,6 +16,6 @@
 
 **Kết quả (30/12/2026):** [06.21](../../../docs/06-thiet-ke-chi-tiet/21-nang-cap-agent.md), tự duyệt mười một điểm Đ1–Đ11 sau năm vòng review độc lập, cùng [ADR 0022](../../../docs/adr/0022-agent-hoi-truoc-khi-nang-cap.md). Sửa theo LLD: ticket 09–14, 35; ticket 14 nay chờ thêm ticket 12.
 
-- Bốn chỗ chờ người dùng trả lời (đã hỏi 30/12/2026): phần 2 giờ của Đ4, Đ10, lỗi vì im lặng ở mục 7.2 (đều làm ở ticket 12), và việc mở 2 (ticket 35). Ticket 09, 10, 11 không phụ thuộc câu trả lời.
+- Bốn chỗ hỏi lại đã có trả lời (người dùng, 30/12/2026): Q38 cho phần 2 giờ của Đ4, Q36 cho Đ10 và lỗi vì im lặng ở mục 7.2, Q37 cho việc mở 2. Theo Q37, LLD thêm mục 10.1 và Đ12, khoá nâng cấp sau khi khôi phục database (tự duyệt, 30/12/2026, sau review độc lập); ticket 09, 12, 13, 14, 35 sửa theo.
 - Đã chạy thử: migration, SQL và các ca tranh chấp trên PostgreSQL 16.16; Protobuf; mô hình Agent với server, mô hình cả tổ chức và mô hình mất điện giữa mọi lần ghi đĩa. Chưa chạy bằng mã thật: hành vi của Agent, trang, khôi phục database.
 - Con số 32 lượt tải đo bằng chương trình tạm, ticket 11 đo lại bằng `lab-load`.
