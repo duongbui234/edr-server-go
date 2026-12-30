@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,15 +93,22 @@ func (l *lab) preview(t *testing.T, p pack) ledger.PackagePreview {
 	return got
 }
 
-// apply áp dụng gói p với mã xem trước token, trên ledger của lab.
+// apply áp dụng gói p với mã xem trước token, trên ledger của lab. Đồng hồ kho đứng ở l.horizon.
 func (l *lab) apply(ctx context.Context, p pack, token string) (ledger.PackageInfo, error) {
+	return l.applyAt(ctx, p, token, func(context.Context) (eventread.Horizon, error) { return l.horizon, nil })
+}
+
+// applyAt là apply với đồng hồ kho do bên gọi đưa, dùng khi đồng hồ đó chạy tới trong lúc áp dụng.
+//
+// Tham số horizon là hàm ledger gọi để hỏi mốc an toàn của kho. Trả gói sau khi áp dụng, hoặc lỗi của ledger.
+func (l *lab) applyAt(ctx context.Context, p pack, token string, horizon func(context.Context) (eventread.Horizon, error)) (ledger.PackageInfo, error) {
 	file, err := l.PackageFile(ctx, p.ref.ID)
 	if err != nil {
 		return ledger.PackageInfo{}, err
 	}
 	rec := audit.New(detectionengine.Name, slog.New(slog.DiscardHandler), prometheus.NewRegistry())
 	by := ledger.Author{UserID: uuid.New(), Request: uuid.New()}
-	out, _, err := l.ApplyPackage(ctx, rec, by, "quantri", token, file, p.rules, func(context.Context) (eventread.Horizon, error) { return l.horizon, nil })
+	out, _, err := l.ApplyPackage(ctx, rec, by, "quantri", token, file, p.rules, horizon)
 	return out, err
 }
 
@@ -483,6 +491,14 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		}
 		return newPack(v, rules...)
 	}
+	// Một đồng hồ kho giả duy nhất, chỉ đi tới, cho cả vòng quét lẫn goroutine áp dụng, sống qua cả hai gói. Kho thật chỉ
+	// có một đồng hồ: cho hai bên hai mốc lệch nhau thì ledger thấy đồng hồ kho bị lùi, và đó là lỗi nó phải báo.
+	var passed atomic.Int64 // Số giây sự kiện mới đã tới kho giả.
+	storeClock := func() eventread.Horizon {
+		h := l.horizon // Trong test này không ai ghi l.horizon, nên hai goroutine cùng đọc được.
+		h.Safe = h.Safe.Add(time.Duration(passed.Load()) * time.Second)
+		return h
+	}
 	for _, p := range []pack{pack2000([3]uint32{3, 0, 0}, "Bản đầu."), pack2000([3]uint32{3, 1, 0}, "Bản sau.")} {
 		l.exec(t, `UPDATE scan_task SET scan_from = (SELECT max(scan_from) FROM scan_task WHERE kind = 'live') WHERE kind = 'live'`)
 		l.deliver(t, p)
@@ -490,14 +506,15 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		done := make(chan error, 1)
 		start := time.Now()
 		go func() {
-			_, err := l.apply(context.WithoutCancel(t.Context()), p, seen.Token)
+			_, err := l.applyAt(context.WithoutCancel(t.Context()), p, seen.Token,
+				func(context.Context) (eventread.Horizon, error) { return storeClock(), nil })
 			done <- err
 		}()
 		var (
-			slowest time.Duration // Lượt quét lâu nhất trong lúc áp dụng.
+			slowest time.Duration // Quãng lâu nhất luật SOC không ghi được lượt nào trong lúc áp dụng.
+			last    = start       // Lúc lượt gần nhất ghi xong; đầu tiên tính từ lúc bắt đầu áp dụng.
 			scans   int
 			applied time.Duration
-			ahead   = l.horizon // Bản riêng: goroutine áp dụng đang đọc l.horizon.
 		)
 		for applied == 0 {
 			select {
@@ -505,24 +522,26 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 				require.NoError(t, err)
 				applied = time.Since(start)
 			default:
-				ahead.Safe = ahead.Safe.Add(time.Second) // Mỗi lượt có một giây sự kiện mới để xét.
-				l.due(t)                                 // Giờ hẹn về quá khứ, để đo thời gian chờ khoá chứ không đo chu kỳ một giây.
-				turn := time.Now()
+				passed.Add(1) // Mỗi lượt có một giây sự kiện mới để xét.
+				l.due(t)      // Giờ hẹn về quá khứ, để đo thời gian chờ khoá chứ không đo chu kỳ một giây.
 				lot, err := l.Claim(t.Context(), ledger.Filters)
 				require.NoError(t, err)
 				if lot == nil {
 					continue // Lượt trước vừa trả việc xong hoặc dòng đang bị khoá: thử lại ngay.
 				}
 				// Commit bị từ chối vì change_seq đổi vẫn là một lượt không phải chờ; ở đây chỉ đo thời gian.
-				slice, err := lot.Slice(ahead)
+				slice, err := lot.Slice(storeClock())
 				require.NoError(t, err)
 				if err := l.Commit(t.Context(), lot, l.seq(t), slice, eventread.Result{}); err != nil {
 					require.ErrorIs(t, err, ledger.ErrHoldsChanged)
 				}
-				slowest, scans = max(slowest, time.Since(turn)), scans+1
+				// Đo từ lượt trước, không chỉ đo lượt này: lúc dòng bị khoá thì Claim không trả việc, và quãng đó mới là lúc
+				// luật ngừng.
+				slowest, last, scans = max(slowest, time.Since(last)), time.Now(), scans+1
 			}
 		}
-		t.Logf("gói %v 2.000 luật: áp dụng %v; %d lượt quét song song, lượt lâu nhất %v", p.ref.Version, applied, scans, slowest)
+		slowest = max(slowest, time.Since(last)) // Quãng cuối, từ lượt gần nhất tới lúc áp dụng xong.
+		t.Logf("gói %v 2.000 luật: áp dụng %v; %d lượt quét song song, quãng ngừng lâu nhất %v", p.ref.Version, applied, scans, slowest)
 		require.NotZero(t, scans)
 		require.Less(t, slowest, 2*time.Second)
 	}
