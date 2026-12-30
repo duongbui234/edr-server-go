@@ -17,4 +17,4 @@
 
 - [x] Xét việc phát hành bộ nhận diện mỗi ngày làm mốc 3 ngày dời mỗi ngày (06.20 việc mở 8).
 
-**Ghi chú 30/12/2026.** Bản nháp xong bước 1–3: [LLD 9.14](../../../docs/06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Còn review độc lập, câu trả lời của người dùng cho Đ3 (06.20 việc mở 8), rồi mới duyệt.
+**Ghi chú 30/12/2026.** Bản nháp xong bước 1–3: [LLD 9.14](../../../docs/06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Đã sửa theo review độc lập vòng 1 (bảng ở mục 18.4 của LLD). Còn vòng 2 và câu trả lời của người dùng cho Đ3: ba tiêu chí policy, bộ nhận diện, phiên bản Agent đếm hạn theo cách A, B hay C (mục 3.5; gồm cả 06.20 việc mở 8). Rồi mới duyệt.
