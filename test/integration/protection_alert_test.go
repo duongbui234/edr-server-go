@@ -14,6 +14,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
@@ -21,6 +23,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
 // Cộng dồn 15 phút, vòng quét Máy im lặng và cảnh báo riêng (LLD 9.4 mục 20 tới 22, ticket 20 Phase 6). Mỗi bài có
@@ -829,4 +832,79 @@ func TestProtectionPurgeAndRestoredDatabase(t *testing.T) {
 	l.send(dirty, minutes(56), protectionOff())
 	l.wait(minutes(56))
 	require.Equal(t, []string{"56m0s/off/turned_off/15m0s"}, l.alerts(dirty))
+}
+
+// releases dựng một client của các nút phát hành bộ nhận diện trên Agent Management của phòng thử, để dùng lại stock,
+// releaseAll và pause của contentLab trên cùng database.
+func (l *protectionAlertLab) releases() *contentLab {
+	l.t.Helper()
+	conn, err := grpc.NewClient(l.address, grpc.WithTransportCredentials(credentials.NewTLS(
+		loadInternalIdentity(l.t, l.identities, mtls.APIGateway).ClientTLS(mtls.AgentManagement))))
+	require.NoError(l.t, err)
+	l.t.Cleanup(func() { _ = conn.Close() })
+	return &contentLab{groupTreeLab: l.groupTreeLab, content: am.NewAgentContentServiceClient(conn)}
+}
+
+// Ca 44 của LLD 9.4, và mốc 4 giờ của ca 29 (Đ19, Q43): Máy chưa từng có bộ nhận diện chỉ được đếm khi server có bản để giao
+// cho nó, chỉ đếm lúc còn nối, và đủ 4 giờ thì có cảnh báo, riêng hay chung.
+func TestProtectionRaisesMachinesThatNeverGetContent(t *testing.T) {
+	l := startProtectionAlertLab(t)
+	content := l.releases()
+	every := 2 * time.Minute // Cùng một phiên, cách nhau dưới 3 phút: mọi quãng được tính đủ.
+	// missing đọc bộ đếm "thiếu bộ nhận diện từ lúc cài" lớn nhất trong các Máy, tính bằng phút.
+	missing := func(machines ...*protectionMachine) int {
+		return l.count(`SELECT COALESCE(max(missing_ms), 0) / 60000 FROM agent_protection WHERE agent_id = ANY($1::uuid[])`, ids(machines))
+	}
+	// wave: mọi Máy của machines cùng báo thiếu bộ nhận diện từ from tới hết to, xen nhau theo giờ nhận.
+	wave := func(machines []*protectionMachine, from, to time.Duration) {
+		var events []protectionEvent
+		for _, m := range machines {
+			for at := from; at <= to; at += every {
+				events = append(events, protectionEvent{at, m, protectionNoContent()})
+			}
+		}
+		l.inOrder(events)
+	}
+
+	// Ca 29: chưa phát hành bộ nhận diện nào, 21 Máy thiếu quá 4 giờ: không đếm, không cảnh báo.
+	early := l.many(21)
+	wave(early, 0, hours(4)+minutes(30))
+	require.Zero(t, l.alertedMachines(early))
+	require.Zero(t, missing(early...))
+
+	content.stock("1.0.0")
+	content.releaseAll("1.0.0")
+
+	// Máy tải hỏng mãi: một cảnh báo ở giờ thứ 4, và không báo lại ở giờ thứ 5.
+	base := hours(10)
+	stuck := l.machine()
+	wave([]*protectionMachine{stuck}, base, base+hours(5))
+	// Tải xong sau 3 giờ 50 phút: không cảnh báo.
+	slow := l.machine()
+	wave([]*protectionMachine{slow}, base, base+hours(3)+minutes(48))
+	l.each(slow, base+hours(3)+minutes(50), base+hours(5), every, protectionOn())
+	// Thiếu 10 phút, tắt máy ba ngày, vẫn thiếu: lúc tắt không được đếm.
+	off := l.machine()
+	wave([]*protectionMachine{off}, base, base+minutes(10))
+	l.wait(base + minutes(10)) // Status của phiên cũ phải được áp trước khi phiên mới mở.
+	off.reconnect()
+	back := base + 72*time.Hour
+	wave([]*protectionMachine{off}, back, back+minutes(20))
+
+	require.Equal(t, []string{"14h0m0s/error/no_content/4h0m0s"}, l.alerts(stuck))
+	require.Empty(t, l.alerts(slow))
+	require.Empty(t, l.alerts(off))
+	require.Equal(t, 30, missing(off), "10 phút trước khi tắt và 20 phút sau khi bật")
+
+	// 21 Máy cùng tải hỏng: một cảnh báo chung, không cảnh báo riêng nào.
+	burst := l.many(21)
+	wave(burst, hours(100), hours(104)+minutes(10))
+	require.Equal(t, "riêng 0; đợt [21]", l.grouped(burst))
+
+	// Bản duy nhất đang tạm dừng: không có gì để giao, nên không đếm.
+	content.pause("released")
+	held := l.machine()
+	wave([]*protectionMachine{held}, hours(200), hours(205))
+	require.Empty(t, l.alerts(held))
+	require.Zero(t, missing(held))
 }

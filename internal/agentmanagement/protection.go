@@ -27,13 +27,17 @@ const (
 // protectionReasonOther là lý do server ghi khi tắt hoặc lỗi mà không nói vì sao, hoặc nói bằng giá trị server chưa biết.
 const protectionReasonOther = "other"
 
+// protectionReasonNoContent là lý do "chưa có bộ nhận diện nào dùng được": công cụ quét không có dấu hiệu nào để nhận ra
+// tệp độc. Máy chưa từng bật vì lý do này được đếm riêng, theo mốc 4 giờ (LLD 9.4 mục 18.3).
+const protectionReasonNoContent = "no_content"
+
 // protectionReasons đổi enum của hợp đồng sang cột agent_protection.reason. PROTECTION_REASON_UNSPECIFIED không có ở đây:
 // nó nghĩa là "không rõ", và câu upsert tự ghi other khi trạng thái là tắt hoặc lỗi.
 var protectionReasons = map[uplink.ProtectionReason]string{
 	uplink.ProtectionReason_PROTECTION_REASON_TURNED_OFF:      "turned_off",
 	uplink.ProtectionReason_PROTECTION_REASON_SERVICE_STOPPED: "service_stopped",
 	uplink.ProtectionReason_PROTECTION_REASON_ENGINE:          "engine",
-	uplink.ProtectionReason_PROTECTION_REASON_NO_CONTENT:      "no_content",
+	uplink.ProtectionReason_PROTECTION_REASON_NO_CONTENT:      protectionReasonNoContent,
 	uplink.ProtectionReason_PROTECTION_REASON_DRIVER:          "driver",
 }
 
@@ -137,6 +141,14 @@ RETURNING alerted_at IS NULL AND (bad_ms >= 900000 OR missing_ms >= 14400000) AS
   (SELECT state FROM sums) AS bad_state, (SELECT reason FROM sums) AS bad_reason, -- Trạng thái của quãng làm đủ giờ, để ghi vào cảnh báo.
   CASE WHEN bad_ms >= 900000 THEN bad_ms ELSE missing_ms END AS lasted_ms`
 
+// protectionContentOffered là câu thứ hai ở LLD 9.4 mục 20: lúc này server có bản nhận diện để giao cho Máy này không. Nó
+// dùng nguyên contentTargetJoin (06.20 mục 23.2), nên "có bản để giao" ở đây và trong policy gửi cho Máy là một. Chỉ xét gói
+// đang có trong danh mục, không xét nội dung policy rỗng hay không: không có bản nào để giao thì nội dung vẫn mang các lệnh
+// rút. $1 là agent_id; dòng agent đó đã bị giao dịch của Status khoá, nên câu luôn trả đúng một dòng.
+const protectionContentOffered = `
+SELECT cc.version IS NOT NULL FROM agent a` + contentTargetJoin + `
+WHERE a.agent_id = $1`
+
 // applyProtection cộng dồn lớp bảo vệ của một bản cài theo một Status vừa được áp (LLD 9.4 mục 20). Chạy trong giao dịch
 // của applyStatus, sau khi đã khoá dòng agent và ghi agent_status_report, nên hai Status của một Máy không chạy cùng lúc
 // và tin trùng hay cũ không tới đây.
@@ -153,6 +165,14 @@ func applyProtection(ctx context.Context, tx *sql.Tx, status *amv1.AgentStatus, 
 	for _, what := range ignored {
 		metrics.ignore(what)
 	}
+	// $7 của câu cộng dồn: chỉ Status báo "chưa có bộ nhận diện" mới cần hỏi. Không có bản nào để giao (chưa phát hành, hoặc
+	// bản duy nhất đang tạm dừng) thì Máy không thể có bản nào, nên quãng đó không được tính vào 4 giờ (LLD 9.4 Đ19).
+	offered := false
+	if report.reason.String == protectionReasonNoContent {
+		if err := tx.QueryRowContext(ctx, protectionContentOffered, status.GetSession().GetAgentId()).Scan(&offered); err != nil {
+			return fmt.Errorf("đọc bộ nhận diện server đang giao cho Máy: %w", err)
+		}
+	}
 	var crossed sql.NullBool
 	var state, reason sql.NullString
 	var lastedMs sql.NullInt64
@@ -162,7 +182,7 @@ func applyProtection(ctx context.Context, tx *sql.Tx, status *amv1.AgentStatus, 
 		status.GetSession().GetAgentId(), report.state, report.reason, report.detail, // agent_id đã qua ValidateStatus.
 		received,
 		status.GetSession().GetSessionId(),
-		false, // $7: chưa đếm riêng việc chưa từng có bộ nhận diện (bước 4 của phiếu Phase 6 số 20).
+		offered, // $7: server có bản để giao, điều kiện để đếm 4 giờ của Máy chưa từng có bộ nhận diện.
 	).Scan(&crossed, &state, &reason, &lastedMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // Agent chưa từng báo trường này: không tạo dòng.

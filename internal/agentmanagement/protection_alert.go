@@ -114,6 +114,10 @@ var protectionReasonTexts = map[string]string{
 	"other":           "không rõ lý do",
 }
 
+// protectionNoContentAction là câu "việc cần làm" khi lý do là chưa có bộ nhận diện (LLD 9.4 mục 22.2). Câu mặc định của
+// luật bảo tìm người đã tắt và xem cảnh báo can thiệp; ở đây việc cần biết là Máy có tải được bộ nhận diện không.
+const protectionNoContentAction = "Mở trang Máy, xem phần Bộ nhận diện để biết Máy có tải được không."
+
 // protectionText dựng phần riêng của mô tả cho một cảnh báo riêng (LLD 9.4 mục 22.2). Chỉ dùng các giá trị cố định của
 // server: lời Agent tự viết (cột detail) không bao giờ vào đây, vì mô tả đi tiếp ra email và SIEM.
 //
@@ -136,7 +140,11 @@ func protectionText(state, reason string, lastedMs sql.NullInt64) (facts, action
 		return fmt.Sprintf("%s: %s. Agent báo vậy rồi mất liên lạc.", head, why),
 			alertcontract.ProtectionOffAction + " Hỏi người đang giữ Máy."
 	}
-	return fmt.Sprintf("%s: %s. Đã %s không được bảo vệ.", head, why, protectionLasted(lastedMs.Int64)), ""
+	facts = fmt.Sprintf("%s: %s. Đã %s không được bảo vệ.", head, why, protectionLasted(lastedMs.Int64))
+	if reason == protectionReasonNoContent { // Cả mốc 4 giờ của Máy chưa từng có, lẫn mốc 15 phút của Máy có rồi mất.
+		return facts, protectionNoContentAction
+	}
+	return facts, ""
 }
 
 // protectionLasted viết một khoảng cho câu dữ kiện: dưới hai giờ thì theo phút, từ đó theo giờ. Làm tròn xuống, để câu
