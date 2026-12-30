@@ -49,6 +49,8 @@ func TestSystemAlertMessage(t *testing.T) {
 			"886f83e7-1a1f-4f3f-a7a2-e58f0d52c3fd", "Agent bị gỡ mà không có mã còn hạn", 4, 70, "edr.machine_id", testMachine},
 		{"gỡ chưa đối chiếu được mã gộp theo Máy", SystemAlert{Kind: KindAgentUninstalledUnverified, MachineID: testMachine, Agent: agent},
 			"67637743-5f72-4202-b3a7-e5ac748a3f29", "Agent đã gỡ, chưa đối chiếu được mã", 3, 40, "edr.machine_id", testMachine},
+		{"mất lớp bảo vệ gộp theo Máy", SystemAlert{Kind: KindAgentProtectionOff, MachineID: testMachine, Agent: agent},
+			"af8c476e-8598-4cbe-820f-bc9f1a07c1ac", "Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút", 4, 70, "edr.machine_id", testMachine},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.alert.OccurrenceID, tt.alert.OccurredAt = uuid.New(), testTime
@@ -78,6 +80,26 @@ func TestSystemAlertMessage(t *testing.T) {
 			want := tt.alert.Agent
 			want.LastSeen = testTime
 			require.Equal(t, []Agent{want}, m.Agents)
+		})
+	}
+}
+
+// TestSystemAlertDescriptionPutsFactsBeforeAction: mô tả là câu dữ kiện của lần này rồi tới việc cần làm (LLD 9.4 mục
+// 22.2); Action thay câu việc cần làm của luật khi bên gửi cần câu khác.
+func TestSystemAlertDescriptionPutsFactsBeforeAction(t *testing.T) {
+	for _, tt := range []struct {
+		name, facts, action, want string
+	}{
+		{"không có gì thì giữ câu của luật", "", "", ProtectionOffAction},
+		{"câu dữ kiện đứng trước", "Bị tắt: tắt trong phần cài đặt.", "", "Bị tắt: tắt trong phần cài đặt. " + ProtectionOffAction},
+		{"câu việc cần làm được thay", "Lỗi.", "Hỏi người đang giữ Máy.", "Lỗi. Hỏi người đang giữ Máy."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := SystemAlert{Kind: KindAgentProtectionOff, OccurrenceID: uuid.New(), OccurredAt: testTime,
+				MachineID: testMachine, Agent: Agent{ID: testAgent, GroupID: testGroup}, Facts: tt.facts, Action: tt.action}.Message()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, m.Description)
+			require.NotContains(t, GlobalRuleIDs(), m.RuleID.String(), "cảnh báo mang tên Máy chỉ người có phạm vi được xem")
 		})
 	}
 }

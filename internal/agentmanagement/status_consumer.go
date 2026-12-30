@@ -420,7 +420,7 @@ func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus, prot
 		}
 	}
 	// Sau khi đổi tên: cảnh báo, nếu có, chép tên mới nhất của Máy.
-	if _, err := applyProtection(ctx, tx, status, protection); err != nil {
+	if err := applyProtection(ctx, tx, status, protection); err != nil {
 		return err
 	}
 	return tx.Commit()

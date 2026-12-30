@@ -48,8 +48,8 @@ type restoredCommand struct {
 // gỡ khi dịch vụ mở lại (LLD 9.4 mục 11).
 //
 // Cả hai lựa chọn đều ghi một dòng agent_restore_mark, để biết hồ sơ cấp mã gỡ có thể
-// thiếu từ lúc nào (LLD 9.7 mục 11), và đưa tiến độ nâng cấp Agent về mức mà bản sao còn
-// nói đúng được (06.21 mục 10).
+// thiếu từ lúc nào (LLD 9.7 mục 11), đưa tiến độ nâng cấp Agent về mức mà bản sao còn
+// nói đúng được (06.21 mục 10), và quên đợt mất lớp bảo vệ chưa cảnh báo (LLD 9.4 mục 20).
 //
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
@@ -88,7 +88,7 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 }
 
 // settleRestored giữ hoặc kết thúc các lệnh đang chờ, kèm một dòng kiểm toán cho
-// mỗi lệnh, dấu khôi phục và phần nâng cấp Agent, trong một giao dịch.
+// mỗi lệnh, dấu khôi phục, phần nâng cấp Agent và đợt mất lớp bảo vệ đang dở, trong một giao dịch.
 //
 // Tham số:
 //   - keep:  true để giữ lệnh còn hạn; false để kết thúc mọi lệnh Chờ gửi, Đã gửi.
@@ -151,6 +151,9 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 		return nil, fmt.Errorf("ghi dấu khôi phục: %w", err)
 	}
 	if err := forgetRestoredUpgrades(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := forgetRestoredProtection(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

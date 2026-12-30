@@ -137,13 +137,6 @@ RETURNING alerted_at IS NULL AND (bad_ms >= 900000 OR missing_ms >= 14400000) AS
   (SELECT state FROM sums) AS bad_state, (SELECT reason FROM sums) AS bad_reason, -- Trạng thái của quãng làm đủ giờ, để ghi vào cảnh báo.
   CASE WHEN bad_ms >= 900000 THEN bad_ms ELSE missing_ms END AS lasted_ms`
 
-// protectionCrossing là phần câu upsert trả khi một đợt vừa đủ giờ để cảnh báo.
-type protectionCrossing struct {
-	state  string        // Trạng thái của quãng làm đủ giờ (off hoặc error), để ghi vào cảnh báo.
-	reason string        // Lý do của quãng đó.
-	lasted time.Duration // Đã tắt, lỗi hoặc thiếu bộ nhận diện bao lâu.
-}
-
 // applyProtection cộng dồn lớp bảo vệ của một bản cài theo một Status vừa được áp (LLD 9.4 mục 20). Chạy trong giao dịch
 // của applyStatus, sau khi đã khoá dòng agent và ghi agent_status_report, nên hai Status của một Máy không chạy cùng lúc
 // và tin trùng hay cũ không tới đây.
@@ -153,9 +146,9 @@ type protectionCrossing struct {
 //   - status:  Status đã qua ValidateStatus; agent_id, session_id và giờ nhận lấy ở đây.
 //   - metrics: đếm phần phải bỏ; nil thì không đếm.
 //
-// Trả crossing khác nil đúng một lần cho mỗi đợt, khi vừa đủ giờ để cảnh báo. Lỗi database trả nguyên để cả Status được
-// thử lại.
-func applyProtection(ctx context.Context, tx *sql.Tx, status *amv1.AgentStatus, metrics *ProtectionMetrics) (*protectionCrossing, error) {
+// Status làm đợt vừa đủ giờ thì ghi luôn cảnh báo trong giao dịch này (mục 22); câu upsert chỉ trả crossed đúng một lần cho
+// mỗi đợt. Lỗi database trả nguyên để cả Status được thử lại.
+func applyProtection(ctx context.Context, tx *sql.Tx, status *amv1.AgentStatus, metrics *ProtectionMetrics) error {
 	report, ignored := cleanProtection(status.GetStatus().GetProtection())
 	for _, what := range ignored {
 		metrics.ignore(what)
@@ -163,22 +156,39 @@ func applyProtection(ctx context.Context, tx *sql.Tx, status *amv1.AgentStatus, 
 	var crossed sql.NullBool
 	var state, reason sql.NullString
 	var lastedMs sql.NullInt64
+	// Giờ nhận, không phải giờ đọc: đọc bù tin tồn vẫn cộng đúng.
+	received := time.UnixMilli(status.GetReceivedAtUnixMs())
 	err := tx.QueryRowContext(ctx, protectionUpsert,
 		status.GetSession().GetAgentId(), report.state, report.reason, report.detail, // agent_id đã qua ValidateStatus.
-		time.UnixMilli(status.GetReceivedAtUnixMs()), // Giờ nhận, không phải giờ đọc: đọc bù tin tồn vẫn cộng đúng.
+		received,
 		status.GetSession().GetSessionId(),
 		false, // $7: chưa đếm riêng việc chưa từng có bộ nhận diện (bước 4 của phiếu Phase 6 số 20).
 	).Scan(&crossed, &state, &reason, &lastedMs)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil // Agent chưa từng báo trường này: không tạo dòng.
+		return nil // Agent chưa từng báo trường này: không tạo dòng.
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cộng dồn lớp bảo vệ: %w", err)
+		return fmt.Errorf("cộng dồn lớp bảo vệ: %w", err)
 	}
 	if !crossed.Bool {
-		return nil, nil
+		return nil
 	}
-	return &protectionCrossing{
-		state: state.String, reason: reason.String, lasted: time.Duration(lastedMs.Int64) * time.Millisecond,
-	}, nil
+	// Trạng thái ghi vào cảnh báo là của quãng làm đủ giờ, kể cả khi Status này đã báo bật lại.
+	return raiseProtectionAlert(ctx, tx, protectionDue{
+		agentID: status.GetSession().GetAgentId(), at: received,
+		state: state.String, reason: reason.String, lastedMs: lastedMs,
+	})
+}
+
+// forgetRestoredProtection quên đợt đang dở của bản sao vừa nạp (LLD 9.4 mục 20), trong giao dịch tx của command restored.
+// Đợt đó đã kết thúc từ lâu: hoặc đã cảnh báo rồi, hoặc Máy đã bật lại. Không quên thì vòng quét thấy Máy im lặng mấy giờ
+// và báo ngay một việc không còn thật. Máy nối lại mà vẫn tắt thì đếm từ đầu. Máy đang bật và đợt đã có dấu cảnh báo giữ
+// nguyên. Trả lỗi database.
+func forgetRestoredProtection(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE agent_protection SET blank = true, sure = false, bad_from = NULL, away_ms = 0, bad_ms = 0, missing_ms = 0
+		WHERE state IN ('off', 'error') AND alerted_at IS NULL`); err != nil {
+		return fmt.Errorf("quên đợt mất lớp bảo vệ dở dang của bản sao: %w", err)
+	}
+	return nil
 }

@@ -1601,8 +1601,19 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   protect_sim protection-set -e EDR_AGENT_SIM_PROTECTION=off -e EDR_AGENT_SIM_PROTECTION_REASON=turned_off >/dev/null || true
   check "tắt lớp bảo vệ: trang Máy thấy ngay, kèm lý do" eventually 30 protect_is off off
   check "lý do là tắt trong phần cài đặt" test "$(protect_page .protection.reason)" = turned_off
+  # Cảnh báo một Máy (ca 2 và 3, rút ngắn). Ghi thẳng số đã cộng thành đủ 15 phút để không đợi thật; Status kế tiếp của
+  # Agent (bản bật lại ngay dưới) làm đợt đủ giờ, nên cảnh báo phải ra dù Status đó đã báo bật.
+  psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "UPDATE agent_protection SET bad_ms = 900000 WHERE agent_id = '$protect_agent'" >/dev/null || true
   protect_sim protection-set >/dev/null || true # Mặc định là bật lại.
   check "bật lại: trang Máy thấy ngay" eventually 30 protect_is on on
+  # protect_alerted đạt khi Máy này có đúng một cảnh báo hệ thống về lớp bảo vệ, lời mở đầu nói lý do và số phút của đợt.
+  protect_alerted() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(title || ':' || source || ':' || event_count || ':' || (description LIKE 'Bị tắt: tắt trong phần cài đặt. Đã 15 phút %')::text, ' ')
+       FROM alert WHERE entity_value LIKE '%$protect_machine%'")" = "Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút:system:1:true"
+  }
+  check "đợt đủ 15 phút thành đúng một cảnh báo của Máy, qua outbox và Alert Management" eventually 60 protect_alerted
   # Ca 36: tắt máy, Agent làm đúng Đ22 còn gửi trạng thái trước đó.
   protect_sim protection-stop >/dev/null || true
   sleep 12 # Quá nhịp gửi ngay 10 giây: nếu Agent báo gì khác thì đã tới.

@@ -117,7 +117,8 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, tính
 // Máy im lặng khi nâng cấp, báo policy đổi, đếm Máy theo trạng thái policy, đếm
 // bí mật mã gỡ chờ giao, phục hồi bằng chứng thu hồi, xoá lịch sử policy quá
-// hạn) → đăng ký
+// hạn, gửi cảnh báo lớp bảo vệ, quét Máy đang tắt lớp bảo vệ rồi im lặng) →
+// đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
@@ -317,6 +318,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() {
 		runAgentAlertPublisher(workerCtx, db, producer, rt.Log, unsendable)
 	})
+	// Cảnh báo lớp bảo vệ: vòng gửi, và vòng quét Máy đang tắt rồi im lặng (LLD 9.4 mục 20.1 và 22.4).
+	workers.Go(func() {
+		RunProtectionAlertPublisher(workerCtx, db, producer, rt.Log, unsendable, protectionMetrics)
+	})
+	workers.Go(func() { NewProtectionSweeper(db, nil, rt.Log, protectionMetrics).Run(workerCtx) })
 	workers.Go(func() {
 		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, protectionMetrics, rt.Log)
 	})
