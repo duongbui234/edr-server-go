@@ -7,7 +7,7 @@
 **Status:** resolved
 
 - [x] Nhập xong chưa Máy nào nhận; bấm Phát hành mới bắt đầu.
-- [ ] Bản 300 MB đổi 2 trong 100 tệp: Agent chỉ tải 2 tệp. 100 Agent lên bản mới trong 10 phút. **Còn lại:** phần "chỉ tải 2 tệp" đã có bài thử; mốc 100 Agent trong 10 phút **chưa đo**.
+- [x] Bản 300 MB đổi 2 trong 100 tệp: Agent chỉ tải 2 tệp. 100 Agent lên bản mới trong 10 phút. **Đo 30/12/2026:** Agent thứ 100 nạp xong sau 300,5 giây kể từ lúc bấm Phát hành (giãn cách mặc định 5 phút); mỗi Agent tải 2 tệp, 6.000.000 byte.
 - [x] Agent chỉ thay bản cũ khi đã đủ tệp và kiểm xong. Đứt giữa chừng thì vẫn dùng bản cũ.
 - [x] Trang Máy ghi bản đang nạp, và lọc được Máy còn dùng bản cũ.
 - [x] Bản đang phát hành và bản trước không xoá được. Bản không còn ai cần tự rời kho.
@@ -44,7 +44,24 @@
 - Ticket 17: chưa RPC nào chọn được nhóm thử, bài thử đặt `content_rollout.trial_group_id` bằng SQL. Đường phát hành có nhóm thử đã viết theo mục 26.5 ở server. `MachineContent` chỉ có cờ `in_trial`, không có số phiên bản đang thử. Đồng hồ thử, lượt quét, `waiting_for`, `silent` chưa có.
 - Ticket 18: giữ lại, Cho đi tiếp, Bỏ, cảnh báo, `quarantined_files`. Lệnh rút đã đi từ server xuống và Agent đã làm theo, nhưng chưa việc nào sinh ra nó.
 - Ticket 19: Tạm dừng, Chạy tiếp, Quay lại, `command restored` cho phần này (`content_rollout.database_ref` đã có trong migration).
-- Đo "100 Agent trong 10 phút": một bài ở `lab-load`, giao riêng sau khi gộp.
+- Đo "100 Agent trong 10 phút": **đã đo** 30/12/2026, xem mục "Đo" dưới đây.
 - Một bên đọc `Status` bận khoảng 65% ở 10.000 Máy ([06.20 mục 39 việc 11](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#39-việc-còn-mở)).
 
 **Chưa chạy trên lab:** bước "Phát hành bộ nhận diện mã độc" của `scripts/lab-smoke.sh` đã viết và qua `bash -n` nhưng chưa chạy lần nào; job lab của CI trên PR chạy lần đầu.
+
+**Đo 30/12/2026** (`EDR_LOAD_TESTS=content make lab-load`, commit `7045e7b0`; 100 Agent × 2 sự kiện/giây; gói 100 tệp × 3.000.000 byte, đổi 2 tệp; đường ra cổng Agent bóp 1 Gbit/s; giãn cách 5 phút là mặc định sản phẩm, lab thường đặt 5 giây):
+
+| Số đo | Kết quả |
+| --- | --- |
+| Bấm Phát hành tới Agent thứ 100 nạp xong | 300,5 giây (p50 157,8; p95 296,3); server thấy 100/100 sau 301,5 giây |
+| Byte nội dung mỗi Agent tải | 6.000.000 (2 tệp), chưa kể `package.manifest`; cả 100 Agent 600.000.000 |
+| Gateway trả 503 vì trần 32 lượt | 0 lần; số lượt cùng lúc cao nhất lấy mẫu được (2 giây một lần) là 1 |
+| `Ack` p95 từ lần gửi đầu, trước khi bấm / lúc phát hành | 1.088 ms / 1.104 ms |
+| `Ack` p99 từ lần gửi đầu, trước khi bấm / lúc phát hành | 1.198 ms / 2.616 ms |
+| Lô phải gửi lại, trước khi bấm / lúc phát hành | 12,7% / 14,4% |
+| Sự kiện mất | 0 trên 216.000 |
+
+- Thời gian gần như toàn bộ là giãn cách 5 phút. 100 Agent tải rải ra nên không tới gần trần 32 lượt; bài này không cho biết hành vi khi giãn cách ngắn.
+- `Ack` p95 khoảng 1 giây đã có từ trước khi bấm: hơn một phần mười số lô phải gửi lại (theo bài tải gói, lý do thường là Gateway đang xử lý đủ 64 lô). p99 lúc phát hành cao hơn gấp đôi nền; chưa tìm nguyên nhân.
+- Máy đo dùng chung với các lab khác: 20 CPU, tải 1 phút trung bình 7,7, lớn nhất 25,3 (gồm cả bài thử).
+- Bài không đo: 100 Máy giả chung một đĩa nên tệp của bản cũ được đặt sẵn bằng hard link, không tải qua mạng, và 98 tệp không đổi được hard link thay vì chép. Thời gian mỗi Máy chép gần 300 MB trên đĩa của nó không nằm trong số đo.
