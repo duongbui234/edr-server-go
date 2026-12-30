@@ -522,7 +522,7 @@ func TestVersionFailuresAreScoped(t *testing.T) {
 	l.saveTarget(other, toVersion("1.1.0"))
 	old := l.results(mine, "1.1.0", "failed", true, 2*time.Hour, 2, "")
 	recent := l.results(mine, "1.1.0", "failed", false, time.Hour, 1, "lost") // Không được đếm vẫn là Máy đang lỗi.
-	l.results(mine, "1.1.0", "failed", true, 0, 1, "unenrolled")             // Không còn Máy để xem.
+	l.results(mine, "1.1.0", "failed", true, 0, 1, "unenrolled")              // Không còn Máy để xem.
 	l.results(mine, "1.1.0", "upgraded", true, 0, 1, "")
 	l.results(other, "1.1.0", "failed", true, 0, 4, "")
 	l.exec(`UPDATE agent_upgrade SET from_version = '1.0.0', detail = 'còn 3 MB' WHERE agent_id = $1`, recent[0])
