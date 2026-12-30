@@ -116,8 +116,9 @@ test-unit:
 	go test -race -count=1 $$(go list ./... | grep -v /test/integration)
 
 # Một phần của "make test", để CI chạy các phần trên nhiều máy cùng lúc:
-# SHARD=K/N là phần K trong N phần của gói test/integration, SHARD=rest là mọi
-# gói còn lại.
+# SHARD=K/N là phần K trong N phần của gói test/integration, SHARD=<tên> là một
+# gói con nặng của nó (scripts/test-shard.sh liệt kê), SHARD=rest là mọi gói còn
+# lại.
 test-shard:
 	scripts/test-shard.sh $(SHARD)
 
