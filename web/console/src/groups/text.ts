@@ -75,10 +75,22 @@ export function upgradeProgressText(counts: UpgradeCounts): string {
   return `Gồm nhóm con: ${parts.join(", ")}.`;
 }
 
+// Câu trong hộp "Đây là hạ phiên bản": bao nhiêu Máy của các nhóm nhận đích đang chạy bản cao hơn (06.21 mục 15).
+export function downgradeText({ downgrade, machines }: UpgradeImpact, version: string): string {
+  return `${number.format(downgrade)} trên ${number.format(machines)} Máy đang chạy bản cao hơn ${version}.`;
+}
+
 // Số Máy sẽ nâng cấp của một lần đổi đích (06.21 mục 6.2 và 15). target là phiên bản sẽ đặt, null khi trang không biết
-// (kế thừa nhóm cha) hoặc không có đích. Máy đang chạy bản cao hơn giữ nguyên: hạ phiên bản cần xác nhận riêng.
-export function upgradeText({ upgrade, downgrade, download_bytes }: UpgradeImpact, target: string | null): string {
+// (kế thừa nhóm cha) hoặc không có đích. downgrading là người dùng đã đánh dấu ô hạ; chưa đánh dấu thì Máy đang chạy bản
+// cao hơn giữ nguyên, vì hạ phiên bản cần xác nhận riêng.
+export function upgradeText({ upgrade, downgrade, download_bytes }: UpgradeImpact, target: string | null, downgrading = false): string {
   const to = target ? ` lên ${target}` : "";
+  if (downgrading && downgrade > 0) {
+    const sentences = upgrade > 0 ? [`${number.format(upgrade)} Máy sẽ nâng cấp${to}.`] : [];
+    // Lượng tải của bản xem trước đã gồm cả Máy sẽ hạ, nên đứng thành một câu chung.
+    sentences.push(`${number.format(downgrade)} Máy sẽ hạ${target ? ` về ${target}` : ""}.`, `Tải khoảng ${sizeText(download_bytes)}.`);
+    return sentences.join(" ");
+  }
   const sentences = [upgrade > 0 ? `${number.format(upgrade)} Máy sẽ nâng cấp${to}, tải khoảng ${sizeText(download_bytes)}.`
     : "Không Máy nào sẽ nâng cấp."];
   if (downgrade > 0) sentences.push(`${number.format(downgrade)} Máy đang chạy bản cao hơn giữ nguyên.`);
@@ -87,11 +99,13 @@ export function upgradeText({ upgrade, downgrade, download_bytes }: UpgradeImpac
 
 // Câu ảnh hưởng của mục "Phiên bản Agent đích". Số "Agent chưa hỗ trợ" lấy từ impact.upgrade, không lấy
 // unsupported_machines: số sau đếm cả Máy đã ở đích.
-export function versionImpactText({ groups, machines, upgrade }: Impact, target: string | null): string {
-  if (groups === 0) return "Không nhóm nào đổi phiên bản Agent đích.";
-  const sentences = [`${number.format(groups)} nhóm, ${number.format(machines)} Máy sẽ đổi phiên bản Agent đích.`];
+export function versionImpactText({ groups, machines, upgrade }: Impact, target: string | null, downgrading = false): string {
+  // Xác nhận hạ mà đích không đổi thì không nhóm nào đổi đích, nhưng vẫn có việc xảy ra với Máy.
+  if (groups === 0 && !(upgrade && upgrade.downgrade > 0)) return "Không nhóm nào đổi phiên bản Agent đích.";
+  const sentences = [groups === 0 ? "Đích không đổi."
+    : `${number.format(groups)} nhóm, ${number.format(machines)} Máy sẽ đổi phiên bản Agent đích.`];
   if (upgrade) {
-    sentences.push(upgradeText(upgrade, target));
+    sentences.push(upgradeText(upgrade, target, downgrading));
     if (upgrade.unsupported > 0) sentences.push(`${number.format(upgrade.unsupported)} Máy có Agent chưa hỗ trợ nên không đổi.`);
   }
   return sentences.join(" ");
@@ -197,6 +211,8 @@ const refusals: Readonly<Record<string, string>> = {
   POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá mục policy này.",
   AGENT_VERSION_UNAVAILABLE: "Phiên bản này không còn trong kho gói. Chọn bản khác.",
   AGENT_VERSION_HALTED: "Server đang ngừng phiên bản này nên chưa đặt làm đích được.",
+  CONFIRM_DOWNGRADE_NOT_ALLOWED: "Lần lưu này không xác nhận hạ được: phải chọn một số phiên bản.",
+  DOWNGRADE_COUNT_CHANGED: "Nhóm vừa có thêm Máy, xem lại trước khi hạ.",
   POLICY_VERSION_CONFLICT: "Có người vừa lưu policy của nhóm này.",
   POLICY_TOO_LARGE: "Các danh sách của cả cây nhóm quá 32 MiB khi gửi xuống Máy. Bớt mục, nhất là mục ở nhóm có nhiều nhóm con.",
   INVALID_REQUEST: "Server không nhận nội dung này. Kiểm lại các ô rồi thử lại.",

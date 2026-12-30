@@ -59,7 +59,8 @@ export function useSectionEditor<S extends "scan_schedule" | "agent_version" | L
 }) {
   const { request } = useAuth();
   const [base, setBase] = useState(policy);
-  const [confirming, setConfirming] = useState<{ setting: GroupPolicy[S]; version: number } | null>(null);
+  // downgradeOnly là hộp chỉ để xác nhận hạ với thiết đặt đang có (06.21 mục 15, nút "Hạ các Máy này").
+  const [confirming, setConfirming] = useState<{ setting: GroupPolicy[S]; version: number; downgradeOnly: boolean } | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null); // Lỗi của lần lưu vừa bị từ chối.
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const changed = !same(current, base[section]);
@@ -140,7 +141,13 @@ export function useSectionEditor<S extends "scan_schedule" | "agent_version" | L
     confirm: (setting: GroupPolicy[S]) => {
       setNotice(null);
       setRefusal(null);
-      setConfirming({ setting, version: base.version });
+      setConfirming({ setting, version: base.version, downgradeOnly: false });
+    },
+    // Mở hộp xác nhận hạ cho thiết đặt đang lưu của nhóm, không đổi gì khác.
+    confirmDowngrade: () => {
+      setNotice(null);
+      setRefusal(null);
+      setConfirming({ setting: base[section], version: base.version, downgradeOnly: true });
     },
     // Lời báo và lỗi, đặt trên biểu mẫu.
     messages: <>
@@ -154,11 +161,15 @@ export function useSectionEditor<S extends "scan_schedule" | "agent_version" | L
       </div>}
     </>,
     // Hộp xác nhận. subject là phần sẽ đổi trong câu ảnh hưởng, children nói nội dung sẽ áp dụng; summary thay câu ảnh
-    // hưởng mặc định khi mục cần nói thêm.
+    // hưởng mặc định khi mục cần nói thêm. downgrade cho mục xác nhận hạ được: phiên bản sẽ hạ về (null là thiết đặt này
+    // không hạ được) và câu hỏi của hộp khi chỉ xác nhận hạ.
     dialog: (title: string, subject: string, children: (setting: GroupPolicy[S]) => ReactNode,
-      summary?: (impact: Impact, setting: GroupPolicy[S]) => string) => confirming && <ImpactDialog
-      title={title} submit="Lưu" subject={subject} onRefused={refused} onClose={() => setConfirming(null)}
-      summary={summary && ((impact) => summary(impact, confirming.setting))}
+      summary?: (impact: Impact, setting: GroupPolicy[S], downgrading: boolean) => string,
+      downgrade?: (setting: GroupPolicy[S]) => { version: string; title: string } | null) => confirming && <ImpactDialog
+      title={confirming.downgradeOnly ? downgrade?.(confirming.setting)?.title ?? title : title}
+      submit={confirming.downgradeOnly ? "Xác nhận hạ" : "Lưu"} subject={subject} onRefused={refused} onClose={() => setConfirming(null)}
+      summary={summary && ((impact, downgrading) => summary(impact, confirming.setting, downgrading))}
+      downgrade={downgradeOf(downgrade?.(confirming.setting), confirming.downgradeOnly)}
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(`/agent-groups/${groupID}/policy`, {
         method: "PUT", body: { expected_version: confirming.version, [section]: confirming.setting, ...options }, signal,
       }))}
@@ -174,6 +185,11 @@ export function useSectionEditor<S extends "scan_schedule" | "agent_version" | L
       {children(confirming.setting)}
     </ImpactDialog>,
   };
+}
+
+// Phần xác nhận hạ của hộp; undefined khi thiết đặt đang lưu không hạ về phiên bản nào.
+function downgradeOf(of: { version: string } | null | undefined, required: boolean) {
+  return of ? { version: of.version, required } : undefined;
 }
 
 // "lan vừa lưu phiên bản 4 lúc 14:32", không có dấu chấm cuối.
