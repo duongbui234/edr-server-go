@@ -468,9 +468,9 @@ func TestApplyNeedsStoreOnlyToStartRules(t *testing.T) {
 	require.NoError(t, applyDown(second, l.preview(t, second).Token))
 }
 
-// TestApplyDoesNotHoldUpOtherRules đo tiêu chí "luật khác không ngừng quét quá 2 giây": trong lúc áp dụng gói 2.000 luật,
-// lần đầu rồi lần đổi cả 2.000 luật, một luật SOC vẫn nhận việc và ghi kết quả liên tục. Ở lần sau nó nằm chung mốc với 199
-// luật của gói, tức chung lô với những luật đang bị đổi.
+// TestApplyDoesNotHoldUpOtherRules là phần áp dụng của ca G14: gói 2.000 luật áp dụng xong dưới 30 giây, lần đầu cũng như
+// lần đổi cả 2.000 luật, và luật khác không ngừng quét quá 2 giây. Một luật SOC vẫn nhận việc và ghi kết quả liên tục
+// trong lúc áp dụng; ở lần sau nó nằm chung mốc với 199 luật của gói, tức chung lô với những luật đang bị đổi.
 func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 	t.Parallel()
 	l := newLab(t, limits)
@@ -483,6 +483,10 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		}
 		return newPack(v, rules...)
 	}
+	// Mốc an toàn của các lượt quét song song, là bản riêng vì goroutine áp dụng đang đọc l.horizon. Nó đi tiếp qua cả hai
+	// lần: máy chậm để vài lượt quét luật của gói sau khi áp dụng commit, và đặt lại mốc ở lần sau thì bị coi là đồng hồ
+	// kho lùi.
+	ahead := l.horizon
 	for _, p := range []pack{pack2000([3]uint32{3, 0, 0}, "Bản đầu."), pack2000([3]uint32{3, 1, 0}, "Bản sau.")} {
 		l.exec(t, `UPDATE scan_task SET scan_from = (SELECT max(scan_from) FROM scan_task WHERE kind = 'live') WHERE kind = 'live'`)
 		l.deliver(t, p)
@@ -497,7 +501,6 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 			slowest time.Duration // Lượt quét lâu nhất trong lúc áp dụng.
 			scans   int
 			applied time.Duration
-			ahead   = l.horizon // Bản riêng: goroutine áp dụng đang đọc l.horizon.
 		)
 		for applied == 0 {
 			select {
@@ -525,6 +528,7 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		t.Logf("gói %v 2.000 luật: áp dụng %v; %d lượt quét song song, lượt lâu nhất %v", p.ref.Version, applied, scans, slowest)
 		require.NotZero(t, scans)
 		require.Less(t, slowest, 2*time.Second)
+		require.Less(t, applied, 30*time.Second) // API Gateway chờ RPC này 45 giây.
 	}
 }
 
