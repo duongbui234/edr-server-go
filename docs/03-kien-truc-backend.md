@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.55 |
+| Phiên bản | 1.56 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0022](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -122,6 +122,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.54).** Theo ticket 24 của Phase 6: Administrator gỡ được gói luật, và tệp gói rời kho của Update Service theo cơ chế của v1.53; trang Luật phân trang, lọc theo gói, tìm theo tên, ghi luật thuộc gói nào và vì sao gói tạm dừng nó. Dòng này giải quyết phần "Chưa gỡ được gói" của v1.51 và v1.53. Không đổi container, topic hay luồng. Sửa theo: mục 1 (dòng S7), 8.1, dòng Hiện trạng của mục 9.10. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.55).** Theo ticket 09 của Phase 6: Administrator đặt phiên bản Agent đích cho nhóm ở trang Nhóm, và Agent Management gửi mục policy này tới Agent đã khai hỗ trợ. Chưa Agent nào nâng cấp thật (ticket 10). Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.3 và 9.5. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026 (v1.56).** Theo ticket 10 của Phase 6: Agent giả lập tự tải, cài và lên phiên bản đích, hỏi Agent Management trước khi tải và trước khi cài; trang Máy hiện từng trạng thái. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.5. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -344,7 +346,7 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 
 ### 9.5 Nâng cấp Agent
 
-**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, bước 2 và bước 3. Agent Management giữ danh mục các phiên bản đang có trong kho; Administrator xoá được một phiên bản khi Agent Management xác nhận không nhóm nào lấy nó làm đích. Bước 4 đã có, trừ phần xác nhận hạ phiên bản: đặt đích thấp hơn bản đang chạy thì Máy giữ nguyên bản cao hơn. Bước 5 và 6 đã gửi được mục này tới Agent đã khai hỗ trợ; Agent giả lập chưa khai, nên các Máy của lab đang hiện "Agent chưa hỗ trợ". Đường tải ở bước 7 đã chạy với kho thật: Agent Gateway đọc thẳng kho gói, Agent giả lập kiểm chữ ký số và mã băm rồi tải tiếp khi đứt; chưa hỏi trước khi tải và chưa giới hạn số lượt. Gỡ khoá công khai thì gói chỉ ký bằng khoá đó không tải được nữa. Phần còn lại của bước 4 và bước 7–12 mới có thiết kế ở [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md), chưa có mã.
+**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, bước 2 và bước 3. Agent Management giữ danh mục các phiên bản đang có trong kho; Administrator xoá được một phiên bản khi Agent Management xác nhận không nhóm nào lấy nó làm đích. Bước 4 đã có, trừ phần xác nhận hạ phiên bản: đặt đích thấp hơn bản đang chạy thì Máy giữ nguyên bản cao hơn. Đã có bước 5 và 6. Bước 7–9 và 11 đã chạy với Agent giả lập: chờ ngẫu nhiên, hỏi trước khi tải và trước khi cài, tải tiếp khi đứt, kiểm chữ ký số và mã băm, cài vào ngăn trống rồi mở phiên bằng bản mới; trang Máy hiện từng trạng thái. Chưa giới hạn số lượt tải ở bước 7. Gỡ khoá công khai thì gói chỉ ký bằng khoá đó không tải được nữa. Chưa có mã: xác nhận hạ phiên bản, quay về bản cũ (bước 10) và tự ngừng (bước 12); thiết kế ở [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md). Trước khi có bước 10, một bản không khởi động được sẽ làm Máy đứng ở "Chờ khởi động lại".
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

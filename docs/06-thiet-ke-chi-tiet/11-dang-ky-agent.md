@@ -48,6 +48,8 @@
 
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), theo [LLD 9.3](09-03-gui-xuong-agent.md), giữ nguyên như mã đang chạy: hai điểm của dòng ticket 21 và 22 của Phase 4 ở trên, về token của nhóm đã xoá và về lỗi token khi Máy cũng vừa chuyển nhóm. Dòng này giải quyết phần "chờ người dùng xem ở PR Đợt 2" của dòng đó. Sửa theo: tài liệu này. Chưa sửa theo: không có thêm; bản bổ sung Phase 1 vẫn như dòng đó đã nêu.
 
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6, theo [06.21 mục 12.2 và 12.3](21-nang-cap-agent.md#122-gateway-với-agent-management-agent_managementproto) (tự duyệt, 30/12/2026). (1) `OpenSession` nhận `upgrade` và `reads_upgrade`, trả `accepts_upgrade_report`. (2) `Machine` có `upgrade`, `ListMachines` lọc được theo `upgrade_state`. Sửa theo: hai khối Protobuf. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:

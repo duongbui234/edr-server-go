@@ -2,13 +2,15 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.55, mục 9.5, 11.2, 11.3, 11.6, 16 |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 và 10 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.56, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.52, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
 
 **Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào ở mục 1. (1) Đã có mã: migration ở mục 14, đặt đích và kế thừa (mục 4, 6), trạng thái suy ra được khi chưa có báo cáo, `ListAgentVersions`, `RetirePackage` và `SyncPackages` đọc bảng đích, mục **Phiên bản Agent đích** ở trang Nhóm. Sửa theo: Trạng thái. (2) Khối proto của `agent_upgrade.proto` tách làm hai: khối đầu là phần đã có mã và được `make proto-sync` so, khối sau chờ ticket 10, 12 và 13. Sửa theo: mục 12.3. (3) Còn thiếu trong thiết kế: dời nhóm đổi được đích mà hộp xác nhận không nói số Máy sẽ nâng cấp. Sửa theo: việc mở 5. Chưa sửa theo: mục 6.2.
+
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: báo tiến độ (mục 7), Agent giả lập tự lên bản mới (mục 8.1–8.3, 8.5), trang Máy (mục 15). Sửa theo: Trạng thái, mục 12.3. (2) Dời nhóm trả số Máy sẽ nâng cấp ở hộp xác nhận và kiểm toán; dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục 6.2, việc mở 5. (3) Gateway xử lý `UpgradeReport` lần lượt, không giữ báo cáo chờ. Sửa theo: mục 12.2. (4) Ghi rõ hai số đo đếm gì, thêm một số đo của Gateway và một biến của `agent-sim`. Sửa theo: mục 17. (5) Ghi rõ những chỗ thiết kế chưa nói của `agent-sim`, và phần chốt ngăn còn thiếu tới ticket 12. Sửa theo: mục 8.5. (6) "Chờ khởi động lại" chỉ kéo dài khoảng 0,2 giây nên bài thử đọc nó ở tích hợp, không ở `lab-smoke`. Sửa theo: mục 18 ca 9, 11, 12. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -260,6 +262,8 @@ Bản xem trước trả thêm, tính trên Máy hiện hành của mọi nhóm 
 | Tổng số Máy | Mọi Máy hiện hành của các nhóm đó, kể cả Máy chưa mở phiên lần nào; trang gửi lại số này khi xác nhận hạ |
 | Lượng tải ước tính | Cỡ gói nhân với số Máy sẽ nâng, cộng số sẽ hạ khi có xác nhận |
 
+**Dời nhóm** cũng trả các số này, đếm trên Máy của mọi nhóm có đích đổi; các nhóm đó có thể nhận những đích khác nhau. Không nhóm nào đổi đích thì vắng cả phần này. Hộp xác nhận ghi số Máy sẽ nâng, và dòng kiểm toán của lần dời ghi số Máy sẽ nâng và số Máy có bản cao hơn đích. **Đã chốt** (tự duyệt, 30/12/2026).
+
 ### 6.3 Quay về phiên bản policy cũ
 
 Quay về là một lần đặt đích, nên kiểm như mục 6.1 bước 2 và 3, gồm cả luật "không đổi thì không kiểm". Ba điểm riêng:
@@ -438,7 +442,18 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 - Phiên bản đọc từ ngăn đang dùng; ngăn đầu tiên lấy từ `EDR_AGENT_SIM_VERSION`, mặc định `1.0.0`, thay hằng số `0.0.0-sim`.
 - Ngăn là hai thư mục cạnh hàng đợi. `active` và sổ chạy thử như mục 8.1.
 - "Khởi động lại" là đóng phiên, bỏ mọi trạng thái trong bộ nhớ rồi nạp lại từ đĩa, trong cùng tiến trình. Phần đóng vai bộ khởi động chạy trước, chỉ đọc và ghi hai tệp đó.
-- Gói lab chứa `behavior.json`: `ok`; `crash` (tắt mỗi lần khởi động); `hang` (không bao giờ báo đã đọc xong); `late_crash` (tắt mỗi lần, một phút sau `HelloResult`); `silent` (chuyển ngăn xong thì không nối lại); `late_silent` (một phút sau `HelloResult` thì bỏ phiên và không nối lại, tiến trình vẫn sống); `no_upgrade` (chạy tốt nhưng không khai mục 5). Nhờ vậy bản lỗi là một gói ký thật, không phải công tắc trong `agent-sim`.
+- Gói lab chứa `behavior.json`: `ok`; `crash` (tắt mỗi lần khởi động); `hang` (không bao giờ báo đã đọc xong); `late_crash` (tắt mỗi lần, một phút sau `HelloResult`); `silent` (chuyển ngăn xong thì không nối lại); `late_silent` (một phút sau `HelloResult` thì bỏ phiên và không nối lại, tiến trình vẫn sống); `no_upgrade` (chạy tốt nhưng không khai mục 5). Nhờ vậy bản lỗi là một gói ký thật, không phải công tắc trong `agent-sim`. Gói không có tệp này thì chạy như `ok`. Trường `version` tuỳ chọn là phiên bản chương trình tự khai, cho ca gói dán nhầm số (ca 19b).
+
+**Đã chốt** (tự duyệt, 30/12/2026), những chỗ mục 8.1–8.3 chưa nói:
+
+- Mọi tệp của mục 8.1, hai ngăn và phần đã tải nằm trong thư mục `<tệp trạng thái>-upgrade`, nên nhiều Máy giả lập dùng chung một volume mà không lẫn nhau. Gỡ Agent thì xoá thư mục này trước tệp trạng thái. Lệnh `upgrade-state` in ngăn đang dùng và việc đang dở.
+- Bị từ chối thì việc trong tệp tiến độ về `WAITING`; không có trả lời thì giữ nguyên, vì server có thể đã ghi. Chờ để hỏi lại (mục 7.1) không phải là lỡ giờ bắt đầu, nên không chọn giờ mới. Lỡ giờ thì chọn lại trong khoảng ngắn hơn giữa 5 phút và `jitter_seconds`.
+- Đang tải mà phiên đứt thì lượt tải dừng theo. Phiên sau Agent hỏi lại rồi tải tiếp phần còn thiếu.
+- Giấy phép cài hết hạn mà chưa chuyển ngăn thì không tính là một lần cài dở.
+- Tệp tiến độ hỏng thì bắt đầu lại như Máy chưa từng nhận đích; server xử lý ca này ở mục 7.3. Ghi tệp không được thì giữ kết luận `STORAGE` trong bộ nhớ, xoá phần đã tải, và thử ghi lại mỗi phút.
+- Chương trình tự tắt (`crash`, `late_crash`) thì lệnh `session` thoát với mã 3. Bật lại là việc của bên gọi, như bộ quản lý dịch vụ trên Máy thật.
+
+**Phần chốt ngăn còn thiếu tới ticket 12.** Hiện bản mới được chốt ngay khi đúng phiên bản, đã nhận `HelloResult`, và đã báo áp một `AgentVersionV1` nhận trong chính lần chạy đó (hoặc server không nhận báo cáo). Chưa có 10 phút chạy thử (Đ10), chưa đếm dấu hiệu hỏng và chưa quay về bản cũ: gói dán nhầm số và gói `no_upgrade` đứng yên ở trạng thái chạy thử, gói `crash`, `hang` và `silent` nằm lại ở ngăn mới. Khuôn trên đĩa đã đủ trường cho các phần đó.
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
@@ -766,7 +781,7 @@ message UpgradeAck {
   bool accepts_upgrade_report = 6; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không nâng cấp.
 ```
 
-Gateway chỉ chuyển tiếp: mỗi phiên một báo cáo đang chờ, báo cáo mới thay báo cáo chưa gửi; tối đa 60 báo cáo mỗi phút mỗi Agent, quá thì bỏ và tăng số đo. Lỗi từ Agent Management thì không trả `UpgradeAck`, không đóng phiên.
+Gateway chỉ chuyển tiếp, lần lượt từng báo cáo trong vòng đọc của phiên như `PolicyReport`: nó đợi Agent Management trả lời rồi mới đọc frame kế tiếp. Agent chỉ có một tin chờ trả lời nên không cần giữ hay thay báo cáo nào. **Đã chốt** (tự duyệt, 30/12/2026). Tối đa 60 báo cáo mỗi phút mỗi Agent, quá thì bỏ và tăng số đo. Lỗi từ Agent Management thì không trả `UpgradeAck`, không đóng phiên.
 
 ### 12.3 Dịch vụ mới: `agent_upgrade.proto`
 
@@ -1271,16 +1286,18 @@ Những gì mất không lấy lại được: không có dữ liệu sự kiệ
 | `EDR_AGENT_MANAGEMENT_UPGRADE_JITTER` | `30m` | Khoảng chờ ngẫu nhiên, 0 tới 24 giờ; ngoài khoảng thì không khởi động. Lab đặt `5s`. Đổi thì lần khởi động kế tiếp ghi lại nội dung của mọi nhóm, giữ nguyên `decided_at` |
 | `EDR_AGENT_GATEWAY_MAX_DOWNLOADS` | `32` | Số lượt tải cùng lúc của một Gateway; phải dương |
 | `EDR_AGENT_SIM_VERSION` | `1.0.0` | Phiên bản của ngăn đầu tiên |
+| `EDR_AGENT_SIM_SUPPORTS_UPGRADE` | `true` | `false` thì đóng vai Agent chưa biết tự nâng cấp: không khai mục 5, không báo tiến độ |
 
 Các hằng số 5 Máy, 20% và 24 giờ (Q20), 30 phút và 2 giờ im lặng (Q38) là quyết định của người dùng, nên nằm trong mã, không thành biến.
 
 | Số đo | Cần chú ý khi |
 | --- | --- |
-| `edr_agent_management_upgrade_results_total{result}` | `failed` tăng nhanh |
+| `edr_agent_management_upgrade_results_total{result}` | `failed` tăng nhanh. Chỉ đếm kết quả của lần server đã cho phép, như cột `counted` |
 | `edr_agent_management_agent_versions_halted` | Khác 0 |
 | `edr_agent_management_agent_upgrades_locked` | Bằng 1 quá một ngày: chưa ai xem lại đích sau khi khôi phục database (mục 10.1). Bằng 1 khi có dòng khoá chưa mở, hoặc còn dấu khôi phục chưa khoá |
 | `edr_agent_management_upgrade_silence_watch_seconds` | Dưới 1.800 suốt một giờ: chưa tính được Máy im lặng (mục 9.1) |
-| `edr_agent_management_upgrade_reports_ignored_total{reason}` | Tăng đều: Agent và server hiểu khác nhau |
+| `edr_agent_management_upgrade_reports_ignored_total{reason}` | Tăng đều: Agent và server hiểu khác nhau. Chỉ đếm báo cáo sai khuôn; báo cáo đúng khuôn mà bị từ chối thì không |
+| `edr_agent_gateway_upgrade_report_throttled_total` | Tăng: có Agent gửi quá 60 báo cáo mỗi phút (mục 12.2) |
 | `edr_agent_gateway_downloads_running` | Bằng trần liên tục quá một giờ |
 | `edr_agent_gateway_downloads_rejected_total` | Tăng khi `downloads_running` thấp hơn trần: chỗ bị rò |
 
@@ -1306,10 +1323,10 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 6 | Các mảnh nối trong SQL giải mã giống hệt mã hoá một lần, cho mọi tổ hợp có/không đích, xác nhận, thử lại | Go |
 | 7 | Agent chưa khai mục 5: không nhận, "Agent chưa hỗ trợ". Khai mục 5 với phiên bản sai khuôn: như chưa hỗ trợ. Trạng thái policy chung và cờ chậm không đổi trong cả hai ca | Tích hợp |
 | 8 | Xoá gói đang là đích, trực tiếp hoặc do nhóm con kế thừa: `PACKAGE_IN_USE`. Đặt đích và xoá cùng lúc, 200 lượt: đúng một bên thắng | Tích hợp |
-| 9 | KT-05 từ 1.0.0 lên 1.1.0: đủ bốn trạng thái, danh tính và `queue_epoch` không đổi, không mất hay trùng sự kiện | `lab-smoke` |
+| 9 | KT-05 từ 1.0.0 lên 1.1.0: đủ bốn trạng thái, danh tính và `queue_epoch` không đổi, không mất hay trùng sự kiện | `lab-smoke`; "Chờ khởi động lại" trên trang Máy: tích hợp, `agent-sim` |
 | 10 | Gửi lại policy, đứt phiên, khởi động lại Agent Management ở từng trạng thái: tiến độ không lùi, giờ bắt đầu không đổi | Go, `agent-sim` |
-| 11 | Đứt mạng và giết Gateway giữa lúc tải: tải tiếp bằng `Range`, mã băm đúng | `lab-smoke` |
-| 12 | Tráo một tệp trong kho: `package_invalid`, bản đang chạy còn nguyên. Gói được ký thêm một chữ ký số sau khi đặt đích: Agent vẫn nhận. Chỗ trống không đủ cho gói và cho hàng đợi gửi, hoặc đĩa đầy lúc ghi tệp tiến độ: `storage`, phần đã tải bị xoá, sự kiện vẫn vào hàng đợi, không tự thử lại | `lab-smoke`, Go |
+| 11 | Đứt mạng và giết Gateway giữa lúc tải: tải tiếp bằng `Range`, mã băm đúng | `lab-smoke`; giết Gateway: thêm tích hợp, `agent-sim` |
+| 12 | Tráo một tệp trong kho: `package_invalid`, bản đang chạy còn nguyên. Gói được ký thêm một chữ ký số sau khi đặt đích: Agent vẫn nhận. Chỗ trống không đủ cho gói và cho hàng đợi gửi, hoặc đĩa đầy lúc ghi tệp tiến độ: `storage`, phần đã tải bị xoá, sự kiện vẫn vào hàng đợi, không tự thử lại | `lab-smoke`, tích hợp, Go |
 | 13 | Mất `UpgradeAck`; Gateway trả lời chậm hơn 30 giây; `proceed = false` rồi true (Đ2) | Go, đồng hồ giả |
 | 14 | Mỗi dòng của bảng mục 7.2, gồm báo cáo có `retry_at` cũ, xin tải khi dòng là `failed`, khi lỗi vì im lặng còn `counted` và đã mất `counted`, xin mà bị từ chối thì dòng về `waiting` | Go, bảng ca |
 | 14b | Mọi cặp (trạng thái đang có, báo cáo) của mục 7.2 ghi được vào PostgreSQL thật, không vi phạm ràng buộc nào; ép một lỗi lớp 23 trong phần nâng cấp của `OpenSession`: phiên vẫn mở | Tích hợp |
@@ -1404,7 +1421,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 | 2 | Khôi phục database về lúc đích còn **cao hơn** thì Máy lên lại bản vừa bị hạ. Có cần khoá mọi việc nâng cấp sau khôi phục cho tới khi Administrator xác nhận không | **Đã chốt** (người dùng, 30/12/2026, Q37): có khoá, thiết kế ở mục 10.1 | Người dùng | Ticket 13 |
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
-| 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. Đề xuất của người viết, chưa chốt: dời nhóm trả `impact.upgrade` như quay về phiên bản | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
+| 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. **Đã chốt** (tự duyệt, 30/12/2026, ticket 10): dời nhóm trả `impact.upgrade` như quay về phiên bản (mục 6.2) | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
 
 ## 22. Kiểm tra bản nháp
 

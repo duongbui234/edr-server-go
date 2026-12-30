@@ -68,6 +68,8 @@
 
 **Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào. `POLICY_SECTION_AGENT_VERSION = 5` và `AgentVersionV1` đã vào khối proto lab theo [06.21 mục 12.1](21-nang-cap-agent.md#121-với-agent-uplinkproto). Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: `UpgradeReport`, `UpgradeAck`, `Hello.upgrade` và `HelloResult.accepts_upgrade_report`, ở ticket 10 của Phase 6.
 
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6, không đổi quyết định nào. `UpgradeReport`, `UpgradeAck`, `UpgradeStatus`, `Hello.upgrade` và `HelloResult.accepts_upgrade_report` đã vào khối proto lab theo [06.21 mục 12.1](21-nang-cap-agent.md#121-với-agent-uplinkproto); dải `reserved` của `AgentFrame` và `GatewayFrame` thu lại tương ứng. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên và của dòng ticket 08. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
