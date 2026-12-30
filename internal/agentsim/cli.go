@@ -425,7 +425,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // lại từ đĩa. Danh tính, hàng đợi và mốc đã Ack nằm ngoài hai ngăn nên giữ nguyên. Các lệnh khác khai phiên bản của ngăn đang
 // dùng nhưng không tự nâng cấp.
 //
-// Mỗi lần chương trình bắt đầu, mỗi lần hỏi server và mỗi lượt tải in một dòng:
+// Mỗi lần chương trình bắt đầu, mỗi lần hỏi server và mỗi lượt tải in một dòng. Tin đang chờ gửi mà Hello kể thay (như bản đã
+// lỗi, sau khi khởi động lại) cũng in một dòng upgrade, với answer=none:
 //
 //	program version=1.0.0 slot=a trial=false
 //	upgrade version=1.1.0 state=waiting|downloading|restarting|failed|held failure=none|package_invalid|storage|install|start answer=proceed|refused|none detail="…"

@@ -53,7 +53,7 @@ type UpgradeSupport struct {
 	FreeBytes func(dir string) (int64, error)
 	// Step được gọi ở từng mốc của lần cài. Lỗi của nó dừng Agent ngay tại đó, như Máy mất điện.
 	Step func(UpgradeStep) error
-	// OnUpgrade nhận từng lần hỏi server và từng lượt tải, để in ra ngoài.
+	// OnUpgrade nhận từng lần hỏi server, từng lượt tải và tin Hello kể thay tin đang chờ gửi, để in ra ngoài.
 	OnUpgrade func(UpgradeEvent)
 
 	// fetch thay FetchPackage trong bài thử; nil thì tải thật.
@@ -327,6 +327,9 @@ func (u *upgrader) hello() *uplinkv1.UpgradeStatus {
 }
 
 // opened nối phiên vừa mở vào. Chạy trên goroutine đọc frame, trước mọi frame tới sau HelloResult.
+//
+// Tin đang chờ gửi mà Hello vừa kể thay thì không gửi nữa, nhưng vẫn thành một sự kiện với answer=none. Sau khi khởi động lại,
+// đó là dấu duy nhất bên ngoài thấy được rằng Agent còn nhớ bản đã lỗi và đã báo lại server.
 func (u *upgrader) opened(link *upgradeLink, hello *uplinkv1.HelloResult) {
 	u.mu.Lock()
 	u.link = nil
@@ -336,11 +339,21 @@ func (u *upgrader) opened(link *upgradeLink, hello *uplinkv1.HelloResult) {
 	u.restart() // Phiên mới thì hỏi lại từ đầu, kể cả khi đang tải dở. Phần đã tải còn trên đĩa.
 	u.askNow()
 	// Hello đã kể việc gần nhất, và server tự đưa mọi việc không được kể về "Đang chờ".
+	var told *uplinkv1.UpgradeStatus // Tin trong hàng đợi mà Hello đã kể thay; nil khi không có.
 	u.notices = slices.DeleteFunc(u.notices, func(status *uplinkv1.UpgradeStatus) bool {
-		return status.GetState() == uplinkv1.UpgradeState_UPGRADE_STATE_WAITING ||
-			(status.GetVersion() == u.inHello.GetVersion() && status.GetState() == u.inHello.GetState())
+		if status.GetVersion() == u.inHello.GetVersion() && status.GetState() == u.inHello.GetState() {
+			told = status
+			return true
+		}
+		return status.GetState() == uplinkv1.UpgradeState_UPGRADE_STATE_WAITING
 	})
 	u.mu.Unlock()
+	if told != nil {
+		// Gọi ngoài mu, vì nơi nhận có thể ghi ra ngoài. Hello không có câu trả lời riêng nên answer là none.
+		u.event(UpgradeEvent{
+			Version: told.GetVersion(), State: told.GetState(), Failure: told.GetFailure(), Detail: string(told.GetDetail()), Answer: answerNone,
+		})
+	}
 	u.wake()
 }
 

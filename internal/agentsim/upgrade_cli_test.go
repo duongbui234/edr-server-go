@@ -287,10 +287,15 @@ func TestSessionCommandRollsBackACrashingPackage(t *testing.T) {
 		require.Equal(t, "restarting", state.Task.State)
 	}
 	c.withState(func(st *State) { enqueueRecords(t, st, 3) })
+	// Lab đọc dòng này để biết bản cũ có kể lại bản lỗi sau mỗi lần khởi động: tin đó đi trong Hello, không gửi riêng.
+	reported := "upgrade version=1.1.0 state=failed failure=start answer=none "
 	for range 2 {
 		session := c.startSession()
 		session.await("program version=1.0.0 slot=a trial=false")
-		session.await("session agent_id=" + c.agentID)
+		// Hai dòng in từ hai goroutine nên không cố định dòng nào tới trước.
+		for len(session.starting("session agent_id="+c.agentID)) == 0 || len(session.starting(reported)) == 0 {
+			session.await("")
+		}
 		session.finish()
 		c.requireStartFailed(signUnclean)
 	}
