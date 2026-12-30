@@ -54,6 +54,7 @@ const contentTargetJoin = `
 //   - cs:            Status gần nhất của Máy;
 //   - cref:          lần phát hành đem ra so; NULL khi chưa phát hành bản nào;
 //   - cl:            lần nạp cref bị lỗi của Máy này; NULL khi không lỗi;
+//   - clag:          có dòng khi bản và dấu Máy đang chạy còn một lệnh rút chưa làm theo;
 //   - cstate.state:  một trong contract.ContentStates;
 //   - clate.overdue: quá 3 ngày chưa lên bản để so.
 const contentStateJoin = `
@@ -62,16 +63,29 @@ const contentStateJoin = `
 	-- Bản để so: bản đang phát hành; nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó. Không có bản trước thì vẫn so với nó.
 	LEFT JOIN content_release cref ON cref.release_id = CASE WHEN cre.paused_at IS NOT NULL AND cpr.release_id IS NOT NULL THEN cpr.release_id ELSE cre.release_id END
 	LEFT JOIN content_load cl ON cl.release_id = cref.release_id AND cl.agent_id = a.agent_id AND cl.state = 'failed' -- Kể cả lỗi mang dấu trước: Máy đã chết vì bản này thì không thử lại chỉ vì có dấu mới.
+	LEFT JOIN (
+		-- Các cặp (bản, dấu) đang chạy mà còn một lệnh rút chưa làm theo. Phép nối này không phụ thuộc dòng ngoài nên chạy một lần cho
+		-- cả câu; đặt EXISTS vào CASE bên dưới thì nó chạy lại cho từng Máy, và hàng nghìn lần phát hành làm mỗi câu đếm mất nhiều giây.
+		WITH creleases AS MATERIALIZED ( -- Gộp theo mức rút: chỉ dấu mới nhất của mỗi mức quyết định kết quả.
+			SELECT string_to_array(withdraw_above, '.')::int[] AS above, max(withdraw_mark) AS mark
+			FROM content_release WHERE withdraw_mark IS NOT NULL GROUP BY 1
+		), crunning AS MATERIALIZED ( -- Vài chục cặp khác nhau trên cả đội. Máy chưa có bộ nhận diện thì không có gì để rút.
+			SELECT DISTINCT content_version, COALESCE(content_mark, 0) AS mark, string_to_array(content_version, '.')::int[] AS version
+			FROM agent_status_report WHERE content_version <> ''
+		)
+		SELECT v.content_version, v.mark, true AS withdrawn FROM crunning v
+		WHERE EXISTS (SELECT 1 FROM creleases r WHERE r.mark > v.mark AND (r.above IS NULL OR v.version > r.above))
+	) clag ON clag.content_version = cs.content_version AND clag.mark = COALESCE(cs.content_mark, 0)
 	CROSS JOIN LATERAL (SELECT CASE
 		WHEN cref.release_id IS NULL THEN 'none'
 		WHEN cs.content_version IS NULL THEN CASE WHEN cap.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
 		WHEN cs.content_version = cref.version THEN 'current'
 		-- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
-		WHEN EXISTS (SELECT 1 FROM content_release w WHERE w.withdraw_mark > COALESCE(cs.content_mark, 0) AND cs.content_version <> ''
-			AND (w.withdraw_above IS NULL OR string_to_array(cs.content_version, '.')::int[] > string_to_array(w.withdraw_above, '.')::int[])) THEN 'withdrawn'
+		WHEN clag.withdrawn THEN 'withdrawn'
 		WHEN cl.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
 		WHEN cs.content_version = '' OR string_to_array(cs.content_version, '.')::int[] < string_to_array(cref.version, '.')::int[] THEN 'behind'
 		ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
+		OFFSET 0 -- Rào: không có nó, PostgreSQL chép cả biểu thức vào mọi chỗ đọc cstate.state và tính lại từng chỗ.
 	) AS cstate
 	CROSS JOIN LATERAL (SELECT cstate.state IN ('behind', 'withdrawn', 'failed')
 		AND cref.paused_at IS NULL -- Bản để so đang tạm dừng: server không cho Máy lên, nên không chê Máy.

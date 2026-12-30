@@ -2990,20 +2990,32 @@ Mọi mốc nằm ở tương lai đều được kéo về, gồm cả lúc b�
 
 ```sql
 -- Nối tiếp sau phép nối của mục 23.2. $1: giờ PostgreSQL. Định nghĩa duy nhất của "bộ nhận diện của Máy này ra sao".
-LEFT JOIN agent_status_report s ON s.agent_id = a.agent_id
-LEFT JOIN agent_policy ap ON ap.agent_id = a.agent_id AND ap.section = 'content'
+-- Bí danh có chữ c đứng đầu: câu của trang Máy đã dùng s cho phiên.
+LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id -- Bản Máy đang chạy, theo Status gần nhất.
+LEFT JOIN agent_policy cp ON cp.agent_id = a.agent_id AND cp.section = 'content' -- Agent có hỗ trợ mục này không.
 -- Bản để so: bản đang phát hành; nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó. Không có bản trước thì vẫn so với nó.
 LEFT JOIN content_release ref ON ref.release_id = CASE WHEN re.paused_at IS NOT NULL AND pr.release_id IS NOT NULL THEN pr.release_id ELSE re.release_id END
-LEFT JOIN content_load l ON l.release_id = ref.release_id AND l.agent_id = a.agent_id AND l.state = 'failed' -- Kể cả lỗi mang dấu trước: Máy đã chết vì bản này thì không thử lại chỉ vì có dấu mới.
+LEFT JOIN content_load cl ON cl.release_id = ref.release_id AND cl.agent_id = a.agent_id AND cl.state = 'failed' -- Kể cả lỗi mang dấu trước: Máy đã chết vì bản này thì không thử lại chỉ vì có dấu mới.
+LEFT JOIN ( -- Các cặp (bản, dấu) đang chạy còn một lệnh rút chưa làm theo. Tính một lần cho cả câu, không lại cho từng Máy.
+  WITH releases AS MATERIALIZED ( -- Gộp theo mức rút: chỉ dấu mới nhất của mỗi mức quyết định kết quả.
+    SELECT string_to_array(withdraw_above, '.')::int[] AS above, max(withdraw_mark) AS mark
+    FROM content_release WHERE withdraw_mark IS NOT NULL GROUP BY 1
+  ), running AS MATERIALIZED (
+    SELECT DISTINCT content_version, COALESCE(content_mark, 0) AS mark, string_to_array(content_version, '.')::int[] AS version
+    FROM agent_status_report WHERE content_version <> '' -- Máy chưa có bộ nhận diện thì không có gì để rút.
+  )
+  SELECT v.content_version, v.mark, true AS withdrawn FROM running v
+  WHERE EXISTS (SELECT 1 FROM releases r WHERE r.mark > v.mark AND (r.above IS NULL OR v.version > r.above))
+) lag ON lag.content_version = cs.content_version AND lag.mark = COALESCE(cs.content_mark, 0)
 CROSS JOIN LATERAL (SELECT CASE
   WHEN ref.release_id IS NULL THEN 'none' -- Chưa phát hành bản nào: không áp dụng.
-  WHEN s.content_version IS NULL THEN CASE WHEN ap.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
-  WHEN s.content_version = ref.version THEN 'current'
-  WHEN EXISTS (SELECT 1 FROM content_release w WHERE w.withdraw_mark > COALESCE(s.content_mark, 0) AND s.content_version <> ''
-               AND (w.withdraw_above IS NULL OR string_to_array(s.content_version, '.')::int[] > string_to_array(w.withdraw_above, '.')::int[])) THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
-  WHEN l.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
-  WHEN s.content_version = '' OR string_to_array(s.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
+  WHEN cs.content_version IS NULL THEN CASE WHEN cp.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
+  WHEN cs.content_version = ref.version THEN 'current'
+  WHEN lag.withdrawn THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
+  WHEN cl.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
+  WHEN cs.content_version = '' OR string_to_array(cs.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
   ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
+  OFFSET 0 -- Rào: không có nó, PostgreSQL chép cả biểu thức vào mọi chỗ đọc content.state và tính lại từng chỗ.
 ) AS content
 CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
   AND ref.paused_at IS NULL -- Bản để so đang tạm dừng: server không cho Máy lên, nên không chê Máy.

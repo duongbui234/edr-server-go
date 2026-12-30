@@ -620,6 +620,18 @@ func TestContentQueriesAtTenThousandMachines(t *testing.T) {
 		agents[0].say(runs(target.GetVersion(), target.GetMark()))
 	}
 	t.Logf("một Status qua Redpanda: %s", time.Since(begin)/20)
+	// Ca xấu cho phép tìm lệnh rút: gần hai nghìn lệnh và không lệnh nào trúng Máy nào, nên không lệnh nào cho dừng sớm.
+	l.exec(`UPDATE content_release SET withdraw_above = '1.2.0' WHERE withdraw_mark IS NOT NULL`)
+	l.exec(`INSERT INTO content_release (version, manifest_sha256, origin, stage, first_mark, mark, content, started_at, started_by, started_by_name,
+	                                     released_at, effective_from, bad_at, withdraw_mark, withdraw_above, ended_at, ended_reason)
+	        SELECT '0.' || n || '.0', sha256('x'), 'release', 'ended', n, n, '', now() - interval '1 year', gen_random_uuid(), 'lan',
+	               now(), now(), now(), n, '1.2.0', now(), 'dropped' FROM generate_series(1000, 2700) AS n`)
+	l.exec(`ANALYZE content_release`)
+	timed("đếm Máy, 1900 lệnh rút không trúng ai", agentmanagement.NewContentCounter(l.runtime, nil, l.metrics).Count)
+	timed("danh sách Máy lọc bản cũ, 1900 lệnh rút", func(ctx context.Context) error {
+		_, err := l.admin.ListMachines(ctx, &am.ListMachinesRequest{Actor: reader, Limit: 100, ContentState: contract.ContentBehind})
+		return err
+	})
 	timed("phát hành ngay", func(ctx context.Context) error {
 		_, err := l.content.ReleaseContentNow(ctx, &am.ReleaseContentNowRequest{Actor: commandActor("administrator"), Version: "1.2.0",
 			Revision: l.rollout().GetRevision(), Reason: releaseReason})
