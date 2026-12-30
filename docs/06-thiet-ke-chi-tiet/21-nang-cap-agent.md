@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09, 10, 11, 12 và 13 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 tới 14 (mục 20); hai ca ghi `lab-smoke` của ticket 14 chưa có trong script (việc mở 7). Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.59, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -19,6 +19,8 @@
 **Thay đổi 30/12/2026** Ticket 12 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: chạy thử và quay về bản cũ ở Agent giả lập (mục 8.4), tính Máy im lặng (mục 9.1), Thử lại (mục 9.4), và phần của `command restored` đưa tiến độ về "Đang chờ" (mục 10). Sửa theo: Trạng thái, mục 12.3. (2) Ghi rõ những chỗ bảng dấu hiệu chưa nói. Sửa theo: mục 8.4. (3) `agent-sim` có biến rút ngắn thời gian chạy thử; đoạn "Phần chốt ngăn còn thiếu tới ticket 12" đã làm xong nên bỏ. Sửa theo: mục 8.5, 17. (4) Vòng quét coi đồng hồ PostgreSQL nhảy lùi cũng là một vòng sai, có hạn 30 giây, và đếm số đo theo dòng vừa đổi. Sửa theo: mục 9.1. (5) Nói rõ lúc nào Thử lại được nhận, mã trả về, và nút gửi thẳng không hỏi lại. Sửa theo: mục 9.4, 12.4, 15. (6) Việc dọn ở mục 9.5 chưa có ticket nào nhận. Sửa theo: việc mở 6. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: tự ngừng và cảnh báo (mục 9.2), Cho chạy tiếp (mục 9.3), danh sách Máy lỗi, khoá và mở khoá sau khôi phục (mục 4.2, 10.1), dọn mỗi ngày (mục 9.5), phần phiên bản của trang Gói cập nhật cùng dải và hộp mở khoá (mục 15), hai chỗ mở khoá của `lab-smoke`. Khối proto ở mục 12.3 gộp làm một, được `make proto-sync` so trọn. Sửa theo: Trạng thái, mục 9, 12.3, 20, việc mở 6; tuyến REST ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và OpenAPI nháp, giải quyết phần "Chưa sửa theo" của dòng đầu tiên. (2) `command restored` xoá luôn dấu xác nhận hạ, vì việc đó nằm trong cùng giao dịch với việc khoá (mục 10); ticket 14 chỉ còn bài thử với dấu do server ghi thật. Sửa theo: mục 20. (3) Đồng hồ 30 phút của mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, vì các việc đó không nói gì về chuyện Máy có vào được server không. Sửa theo: mục 9. (4) Còn một dấu khôi phục chưa khoá thì trang không hiện khoá nào và `UnlockAgentUpgrades` trả `UPGRADES_NOT_LOCKED`, kể cả khi bản sao có sẵn một dòng khoá chưa mở: `lock_id` của dòng đó sắp được thay. Sửa theo: mục 10.1. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 14 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: dấu xác nhận hạ khi lưu và khi quay về (mục 6), sửa mốc ở tương lai (mục 10), hộp hạ phiên bản và nút **Hạ các Máy này** (mục 15). Sửa theo: Trạng thái, mục 9. (2) Ghi rõ những chỗ thiết kế chưa nói: xác nhận cần chính yêu cầu nêu phiên bản và không được ở dưới ổ khoá; một lần lưu vừa khoá vừa xác nhận thì dấu tới cả nhóm vừa mất thiết đặt riêng; bản xem trước đếm cả khi đích không đổi; lỗi của việc sửa mốc không đếm lại 30 phút; Máy chưa có `group_changed_at` thì xét `enrolled_at`; nút và ô chọn trên trang. Sửa theo: mục 6.1, 6.2, 9, 10, 15. (3) Ca 29 và ca đầu của ca 31 kiểm bằng test tích hợp, chưa có trong `lab-smoke`. Sửa theo: việc mở 7. Chưa sửa theo: mục 18.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -122,10 +124,10 @@ Không có đích thì Agent không làm gì. Migration không đặt đích cho
 
 Đích đã tính sẵn nằm ở `agent_group_version_target`, một dòng cho mỗi nhóm đang dùng, ghi trong cùng giao dịch với mọi thao tác trên cây nhóm. Hai cột cần nói rõ:
 
-- `decided_at`: lúc nhóm có đích hiện tại, hoặc lúc bỏ đích. NULL là nhóm chưa từng có quyết định nào. Đích đổi vì bất kỳ thao tác nào (lưu, khoá, quay về, dời nhóm) thì ghi `GREATEST(giờ hiện tại, giá trị cũ + 1 ms)`, để đồng hồ vừa lùi cũng không làm quyết định mới trông cũ hơn quyết định trước. Đích không đổi thì giữ giờ cũ, kể cả khi tính lại lúc khởi động.
+- `decided_at`: lúc nhóm có đích hiện tại, hoặc lúc bỏ đích. NULL là nhóm chưa từng có quyết định nào. Đích đổi vì bất kỳ thao tác nào (lưu, khoá, quay về, dời nhóm) thì ghi `GREATEST(giờ hiện tại, giá trị cũ + 1 ms)`, để đồng hồ vừa lùi cũng không làm quyết định mới trông cũ hơn quyết định trước. Lùi quá 5 phút thì giờ cũ bị coi là sai và được kéo về trước khi ghi (mục 10). Đích không đổi thì giữ giờ cũ, kể cả khi tính lại lúc khởi động.
 - `downgrade_confirmed_at`: lúc Administrator xác nhận hạ **về đúng đích này**. Chỉ thao tác lưu hoặc quay về có kèm xác nhận mới ghi nó, cho mọi nhóm lấy đích từ nhóm được lưu; giá trị là số lớn nhất trong giờ hiện tại, `decided_at`, và dấu cũ + 1 ms. Đích đổi mà không kèm xác nhận thì xoá về NULL.
 
-Máy vào nhóm, do chuyển hay do đăng ký, thì `group_changed_at` là `GREATEST(statement_timestamp(), <downgrade_confirmed_at của nhóm đó>)`. Chỉ ghi giờ hiện tại như nay thì chưa đủ: đồng hồ PostgreSQL vừa lùi hai giây là Máy vào sau lần xác nhận lại có mốc sớm hơn nó, và Máy tự hạ khi giờ thật tới nơi.
+Máy chuyển vào nhóm thì `group_changed_at` là `GREATEST(statement_timestamp(), <downgrade_confirmed_at của nhóm đó>)`. Máy đăng ký vào nhóm thì để NULL, vì câu ở mục 4.2 dùng `enrolled_at`; chỉ khi dấu của nhóm muộn hơn `enrolled_at` mới ghi `group_changed_at` bằng dấu đó. Chỉ dùng giờ hiện tại thì chưa đủ: đồng hồ PostgreSQL vừa lùi hai giây là Máy vào sau lần xác nhận lại có mốc sớm hơn nó, và Máy tự hạ khi giờ thật tới nơi.
 
 Mọi thao tác trên cây nhóm, trước khi ghi dòng đích, sửa các mốc nằm quá xa ở tương lai (mục 10, **Đồng hồ**). Không sửa trước thì dấu xác nhận mới lấy giờ theo `decided_at` đang sai.
 
@@ -247,7 +249,7 @@ Mỗi lần ngừng là một dòng mới, nên bảng này cũng là lịch s�
 1. Kiểm khuôn phiên bản và `expected_version` như các mục khác.
 2. Khi thiết đặt là một phiên bản **khác** với thiết đặt đang có, hoặc có `confirm_downgrade`: `SELECT manifest_sha256 FROM package_catalog WHERE kind = 'agent' AND version = $1 FOR SHARE`. Không có dòng nào thì từ chối `AGENT_VERSION_UNAVAILABLE`. Bản xem trước chạy trong giao dịch chỉ đọc nên không có `FOR SHARE`. Phiên bản không đổi thì không kiểm: gói bị khoá không được chặn việc sửa lịch quét hay ổ khoá, và đích đang dùng thì vốn không xoá được.
 3. Phiên bản **khác** với thiết đặt đang có mà đang bị ngừng thì từ chối `AGENT_VERSION_HALTED` (Đ5).
-4. Có `confirm_downgrade` thì thiết đặt phải là một phiên bản, nếu không thì `CONFIRM_DOWNGRADE_NOT_ALLOWED`. Được phép gửi khi đích không đổi: đó là cách xác nhận hạ cho các Máy đang "Cao hơn đích". Vì vậy `changePolicy` không được thoát sớm vì "thiết đặt không đổi" khi có cờ này, cả ở bản xem trước lẫn lúc lưu.
+4. Có `confirm_downgrade` thì chính yêu cầu phải nêu một phiên bản (`agent_version` ở chế độ phiên bản; quay về thì bản được chép phải có), nếu không thì `CONFIRM_DOWNGRADE_NOT_ALLOWED`. Nhóm phía trên đang khoá mục này thì `POLICY_SECTION_LOCKED`: lần xác nhận sẽ không tới Máy nào mà vẫn báo thành công. **Đã chốt** (tự duyệt, 30/12/2026). Được phép gửi khi đích không đổi: đó là cách xác nhận hạ cho các Máy đang "Cao hơn đích". Vì vậy `changePolicy` không được thoát sớm vì "thiết đặt không đổi" khi có cờ này, cả ở bản xem trước lẫn lúc lưu.
    Yêu cầu mang theo `confirm_downgrade_machines`: **tổng** số Máy của các nhóm nhận đích mà trang đã cho xem. Lúc lưu, khoá các nhóm đó bằng `SELECT 1 FROM agent_group WHERE group_id = ANY($1) ORDER BY group_id FOR UPDATE`, câu sau mới đếm; tổng đã lớn hơn thì từ chối `DOWNGRADE_COUNT_CHANGED`, vì có Máy mới vào nhóm mà chưa ai đồng ý cho hạ. Chuyển Máy và đăng ký đều giữ `FOR KEY SHARE` trên nhóm đích (`lockLiveGroup`), nên lần đang dở thì được đếm, còn lần tới sau thì có `group_changed_at` muộn hơn dấu.
    So tổng chứ không so số Máy đang chạy bản cao hơn: Máy vốn ở trong nhóm vừa lên bản cao chính là Máy cần hạ, và so số đó thì không lưu được trong lúc cả nhóm còn đang nâng. Một Máy ra và một Máy vào đúng lúc đó thì tổng không đổi và không bị phát hiện; chấp nhận, vì lần xác nhận là cho cả nhóm.
 5. Thêm một phiên bản policy, ghi dòng ở `agent_group_policy_agent_version`, trỏ `agent_version_rev` tới nó, tính lại đích của các nhóm bên dưới.
@@ -255,7 +257,7 @@ Mỗi lần ngừng là một dòng mới, nên bảng này cũng là lịch s�
 
 Không có xác nhận mà đích thấp hơn bản đang chạy của một số Máy thì lần lưu vẫn thành công. Các Máy đó giữ nguyên và hiện "Cao hơn đích". Console không để người dùng rơi vào đây mà không biết: mục 15.
 
-Khoá và dời nhóm dùng đúng luật của lịch quét, gồm cả việc báo trước các nhóm mất giá trị riêng (`PolicyLoss`). Hai thao tác này không bao giờ mang xác nhận hạ.
+Khoá và dời nhóm dùng đúng luật của lịch quét, gồm cả việc báo trước các nhóm mất giá trị riêng (`PolicyLoss`). Dời nhóm không bao giờ mang xác nhận hạ, và ổ khoá tự nó cũng không: chỉ cờ `confirm_downgrade` mới ghi dấu. Một lần lưu vừa khoá vừa xác nhận thì dấu tới mọi nhóm lấy đích từ nhóm được lưu **sau** lần lưu, gồm nhóm vừa mất thiết đặt riêng vì khoá; các Máy đó nằm trong số trang đã cho xem. **Đã chốt** (tự duyệt, 30/12/2026).
 
 ### 6.2 Số Máy sẽ bị ảnh hưởng
 
@@ -269,6 +271,8 @@ Bản xem trước trả thêm, tính trên Máy hiện hành của mọi nhóm 
 | Agent chưa hỗ trợ | Đã mở phiên, chưa khai mục 5 |
 | Tổng số Máy | Mọi Máy hiện hành của các nhóm đó, kể cả Máy chưa mở phiên lần nào; trang gửi lại số này khi xác nhận hạ |
 | Lượng tải ước tính | Cỡ gói nhân với số Máy sẽ nâng, cộng số sẽ hạ khi có xác nhận |
+
+Bản xem trước của một yêu cầu nêu phiên bản trả các số này cả khi đích không đổi, có hay không có `confirm_downgrade`: hộp **Hạ các Máy này** phải nói số Máy trước khi người dùng đánh dấu.
 
 **Dời nhóm** cũng trả các số này, đếm trên Máy của mọi nhóm có đích đổi; các nhóm đó có thể nhận những đích khác nhau. Không nhóm nào đổi đích thì vắng cả phần này. Hộp xác nhận ghi số Máy sẽ nâng, và dòng kiểm toán của lần dời ghi số Máy sẽ nâng và số Máy có bản cao hơn đích. **Đã chốt** (tự duyệt, 30/12/2026).
 
@@ -477,9 +481,9 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
-Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Việc sửa mốc ở tương lai là của ticket 14, chưa có. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao. Sau bốn việc đó nó cập nhật số đo, và mỗi ngày một lần thì dọn (mục 9.5).
+Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao. Sau bốn việc đó nó cập nhật số đo, và mỗi ngày một lần thì dọn (mục 9.5).
 
-**Đã chốt** (tự duyệt, 30/12/2026): 30 phút ở mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, nên Redpanda dừng cả ngày không làm Máy im lặng thôi bị tính.
+**Đã chốt** (tự duyệt, 30/12/2026): 30 phút ở mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Sửa mốc giờ, tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, nên Redpanda dừng cả ngày không làm Máy im lặng thôi bị tính. Việc sửa mốc lỗi không nói gì về việc Agent có nối được server hay không, và dòng còn mốc ở tương lai thì việc tính im lặng không chọn, tức lệch về phía không ghi Lỗi.
 
 ### 9.1 Máy im lặng
 
@@ -611,7 +615,7 @@ Hạ phiên bản chỉ xảy ra khi **cả hai** bên đồng ý.
 - Dấu nằm ở tương lai thì câu ở mục 4.2 chưa dùng. Mốc nào quá 5 phút ở tương lai thì phải sửa, không để nó tự có hiệu lực khi giờ thật tới nơi. Xét **từng mốc một**, không đợi mốc khác cũng sai:
   - `downgrade_confirmed_at`: xoá;
   - `decided_at`: kéo về hiện tại, **kể cả khi không có dấu xác nhận**. Để nguyên thì lần xác nhận kế tiếp lấy giờ theo nó (mục 4.1), thành một dấu ở tương lai, và vòng quét xoá dấu đó trong 15 giây mà Administrator không biết;
-  - `group_changed_at`: kéo về `GREATEST(giờ hiện tại, dấu còn lại của nhóm)`. Để nguyên thì Máy đó không nhận lần xác nhận nào cho tới khi giờ thật đuổi kịp;
+  - `group_changed_at`: kéo về `GREATEST(giờ hiện tại, dấu còn lại của nhóm)`. Để nguyên thì Máy đó không nhận lần xác nhận nào cho tới khi giờ thật đuổi kịp. Máy đăng ký bởi bản chưa có cột này thì xét `enrolled_at`, vì câu ở mục 4.2 dùng mốc đó thay;
   - `reported_at`, `finished_at`, `changed_at` của `agent_upgrade`: kéo về hiện tại, vì mục 5.2, 7.3 và 9 so chúng với các mốc trên.
 - Việc sửa đó chạy trong giao dịch đang giữ khoá cây nhóm, ở ba nơi: vòng quét (chỉ lấy khoá khi thấy có mốc cần sửa), lần tính lại lúc khởi động, và mọi thao tác trên cây nhóm trước khi ghi. "Giờ hiện tại" ở đây là một giá trị `now()` chung cho cả giao dịch, cắt tới mili giây. Nhờ vậy các mốc từng cùng ở tương lai thì bằng nhau sau khi sửa, và mục 7.3 bước 3 so "muộn hơn" nên không ghi Lỗi oan.
 - Agent không kéo `seen_at` và `used_confirm_at` theo đồng hồ nào cả. Đồng hồ PostgreSQL từng chạy trước một ngày rồi được chỉnh lại thì Máy nào đã thấy mốc đó sẽ không hạ trong một ngày. Cần gấp thì cài tay.
@@ -1267,6 +1271,7 @@ ALTER TABLE agent_group DROP COLUMN agent_version_rev;
 - Trước khi lưu: "19 Máy sẽ nâng cấp lên 1.1.0, tải khoảng 1,8 GB. 1 Máy có Agent chưa hỗ trợ."
 - Có Máy chạy bản cao hơn: hộp riêng "**Đây là hạ phiên bản.** 17 trên 20 Máy đang chạy bản cao hơn 1.0.0", ô chọn "Hạ các Máy này về 1.0.0" để trống sẵn. Server trả `DOWNGRADE_COUNT_CHANGED` thì trang tính lại cả hai số, bỏ chọn ô đó và ghi "Nhóm vừa có thêm Máy, xem lại trước khi hạ". Không chọn mà lưu thì trang nói rõ các Máy đó giữ nguyên.
 - Nhóm có Máy "Cao hơn đích": nút **Hạ các Máy này**, mở cùng hộp đó với đích không đổi. Đích kế thừa từ nhóm cha thì trang chỉ sang nhóm cha, hoặc đặt đích riêng cho nhóm này.
+- **Đã chốt** (tự duyệt, 30/12/2026): đánh dấu ô hạ thì trang tính lại bản xem trước kèm `confirm_downgrade`, để lượng tải gồm cả Máy sẽ hạ. Hộp mở từ nút **Hạ các Máy này** thì nút **Xác nhận hạ** tắt tới khi đánh dấu; nút **Hạ các Máy này** tắt khi biểu mẫu còn phần chưa lưu. Số "Cao hơn đích" trên trang gồm cả nhóm con có đích riêng, còn hộp chỉ đếm các nhóm nhận đích từ nhóm này, nên có thể ít hơn, hoặc nói không Máy nào của nhóm này cần hạ. Hộp quay về một phiên bản policy cũ có cùng ô đó; không đánh dấu vẫn quay về được.
 - Đích không còn trong kho: "Gói 1.0.0 không còn trong kho nên Máy chưa nhận được. Nhập lại gói hoặc chọn bản khác."
 
 **Máy.** Danh sách thêm cột **Nâng cấp** và bộ lọc. Ngăn chi tiết hiện bản đang chạy, đích, trạng thái, giờ đổi gần nhất, lý do lỗi bằng tiếng Việt kèm lời của Agent, và nút **Thử lại** khi `retryable`. Nút gửi thẳng, không có hộp xác nhận: nó chỉ chạm một Máy, và Máy đó tự quay về được. Bị từ chối thì trang nói lý do rồi đọc lại. "Agent chưa hỗ trợ" kèm câu "Cần cài tay bản mới một lần".
@@ -1465,6 +1470,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
 | 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. **Đã chốt** (tự duyệt, 30/12/2026, ticket 10): dời nhóm trả `impact.upgrade` như quay về phiên bản (mục 6.2) | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
 | 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. **Đã chốt** (tự duyệt, 30/12/2026): làm cùng ticket 13, ngay trong vòng quét; đã có mã | Mục 9.5, 20 | Người viết | Ticket 13 |
+| 7 | Mục 18 ghi `lab-smoke` cho ca 29 và ca đầu của ca 31, mà ticket 14 kiểm chúng bằng test tích hợp với PostgreSQL; script chưa có bước hạ phiên bản. Đề xuất của người viết, chưa chốt: thêm bước đó vào lượt diễn tập trên lab của ticket 35 | Mục 18 | Người viết | Ticket 35 |
 
 ## 22. Kiểm tra bản nháp
 

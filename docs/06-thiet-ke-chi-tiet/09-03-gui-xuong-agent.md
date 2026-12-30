@@ -52,6 +52,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 27.3](20-update-service.md#273-khôi-phục-database) và [LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. `command restored` làm thêm hai việc: giữ và tạm dừng việc phát hành bộ nhận diện, và quên các lần tắt lớp bảo vệ chưa cảnh báo. Sửa theo: mục 10.3 bước 4. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 14 của Phase 6, không đổi quyết định nào ở mục 1. (1) Đã có mã xác nhận hạ phiên bản: hai trường mới của lưu và quay về policy, và `group_changed_at` không sớm hơn lần xác nhận của nhóm đích. Sửa theo: mục 22.4, 23.2; dòng này giải quyết phần "Chưa sửa theo" của dòng ticket 09 cùng ngày ở trên. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1511,8 +1513,12 @@ Tối đa 100 Máy một lần, trong một giao dịch. Mỗi Máy gửi `agent
 SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHARE; -- Nhóm đích còn dùng.
 SELECT agent_id FROM agent WHERE agent_id = ANY($1::uuid[]) ORDER BY agent_id FOR NO KEY UPDATE; -- Cùng thứ tự với tạo lệnh.
 SELECT agent_id, machine_id, hostname, group_id, lifecycle FROM agent WHERE agent_id = ANY($1::uuid[]); -- Đọc sau khi đã giữ khoá.
-UPDATE agent SET group_id = $1, group_changed_at = statement_timestamp() WHERE agent_id = ANY($2::uuid[]);
+UPDATE agent SET group_id = $1, group_changed_at = GREATEST(statement_timestamp(), -- Không sớm hơn lần xác nhận hạ của nhóm đích.
+    (SELECT downgrade_confirmed_at FROM agent_group_version_target WHERE group_id = $1))
+  WHERE agent_id = ANY($2::uuid[]);
 ```
+
+Máy vào nhóm sau một lần xác nhận hạ phiên bản không được nhận dấu đó. Chỉ ghi giờ hiện tại thì chưa đủ, vì đồng hồ PostgreSQL có thể vừa lùi ([06.21 mục 4.1](21-nang-cap-agent.md#41-đích-của-nhóm)). Đăng ký vào nhóm chỉ ghi cột này khi dấu của nhóm muộn hơn `enrolled_at`.
 
 | Kết quả từng Máy | Khi nào |
 | --- | --- |
@@ -1801,6 +1807,12 @@ message SaveGroupPolicyRequest {
   PolicyListSetting scan_exclusions = 7; // Vắng là giữ nguyên.
   PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
   AgentVersionSetting agent_version = 9; // Vắng là giữ nguyên.
+  // Xác nhận hạ phiên bản cho mọi nhóm lấy đích từ nhóm này. Chỉ đi cùng agent_version ở mode VERSION, kể cả khi thiết đặt không
+  // đổi; thiếu thì CONFIRM_DOWNGRADE_NOT_ALLOWED. Lưu đích thấp hơn mà không xác nhận thì không Máy nào hạ.
+  bool confirm_downgrade = 10;
+  // Tổng số Máy của các nhóm đó mà người dùng đã thấy ở bản xem trước, tức upgrade.machines. Chỉ xét khi confirm_downgrade và
+  // không dry_run: tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED. Vắng là 0.
+  uint32 confirm_downgrade_machines = 11;
 }
 
 message SaveGroupPolicyResponse {
@@ -1874,8 +1886,12 @@ message RestorePolicyVersionRequest {
   int32 expected_version = 4; // Phiên bản đang xem.
   bool dry_run = 5; // true: chỉ tính ảnh hưởng.
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+  // Như SaveGroupPolicyRequest. Chỉ đi cùng includes_agent_version và một phiên bản cũ có đích là một số phiên bản; dấu
+  // "đã xác nhận hạ" ghi ở phiên bản cũ không được mang theo (06.21 Đ7).
+  bool confirm_downgrade = 7;
   // false (Console bản cũ): giữ nguyên thiết đặt đích hiện tại. true: bên gọi đã cho người dùng xem và quay về cả đích.
   bool includes_agent_version = 8;
+  uint32 confirm_downgrade_machines = 9; // Như SaveGroupPolicyRequest.
 }
 
 message RestorePolicyVersionResponse {
