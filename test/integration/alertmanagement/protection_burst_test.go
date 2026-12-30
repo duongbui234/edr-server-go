@@ -1,6 +1,7 @@
 package alertmanagement_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -89,4 +90,41 @@ func TestProtectionBurstEmailCountsEveryMachineOfTheFirstMessage(t *testing.T) {
 
 	l.apply(t, batch(30))
 	require.EqualValues(t, 200, l.number(t, captured, rule.GetRuleId()), "dòng đã khớp giữ số liệu lúc khớp")
+}
+
+// Đ16 và mục 22.3 của LLD 9.4: cảnh báo lớp bảo vệ không gộp vào cảnh báo "Can thiệp Agent" của cùng Máy trong cùng ngày, và
+// lọc theo bản cài của Máy, là điều liên kết "Cảnh báo của Máy này" ở trang Máy làm, thấy cả hai.
+func TestProtectionAlertStaysApartFromTamperAlert(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	machine := uuid.New()
+	agent := alertcontract.Agent{ID: uuid.New(), GroupID: groupA, Hostname: "KT-05", LastSeen: baseDay}
+	tamperRule := uuid.MustParse("2936248d-3caf-4a03-a53f-209002431695") // Luật "Can thiệp Agent" của Detection engine.
+	// Cảnh báo can thiệp như Detection engine gửi: gộp theo bản cài và loại can thiệp.
+	tamper := newMessage(t, 1, func(m *alertcontract.Message) {
+		entity := fmt.Sprintf(`["%s","disable_protection"]`, agent.ID)
+		m.Source, m.RuleID, m.Title = alertcontract.SourceSystem, tamperRule, "Can thiệp Agent"
+		m.EntityFields, m.EntityValue = []string{"edr.agent_id", "edr.tamper_type"}, entity
+		m.AlertID = alertcontract.NewAlertID(tamperRule, baseDay, entity)
+		m.Agents = []alertcontract.Agent{agent}
+	})
+	// Cảnh báo lớp bảo vệ của cùng Máy 15 phút sau, dựng bằng đúng code Agent Management dùng.
+	record, err := alertcontract.SystemAlert{Kind: alertcontract.KindAgentProtectionOff, OccurrenceID: uuid.New(),
+		OccurredAt: baseDay.Add(15 * time.Minute), MachineID: machine, Agent: agent,
+		Facts: "Bị tắt: tắt trong phần cài đặt. Đã 15 phút không được bảo vệ."}.Record()
+	require.NoError(t, err)
+	off, err := alertcontract.Decode(record)
+	require.NoError(t, err)
+
+	require.Equal(t, []alertmanagement.Result{alertmanagement.Created, alertmanagement.Created}, l.apply(t, tamper, off))
+
+	got, _, err := l.store.List(t.Context(), alertmanagement.Scope{All: true},
+		alertmanagement.Filter{Agents: []uuid.UUID{agent.ID}}, alertmanagement.Cursor{}, 10)
+	require.NoError(t, err)
+	var rules []uuid.UUID
+	for _, a := range got {
+		rules = append(rules, a.RuleID)
+		require.EqualValues(t, 1, a.EventCount, "không cảnh báo nào nuốt bản tin của cảnh báo kia")
+	}
+	require.ElementsMatch(t, []uuid.UUID{tamperRule, off.RuleID}, rules)
 }
