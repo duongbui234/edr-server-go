@@ -1,7 +1,7 @@
 package agentmanagement
 
-// AgentUpgradeService (06.21 mục 12.3): phần cho trang chọn phiên bản Agent đích. Tiến độ, tự ngừng, mở khoá và thử lại
-// chưa có ở đây.
+// AgentUpgradeService (06.21 mục 12.3): phần cho trang chọn phiên bản Agent đích. Báo cáo tiến độ nằm ở
+// agent_upgrade_report.go. Tự ngừng, mở khoá và thử lại chưa có.
 
 import (
 	"context"
@@ -14,11 +14,13 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 )
 
-// agentUpgradeService phục vụ AgentUpgradeService. Quyền gọi (chỉ API Gateway) nằm ở RPCPolicy trong NewGRPCServer.
+// agentUpgradeService phục vụ AgentUpgradeService. Quyền gọi (ReportUpgrade cho Agent Gateway, phần còn lại cho API
+// Gateway) nằm ở RPCPolicy trong NewGRPCServer.
 type agentUpgradeService struct {
 	am.UnimplementedAgentUpgradeServiceServer
-	db  *sql.DB      // Pool role runtime của Agent Management.
-	log *slog.Logger // Chi tiết lỗi kho chỉ nằm ở đây.
+	db      *sql.DB         // Pool role runtime của Agent Management.
+	log     *slog.Logger    // Chi tiết lỗi kho chỉ nằm ở đây.
+	metrics *UpgradeMetrics // Đếm kết quả và báo cáo bị bỏ; nil thì không đếm.
 }
 
 // ListAgentVersions trả mọi phiên bản Agent chọn được trong danh mục và mọi phiên bản đang ngừng, cao nhất trước. Phiên

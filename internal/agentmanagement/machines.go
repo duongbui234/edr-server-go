@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -53,9 +54,18 @@ const machineConnectionJoin = `
 	) AS state`
 
 // machineColumns là các trường công khai chung, theo thứ tự scanMachine đọc. Câu
-// dùng nó phải nối cả machineConnectionJoin và machinePolicyJoin.
+// dùng nó phải nối cả machineConnectionJoin, machinePolicyJoin và upgradeStateJoin.
 const machineColumns = `m.machine_id, m.identity_status, a.hostname, a.group_id, a.agent_id, a.agent_version,
-	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow`
+	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow, ` + machineUpgradeColumns
+
+// machineUpgradeColumns là việc nâng cấp của một Máy (06.21 mục 5.2), theo thứ tự machineUpgradeRow đọc. Trạng thái trên
+// trang suy ra từ nhiều thứ, còn dòng tiến độ vu chỉ nói về việc Agent làm. Vì vậy lý do, lời của Agent và giờ đổi chỉ
+// lấy khi hai bên nói cùng một trạng thái: Máy từng lên 1.1.0, bị hạ rồi lại chờ 1.1.0 thì không được hiện giờ lên lần trước.
+const machineUpgradeColumns = `COALESCE(up.state, ''), COALESCE(vt.target, ''),
+	CASE WHEN up.state = 'failed' THEN vu.reason END, CASE WHEN up.state = 'failed' THEN vu.detail END,
+	CASE WHEN up.state IN ('waiting', 'downloading') THEN va.blocked END,
+	CASE WHEN vu.state = CASE up.state WHEN 'on_target' THEN 'upgraded' WHEN 'higher' THEN 'held' ELSE up.state END THEN vu.changed_at END,
+	CASE WHEN up.state = 'higher' THEN vt.downgrade_confirmed_at END`
 
 // machineFilter là bộ lọc của một danh sách Máy, đã chuẩn hoá. Cursor gắn với cả
 // struct, nên đổi bất kỳ trường nào là phải tải lại từ trang đầu.
@@ -66,6 +76,7 @@ type machineFilter struct {
 	Lifecycle  string // Như validMachineFilter; rỗng là mọi Máy còn Agent hiện hành, contract.LifecycleEnded là mọi Máy đã kết thúc.
 	Policy     string // Trạng thái áp dụng policy, một trong contract.Policy*; rỗng là không lọc.
 	Slow       bool   // Chỉ Máy online quá 5 phút chưa áp policy mới.
+	Upgrade    string // Trạng thái nâng cấp, một trong contract.UpgradeStates; rỗng là không lọc.
 }
 
 // currentInstallation chọn Agent hiện hành a của mỗi Máy, nhiều nhất một dòng một Máy nhờ chỉ mục
@@ -115,8 +126,8 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 // trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
 // Mặc định chỉ có Máy đang quản lý. lifecycle là ended, unenrolled hoặc uninstalled thì
 // trả các Máy đã kết thúc, mỗi Máy một dòng của bản cài mới nhất, với agent_id, connection
-// và policy_state rỗng: Máy không còn Agent hiện hành. Lọc kèm kết nối hoặc policy thì
-// không có Máy nào (LLD 9.7 mục 7, 8.4).
+// và policy_state rỗng, không có upgrade: Máy không còn Agent hiện hành. Lọc kèm kết nối,
+// policy hoặc trạng thái nâng cấp thì không có Máy nào (LLD 9.7 mục 7, 8.4).
 // Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
 	scope, event, err := authorizeCommand(ctx, req.GetActor(), commandReaders) // Cùng ba vai trò; cần event để ghi lần bị từ chối.
@@ -125,7 +136,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 	}
 	filter := machineFilter{
 		Q: strings.TrimSpace(req.GetQ()), Connection: req.GetConnection(), Lifecycle: req.GetLifecycle(),
-		Policy: req.GetPolicyState(), Slow: req.GetPolicySlow(),
+		Policy: req.GetPolicyState(), Slow: req.GetPolicySlow(), Upgrade: req.GetUpgradeState(),
 	}
 	limit := req.GetLimit()
 	if limit == 0 {
@@ -175,7 +186,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 
 	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
-		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+`
+		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+`
 		WHERE `+filter.installation()+`
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
 		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
@@ -184,11 +195,12 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		  AND ($10 = '' OR state.lifecycle = $10)
 		  AND ($11 = '' OR NOT $16 AND ps.policy_state = $11)
 		  AND (NOT $12 OR NOT $16 AND pl.policy_slow)
+		  AND ($17 = '' OR NOT $16 AND up.state = $17)
 		  AND ($13::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($13, $14))
 		ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id
 		LIMIT $15`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
 		scope.all, scope.groups, groupID, filter.Q, searchID,
-		filter.Connection, lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1, filter.ended())
+		filter.Connection, lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1, filter.ended(), filter.Upgrade)
 	if err != nil {
 		return nil, adminUnavailable()
 	}
@@ -227,6 +239,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 // một bản cài đã kết thúc; ID của từng bản cài nằm trong lịch sử ở trang chi tiết.
 func clearLiveState(machine *am.Machine) {
 	machine.AgentId, machine.Connection, machine.PolicyState, machine.PolicySlow = "", "", "", false
+	machine.Upgrade = nil // Đích của nhóm không còn liên quan tới Máy này.
 }
 
 // GetMachine đọc chi tiết theo Machine ID trong req. Nhóm của Agent hiện
@@ -266,7 +279,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
-		) a ON true`+machineConnectionJoin+machinePolicyJoin+`
+		) a ON true`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
 		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -424,6 +437,9 @@ func validMachineFilter(filter machineFilter) bool {
 	default:
 		return false
 	}
+	if filter.Upgrade != "" && !slices.Contains(contract.UpgradeStates, filter.Upgrade) {
+		return false
+	}
 	switch filter.Lifecycle {
 	case "", "active", "lost", contract.LifecycleEnded, "unenrolled", "uninstalled", "replaced":
 		return true
@@ -437,14 +453,47 @@ func validMachineFilter(filter machineFilter) bool {
 func scanMachine(row interface{ Scan(...any) error }, extra ...any) (*am.Machine, error) {
 	var machine am.Machine
 	var lastSeen sql.NullTime
+	var upgrade machineUpgradeRow
 	fields := []any{&machine.MachineId, &machine.IdentityStatus, &machine.Hostname, &machine.GroupId,
 		&machine.AgentId, &machine.AgentVersion, &machine.Connection, &machine.Lifecycle, &lastSeen,
 		&machine.PolicyState, &machine.PolicySlow}
+	fields = append(fields, upgrade.fields()...)
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return nil, err
 	}
 	machine.LastSeenAt = machineTimestamp(lastSeen)
+	machine.Upgrade = upgrade.proto()
 	return &machine, nil
+}
+
+// machineUpgradeRow nhận một dòng machineUpgradeColumns.
+type machineUpgradeRow struct {
+	state, target           string         // Rỗng cả hai khi nhóm không có đích.
+	reason, detail, blocked sql.NullString // NULL khi trạng thái không có phần đó.
+	changed, confirmed      sql.NullTime   // Như trên.
+}
+
+// fields trả đích quét, đúng thứ tự machineUpgradeColumns.
+func (r *machineUpgradeRow) fields() []any {
+	return []any{&r.state, &r.target, &r.reason, &r.detail, &r.blocked, &r.changed, &r.confirmed}
+}
+
+// proto trả việc nâng cấp của Máy theo hợp đồng quản trị; nil khi nhóm không có đích.
+func (r *machineUpgradeRow) proto() *am.MachineUpgrade {
+	if r.target == "" {
+		return nil
+	}
+	return &am.MachineUpgrade{
+		State:   r.state,          // Một trong contract.UpgradeStates.
+		Target:  r.target,         // Phiên bản đích của nhóm.
+		Reason:  r.reason.String,  // contract.UpgradeReason*, chỉ khi Lỗi.
+		Detail:  r.detail.String,  // Lời của Agent, đã làm sạch lúc ghi.
+		Blocked: r.blocked.String, // Vì sao server chưa cho tải, chỉ khi Đang chờ hay Đang tải.
+		// Vắng khi Agent chưa bắt đầu.
+		ChangedAt:            machineTimestamp(r.changed),
+		DowngradeConfirmedAt: machineTimestamp(r.confirmed), // Chỉ khi Máy vẫn cao hơn đích.
+		// Retryable để false: nút Thử lại chưa có (ticket 12 của Phase 6).
+	}
 }
 
 // machineGroups đọc các lựa chọn nhóm theo scope trong snapshot của list.
