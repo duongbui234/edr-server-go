@@ -91,6 +91,7 @@ var routeActions = map[string]string{
 	"POST " + am.UnenrollAgentPath:            am.UnenrollAction,       // Huỷ đăng ký một bản cài (LLD 9.7 mục 3.2).
 	"POST " + am.UninstallCodesPath:           am.UninstallCodesAction, // Lấy mã gỡ; là POST vì mỗi lần lấy ghi một hồ sơ và mã chỉ trả một lần.
 	"POST " + am.RotateUninstallSecretPath:    am.UninstallCodesAction, // Cấp lại bí mật: ai lấy được mã thì cũng huỷ được mã.
+	"POST " + am.RetryUpgradePath:             am.RetryUpgradeAction,   // Thử lại một Máy nâng cấp lỗi (06.21 mục 9.4).
 	"GET " + contract.SessionPath:             contract.SessionReadAction,
 	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
 	"POST " + contract.LogoutPath:             contract.SessionLogoutAction,
@@ -185,6 +186,7 @@ var actionRoles = map[string][]string{
 	am.QuarantineWriteAction:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không khôi phục, không gỡ.
 	am.UnenrollAction:                  {contract.RoleAdministrator},                          // SOC Analyst chỉ xem ai đã huỷ và vì sao (LLD 9.7 mục 9).
 	am.UninstallCodesAction:            {contract.RoleAdministrator},                          // Như trên: thấy hồ sơ cấp mã, không lấy được mã.
+	am.RetryUpgradeAction:              {contract.RoleAdministrator},                          // Người đặt đích là Administrator (06.21 mục 13).
 	contract.SessionReadAction:         everyRole,
 	contract.SessionActivityAction:     everyRole,
 	contract.SessionLogoutAction:       everyRole,

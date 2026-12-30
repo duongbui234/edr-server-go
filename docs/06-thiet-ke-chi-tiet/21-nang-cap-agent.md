@@ -805,6 +805,10 @@ service AgentUpgradeService {
   rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
   // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
   rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+  // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi:
+  // NOT_FOUND khi không có Máy, Máy đã đổi bản cài hoặc ngoài phạm vi; FAILED_PRECONDITION (UPGRADE_NOT_FAILED,
+  // AGENT_VERSION_UNAVAILABLE).
+  rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
 }
 
 message ReportUpgradeRequest {
@@ -839,11 +843,19 @@ message AgentVersionHalt {
   uint32 failed = 3; // Số Máy lỗi lúc ngừng.
   uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
 }
+
+message RetryUpgradeRequest {
+  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
+  string machine_id = 2; // Máy đang xem.
+  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
+  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
+}
+
+message RetryUpgradeResponse {}
 ```
 
 ```protobuf
-// Phần chưa làm. Chép lên khối trên khi ticket làm tới: lỗi theo Máy và Thử lại ở ticket 12, ngừng, cho chạy tiếp, số
-// đếm và khoá ở ticket 13.
+// Phần chưa làm. Chép lên khối trên khi ticket 13 làm tới: lỗi theo Máy, ngừng, cho chạy tiếp, số đếm và khoá.
 
 import "edr/internal/agentmanagement/v1/agent_policy.proto";
 
@@ -857,9 +869,6 @@ import "edr/internal/agentmanagement/v1/agent_policy.proto";
   // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
   // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
   rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
-  // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi: NOT_FOUND khi không có Máy hoặc ngoài phạm vi;
-  // FAILED_PRECONDITION (UPGRADE_NOT_FAILED, AGENT_VERSION_UNAVAILABLE).
-  rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
 
 // Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
@@ -932,15 +941,6 @@ message UnlockAgentUpgradesRequest {
 }
 
 message UnlockAgentUpgradesResponse {}
-
-message RetryUpgradeRequest {
-  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
-  string machine_id = 2; // Máy đang xem.
-  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
-  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
-}
-
-message RetryUpgradeResponse {}
 ```
 
 Thêm vào hai tệp có sẵn (bản gốc: `agent_policy.proto` ở [LLD 9.3 mục 23.2](09-03-gui-xuong-agent.md), `agent_administration.proto` ở 06.11):

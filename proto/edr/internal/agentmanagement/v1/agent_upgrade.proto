@@ -1,4 +1,4 @@
-// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng, thử lại và khoá sau khôi phục chưa có ở đây.
+// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng và khoá sau khôi phục chưa có ở đây.
 // Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
@@ -15,6 +15,10 @@ service AgentUpgradeService {
   rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
   // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
   rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+  // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi:
+  // NOT_FOUND khi không có Máy, Máy đã đổi bản cài hoặc ngoài phạm vi; FAILED_PRECONDITION (UPGRADE_NOT_FAILED,
+  // AGENT_VERSION_UNAVAILABLE).
+  rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
 }
 
 message ReportUpgradeRequest {
@@ -49,3 +53,12 @@ message AgentVersionHalt {
   uint32 failed = 3; // Số Máy lỗi lúc ngừng.
   uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
 }
+
+message RetryUpgradeRequest {
+  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
+  string machine_id = 2; // Máy đang xem.
+  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
+  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
+}
+
+message RetryUpgradeResponse {}

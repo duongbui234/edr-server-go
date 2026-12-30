@@ -49,7 +49,7 @@ type upgradeMachine struct {
 // startUpgradeMachine dựng lab, Gateway và Máy đã đăng ký. Agent chưa chạy: bài thử gọi run.
 func startUpgradeMachine(t *testing.T) *upgradeMachine {
 	t.Helper()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	m := &upgradeMachine{
 		upgradeLab: l, store: t.TempDir(), publisher: packagetest.NewPublisher(t), path: filepath.Join(t.TempDir(), "agent.db"),
 		events: make(chan agentsim.UpgradeEvent, 64),

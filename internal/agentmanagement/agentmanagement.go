@@ -114,9 +114,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // lệnh, đường policy, tệp cách ly, gỡ Agent) → tự sửa cây nhóm và policy đích
 // (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi cảnh báo,
 // gửi bản sao kiểm toán lên topic audit, đọc agent.status, đọc kết quả lệnh, đọc
-// báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, báo
-// policy đổi, đếm Máy theo trạng thái policy, đếm bí mật mã gỡ chờ giao, phục hồi
-// bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
+// báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, tính
+// Máy im lặng khi nâng cấp, báo policy đổi, đếm Máy theo trạng thái policy, đếm
+// bí mật mã gỡ chờ giao, phục hồi bằng chứng thu hồi, xoá lịch sử policy quá
+// hạn) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
@@ -285,6 +286,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return fmt.Errorf("mở cổng gRPC nội bộ %s: %w", cfg.GRPCAddr, err)
 	}
+	gatewayContact := NewGatewayContact(time.Now)
 	srv := NewGRPCServer(db, ca, identity, ServerOptions{
 		Downlink:             producer,          // Cùng kết nối Kafka, dùng TryProduce cho gợi ý sau commit.
 		AgentCertTTL:         cfg.AgentCertTTL,  // Hạn chứng chỉ cấp cho Agent lúc Enroll.
@@ -300,6 +302,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		PolicyNotices:        policyNotices,     // Vòng phát chạy cùng các worker dưới đây.
 		PolicyMetrics:        policyMetrics,     // Cùng bộ số đo với vòng đếm Máy.
 		UpgradeMetrics:       upgradeMetrics,    // Kết quả nâng cấp và báo cáo sai khuôn.
+		GatewayContact:       gatewayContact,    // Vòng quét nâng cấp đọc, để biết Gateway còn hỏi được.
 	})
 	defer srv.Stop()
 	serveErr := make(chan error, 1)
@@ -318,6 +321,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() {
 		NewQuarantineSweeper(db, time.Now, rt.Log, quarantineMetrics, policyNotices).Run(workerCtx)
 	})
+	workers.Go(func() { NewUpgradeSweeper(db, time.Now, rt.Log, upgradeMetrics, gatewayContact).Run(workerCtx) })
 	workers.Go(func() { runPolicyHistoryPurge(workerCtx, db, rt.Log) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.

@@ -48,7 +48,8 @@ type restoredCommand struct {
 // gỡ khi dịch vụ mở lại (LLD 9.4 mục 11).
 //
 // Cả hai lựa chọn đều ghi một dòng agent_restore_mark, để biết hồ sơ cấp mã gỡ có thể
-// thiếu từ lúc nào (LLD 9.7 mục 11).
+// thiếu từ lúc nào (LLD 9.7 mục 11), và đưa tiến độ nâng cấp Agent về mức mà bản sao còn
+// nói đúng được (06.21 mục 10).
 //
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
@@ -87,7 +88,7 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 }
 
 // settleRestored giữ hoặc kết thúc các lệnh đang chờ, kèm một dòng kiểm toán cho
-// mỗi lệnh và dấu khôi phục, trong một giao dịch.
+// mỗi lệnh, dấu khôi phục và phần nâng cấp Agent, trong một giao dịch.
 //
 // Tham số:
 //   - keep:  true để giữ lệnh còn hạn; false để kết thúc mọi lệnh Chờ gửi, Đã gửi.
@@ -149,8 +150,32 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_restore_mark (restored_at) VALUES (clock_timestamp())`); err != nil {
 		return nil, fmt.Errorf("ghi dấu khôi phục: %w", err)
 	}
+	if err := forgetRestoredUpgrades(ctx, tx); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit lựa chọn sau khôi phục: %w", err)
 	}
 	return commands, nil
+}
+
+// forgetRestoredUpgrades sửa agent_upgrade của bản sao vừa nạp (06.21 mục 10), trong giao dịch tx. Bản sao không biết điều gì
+// đã xảy ra sau lúc sao lưu:
+//
+//   - lần tải hay lần cài đang dở về "đang chờ", để Máy đang tắt không bị tính là im lặng;
+//   - "đã lên" cũng về "đang chờ": Máy có thể đã bị hạ sau đó, và để nguyên thì lần nối lại tới tưởng đĩa của Máy bị trả về
+//     rồi ghi Lỗi. Máy vẫn chạy bản đó thì phiên kế tiếp ghi "đã lên" lại, không đếm;
+//   - không kết quả nào còn được đếm vào việc tự ngừng, vì tỉ lệ lỗi trong bản sao thiếu các Máy đã lên sau đó.
+//
+// Máy lỗi giữ nguyên lý do, nên nút Thử lại vẫn dùng được. Trả lỗi database.
+func forgetRestoredUpgrades(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE agent_upgrade SET state = 'waiting', finished_at = NULL, counted = false, changed_at = statement_timestamp()
+		WHERE state IN ('downloading', 'restarting', 'upgraded')`); err != nil {
+		return fmt.Errorf("đưa các lần nâng cấp về đang chờ: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_upgrade SET counted = false WHERE counted`); err != nil {
+		return fmt.Errorf("thôi đếm kết quả nâng cấp của bản sao: %w", err)
+	}
+	return nil
 }
