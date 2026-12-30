@@ -2512,7 +2512,8 @@ if [[ -n "${pkg_version:-}" ]]; then
   # pkg_row in dòng của gói vừa nhập ở trang Gói cập nhật; rỗng khi gói không còn trong kho.
   pkg_row() { packages_page | jq -c --arg v "$pkg_version" '.packages[] | select(.kind == "agent" and .version == $v)'; }
   # pkg_gone đạt khi trang đọc được mà không còn dòng đó. Trang lỗi thì jq thoát khác 0, không tính là đã xoá.
-  pkg_gone() { packages_page | jq -e --arg v "$pkg_version" '.packages | all(.version != $v)'; }
+  # Phải xét cả loại gói: bộ nhận diện của ca phát hành ở trên trùng số phiên bản này và còn nằm trong kho.
+  pkg_gone() { packages_page | jq -e --arg v "$pkg_version" '.packages | all(.kind != "agent" or .version != $v)'; }
   # pkg_catalogued đạt khi danh mục của Agent Management có đúng $1 dòng của phiên bản đó.
   pkg_catalogued() {
     test "$(psql_as agent_management_runtime "$EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD" edr_agent_management \
