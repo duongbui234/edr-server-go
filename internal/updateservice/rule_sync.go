@@ -1,9 +1,9 @@
 package updateservice
 
 // Vòng báo cho Detection engine (06.20 mục 8.3 và 8.4). Mỗi lượt gửi danh sách mọi gói luật trong kho cùng các
-// mã khoá đang tin, ghi lại tình trạng từng gói để trang Gói cập nhật hiện, rồi giao trọn nội dung những gói bên
-// đó chưa có. Lượt nào cũng gửi lại toàn bộ, nên mất một lượt, Detection engine dừng, hay khôi phục database ở
-// bên nào, cũng tự khớp lại ở lượt sau.
+// mã khoá đang tin, ghi lại tình trạng từng gói để trang Gói cập nhật hiện, xoá các gói câu trả lời cho xoá
+// (mục 7.2), rồi giao trọn nội dung những gói bên đó chưa có. Lượt nào cũng gửi lại toàn bộ, nên mất một lượt,
+// Detection engine dừng, hay khôi phục database ở bên nào, cũng tự khớp lại ở lượt sau.
 //
 // Từ lúc Detection engine giữ nội dung, việc xem trước và áp dụng không cần Update Service nữa.
 
@@ -102,23 +102,25 @@ func (r *RuleSync) Run(ctx context.Context, importer *Importer) {
 	}
 }
 
-// Report là một lượt báo: soát kho, gửi danh sách, ghi tình trạng từng gói, rồi giao các gói còn thiếu nội dung.
-// Run gọi hàm này; test gọi thẳng khi không chạy Run, để biết chắc một lượt đã xong. Hai lượt không được chạy
-// cùng lúc.
+// Report là một lượt báo: soát kho, gửi danh sách, ghi tình trạng từng gói, xoá các gói được xoá, rồi giao các
+// gói còn thiếu nội dung. Run gọi hàm này; test gọi thẳng khi không chạy Run, để biết chắc một lượt đã xong. Hai
+// lượt không được chạy cùng lúc.
 //
-// Trả lỗi khi danh sách chưa tới được Detection engine, hoặc chưa ghi được câu trả lời. Một gói không giao được
-// không phải là lỗi của lượt: nó chỉ được ghi log, và các gói sau vẫn được giao.
+// Trả lỗi khi danh sách chưa tới được Detection engine, chưa ghi được câu trả lời, hoặc ctx bị huỷ. Một gói
+// không giao hay không xoá được không phải là lỗi của lượt: nó chỉ được ghi log, và các gói sau vẫn được làm.
 func (r *RuleSync) Report(ctx context.Context, importer *Importer) error {
 	// Soát trước khi đọc danh sách, để không báo gói đã mất tệp là dùng được, và không bỏ sót gói còn tệp mà
 	// database vừa khôi phục không biết.
 	if err := importer.Sweep(ctx); err != nil {
 		return fmt.Errorf("soát kho trước khi báo: %w", err)
 	}
-	rows, err := r.packages.ruleRows(ctx)
+	trusted := importer.TrustedRuleKeys() // Cùng một danh sách để gửi đi và để xét gói nào có bản mới hơn.
+	// Tình trạng trong kho đọc trước lời gọi: câu trả lời chỉ được dùng cho gói đã "Đang xoá" từ trước lúc hỏi.
+	rows, err := r.packages.ruleRows(ctx, trusted)
 	if err != nil {
 		return err
 	}
-	answers, err := r.sync(ctx, rows, importer.TrustedRuleKeys())
+	answers, err := r.sync(ctx, rows, trusted)
 	if err != nil {
 		return fmt.Errorf("gửi danh sách %d gói luật: %w", len(rows), err)
 	}
@@ -127,6 +129,10 @@ func (r *RuleSync) Report(ctx context.Context, importer *Importer) error {
 		return err
 	}
 	r.age.reset()
+	// Xoá trước khi giao: giao 20 MiB cho vài gói mất hàng chục giây, còn người bấm Xoá đang chờ.
+	if err := r.removePackages(ctx, importer, rows, answers); err != nil {
+		return err
+	}
 	for _, row := range needed {
 		if err := r.deliver(ctx, importer, row); err != nil {
 			if ctx.Err() != nil {
@@ -245,6 +251,79 @@ func (r *RuleSync) deliver(ctx context.Context, importer *Importer, row ruleRow)
 	return saveReview(ctx, r.packages.db, row.ID, review)
 }
 
+// removePackages làm việc xoá mà câu trả lời của lượt này cho phép (06.20 mục 7.2 và 8.4): bắt đầu tự xoá gói đã
+// bị thay, và làm nốt gói đang "Đang xoá". rows là danh sách đã gửi đi, answers là câu trả lời theo package_id.
+//
+// Một gói chưa xoá được, vì đĩa hay PostgreSQL, thì chỉ ghi log: nó đứng ở "Đang xoá" hay ở nguyên, và lượt sau
+// làm lại. Trả lỗi chỉ khi ctx bị huỷ.
+func (r *RuleSync) removePackages(ctx context.Context, importer *Importer, rows []ruleRow, answers map[string]*dev1.RulePackageStatus) error {
+	for _, row := range rows {
+		state := answers[row.ID.String()].GetState() // Không có câu trả lời thì là UNSPECIFIED.
+		refused, decided := removalVerdict(row, state)
+		if !decided {
+			continue
+		}
+		err := r.removePackage(ctx, importer, row, removal{ID: row.ID, Refused: refused})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			r.log.WarnContext(ctx, "chưa xoá được gói luật, sẽ làm lại", "package_id", row.ID, "name", row.Name, "version", row.Version,
+				"after", syncInterval, "err", err)
+		}
+	}
+	return nil
+}
+
+// removePackage thực hiện kết luận result cho gói row. Gói chưa ở "Đang xoá" thì đây là hệ thống tự xoá: ghi
+// removing trước, để dù chết ngay sau đó thì lượt sau vẫn làm nốt. Trả lỗi của PostgreSQL hoặc lỗi dời thư mục.
+func (r *RuleSync) removePackage(ctx context.Context, importer *Importer, row ruleRow, result removal) error {
+	if row.State != stateRemoving { // Chỉ tới đây với kết luận "được xoá".
+		started := false
+		err := importer.inStoreLock(ctx, func(tx *sql.Tx) error {
+			live, err := lockLive(ctx, tx, row.ID)
+			// Gói đã xoá, được nhập lại (mã lần nhập mới), hay có người bấm Xoá trong lúc chờ câu trả lời. Với ca
+			// bấm Xoá thì câu trả lời này có trước lúc bấm nên không tính; lượt sau xét.
+			if err != nil || live == nil || live.State == stateRemoving {
+				return err
+			}
+			started = true
+			r.log.InfoContext(ctx, "gói luật đã bị thay, bị gỡ, hoặc bị từ chối mà đã có bản mới hơn; tự xoá khỏi kho", "package_id", row.ID,
+				"name", row.Name, "version", row.Version)
+			// remover rỗng ngoài mã yêu cầu: người làm là hệ thống. Cột remove_request_id bắt buộc nên cấp mã mới.
+			return startRemoval(ctx, tx, live.ID, remover{Request: uuid.New()})
+		})
+		if err != nil || !started {
+			return err
+		}
+	}
+	return importer.settleRemoval(ctx, result)
+}
+
+// removalVerdict cho biết câu trả lời state nói gì về việc xoá gói row (bảng ở mục 7.2, và đoạn cuối mục 8.4).
+//
+// Trả decided false khi lượt này không xoá cũng không trả gói về. decided true với refused rỗng là được xoá;
+// refused khác rỗng là gói đang "Đang xoá" phải trở về với mã đó.
+func removalVerdict(row ruleRow, state dev1.RulePackageState) (refused string, decided bool) {
+	removing := row.State == stateRemoving // Có người bấm Xoá, hoặc lượt trước hệ thống tự xoá chưa xong.
+	switch state {
+	case dev1.RulePackageState_RULE_PACKAGE_STATE_REMOVED: // Đã gỡ, hoặc bản mới hơn đã thay.
+		return "", true
+	case dev1.RulePackageState_RULE_PACKAGE_STATE_NEEDED: // Bên kia không giữ nội dung: xoá được, nhưng không tự xoá.
+		return "", removing
+	case dev1.RulePackageState_RULE_PACKAGE_STATE_REJECTED:
+		// Gói bị từ chối mà kho đã có bản mới hơn thì không ai dùng được nữa. Người bấm Xoá thì không đi đường này:
+		// gói bên kia đang giữ chỉ gỡ được ở trang Luật.
+		if row.Superseded && (!removing || row.SystemRemoval) {
+			return "", true
+		}
+		return contract.ReasonRemoveUnsupported, removing
+	case dev1.RulePackageState_RULE_PACKAGE_STATE_PENDING_REVIEW, dev1.RulePackageState_RULE_PACKAGE_STATE_APPLIED:
+		return contract.ReasonRemoveUnsupported, removing
+	}
+	return "", false // Không có câu trả lời, hay giá trị của bản Detection engine mới hơn: chờ.
+}
+
 // ruleRow là một gói luật chưa xoá, lúc lượt báo đọc danh sách.
 type ruleRow struct {
 	livePackage
@@ -252,6 +331,8 @@ type ruleRow struct {
 	ReleasedAt     time.Time     // Giờ phát hành trong manifest.
 	ImportedBy     uuid.NullUUID // Người nhập; NULL khi nhận lại từ kho.
 	ImportedByName string        // Tên người đó lúc nhập.
+	Superseded     bool          // Kho có phiên bản mới hơn của cùng tên mà khoá ký còn được tin.
+	SystemRemoval  bool          // removed_by rỗng. Chỉ có nghĩa khi State là removing: hệ thống tự xoá.
 }
 
 // ref là danh tính của gói trong hợp đồng với Detection engine.
@@ -266,12 +347,17 @@ func (r ruleRow) ref() *dev1.RulePackageRef {
 }
 
 // ruleRows trả mọi gói luật chưa xoá, kể cả gói thiếu tệp, bị khoá hay đang xoá: bên kia vẫn phải biết mã lần nhập
-// và mã khoá mới nhất của chúng. Trả lỗi của PostgreSQL.
-func (p *Packages) ruleRows(ctx context.Context) ([]ruleRow, error) {
+// và mã khoá mới nhất của chúng. trusted là các mã khoá gói luật đang tin, để tính Superseded. Trả lỗi của
+// PostgreSQL.
+func (p *Packages) ruleRows(ctx context.Context, trusted []string) ([]ruleRow, error) {
+	// Phiên bản được so theo ba số, không theo chữ, như checkNewer. Không khoá nào đang tin thì $1 là NULL và
+	// không gói nào được tính là có bản mới hơn.
 	rows, err := p.db.QueryContext(ctx, `
-		SELECT `+liveColumns+`, title, released_at, imported_by, imported_by_name
-		FROM package WHERE kind = 'rules' AND state <> 'removed'
-		ORDER BY imported_at, package_id`)
+		SELECT `+liveColumns+`, title, released_at, imported_by, imported_by_name, removed_by IS NULL,
+		  EXISTS (SELECT 1 FROM package n WHERE n.kind = 'rules' AND n.state <> 'removed' AND n.name = p.name
+		    AND n.key_ids && $1::text[] AND string_to_array(n.version, '.')::int[] > string_to_array(p.version, '.')::int[])
+		FROM package p WHERE kind = 'rules' AND state <> 'removed'
+		ORDER BY imported_at, package_id`, trusted)
 	if err != nil {
 		return nil, fmt.Errorf("đọc danh sách gói luật để báo: %w", err)
 	}
@@ -281,7 +367,7 @@ func (p *Packages) ruleRows(ctx context.Context) ([]ruleRow, error) {
 		var row ruleRow
 		var err error
 		row.livePackage, err = scanLive(func(live ...any) error {
-			return rows.Scan(append(live, &row.Title, &row.ReleasedAt, &row.ImportedBy, &row.ImportedByName)...)
+			return rows.Scan(append(live, &row.Title, &row.ReleasedAt, &row.ImportedBy, &row.ImportedByName, &row.SystemRemoval, &row.Superseded)...)
 		})
 		if err != nil {
 			return nil, fmt.Errorf("đọc một gói luật để báo: %w", err)
@@ -337,8 +423,8 @@ func (p ruleProblems) message() []*updatev1.RulePackageProblem {
 
 // reviewOf đổi câu trả lời của Detection engine sang tình trạng để ghi (bảng ở mục 8.3).
 //
-// Trả false khi không có gì để ghi: không có câu trả lời, giá trị lạ, hoặc REMOVED. Gói REMOVED phải rời kho, việc
-// của ticket 23; tới lúc đó dòng giữ tình trạng cũ.
+// Trả false khi không có gì để ghi: không có câu trả lời, giá trị lạ, hoặc REMOVED. Gói REMOVED rời kho
+// (removePackages), nên không còn tình trạng nào để hiện.
 func reviewOf(answer *dev1.RulePackageStatus) (ruleReview, bool) {
 	out := ruleReview{}
 	switch answer.GetState() {

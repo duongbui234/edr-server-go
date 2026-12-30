@@ -48,12 +48,15 @@ type remover struct {
 // remove bắt đầu xoá gói id cho người gọi who. request là mã yêu cầu HTTP.
 //
 // Trả nil khi gói đã sang removing và vòng báo đã được đánh thức. Gói đang removing sẵn thì giữ người
-// bấm đầu tiên và chỉ hỏi lại ngay. Lỗi: errPackageNotFound; FAILED_PRECONDITION
-// PACKAGE_REMOVE_UNSUPPORTED với gói luật, có ghi kiểm toán và không đổi gì (ticket 23 làm phần còn
-// lại); lỗi khác là lỗi PostgreSQL.
+// bấm đầu tiên và chỉ hỏi lại ngay. Gói luật chỉ xoá được từ đây khi còn "Đang chờ Detection engine"
+// (mục 7.2); đã giao rồi thì gỡ ở trang Luật. Chữ đó trong dòng có thể đã cũ, nên lượt báo sau còn xét
+// lại câu trả lời của Detection engine trước khi xoá thật.
+//
+// Lỗi: errPackageNotFound; FAILED_PRECONDITION PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection
+// engine đang giữ, có ghi kiểm toán và không đổi gì; lỗi khác là lỗi PostgreSQL.
 func (i *Importer) remove(ctx context.Context, who caller, request, id uuid.UUID) error {
 	by := remover{By: uuid.NullUUID{UUID: who.ID, Valid: true}, IP: who.IP, Request: request}
-	unsupported := false
+	held := false // Gói luật mà Detection engine đang giữ.
 	err := i.inStoreLock(ctx, func(tx *sql.Tx) error {
 		live, err := lockLive(ctx, tx, id)
 		if err != nil {
@@ -62,18 +65,23 @@ func (i *Importer) remove(ctx context.Context, who caller, request, id uuid.UUID
 		switch {
 		case live == nil:
 			return errPackageNotFound
-		case live.Kind == packagecontract.KindRules:
-			unsupported = true // Trả nil để bản ghi kiểm toán được commit.
-			return i.recorder.Write(ctx, tx, removalAudit(*live, by, contract.ReasonRemoveUnsupported, i.now()))
 		case live.State == stateRemoving:
 			return nil
+		case live.Kind == packagecontract.KindRules:
+			// Dòng đang bị khoá, nên lượt báo không đổi được rule_review giữa chừng.
+			if err := tx.QueryRowContext(ctx, `SELECT rule_review <> 'waiting' FROM package WHERE package_id = $1`, id).Scan(&held); err != nil {
+				return fmt.Errorf("đọc tình trạng gói luật: %w", err)
+			}
+			if held { // Trả nil để bản ghi kiểm toán được commit.
+				return i.recorder.Write(ctx, tx, removalAudit(*live, by, contract.ReasonRemoveUnsupported, i.now()))
+			}
 		}
 		return startRemoval(ctx, tx, live.ID, by)
 	})
 	if err != nil {
 		return err
 	}
-	if unsupported {
+	if held {
 		return removeRefused(contract.ReasonRemoveUnsupported)
 	}
 	i.changed() // Gói đang removing sẵn thì không dòng nào đổi, nhưng vẫn nên hỏi lại ngay.

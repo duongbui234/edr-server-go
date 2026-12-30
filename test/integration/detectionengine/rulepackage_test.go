@@ -476,9 +476,9 @@ func TestApplyNeedsStoreOnlyToStartRules(t *testing.T) {
 	require.NoError(t, applyDown(second, l.preview(t, second).Token))
 }
 
-// TestApplyDoesNotHoldUpOtherRules đo tiêu chí "luật khác không ngừng quét quá 2 giây": trong lúc áp dụng gói 2.000 luật,
-// lần đầu rồi lần đổi cả 2.000 luật, một luật SOC vẫn nhận việc và ghi kết quả liên tục. Ở lần sau nó nằm chung mốc với 199
-// luật của gói, tức chung lô với những luật đang bị đổi.
+// TestApplyDoesNotHoldUpOtherRules là phần áp dụng của ca G14: gói 2.000 luật áp dụng xong dưới 30 giây, lần đầu cũng như
+// lần đổi cả 2.000 luật, và luật khác không ngừng quét quá 2 giây. Một luật SOC vẫn nhận việc và ghi kết quả liên tục
+// trong lúc áp dụng; ở lần sau nó nằm chung mốc với 199 luật của gói, tức chung lô với những luật đang bị đổi.
 func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 	t.Parallel()
 	l := newLab(t, limits)
@@ -544,6 +544,7 @@ func TestApplyDoesNotHoldUpOtherRules(t *testing.T) {
 		t.Logf("gói %v 2.000 luật: áp dụng %v; %d lượt quét song song, quãng ngừng lâu nhất %v", p.ref.Version, applied, scans, slowest)
 		require.NotZero(t, scans)
 		require.Less(t, slowest, 2*time.Second)
+		require.Less(t, applied, 30*time.Second) // API Gateway chờ RPC này 45 giây.
 	}
 }
 

@@ -256,6 +256,7 @@ func TestPackageRemovalOverHTTP(t *testing.T) {
 	forged.csrf = "sai"
 	c.remove(t, forged, id).requireCode(t, http.StatusForbidden, auth.CSRFInvalid)
 	c.remove(t, account{}, id).requireCode(t, http.StatusUnauthorized, auth.SessionInvalid)
+	l.heldByEngine(t, ruleID)
 	c.remove(t, admin, ruleID).requireCode(t, http.StatusConflict, contract.ReasonRemoveUnsupported)
 	host.use(packagecontract.KindAgent, "1.0.0", false, target)
 	c.remove(t, admin, id).requireCode(t, http.StatusConflict, contract.ReasonPackageInUse)
