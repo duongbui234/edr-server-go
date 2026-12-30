@@ -458,6 +458,15 @@ func TestStoreLearnsWhichContentIsNeeded(t *testing.T) {
 
 	// Bản chưa từng phát hành mà thấp hơn bản đang phát hành thì vẫn giữ: chưa ai quyết gì về nó.
 	require.Equal(t, "/false", l.syncContent("1.1.0", "1.1.5", "1.2.0", "1.4.0")["1.1.5"])
+
+	// Lần thử bị dừng giữa chừng (nút Dừng là phiếu 17, nên ghi thẳng database): chưa ai chê bản này nên nó ở lại kho, tới khi
+	// một bản cao hơn ra mọi Máy (mục 29, dòng cuối bảng).
+	l.exec(`UPDATE content_release SET stage = 'ended', ended_at = now(), ended_reason = 'stopped', held_at = NULL, held_reason = NULL
+		WHERE version = '1.4.0'`)
+	require.Equal(t, "/false", l.syncContent("1.2.0", "1.4.0", "1.6.0")["1.4.0"], "bản bị dừng vẫn dùng lại được")
+	l.chooseTrial("")
+	l.releaseAll("1.6.0")
+	require.Equal(t, "/true", l.syncContent("1.2.0", "1.4.0", "1.6.0")["1.4.0"], "đã có bản cao hơn ra mọi Máy")
 	l.requireSoundContent()
 }
 
