@@ -17,4 +17,4 @@
 
 - [x] Xét việc phát hành bộ nhận diện mỗi ngày làm mốc 3 ngày dời mỗi ngày (06.20 việc mở 8).
 
-**Ghi chú 30/12/2026.** Bản nháp xong bước 1–3: [LLD 9.14](../../../docs/06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Đã sửa theo review độc lập vòng 1 tới 3 (bảng ở mục 18.4 tới 18.6 của LLD). Đ3 đã chốt ở Q45: hạn đếm từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy (mục 3.5 tới 3.7; gồm cả 06.20 việc mở 8). Còn review riêng phần viết theo Q45, rồi mới duyệt.
+**Ghi chú 30/12/2026.** Bản nháp xong bước 1–3: [LLD 9.14](../../../docs/06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Đã sửa theo review độc lập vòng 1 tới 4 (bảng ở mục 18.4 tới 18.7 của LLD). Đ3 đã chốt ở Q45: hạn đếm từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy (mục 3.5 tới 3.7; gồm cả 06.20 việc mở 8). Chưa duyệt được: chờ người dùng trả lời việc mở 7 (bị chặn rồi mở lại) và 8 (chuyển nhóm) ở mục 17 của LLD.
