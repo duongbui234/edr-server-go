@@ -145,7 +145,38 @@ func TestSystemAlertForConnection(t *testing.T) {
 		})
 	}
 	require.Contains(t, GlobalRuleIDs(), HealthRuleID)
-	require.Len(t, GlobalRuleIDs(), 9, "thêm luật vào đây là cho mọi tài khoản xem nó")
+	require.Len(t, GlobalRuleIDs(), 10, "thêm luật vào đây là cho mọi tài khoản xem nó")
+}
+
+// TestSystemAlertForHaltedVersion: cảnh báo ngừng phiên bản Agent không gắn Máy, và thực thể mang cả giờ ngừng, nên ngừng lần
+// nữa trong cùng ngày là một cảnh báo mới còn gửi lại cùng lần ngừng thì không (06.21 mục 9.2).
+func TestSystemAlertForHaltedVersion(t *testing.T) {
+	halted := func(occurrence uuid.UUID, at time.Time) Message {
+		m, err := SystemAlert{Kind: KindUpgradeHalted, OccurrenceID: occurrence, OccurredAt: at, AgentVersion: "1.1.0"}.Message()
+		require.NoError(t, err)
+		require.NoError(t, check(m, false), "tên và mô tả có sẵn phải nằm trong giới hạn")
+		return m
+	}
+	first := halted(testUser, testTime)
+	require.Equal(t, uuid.MustParse("84a55279-5354-48c9-9d85-0069e43a70a1"), first.RuleID, "đổi ID thì cảnh báo đang gộp tách làm hai")
+	require.Equal(t, "Phiên bản Agent bị ngừng vì nhiều Máy lỗi", first.Title)
+	require.Equal(t, 4, first.Severity)
+	require.Equal(t, 70, first.RiskScore)
+	require.Equal(t, []string{"edr.agent_version"}, first.EntityFields)
+	require.Equal(t, "1.1.0 (ngừng 2026-12-21 02:15 UTC)", first.EntityValue)
+	require.Empty(t, first.Agents, "cảnh báo này ai cũng xem được nên không mang Máy nào")
+	require.Contains(t, GlobalRuleIDs(), first.RuleID.String())
+
+	require.Equal(t, first, halted(testUser, testTime), "gửi lại cùng lần ngừng cho cùng bản tin, nên Alert Management bỏ trùng")
+	again := halted(testAgent, testTime.Add(2*time.Hour)) // Cùng ngày: cùng cửa sổ gộp, khác giờ ngừng.
+	require.NotEqual(t, first.AlertID, again.AlertID)
+
+	// Giờ viết theo UTC, dù giá trị đọc từ database mang múi giờ nào.
+	local := halted(testUser, testTime.In(time.FixedZone("ICT", 7*60*60)))
+	require.Equal(t, first.EntityValue, local.EntityValue)
+
+	_, err := SystemAlert{Kind: KindUpgradeHalted, OccurrenceID: testUser, OccurredAt: testTime}.Message()
+	require.Error(t, err, "thiếu phiên bản thì không dựng được")
 }
 
 // TestSystemAlertRejectsMissingFacts kiểm các trường hợp bên gọi điền thiếu.
