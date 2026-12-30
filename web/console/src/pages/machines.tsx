@@ -29,21 +29,23 @@ import { LifecycleDialog } from "../machines/lifecycle-dialogs";
 import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
 import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
+import { ProtectionBadge } from "../machines/protection";
+import { protectionFilterLabels } from "../machines/protection-text";
 import type { LifecycleNotice, LifecycleTarget } from "../machines/uninstall";
 import { UpgradeBadge } from "../machines/upgrade";
 import { RemoveExceptionDialog, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 
-const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "", upgrade_state: "" };
+const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "", upgrade_state: "", protection_state: "" };
 type Filters = typeof emptyFilters;
 const filterNames = Object.keys(emptyFilters) as (keyof Filters)[];
 // Các ô lọc nằm trên địa chỉ, để trang Nhóm dẫn sang đúng nhóm và trạng thái (LLD 9.3 mục 26). Tên trùng tham số của API.
-const addressFilters = ["group_id", "policy_state", "policy_slow", "upgrade_state"] as const;
+const addressFilters = ["group_id", "policy_state", "policy_slow", "upgrade_state", "protection_state"] as const;
 const currentLifecycles = ["active", "lost"] as const;
 // Giá trị bộ lọc vòng đời cho Máy không còn Agent hiện hành: đã huỷ đăng ký hoặc đã gỡ (LLD 9.7 Đ5).
 const endedLifecycle = "ended";
-// Máy đã kết thúc không còn kết nối, policy hay việc nâng cấp, nên các ô này không lọc được gì khi xem chúng.
-const noCurrentFilters = { connection: "", policy_state: "", policy_slow: "", upgrade_state: "" };
+// Máy đã kết thúc không còn kết nối, policy, việc nâng cấp hay lớp bảo vệ, nên các ô này không lọc được gì khi xem chúng.
+const noCurrentFilters = { connection: "", policy_state: "", policy_slow: "", upgrade_state: "", protection_state: "" };
 const noLonger = <span className="text-muted-foreground">Không còn</span>;
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const connectionColors = {
@@ -126,6 +128,7 @@ function MachineList() {
     policy_state: params.get("policy_state") ?? "", // Giá trị lạ đi nguyên, để API báo lỗi thay vì bỏ qua một bộ lọc.
     policy_slow: params.get("policy_slow") === "true" ? "true" : "",
     upgrade_state: params.get("upgrade_state") ?? "",
+    protection_state: params.get("protection_state") ?? "",
   };
   const [pickedID, setPickedID] = useState("");
   const [selectionNotice, setSelectionNotice] = useState("");
@@ -159,7 +162,8 @@ function MachineList() {
   const linkedID = z.uuid().safeParse(wantedID).data?.toLowerCase() ?? "";
   const openID = linkedID || pickedID;
 
-  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow, filters.upgrade_state];
+  const listKey = ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow, filters.upgrade_state,
+    filters.protection_state];
   const list = useInfiniteQuery({
     queryKey: listKey,
     enabled: !reviewing,
@@ -214,6 +218,10 @@ function MachineList() {
       accessorKey: "connection", header: "Kết nối", cell: ({ row }) => row.original.connection === null ? noLonger : <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
         {connectionLabels[row.original.connection]}
       </span>,
+    },
+    {
+      accessorKey: "protection", header: "Lớp bảo vệ",
+      cell: ({ row: { original } }) => hasCurrentAgent(original) ? <ProtectionBadge state={original.protection?.state ?? "unknown"} /> : noLonger,
     },
     {
       accessorKey: "policy_state", header: "Policy",
@@ -437,7 +445,7 @@ function MachineList() {
         if (decision === "approve") openMachine(machineID);
         setReview(null);
       }} />}
-    <div hidden={reviewing} className="mt-4 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(12rem,2fr)_minmax(0,1.7fr)_repeat(4,minmax(0,1.2fr))]">
+    <div hidden={reviewing} className="mt-4 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(12rem,2fr)_minmax(0,1.7fr)_repeat(5,minmax(0,1.2fr))]">
       <FormField id="machine-search" label="Tìm Máy">
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
@@ -477,6 +485,14 @@ function MachineList() {
           Chỉ Máy chậm
         </label>
       </div>
+      <FormField id="machine-protection" label="Lớp bảo vệ">
+        <select id="machine-protection" className={selectClass} disabled={viewingEnded} value={filters.protection_state}
+          onChange={(event) => changeFilters({ ...filters, protection_state: event.target.value })}>
+          <option value="">Tất cả trạng thái</option>
+          {filters.protection_state && !(filters.protection_state in protectionFilterLabels) && <option value={filters.protection_state}>{filters.protection_state}</option>}
+          {Object.entries(protectionFilterLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </FormField>
       <FormField id="machine-upgrade" label="Nâng cấp">
         <select id="machine-upgrade" className={selectClass} disabled={viewingEnded} value={filters.upgrade_state}
           onChange={(event) => changeFilters({ ...filters, upgrade_state: event.target.value })}>
@@ -495,7 +511,7 @@ function MachineList() {
         {removed && !panelID && <div className="mb-2"><ChangedNotice notice={removed} /></div>}
         {settled && !panelID && <div className="mb-2"><ChangedNotice notice={settled} /></div>}
         <div ref={tableRegion} role="region" aria-label="Danh sách Máy" tabIndex={0} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
-          <table className="w-full min-w-[1060px] border-separate border-spacing-0 text-left text-sm">
+          <table className="w-full min-w-[1180px] border-separate border-spacing-0 text-left text-sm">
             <caption className="sr-only">Danh sách Máy</caption>
             <thead className="sticky top-0 z-1 bg-muted text-muted-foreground">
               {table.getHeaderGroups().map((group) => <tr key={group.id}>

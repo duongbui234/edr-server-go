@@ -11,7 +11,7 @@ const accounting = groupNode("e0b8d3dd-70af-43d1-a947-2e649ff431fa", "Kế toán
 const machine = (n: number, upgrade: Partial<MachineUpgrade> | null, change: Partial<Machine> = {}): Machine => ({
   machine_id: `5d2f8b34-7c1a-4e96-b0d3-${String(n).padStart(12, "0")}`, agent_id: `0b9e6c1e-52a0-4c58-8a53-${String(n).padStart(12, "0")}`,
   identity_status: "verified", hostname: `KT-0${n}`, group_id: accounting.group_id, agent_version: "1.0.0", connection: "online", lifecycle: "active",
-  last_seen_at: created, policy_state: "applied", policy_slow: false,
+  last_seen_at: created, policy_state: "applied", policy_slow: false, protection: null,
   upgrade: upgrade && {
     state: "waiting", target: "1.1.0", reason: null, detail: null, blocked: null, changed_at: created, retryable: false, downgrade_confirmed_at: null, ...upgrade,
   },
@@ -73,7 +73,7 @@ test("cột Nâng cấp: mỗi trạng thái có chữ và icon riêng, kèm lý
   ]);
   await page.goto("/machines");
   await expect(region(page).getByRole("columnheader", { name: "Nâng cấp" })).toBeVisible();
-  const cells = region(page).locator("tbody tr").locator("td:nth-child(7)");
+  const cells = region(page).locator("tbody tr").locator("td:nth-child(8)");
   await expect(cells).toHaveText([
     "Đã lên", "Đang chờ", "Đang tải", "Chờ khởi động lại", "Lỗi", "Cao hơn đích", "Agent chưa hỗ trợ",
     "Đang chờPhiên bản đang ngừng", "Đang tảiGói không còn trong kho", "", // Nhóm không có đích thì để trống.
