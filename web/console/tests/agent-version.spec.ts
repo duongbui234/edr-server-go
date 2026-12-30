@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { rootGroupID, type AgentVersion, type GroupPolicy, type UpgradeImpact } from "../src/groups/contracts";
-import { accounting, exampleTree, open, outcome, own, problem, ref, savedAt, warehouse } from "./group-page";
+import { accounting, exampleTree, impact, open, outcome, own, people, problem, ref, savedAt, warehouse } from "./group-page";
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
@@ -138,13 +138,26 @@ test("cây và trang nhóm hiện tiến độ gồm nhóm con; gói không còn
   const tree = page.getByRole("navigation", { name: "Cây nhóm" });
   await expect(tree.getByRole("listitem").filter({ hasText: "Kế toán kho" }).last()).toContainText("2/4 đã lên");
   await expect(tree.getByText("30/42 đã lên ở Kế toán, gồm nhóm con")).toBeVisible();
-  await expect(tree.getByText("1 lỗi nâng cấp ở Kế toán, gồm nhóm con")).toBeVisible();
+  await expect(tree.getByRole("link", { name: "1 lỗi nâng cấp ở Kế toán, gồm nhóm con" })).toHaveAttribute("href", `/machines?group_id=${accounting}&upgrade_state=failed`);
   await expect(tree.getByText("đã lên ở Nhân sự", { exact: false })).toHaveCount(0); // Nhóm không có đích thì không hiện.
 
   await expect(section(page)).toContainText("Phiên bản 1.0.0. Đặt riêng cho nhóm này.");
   await expect(section(page)).toContainText("Nhóm này đang khoá phiên bản Agent đích cho các nhóm bên dưới.");
   await expect(section(page)).toContainText("Gói 1.0.0 không còn trong kho nên Máy chưa nhận được. Nhập lại gói hoặc chọn bản khác.");
   await expect(section(page)).toContainText("Gồm nhóm con: 30/42 Máy đã lên đích, 1 Máy lỗi, 1 Máy có Agent chưa hỗ trợ.");
+});
+
+// 06.21 việc mở 5: dời nhóm xuống dưới một nhóm có đích khác là đổi đích của cả nhánh.
+test("hộp dời nhóm nói số Máy sẽ nâng cấp trước khi xác nhận", async ({ page }) => {
+  const server = await open(page);
+  server.write = () => ({ json: { group: null, impact: impact({ unsupported_machines: 0, upgrade }) } });
+  await page.goto("/groups/" + accounting);
+  await page.getByRole("button", { name: "Dời", exact: true }).click();
+  await page.getByLabel("Nhóm cha mới").selectOption(people);
+  await page.getByRole("button", { name: "Xem ảnh hưởng" }).click();
+  await expect(page.getByRole("dialog", { name: "Dời Kế toán vào dưới Nhân sự?" }).getByRole("status")).toHaveText(
+    "2 nhóm, 42 Máy sẽ đổi policy. 19 Máy sẽ nâng cấp, tải khoảng 1,9 GB. 2 Máy đang chạy bản cao hơn giữ nguyên.");
+  expect(server.sent.map(({ body }) => body.dry_run)).toEqual([true]); // Mới xem trước, chưa dời.
 });
 
 test("nhóm phía trên khoá thì không sửa được; Read-only không có biểu mẫu", async ({ page }) => {

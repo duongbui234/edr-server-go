@@ -6,7 +6,7 @@ import {
 } from "./contracts";
 import {
   agentVersionText, effectiveText, effectiveVersionText, groupErrorMessage, impactText, isLockedAbove, isVersionLockedAbove, lockedSectionsText, lockText,
-  lossText, originText, remainingInGroup, savedMoment, settingText, treePollInterval, upgradeProgressText, upgradeText, upgradeTotal, versionImpactText,
+  lossText, moveImpactText, originText, remainingInGroup, savedMoment, settingText, treePollInterval, upgradeProgressText, upgradeText, upgradeTotal, versionImpactText,
   versionLockText,
 } from "./text";
 
@@ -132,6 +132,13 @@ describe("phiên bản Agent đích", () => {
     expect(upgradeText({ ...upgrade, upgrade: 0, downgrade: 17, download_bytes: 0 }, "1.0.0"))
       .toBe("Không Máy nào sẽ nâng cấp. 17 Máy đang chạy bản cao hơn giữ nguyên.");
     expect(upgradeText({ ...upgrade, upgrade: 2, download_bytes: 1024 ** 3 }, null)).toBe("2 Máy sẽ nâng cấp, tải khoảng 1 GB.");
+  });
+
+  // 06.21 việc mở 5: dời nhóm là một cách đổi đích của cả nhánh.
+  it("dời nhóm nói thêm số Máy sẽ nâng cấp khi đích của nhánh đổi", () => {
+    expect(moveImpactText(impact({ groups: 2, unsupported_machines: 0, upgrade: { ...upgrade, downgrade: 1 } }))).toBe(
+      "2 nhóm, 20 Máy sẽ đổi policy. 19 Máy sẽ nâng cấp, tải khoảng 1,9 GB. 1 Máy đang chạy bản cao hơn giữ nguyên.");
+    expect(moveImpactText(impact({ upgrade: null }))).toBe("1 nhóm, 20 Máy sẽ đổi policy. 1 Máy có Agent chưa hỗ trợ nên không đổi.");
   });
 });
 

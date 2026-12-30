@@ -46,6 +46,28 @@ const certificate = z.object({
   not_after: time,
   revoked_at: time.nullable(),
 });
+// Trạng thái nâng cấp Agent (06.21 mục 5.2), theo thứ tự hiện ở ô lọc. Tên trùng contract.UpgradeStates của Agent Management.
+export const upgradeStateLabels = {
+  on_target: "Đã lên",
+  waiting: "Đang chờ",
+  downloading: "Đang tải",
+  restarting: "Chờ khởi động lại",
+  failed: "Lỗi",
+  higher: "Cao hơn đích",
+  unsupported: "Agent chưa hỗ trợ",
+} as const;
+export type UpgradeState = keyof typeof upgradeStateLabels;
+const upgradeSchema = z.object({
+  state: z.enum(Object.keys(upgradeStateLabels) as [UpgradeState, ...UpgradeState[]]),
+  target: z.string(), // Phiên bản Agent đích của nhóm chứa Máy.
+  reason: z.string().nullable(), // Mã lý do khi Lỗi; câu ở upgradeFailureText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  blocked: z.string().nullable(), // Vì sao server chưa cho cài; câu ở upgradeBlockedText.
+  changed_at: time.nullable(), // null là Agent chưa bắt đầu việc nào với đích này.
+  retryable: z.boolean(), // Bấm Thử lại được.
+  downgrade_confirmed_at: time.nullable(), // Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi Cao hơn đích.
+});
+export type MachineUpgrade = z.infer<typeof upgradeSchema>;
 const policyState = z.enum(Object.keys(policyStateLabels) as [PolicyState, ...PolicyState[]]);
 // Máy chỉ còn lịch sử (bộ lọc Đã kết thúc) thì agent_id, connection và policy_state là null; lifecycle là của bản cài mới nhất
 // (LLD 9.7 mục 8.4).
@@ -61,6 +83,7 @@ const machineSchema = z.object({
   last_seen_at: time.nullable(),
   policy_state: policyState.nullable(), // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
+  upgrade: upgradeSchema.nullable().default(null), // null khi nhóm không có đích, Máy đã kết thúc hoặc server là bản cũ.
 });
 
 // Tình trạng một mục policy trên Agent hiện hành.
@@ -207,6 +230,31 @@ const policyFailures: Readonly<Record<string, string>> = {
 // Lý do Agent không áp được một mục. Mã chưa biết (server mới hơn Console) hiện nguyên để không bị che mất.
 export function policyFailureText(code: string): string {
   return policyFailures[code] ?? code;
+}
+
+const upgradeFailures: Readonly<Record<string, string>> = {
+  package_invalid: "Gói không qua được kiểm tra trên Máy",
+  storage: "Máy hết chỗ hoặc không ghi được đĩa",
+  install_failed: "Không cài được bản mới; bản cũ vẫn chạy",
+  start_failed: "Bản mới không chạy được, đã quay về bản cũ",
+  silent: "Quá 30 phút mà không nối lại sau khi khởi động lại",
+  other: "Máy không giữ được bản vừa cài, hoặc Agent báo một lỗi mà server chưa biết",
+};
+
+// Lý do Máy không lên được phiên bản đích (06.21 mục 15). Mã chưa biết hiện nguyên như policyFailureText.
+export function upgradeFailureText(code: string): string {
+  return upgradeFailures[code] ?? code;
+}
+
+const upgradeBlocks: Readonly<Record<string, string>> = {
+  halted: "Phiên bản đang ngừng",
+  package_missing: "Gói không còn trong kho",
+  restore_locked: "Đang khoá sau khi khôi phục database",
+};
+
+// Vì sao Máy đang chờ hay đang tải mà server chưa cho cài (06.21 mục 5.2). Mã chưa biết hiện nguyên.
+export function upgradeBlockedText(code: string): string {
+  return upgradeBlocks[code] ?? code;
 }
 
 // Nhóm đã đặt lịch đang có hiệu lực. Nhóm ngoài phạm vi thì không có tên để hiện (Đ13).
