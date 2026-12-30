@@ -216,7 +216,7 @@ func (n *groupNode) update(ctx context.Context, tx *sql.Tx, name string, parent 
 	return nil
 }
 
-// refuseInUse trả GROUP_NOT_EMPTY khi nhóm còn Máy hiện hành, nhóm con hoặc token còn hiệu lực; nil khi
+// refuseInUse trả TRIAL_GROUP_IN_USE khi nhóm đang là nhóm thử bộ nhận diện, và GROUP_NOT_EMPTY khi nhóm còn Máy hiện hành, nhóm con hoặc token còn hiệu lực; nil khi
 // xoá được.
 //
 // Khoá dòng nhóm bằng FOR UPDATE trước rồi mới đếm bằng câu riêng: các lượt đăng ký đang chạy vào nhóm
@@ -225,6 +225,17 @@ func (n *groupNode) update(ctx context.Context, tx *sql.Tx, name string, parent 
 func refuseInUse(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM agent_group WHERE group_id = $1 FOR UPDATE`, id); err != nil {
 		return fmt.Errorf("khoá nhóm sẽ xoá: %w", err)
+	}
+	// Nhóm chọn cho lần phát hành kế tiếp, hay đang thử một bản (06.20 mục 27.1). Bản đã ra mọi Máy thì nhóm đó xoá được. Đọc
+	// sau khi có khoá: lần chọn nhóm thử đang chạy giữ FOR KEY SHARE, nên phép đọc này thấy nó.
+	var trial bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM content_rollout WHERE trial_group_id = $1)
+		    OR EXISTS (SELECT 1 FROM content_release WHERE stage = 'trial' AND trial_group_id = $1)`, id).Scan(&trial); err != nil {
+		return fmt.Errorf("xem nhóm có đang dùng để thử: %w", err)
+	}
+	if trial {
+		return groupRefused(contract.TrialGroupInUse, "Nhóm này đang dùng để thử bộ nhận diện. Chọn nhóm thử khác trước.")
 	}
 	var machines, children, tokens int
 	if err := tx.QueryRowContext(ctx, `

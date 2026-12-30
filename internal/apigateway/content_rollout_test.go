@@ -65,6 +65,14 @@ func (c *contentClient) ReleaseContentNow(_ context.Context, in *am.ReleaseConte
 	return &am.ReleaseContentNowResponse{Rollout: c.rollout}, nil
 }
 
+func (c *contentClient) SetContentTrial(_ context.Context, in *am.SetContentTrialRequest, _ ...grpc.CallOption) (*am.SetContentTrialResponse, error) {
+	c.in = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &am.SetContentTrialResponse{Rollout: c.rollout}, nil
+}
+
 // contentDo gửi một yêu cầu tới Gateway nối với client, bằng danh tính Administrator được phép làm action. client nil là chưa
 // gắn phần phát hành.
 func contentDo(t *testing.T, client am.AgentContentServiceClient, method, path, action, body string) *httptest.ResponseRecorder {
@@ -91,6 +99,7 @@ const (
 	rolloutPath        = "/api/v1/content-rollout"
 	releasePath        = rolloutPath + "/release"
 	releaseNowPath     = rolloutPath + "/release-now"
+	trialPath          = rolloutPath + "/trial"
 	releasesPath       = "/api/v1/content-releases"
 	sampleRelease      = "4b7e2c19-8d35-4f06-a1c2-9e0d6b3f5a78"
 	releaseMachinePath = releasesPath + "/" + sampleRelease + "/machines"
@@ -106,6 +115,7 @@ var (
 			StartedAt: timestamppb.New(contentAt), StartedByName: "lan", TrialGroup: &am.GroupRef{GroupId: sampleGroup, Name: "Kế toán"}, TrialHours: 24,
 			ClockFrom: timestamppb.New(contentAt.Add(time.Hour)), ReleaseDueAt: timestamppb.New(contentAt.Add(25 * time.Hour)),
 			Machines: 5, Loaded: 3, Failed: 1, NotRetrying: 1,
+			Silent: 2, WaitingFor: "machines", UnreviewedFailures: 1, UnreviewedFiles: 7, UnreviewedLost: 1,
 		},
 		Released: &am.ContentRelease{
 			ReleaseId: sampleRelease, Version: "2.0.0", Origin: "release_now", Stage: "released",
@@ -119,11 +129,13 @@ const sampleRolloutBody = `{"revision":12,"trial_hours":24,"trial_group":{"group
 	"trial":{"release_id":"` + sampleRelease + `","version":"3.0.0","origin":"release","stage":"trial","available":true,"started_at":"2026-12-30T08:00:00Z",
 		"started_by_name":"lan","reason":null,"trial_group":{"group_id":"` + sampleGroup + `","name":"Kế toán","outside_scope":false},"trial_hours":24,
 		"clock_from":"2026-12-30T09:00:00Z","release_due_at":"2026-12-31T09:00:00Z","held_reason":null,"held_at":null,"paused_reason":null,"paused_at":null,
-		"released_at":null,"ended_reason":null,"ended_at":null,"ended_note":null,"bad":false,"machines":5,"loaded":3,"failed":1,"not_retrying":1},
+		"released_at":null,"ended_reason":null,"ended_at":null,"ended_note":null,"bad":false,"machines":5,"loaded":3,"failed":1,"not_retrying":1,
+		"silent":2,"waiting_for":"machines","unreviewed_failures":1,"unreviewed_files":7,"unreviewed_lost":1},
 	"released":{"release_id":"` + sampleRelease + `","version":"2.0.0","origin":"release_now","stage":"released","available":false,"started_at":"2026-12-30T08:00:00Z",
 		"started_by_name":"lan","reason":"Mẫu mới đang lan nhanh","trial_group":null,"trial_hours":0,"clock_from":null,"release_due_at":null,
 		"held_reason":null,"held_at":null,"paused_reason":"manual","paused_at":"2026-12-30T09:00:00Z","released_at":"2026-12-30T08:00:00Z",
-		"ended_reason":null,"ended_at":null,"ended_note":null,"bad":true,"machines":0,"loaded":0,"failed":0,"not_retrying":0}}`
+		"ended_reason":null,"ended_at":null,"ended_note":null,"bad":true,"machines":0,"loaded":0,"failed":0,"not_retrying":0,
+		"silent":0,"waiting_for":null,"unreviewed_failures":0,"unreviewed_files":0,"unreviewed_lost":0}}`
 
 // TestContentRolloutJSON: tuyến đọc và hai nút trả cùng một tình hình, đủ mọi trường, và yêu cầu tới Agent Management nguyên
 // vẹn (06.20 mục 25.3). Lý do Phát hành ngay được bỏ khoảng trắng hai đầu.
@@ -210,6 +222,9 @@ func TestContentRequestsStopAtTheGateway(t *testing.T) {
 		"không có lý do":          {http.MethodPost, releaseNowPath, "packages.write", `{` + good + `}`},
 		"lý do 9 ký tự":           {http.MethodPost, releaseNowPath, "packages.write", `{` + good + `,"reason":"   chín ký t     "}`},
 		"lý do 501 ký tự":         {http.MethodPost, releaseNowPath, "packages.write", `{` + good + `,"reason":"` + strings.Repeat("ẩ", 501) + `"}`},
+		"thử thiếu revision":      {http.MethodPut, trialPath, "packages.write", `{"group_id":"","hours":4}`},
+		"thử thiếu nhóm":          {http.MethodPut, trialPath, "packages.write", `{"hours":4,"revision":1}`},
+		"thử với nhóm sai khuôn":  {http.MethodPut, trialPath, "packages.write", `{"group_id":"1","hours":4,"revision":1}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client.in = nil
@@ -223,6 +238,21 @@ func TestContentRequestsStopAtTheGateway(t *testing.T) {
 		requireCommandError(t, contentDo(t, nil, http.MethodGet, path, "packages.read", ""), http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE")
 	}
 	requireCommandError(t, contentDo(t, &contentClient{}, http.MethodGet, rolloutPath, "packages.read", ""), http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE")
+}
+
+// TestSetContentTrialRoute: nút Chọn nhóm thử chuyển nguyên yêu cầu, trả tình hình mới, và nói rõ thứ không tìm thấy là nhóm.
+func TestSetContentTrialRoute(t *testing.T) {
+	client := &contentClient{rollout: sampleRollout}
+	w := contentDo(t, client, http.MethodPut, trialPath, "packages.write", `{"group_id":"`+sampleGroup+`","hours":72,"revision":12}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, sampleRolloutBody, w.Body.String())
+	in, ok := client.in.(*am.SetContentTrialRequest)
+	require.True(t, ok)
+	require.Equal(t, []any{sampleGroup, uint32(72), int64(12)}, []any{in.GetGroupId(), in.GetHours(), in.GetRevision()})
+	missing := &contentClient{err: rpcerr.New(codes.NotFound, "agentmanagement.edr", "NOT_FOUND", "bí mật")}
+	w = contentDo(t, missing, http.MethodPut, trialPath, "packages.write", `{"group_id":"","hours":4,"revision":1}`)
+	requireCommandError(t, w, http.StatusNotFound, "NOT_FOUND")
+	require.Contains(t, w.Body.String(), "Không tìm thấy nhóm")
 }
 
 // TestContentRefusals: mỗi lý do từ chối ra đúng mã HTTP và câu của nó, còn lỗi lạ là 503 không lộ chi tiết (06.20 mục 25.3).

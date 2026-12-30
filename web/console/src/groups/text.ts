@@ -194,6 +194,7 @@ const refusals: Readonly<Record<string, string>> = {
   GROUP_LIMIT: "Đã chạm số nhóm tối đa: 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày gần nhất.",
   GROUP_ROOT_FIXED: "Không đổi tên, dời hay xoá được nhóm gốc.",
   GROUP_NOT_EMPTY: "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
+  TRIAL_GROUP_IN_USE: "Nhóm này đang dùng để thử bộ nhận diện. Chọn nhóm thử khác trước.",
   POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá mục policy này.",
   AGENT_VERSION_UNAVAILABLE: "Phiên bản này không còn trong kho gói. Chọn bản khác.",
   AGENT_VERSION_HALTED: "Server đang ngừng phiên bản này nên chưa đặt làm đích được.",

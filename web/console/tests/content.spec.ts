@@ -25,6 +25,7 @@ const release = (version: string, change: Partial<ContentRelease> = {}): Content
   release_id: `7c9e6679-7425-40de-944b-${version.replaceAll(".", "").padStart(12, "0")}`, version, origin: "release", stage: "released",
   available: true, started_at: at, started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0, held_at: null,
   paused_at: null, released_at: at, ended_reason: null, ended_at: null, ended_note: null, bad: false, machines: 1000, loaded: 940, failed: 2,
+  clock_from: null, release_due_at: null, silent: 0, waiting_for: null, unreviewed_failures: 0, unreviewed_files: 0,
   ...change,
 });
 const rollout = (change: Partial<ContentRollout> = {}): ContentRollout => ({
@@ -55,8 +56,8 @@ async function servePackages(page: Page, role: string, change: Partial<ContentRo
   await page.route("**/api/v1/agent-versions", (route) => route.fulfill({ json: { versions: [] } }));
   await page.route("**/api/v1/content-rollout",(route) => server.rollout ? route.fulfill({ json: server.rollout })
     : route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
-  await page.route(/\/api\/v1\/content-releases(\/release-now)?(\?|$)/, async (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { items: server.history, next_cursor: null } });
+  await page.route(/\/api\/v1\/content-releases(\?|$)/, (route) => route.fulfill({ json: { items: server.history, next_cursor: null } }));
+  await page.route(/\/api\/v1\/content-rollout\/release(-now)?$/, async (route) => {
     const body = route.request().postDataJSON() as { version: string };
     server.posts.push({ path: new URL(route.request().url()).pathname, body });
     const answer = server.answers.shift();
@@ -94,7 +95,7 @@ test("Administrator thấy tình hình, trạng thái từng bản, và phát h�
   await expect(dialog).toHaveCount(0);
   await expect(section(page).getByRole("status")).toHaveText("Đã phát hành Bộ nhận diện 1.2.0 tới mọi Máy.");
   await expect(row(page, "1.2.0")).toContainText("Đang phát hành");
-  expect(server.posts).toEqual([{ path: "/api/v1/content-releases", body: { version: "1.2.0", revision: 7, confirm_bad: false } }]);
+  expect(server.posts).toEqual([{ path: "/api/v1/content-rollout/release", body: { version: "1.2.0", revision: 7, confirm_bad: false } }]);
 });
 
 test("tình hình đổi giữa chừng thì tải lại rồi bấm; bản từng bị đánh dấu lỗi phải xác nhận thêm", async ({ page }) => {
@@ -119,6 +120,42 @@ test("tình hình đổi giữa chừng thì tải lại rồi bấm; bản từ
   ]);
 });
 
+test("Administrator chọn nhóm thử; trang cũ bị từ chối thì tải lại rồi bấm, và nút phát hành nói bản sẽ vào đâu", async ({ page }) => {
+  const server = await servePackages(page, "administrator");
+  await serveTree(page, [rootGroup, accounting]);
+  const saved: object[] = [];
+  await page.route("**/api/v1/content-rollout/trial", (route) => {
+    const body = route.request().postDataJSON() as { group_id: string; hours: number };
+    saved.push(body);
+    if (saved.length === 1) {
+      server.rollout = { ...server.rollout!, revision: 8 };
+      return route.fulfill({ status: 409, json: { code: "ROLLOUT_CHANGED" } });
+    }
+    server.rollout = { ...server.rollout!, revision: 9, trial_group: { group_id: body.group_id, name: "Kế toán" }, trial_hours: body.hours };
+    return route.fulfill({ json: server.rollout });
+  });
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Chọn nhóm thử" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nhóm thử bộ nhận diện" });
+  const select = dialog.getByLabel("Nhóm thử");
+  await expect(select.locator("option")).toHaveText(["Không thử, ra thẳng mọi Máy", /Kế toán/]); // Không có nhóm gốc.
+  await select.selectOption(accounting.group_id);
+  await dialog.getByLabel("Số giờ thử").fill("73");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog).toContainText("Nhiều nhất 72 giờ.");
+  expect(saved).toEqual([]);
+  await dialog.getByLabel("Số giờ thử").fill("24");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Tình hình vừa đổi, xem lại rồi bấm.");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toEqual([{ group_id: accounting.group_id, hours: 24, revision: 7 }, { group_id: accounting.group_id, hours: 24, revision: 8 }]);
+  await expect(section(page)).toContainText("Nhóm thử cho lần phát hành kế tiếp: Kế toán, 24 giờ.");
+  await page.getByRole("button", { name: "Phát hành Bộ nhận diện 1.2.0", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Phát hành Bộ nhận diện 1.2.0?" }))
+    .toContainText("Bản này vào nhóm thử Kế toán. Ổn thì tự ra mọi Máy sau 24 giờ, tính từ lúc Máy đầu tiên nạp xong.");
+});
+
 test("Phát hành ngay bắt buộc ghi lý do, làm được bằng bàn phím", async ({ page }) => {
   const server = await servePackages(page, "administrator");
   await page.goto("/packages");
@@ -135,7 +172,7 @@ test("Phát hành ngay bắt buộc ghi lý do, làm được bằng bàn phím"
   await dialog.getByLabel("Lý do").fill("  sửa gấp lỗi bắt nhầm  ");
   await dialog.getByLabel("Lý do").press("Enter");
   await expect(dialog).toHaveCount(0);
-  expect(server.posts).toEqual([{ path: "/api/v1/content-releases/release-now",
+  expect(server.posts).toEqual([{ path: "/api/v1/content-rollout/release-now",
     body: { version: "1.2.0", revision: 7, confirm_bad: false, reason: "sửa gấp lỗi bắt nhầm" } }]);
 });
 

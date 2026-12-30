@@ -19,17 +19,23 @@ const filterNotes = {
 // - filterBy:   chỉ đặt ở bộ lọc; quyết định câu dưới ô và phần nhóm đã xoá.
 // - hint:       câu giải thích dưới ô, dùng khi không phải bộ lọc.
 // - error:      lỗi của ô do form hay API báo; có thì ô được đánh dấu sai và đọc kèm câu lỗi.
+// - hideRoot:   bỏ nhóm gốc khỏi lựa chọn, cho chỗ server không nhận nó (nhóm thử bộ nhận diện).
 // - select:     thuộc tính còn lại của <select>, gồm value, onChange và ref của react-hook-form.
-export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhóm", filterBy, hint, error, ...select }: {
+export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhóm", filterBy, hint, error, hideRoot, ...select }: {
   id: string;
   label?: string;
   emptyLabel?: string;
   filterBy?: keyof typeof filterNotes;
   hint?: string;
   error?: string;
+  hideRoot?: boolean;
 } & Omit<ComponentProps<"select">, "id" | "children" | "className">) {
   const tree = useGroupTree();
-  const options = useMemo(() => treeOptions(tree.data?.groups ?? []), [tree.data]);
+  const options = useMemo(() => {
+    const groups = tree.data?.groups ?? [];
+    const root = hideRoot ? groups.find((group) => group.parent_id === null)?.group_id : undefined;
+    return treeOptions(groups).filter((option) => option.id !== root);
+  }, [tree.data, hideRoot]);
   const deleted = useMemo(() => filterBy === "received" ? deletedOptions(tree.data?.deleted ?? []) : [], [filterBy, tree.data]);
   // Địa chỉ trang có thể mang một nhóm không nằm trong danh sách: chưa tải xong, đã xoá, hoặc ngoài phạm vi. Vẫn hiện
   // nó, nếu không ô sẽ nói "Tất cả nhóm" trong khi trang đang lọc.

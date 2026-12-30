@@ -27,6 +27,7 @@ const (
 	AgentContentService_ListContentLoads_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentLoads"
 	AgentContentService_StartContentRelease_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/StartContentRelease"
 	AgentContentService_ReleaseContentNow_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentContentService/ReleaseContentNow"
+	AgentContentService_SetContentTrial_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/SetContentTrial"
 )
 
 // AgentContentServiceClient is the client API for AgentContentService service.
@@ -49,6 +50,9 @@ type AgentContentServiceClient interface {
 	StartContentRelease(ctx context.Context, in *StartContentReleaseRequest, opts ...grpc.CallOption) (*StartContentReleaseResponse, error)
 	// Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
 	ReleaseContentNow(ctx context.Context, in *ReleaseContentNowRequest, opts ...grpc.CallOption) (*ReleaseContentNowResponse, error)
+	// Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
+	// INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
+	SetContentTrial(ctx context.Context, in *SetContentTrialRequest, opts ...grpc.CallOption) (*SetContentTrialResponse, error)
 }
 
 type agentContentServiceClient struct {
@@ -119,6 +123,16 @@ func (c *agentContentServiceClient) ReleaseContentNow(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *agentContentServiceClient) SetContentTrial(ctx context.Context, in *SetContentTrialRequest, opts ...grpc.CallOption) (*SetContentTrialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetContentTrialResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_SetContentTrial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentContentServiceServer is the server API for AgentContentService service.
 // All implementations must embed UnimplementedAgentContentServiceServer
 // for forward compatibility.
@@ -139,6 +153,9 @@ type AgentContentServiceServer interface {
 	StartContentRelease(context.Context, *StartContentReleaseRequest) (*StartContentReleaseResponse, error)
 	// Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
 	ReleaseContentNow(context.Context, *ReleaseContentNowRequest) (*ReleaseContentNowResponse, error)
+	// Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
+	// INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
+	SetContentTrial(context.Context, *SetContentTrialRequest) (*SetContentTrialResponse, error)
 	mustEmbedUnimplementedAgentContentServiceServer()
 }
 
@@ -166,6 +183,9 @@ func (UnimplementedAgentContentServiceServer) StartContentRelease(context.Contex
 }
 func (UnimplementedAgentContentServiceServer) ReleaseContentNow(context.Context, *ReleaseContentNowRequest) (*ReleaseContentNowResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReleaseContentNow not implemented")
+}
+func (UnimplementedAgentContentServiceServer) SetContentTrial(context.Context, *SetContentTrialRequest) (*SetContentTrialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetContentTrial not implemented")
 }
 func (UnimplementedAgentContentServiceServer) mustEmbedUnimplementedAgentContentServiceServer() {}
 func (UnimplementedAgentContentServiceServer) testEmbeddedByValue()                             {}
@@ -296,6 +316,24 @@ func _AgentContentService_ReleaseContentNow_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentContentService_SetContentTrial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetContentTrialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).SetContentTrial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_SetContentTrial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).SetContentTrial(ctx, req.(*SetContentTrialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentContentService_ServiceDesc is the grpc.ServiceDesc for AgentContentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -326,6 +364,10 @@ var AgentContentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReleaseContentNow",
 			Handler:    _AgentContentService_ReleaseContentNow_Handler,
+		},
+		{
+			MethodName: "SetContentTrial",
+			Handler:    _AgentContentService_SetContentTrial_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

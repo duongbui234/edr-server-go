@@ -1171,6 +1171,7 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `GET /content-releases/{release_id}/machines` | `packages.read` | Máy của một lần phát hành, lọc bằng `state`. Tên Máy chỉ trong phạm vi nhóm, ngoài phạm vi chỉ có số. |
 | `POST /content-rollout/release` | `packages.write` | Phát hành một phiên bản trong kho, thân `{version, revision, confirm_bad}`. Mã lỗi ở [06.20 mục 25.3](20-update-service.md#253-rest). |
 | `POST /content-rollout/release-now` | `packages.write` | Như trên, thêm `reason` dài 10 tới 500 ký tự. |
+| `PUT /content-rollout/trial` | `packages.write` | Chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp, thân `{group_id, hours, revision}`; `group_id` rỗng là không thử. 400 khi chọn nhóm gốc hay giờ ngoài 1–72, 404 khi không có nhóm, 409 `ROLLOUT_CHANGED`. |
 | `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.

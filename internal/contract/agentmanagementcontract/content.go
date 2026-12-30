@@ -10,6 +10,7 @@ const (
 	ContentRolloutPath         = "/api/v1/content-rollout"                      // Tình hình phát hành hiện tại.
 	ReleaseContentPath         = ContentRolloutPath + "/release"                // Nút Phát hành.
 	ReleaseContentNowPath      = ContentRolloutPath + "/release-now"            // Nút Phát hành ngay.
+	ContentTrialPath           = ContentRolloutPath + "/trial"                  // Chọn nhóm thử và số giờ thử.
 	ContentReleasesPath        = "/api/v1/content-releases"                     // Mọi lần phát hành, mới nhất trước.
 	ContentReleaseMachinesPath = ContentReleasesPath + "/{release_id}/machines" // Máy đã được phép nạp một lần phát hành.
 )
@@ -64,8 +65,14 @@ const (
 	ContentLoadFailed  = "failed"  // Đã báo không dùng được.
 )
 
+// Đủ giờ thử mà bản chưa ra mọi Máy thì đang chờ gì: ContentRelease.waiting_for (06.20 mục 25.2).
+const (
+	ContentWaitingMachines = "machines" // Chưa đủ Máy thử ổn (mục 26.4).
+	ContentWaitingPackage  = "package"  // Gói không còn trong kho đúng nội dung đang thử.
+)
+
 // ContentLoadStates là mọi giá trị nhận được ở bộ lọc state. Máy chưa ổn, Máy đã rời nhóm thử và Máy có tệp bị cách ly
-// chỉ có nghĩa với bản đang thử, nên việc chọn nhóm thử thêm chúng vào đây.
+// chỉ có nghĩa với bản đang thử bị giữ lại, nên việc giữ lại bản bất thường (phiếu Phase 6 số 18) thêm chúng vào đây.
 var ContentLoadStates = []string{ContentLoadLoading, ContentLoadLoaded, ContentLoadFailed}
 
 // Reason của FAILED_PRECONDITION ở các thao tác phát hành; API Gateway trả 409 với đúng mã này.
@@ -75,12 +82,15 @@ const (
 	ReleaseNotNewer    = "RELEASE_NOT_NEWER"   // Không cao hơn bản đang phát hành hoặc bản đang thử.
 	ReleaseMarkedBad   = "RELEASE_MARKED_BAD"  // Lần phát hành gần nhất của bản này bị đánh dấu lỗi; bấm lại với confirm_bad.
 	TrialGroupGone     = "TRIAL_GROUP_GONE"    // Nhóm thử đã chọn vừa bị xoá.
+	TrialGroupInUse    = "TRIAL_GROUP_IN_USE"  // Xoá một nhóm đang là nhóm thử.
 )
 
 // Hành động kiểm toán của phần này (06.20 mục 31).
 const (
-	ContentReleaseAction    = "content.release"     // Bấm Phát hành.
-	ContentReleaseNowAction = "content.release_now" // Bấm Phát hành ngay.
+	ContentReleaseAction    = "content.release"        // Bấm Phát hành.
+	ContentReleaseNowAction = "content.release_now"    // Bấm Phát hành ngay.
+	ContentTrialAction      = "content.trial_settings" // Chọn nhóm thử và số giờ thử.
+	ContentAutoRelease      = "content.auto_release"   // Lượt quét tự đưa bản đang thử ra mọi Máy.
 )
 
 // Giới hạn của phần này. Đều nằm trong mã, không thành biến cấu hình (06.20 mục 35).
@@ -88,6 +98,8 @@ const (
 	MinContentReason  = 10 // Số ký tự ít nhất của lý do Phát hành ngay; nhiều nhất là MaxLifecycleReason.
 	MaxWithdrawals    = 16 // Số lệnh rút tối đa trong nội dung gửi một Agent (06.20 mục 23.3).
 	ContentRunIDBytes = 16 // Độ dài ContentLoadRequest.run_id.
+	MinTrialHours     = 1  // Số giờ thử ít nhất (Q21); bảng content_rollout cũng chặn.
+	MaxTrialHours     = 72 // Số giờ thử nhiều nhất.
 )
 
 // CleanContentReason bỏ khoảng trắng hai đầu và kiểm lý do Phát hành ngay là một dòng 10–500 ký tự, không có ký tự điều
