@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ import (
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
+	"github.com/duongbui234/edr-server-go/internal/apigateway"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	engine "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
@@ -149,6 +151,15 @@ func (h *engineHost) states(t *testing.T) map[string]dev1.RulePackageState {
 		out[p.GetVersion()] = p.GetState()
 	}
 	return out
+}
+
+// gateway là cổng gói luật mà API Gateway gọi, nối đúng như bản chạy thật nên mang đủ các hạn của nó.
+func (h *engineHost) gateway(t *testing.T) dev1.RulePackageAdminServiceClient {
+	t.Helper()
+	conn, err := apigateway.DialDetectionEngine(h.address, loadIdentity(t, filepath.Join(h.dir, mtls.APIGateway), mtls.APIGateway))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	return dev1.NewRulePackageAdminServiceClient(conn)
 }
 
 // apply xem trước rồi áp dụng gói id, như Administrator làm ở trang Gói luật.
@@ -606,4 +617,72 @@ func TestTwentyFullyRejectedPackages(t *testing.T) {
 	}
 	service.report(t) // Lượt sau mang đủ 20 danh sách lỗi trong một câu trả lời.
 	require.Len(t, i.livePackages(t), packages)
+}
+
+// TestAdministratorAppliesARulePackageInTheBrowser đi trọn đường của gói luật qua HTTPS, với Identity & Access, Update
+// Service và Detection engine thật (06.16 mục 28, ca G15 và G16): nhập ở trang Gói cập nhật, mọi vai trò xem trước được,
+// chỉ Administrator có phạm vi toàn bộ nhóm áp dụng được, và mỗi lần từ chối đều có kiểm toán.
+func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	key := l.signingKey(t, "rules/k1.pem")
+	service := l.start(t, serving{rules: host.store(t)})
+	i := newImporter(service.client)
+	c := startConsole(t, service.client, apigateway.WithRulePackages(host.gateway(t)))
+	admin := c.login(t, "primary", "permanent-password")
+	limited := c.createUser(t, admin, "mot-nhom", auth.RoleAdministrator)
+	_, err := c.iam.ExecContext(t.Context(), `INSERT INTO iam_user_group_scope (user_id, group_id)
+		SELECT id, gen_random_uuid() FROM iam_users WHERE username = 'mot-nhom'`)
+	require.NoError(t, err)
+	readers := map[string]account{"phan-tich": c.createUser(t, admin, "phan-tich", auth.RoleSOCAnalyst), "chi-xem": c.createUser(t, admin, "chi-xem", auth.RoleReadOnly)}
+
+	id := i.store(t, rulePackage(t, "3.0.0", rulesJSON(t, 3, "", 4)).sign(t, key)).GetPackageId()
+	l.requireReview(t, i, "3.0.0", contract.ReviewPending)
+	preview := func(t *testing.T, who account) string {
+		t.Helper()
+		out := c.call(t, who, http.MethodGet, "/rule-packages/"+id+"/preview", "")
+		require.Equal(t, http.StatusOK, out.status, out.body)
+		var body struct {
+			Token   string            `json:"preview_token"` // Mã phải gửi lại khi áp dụng.
+			Changes []json.RawMessage `json:"changes"`       // Ba luật mới.
+		}
+		require.NoError(t, json.Unmarshal([]byte(out.body), &body))
+		require.Len(t, body.Changes, 3)
+		return `{"preview_token":"` + body.Token + `"}`
+	}
+	apply := "/rule-packages/" + id + "/apply"
+	for name, who := range readers {
+		require.Contains(t, c.call(t, who, http.MethodGet, "/rule-packages", "").body, `"state":"pending"`)
+		c.call(t, who, http.MethodPost, apply, preview(t, who)).requireCode(t, http.StatusForbidden, auth.Forbidden)
+		require.Equal(t, 1, c.denials(t, name), "Identity & Access ghi lần thiếu quyền")
+	}
+	c.call(t, limited, http.MethodPost, apply, preview(t, limited)).requireCode(t, http.StatusForbidden, auth.Forbidden)
+	require.Zero(t, c.denials(t, "mot-nhom"), "đủ quyền, chỉ thiếu phạm vi: Detection engine ghi")
+	var refused int
+	require.NoError(t, host.admin.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE action = 'rule_package.apply' AND outcome = 'failure'
+		AND reason_code = 'forbidden' AND object_id = $1`, id).Scan(&refused))
+	require.Equal(t, 1, refused)
+
+	seen := preview(t, admin)
+	forged := admin
+	forged.csrf = "sai"
+	c.call(t, forged, http.MethodPost, apply, seen).requireCode(t, http.StatusForbidden, auth.CSRFInvalid)
+	c.call(t, admin, http.MethodPost, apply, `{"preview_token":"`+strings.Repeat("0", 64)+`"}`).requireCode(t, http.StatusConflict, engine.RulePackagePreviewStaleReason)
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": pending}, host.states(t), "chưa lần từ chối nào đổi gì")
+
+	done := c.call(t, admin, http.MethodPost, apply, seen)
+	require.Equal(t, http.StatusOK, done.status, done.body)
+	require.Contains(t, done.body, `"state":"applied"`)
+	require.Contains(t, done.body, `"applied_by_name":"primary"`)
+	c.call(t, admin, http.MethodPost, apply, seen).requireCode(t, http.StatusConflict, engine.RulePackageChangedReason)
+	c.call(t, admin, http.MethodGet, "/rule-packages/"+uuid.NewString()+"/preview", "").requireCode(t, http.StatusNotFound, engine.RulePackageNotFoundReason)
+
+	service.rules.Wake() // Trang Gói cập nhật thấy "Đang dùng" ở lượt báo kế tiếp.
+	l.requireReview(t, i, "3.0.0", contract.ReviewApplied)
+	require.Contains(t, c.call(t, readers["chi-xem"], http.MethodGet, "/packages", "").body, `"rule_review":"applied"`)
+
+	host.stop()
+	out := c.call(t, admin, http.MethodGet, "/rule-packages", "")
+	require.Equal(t, http.StatusServiceUnavailable, out.status, out.body)
+	require.Equal(t, http.StatusOK, c.call(t, admin, http.MethodGet, "/packages", "").status, "trang Gói cập nhật không cần Detection engine")
 }

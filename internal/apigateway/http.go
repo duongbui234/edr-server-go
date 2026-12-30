@@ -51,6 +51,8 @@ type gateway struct {
 	emailAdmin integrationv1.EmailAdminServiceClient
 	// iocSources là phần nguồn IoC của cùng dịch vụ đó, vắng khi chưa cấu hình.
 	iocSources integrationv1.IocSourceServiceClient
+	// rulePackages là phần gói luật của Detection engine, vắng khi chưa cấu hình.
+	rulePackages dev1.RulePackageAdminServiceClient
 	// packages là Update Service (kho gói cập nhật), vắng khi chưa cấu hình.
 	packages updatev1.PackageAdminServiceClient
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
@@ -160,6 +162,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerIocSources()
 	g.registerEmailHistory()
 	g.registerPackages()
+	g.registerRulePackages()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

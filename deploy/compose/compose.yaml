@@ -1046,6 +1046,9 @@ services:
       # Chỗ phải còn trống sau khi nhập gói, kiểm ở mỗi phần gửi lên: 1 GiB, thấp hơn mặc
       # định 5 GB vì máy chạy lab thường ít đĩa trống.
       EDR_UPDATE_SERVICE_MIN_FREE_BYTES: "1073741824"
+      # Nơi nhận gói luật (LLD 06.20 mục 8.3). Nó dừng thì gói luật đứng ở "đang chờ", phần khác vẫn chạy, nên
+      # không có trong depends_on.
+      EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR: detection-engine:8080
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       update-service-migrate:
@@ -1059,7 +1062,8 @@ services:
         restart: true
     volumes:
       - *store-ca
-      # Danh tính server mTLS riêng của Update Service; không có khoá ký CA.
+      # Hai danh tính mTLS của riêng Update Service, không có khoá ký CA: cặp ở gốc để nhận lời gọi, cặp ở client/
+      # để gọi Detection engine.
       - update-service-internal-tls:/etc/edr/internal-tls:ro
       # Kho gói. Dịch vụ này là nơi duy nhất ghi.
       - package-store:/srv/edr/packages
@@ -1079,7 +1083,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
-    # backend: PostgreSQL và gRPC cho API Gateway; data: Redpanda và cổng số đo cho
+    # backend: PostgreSQL, gRPC cho API Gateway và Detection engine; data: Redpanda và cổng số đo cho
     # Prometheus.
     networks: [backend, data]
 

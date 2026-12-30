@@ -56,8 +56,9 @@ type reply struct {
 }
 
 // startConsole dựng Identity & Access trên một database riêng và API Gateway trên HTTPS.
-// packages là client tới Update Service; nil nghĩa là Gateway chưa được cấu hình địa chỉ.
-func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) console {
+// packages là client tới Update Service; nil nghĩa là Gateway chưa được cấu hình địa chỉ. options
+// gắn thêm client của dịch vụ khác.
+func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient, options ...apigateway.Option) console {
 	t.Helper()
 	database := "iam_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+database+" TEMPLATE edr_identity_access OWNER identity_access_migration")
@@ -93,9 +94,9 @@ func startConsole(t *testing.T, packages updatev1.PackageAdminServiceClient) con
 	// Đồng hồ tiến một giây mỗi lần đọc, để các lượt đăng nhập của test không bị ngân sách
 	// đăng nhập theo giây chặn.
 	var second atomic.Int64
-	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), nil, consoleOrigin, dist,
+	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), nil, consoleOrigin, dist, append(options,
 		apigateway.WithClock(func() time.Time { return time.Unix(second.Add(1), 0) }),
-		apigateway.WithUpdateService(packages))
+		apigateway.WithUpdateService(packages))...)
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)

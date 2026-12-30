@@ -74,8 +74,10 @@ func TestListPackagesJSON(t *testing.T) {
 			ReleasedAt: timestamppb.New(time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)),
 			FileCount:  3, TotalBytes: 4096, ManifestSha256: "ab", KeyIds: []string{"0123456789abcdef"},
 			ImportedByName: "quan-tri", ImportedAt: timestamppb.New(time.Date(2026, 12, 30, 2, 0, 0, 0, time.UTC)),
-			State: updatev1.PackageState_PACKAGE_STATE_LOCKED,
+			State: updatev1.PackageState_PACKAGE_STATE_LOCKED, RuleReview: updatev1.RulePackageReview_RULE_PACKAGE_REVIEW_REJECTED,
+			RuleProblems: []*updatev1.RulePackageProblem{{RuleKey: "luat-1", Code: "QUERY_INVALID", Detail: "cột 5"}}, RuleProblemCount: 2000,
 		}},
+		RulesSyncedAt: timestamppb.New(time.Date(2026, 12, 30, 3, 0, 0, 0, time.UTC)), RulesOverdue: true,
 	}}
 	w := getPackages(t, packagesReader, client, packagesPath)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -87,7 +89,8 @@ func TestListPackagesJSON(t *testing.T) {
 		"packages":[{"id":"8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90","kind":"rules","name":"windows-co-ban","title":"Luật Windows cơ bản",
 			"version":"1.10.0","min_server_version":"0.6.0","released_at":"2026-12-01T02:00:00.000Z","file_count":3,"total_bytes":4096,
 			"manifest_sha256":"ab","key_ids":["0123456789abcdef"],"imported_by_name":"quan-tri","imported_at":"2026-12-30T02:00:00.000Z",
-			"state":"locked"}],"uploads":[]}`, w.Body.String())
+			"state":"locked","rule_review":"rejected","rule_problems":[{"rule_key":"luat-1","code":"QUERY_INVALID","detail":"cột 5"}],
+			"rule_problem_count":2000}],"uploads":[],"rules_synced_at":"2026-12-30T03:00:00.000Z","rules_overdue":true}`, w.Body.String())
 	require.Equal(t, "read_only", client.in.GetActor().GetRole())
 	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.in.GetActor().GetUserId())
 	require.NotEmpty(t, client.in.GetRequestId(), "log của Update Service phải nối được với lượt HTTP")
@@ -96,7 +99,8 @@ func TestListPackagesJSON(t *testing.T) {
 	// Kho trống: mảng rỗng, để trang hiện "Chưa có gói nào" thay vì báo lỗi khuôn dạng.
 	w = getPackages(t, packagesReader, &packagesClient{out: &updatev1.ListPackagesResponse{}}, packagesPath)
 	require.Equal(t, http.StatusOK, w.Code)
-	require.JSONEq(t, `{"server_version":"","free_bytes":0,"min_free_bytes":0,"trusted_keys":[],"packages":[],"uploads":[]}`, w.Body.String())
+	require.JSONEq(t, `{"server_version":"","free_bytes":0,"min_free_bytes":0,"trusted_keys":[],"packages":[],"uploads":[],
+		"rules_synced_at":null,"rules_overdue":false}`, w.Body.String())
 }
 
 // TestListPackagesUnavailable: mọi cách Update Service không trả lời được đều là 503 với cùng
@@ -115,6 +119,8 @@ func TestListPackagesUnavailable(t *testing.T) {
 			{Kind: 99, State: updatev1.PackageState_PACKAGE_STATE_AVAILABLE}}}}},
 		{"tình trạng chưa biết", &packagesClient{out: &updatev1.ListPackagesResponse{Packages: []*updatev1.StoredPackage{
 			{Kind: updatev1.StoredPackageKind_STORED_PACKAGE_KIND_AGENT, State: 99}}}}},
+		{"tình trạng gói luật chưa biết", &packagesClient{out: &updatev1.ListPackagesResponse{Packages: []*updatev1.StoredPackage{
+			{Kind: updatev1.StoredPackageKind_STORED_PACKAGE_KIND_RULES, State: updatev1.PackageState_PACKAGE_STATE_AVAILABLE, RuleReview: 99}}}}},
 		{"tình trạng lượt chưa biết", &packagesClient{out: &updatev1.ListPackagesResponse{Uploads: []*updatev1.PackageUpload{{State: 99}}}}},
 	}
 	for _, tt := range tests {

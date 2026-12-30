@@ -33,12 +33,14 @@ func (g *gateway) registerPackages() {
 
 // packagesJSON là thân GET /api/v1/packages.
 type packagesJSON struct {
-	ServerVersion string            `json:"server_version"` // Phiên bản EDR Server, để so với min_server_version của gói.
-	FreeBytes     uint64            `json:"free_bytes"`     // Chỗ trống của kho gói.
-	MinFreeBytes  uint64            `json:"min_free_bytes"` // Phải còn trống ít nhất chừng này sau khi nhập.
-	TrustedKeys   []trustedKeysJSON `json:"trusted_keys"`   // Một phần tử cho mỗi loại gói.
-	Packages      []packageJSON     `json:"packages"`       // Gói chưa xoá; [] khi kho trống.
-	Uploads       []uploadJSON      `json:"uploads"`        // Lượt đang chạy và 10 lượt gần nhất, mới trước; [] với người không nhập được gói.
+	ServerVersion string            `json:"server_version"`  // Phiên bản EDR Server, để so với min_server_version của gói.
+	FreeBytes     uint64            `json:"free_bytes"`      // Chỗ trống của kho gói.
+	MinFreeBytes  uint64            `json:"min_free_bytes"`  // Phải còn trống ít nhất chừng này sau khi nhập.
+	TrustedKeys   []trustedKeysJSON `json:"trusted_keys"`    // Một phần tử cho mỗi loại gói.
+	Packages      []packageJSON     `json:"packages"`        // Gói chưa xoá; [] khi kho trống.
+	Uploads       []uploadJSON      `json:"uploads"`         // Lượt đang chạy và 10 lượt gần nhất, mới trước; [] với người không nhập được gói.
+	RulesSyncedAt *string           `json:"rules_synced_at"` // Lần gần nhất Detection engine nhận danh sách gói luật; null là chưa lần nào.
+	RulesOverdue  bool              `json:"rules_overdue"`   // Quá 5 phút chưa báo được: gói luật mới nhập chưa xem trước được.
 }
 
 // trustedKeysJSON là khoá công khai server đang tin cho một loại gói.
@@ -50,20 +52,23 @@ type trustedKeysJSON struct {
 
 // packageJSON là một gói trong kho.
 type packageJSON struct {
-	ID               string   `json:"id"`                 // UUID của lần nhập.
-	Kind             string   `json:"kind"`               // agent, content hoặc rules.
-	Name             string   `json:"name"`               // Tên gói luật; rỗng ở hai loại kia.
-	Title            string   `json:"title"`              // Tên gói luật cho người đọc.
-	Version          string   `json:"version"`            // Ba số.
-	MinServerVersion string   `json:"min_server_version"` // Phiên bản EDR Server tối thiểu.
-	ReleasedAt       *string  `json:"released_at"`        // Giờ phát hành ghi trong gói.
-	FileCount        uint32   `json:"file_count"`         // Số tệp.
-	TotalBytes       uint64   `json:"total_bytes"`        // Tổng cỡ các tệp.
-	ManifestSHA256   string   `json:"manifest_sha256"`    // Mã nội dung, để đối chiếu với bên phát hành.
-	KeyIDs           []string `json:"key_ids"`            // Mã khoá của các chữ ký số đã kiểm đúng.
-	ImportedByName   string   `json:"imported_by_name"`   // Người nhập.
-	ImportedAt       *string  `json:"imported_at"`        // Giờ vào kho.
-	State            string   `json:"state"`              // Tên ở contract.StateName.
+	ID               string            `json:"id"`                 // UUID của lần nhập.
+	Kind             string            `json:"kind"`               // agent, content hoặc rules.
+	Name             string            `json:"name"`               // Tên gói luật; rỗng ở hai loại kia.
+	Title            string            `json:"title"`              // Tên gói luật cho người đọc.
+	Version          string            `json:"version"`            // Ba số.
+	MinServerVersion string            `json:"min_server_version"` // Phiên bản EDR Server tối thiểu.
+	ReleasedAt       *string           `json:"released_at"`        // Giờ phát hành ghi trong gói.
+	FileCount        uint32            `json:"file_count"`         // Số tệp.
+	TotalBytes       uint64            `json:"total_bytes"`        // Tổng cỡ các tệp.
+	ManifestSHA256   string            `json:"manifest_sha256"`    // Mã nội dung, để đối chiếu với bên phát hành.
+	KeyIDs           []string          `json:"key_ids"`            // Mã khoá của các chữ ký số đã kiểm đúng.
+	ImportedByName   string            `json:"imported_by_name"`   // Người nhập.
+	ImportedAt       *string           `json:"imported_at"`        // Giờ vào kho.
+	State            string            `json:"state"`              // Tên ở contract.StateName.
+	RuleReview       string            `json:"rule_review"`        // Tình trạng ở Detection engine: waiting, pending, rejected, applied; rỗng khi không phải gói luật.
+	RuleProblems     []ruleProblemJSON `json:"rule_problems"`      // Các luật sai, đã cắt. Có khi đang waiting: Detection engine không nhận cả gói.
+	RuleProblemCount uint32            `json:"rule_problem_count"` // Tổng số luật sai, kể cả phần bị cắt.
 }
 
 // listPackages trả kho gói cập nhật cho cả ba vai trò. Tham số truy vấn nào cũng là 400;
@@ -97,13 +102,15 @@ func (g *gateway) listPackages(w http.ResponseWriter, r *http.Request, session *
 
 // toPackagesJSON đổi câu trả lời của Update Service sang khuôn REST.
 //
-// Trả false khi gặp loại gói hay tình trạng (của gói, của lượt tải lên) Gateway chưa biết, tức Update Service là bản mới
+// Trả false khi gặp loại gói hay tình trạng (của gói, của gói luật, của lượt tải lên) Gateway chưa biết, tức Update Service là bản mới
 // hơn: báo tạm thời không dùng được thay vì hiện một gói với tình trạng sai.
 func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 	body := packagesJSON{
 		ServerVersion: in.GetServerVersion(),
 		FreeBytes:     in.GetFreeBytes(),
 		MinFreeBytes:  in.GetMinFreeBytes(),
+		RulesSyncedAt: optionalEventTime(in.GetRulesSyncedAt()),
+		RulesOverdue:  in.GetRulesOverdue(),
 		TrustedKeys:   make([]trustedKeysJSON, 0, len(in.GetTrustedKeys())), // make thay vì nil để JSON là [] chứ không phải null.
 		Packages:      make([]packageJSON, 0, len(in.GetPackages())),        // Như trên.
 		Uploads:       make([]uploadJSON, 0, len(in.GetUploads())),          // Như trên.
@@ -120,7 +127,8 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 	}
 	for _, p := range in.GetPackages() {
 		kind, state := packages.KindName(p.GetKind()), packages.StateName(p.GetState())
-		if kind == "" || state == "" {
+		review, known := packages.ReviewName(p.GetRuleReview())
+		if kind == "" || state == "" || !known {
 			return packagesJSON{}, false
 		}
 		body.Packages = append(body.Packages, packageJSON{
@@ -138,6 +146,9 @@ func toPackagesJSON(in *updatev1.ListPackagesResponse) (packagesJSON, bool) {
 			ImportedByName:   p.GetImportedByName(),
 			ImportedAt:       optionalEventTime(p.GetImportedAt()),
 			State:            state,
+			RuleReview:       review,
+			RuleProblems:     publicRuleProblems(p.GetRuleProblems()),
+			RuleProblemCount: p.GetRuleProblemCount(),
 		})
 	}
 	for _, u := range in.GetUploads() {
