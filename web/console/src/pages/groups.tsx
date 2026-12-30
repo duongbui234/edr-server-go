@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
+import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
@@ -21,6 +22,7 @@ import { useAgentVersions } from "../groups/use-agent-versions";
 import { useRefreshGroups } from "../groups/use-group-policy";
 import { groupTreeKey, useGroupTree } from "../groups/use-group-tree";
 import { machineTime } from "../machines/contracts";
+import { rolloutSchema } from "../packages/content-contracts";
 import { UpgradeLockBanner } from "../upgrades/lock";
 
 // Trang Nhóm (LLD 9.3 mục 26, LLD 9.4 mục 10). Bộ đệm chỉ sống khi trang có phiên, không tự thử lại: lỗi phải hiện ngay kèm nút Thử lại.
@@ -55,6 +57,13 @@ function Groups() {
   }, []);
   // Việc đang chờ người dùng đồng ý bỏ phần chưa lưu: mở một địa chỉ, hoặc tạo nhóm dưới nhóm này.
   const [leaving, setLeaving] = useState<{ to: string | GroupNode; unsaved: string } | null>(null);
+  // Chỉ để gắn nhãn: đọc hỏng thì không có nhãn, còn xoá nhóm thử thì server vẫn từ chối và nói lý do.
+  const { request } = useAuth();
+  const rollout = useQuery({
+    queryKey: ["content-rollout"],
+    queryFn: async ({ signal }) => rolloutSchema.parse(await request<unknown>("/content-rollout", { signal })),
+  });
+  const trialGroups = new Set([rollout.data?.trial_group?.group_id, rollout.data?.trial?.trial_group?.group_id].filter((id) => id != null));
   const tree = useGroupTree(({ data, error }) => showsOldData(error) && treePollInterval(savedAt, Date.now(), data));
   // Khoá sau khôi phục chặn mọi đích, nên trang đọc ngay cả khi người dùng chưa mở ô chọn phiên bản (06.21 mục 15).
   const versions = useAgentVersions(true);
@@ -142,7 +151,7 @@ function Groups() {
       <nav aria-label="Cây nhóm" className="max-h-[min(45dvh,30rem)] overflow-auto rounded-lg border border-border bg-card p-2 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)]">
         {/* Cây có thể dài cả nghìn nhóm: cho người dùng bàn phím đi thẳng tới nhóm đang chọn. */}
         <a href="#group-detail" className="sr-only rounded px-2 py-1 text-sm text-primary underline focus:not-sr-only">Bỏ qua cây nhóm</a>
-        <GroupTreeView rows={rows} selectedID={selectedID} />
+        <GroupTreeView rows={rows} selectedID={selectedID} trialGroups={trialGroups} />
         {rows.length === 1 && canEdit && <div className="space-y-2 border-t border-border px-2 pt-3 pb-1 text-sm">
           <p>Chưa có nhóm nào dưới {rows[0]!.node.name}.</p>
           <Button onClick={() => create(rows[0]!.node)}><Plus aria-hidden="true" />Tạo nhóm</Button>

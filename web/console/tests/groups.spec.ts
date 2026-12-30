@@ -979,3 +979,16 @@ test("hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang
   await page.clock.runFor(20_000);
   expect(reads()).toBe(slow);
 });
+
+// 06.20 mục 33: nhóm đang dùng để thử bộ nhận diện có nhãn trong cây, kể cả nhóm của bản đang thử khi người dùng đã chọn nhóm khác.
+test("cây gắn nhãn nhóm thử bộ nhận diện", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  await page.route("**/api/v1/content-rollout", (route) => route.fulfill({ json: {
+    revision: 1, trial: null, released: null, previous: null, trial_group: { group_id: warehouse, name: "Kế toán kho" }, trial_hours: 4,
+    trial_group_machines: 4, newest_version: null, newest_imported_at: null, import_overdue: false,
+  } }));
+  await page.goto("/groups");
+  const labelled = tree(page).getByRole("listitem").filter({ hasText: "Nhóm thử bộ nhận diện" });
+  await expect(labelled.last()).toContainText("Kế toán kho");
+  await expect(tree(page).getByText("Nhóm thử bộ nhận diện", { exact: true })).toHaveCount(1);
+});

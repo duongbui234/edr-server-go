@@ -39,6 +39,9 @@ const (
 	KindIocSourceFailing = "integration.ioc_source_failing"
 	// KindUpgradeHalted: Agent Management ngừng một phiên bản Agent vì nhiều Máy nâng cấp lỗi (06.21 mục 9.2). Không gắn Máy.
 	KindUpgradeHalted = "agent.upgrade_halted"
+	// Hai loại của việc phát hành bộ nhận diện (06.20 mục 30). Không gắn Máy.
+	KindContentTrialHeld     = "content.trial_held"     // Bản đang thử bị giữ lại.
+	KindContentImportOverdue = "content.import_overdue" // Quá 7 ngày chưa nhập bộ nhận diện mới.
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -59,6 +62,8 @@ const (
 	iocPullHeldRuleID            = "e9dfecf3-5680-4874-b00d-5572d16deb33"
 	iocSourceFailingRuleID       = "7cb91f4e-b4ed-48e9-be10-e9efb18cb49a"
 	upgradeHaltedRuleID          = "84a55279-5354-48c9-9d85-0069e43a70a1"
+	contentTrialHeldRuleID       = "3c0f4b7e-8d6a-4f0b-9a51-2e7d5c1b9f43"
+	contentImportOverdueRuleID   = "b91a6d25-47fe-4c3a-8f02-6d1e0a94c7b8"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
@@ -67,7 +72,7 @@ const (
 func GlobalRuleIDs() []string {
 	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID,
 		emailRejectedRuleID, smtpUnreachableRuleID, groupSyncFailedRuleID, iocPullHeldRuleID, iocSourceFailingRuleID,
-		upgradeHaltedRuleID}
+		upgradeHaltedRuleID, contentTrialHeldRuleID, contentImportOverdueRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -221,6 +226,21 @@ var systemRules = map[string]systemRule{
 			"Mở trang Gói cập nhật để xem lý do của từng Máy rồi mới cho chạy tiếp.",
 		severity: SeverityHigh, riskScore: 70,
 	},
+	// Theo bảng ở 06.20 mục 30. Mô tả không nêu Máy hay nhóm nào: cảnh báo này ai cũng xem được.
+	KindContentTrialHeld: {
+		id:    uuid.MustParse(contentTrialHeldRuleID),
+		title: "Bộ nhận diện đang thử bị giữ lại",
+		description: "Server không cho bộ nhận diện đang thử ra mọi Máy. Mở trang Gói cập nhật để xem lý do, " +
+			"rồi Cho đi tiếp, Bỏ bản này, hoặc Phát hành ngay.",
+		severity: SeverityMedium, riskScore: 50,
+	},
+	KindContentImportOverdue: {
+		id:    uuid.MustParse(contentImportOverdueRuleID),
+		title: "Quá 7 ngày chưa nhập bộ nhận diện mới",
+		description: "Đã quá 7 ngày chưa có bộ nhận diện nào cao hơn bản mới nhất còn dùng được. " +
+			"Máy đang được bảo vệ bằng bản cũ. Nhập bản mới ở trang Gói cập nhật.",
+		severity: SeverityMedium, riskScore: 50,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
@@ -244,6 +264,10 @@ type SystemAlert struct {
 	// AgentVersion là phiên bản Agent bị ngừng, ba số. Bắt buộc với KindUpgradeHalted. Thực thể của cảnh báo ghép nó với
 	// OccurredAt (lúc ngừng), để lần ngừng thứ hai trong cùng ngày không nhập vào cảnh báo SOC đã đóng.
 	AgentVersion string
+
+	// ContentVersion là phiên bản bộ nhận diện: bản bị giữ, hoặc bản mới nhất trong kho. Bắt buộc với hai loại content.*. Thực
+	// thể của cảnh báo ghép nó với OccurredAt, nên hai lần giữ cùng một bản trong một ngày là hai cảnh báo.
+	ContentVersion string
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
@@ -286,6 +310,12 @@ func (a SystemAlert) Message() (Message, error) {
 		// Giờ UTC tới phút là đủ để hai lần ngừng trong một ngày thành hai thực thể: giữa chúng phải có một lần Administrator
 		// bấm cho chạy tiếp và ít nhất năm Máy lỗi mới.
 		m.EntityFields, entity = []string{"edr.agent_version"}, a.AgentVersion+" (ngừng "+a.OccurredAt.UTC().Format("2006-01-02 15:04 UTC")+")"
+	case KindContentTrialHeld, KindContentImportOverdue:
+		if a.ContentVersion == "" {
+			return Message{}, fmt.Errorf("cảnh báo %s thiếu content_version", a.Kind)
+		}
+		// Tới giây: giữa hai lần giữ một bản phải có người bấm Cho đi tiếp rồi một lượt quét, có thể trong cùng một phút.
+		m.EntityFields, entity = []string{"edr.content_release"}, a.ContentVersion+" ("+a.OccurredAt.UTC().Format("2006-01-02 15:04:05 UTC")+")"
 	case KindAccountLocked:
 		if a.UserID == uuid.Nil {
 			return Message{}, errors.New("cảnh báo khoá tài khoản thiếu user_id")

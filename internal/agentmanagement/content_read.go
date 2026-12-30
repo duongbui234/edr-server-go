@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
@@ -28,7 +28,14 @@ const contentReleaseColumns = `r.release_id, r.version, r.origin, r.stage,
 	CASE WHEN r.stage = 'trial' AND r.held_at IS NULL AND r.paused_at IS NULL THEN r.clock_from + make_interval(hours => r.trial_hours) END,
 	COALESCE(r.held_reason, ''), r.held_at, COALESCE(r.paused_reason, ''), r.paused_at, r.released_at,
 	COALESCE(r.ended_reason, ''), r.ended_at, r.bad_at IS NOT NULL, COALESCE(r.ended_note, ''),
-	COALESCE(n.machines, 0), COALESCE(n.loaded, 0), COALESCE(n.failed, 0), COALESCE(n.not_retrying, 0)`
+	COALESCE(n.machines, 0), COALESCE(n.loaded, 0), COALESCE(n.failed, 0), COALESCE(n.not_retrying, 0),
+	-- Hạn bị giữ lại, đúng hai mốc 24 giờ của câu kết luận (contentSweepVerdict): chưa Máy nào nạp, hoặc hết giờ thử mà chưa ổn.
+	-- Trang không tự tính được vì Cho đi tiếp và lần dịch vụ chạy lại dời mốc. GREATEST bỏ qua NULL.
+	CASE WHEN r.stage = 'trial' AND r.held_at IS NULL AND r.paused_at IS NULL THEN
+		CASE WHEN r.clock_from IS NULL
+		     THEN GREATEST(r.waiting_since + interval '24 hours', (SELECT resumed_at FROM content_rollout) + interval '1 hour')
+		     ELSE GREATEST(r.clock_from + make_interval(hours => r.trial_hours), (SELECT resumed_at FROM content_rollout), r.waiting_since)
+		          + interval '24 hours' END END`
 
 // contentReleaseJoin nối nhóm thử (kể cả nhóm đã xoá, để lịch sử còn tên) và số Máy của từng lần phát hành r. Số Máy đếm theo
 // bản đang được giao lúc này, nên một lần đã kết thúc thì mọi số là 0. Máy đang chạy đúng bản thì không tính là lỗi, dù lần
@@ -52,21 +59,22 @@ const contentReleaseJoin = `
 func scanContentRelease(rows *sql.Rows, scope adminScope) (*am.ContentRelease, error) {
 	item := &am.ContentRelease{}
 	var (
-		group                                                  uuid.NullUUID
-		groupName                                              string
-		started, clockFrom, due, held, paused, released, ended sql.NullTime
+		group                                                           uuid.NullUUID
+		groupName                                                       string
+		started, clockFrom, due, held, paused, released, ended, holdDue sql.NullTime
 	)
 	if err := rows.Scan(&item.ReleaseId, &item.Version, &item.Origin, &item.Stage, &item.Available,
 		&started, &item.StartedByName, &item.Reason, &group, &groupName, &item.TrialHours, &clockFrom, &due,
 		&item.HeldReason, &held, &item.PausedReason, &paused, &released,
 		&item.EndedReason, &ended, &item.Bad, &item.EndedNote,
-		&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying); err != nil {
+		&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying, &holdDue); err != nil {
 		return nil, fmt.Errorf("đọc một lần phát hành bộ nhận diện: %w", err)
 	}
 	if group.Valid {
 		item.TrialGroup = groupRef(scope, group.UUID, groupName)
 	}
 	item.StartedAt, item.ClockFrom, item.ReleaseDueAt = machineTimestamp(started), machineTimestamp(clockFrom), machineTimestamp(due)
+	item.HoldDueAt = machineTimestamp(holdDue)
 	item.HeldAt, item.PausedAt, item.ReleasedAt, item.EndedAt = machineTimestamp(held), machineTimestamp(paused), machineTimestamp(released), machineTimestamp(ended)
 	return item, nil
 }
@@ -89,18 +97,29 @@ func (s *contentService) GetContentRollout(ctx context.Context, req *am.GetConte
 	return &am.GetContentRolloutResponse{Rollout: rollout}, nil
 }
 
-// readContentRollout đọc tình hình trong ảnh chụp hoặc giao dịch db, cho người xem có phạm vi scope. Mốc nhập bản mới nhất chưa
-// điền: lời nhắc 7 ngày là phiếu Phase 6 số 18. Trả lỗi database.
+// readContentRollout đọc tình hình trong ảnh chụp hoặc giao dịch db, cho người xem có phạm vi scope. Phiên bản mới nhất và mốc
+// nhập nó do lượt quét tính (mục 30), nên có thể chậm một lượt. Trả lỗi database.
 func readContentRollout(ctx context.Context, db treeReader, scope adminScope) (*am.ContentRollout, error) {
 	out := &am.ContentRollout{}
 	var group uuid.NullUUID
 	var groupName string
+	var imported sql.NullTime
 	if err := db.QueryRowContext(ctx, `
-		SELECT o.revision, o.trial_group_id, COALESCE(g.name, ''), o.trial_hours
+		WITH RECURSIVE sub AS ( -- Nhóm thử đã chọn cho lần kế tiếp và mọi nhóm con đang dùng.
+			SELECT cg.group_id FROM content_rollout o JOIN agent_group cg ON cg.group_id = o.trial_group_id WHERE cg.deleted_at IS NULL
+			UNION ALL
+			SELECT cg.group_id FROM agent_group cg JOIN sub ON cg.parent_id = sub.group_id WHERE cg.deleted_at IS NULL
+		)
+		SELECT o.revision, o.trial_group_id, COALESCE(g.name, ''), o.trial_hours,
+		       (SELECT count(*) FROM agent a JOIN sub USING (group_id) WHERE a.lifecycle IN ('active', 'lost')),
+		       COALESCE(o.newest_version, ''), o.newest_imported_at,
+		       COALESCE(statement_timestamp() > o.newest_imported_at + interval '7 days', false)
 		FROM content_rollout o LEFT JOIN agent_group g ON g.group_id = o.trial_group_id`).
-		Scan(&out.Revision, &group, &groupName, &out.TrialHours); err != nil {
+		Scan(&out.Revision, &group, &groupName, &out.TrialHours, &out.TrialGroupMachines,
+			&out.NewestVersion, &imported, &out.ImportOverdue); err != nil {
 		return nil, fmt.Errorf("đọc dòng tình hình: %w", err)
 	}
+	out.NewestImportedAt = machineTimestamp(imported)
 	if group.Valid {
 		out.TrialGroup = groupRef(scope, group.UUID, groupName)
 	}
@@ -186,8 +205,9 @@ func (s *contentService) ListContentReleases(ctx context.Context, req *am.ListCo
 	return out, nil
 }
 
-// ListContentLoads trả một trang Máy đã được phép nạp một lần phát hành, theo tên Máy, chỉ Máy trong phạm vi người xem; Máy ngoài
-// phạm vi chỉ có số. Máy đã gỡ hay cài lại vẫn có mặt, đánh dấu gone: lỗi của nó vẫn là chuyện của lần phát hành này.
+// ListContentLoads trả một trang Máy đã được phép nạp một lần phát hành, hoặc có tệp bị cách ly trong lúc thử nó, theo tên Máy,
+// chỉ Máy trong phạm vi người xem; Máy ngoài phạm vi chỉ có số. Máy đã gỡ, cài lại hay rời nhóm thử vẫn có mặt, đánh dấu gone:
+// lỗi của nó vẫn là chuyện của lần phát hành này.
 //
 // Lỗi: PERMISSION_DENIED khi không phải một trong ba vai trò; INVALID_ARGUMENT khi ID, bộ lọc, limit hay cursor sai; NOT_FOUND
 // khi không có lần phát hành đó; UNAVAILABLE khi không đọc được kho.
@@ -252,28 +272,25 @@ func readContentLoads(ctx context.Context, tx *sql.Tx, scope adminScope, release
 	if err := tx.QueryRowContext(ctx, `SELECT true FROM content_release WHERE release_id = $1`, release).Scan(&known); err != nil {
 		return nil, fmt.Errorf("tìm lần phát hành: %w", err)
 	}
+	var now time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return nil, fmt.Errorf("đọc giờ để xét Máy thử: %w", err)
+	}
 	out := &am.ListContentLoadsResponse{}
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*) FROM content_load l JOIN agent a USING (agent_id)
-		WHERE l.release_id = $1 AND ($2 = '' OR l.state = $2) AND NOT ($3 OR a.group_id = ANY($4::uuid[]))`,
-		release, state, scope.all, scope.groups).Scan(&out.OutsideScope); err != nil {
+	if err := tx.QueryRowContext(ctx, contentLoadsCTE+`
+		SELECT count(*) FROM m WHERE NOT ($4 OR m.group_id = ANY($5::uuid[]))`,
+		now, release, state, scope.all, scope.groups).Scan(&out.OutsideScope); err != nil {
 		return nil, fmt.Errorf("đếm Máy ngoài phạm vi: %w", err)
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT a.agent_id, a.machine_id, a.hostname, a.group_id, g.name, l.state, COALESCE(l.failure, ''), COALESCE(l.detail, ''),
-		       CASE l.state WHEN 'loaded' THEN l.loaded_at WHEN 'failed' THEN l.failed_at ELSE l.asked_at END, l.quarantined,
-		       a.lifecycle NOT IN ('active', 'lost'),
-		       CASE WHEN cs.content_version = r.version THEN COALESCE(cs.content_crashes, 0) ELSE 0 END
-		FROM content_load l
-		JOIN content_release r USING (release_id)
-		JOIN agent a USING (agent_id)
-		JOIN agent_group g ON g.group_id = a.group_id
-		LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id
-		WHERE l.release_id = $1 AND ($2 = '' OR l.state = $2) AND ($3 OR a.group_id = ANY($4::uuid[]))
-		  AND ($5::uuid IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", a.agent_id) >
-		       ((SELECT lower(btrim(hostname)) COLLATE "C" FROM agent WHERE agent_id = $5), $5))
-		ORDER BY lower(btrim(a.hostname)) COLLATE "C", a.agent_id
-		LIMIT $6`, release, state, scope.all, scope.groups, after, limit+1)
+	rows, err := tx.QueryContext(ctx, contentLoadsCTE+`
+		SELECT m.agent_id, m.machine_id, m.hostname, m.group_id, g.name, m.state, m.failure, m.detail, m.changed_at, m.files, m.gone,
+		       m.crashes, m.why, m.reported_at
+		FROM m JOIN agent_group g ON g.group_id = m.group_id
+		WHERE ($4 OR m.group_id = ANY($5::uuid[]))
+		  AND ($6::uuid IS NULL OR (m.sort_name, m.agent_id) >
+		       ((SELECT lower(btrim(hostname)) COLLATE "C" FROM agent WHERE agent_id = $6), $6))
+		ORDER BY m.sort_name, m.agent_id
+		LIMIT $7`, now, release, state, scope.all, scope.groups, after, limit+1)
 	if err != nil {
 		return nil, fmt.Errorf("đọc Máy của lần phát hành: %w", err)
 	}
@@ -283,9 +300,9 @@ func readContentLoads(ctx context.Context, tx *sql.Tx, scope adminScope, release
 		item := &am.ContentLoad{}
 		var agent, group uuid.UUID
 		var groupName string
-		var changed sql.NullTime
+		var changed, reported sql.NullTime
 		if err := rows.Scan(&agent, &item.MachineId, &item.Hostname, &group, &groupName, &item.State, &item.Failure, &item.Detail,
-			&changed, &item.QuarantinedFiles, &item.Gone, &item.Crashes); err != nil {
+			&changed, &item.QuarantinedFiles, &item.Gone, &item.Crashes, &item.UnsureReason, &reported); err != nil {
 			return nil, fmt.Errorf("đọc một Máy của lần phát hành: %w", err)
 		}
 		if len(out.Items) == limit { // Dòng thừa chỉ để biết còn trang sau.
@@ -296,9 +313,7 @@ func readContentLoads(ctx context.Context, tx *sql.Tx, scope adminScope, release
 			item.Failure, item.Detail = "", ""
 		}
 		item.Group = groupRef(scope, group, groupName)
-		if changed.Valid {
-			item.ChangedAt = timestamppb.New(changed.Time)
-		}
+		item.ChangedAt, item.ReportedAt = machineTimestamp(changed), machineTimestamp(reported)
 		last = agent
 		out.Items = append(out.Items, item)
 	}
@@ -307,3 +322,31 @@ func readContentLoads(ctx context.Context, tx *sql.Tx, scope adminScope, release
 	}
 	return out, nil
 }
+
+// contentLoadsCTE là các Máy của một lần phát hành qua bộ lọc: bảng m, mỗi Máy một dòng. $1 giờ PostgreSQL (câu từng Máy thử dùng
+// nó), $2 lần phát hành, $3 bộ lọc trong contract.ContentLoadStates hoặc rỗng. Câu chưa ổn chỉ áp cho bản đang thử; lần phát
+// hành khác thì t rỗng, nên hai bộ lọc silent và lost không có dòng nào.
+const contentLoadsCTE = `
+	WITH m AS (
+		SELECT a.agent_id, a.machine_id, a.hostname, a.group_id, lower(btrim(a.hostname)) COLLATE "C" AS sort_name,
+		       CASE WHEN t.unsure THEN 'silent' ELSE COALESCE(l.state, '') END AS state, -- Rỗng: chỉ có tệp bị cách ly.
+		       COALESCE(l.failure, '') AS failure, COALESCE(l.detail, '') AS detail,
+		       CASE l.state WHEN 'loaded' THEN l.loaded_at WHEN 'failed' THEN l.failed_at ELSE l.asked_at END AS changed_at,
+		       GREATEST(COALESCE(f.n, 0), COALESCE(l.quarantined, 0)) AS files,
+		       a.lifecycle NOT IN ('active', 'lost') OR (r.stage = 'trial' AND ctg.group_id IS NULL) AS gone,
+		       CASE WHEN cs.content_version = r.version THEN COALESCE(cs.content_crashes, 0) ELSE 0 END AS crashes,
+		       CASE WHEN t.unsure THEN t.why ELSE '' END AS why,
+		       CASE WHEN t.unsure THEN t.content_at END AS reported_at
+		FROM (SELECT * FROM content_load WHERE release_id = $2) l
+		FULL JOIN (SELECT agent_id, count(*) AS n FROM content_trial_file WHERE release_id = $2 GROUP BY agent_id) f USING (agent_id)
+		JOIN content_release r ON r.release_id = $2
+		JOIN agent a ON a.agent_id = COALESCE(l.agent_id, f.agent_id)` + contentTargetJoin + `
+		LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id
+		LEFT JOIN (` + contentTrialMachinesSQL + `) t
+			ON t.agent_id = a.agent_id AND r.stage = 'trial' AND NOT (t.lost AND t.written_off) -- Đã có người cho qua thì thôi chưa ổn.
+		WHERE $3 = ''
+		   OR l.state = $3
+		   OR ($3 = 'silent' AND t.unsure)
+		   OR ($3 = 'lost' AND t.lost)
+		   OR ($3 = 'quarantined' AND GREATEST(COALESCE(f.n, 0), COALESCE(l.quarantined, 0)) > 0)
+	)`

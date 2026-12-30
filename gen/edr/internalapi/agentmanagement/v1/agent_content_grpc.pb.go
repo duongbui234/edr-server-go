@@ -21,13 +21,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentContentService_RequestContentLoad_FullMethodName  = "/edr.internal.agentmanagement.v1.AgentContentService/RequestContentLoad"
-	AgentContentService_GetContentRollout_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentContentService/GetContentRollout"
-	AgentContentService_ListContentReleases_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentReleases"
-	AgentContentService_ListContentLoads_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentLoads"
-	AgentContentService_StartContentRelease_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/StartContentRelease"
-	AgentContentService_ReleaseContentNow_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentContentService/ReleaseContentNow"
-	AgentContentService_SetContentTrial_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/SetContentTrial"
+	AgentContentService_RequestContentLoad_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentContentService/RequestContentLoad"
+	AgentContentService_GetContentRollout_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/GetContentRollout"
+	AgentContentService_ListContentReleases_FullMethodName  = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentReleases"
+	AgentContentService_ListContentLoads_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/ListContentLoads"
+	AgentContentService_StartContentRelease_FullMethodName  = "/edr.internal.agentmanagement.v1.AgentContentService/StartContentRelease"
+	AgentContentService_ReleaseContentNow_FullMethodName    = "/edr.internal.agentmanagement.v1.AgentContentService/ReleaseContentNow"
+	AgentContentService_SetContentTrial_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentContentService/SetContentTrial"
+	AgentContentService_ContinueContentTrial_FullMethodName = "/edr.internal.agentmanagement.v1.AgentContentService/ContinueContentTrial"
+	AgentContentService_DropContentTrial_FullMethodName     = "/edr.internal.agentmanagement.v1.AgentContentService/DropContentTrial"
 )
 
 // AgentContentServiceClient is the client API for AgentContentService service.
@@ -53,6 +55,12 @@ type AgentContentServiceClient interface {
 	// Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
 	// INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
 	SetContentTrial(ctx context.Context, in *SetContentTrialRequest, opts ...grpc.CallOption) (*SetContentTrialResponse, error)
+	// Nút Cho đi tiếp ở một bản đang thử bị giữ lại (mục 26.5). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn bị
+	// giữ; ROLLOUT_CHANGED cả khi ba số người bấm thấy đã xấu hơn.
+	ContinueContentTrial(ctx context.Context, in *ContinueContentTrialRequest, opts ...grpc.CallOption) (*ContinueContentTrialResponse, error)
+	// Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
+	// bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
+	DropContentTrial(ctx context.Context, in *DropContentTrialRequest, opts ...grpc.CallOption) (*DropContentTrialResponse, error)
 }
 
 type agentContentServiceClient struct {
@@ -133,6 +141,26 @@ func (c *agentContentServiceClient) SetContentTrial(ctx context.Context, in *Set
 	return out, nil
 }
 
+func (c *agentContentServiceClient) ContinueContentTrial(ctx context.Context, in *ContinueContentTrialRequest, opts ...grpc.CallOption) (*ContinueContentTrialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ContinueContentTrialResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_ContinueContentTrial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentContentServiceClient) DropContentTrial(ctx context.Context, in *DropContentTrialRequest, opts ...grpc.CallOption) (*DropContentTrialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DropContentTrialResponse)
+	err := c.cc.Invoke(ctx, AgentContentService_DropContentTrial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentContentServiceServer is the server API for AgentContentService service.
 // All implementations must embed UnimplementedAgentContentServiceServer
 // for forward compatibility.
@@ -156,6 +184,12 @@ type AgentContentServiceServer interface {
 	// Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
 	// INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
 	SetContentTrial(context.Context, *SetContentTrialRequest) (*SetContentTrialResponse, error)
+	// Nút Cho đi tiếp ở một bản đang thử bị giữ lại (mục 26.5). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn bị
+	// giữ; ROLLOUT_CHANGED cả khi ba số người bấm thấy đã xấu hơn.
+	ContinueContentTrial(context.Context, *ContinueContentTrialRequest) (*ContinueContentTrialResponse, error)
+	// Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
+	// bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
+	DropContentTrial(context.Context, *DropContentTrialRequest) (*DropContentTrialResponse, error)
 	mustEmbedUnimplementedAgentContentServiceServer()
 }
 
@@ -186,6 +220,12 @@ func (UnimplementedAgentContentServiceServer) ReleaseContentNow(context.Context,
 }
 func (UnimplementedAgentContentServiceServer) SetContentTrial(context.Context, *SetContentTrialRequest) (*SetContentTrialResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetContentTrial not implemented")
+}
+func (UnimplementedAgentContentServiceServer) ContinueContentTrial(context.Context, *ContinueContentTrialRequest) (*ContinueContentTrialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ContinueContentTrial not implemented")
+}
+func (UnimplementedAgentContentServiceServer) DropContentTrial(context.Context, *DropContentTrialRequest) (*DropContentTrialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DropContentTrial not implemented")
 }
 func (UnimplementedAgentContentServiceServer) mustEmbedUnimplementedAgentContentServiceServer() {}
 func (UnimplementedAgentContentServiceServer) testEmbeddedByValue()                             {}
@@ -334,6 +374,42 @@ func _AgentContentService_SetContentTrial_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentContentService_ContinueContentTrial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ContinueContentTrialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).ContinueContentTrial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_ContinueContentTrial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).ContinueContentTrial(ctx, req.(*ContinueContentTrialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentContentService_DropContentTrial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DropContentTrialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentContentServiceServer).DropContentTrial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentContentService_DropContentTrial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentContentServiceServer).DropContentTrial(ctx, req.(*DropContentTrialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentContentService_ServiceDesc is the grpc.ServiceDesc for AgentContentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -368,6 +444,14 @@ var AgentContentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetContentTrial",
 			Handler:    _AgentContentService_SetContentTrial_Handler,
+		},
+		{
+			MethodName: "ContinueContentTrial",
+			Handler:    _AgentContentService_ContinueContentTrial_Handler,
+		},
+		{
+			MethodName: "DropContentTrial",
+			Handler:    _AgentContentService_DropContentTrial_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

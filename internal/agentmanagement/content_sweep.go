@@ -2,8 +2,8 @@ package agentmanagement
 
 // Lượt quét của phần bộ nhận diện (06.20 mục 26.4 và 27.4). Mỗi 15 giây, trong một giao dịch giữ khoá content_rollout: sửa các
 // mốc nằm ở tương lai, xem đồng hồ PostgreSQL có nhảy hay dịch vụ có vừa dừng không, cho đồng hồ thử chạy, rồi hỏi bản đang thử
-// đã đủ điều kiện ra mọi Máy chưa. Mọi kết luận khác "release" đều để bản đứng chờ: giữ lại bản bất thường và báo người là phiếu
-// Phase 6 số 18. Giao dịch nên dịch vụ chết giữa chừng thì chạy lại chuyển đúng một lần.
+// đã đủ điều kiện ra mọi Máy chưa. Kết luận là một lý do thì giữ bản lại, ghi cảnh báo chờ gửi (content_alert.go). Cuối lượt tính
+// phiên bản mới nhất và lời nhắc 7 ngày. Giao dịch nên dịch vụ chết giữa chừng thì chạy lại làm đúng một lần.
 
 import (
 	"context"
@@ -50,14 +50,23 @@ func NewContentSweeper(db *sql.DB, now func() time.Time, log *slog.Logger, metri
 	return &ContentSweeper{db: db, now: now, log: log, metrics: metrics, audit: recorder, notices: notices, jitter: jitter}
 }
 
-// Run lấy mốc đồng hồ ngay lúc khởi động rồi quét mỗi 15 giây tới khi ctx bị huỷ. Lỗi chỉ ghi log: lượt sau làm lại.
+// Run lấy mốc đồng hồ ngay lúc khởi động rồi quét mỗi 15 giây tới khi ctx bị huỷ, mỗi giờ dọn một lượt. Lỗi chỉ ghi log: lượt
+// sau làm lại.
 func (s *ContentSweeper) Run(ctx context.Context) {
 	if err := s.MarkClock(ctx); err != nil && ctx.Err() == nil {
 		s.log.WarnContext(ctx, "chưa lấy được mốc đồng hồ cho lượt quét bộ nhận diện", "err", err)
 	}
+	var purged time.Time // Lần dọn gần nhất theo đồng hồ tiến trình; zero là chưa dọn lần nào.
 	for ctx.Err() == nil {
 		if err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
 			s.log.WarnContext(ctx, "chưa quét được việc phát hành bộ nhận diện", "err", err)
+		}
+		if now := s.now(); purged.IsZero() || now.Sub(purged).Abs() >= contentPurgeEvery {
+			if err := s.Purge(ctx); err == nil {
+				purged = now
+			} else if ctx.Err() == nil {
+				s.log.WarnContext(ctx, "chưa dọn được dữ liệu phát hành bộ nhận diện", "err", err) // Lượt sau thử lại.
+			}
 		}
 		_ = sleepContext(ctx, contentSweepEvery) // Lỗi duy nhất là ctx bị huỷ, điều kiện vòng lặp đã kiểm.
 	}
@@ -82,6 +91,8 @@ type contentSweepResult struct {
 	unsure   int         // Số Máy thử chưa ổn.
 	released string      // Phiên bản vừa tự ra mọi Máy; rỗng khi không.
 	groups   []uuid.UUID // Nhóm cần báo nội dung đã đổi.
+	held     string      // Lý do bản đang thử vừa bị giữ lại ở lượt này; rỗng khi không.
+	isHeld   bool        // Sau lượt này bản đang thử có đang bị giữ không, cho số đo.
 }
 
 // Sweep chạy một lượt. Trả lỗi database hay kiểm toán; khi đó không có gì được ghi.
@@ -106,14 +117,17 @@ func (s *ContentSweeper) Sweep(ctx context.Context) error {
 		return fmt.Errorf("commit lượt quét: %w", err)
 	}
 	s.procMark, s.storedMark = proc, state.now // Sau commit: lượt hỏng thì lần sau vẫn thấy lần nhảy.
-	s.metrics.swept(result.unsure, result.jumped)
+	s.metrics.swept(result.unsure, result.jumped, result.isHeld)
 	if result.jumped {
 		s.log.WarnContext(ctx, "đồng hồ PostgreSQL đã nhảy, bản đang thử được tính giờ lại")
 	}
 	if result.released != "" {
 		s.log.InfoContext(ctx, "bộ nhận diện đang thử đã tự ra mọi Máy", "version", result.released)
-		s.notices.groupsChanged(result.groups) // Mất thông báo thì lượt đối chiếu 60 giây bù.
 	}
+	if result.held != "" {
+		s.log.WarnContext(ctx, "bộ nhận diện đang thử bị giữ lại", "reason", result.held)
+	}
+	s.notices.groupsChanged(result.groups) // Rỗng khi không có gì đổi. Mất thông báo thì lượt đối chiếu 60 giây bù.
 	return nil
 }
 
@@ -145,6 +159,13 @@ func (s *ContentSweeper) sweepTx(ctx context.Context, tx *sql.Tx, now, proc time
 		if err := s.decideTrial(ctx, tx, now, open, &result); err != nil { // Bước 4.
 			return result, err
 		}
+	}
+	if err := remindContentImport(ctx, tx, now); err != nil { // Bước 5.
+		return result, err
+	}
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM content_release WHERE stage = 'trial' AND held_at IS NOT NULL)`).Scan(&result.isHeld); err != nil {
+		return result, fmt.Errorf("đọc việc giữ lại cho số đo: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE content_rollout SET last_sweep_at = $1`, now); err != nil { // Bước 6.
 		return result, fmt.Errorf("ghi giờ lượt quét: %w", err)
@@ -277,8 +298,8 @@ type contentAutoReleaseDetails struct {
 	Replaced     string `json:"replaced,omitempty"` // Bản đang phát hành trước đó.
 }
 
-// decideTrial hỏi kết luận và đưa bản đang thử ra mọi Máy khi kết luận là release. Mọi kết luận khác để nguyên. open là các bản
-// đang mở trước lượt này. Điền result. Trả lỗi database hay kiểm toán.
+// decideTrial hỏi kết luận: release thì đưa bản đang thử ra mọi Máy, một lý do thì giữ lại, NULL thì chờ. open là các bản đang
+// mở trước lượt này. Điền result. Trả lỗi database hay kiểm toán.
 func (s *ContentSweeper) decideTrial(ctx context.Context, tx *sql.Tx, now time.Time, open map[string]openRelease, result *contentSweepResult) error {
 	var verdict sql.NullString
 	err := tx.QueryRowContext(ctx, contentTrialVerdictSQL, now).Scan(&verdict, &result.unsure)
@@ -288,8 +309,11 @@ func (s *ContentSweeper) decideTrial(ctx context.Context, tx *sql.Tx, now time.T
 	if err != nil {
 		return fmt.Errorf("hỏi kết luận về bản đang thử: %w", err)
 	}
+	if !verdict.Valid {
+		return nil // Chờ tiếp.
+	}
 	if verdict.String != "release" {
-		return nil
+		return s.holdTrial(ctx, tx, now, open[contract.ContentStageTrial], verdict.String, result)
 	}
 	trial := open[contract.ContentStageTrial]
 	details := contentAutoReleaseDetails{Version: trial.version.String(), ContentID: hex.EncodeToString(trial.manifest), Unsure: result.unsure}

@@ -15,7 +15,8 @@ const countClass = "inline-flex items-center gap-1 rounded px-1 whitespace-nowra
 //
 // - rows:       kết quả của flattenTree.
 // - selectedID: nhóm đang xem ở bên phải.
-export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedID: string }) {
+// - trialGroups: các nhóm đang dùng để thử bộ nhận diện (06.20 mục 33): nhóm đã chọn và nhóm của bản đang thử.
+export function GroupTreeView({ rows, selectedID, trialGroups }: { rows: TreeRow[]; selectedID: string; trialGroups: ReadonlySet<string> }) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set()); // Các nhóm đang thu gọn.
   const branches = useMemo(() => nestRows(rows), [rows]);
 
@@ -46,6 +47,8 @@ export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedI
           <Link to={`/groups/${node.group_id}`} aria-current={node.group_id === selectedID ? "page" : undefined}
             className="min-w-0 rounded font-semibold wrap-anywhere text-primary hover:underline aria-[current=page]:text-foreground">{node.name}</Link>
           {node.has_own_policy && <span className="rounded border border-border px-1 text-xs whitespace-nowrap text-muted-foreground">Policy riêng</span>}
+          {trialGroups.has(node.group_id) && <span className="rounded border border-border px-1 text-xs whitespace-nowrap text-muted-foreground">
+            Nhóm thử bộ nhận diện</span>}
           <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1 text-xs">
             {policy.failed > 0 && <Link to={groupMachinesPath(node.group_id, "failed")} className={`${countClass} text-destructive`}>
               <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(policy.failed)} lỗi{suffix}</Link>}

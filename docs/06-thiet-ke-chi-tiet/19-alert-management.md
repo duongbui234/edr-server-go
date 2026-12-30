@@ -92,6 +92,8 @@
 
 **Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 9.2](21-nang-cap-agent.md#92-ngừng)). (1) Thêm luật cảnh báo hệ thống `agent.upgrade_halted` của Agent Management, ai có `alerts.read` cũng xem được như cảnh báo SIEM. Sửa theo: mục 3.2, 6.1. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): thêm hai luật hệ thống `content.trial_held` và `content.import_overdue` theo [06.20 mục 30](20-update-service.md). Không đổi khuôn bản tin. Sửa theo: mục 3.2. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -265,6 +267,8 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 | `integration.ioc_pull_held` | Nguồn IoC có bản kéo chờ xác nhận | Trung bình, 50 | Nguồn IoC (`edr.integration` = `ioc:<tên nguồn>`) | `e9dfecf3-5680-4874-b00d-5572d16deb33` |
 | `integration.ioc_source_failing` | Nguồn IoC đang hỏng | Trung bình, 50 | Nguồn IoC (`edr.integration` = `ioc:<tên nguồn>`) | `7cb91f4e-b4ed-48e9-be10-e9efb18cb49a` |
 | `agent.upgrade_halted` | Phiên bản Agent bị ngừng vì nhiều Máy lỗi | Cao, 70 | Phiên bản và lần ngừng (`edr.agent_version`) | `84a55279-5354-48c9-9d85-0069e43a70a1` |
+| `content.trial_held` | Bộ nhận diện đang thử bị giữ lại | Trung bình, 50 | Bản và lần giữ (`edr.content_release`) | `3c0f4b7e-8d6a-4f0b-9a51-2e7d5c1b9f43` |
+| `content.import_overdue` | Quá 7 ngày chưa nhập bộ nhận diện mới | Trung bình, 50 | Bản mới nhất và lần nhắc (`edr.content_release`) | `b91a6d25-47fe-4c3a-8f02-6d1e0a94c7b8` |
 
 "Agent mới đăng ký" gộp theo nhóm vì triển khai 1.000 Máy trong một ngày sẽ sinh 1.000 cảnh báo nếu gộp theo Máy, và che mất cảnh báo thật. Gộp theo nhóm thì mỗi nhóm một dòng mỗi ngày, mở ra có danh sách Máy.
 
@@ -273,6 +277,8 @@ Hai loại `integration.siem_*` do Integration Service gửi, cùng khuôn và c
 `integration.ioc_pull_held` và `integration.ioc_source_failing` cũng do Integration Service gửi, cùng khuôn, mỗi loại một cảnh báo cho mỗi nguồn; điều kiện ở [06.22 mục 40](22-integration-service.md#40-nguồn-ioc-cảnh-báo-hệ-thống). Mô tả không nêu URL của nguồn.
 
 `agent.upgrade_halted` do Agent Management gửi từ bảng `agent_version_halt`, không gắn Máy hay nhóm ([06.21 mục 9.2](21-nang-cap-agent.md#92-ngừng)). Giá trị thực thể ghi cả giờ ngừng, ví dụ `1.1.0 (ngừng 2027-01-15 16:40 UTC)`, để lần ngừng thứ hai trong ngày là cảnh báo mới chứ không nhập vào cảnh báo SOC đã đóng.
+
+Hai loại `content.*` do Agent Management gửi từ bảng `content_alert`, không gắn Máy hay nhóm ([06.20 mục 30](20-update-service.md#30-cảnh-báo)). Giá trị thực thể ghi phiên bản và giờ tới giây, ví dụ `2026.112.1 (2027-01-15 16:40:12 UTC)`.
 
 Bốn loại về huỷ đăng ký và gỡ Agent (`agent.unenrolled`, `agent.uninstalled…`) có từ Đợt 4 của Phase 4 ([LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo), người dùng, 26/12/2026) và chỉ đi bằng khuôn hiện tại. Bản tin mang đủ tên, mức độ và cách gộp, nên Alert Management bản cũ vẫn nhận được. ID lần phát sinh của ba loại gỡ tính từ `agent_id`: khôi phục database của Agent Management rồi đọc lại tin gỡ thì không sinh cảnh báo thứ hai.
 

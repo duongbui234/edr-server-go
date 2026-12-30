@@ -145,7 +145,37 @@ func TestSystemAlertForConnection(t *testing.T) {
 		})
 	}
 	require.Contains(t, GlobalRuleIDs(), HealthRuleID)
-	require.Len(t, GlobalRuleIDs(), 10, "thêm luật vào đây là cho mọi tài khoản xem nó")
+	require.Len(t, GlobalRuleIDs(), 12, "thêm luật vào đây là cho mọi tài khoản xem nó")
+}
+
+// TestSystemAlertForContent: hai cảnh báo của bộ nhận diện mức Trung bình, không gắn Máy nên mọi tài khoản thấy, gộp theo phiên
+// bản kèm giờ: hai lần giữ trong một ngày là hai cảnh báo, gửi lại cùng một lần thì không (06.20 mục 30).
+func TestSystemAlertForContent(t *testing.T) {
+	for _, tt := range []struct{ kind, rule, title string }{
+		{KindContentTrialHeld, "3c0f4b7e-8d6a-4f0b-9a51-2e7d5c1b9f43", "Bộ nhận diện đang thử bị giữ lại"},
+		{KindContentImportOverdue, "b91a6d25-47fe-4c3a-8f02-6d1e0a94c7b8", "Quá 7 ngày chưa nhập bộ nhận diện mới"},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			build := func(at time.Time) Message {
+				m, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: at, ContentVersion: "2026.112.1"}.Message()
+				require.NoError(t, err)
+				require.NoError(t, check(m, false), "tên và mô tả có sẵn phải nằm trong giới hạn")
+				return m
+			}
+			first := build(testTime)
+			require.Equal(t, uuid.MustParse(tt.rule), first.RuleID)
+			require.Equal(t, []any{tt.title, SeverityMedium, 50}, []any{first.Title, first.Severity, first.RiskScore})
+			require.Equal(t, []string{"edr.content_release"}, first.EntityFields)
+			require.Contains(t, first.EntityValue, "2026.112.1 (2026-12-21 02:15:")
+			require.Empty(t, first.Agents)
+			require.Contains(t, GlobalRuleIDs(), tt.rule)
+			require.Equal(t, first, build(testTime))
+			require.NotEqual(t, first.AlertID, build(testTime.Add(2*time.Hour)).AlertID)
+
+			_, err := SystemAlert{Kind: tt.kind, OccurrenceID: testUser, OccurredAt: testTime}.Message()
+			require.Error(t, err, "thiếu phiên bản")
+		})
+	}
 }
 
 // TestSystemAlertForHaltedVersion: cảnh báo ngừng phiên bản Agent không gắn Máy, và thực thể mang cả giờ ngừng, nên ngừng lần

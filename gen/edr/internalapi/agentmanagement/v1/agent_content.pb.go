@@ -24,6 +24,246 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ContinueContentTrialRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                    // Administrator có phạm vi toàn bộ.
+	ReleaseId     string                 `protobuf:"bytes,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`           // Bản đang bị giữ mà người bấm đang xem.
+	Revision      int64                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`                             // ContentRollout.revision đang xem.
+	FailuresSeen  uint32                 `protobuf:"varint,4,opt,name=failures_seen,json=failuresSeen,proto3" json:"failures_seen,omitempty"` // ContentRelease.unreviewed_failures đang hiện.
+	FilesSeen     uint32                 `protobuf:"varint,5,opt,name=files_seen,json=filesSeen,proto3" json:"files_seen,omitempty"`          // ContentRelease.unreviewed_files đang hiện.
+	LostSeen      uint32                 `protobuf:"varint,6,opt,name=lost_seen,json=lostSeen,proto3" json:"lost_seen,omitempty"`             // ContentRelease.unreviewed_lost đang hiện.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContinueContentTrialRequest) Reset() {
+	*x = ContinueContentTrialRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContinueContentTrialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContinueContentTrialRequest) ProtoMessage() {}
+
+func (x *ContinueContentTrialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContinueContentTrialRequest.ProtoReflect.Descriptor instead.
+func (*ContinueContentTrialRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ContinueContentTrialRequest) GetActor() *AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *ContinueContentTrialRequest) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *ContinueContentTrialRequest) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *ContinueContentTrialRequest) GetFailuresSeen() uint32 {
+	if x != nil {
+		return x.FailuresSeen
+	}
+	return 0
+}
+
+func (x *ContinueContentTrialRequest) GetFilesSeen() uint32 {
+	if x != nil {
+		return x.FilesSeen
+	}
+	return 0
+}
+
+func (x *ContinueContentTrialRequest) GetLostSeen() uint32 {
+	if x != nil {
+		return x.LostSeen
+	}
+	return 0
+}
+
+type ContinueContentTrialResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rollout       *ContentRollout        `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"` // Tình hình mới.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContinueContentTrialResponse) Reset() {
+	*x = ContinueContentTrialResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContinueContentTrialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContinueContentTrialResponse) ProtoMessage() {}
+
+func (x *ContinueContentTrialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContinueContentTrialResponse.ProtoReflect.Descriptor instead.
+func (*ContinueContentTrialResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ContinueContentTrialResponse) GetRollout() *ContentRollout {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
+type DropContentTrialRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                          // Administrator có phạm vi toàn bộ.
+	ReleaseId     string                 `protobuf:"bytes,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"` // Bản đang thử mà người bấm đang xem.
+	Revision      int64                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`                   // Như trên.
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`                        // Lời để lại, không bắt buộc, tối đa 500 ký tự.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropContentTrialRequest) Reset() {
+	*x = DropContentTrialRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropContentTrialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropContentTrialRequest) ProtoMessage() {}
+
+func (x *DropContentTrialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropContentTrialRequest.ProtoReflect.Descriptor instead.
+func (*DropContentTrialRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *DropContentTrialRequest) GetActor() *AdminActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *DropContentTrialRequest) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *DropContentTrialRequest) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *DropContentTrialRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type DropContentTrialResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rollout       *ContentRollout        `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"` // Tình hình mới.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropContentTrialResponse) Reset() {
+	*x = DropContentTrialResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropContentTrialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropContentTrialResponse) ProtoMessage() {}
+
+func (x *DropContentTrialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropContentTrialResponse.ProtoReflect.Descriptor instead.
+func (*DropContentTrialResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DropContentTrialResponse) GetRollout() *ContentRollout {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
 type SetContentTrialRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                    // Administrator có phạm vi toàn bộ.
@@ -36,7 +276,7 @@ type SetContentTrialRequest struct {
 
 func (x *SetContentTrialRequest) Reset() {
 	*x = SetContentTrialRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[0]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +288,7 @@ func (x *SetContentTrialRequest) String() string {
 func (*SetContentTrialRequest) ProtoMessage() {}
 
 func (x *SetContentTrialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[0]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +301,7 @@ func (x *SetContentTrialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetContentTrialRequest.ProtoReflect.Descriptor instead.
 func (*SetContentTrialRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{0}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SetContentTrialRequest) GetActor() *AdminActor {
@@ -101,7 +341,7 @@ type SetContentTrialResponse struct {
 
 func (x *SetContentTrialResponse) Reset() {
 	*x = SetContentTrialResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[1]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -113,7 +353,7 @@ func (x *SetContentTrialResponse) String() string {
 func (*SetContentTrialResponse) ProtoMessage() {}
 
 func (x *SetContentTrialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[1]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -126,7 +366,7 @@ func (x *SetContentTrialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetContentTrialResponse.ProtoReflect.Descriptor instead.
 func (*SetContentTrialResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{1}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SetContentTrialResponse) GetRollout() *ContentRollout {
@@ -150,7 +390,7 @@ type RequestContentLoadRequest struct {
 
 func (x *RequestContentLoadRequest) Reset() {
 	*x = RequestContentLoadRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[2]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -162,7 +402,7 @@ func (x *RequestContentLoadRequest) String() string {
 func (*RequestContentLoadRequest) ProtoMessage() {}
 
 func (x *RequestContentLoadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[2]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -175,7 +415,7 @@ func (x *RequestContentLoadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestContentLoadRequest.ProtoReflect.Descriptor instead.
 func (*RequestContentLoadRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{2}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RequestContentLoadRequest) GetGatewayInstanceId() string {
@@ -229,7 +469,7 @@ type RequestContentLoadResponse struct {
 
 func (x *RequestContentLoadResponse) Reset() {
 	*x = RequestContentLoadResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[3]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -241,7 +481,7 @@ func (x *RequestContentLoadResponse) String() string {
 func (*RequestContentLoadResponse) ProtoMessage() {}
 
 func (x *RequestContentLoadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[3]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -254,7 +494,7 @@ func (x *RequestContentLoadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestContentLoadResponse.ProtoReflect.Descriptor instead.
 func (*RequestContentLoadResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{3}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RequestContentLoadResponse) GetProceed() bool {
@@ -266,23 +506,24 @@ func (x *RequestContentLoadResponse) GetProceed() bool {
 
 // Tình hình phát hành, đủ để vẽ trang.
 type ContentRollout struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Revision         int64                  `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`                                          // Gửi lại ở mọi thao tác ghi trừ Tạm dừng.
-	Trial            *ContentRelease        `protobuf:"bytes,2,opt,name=trial,proto3" json:"trial,omitempty"`                                                 // Đang thử, kể cả đang bị giữ; vắng khi không có.
-	Released         *ContentRelease        `protobuf:"bytes,3,opt,name=released,proto3" json:"released,omitempty"`                                           // Đang phát hành; vắng khi chưa phát hành lần nào.
-	Previous         *ContentRelease        `protobuf:"bytes,4,opt,name=previous,proto3" json:"previous,omitempty"`                                           // Bản trước; vắng khi chưa có hoặc vừa quay lại.
-	TrialGroup       *GroupRef              `protobuf:"bytes,5,opt,name=trial_group,json=trialGroup,proto3" json:"trial_group,omitempty"`                     // Nhóm thử cho lần kế tiếp; vắng khi chưa chọn. Ngoài phạm vi người xem thì có mà không có mã lẫn tên.
-	TrialHours       uint32                 `protobuf:"varint,6,opt,name=trial_hours,json=trialHours,proto3" json:"trial_hours,omitempty"`                    // Thời gian thử cho lần kế tiếp, 1–72.
-	NewestVersion    string                 `protobuf:"bytes,7,opt,name=newest_version,json=newestVersion,proto3" json:"newest_version,omitempty"`            // Phiên bản cao nhất còn dùng được; rỗng khi chưa nhập lần nào.
-	NewestImportedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=newest_imported_at,json=newestImportedAt,proto3" json:"newest_imported_at,omitempty"` // Lần nhập gần nhất làm phiên bản đó cao lên; vắng khi chưa nhập lần nào.
-	ImportOverdue    bool                   `protobuf:"varint,9,opt,name=import_overdue,json=importOverdue,proto3" json:"import_overdue,omitempty"`           // Đã quá 7 ngày kể từ mốc trên.
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Revision           int64                  `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`                                                  // Gửi lại ở mọi thao tác ghi trừ Tạm dừng.
+	Trial              *ContentRelease        `protobuf:"bytes,2,opt,name=trial,proto3" json:"trial,omitempty"`                                                         // Đang thử, kể cả đang bị giữ; vắng khi không có.
+	Released           *ContentRelease        `protobuf:"bytes,3,opt,name=released,proto3" json:"released,omitempty"`                                                   // Đang phát hành; vắng khi chưa phát hành lần nào.
+	Previous           *ContentRelease        `protobuf:"bytes,4,opt,name=previous,proto3" json:"previous,omitempty"`                                                   // Bản trước; vắng khi chưa có hoặc vừa quay lại.
+	TrialGroup         *GroupRef              `protobuf:"bytes,5,opt,name=trial_group,json=trialGroup,proto3" json:"trial_group,omitempty"`                             // Nhóm thử cho lần kế tiếp; vắng khi chưa chọn. Ngoài phạm vi người xem thì có mà không có mã lẫn tên.
+	TrialHours         uint32                 `protobuf:"varint,6,opt,name=trial_hours,json=trialHours,proto3" json:"trial_hours,omitempty"`                            // Thời gian thử cho lần kế tiếp, 1–72.
+	NewestVersion      string                 `protobuf:"bytes,7,opt,name=newest_version,json=newestVersion,proto3" json:"newest_version,omitempty"`                    // Phiên bản cao nhất còn dùng được; rỗng khi chưa nhập lần nào.
+	NewestImportedAt   *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=newest_imported_at,json=newestImportedAt,proto3" json:"newest_imported_at,omitempty"`         // Lần nhập gần nhất làm phiên bản đó cao lên; vắng khi chưa nhập lần nào.
+	ImportOverdue      bool                   `protobuf:"varint,9,opt,name=import_overdue,json=importOverdue,proto3" json:"import_overdue,omitempty"`                   // Đã quá 7 ngày kể từ mốc trên.
+	TrialGroupMachines uint32                 `protobuf:"varint,10,opt,name=trial_group_machines,json=trialGroupMachines,proto3" json:"trial_group_machines,omitempty"` // Số Máy đang dùng trong nhóm thử cho lần kế tiếp, gồm nhóm con; 0 khi chưa chọn. Hộp Phát hành ghi số này.
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ContentRollout) Reset() {
 	*x = ContentRollout{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[4]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +535,7 @@ func (x *ContentRollout) String() string {
 func (*ContentRollout) ProtoMessage() {}
 
 func (x *ContentRollout) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[4]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +548,7 @@ func (x *ContentRollout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentRollout.ProtoReflect.Descriptor instead.
 func (*ContentRollout) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{4}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ContentRollout) GetRevision() int64 {
@@ -373,6 +614,13 @@ func (x *ContentRollout) GetImportOverdue() bool {
 	return false
 }
 
+func (x *ContentRollout) GetTrialGroupMachines() uint32 {
+	if x != nil {
+		return x.TrialGroupMachines
+	}
+	return 0
+}
+
 // Một lần phát hành.
 type ContentRelease struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -400,22 +648,23 @@ type ContentRelease struct {
 	Loaded           uint32                 `protobuf:"varint,22,opt,name=loaded,proto3" json:"loaded,omitempty"`                                             // Trong đó đã báo đang chạy.
 	Failed           uint32                 `protobuf:"varint,23,opt,name=failed,proto3" json:"failed,omitempty"`                                             // Trong đó báo không nạp được.
 	Silent           uint32                 `protobuf:"varint,24,opt,name=silent,proto3" json:"silent,omitempty"`                                             // Trong đó chưa ổn (mục 26.4), kể cả Máy đã gỡ, cài lại hay rời nhóm thử, trừ Máy đã có người cho qua.
-	QuarantinedFiles uint32                 `protobuf:"varint,25,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"` // Tệp bị cách ly trên Máy thử, tính tới khi giữ lại; dừng đếm ở 1.000.
+	QuarantinedFiles uint32                 `protobuf:"varint,25,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"` // Tệp bị cách ly trên Máy thử trong lúc thử, tính cả phần đã cho qua; chỉ có ở bản đang thử; dừng đếm ở 1.000.
 	// Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
 	// giờ, hoặc không đang thử.
-	WaitingFor         string `protobuf:"bytes,26,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
-	UnreviewedFailures uint32 `protobuf:"varint,27,opt,name=unreviewed_failures,json=unreviewedFailures,proto3" json:"unreviewed_failures,omitempty"` // Số Máy nạp lỗi mà chưa ai cho qua, từ câu cuối mục 26.3. Gửi lại nguyên ở Cho đi tiếp.
-	UnreviewedFiles    uint32 `protobuf:"varint,28,opt,name=unreviewed_files,json=unreviewedFiles,proto3" json:"unreviewed_files,omitempty"`          // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
-	EndedNote          string `protobuf:"bytes,29,opt,name=ended_note,json=endedNote,proto3" json:"ended_note,omitempty"`                             // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
-	NotRetrying        uint32 `protobuf:"varint,30,opt,name=not_retrying,json=notRetrying,proto3" json:"not_retrying,omitempty"`                      // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
-	UnreviewedLost     uint32 `protobuf:"varint,31,opt,name=unreviewed_lost,json=unreviewedLost,proto3" json:"unreviewed_lost,omitempty"`             // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+	WaitingFor         string                 `protobuf:"bytes,26,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	UnreviewedFailures uint32                 `protobuf:"varint,27,opt,name=unreviewed_failures,json=unreviewedFailures,proto3" json:"unreviewed_failures,omitempty"` // Số Máy nạp lỗi mà chưa ai cho qua, từ câu cuối mục 26.3. Gửi lại nguyên ở Cho đi tiếp.
+	UnreviewedFiles    uint32                 `protobuf:"varint,28,opt,name=unreviewed_files,json=unreviewedFiles,proto3" json:"unreviewed_files,omitempty"`          // Số tệp cách ly chưa ai cho qua, từ cùng câu đó. Gửi lại nguyên ở Cho đi tiếp.
+	EndedNote          string                 `protobuf:"bytes,29,opt,name=ended_note,json=endedNote,proto3" json:"ended_note,omitempty"`                             // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
+	NotRetrying        uint32                 `protobuf:"varint,30,opt,name=not_retrying,json=notRetrying,proto3" json:"not_retrying,omitempty"`                      // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
+	UnreviewedLost     uint32                 `protobuf:"varint,31,opt,name=unreviewed_lost,json=unreviewedLost,proto3" json:"unreviewed_lost,omitempty"`             // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+	HoldDueAt          *timestamppb.Timestamp `protobuf:"bytes,32,opt,name=hold_due_at,json=holdDueAt,proto3" json:"hold_due_at,omitempty"`                           // Qua giờ này mà vẫn chưa nạp hay chưa ổn thì bản đang thử bị giữ lại; vắng khi đã bị giữ, đang tạm dừng hay không thử.
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ContentRelease) Reset() {
 	*x = ContentRelease{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[5]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -427,7 +676,7 @@ func (x *ContentRelease) String() string {
 func (*ContentRelease) ProtoMessage() {}
 
 func (x *ContentRelease) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[5]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -440,7 +689,7 @@ func (x *ContentRelease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentRelease.ProtoReflect.Descriptor instead.
 func (*ContentRelease) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{5}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ContentRelease) GetReleaseId() string {
@@ -660,6 +909,13 @@ func (x *ContentRelease) GetUnreviewedLost() uint32 {
 	return 0
 }
 
+func (x *ContentRelease) GetHoldDueAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HoldDueAt
+	}
+	return nil
+}
+
 type GetContentRolloutRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"` // Danh tính.
@@ -669,7 +925,7 @@ type GetContentRolloutRequest struct {
 
 func (x *GetContentRolloutRequest) Reset() {
 	*x = GetContentRolloutRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[6]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -681,7 +937,7 @@ func (x *GetContentRolloutRequest) String() string {
 func (*GetContentRolloutRequest) ProtoMessage() {}
 
 func (x *GetContentRolloutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[6]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -694,7 +950,7 @@ func (x *GetContentRolloutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContentRolloutRequest.ProtoReflect.Descriptor instead.
 func (*GetContentRolloutRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{6}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetContentRolloutRequest) GetActor() *AdminActor {
@@ -713,7 +969,7 @@ type GetContentRolloutResponse struct {
 
 func (x *GetContentRolloutResponse) Reset() {
 	*x = GetContentRolloutResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[7]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -725,7 +981,7 @@ func (x *GetContentRolloutResponse) String() string {
 func (*GetContentRolloutResponse) ProtoMessage() {}
 
 func (x *GetContentRolloutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[7]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -738,7 +994,7 @@ func (x *GetContentRolloutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContentRolloutResponse.ProtoReflect.Descriptor instead.
 func (*GetContentRolloutResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{7}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetContentRolloutResponse) GetRollout() *ContentRollout {
@@ -759,7 +1015,7 @@ type ListContentReleasesRequest struct {
 
 func (x *ListContentReleasesRequest) Reset() {
 	*x = ListContentReleasesRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[8]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +1027,7 @@ func (x *ListContentReleasesRequest) String() string {
 func (*ListContentReleasesRequest) ProtoMessage() {}
 
 func (x *ListContentReleasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[8]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +1040,7 @@ func (x *ListContentReleasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContentReleasesRequest.ProtoReflect.Descriptor instead.
 func (*ListContentReleasesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{8}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListContentReleasesRequest) GetActor() *AdminActor {
@@ -818,7 +1074,7 @@ type ListContentReleasesResponse struct {
 
 func (x *ListContentReleasesResponse) Reset() {
 	*x = ListContentReleasesResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[9]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +1086,7 @@ func (x *ListContentReleasesResponse) String() string {
 func (*ListContentReleasesResponse) ProtoMessage() {}
 
 func (x *ListContentReleasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[9]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +1099,7 @@ func (x *ListContentReleasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContentReleasesResponse.ProtoReflect.Descriptor instead.
 func (*ListContentReleasesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{9}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListContentReleasesResponse) GetItems() []*ContentRelease {
@@ -873,7 +1129,7 @@ type ListContentLoadsRequest struct {
 
 func (x *ListContentLoadsRequest) Reset() {
 	*x = ListContentLoadsRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[10]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -885,7 +1141,7 @@ func (x *ListContentLoadsRequest) String() string {
 func (*ListContentLoadsRequest) ProtoMessage() {}
 
 func (x *ListContentLoadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[10]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -898,7 +1154,7 @@ func (x *ListContentLoadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContentLoadsRequest.ProtoReflect.Descriptor instead.
 func (*ListContentLoadsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{10}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListContentLoadsRequest) GetActor() *AdminActor {
@@ -947,7 +1203,7 @@ type ListContentLoadsResponse struct {
 
 func (x *ListContentLoadsResponse) Reset() {
 	*x = ListContentLoadsResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[11]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -959,7 +1215,7 @@ func (x *ListContentLoadsResponse) String() string {
 func (*ListContentLoadsResponse) ProtoMessage() {}
 
 func (x *ListContentLoadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[11]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -972,7 +1228,7 @@ func (x *ListContentLoadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContentLoadsResponse.ProtoReflect.Descriptor instead.
 func (*ListContentLoadsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{11}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListContentLoadsResponse) GetItems() []*ContentLoad {
@@ -1009,13 +1265,16 @@ type ContentLoad struct {
 	QuarantinedFiles uint32                 `protobuf:"varint,8,opt,name=quarantined_files,json=quarantinedFiles,proto3" json:"quarantined_files,omitempty"` // Tệp của Máy này đã tính vào giới hạn 10 tệp: số lớn hơn giữa sự kiện nhận được và số Agent tự đếm.
 	Gone             bool                   `protobuf:"varint,9,opt,name=gone,proto3" json:"gone,omitempty"`                                                 // Bản cài này đã gỡ, đã được cài lại, hoặc đã rời nhóm thử.
 	Crashes          uint32                 `protobuf:"varint,10,opt,name=crashes,proto3" json:"crashes,omitempty"`                                          // ContentStatus.crashes khi Máy đang chạy đúng bản này; 0 khi đang chạy bản khác. Lớn hơn 0 thì trang ghi "vừa chết đột ngột".
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Vì sao Máy thử này chưa ổn (mục 26.4): silent, crashed, not_running, reconnected hoặc just_allowed; rỗng khi state khác silent.
+	UnsureReason  string                 `protobuf:"bytes,11,opt,name=unsure_reason,json=unsureReason,proto3" json:"unsure_reason,omitempty"`
+	ReportedAt    *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=reported_at,json=reportedAt,proto3" json:"reported_at,omitempty"` // Giờ nhận của Status gần nhất; chỉ điền cùng unsure_reason, vắng khi Máy chưa từng báo.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ContentLoad) Reset() {
 	*x = ContentLoad{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[12]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1027,7 +1286,7 @@ func (x *ContentLoad) String() string {
 func (*ContentLoad) ProtoMessage() {}
 
 func (x *ContentLoad) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[12]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1040,7 +1299,7 @@ func (x *ContentLoad) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentLoad.ProtoReflect.Descriptor instead.
 func (*ContentLoad) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{12}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ContentLoad) GetMachineId() string {
@@ -1113,6 +1372,20 @@ func (x *ContentLoad) GetCrashes() uint32 {
 	return 0
 }
 
+func (x *ContentLoad) GetUnsureReason() string {
+	if x != nil {
+		return x.UnsureReason
+	}
+	return ""
+}
+
+func (x *ContentLoad) GetReportedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReportedAt
+	}
+	return nil
+}
+
 type StartContentReleaseRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                              // Administrator có phạm vi toàn bộ.
@@ -1125,7 +1398,7 @@ type StartContentReleaseRequest struct {
 
 func (x *StartContentReleaseRequest) Reset() {
 	*x = StartContentReleaseRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[13]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1137,7 +1410,7 @@ func (x *StartContentReleaseRequest) String() string {
 func (*StartContentReleaseRequest) ProtoMessage() {}
 
 func (x *StartContentReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[13]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1150,7 +1423,7 @@ func (x *StartContentReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartContentReleaseRequest.ProtoReflect.Descriptor instead.
 func (*StartContentReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{13}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *StartContentReleaseRequest) GetActor() *AdminActor {
@@ -1190,7 +1463,7 @@ type StartContentReleaseResponse struct {
 
 func (x *StartContentReleaseResponse) Reset() {
 	*x = StartContentReleaseResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[14]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1475,7 @@ func (x *StartContentReleaseResponse) String() string {
 func (*StartContentReleaseResponse) ProtoMessage() {}
 
 func (x *StartContentReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[14]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1488,7 @@ func (x *StartContentReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartContentReleaseResponse.ProtoReflect.Descriptor instead.
 func (*StartContentReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{14}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StartContentReleaseResponse) GetRollout() *ContentRollout {
@@ -1238,7 +1511,7 @@ type ReleaseContentNowRequest struct {
 
 func (x *ReleaseContentNowRequest) Reset() {
 	*x = ReleaseContentNowRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[15]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1250,7 +1523,7 @@ func (x *ReleaseContentNowRequest) String() string {
 func (*ReleaseContentNowRequest) ProtoMessage() {}
 
 func (x *ReleaseContentNowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[15]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1263,7 +1536,7 @@ func (x *ReleaseContentNowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseContentNowRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseContentNowRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{15}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReleaseContentNowRequest) GetActor() *AdminActor {
@@ -1310,7 +1583,7 @@ type ReleaseContentNowResponse struct {
 
 func (x *ReleaseContentNowResponse) Reset() {
 	*x = ReleaseContentNowResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[16]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1322,7 +1595,7 @@ func (x *ReleaseContentNowResponse) String() string {
 func (*ReleaseContentNowResponse) ProtoMessage() {}
 
 func (x *ReleaseContentNowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[16]
+	mi := &file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1335,7 +1608,7 @@ func (x *ReleaseContentNowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseContentNowResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseContentNowResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{16}
+	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ReleaseContentNowResponse) GetRollout() *ContentRollout {
@@ -1349,7 +1622,26 @@ var File_edr_internal_agentmanagement_v1_agent_content_proto protoreflect.FileDe
 
 const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\n" +
-	"3edr/internal/agentmanagement/v1/agent_content.proto\x12\x1fedr.internal.agentmanagement.v1\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\x1a2edr/internal/agentmanagement/v1/agent_policy.proto\x1a4edr/internal/agentmanagement/v1/agent_presence.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa8\x01\n" +
+	"3edr/internal/agentmanagement/v1/agent_content.proto\x12\x1fedr.internal.agentmanagement.v1\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\x1a2edr/internal/agentmanagement/v1/agent_policy.proto\x1a4edr/internal/agentmanagement/v1/agent_presence.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfc\x01\n" +
+	"\x1bContinueContentTrialRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x02 \x01(\tR\treleaseId\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x03R\brevision\x12#\n" +
+	"\rfailures_seen\x18\x04 \x01(\rR\ffailuresSeen\x12\x1d\n" +
+	"\n" +
+	"files_seen\x18\x05 \x01(\rR\tfilesSeen\x12\x1b\n" +
+	"\tlost_seen\x18\x06 \x01(\rR\blostSeen\"i\n" +
+	"\x1cContinueContentTrialResponse\x12I\n" +
+	"\arollout\x18\x01 \x01(\v2/.edr.internal.agentmanagement.v1.ContentRolloutR\arollout\"\xaf\x01\n" +
+	"\x17DropContentTrialRequest\x12A\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x02 \x01(\tR\treleaseId\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x03R\brevision\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"e\n" +
+	"\x18DropContentTrialResponse\x12I\n" +
+	"\arollout\x18\x01 \x01(\v2/.edr.internal.agentmanagement.v1.ContentRolloutR\arollout\"\xa8\x01\n" +
 	"\x16SetContentTrialRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x14\n" +
@@ -1365,7 +1657,7 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\x06run_id\x18\x05 \x01(\fR\x05runId\x12\x1b\n" +
 	"\tno_usable\x18\x06 \x01(\bR\bnoUsable\"6\n" +
 	"\x1aRequestContentLoadResponse\x12\x18\n" +
-	"\aproceed\x18\x01 \x01(\bR\aproceed\"\x92\x04\n" +
+	"\aproceed\x18\x01 \x01(\bR\aproceed\"\xc4\x04\n" +
 	"\x0eContentRollout\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12E\n" +
 	"\x05trial\x18\x02 \x01(\v2/.edr.internal.agentmanagement.v1.ContentReleaseR\x05trial\x12K\n" +
@@ -1377,7 +1669,10 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"trialHours\x12%\n" +
 	"\x0enewest_version\x18\a \x01(\tR\rnewestVersion\x12H\n" +
 	"\x12newest_imported_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x10newestImportedAt\x12%\n" +
-	"\x0eimport_overdue\x18\t \x01(\bR\rimportOverdue\"\xd0\t\n" +
+	"\x0eimport_overdue\x18\t \x01(\bR\rimportOverdue\x120\n" +
+	"\x14trial_group_machines\x18\n" +
+	" \x01(\rR\x12trialGroupMachines\"\x8c\n" +
+	"\n" +
 	"\x0eContentRelease\x12\x1d\n" +
 	"\n" +
 	"release_id\x18\x01 \x01(\tR\treleaseId\x12\x18\n" +
@@ -1419,7 +1714,8 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\n" +
 	"ended_note\x18\x1d \x01(\tR\tendedNote\x12!\n" +
 	"\fnot_retrying\x18\x1e \x01(\rR\vnotRetrying\x12'\n" +
-	"\x0funreviewed_lost\x18\x1f \x01(\rR\x0eunreviewedLost\"]\n" +
+	"\x0funreviewed_lost\x18\x1f \x01(\rR\x0eunreviewedLost\x12:\n" +
+	"\vhold_due_at\x18  \x01(\v2\x1a.google.protobuf.TimestampR\tholdDueAt\"]\n" +
 	"\x18GetContentRolloutRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"f\n" +
 	"\x19GetContentRolloutResponse\x12I\n" +
@@ -1443,7 +1739,7 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2,.edr.internal.agentmanagement.v1.ContentLoadR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\x12#\n" +
-	"\routside_scope\x18\x03 \x01(\rR\foutsideScope\"\xe7\x02\n" +
+	"\routside_scope\x18\x03 \x01(\rR\foutsideScope\"\xc9\x03\n" +
 	"\vContentLoad\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1a\n" +
@@ -1457,7 +1753,10 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\x11quarantined_files\x18\b \x01(\rR\x10quarantinedFiles\x12\x12\n" +
 	"\x04gone\x18\t \x01(\bR\x04gone\x12\x18\n" +
 	"\acrashes\x18\n" +
-	" \x01(\rR\acrashes\"\xb6\x01\n" +
+	" \x01(\rR\acrashes\x12#\n" +
+	"\runsure_reason\x18\v \x01(\tR\funsureReason\x12;\n" +
+	"\vreported_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"reportedAt\"\xb6\x01\n" +
 	"\x1aStartContentReleaseRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1a\n" +
@@ -1474,7 +1773,8 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\vconfirm_bad\x18\x05 \x01(\bR\n" +
 	"confirmBad\"f\n" +
 	"\x19ReleaseContentNowResponse\x12I\n" +
-	"\arollout\x18\x01 \x01(\v2/.edr.internal.agentmanagement.v1.ContentRolloutR\arollout2\xf6\a\n" +
+	"\arollout\x18\x01 \x01(\v2/.edr.internal.agentmanagement.v1.ContentRolloutR\arollout2\x96\n" +
+	"\n" +
 	"\x13AgentContentService\x12\x8d\x01\n" +
 	"\x12RequestContentLoad\x12:.edr.internal.agentmanagement.v1.RequestContentLoadRequest\x1a;.edr.internal.agentmanagement.v1.RequestContentLoadResponse\x12\x8a\x01\n" +
 	"\x11GetContentRollout\x129.edr.internal.agentmanagement.v1.GetContentRolloutRequest\x1a:.edr.internal.agentmanagement.v1.GetContentRolloutResponse\x12\x90\x01\n" +
@@ -1482,7 +1782,9 @@ const file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc = "" +
 	"\x10ListContentLoads\x128.edr.internal.agentmanagement.v1.ListContentLoadsRequest\x1a9.edr.internal.agentmanagement.v1.ListContentLoadsResponse\x12\x90\x01\n" +
 	"\x13StartContentRelease\x12;.edr.internal.agentmanagement.v1.StartContentReleaseRequest\x1a<.edr.internal.agentmanagement.v1.StartContentReleaseResponse\x12\x8a\x01\n" +
 	"\x11ReleaseContentNow\x129.edr.internal.agentmanagement.v1.ReleaseContentNowRequest\x1a:.edr.internal.agentmanagement.v1.ReleaseContentNowResponse\x12\x84\x01\n" +
-	"\x0fSetContentTrial\x127.edr.internal.agentmanagement.v1.SetContentTrialRequest\x1a8.edr.internal.agentmanagement.v1.SetContentTrialResponseB\xa4\x02\n" +
+	"\x0fSetContentTrial\x127.edr.internal.agentmanagement.v1.SetContentTrialRequest\x1a8.edr.internal.agentmanagement.v1.SetContentTrialResponse\x12\x93\x01\n" +
+	"\x14ContinueContentTrial\x12<.edr.internal.agentmanagement.v1.ContinueContentTrialRequest\x1a=.edr.internal.agentmanagement.v1.ContinueContentTrialResponse\x12\x87\x01\n" +
+	"\x10DropContentTrial\x128.edr.internal.agentmanagement.v1.DropContentTrialRequest\x1a9.edr.internal.agentmanagement.v1.DropContentTrialResponseB\xa4\x02\n" +
 	"#com.edr.internal.agentmanagement.v1B\x11AgentContentProtoP\x01ZKgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1\xa2\x02\x03EIA\xaa\x02\x1fEdr.Internal.Agentmanagement.V1\xca\x02\x1fEdr\\Internal\\Agentmanagement\\V1\xe2\x02+Edr\\Internal\\Agentmanagement\\V1\\GPBMetadata\xea\x02\"Edr::Internal::Agentmanagement::V1b\x06proto3"
 
 var (
@@ -1497,78 +1799,92 @@ func file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescGZIP() []by
 	return file_edr_internal_agentmanagement_v1_agent_content_proto_rawDescData
 }
 
-var file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_edr_internal_agentmanagement_v1_agent_content_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_edr_internal_agentmanagement_v1_agent_content_proto_goTypes = []any{
-	(*SetContentTrialRequest)(nil),      // 0: edr.internal.agentmanagement.v1.SetContentTrialRequest
-	(*SetContentTrialResponse)(nil),     // 1: edr.internal.agentmanagement.v1.SetContentTrialResponse
-	(*RequestContentLoadRequest)(nil),   // 2: edr.internal.agentmanagement.v1.RequestContentLoadRequest
-	(*RequestContentLoadResponse)(nil),  // 3: edr.internal.agentmanagement.v1.RequestContentLoadResponse
-	(*ContentRollout)(nil),              // 4: edr.internal.agentmanagement.v1.ContentRollout
-	(*ContentRelease)(nil),              // 5: edr.internal.agentmanagement.v1.ContentRelease
-	(*GetContentRolloutRequest)(nil),    // 6: edr.internal.agentmanagement.v1.GetContentRolloutRequest
-	(*GetContentRolloutResponse)(nil),   // 7: edr.internal.agentmanagement.v1.GetContentRolloutResponse
-	(*ListContentReleasesRequest)(nil),  // 8: edr.internal.agentmanagement.v1.ListContentReleasesRequest
-	(*ListContentReleasesResponse)(nil), // 9: edr.internal.agentmanagement.v1.ListContentReleasesResponse
-	(*ListContentLoadsRequest)(nil),     // 10: edr.internal.agentmanagement.v1.ListContentLoadsRequest
-	(*ListContentLoadsResponse)(nil),    // 11: edr.internal.agentmanagement.v1.ListContentLoadsResponse
-	(*ContentLoad)(nil),                 // 12: edr.internal.agentmanagement.v1.ContentLoad
-	(*StartContentReleaseRequest)(nil),  // 13: edr.internal.agentmanagement.v1.StartContentReleaseRequest
-	(*StartContentReleaseResponse)(nil), // 14: edr.internal.agentmanagement.v1.StartContentReleaseResponse
-	(*ReleaseContentNowRequest)(nil),    // 15: edr.internal.agentmanagement.v1.ReleaseContentNowRequest
-	(*ReleaseContentNowResponse)(nil),   // 16: edr.internal.agentmanagement.v1.ReleaseContentNowResponse
-	(*AdminActor)(nil),                  // 17: edr.internal.agentmanagement.v1.AdminActor
-	(*SessionRef)(nil),                  // 18: edr.internal.agentmanagement.v1.SessionRef
-	(*GroupRef)(nil),                    // 19: edr.internal.agentmanagement.v1.GroupRef
-	(*timestamppb.Timestamp)(nil),       // 20: google.protobuf.Timestamp
+	(*ContinueContentTrialRequest)(nil),  // 0: edr.internal.agentmanagement.v1.ContinueContentTrialRequest
+	(*ContinueContentTrialResponse)(nil), // 1: edr.internal.agentmanagement.v1.ContinueContentTrialResponse
+	(*DropContentTrialRequest)(nil),      // 2: edr.internal.agentmanagement.v1.DropContentTrialRequest
+	(*DropContentTrialResponse)(nil),     // 3: edr.internal.agentmanagement.v1.DropContentTrialResponse
+	(*SetContentTrialRequest)(nil),       // 4: edr.internal.agentmanagement.v1.SetContentTrialRequest
+	(*SetContentTrialResponse)(nil),      // 5: edr.internal.agentmanagement.v1.SetContentTrialResponse
+	(*RequestContentLoadRequest)(nil),    // 6: edr.internal.agentmanagement.v1.RequestContentLoadRequest
+	(*RequestContentLoadResponse)(nil),   // 7: edr.internal.agentmanagement.v1.RequestContentLoadResponse
+	(*ContentRollout)(nil),               // 8: edr.internal.agentmanagement.v1.ContentRollout
+	(*ContentRelease)(nil),               // 9: edr.internal.agentmanagement.v1.ContentRelease
+	(*GetContentRolloutRequest)(nil),     // 10: edr.internal.agentmanagement.v1.GetContentRolloutRequest
+	(*GetContentRolloutResponse)(nil),    // 11: edr.internal.agentmanagement.v1.GetContentRolloutResponse
+	(*ListContentReleasesRequest)(nil),   // 12: edr.internal.agentmanagement.v1.ListContentReleasesRequest
+	(*ListContentReleasesResponse)(nil),  // 13: edr.internal.agentmanagement.v1.ListContentReleasesResponse
+	(*ListContentLoadsRequest)(nil),      // 14: edr.internal.agentmanagement.v1.ListContentLoadsRequest
+	(*ListContentLoadsResponse)(nil),     // 15: edr.internal.agentmanagement.v1.ListContentLoadsResponse
+	(*ContentLoad)(nil),                  // 16: edr.internal.agentmanagement.v1.ContentLoad
+	(*StartContentReleaseRequest)(nil),   // 17: edr.internal.agentmanagement.v1.StartContentReleaseRequest
+	(*StartContentReleaseResponse)(nil),  // 18: edr.internal.agentmanagement.v1.StartContentReleaseResponse
+	(*ReleaseContentNowRequest)(nil),     // 19: edr.internal.agentmanagement.v1.ReleaseContentNowRequest
+	(*ReleaseContentNowResponse)(nil),    // 20: edr.internal.agentmanagement.v1.ReleaseContentNowResponse
+	(*AdminActor)(nil),                   // 21: edr.internal.agentmanagement.v1.AdminActor
+	(*SessionRef)(nil),                   // 22: edr.internal.agentmanagement.v1.SessionRef
+	(*GroupRef)(nil),                     // 23: edr.internal.agentmanagement.v1.GroupRef
+	(*timestamppb.Timestamp)(nil),        // 24: google.protobuf.Timestamp
 }
 var file_edr_internal_agentmanagement_v1_agent_content_proto_depIdxs = []int32{
-	17, // 0: edr.internal.agentmanagement.v1.SetContentTrialRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,  // 1: edr.internal.agentmanagement.v1.SetContentTrialResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	18, // 2: edr.internal.agentmanagement.v1.RequestContentLoadRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	5,  // 3: edr.internal.agentmanagement.v1.ContentRollout.trial:type_name -> edr.internal.agentmanagement.v1.ContentRelease
-	5,  // 4: edr.internal.agentmanagement.v1.ContentRollout.released:type_name -> edr.internal.agentmanagement.v1.ContentRelease
-	5,  // 5: edr.internal.agentmanagement.v1.ContentRollout.previous:type_name -> edr.internal.agentmanagement.v1.ContentRelease
-	19, // 6: edr.internal.agentmanagement.v1.ContentRollout.trial_group:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	20, // 7: edr.internal.agentmanagement.v1.ContentRollout.newest_imported_at:type_name -> google.protobuf.Timestamp
-	20, // 8: edr.internal.agentmanagement.v1.ContentRelease.started_at:type_name -> google.protobuf.Timestamp
-	19, // 9: edr.internal.agentmanagement.v1.ContentRelease.trial_group:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	20, // 10: edr.internal.agentmanagement.v1.ContentRelease.clock_from:type_name -> google.protobuf.Timestamp
-	20, // 11: edr.internal.agentmanagement.v1.ContentRelease.release_due_at:type_name -> google.protobuf.Timestamp
-	20, // 12: edr.internal.agentmanagement.v1.ContentRelease.held_at:type_name -> google.protobuf.Timestamp
-	20, // 13: edr.internal.agentmanagement.v1.ContentRelease.paused_at:type_name -> google.protobuf.Timestamp
-	20, // 14: edr.internal.agentmanagement.v1.ContentRelease.released_at:type_name -> google.protobuf.Timestamp
-	20, // 15: edr.internal.agentmanagement.v1.ContentRelease.ended_at:type_name -> google.protobuf.Timestamp
-	17, // 16: edr.internal.agentmanagement.v1.GetContentRolloutRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,  // 17: edr.internal.agentmanagement.v1.GetContentRolloutResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	17, // 18: edr.internal.agentmanagement.v1.ListContentReleasesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	5,  // 19: edr.internal.agentmanagement.v1.ListContentReleasesResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentRelease
-	17, // 20: edr.internal.agentmanagement.v1.ListContentLoadsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	12, // 21: edr.internal.agentmanagement.v1.ListContentLoadsResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentLoad
-	19, // 22: edr.internal.agentmanagement.v1.ContentLoad.group:type_name -> edr.internal.agentmanagement.v1.GroupRef
-	20, // 23: edr.internal.agentmanagement.v1.ContentLoad.changed_at:type_name -> google.protobuf.Timestamp
-	17, // 24: edr.internal.agentmanagement.v1.StartContentReleaseRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,  // 25: edr.internal.agentmanagement.v1.StartContentReleaseResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	17, // 26: edr.internal.agentmanagement.v1.ReleaseContentNowRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,  // 27: edr.internal.agentmanagement.v1.ReleaseContentNowResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
-	2,  // 28: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:input_type -> edr.internal.agentmanagement.v1.RequestContentLoadRequest
-	6,  // 29: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:input_type -> edr.internal.agentmanagement.v1.GetContentRolloutRequest
-	8,  // 30: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:input_type -> edr.internal.agentmanagement.v1.ListContentReleasesRequest
-	10, // 31: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:input_type -> edr.internal.agentmanagement.v1.ListContentLoadsRequest
-	13, // 32: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:input_type -> edr.internal.agentmanagement.v1.StartContentReleaseRequest
-	15, // 33: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:input_type -> edr.internal.agentmanagement.v1.ReleaseContentNowRequest
-	0,  // 34: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:input_type -> edr.internal.agentmanagement.v1.SetContentTrialRequest
-	3,  // 35: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:output_type -> edr.internal.agentmanagement.v1.RequestContentLoadResponse
-	7,  // 36: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:output_type -> edr.internal.agentmanagement.v1.GetContentRolloutResponse
-	9,  // 37: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:output_type -> edr.internal.agentmanagement.v1.ListContentReleasesResponse
-	11, // 38: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:output_type -> edr.internal.agentmanagement.v1.ListContentLoadsResponse
-	14, // 39: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:output_type -> edr.internal.agentmanagement.v1.StartContentReleaseResponse
-	16, // 40: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:output_type -> edr.internal.agentmanagement.v1.ReleaseContentNowResponse
-	1,  // 41: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:output_type -> edr.internal.agentmanagement.v1.SetContentTrialResponse
-	35, // [35:42] is the sub-list for method output_type
-	28, // [28:35] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	21, // 0: edr.internal.agentmanagement.v1.ContinueContentTrialRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 1: edr.internal.agentmanagement.v1.ContinueContentTrialResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 2: edr.internal.agentmanagement.v1.DropContentTrialRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 3: edr.internal.agentmanagement.v1.DropContentTrialResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 4: edr.internal.agentmanagement.v1.SetContentTrialRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 5: edr.internal.agentmanagement.v1.SetContentTrialResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	22, // 6: edr.internal.agentmanagement.v1.RequestContentLoadRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	9,  // 7: edr.internal.agentmanagement.v1.ContentRollout.trial:type_name -> edr.internal.agentmanagement.v1.ContentRelease
+	9,  // 8: edr.internal.agentmanagement.v1.ContentRollout.released:type_name -> edr.internal.agentmanagement.v1.ContentRelease
+	9,  // 9: edr.internal.agentmanagement.v1.ContentRollout.previous:type_name -> edr.internal.agentmanagement.v1.ContentRelease
+	23, // 10: edr.internal.agentmanagement.v1.ContentRollout.trial_group:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	24, // 11: edr.internal.agentmanagement.v1.ContentRollout.newest_imported_at:type_name -> google.protobuf.Timestamp
+	24, // 12: edr.internal.agentmanagement.v1.ContentRelease.started_at:type_name -> google.protobuf.Timestamp
+	23, // 13: edr.internal.agentmanagement.v1.ContentRelease.trial_group:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	24, // 14: edr.internal.agentmanagement.v1.ContentRelease.clock_from:type_name -> google.protobuf.Timestamp
+	24, // 15: edr.internal.agentmanagement.v1.ContentRelease.release_due_at:type_name -> google.protobuf.Timestamp
+	24, // 16: edr.internal.agentmanagement.v1.ContentRelease.held_at:type_name -> google.protobuf.Timestamp
+	24, // 17: edr.internal.agentmanagement.v1.ContentRelease.paused_at:type_name -> google.protobuf.Timestamp
+	24, // 18: edr.internal.agentmanagement.v1.ContentRelease.released_at:type_name -> google.protobuf.Timestamp
+	24, // 19: edr.internal.agentmanagement.v1.ContentRelease.ended_at:type_name -> google.protobuf.Timestamp
+	24, // 20: edr.internal.agentmanagement.v1.ContentRelease.hold_due_at:type_name -> google.protobuf.Timestamp
+	21, // 21: edr.internal.agentmanagement.v1.GetContentRolloutRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 22: edr.internal.agentmanagement.v1.GetContentRolloutResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 23: edr.internal.agentmanagement.v1.ListContentReleasesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	9,  // 24: edr.internal.agentmanagement.v1.ListContentReleasesResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentRelease
+	21, // 25: edr.internal.agentmanagement.v1.ListContentLoadsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	16, // 26: edr.internal.agentmanagement.v1.ListContentLoadsResponse.items:type_name -> edr.internal.agentmanagement.v1.ContentLoad
+	23, // 27: edr.internal.agentmanagement.v1.ContentLoad.group:type_name -> edr.internal.agentmanagement.v1.GroupRef
+	24, // 28: edr.internal.agentmanagement.v1.ContentLoad.changed_at:type_name -> google.protobuf.Timestamp
+	24, // 29: edr.internal.agentmanagement.v1.ContentLoad.reported_at:type_name -> google.protobuf.Timestamp
+	21, // 30: edr.internal.agentmanagement.v1.StartContentReleaseRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 31: edr.internal.agentmanagement.v1.StartContentReleaseResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	21, // 32: edr.internal.agentmanagement.v1.ReleaseContentNowRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 33: edr.internal.agentmanagement.v1.ReleaseContentNowResponse.rollout:type_name -> edr.internal.agentmanagement.v1.ContentRollout
+	6,  // 34: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:input_type -> edr.internal.agentmanagement.v1.RequestContentLoadRequest
+	10, // 35: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:input_type -> edr.internal.agentmanagement.v1.GetContentRolloutRequest
+	12, // 36: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:input_type -> edr.internal.agentmanagement.v1.ListContentReleasesRequest
+	14, // 37: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:input_type -> edr.internal.agentmanagement.v1.ListContentLoadsRequest
+	17, // 38: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:input_type -> edr.internal.agentmanagement.v1.StartContentReleaseRequest
+	19, // 39: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:input_type -> edr.internal.agentmanagement.v1.ReleaseContentNowRequest
+	4,  // 40: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:input_type -> edr.internal.agentmanagement.v1.SetContentTrialRequest
+	0,  // 41: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:input_type -> edr.internal.agentmanagement.v1.ContinueContentTrialRequest
+	2,  // 42: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:input_type -> edr.internal.agentmanagement.v1.DropContentTrialRequest
+	7,  // 43: edr.internal.agentmanagement.v1.AgentContentService.RequestContentLoad:output_type -> edr.internal.agentmanagement.v1.RequestContentLoadResponse
+	11, // 44: edr.internal.agentmanagement.v1.AgentContentService.GetContentRollout:output_type -> edr.internal.agentmanagement.v1.GetContentRolloutResponse
+	13, // 45: edr.internal.agentmanagement.v1.AgentContentService.ListContentReleases:output_type -> edr.internal.agentmanagement.v1.ListContentReleasesResponse
+	15, // 46: edr.internal.agentmanagement.v1.AgentContentService.ListContentLoads:output_type -> edr.internal.agentmanagement.v1.ListContentLoadsResponse
+	18, // 47: edr.internal.agentmanagement.v1.AgentContentService.StartContentRelease:output_type -> edr.internal.agentmanagement.v1.StartContentReleaseResponse
+	20, // 48: edr.internal.agentmanagement.v1.AgentContentService.ReleaseContentNow:output_type -> edr.internal.agentmanagement.v1.ReleaseContentNowResponse
+	5,  // 49: edr.internal.agentmanagement.v1.AgentContentService.SetContentTrial:output_type -> edr.internal.agentmanagement.v1.SetContentTrialResponse
+	1,  // 50: edr.internal.agentmanagement.v1.AgentContentService.ContinueContentTrial:output_type -> edr.internal.agentmanagement.v1.ContinueContentTrialResponse
+	3,  // 51: edr.internal.agentmanagement.v1.AgentContentService.DropContentTrial:output_type -> edr.internal.agentmanagement.v1.DropContentTrialResponse
+	43, // [43:52] is the sub-list for method output_type
+	34, // [34:43] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_content_proto_init() }
@@ -1585,7 +1901,7 @@ func file_edr_internal_agentmanagement_v1_agent_content_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_content_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

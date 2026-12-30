@@ -12,10 +12,12 @@ const release = (change: Partial<ContentRelease> = {}): ContentRelease => ({
   started_at: "2027-01-14T06:52:00Z", started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0,
   held_at: null, paused_at: null, released_at: "2027-01-14T06:52:00Z", ended_reason: null, ended_at: null, ended_note: null, bad: false,
   machines: 1000, loaded: 940, failed: 2, clock_from: null, release_due_at: null, silent: 0, waiting_for: null,
-  unreviewed_failures: 0, unreviewed_files: 0, ...change,
+  unreviewed_failures: 0, unreviewed_files: 0, unreviewed_lost: 0, not_retrying: 0, quarantined_files: 0, held_reason: null, hold_due_at: null,
+  ...change,
 });
 const rollout = (change: Partial<ContentRollout> = {}): ContentRollout => ({
-  revision: 7, trial: null, released: release(), previous: null, trial_group: null, trial_hours: 4, ...change,
+  revision: 7, trial: null, released: release(), previous: null, trial_group: null, trial_hours: 4, trial_group_machines: 0,
+  newest_version: null, newest_imported_at: null, import_overdue: false, ...change,
 });
 const now = new Date("2027-01-14T10:00:00Z");
 
@@ -36,7 +38,6 @@ describe("khối tình hình phát hành", () => {
     expect(rolloutLines(rollout({ released: release({ available: false }), trial, trial_group: group }), now).slice(1)).toEqual([
       "Gói 1.1.0 không còn dùng được trong kho nên không Máy nào nhận thêm. Nhập lại tệp.",
       "Đang thử 1.2.0 ở nhóm CNTT, 8 trên 10 Máy đã nạp, 0 Máy lỗi.",
-      "1.2.0 đang bị giữ lại.",
       "Nhóm thử cho lần phát hành kế tiếp: CNTT, 4 giờ.",
     ]);
   });
@@ -48,12 +49,15 @@ describe("khối tình hình phát hành", () => {
     expect(progress({})).toBe("Đồng hồ thử chạy khi Máy đầu tiên nạp xong.");
     expect(progress(clock)).toMatch(/^Sớm nhất \d{2}:\d{2} 14\/01 thì ra mọi Máy\.$/);
     const late = { ...clock, release_due_at: "2027-01-14T09:00:00Z" };
-    expect(progress({ ...late, waiting_for: "machines", silent: 3 })).toBe("Đã đủ 4 giờ thử, đang chờ Máy thử: 3 Máy chưa ổn, có thể vì đang tắt.");
+    expect(progress({ ...late, waiting_for: "machines", silent: 3 })).toBe("Đã đủ 4 giờ thử, đang chờ Máy thử: 3 trên 1.000 Máy chưa ổn, có thể vì đang tắt.");
     expect(progress({ ...late, waiting_for: "machines" })).toBe("Đã đủ 4 giờ thử, đang chờ một Máy thử chạy ổn bản này.");
     expect(progress({ ...late, waiting_for: "package" })).toBe("Đã đủ 4 giờ thử, nhưng gói không còn trong kho: nhập lại tệp.");
     expect(progress(late)).toBe("Đã đủ 4 giờ thử, chờ server đưa ra mọi Máy.");
     expect(progress({ ...clock, unreviewed_failures: 1, unreviewed_files: 11 }))
-      .toBe("Bản này không tự ra mọi Máy được: 1 Máy nạp lỗi, 11 tệp bị cách ly trên Máy thử. Chỉ Phát hành ngay đưa nó ra.");
+      .toBe("Bản này sắp bị giữ lại: 1 Máy nạp lỗi, 11 tệp bị cách ly trên Máy thử.");
+    const due = { hold_due_at: "2027-01-15T09:00:00Z" };
+    expect(progress(due)).toMatch(/^Đồng hồ thử chạy khi Máy đầu tiên nạp xong\. Quá \d{2}:\d{2} 15\/01 mà chưa có thì bản này bị giữ lại\.$/);
+    expect(progress({ ...late, ...due, waiting_for: "package" })).toMatch(/nhập lại tệp\. Quá \d{2}:\d{2} 15\/01 mà vẫn vậy thì bản này bị giữ lại\.$/);
     expect(progress({ ...clock, unreviewed_files: 10 })).toMatch(/^Sớm nhất/); // 10 tệp chưa phải là quá.
   });
 });
