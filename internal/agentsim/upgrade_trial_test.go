@@ -93,6 +93,7 @@ func (l *upgradeLab) broken(sign trialSign) {
 
 // Ca 19a: thời gian trong phiên cộng dồn qua các lần tắt máy bình thường, còn lần chạy bị sập thì không được cộng.
 func TestTimeInSessionAddsUpOverCleanStops(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, nil)
 		stay := func(d time.Duration) {
@@ -122,6 +123,7 @@ func TestTimeInSessionAddsUpOverCleanStops(t *testing.T) {
 
 // Ca 19a: gói late_crash tắt mỗi lần, một phút sau khi nối được. Ba lần thì về bản cũ, và server biết ngay trong Hello.
 func TestLateCrashRollsBack(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, nil)
 		for range maxUncleanStarts {
@@ -138,6 +140,7 @@ func TestLateCrashRollsBack(t *testing.T) {
 
 // Ca 19a: bản treo bị quay về sau 2 phút dù Máy không có mạng.
 func TestHangingProgramRollsBackWithoutNetwork(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, func(l *upgradeLab) { l.plays = behaviorHang })
 		l.after(readyWithin)
@@ -148,6 +151,7 @@ func TestHangingProgramRollsBackWithoutNetwork(t *testing.T) {
 
 // Ca 19b: gói dán số 1.1.0 mà chương trình khai 1.0.0. Không quay về thì Agent cài đi cài lại mãi.
 func TestMislabelledPackageRollsBack(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, func(l *upgradeLab) { l.body = `{"behavior":"ok","version":"1.0.0"}` })
 		l.broken(signVersion)
@@ -157,6 +161,7 @@ func TestMislabelledPackageRollsBack(t *testing.T) {
 // Ca 19c (Đ10): từ trên Máy, chứng chỉ Gateway hết hạn trông y như bản mới hỏng TLS. Vì vậy lần đầu chỉ quay về, và bản tốt lên
 // được ở lần sau mà không ai phải bấm.
 func TestGatewayFailureDuringATrialIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	for _, outage := range []time.Duration{10 * time.Minute, 15 * time.Minute, 40 * time.Minute} {
 		for name, before := range map[string]func(*upgradeLab){
 			"trước khi vào phiên": func(*upgradeLab) {},
@@ -186,6 +191,7 @@ func TestGatewayFailureDuringATrialIsTriedAgain(t *testing.T) {
 // Ca 19c, 19f và 19g: những gì có thể do server hay mạng thì được thử lại đúng một lần. Lần thứ hai vẫn vậy thì là bản mới hỏng.
 // Bấm Thử lại thì đếm lại từ đầu, và lần đó chạy bản mới thật chứ không dùng kết luận cũ còn trong sổ.
 func TestInconclusiveTrialFailsTheSecondTime(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		fail func(*testing.T, *upgradeLab) // Bản mới cư xử thế nào, tới lúc bị quay về.
 		sign trialSign
@@ -250,6 +256,7 @@ func TestInconclusiveTrialFailsTheSecondTime(t *testing.T) {
 
 // Hai bộ đếm "không ở trong phiên" sống qua lần mất điện, và về 0 mỗi khi vào được phiên.
 func TestOfflineTimeSurvivesRestarts(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, nil)
 		l.after(110 * time.Minute)
@@ -270,6 +277,7 @@ func TestOfflineTimeSurvivesRestarts(t *testing.T) {
 
 // Ca 20: server tự nhận là nó đang bận thì không phải lỗi của bản mới. Server báo sai giao thức thì quay về ngay.
 func TestBusyServerIsNotTheNewVersionsFault(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []uplinkv1.CloseReason{uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE, uplinkv1.CloseReason_CLOSE_REASON_SERVER_SHUTDOWN} {
 		t.Run(reason.String(), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -287,6 +295,7 @@ func TestBusyServerIsNotTheNewVersionsFault(t *testing.T) {
 // Ca 19g: bản tốt vẫn được chốt khi Agent Management vừa lùi giữa lúc chạy thử, khi database vừa khôi phục nên server không còn
 // đích nào, và sau khi Agent Management dừng 15 phút mà phiên vẫn mở.
 func TestGoodVersionSettlesDespiteServerTrouble(t *testing.T) {
+	t.Parallel()
 	for name, trouble := range map[string]func(*testing.T, *upgradeLab){
 		"server vừa lùi về bản cũ": func(_ *testing.T, l *upgradeLab) {
 			l.online()
@@ -323,6 +332,7 @@ func TestGoodVersionSettlesDespiteServerTrouble(t *testing.T) {
 
 // Máy tắt lúc gần đủ 10 phút, bật lại thì giờ đã đủ trước khi đích kịp tới. Bản tốt không được bị quay về vì vậy.
 func TestTargetGetsTimeToArriveAfterARestart(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, nil)
 		l.online()
@@ -340,6 +350,7 @@ func TestTargetGetsTimeToArriveAfterARestart(t *testing.T) {
 
 // Đích đổi trong lúc bản mới đang chạy thử: quay về rồi thì cài đích mới, không cài lại bản cũ.
 func TestTargetChangedDuringATrial(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrialLab(t, nil)
 		l.online()
@@ -413,6 +424,7 @@ func TestTrialSeesWhetherTCPConnected(t *testing.T) {
 // Ca 19d: phần dùng chung không bị đụng tới, dù bản mới được chốt hay bị quay về. Lệnh đã làm không chạy lại, tệp cách ly vẫn khôi
 // phục được, và mã gỡ cấp trước khi nâng vẫn đúng.
 func TestUpgradeKeepsCommandsQuarantineAndUninstallCode(t *testing.T) {
+	t.Parallel()
 	for name, upgrade := range map[string]func(*upgradeLab){
 		"đã chốt": func(l *upgradeLab) { l.accepted() },
 		"đã quay về": func(l *upgradeLab) {
@@ -584,6 +596,10 @@ func (l *upgradeLab) live() {
 // quay về và phần tính nó, hoặc trọn một lần cài; xét mọi cặp thì mất gần nửa phút mà không thêm ca nào khác loại.
 const secondLossWithin = 12
 
+// powerParts: số phần chạy song song của mỗi ca, mỗi phần lấy các lần mất điện thứ nhất cách nhau chừng này. Một phần chạy cả ca thì
+// mất gần 20 giây.
+const powerParts = 4
+
 // Ca 19h: mất điện trước hoặc sau từng lần ghi đĩa, từ lúc được phép cài tới lúc Máy đứng yên, và hai lần mất điện liền nhau. Kết
 // cục phải như khi không mất điện, và mỗi lần chạy thử được tính đúng một lần.
 func TestPowerLossNeverChangesTheOutcome(t *testing.T) {
@@ -607,28 +623,30 @@ func TestPowerLossNeverChangesTheOutcome(t *testing.T) {
 		"hai lần không kết luận được": {plays: []programBehavior{behaviorSilent}, want: failed(signNoSession), trials: 2},
 		"không kết luận được rồi chạy tốt": {plays: []programBehavior{behaviorSilent, behaviorOK}, want: upgraded, trials: 2},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			tc.want.trials = tc.trials
-			synctest.Test(t, func(t *testing.T) {
-				p := &powerLab{t: t, dir: t.TempDir(), publisher: packagetest.NewPublisher(t), plays: tc.plays}
-				var err error
-				p.st, err = OpenState(context.Background(), filepath.Join(p.dir, "agent.db"))
-				require.NoError(t, err)
-				defer func() { require.NoError(t, p.st.Close()) }()
-				got, writes := p.run()
-				require.Equal(t, tc.want, got, "không mất điện")
-				require.Greater(t, writes, 10)
-				for first := 1; first <= writes; first++ {
-					got, second := p.run(first)
-					require.Equal(t, tc.want, got, "mất điện trước lần ghi %d", first)
-					for again := first + 1; again <= min(second, first+secondLossWithin); again++ {
-						got, _ := p.run(first, again)
-						require.Equal(t, tc.want, got, "mất điện trước lần ghi %d và %d", first, again)
+		tc.want.trials = tc.trials
+		for part := range powerParts {
+			t.Run(fmt.Sprintf("%s, phần %d", name, part+1), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					p := &powerLab{t: t, dir: t.TempDir(), publisher: packagetest.NewPublisher(t), plays: tc.plays}
+					var err error
+					p.st, err = OpenState(context.Background(), filepath.Join(p.dir, "agent.db"))
+					require.NoError(t, err)
+					defer func() { require.NoError(t, p.st.Close()) }()
+					got, writes := p.run()
+					require.Equal(t, tc.want, got, "không mất điện")
+					require.Greater(t, writes, 10)
+					for first := part + 1; first <= writes; first += powerParts {
+						got, second := p.run(first)
+						require.Equal(t, tc.want, got, "mất điện trước lần ghi %d", first)
+						for again := first + 1; again <= min(second, first+secondLossWithin); again++ {
+							got, _ := p.run(first, again)
+							require.Equal(t, tc.want, got, "mất điện trước lần ghi %d và %d", first, again)
+						}
 					}
-				}
-				t.Logf("%d lần ghi, %d lượt chạy", writes, p.runs)
+					t.Logf("%d lần ghi, %d lượt chạy", writes, p.runs)
+				})
 			})
-		})
+		}
 	}
 }
