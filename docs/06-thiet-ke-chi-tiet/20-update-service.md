@@ -52,6 +52,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 19 của Phase 6): Tạm dừng, Chạy tiếp, Quay lại và việc giữ lại sau khôi phục đã có mã. Không bảng nào đổi. (1) Tạm dừng một bản đã tạm dừng nhận `RELEASE_ENDED`; bản đang bị giữ vẫn tạm dừng được. Sửa theo: không cần. (2) Bản đang phát hành bị tạm dừng vẫn đếm Máy, đã nạp, lỗi và không thử lại: tính mọi Máy đang quản lý trừ Máy đang được giao bản thử. Sửa theo: không cần. (3) Lúc khôi phục, kiểm toán ghi `content.hold` khi bản đang thử mới bị giữ và `content.pause` với lý do `restored`. Câu kiểm lúc khởi động mà lỗi thì Agent Management không khởi động, để không giao bản từ một bản sao chưa được giữ. Sửa theo: không cần. (4) Trang: nút Tạm dừng và Chạy tiếp kèm số phiên bản, không hỏi lại; bản bị giữ không có nút Chạy tiếp; bản đang thử bị tạm dừng có câu riêng; nút Quay lại cũng tắt khi gói của bản trước không còn trong kho; đường tới trang Sự kiện lọc `class_uid` 7002 (Khắc phục tệp, gồm cả khôi phục và xoá) vì trang chưa lọc được riêng việc cách ly. Sửa theo: không. Chưa sửa theo: mục 33.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, đo cho ticket 16 của Phase 6): mốc "100 Agent lên bản mới trong 10 phút" của Q35 đã đo, đạt ở 300,5 giây. (1) Thay ước lượng bằng số đo và nêu phần bài đó không đo. Sửa theo: mục 24.3, 40.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -1827,7 +1829,7 @@ Rồi đi từ trên xuống, **dòng nào đúng trước thì làm dòng đó*
 3. Không thì làm sáu bước của mục 4.3: 98 trong 100 tệp có SHA-256 giống bản đang có thì **chép** sang thư mục đang dựng rồi băm lại, 2 tệp kia thì tải. Phải chép, không dùng chung tệp: hỏng một tệp thì không được hỏng cả hai bản.
 4. Mất mạng, 404, 503: thử lại như 06.21 mục 8.3 bước 2, không bao giờ thành lỗi. Đủ chỗ trống thì mới tải; không đủ là `STORAGE`. Kiểm không qua sau lần tải lại là `PACKAGE_INVALID`. Cả hai được báo ngay, dù chưa hề xin nạp.
 
-100 Agent, mỗi Agent 2 tệp cỡ 3 MB, là 600 MB qua Gateway, cộng tối đa 5 phút chờ ngẫu nhiên: dưới 10 phút của Q35 ngay cả ở 10 MB mỗi giây. Đây là ước lượng, **chưa đo**: cần một bài ở `lab-load`.
+100 Agent, mỗi Agent 2 tệp cỡ 3 MB, là 600 MB qua Gateway, cộng tối đa 5 phút chờ ngẫu nhiên: dưới 10 phút của Q35 ngay cả ở 10 MB mỗi giây. **Đã đo** 30/12/2026 bằng bài `content` của `lab-load`: Agent thứ 100 nạp xong sau 300,5 giây kể từ lúc bấm Phát hành, gần hết là 5 phút chờ ngẫu nhiên; mỗi Agent tải đúng 2 tệp. Bài này không đo thời gian mỗi Máy chép 98 tệp không đổi, vì 100 Máy giả chung một đĩa.
 
 ### 24.4 Xin phép, thay, và tự về bản cũ
 
@@ -3742,4 +3744,4 @@ Lúc sửa vòng 3, mô hình tìm thêm chín lỗi mà reviewer chưa nêu, ph
 | Giờ nhận ở tương lai kéo về đúng lúc này thì Máy đã chết trông như vừa báo | 26.4 bước 1 | 125 |
 | Tin ghi lúc mất mạng, theo lần thử trước, làm đồng hồ của lần thử sau chạy | 26.4 bước 3: so dấu | 128 |
 
-**Chưa thử:** mọi hành vi thật của Agent (mục 24), tải tệp, trang, khôi phục database bằng lệnh thật, từng dịch vụ dừng ở mục 34, và lab. Các ca này ở mục 36. Mốc 10 phút của Q35 mới là ước lượng.
+**Chưa thử:** mọi hành vi thật của Agent (mục 24), tải tệp, trang, khôi phục database bằng lệnh thật, từng dịch vụ dừng ở mục 34, và lab. Các ca này ở mục 36. Mốc 10 phút của Q35 lúc review mới là ước lượng; đã đo ngày 30/12/2026 (mục 24.3).

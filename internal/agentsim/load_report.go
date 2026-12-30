@@ -188,7 +188,7 @@ type loadWindow struct {
 	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string // Tên bài: steady, network, clickhouse, detection, policy download hoặc content.
+	test       string // Tên bài: steady, network, clickhouse, detection, policy, download hoặc content.
 }
 
 // steadyLoad cho biết bài phát tải đều suốt, không có sự cố: các bài steady,
