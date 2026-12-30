@@ -99,7 +99,7 @@ func (m *upgradeMachine) startGateway() {
 		ServerCertificate: server, ClientCAs: pool, AgentManagement: conn, Revocations: revocations, Packages: root,
 		RawWriter: writer, StatusWriter: writer, CommandResultWriter: writer,
 		EnrollTimeout: 5 * time.Second, AgentManagementTimeout: 5 * time.Second, BusWriteTimeout: 5 * time.Second,
-		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, InstanceID: "nang-cap", Log: log,
+		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, MaxDownloads: 32, InstanceID: "nang-cap", Log: log,
 	}
 	m.addr, _, m.kill = serveLabGatewayWithCrash(t, m.gateway)
 	m.cfg = agentsim.Config{GatewayAddr: m.addr, ServerName: gatewayServerName, RootCAs: pool, Hostname: "KT-05", ReplyTimeout: 10 * time.Second, Log: log}

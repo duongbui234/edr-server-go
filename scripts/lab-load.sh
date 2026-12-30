@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # make lab-load: ba bài thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải
 # Phase 2B", Q30–Q33) và một bài thử tải phát hiện (ticket 20 Phase 3; LLD 06.16
-# mục 13, ca 5) và một bài đổi policy (ticket 24 Phase 4; LLD 9.3 mục 29), mỗi
-# bài trên một project Compose tạm riêng:
+# mục 13, ca 5), một bài đổi policy (ticket 24 Phase 4; LLD 9.3 mục 29) và một bài cả
+# nhóm cùng tải gói, mỗi bài trên một project Compose tạm riêng:
 #   steady      100 Agent, 2 sự kiện/giây mỗi Agent, 15 phút.
 #   network     99 Agent bị ngắt mạng 5 phút (docker network disconnect khỏi
 #               mạng backend), một Agent ở container khác gửi đều suốt bài.
@@ -15,6 +15,14 @@
 #               đổi lịch quét và cả danh sách loại trừ, dài gần hết trần (LLD 9.4). Đạt
 #               khi lần nào Agent cuối cũng báo đã áp trong 60 giây, mọi Agent
 #               dừng ở bản cuối, và Ack lúc đổi không xấu hơn lúc không đổi.
+#   download    tải đều một quãng, rồi mọi Agent cùng tải một gói 100 MB, mỗi Agent chờ
+#               ngẫu nhiên trong 1 phút (ticket 11 Phase 6; LLD 06.21 mục 11). Đường ra
+#               của cổng Agent bị bóp ở 1 Gbit/s: không bóp thì mạng nội bộ của Docker
+#               nhanh tới mức gần như không bao giờ có hai Agent tải cùng lúc. Đạt khi
+#               mọi Agent tải xong trong 10 phút và Ack p95 lúc tải không quá 1,2 lần lúc
+#               tải đều của chính lượt đó (Q35). Bài này không nằm trong danh sách mặc
+#               định: nó đo một trần đã chọn xong, chỉ cần chạy lại khi đổi trần, đổi cách
+#               Gateway gửi gói hay đổi đường ghi sự kiện.
 # Bài có sự cố phát 1 phút trước, 5 phút trong và 5 phút sau sự cố, để thấy
 # hệ thống bắt kịp trong 5 phút khi Agent vẫn phát.
 #
@@ -44,6 +52,14 @@
 #                             lần đổi, tức 420 giây.
 #   EDR_LOAD_POLICY_ENTRIES   bài policy: số mục loại trừ quét của nhóm gốc (500, là trần),
 #                             mỗi mục là một đường dẫn khoảng 1.000 byte.
+#   EDR_LOAD_DOWNLOAD_LIMIT   bài download: EDR_AGENT_GATEWAY_MAX_DOWNLOADS của Gateway (32)
+#   EDR_LOAD_DOWNLOAD_MBIT    bài download: đường ra của cổng Agent, Mbit/s (1000; 0 là không
+#                             bóp). Cần nhân Linux có sch_prio, sch_tbf và cls_u32.
+#   EDR_LOAD_DOWNLOAD_BYTES   bài download: cỡ tệp chính của gói (100000000)
+#   EDR_LOAD_DOWNLOAD_QUIET_SECONDS, EDR_LOAD_DOWNLOAD_SPREAD_SECONDS, EDR_LOAD_DOWNLOAD_SECONDS
+#                             bài download: quãng tải đều làm nền, khoảng chờ ngẫu nhiên của mỗi
+#                             Agent, và thời gian vẫn phát sự kiện tính từ lúc giao gói
+#                             (180, 60, 660). Agent nào chưa xong lúc hết bài thì bài không đạt.
 #   EDR_LOAD_LAB_PROJECT      tiền tố project Compose (edr-load-<pid>); project
 #                             của một bài là <tiền tố>-<bài>
 #   EDR_LOAD_LAB_PORT         cổng HTTPS của API Gateway trên 127.0.0.1 (17443)
@@ -66,6 +82,14 @@ count_rules="${EDR_LOAD_COUNT_RULES:-10}"
 policy_quiet="${EDR_LOAD_POLICY_QUIET_SECONDS:-120}"
 policy_step="${EDR_LOAD_POLICY_STEP_SECONDS:-75}"
 policy_entries="${EDR_LOAD_POLICY_ENTRIES:-500}"
+download_limit="${EDR_LOAD_DOWNLOAD_LIMIT:-32}"
+download_mbit="${EDR_LOAD_DOWNLOAD_MBIT:-1000}"
+download_bytes="${EDR_LOAD_DOWNLOAD_BYTES:-100000000}"
+download_quiet="${EDR_LOAD_DOWNLOAD_QUIET_SECONDS:-180}"
+download_spread="${EDR_LOAD_DOWNLOAD_SPREAD_SECONDS:-60}"
+download_seconds="${EDR_LOAD_DOWNLOAD_SECONDS:-660}"
+# Phiên bản của gói thử; project nào cũng có kho riêng nên không trùng với ai.
+download_version=1.1.0
 # Nhóm gốc "Toàn tổ chức", ID cố định do migration 00025 của Agent Management tạo.
 root_group=00000000-0000-4000-8000-000000000001
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
@@ -92,8 +116,8 @@ for tool in jq curl docker flock; do
   command -v "$tool" >/dev/null || { echo "lab-load cần $tool" >&2; exit 1; }
 done
 for t in "${tests[@]}"; do
-  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection || "$t" == policy ]] ||
-    { echo "bài không có: $t (steady, network, clickhouse, detection, policy)" >&2; exit 1; }
+  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection || "$t" == policy || "$t" == download ]] ||
+    { echo "bài không có: $t (steady, network, clickhouse, detection, policy, download)" >&2; exit 1; }
 done
 # Mỗi lần đổi được chờ policy_step trừ 5 giây. Chờ ngắn hơn ngưỡng 60 giây thì một
 # lần chậm không có số đo.
@@ -371,6 +395,78 @@ run_test() (
     done
   }
 
+  # import_package đóng, ký và nhập gói Agent $download_version có tệp chính $download_bytes byte
+  # ngẫu nhiên, qua đúng các tuyến mà trang Gói cập nhật dùng. Trả 1 khi một bước hỏng, kèm phản hồi.
+  import_package() {
+    local pkg_dir="$tmp/package" size part n out id state="" until
+    mkdir -p "$pkg_dir"
+    head -c "$download_bytes" /dev/urandom >"$pkg_dir/edr-agent.msi"
+    "${compose[@]}" build package-tool >>"$dir/setup.log" 2>&1 || return 1
+    "${compose[@]}" run --rm -T --no-deps -u "$user" -v "$pkg_dir:/work" package-tool build --kind agent \
+      --version "$download_version" --min-server 0.6.0 --key /keys/agent.key --out goi.edrpkg edr-agent.msi >>"$dir/setup.log" 2>&1 ||
+      { echo "[$test] không đóng được gói, xem $dir/setup.log" >&2; return 1; }
+    size="$(stat -c %s "$pkg_dir/goi.edrpkg")"
+    out="$(rule_call /api/v1/package-uploads "{\"file_name\":\"goi.edrpkg\",\"size_bytes\":$size}")" || return 1
+    id="$(jq -er '.upload.id' <<<"$out")" || { echo "[$test] không mở được lượt nhập gói: $out" >&2; return 1; }
+    part="$(jq -er '.part_bytes' <<<"$out")" || return 1
+    for ((n = 0; n * part < size; n++)); do
+      out="$(dd if="$pkg_dir/goi.edrpkg" bs="$part" skip="$n" count=1 status=none |
+        console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/octet-stream' -X PUT \
+          --data-binary @- "$base/api/v1/package-uploads/$id/content?offset=$((n * part))")" || return 1
+      jq -e '.upload.state | IN("receiving", "verifying", "done")' <<<"$out" >/dev/null ||
+        { echo "[$test] server không nhận phần $n của gói: $out" >&2; return 1; }
+    done
+    until=$((SECONDS + 60))
+    until [[ "$state" == "done" ]]; do
+      ((SECONDS < until)) || { echo "[$test] gói chưa dùng được sau 60 giây: $out" >&2; return 1; }
+      sleep 1
+      out="$(console_curl -b "$admin_jar" "$base/api/v1/package-uploads/$id")" || return 1
+      state="$(jq -r '.upload.state' <<<"$out")"
+    done
+    rm -rf "$pkg_dir"
+  }
+
+  # gateway_tc chạy script $1 trong một container có tc, dùng chung ngăn mạng với Agent Gateway.
+  # Image của Gateway không có công cụ nào, còn tc trên máy chủ thì cần quyền root.
+  gateway_tc() {
+    docker run --rm --network "container:$("${compose[@]}" ps -q agent-gateway)" --cap-drop ALL --cap-add NET_ADMIN \
+      edr-load-tc:dev sh -euc "$1"
+  }
+
+  # shape_gateway bóp mọi thứ cổng Agent (8443) gửi ra ở $download_mbit Mbit/s, hàng đợi 1 MB như phép
+  # đo ở LLD 06.21 mục 11. Ack và gói đi chung hàng đợi đó, như chung một card mạng. Phần Gateway gửi cho
+  # Redpanda và Agent Management không bị bóp: chúng ở băng 1, băng mặc định.
+  shape_gateway() {
+    docker build -q -t edr-load-tc:dev - >/dev/null <<'DOCKERFILE' || return 1
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+RUN apk add --no-cache iproute2-tc
+DOCKERFILE
+    gateway_tc "for dev in /sys/class/net/eth*; do
+      dev=\${dev##*/}
+      tc qdisc add dev \$dev root handle 1: prio bands 2 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+      tc qdisc add dev \$dev parent 1:2 handle 20: tbf rate ${download_mbit}mbit burst 256kb limit 1mb
+      tc filter add dev \$dev parent 1: protocol ip prio 1 u32 match ip sport 8443 0xffff flowid 1:2
+    done"
+  }
+
+  # sample_gateway_downloads ghi mỗi 2 giây một dòng vào gateway-downloads.tsv: giờ, số lượt tải đang chạy,
+  # số lần từ chối vì đầy, số lần từ chối vì hết 5 phút. Hỏi không được thì các cột để trống. Dừng khi có
+  # tệp $stop_file.
+  sample_gateway_downloads() {
+    set +e
+    local ts body
+    while [[ ! -e "$stop_file" ]]; do
+      ts="$(now_ms)"
+      body="$("${compose[@]}" exec -T prometheus wget -qO- -T 5 http://agent-gateway:9090/metrics 2>/dev/null)"
+      awk -v ts="$ts" '
+        $1 == "edr_agent_gateway_downloads_running" { running = $2 }
+        $1 == "edr_agent_gateway_downloads_rejected_total{reason=\"full\"}" { full = $2 }
+        $1 == "edr_agent_gateway_downloads_rejected_total{reason=\"turn_over\"}" { over = $2 }
+        END { printf "%s\t%s\t%s\t%s\n", ts, running, full, over }' <<<"$body" >>"$dir/gateway-downloads.tsv"
+      sleep 2
+    done
+  }
+
   # sim_run chạy agent-sim trên mạng Compose với thư mục kết quả $2 mount ở
   # /load. $1 = tên container ("-" để chạy một lần rồi xoá), $3 = lệnh con,
   # phần còn lại = tham số "compose run" (-e …). Token và mật khẩu đi qua
@@ -447,6 +543,7 @@ services:
     ports: !reset []
     environment:
       EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE: '1000'
+      EDR_AGENT_GATEWAY_MAX_DOWNLOADS: '$download_limit'
   api-gateway:
     environment:
       EDR_API_GATEWAY_ORIGIN: '$base'
@@ -525,6 +622,17 @@ YAML
     done
   fi
 
+  # Bài download nhập gói trước khi phát, để việc nhập không rơi vào quãng làm nền.
+  if [[ "$test" == download ]]; then
+    echo "[$test] nhập gói $download_version, $download_bytes byte"
+    import_package
+    if ((download_mbit > 0)); then
+      shape_gateway || { echo "[$test] không bóp được đường ra của Gateway (đặt EDR_LOAD_DOWNLOAD_MBIT=0 để bỏ qua)" >&2; return 1; }
+    fi
+    load_env=(-e EDR_AGENT_SIM_LOAD_DOWNLOAD_VERSION="$download_version" -e EDR_AGENT_SIM_LOAD_DOWNLOAD_AFTER="${download_quiet}s"
+      -e EDR_AGENT_SIM_LOAD_DOWNLOAD_SPREAD="${download_spread}s")
+  fi
+
   # Hai nhóm Agent của bài: network tách 99 Agent bị ngắt (cut) và một Agent
   # gửi đều (steady) vào hai container; bài khác một container (all).
   local -a runs firsts counts
@@ -536,6 +644,7 @@ YAML
   local duration=$((before_seconds + fault_seconds + after_seconds)) faulty=1
   if [[ "$test" == steady || "$test" == detection ]]; then duration="$steady_seconds" faulty=0; fi
   if [[ "$test" == policy ]]; then duration=$((policy_quiet + 4 * policy_step)) faulty=0; fi
+  if [[ "$test" == download ]]; then duration=$((download_quiet + download_seconds)) faulty=0; fi
 
   local i reader_pw
   echo "[$test] đăng ký $agents Agent"
@@ -569,6 +678,9 @@ YAML
   if [[ "$test" == detection ]]; then
     sample_lag &
     lag_pid=$!
+  elif [[ "$test" == download ]]; then
+    sample_gateway_downloads &
+    lag_pid=$!
   fi
 
   local fault_start=0 fault_end=0
@@ -586,6 +698,12 @@ YAML
     if [[ "$test" == detection ]]; then
       echo "RULES_FILTER=$filter_rules"
       echo "RULES_COUNT=$count_rules"
+    elif [[ "$test" == download ]]; then
+      echo "DOWNLOAD_AT_MS=$(((start + download_quiet) * 1000))"
+      echo "DOWNLOAD_LIMIT=$download_limit"
+      echo "DOWNLOAD_MBIT=$download_mbit"
+      echo "DOWNLOAD_BYTES=$download_bytes"
+      echo "DOWNLOAD_SPREAD_SECONDS=$download_spread"
     fi
   } >"$dir/meta.env"
   echo "[$test] phát từ $start_at trong $duration giây"
@@ -657,6 +775,12 @@ YAML
   touch "$stop_file"
   wait "$sampler_pid" 2>/dev/null || true
   sampler_pid=""
+  if [[ "$test" == download ]]; then
+    wait "$lag_pid" 2>/dev/null || true
+    lag_pid=""
+    # Số byte và gói tin rớt của từng hàng đợi, để thấy việc bóp đường ra có tác dụng thật.
+    if ((download_mbit > 0)); then gateway_tc 'tc -s qdisc show' >"$dir/tc.txt" 2>&1 || true; fi
+  fi
   if [[ "$test" == detection ]]; then
     wait "$lag_pid" 2>/dev/null || true
     lag_pid=""

@@ -695,6 +695,8 @@ services:
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       # Kho gói cho GET /pkg/<loại gói>/{version}/{file} (volume package-store).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
+      # Số lượt tải gói cùng lúc (06.21 mục 11); scripts/lab-load.sh đổi số này để đo.
+      EDR_AGENT_GATEWAY_MAX_DOWNLOADS: ${EDR_AGENT_GATEWAY_MAX_DOWNLOADS:-32}
       # Không có EDR_AGENT_GATEWAY_DATABASE_URL: từ Phase 2 mốc nhận thuộc Agent
       # Management (ADR 0010); Gateway runtime không mở database của mình.
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}

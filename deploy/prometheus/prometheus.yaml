@@ -80,14 +80,15 @@ scrape_configs:
   # 5.4) đọc giống hệt. Cùng cách đọc cho số báo cáo policy
   # bị bỏ vì một Agent gửi quá 60 báo cáo mỗi phút (mục 23.1); số này không tăng
   # theo sự cố nào của server. Báo cáo nâng cấp có trần và cách đọc như báo cáo policy
-  # (06.21 mục 12.2).
+  # (06.21 mục 12.2). Hai số đo tải gói (06.21 mục 11 và 17): số lượt đang chạy, và số
+  # yêu cầu bị trả 503 theo reason (full, turn_over).
   - job_name: agent-gateway
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:
       - targets: ['agent-gateway:9090']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: edr_agent_gateway_(command_result|scan|policy_report|upgrade_report)_throttled_total
+        regex: edr_agent_gateway_(command_result|scan|policy_report|upgrade_report)_throttled_total|edr_agent_gateway_downloads_(running|rejected_total)
         action: keep
   # Alert Management (LLD 06.19 mục 12): bản ghi hỏng đang chờ, độ trễ nhận,
   # số lần thử lại và các lần lệch vị trí đọc topic alert.

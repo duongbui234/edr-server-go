@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 và 10 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.56, mục 9.5, 11.2, 11.3, 11.6, 16 |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09, 10 và 11 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.57, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.52, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
@@ -13,6 +13,8 @@
 **Thay đổi 30/12/2026** Ticket 10 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: báo tiến độ (mục 7), Agent giả lập tự lên bản mới (mục 8.1–8.3, 8.5), trang Máy (mục 15). Sửa theo: Trạng thái, mục 12.3. (2) Dời nhóm trả số Máy sẽ nâng cấp ở hộp xác nhận và kiểm toán; dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục 6.2, việc mở 5. (3) Gateway xử lý `UpgradeReport` lần lượt, không giữ báo cáo chờ. Sửa theo: mục 12.2. (4) Ghi rõ hai số đo đếm gì, thêm một số đo của Gateway và một biến của `agent-sim`. Sửa theo: mục 17. (5) Ghi rõ những chỗ thiết kế chưa nói của `agent-sim`, và phần chốt ngăn còn thiếu tới ticket 12. Sửa theo: mục 8.5. (6) "Chờ khởi động lại" chỉ kéo dài khoảng 0,2 giây nên bài thử đọc nó ở tích hợp, không ở `lab-smoke`. Sửa theo: mục 18 ca 9, 11, 12. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 20 tới 40](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) (tự duyệt, 30/12/2026; ticket 15 của Phase 6). Không đổi quyết định nào ở mục 1. (1) Bộ nhận diện vào danh sách gửi, không vào danh sách trạng thái. Sửa theo: mục 1, 4.3. (2) Bộ nhận diện và sổ của nó nằm ngoài hai ngăn; Agent không khởi động lại để nâng cấp giữa lúc nạp bộ nhận diện; hai bên giữ hai sổ và không dùng chung dấu dừng. Sửa theo: mục 8.1, 8.3, 8.4. (3) Bộ nhận diện không dùng chung khoá sau khôi phục, mà có cách riêng. Sửa theo: mục 10.1. Chưa sửa theo: `agent-sim` chưa có điều (2), làm ở ticket 16.
+
+**Thay đổi 30/12/2026** Ticket 11 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: giới hạn lượt tải của Gateway (mục 11) và bài `download` của `lab-load`. Sửa theo: Trạng thái, mục 18 ca 17. (2) Đo lại trên lab: giữ trần 32. `Ack` p95 đạt ngưỡng Q35 ở cả bảy lượt, nhưng phép đo chưa đủ nhạy để kết luận về mức 20%. Sửa theo: mục 11, việc mở 1. (3) Hạn 30 giây trên từng lượt tải không giải phóng được kết nối HTTP/2 đã chết, nên thêm hạn ghi cho cả cổng Agent. Sửa theo: mục 11. (4) Ghi rõ ba chỗ thiết kế chưa nói: mỗi tệp xin chỗ riêng, chỗ được trả ngay lúc hết hạn, đồng hồ bị quên sau 60 giây nghỉ. Sửa theo: mục 11. (5) Số đo lượt bị từ chối có nhãn `reason`. Sửa theo: mục 17. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -668,12 +670,13 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 
 `EDR_AGENT_GATEWAY_MAX_DOWNLOADS`, mặc định **32**, tính chung cho gói Agent và bộ nhận diện trên một Gateway.
 
-- Chỗ đếm sau khi đã kiểm chứng chỉ và đường dẫn, ngay trước khi gửi tệp. `HEAD` và 404 không tính.
+- Chỗ đếm sau khi đã kiểm chứng chỉ và đường dẫn, ngay trước khi gửi tệp. `HEAD` và 404 không tính. `package.manifest` và từng tệp là các yêu cầu riêng, mỗi yêu cầu xin chỗ riêng.
 - Hết chỗ thì 503 kèm `Retry-After` ngẫu nhiên 10–30 giây. Ngẫu nhiên ở phía server để cả Agent bản sau không phải nhớ tự làm; Agent chờ đúng số đó.
 - Mỗi Agent một chỗ cho mỗi loại gói. Yêu cầu mới của cùng Agent và cùng loại huỷ yêu cầu cũ và nhận chỗ của nó: kết nối cũ thường đã chết mà Gateway chưa biết.
-- Mỗi lần ghi có hạn 30 giây, gia hạn khi ghi được. Agent mất mạng thì chỗ được trả sau tối đa 30 giây.
+- Mỗi lần ghi có hạn 30 giây, gia hạn khi ghi được. Agent mất mạng thì chỗ được trả sau tối đa 30 giây: Gateway trả chỗ ngay lúc hết hạn rồi mới cắt, không đợi hàm đang gửi tệp thoát ra.
+- Hạn 30 giây có hai lớp. Hạn trên từng lượt tải chỉ khiến Gateway gửi một khung `RST_STREAM` qua chính kết nối đó; kết nối đã chết thì khung này kẹt lại, và hàm gửi tệp treo tới khi TCP bỏ cuộc, khoảng 15 phút. Vì vậy cổng Agent đặt thêm `http.HTTP2Config.WriteByteTimeout` 30 giây: 30 giây không ghi thêm được byte nào thì đóng cả kết nối. Hạn này áp cho cả phiên gRPC trên cổng đó; Agent bị đóng thì nối lại và gửi bù như khi mất mạng.
 - Mỗi Agent, với mỗi loại gói, giữ chỗ tối đa 5 phút liền rồi Gateway cắt. Yêu cầu kế tiếp nhận 503 kèm `Retry-After` như khi hết chỗ, rồi đồng hồ về 0 và Agent tải tiếp bằng `Range`. Thiếu 503 đó thì Máy vừa bị cắt nối lại ngay và luôn lấy lại chỗ trước các Máy đang chờ 10–30 giây, nên 32 Máy có đường truyền rất chậm vẫn chặn mọi Máy khác.
-- Đồng hồ 5 phút là của Agent, không phải của từng yêu cầu: yêu cầu thay chỗ, hay yêu cầu tới chưa quá 60 giây sau khi yêu cầu trước kết thúc, dùng tiếp đồng hồ cũ. Tính theo yêu cầu thì Máy cứ đứt rồi nối lại mỗi 4 phút sẽ giữ chỗ mãi.
+- Đồng hồ 5 phút là của Agent, không phải của từng yêu cầu: yêu cầu thay chỗ, hay yêu cầu tới chưa quá 60 giây sau khi yêu cầu trước kết thúc, dùng tiếp đồng hồ cũ. Tính theo yêu cầu thì Máy cứ đứt rồi nối lại mỗi 4 phút sẽ giữ chỗ mãi. Quá 60 giây không tải thì đồng hồ bị quên, kể cả đồng hồ đã hết 5 phút: Agent đó đã nhường chỗ đủ lâu nên không phải nhận thêm 503.
 - Trả chỗ bằng `defer`, cả khi `http.ServeContent` hỏng giữa chừng.
 
 **Vì sao là 32.** Đo ngày 30/12/2026 bằng chương trình tạm: máy chủ Go 1.26 nói TLS 1.3 và HTTP/2, gửi tệp bằng `http.ServeContent`, hai nhân CPU, đường ra bóp ở 1 Gbit/s với hàng đợi 1 MB. 100 Agent tải trong lúc mỗi Agent gửi 2 yêu cầu 8 KiB mỗi giây thay cho lô sự kiện, máy chủ ngủ 40 ms thay cho Redpanda.
@@ -693,7 +696,29 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 - Cho Agent nhân đôi thời gian chờ sau mỗi 503 thì giới hạn 16 chưa xong sau 90 giây.
 - Một giây CPU gửi được khoảng 240–390 MB, tính cả các yêu cầu nhỏ. Ở 1 Gbit/s máy chủ dùng chưa tới nửa nhân; TLS không phải chỗ nghẽn.
 
-Phép đo này không có Gateway thật, Redpanda hay PostgreSQL. **Ticket 11 đo lại** bằng `lab-load`: `Ack` p95 lúc cả nhóm tải so với lúc tải đều. Nền hiện nay của lab là 1.061 ms, nên không suy được tỉ lệ 20% từ bảng trên. Không đạt thì báo số thật cho người dùng, không tự đổi ngưỡng.
+Phép đo này không có Gateway thật, Redpanda hay PostgreSQL, nên ticket 11 đo lại trên lab.
+
+**Đo lại trên lab** (30/12/2026, ticket 11). Chạy bằng `EDR_LOAD_TESTS=download make lab-load`: 100 Agent, mỗi Agent 2 sự kiện mỗi giây. Ba phút đầu tải đều để làm nền, rồi cả nhóm được giao gói 100 MB và mỗi Agent chờ ngẫu nhiên tới 60 giây. Đường ra của cổng Agent bóp ở 1 Gbit/s, hàng đợi 1 MB, sự kiện và gói chung một hàng. Nền và lúc tải lấy trong cùng một lượt. Mọi lượt đã chạy đều có trong bảng; mỗi ô có mũi tên là "tải đều → cả nhóm tải".
+
+| Trần | Lượt | Agent cuối xong sau | Lượt bị 503 | `Ack` p95 từ lần gửi đầu | Tỉ lệ | Lô phải gửi lại | `Ack` p95 của lần gửi được nhận | CPU bận của cả máy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 16 | 1 | 90 giây | 35 | 1.128 → 1.182 ms | 1,05 | 17% → 13% | 115 → 296 ms | 46% → 83% |
+| 16 | 2 | 92 giây | 37 | 1.146 → 333 ms | 0,29 | 15% → 4% | 171 → 272 ms | 63% → 95% |
+| 32 | 1 | 87 giây | 16 | 1.146 → 1.217 ms | 1,06 | 11% → 11% | 195 → 412 ms | 90% → 97% |
+| 32 | 2 | 89 giây | 25 | 1.133 → 1.055 ms | 0,93 | 16% → 7% | 114 → 152 ms | 33% → 54% |
+| 32 | 3 | 88 giây | 21 | 1.076 → 1.016 ms | 0,94 | 10% → 5% | 110 → 313 ms | 27% → 24% |
+| 64 | 1 | 84 giây | 0 | 1.107 → 95 ms | 0,09 | 12% → 2% | 166 → 86 ms | 46% → 37% |
+| 64 | 2 | 92 giây | 0 | 1.080 → 1.145 ms | 1,06 | 10% → 5% | 138 → 563 ms | 34% → 96% |
+
+Điều kiện máy: i7-12700H, 20 CPU, 39 GB RAM, dùng chung với các container và bài thử khác. Lượt 32 đầu tiên chạy lúc máy bận nhất; sáu lượt sau chỉ bắt đầu khi tải máy dưới 10, nhưng việc khác vẫn chen vào giữa lượt. Không lượt nào mất hay trùng sự kiện, và không lượt nào Gateway cho quá trần.
+
+- **Xong trong 10 phút: đạt**, 84–92 giây ở mọi trần. Chỗ nghẽn là đường truyền: tốc độ chung 867–950 Mbit/s trên đường 1 Gbit/s. Ở đường 200 Mbit/s thì ước lượng khoảng 7 phút.
+- **`Ack` p95 không chậm quá 20%: đạt theo đúng định nghĩa, nhưng chưa chứng minh được gì nhiều.** Ngưỡng tính từ lần gửi đầu của lô (kế hoạch, Q33). 100 Agent bắt đầu cùng lúc nên 10–17% số lô lúc tải đều gặp trần 64 lô đồng thời, nhận `RETRY_LATER` và chờ một giây ([04.3 mục 13](../03-kien-truc-backend.md#13-đáp-ứng-mục-tiêu)). Tỉ lệ đó quá 5% nên p95 của nền là một giây chờ này, và phần chậm vài trăm mili giây do tải gói không hiện ra.
+- **Chỉ tính lần gửi được nhận thì sáu trong bảy lượt chậm hơn quá 20%**, từ 1,3 tới 4,1 lần, còn một lượt nhanh hơn. Không quy hết cho việc tải gói được: hai quãng 75 giây liền nhau trong cùng lượt, đều không tải gì, đã lệch nhau từ 0,5 tới 2,9 lần. Lượt 64 đầu tiên giữ đường truyền đầy suốt 84 giây mà p95 chỉ 86 ms, nên đường truyền đầy tự nó không làm `Ack` chậm. Ở lượt 32 thứ ba, các lô chậm dồn thành từng đợt và trúng cả Agent không tải; nguyên nhân chưa tìm ra.
+- **Giữ 32.** Ba mức không khác nhau ngoài mức dao động. Ở trần 64 không yêu cầu nào bị từ chối, cao nhất đếm được 53 lượt cùng lúc (mẫu mỗi 2 giây), tức trần không có tác dụng; ở 16 thì số lượt bị 503 nhiều hơn mà không nhanh hơn. Trần vẫn cần cho lúc nhiều Agent có đường truyền chậm giữ chỗ lâu.
+- Muốn kết luận về mức 20% thì phải đo trên máy không chạy việc khác, và sau khi bớt được `RETRY_LATER` lúc tải đều (việc mở 1).
+
+Agent của bài này băm gói ngay khi nhận và không ghi xuống đĩa. Đĩa của 100 Agent trong lab chính là đĩa của Redpanda và PostgreSQL, nên ghi 10 GB xuống đó là đo cái đĩa chung, điều không có ở nơi mỗi Agent là một máy riêng. Bài `download` không nằm trong danh sách mặc định của `make lab-load`: nó đo một trần đã chọn xong, và chỉ cần chạy lại khi đổi trần, cách Gateway gửi gói hay đường ghi sự kiện.
 
 ## 12. Hợp đồng
 
@@ -1303,7 +1328,7 @@ Các hằng số 5 Máy, 20% và 24 giờ (Q20), 30 phút và 2 giờ im lặng 
 | `edr_agent_management_upgrade_reports_ignored_total{reason}` | Tăng đều: Agent và server hiểu khác nhau. Chỉ đếm báo cáo sai khuôn; báo cáo đúng khuôn mà bị từ chối thì không |
 | `edr_agent_gateway_upgrade_report_throttled_total` | Tăng: có Agent gửi quá 60 báo cáo mỗi phút (mục 12.2) |
 | `edr_agent_gateway_downloads_running` | Bằng trần liên tục quá một giờ |
-| `edr_agent_gateway_downloads_rejected_total` | Tăng khi `downloads_running` thấp hơn trần: chỗ bị rò |
+| `edr_agent_gateway_downloads_rejected_total{reason}` | `full` (hết chỗ) tăng khi `downloads_running` thấp hơn trần: chỗ bị rò. `turn_over` (vừa giữ đủ 5 phút, mục 11) tăng đều: có Agent đường truyền rất chậm |
 
 Không số đo nào có nhãn phiên bản hay Agent.
 
@@ -1341,7 +1366,7 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 14e | Được phép cài rồi mất điện, bật lại ở ngăn cũ sau khi phiên bản bị ngừng, đích bị đổi, hoặc đích hạ bị bỏ: Agent hỏi lại và không cài. Máy ngủ 3 ngày giữa lúc cài: cũng vậy | Go, `agent-sim`, đồng hồ giả |
 | 15 | `Hello.upgrade` sai mọi kiểu, gồm `detail` không phải UTF-8: phiên vẫn mở | Go |
 | 16 | Agent cũ với server mới, Agent mới với Gateway cũ, Gateway mới với Agent Management cũ | Go, bufconn |
-| 17 | 100 Agent, gói 100 MB, chờ 1 phút: xong trong 10 phút; `Ack` p95 so với tải đều; đo ở 16, 32, 64 (Đ8) | `lab-load` |
+| 17 | 100 Agent, gói 100 MB, chờ 1 phút: xong trong 10 phút; `Ack` p95 so với tải đều; đo ở 16, 32, 64 (Đ8) | `lab-load`, bài `download` (chỉ chạy khi gọi tên); số đo ở mục 11 |
 | 18 | Quá trần thì 503 và `Retry-After` 10–30; `HEAD` không tính; yêu cầu thứ hai cùng Agent, cùng loại thay chỗ, khác loại thì không; 32 client rất chậm và 68 client nhanh: client nhanh xong mà không phải đợi client chậm; 32 client chậm cứ đứt rồi nối lại mỗi 4 phút, cả khi đóng tử tế lẫn khi Gateway chưa biết: client nhanh vẫn xong; kết nối chết trả chỗ trong 30 giây; huỷ giữa chừng 1.000 lần không rò chỗ | Go, đồng hồ giả |
 | 19 | Gói `crash`: về bản cũ, gửi tiếp sự kiện, "Lỗi" kèm lý do; khởi động lại Agent vẫn không thử lại | `lab-smoke` |
 | 19a | Bản mới chưa gặp server mà Máy tắt bình thường 5 lần: không quay về. Ba lần không có dấu dừng sạch: quay về. Gói `hang`: quay về sau 2 phút, kể cả khi không có mạng. Gói `late_crash`: Đã lên, quay về, Lỗi, đếm một lần; chạy yên 10 phút thì chốt | Go, đồng hồ giả |
@@ -1421,7 +1446,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 
 | # | Việc | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không | Q35, mục 11 | Người viết đo; không đạt thì người dùng quyết | Ticket 11 |
+| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không. **Đã chốt một phần** (tự duyệt, 30/12/2026, ticket 11): giữ 32; `Ack` p95 đạt theo định nghĩa của Q33 ở cả bảy lượt. Còn mở: nền dính `RETRY_LATER` và máy đo dùng chung nên số đo chưa đủ nhạy với mức 20%. Đề xuất của người viết, chưa chốt: nhận kết quả này cho ticket 11, và lượt đo lại các ngưỡng Q35 của ticket 36 phải chạy trên máy rảnh | Q35, mục 11 | Người dùng | Ticket 36 |
 | 2 | Khôi phục database về lúc đích còn **cao hơn** thì Máy lên lại bản vừa bị hạ. Có cần khoá mọi việc nâng cấp sau khôi phục cho tới khi Administrator xác nhận không | **Đã chốt** (người dùng, 30/12/2026, Q37): có khoá, thiết kế ở mục 10.1 | Người dùng | Ticket 13 |
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |

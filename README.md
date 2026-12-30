@@ -40,7 +40,7 @@ make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase
 make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) và nhận cảnh báo Phase 3 trong project Compose tạm
 make lab-siem    # đo độ trễ tới SIEM, rồi SIEM hỏng rồi chạy lại không sót dòng nào: 10.000 cảnh báo tồn, giết bộ nhận và Integration Service, trong project Compose tạm
 make lab-ioc     # một nguồn TAXII 20.000 IoC có hiệu lực trong 5 phút, bản kéo mất hơn một nửa phải chờ xác nhận, khôi phục ba database rồi nguồn tự kéo lại, trong project Compose tạm
-make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check
+make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check; EDR_LOAD_TESTS=download để đo lúc cả nhóm tải gói
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
 
