@@ -7,9 +7,11 @@ Bộ nhận diện đi xuống qua đường policy ([ADR 0019](0019-ban-cap-nha
 1. Bản mới làm Agent chết ngay khi nạp thì ai biết? Policy đã giao xong, Agent không còn để báo lỗi.
 2. Server giao một bản **thấp hơn** bản đang chạy. Đó là người dùng bấm Quay lại, hay là database vừa khôi phục về bản cũ? Trường hợp đầu Máy phải lùi, trường hợp sau thì không được.
 
-**Hỏi trước khi nạp.** Agent tải đủ tệp, kiểm xong thì gửi `ContentLoadRequest`. Server ghi lại rồi mới cho phép. Giấy phép dùng trong 10 phút và chỉ trong tiến trình vừa nhận. Đây là cách của [ADR 0022](0022-agent-hoi-truoc-khi-nang-cap.md), rút còn một lần hỏi vì tải thừa vài tệp không hại gì.
+**Hỏi trước khi nạp.** Agent tải đủ tệp, kiểm xong thì gửi `ContentLoadRequest`. Server ghi lại rồi mới cho phép. Giấy phép dùng trong 10 phút và chỉ trong tiến trình vừa nhận. Đây là cách của [ADR 0022](0022-agent-hoi-truoc-khi-nang-cap.md), rút còn một lần hỏi vì tải thừa vài tệp không hại gì. Được phép rồi mà công cụ quét nạp quá 10 phút chưa xong thì Agent khởi động lại nó với bản cũ và báo lỗi: một Máy treo vẫn gửi tin đều, nên server không tự thấy được.
 
-**Dấu quay lại.** Mỗi quyết định của người mang một dấu là giờ PostgreSQL, luôn tăng. Nội dung giao cho Agent kèm tối đa hai dấu quay lại, mỗi dấu nói "Máy ở bản cao hơn X phải rời". Agent nhớ dấu lớn nhất mà bản đang chạy đã theo, và chỉ lùi khi gặp một dấu lớn hơn. Khôi phục database chỉ đưa các dấu cũ trở lại, nên không Máy nào lùi. Agent cũng nhớ bản nó đã rời, nên database cũ giao lại bản đó thì nó từ chối.
+**Dấu quay lại.** Mỗi quyết định của người mang một dấu là giờ PostgreSQL, luôn tăng. Nội dung giao cho Agent kèm tối đa ba dấu quay lại, của bản đang phát hành, bản trước và bản đang thử; mỗi dấu nói "Máy ở bản cao hơn X phải rời". Agent nhớ dấu lớn nhất mà bản đang chạy đã theo, và chỉ lùi khi gặp một dấu lớn hơn. Khôi phục database chỉ đưa các dấu cũ trở lại, nên không Máy nào lùi. Agent cũng nhớ tối đa 16 bản nó đã rời, nên database cũ giao lại một bản trong đó thì nó từ chối.
+
+**Tự về bản cũ.** Agent tự đếm số lần chết đột ngột trong 24 giờ sau khi nạp, bằng dấu dừng sạch của [06.21 mục 8.4](../06-thiet-ke-chi-tiet/21-nang-cap-agent.md#84-chạy-thử-bản-mới-quay-về-bản-cũ). Đủ ba lần thì về bản trước đó và báo lỗi, nhưng không bao giờ về một bản nó đã rời theo dấu quay lại.
 
 Quyết định này khó đảo ngược: quy tắc nằm trong Agent đã cài, và Agent bản đầu tiên biết đổi bộ nhận diện phải làm đúng thì server mới gỡ được một bản xấu khỏi mọi Máy.
 
@@ -26,4 +28,6 @@ Quyết định này khó đảo ngược: quy tắc nằm trong Agent đã cài
 - Agent Management dừng thì không Máy nào đổi bộ nhận diện. Chấp nhận được: Máy vẫn dùng bản đang chạy.
 - Lùi server về bản chưa có phần này cũng dừng mọi việc đổi bộ nhận diện.
 - Sau khi khôi phục phải chạy `command restored`. Quên chạy mà chưa Máy thử nào biết quyết định bỏ thì bản đang thử trong bản sao có thể tự ra mọi Máy; Máy đã rời bản đó vẫn từ chối nó.
+- Sau `command restored`, bản đang thử bị giữ và bản đang phát hành tạm dừng tới khi Administrator xem. Người dùng đã chọn cùng nguyên tắc cho nâng cấp Agent (Q37, 30/12/2026).
+- Mất điện đột ngột ba lần trong 24 giờ sau khi nạp cũng làm Máy về bản cũ, dù bản mới không có lỗi: từ trên Máy không phân biệt được với Windows sập.
 - Agent phải giữ thêm một bản trên đĩa để tự về khi bản mới làm nó chết: tối đa ba lần cỡ một bộ nhận diện trong lúc dựng.

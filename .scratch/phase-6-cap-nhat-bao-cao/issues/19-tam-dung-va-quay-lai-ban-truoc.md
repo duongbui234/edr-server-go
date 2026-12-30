@@ -14,8 +14,10 @@
 **Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
 
 - [ ] Tạm dừng bản đang phát hành: Máy chưa có nó nhận bản trước, nên Máy cài mới vẫn có bộ nhận diện.
+- [ ] Bản mới ra mọi Máy lúc bản đang phát hành bị tạm dừng: từ đó không Máy nào được giao lại bản bị dừng, kể cả khi tạm dừng bản mới hay bấm Quay lại (mục 26.5).
+- [ ] Nút Quay lại tắt kèm lý do khi không còn bản trước (mục 27.2).
 - [ ] Quay lại khi bản thứ ba đang thử: bản đó thôi thử, không bị đánh dấu lỗi, và Máy thử đang chạy nó cũng về, kể cả Máy tắt suốt lúc đó tới khi bản khác đã ra.
 - [ ] Máy tắt lúc quay lại thì khi nối lại cũng về. Máy không liên quan thì không lùi (mục 23.3).
-- [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3).
+- [ ] `command restored` giữ bản đang thử và tạm dừng bản đang phát hành, chờ Administrator xem (mục 27.3). Trang mở từ trước lúc khôi phục không bấm được nữa.
 - [ ] Phát hành lại bản đã bị đánh dấu lỗi phải xác nhận thêm một lần.
-- [ ] Tiêu chí thứ ba ở trên nói "trang Cách ly", nhưng Console không có trang này cho cả tổ chức. Đề xuất: dẫn tới danh sách Máy có tệp bị cách ly trong lúc thử, và trang Sự kiện đã lọc (mục 33).
+- [ ] Tiêu chí thứ ba ở trên nói "trang Cách ly", nhưng Console không có trang này cho cả tổ chức. Đã chốt (tự duyệt, 30/12/2026): dẫn tới danh sách Máy có tệp bị cách ly trong lúc thử, và trang Sự kiện đã lọc (mục 33).

@@ -14,7 +14,9 @@
 
 **Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
 
-- [ ] Agent Management, Redpanda hay Gateway dừng qua lúc hết giờ thử: đọc hết tin tồn, đợi thêm 10 phút rồi mới xét. Máy thử lỗi trong lúc đó thì bản không ra (mục 26.4).
-- [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy.
-- [ ] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng.
+- [ ] Bản mới chỉ tự ra khi có Máy thử đang chạy nó và báo đều 10 phút tới tận lúc đó, và số Máy chưa ổn dưới 2 hoặc không quá 20% (Q39, mục 26.4). Chưa đủ thì đứng chờ, trang nói đang chờ bao nhiêu Máy.
+- [ ] Agent Management, Redpanda hay Gateway dừng qua lúc hết giờ thử, hoặc Máy thử vừa nối lại mạng: Máy đã lỗi trong lúc đó thì bản không ra, dù tin tốt cũ tới trước tin báo lỗi.
+- [ ] Máy thử hay rớt mạng không làm bản tốt bị kẹt (ca 84).
+- [ ] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, không tính quãng trước lần bấm, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy.
+- [ ] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng. Bản đã ra mọi Máy thì nhóm đó xoá được.
 - [ ] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được.

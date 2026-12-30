@@ -18,6 +18,6 @@ Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engi
 
 **Thêm theo ticket 15, bản nháp, chưa duyệt.**
 
-- [ ] Sau `command restored`: bản đang thử bị giữ lại, bản đang phát hành tạm dừng, có cảnh báo; Administrator xem rồi mới chạy tiếp ([06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 27.3).
+- [ ] Sau `command restored`: bản đang thử bị giữ lại, bản đang phát hành tạm dừng, có cảnh báo; Administrator xem rồi mới chạy tiếp ([06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 27.3). Cùng nguyên tắc với Q37. Lỗi và số tệp cách ly đã biết trong bản sao vẫn còn.
 - [ ] Lùi Agent Management rồi nâng lại: không Máy nào đổi bộ nhận diện trong lúc lùi; nâng lại thì khởi động lại Gateway. Dừng Update Service trong lúc lùi để không ai xoá nhầm bản đang phát hành (06.20 mục 35).
 - [ ] Khôi phục về trước lúc cảnh báo lớp bảo vệ được gửi: không có cảnh báo thứ hai trong ngày ([LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ) mục 20).

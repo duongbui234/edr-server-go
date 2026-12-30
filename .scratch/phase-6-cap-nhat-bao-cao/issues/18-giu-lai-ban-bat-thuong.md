@@ -13,10 +13,10 @@
 
 **Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
 
-- [ ] Còn ba lý do giữ nữa: Máy thử im lặng, gói không còn trong kho, database vừa khôi phục (mục 26.4).
-- [ ] Cho đi tiếp thì không bị giữ lại vì đúng lỗi và đúng tệp đã xem. Máy khác lỗi hay thêm hơn 10 tệp mới thì giữ lại lần nữa, là một cảnh báo mới.
+- [ ] Hết giờ thử mà Máy thử im lặng hoặc chưa chạy được bản này: đợi thêm tối đa 24 giờ rồi giữ lại và báo. Đã chốt (người dùng, 30/12/2026, Q39).
+- [ ] Còn hai lý do giữ nữa: gói không còn trong kho, database vừa khôi phục (mục 26.4).
+- [ ] Đường sự kiện cách ly kẹt thì số tệp Agent tự đếm trong `Status` vẫn làm bản bị giữ khi quá 10 tệp (mục 26.3).
+- [ ] Cho đi tiếp thì không bị giữ lại vì đúng lỗi và đúng tệp đã xem. Máy khác lỗi hay thêm hơn 10 tệp mới thì giữ lại lần nữa, là một cảnh báo mới. Tình hình xấu đi trong lúc người bấm đang xem thì phải xem lại, không cho qua.
 - [ ] Bỏ bản này: Máy thử đã nạp phải rời nó, kể cả Máy đang tắt và Máy vừa được phép nạp đúng lúc đó.
 - [ ] Bản kê tệp cách ly cũ không làm bản mới bị giữ.
 - [ ] Lời nhắc 7 ngày lặp tối đa mỗi 7 ngày.
-
-**Chờ người dùng trả lời:** Máy thử im lặng sau khi báo đã nạp thì giữ bản lại (đề xuất) hay vẫn tự ra đúng 4 giờ (mục 20.3). Phần này gồm cả điều kiện còn Máy thử báo về trong 5 phút gần nhất mới được tự ra. Chưa có trả lời thì chưa viết.
