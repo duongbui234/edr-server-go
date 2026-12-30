@@ -33,6 +33,46 @@ service AgentContentService {
   // Nút Bỏ bản này: đánh dấu lỗi bản đang thử và rút nó khỏi Máy thử (mục 27.1). Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi
   // bản đó không còn đang thử; INVALID_ARGUMENT khi lời để lại dài quá 500 ký tự.
   rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
+  // Nút Tạm dừng ở bản đang thử hoặc đang phát hành (mục 27.2): từ đó không Máy nào được phép nạp nó, Máy đã nạp vẫn dùng. Không
+  // xét revision, vì lúc gấp phải bấm được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED) khi bản đó không còn mở hoặc đã tạm dừng.
+  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
+  // Nút Chạy tiếp ở một bản đang tạm dừng (mục 26.5 và 27.2). Không gỡ được việc bị giữ lại. Lỗi: FAILED_PRECONDITION
+  // (RELEASE_ENDED) khi bản đó không tạm dừng, đang bị giữ, hay không còn mở.
+  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
+  // Nút Quay lại bản trước ở bản đang phát hành (mục 27.2): bản đó bị đánh dấu lỗi và rút khỏi Máy, bản trước được phát hành lại,
+  // bản đang thử thôi thử. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE, RELEASE_ENDED); INVALID_ARGUMENT
+  // khi lý do không đủ 10–500 ký tự.
+  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
+}
+
+message PauseContentReleaseRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang thử hoặc đang phát hành mà người bấm đang xem.
+}
+
+message PauseContentReleaseResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message ResumeContentReleaseRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang tạm dừng mà người bấm đang xem.
+  int64 revision = 3; // ContentRollout.revision đang xem.
+}
+
+message ResumeContentReleaseResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message ReturnToPreviousContentRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang phát hành mà người bấm đang xem.
+  int64 revision = 3; // Như trên.
+  string reason = 4; // Bắt buộc, 10–500 ký tự: vào lịch sử phát hành và kiểm toán.
+}
+
+message ReturnToPreviousContentResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
 }
 
 message ContinueContentTrialRequest {

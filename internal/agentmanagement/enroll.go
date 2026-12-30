@@ -187,6 +187,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentContentService_SetContentTrial_FullMethodName:                   {mtls.APIGateway},
 		amv1.AgentContentService_ContinueContentTrial_FullMethodName:              {mtls.APIGateway}, // Cho đi tiếp bản bị giữ; quyền người bấm kiểm trong RPC.
 		amv1.AgentContentService_DropContentTrial_FullMethodName:                  {mtls.APIGateway}, // Bỏ bản đang thử; như trên.
+		amv1.AgentContentService_PauseContentRelease_FullMethodName:               {mtls.APIGateway}, // Tạm dừng; quyền người bấm kiểm trong RPC.
+		amv1.AgentContentService_ResumeContentRelease_FullMethodName:              {mtls.APIGateway}, // Chạy tiếp; như trên.
+		amv1.AgentContentService_ReturnToPreviousContent_FullMethodName:           {mtls.APIGateway}, // Quay lại bản trước; như trên.
 		amv1.AgentUpgradeService_ListVersionFailures_FullMethodName:               {mtls.APIGateway},
 		amv1.AgentUpgradeService_ResumeAgentVersion_FullMethodName:                {mtls.APIGateway}, // Cần phạm vi toàn bộ, kiểm lại trong RPC.
 		amv1.AgentUpgradeService_UnlockAgentUpgrades_FullMethodName:               {mtls.APIGateway}, // Như trên (06.21 mục 10.1).

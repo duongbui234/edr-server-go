@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.66 |
+| Phiên bản | 1.67 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0023](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -142,6 +142,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.65).** Theo ticket 17 của Phase 6 (v1.63 và v1.64 dành cho ticket khác): Administrator chọn nhóm thử, và bản mới tự ra mọi Máy khi hết giờ thử mà đủ điều kiện. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.66).** Theo ticket 18 của Phase 6: server giữ lại bản bộ nhận diện đang thử khi có dấu hiệu xấu, Administrator Cho đi tiếp hoặc Bỏ, Agent Management gửi hai loại cảnh báo hệ thống mới qua `alert.raw`. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026 (v1.67).** Theo ticket 19 của Phase 6: Administrator Tạm dừng, Chạy tiếp hoặc Quay lại bản trước của bộ nhận diện; khôi phục database thì server giữ bản đang thử và tạm dừng bản đang phát hành. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -388,7 +390,7 @@ Khôi phục database của Agent Management thì đích trong đó là đích c
 
 ### 9.6 Cập nhật bộ nhận diện mã độc
 
-**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký". Đã có bước 1 tới 8: chọn nhóm thử, bản mới tới nhóm đó trước, tự ra mọi Máy khi hết giờ thử và đủ điều kiện, giữ lại kèm cảnh báo hệ thống khi có dấu hiệu xấu, Cho đi tiếp, Bỏ và Phát hành ngay; cùng lời nhắc khi quá 7 ngày không nhập bản mới. Agent là agent giả lập. Bước 9 đã có với nút Bỏ. Chưa có mã: Tạm dừng, Quay lại, và đoạn khôi phục database ở cuối mục (đã có riêng việc giữ lại bản đang thử). Thiết kế ở [06.20 mục 20 tới 40](06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện).
+**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký". Đã có bước 1 tới 8: chọn nhóm thử, bản mới tới nhóm đó trước, tự ra mọi Máy khi hết giờ thử và đủ điều kiện, giữ lại kèm cảnh báo hệ thống khi có dấu hiệu xấu, Cho đi tiếp, Bỏ và Phát hành ngay; cùng lời nhắc khi quá 7 ngày không nhập bản mới. Agent là agent giả lập. Tạm dừng, Chạy tiếp, Quay lại, bước 9 và đoạn khôi phục database ở cuối mục cũng đã có. Thiết kế ở [06.20 mục 20 tới 40](06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

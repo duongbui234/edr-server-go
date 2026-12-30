@@ -29,6 +29,7 @@ export const releaseSchema = z.object({
   hold_due_at: time.nullable(), // Qua giờ này mà chưa đạt thì bản đang thử bị giữ lại; null khi không chờ.
   held_reason: z.string().nullable(), // Vì sao bị giữ lại; chữ ở heldCauseText. null khi không bị giữ.
   held_at: time.nullable(), // Lúc bị giữ lại; null khi không bị giữ.
+  paused_reason: z.string().nullable(), // manual hoặc restored; null khi không tạm dừng.
   paused_at: time.nullable(), // Lúc tạm dừng; null khi không tạm dừng.
   released_at: time.nullable(), // Lúc ra mọi Máy; null khi chưa.
   ended_reason: z.string().nullable(), // Vì sao kết thúc; tên ở endedText.
@@ -236,12 +237,38 @@ export function rolloutLines(rollout: ContentRollout, now: Date): string[] {
     if (!trial.available) lines.push(unavailable(trial));
   }
   if (previous) lines.push(`Bản trước: ${previous.version}.`);
+  if (released?.paused_at) lines.push(pausedReleaseText(released, previous));
+  if (trial?.paused_at) lines.push(`${trial.version} đang tạm dừng ở nhóm thử: Máy thử chưa nhận thì không nhận thêm.`);
+  // Database vừa khôi phục thì không có hạn nào tự mở bản đó: câu này đứng đầu tới khi có người bấm Chạy tiếp.
+  if (released?.paused_reason === "restored") {
+    lines.unshift("Database vừa được khôi phục. Kiểm tra bản này có đúng là bản nên dùng không, rồi bấm Chạy tiếp.");
+  }
   if (!released && !trial) lines.push("Chưa phát hành bộ nhận diện nào. Máy chưa có bộ nhận diện thì lớp bảo vệ báo lỗi.");
   if (import_overdue && newest_version && newest_imported_at) {
     lines.push(`Đã quá 7 ngày chưa nhập bộ nhận diện mới. Bản mới nhất là ${newest_version}, nhập lúc ${shortMoment(newest_imported_at, now)}.`);
   }
   lines.push(trial_group ? `Nhóm thử cho lần phát hành kế tiếp: ${groupName(trial_group)}, ${trial_hours} giờ.` : noTrialGroupText);
   return lines;
+}
+
+// Bản đang phát hành bị tạm dừng thì Máy chưa có nó được giao gì (06.20 mục 33).
+function pausedReleaseText(released: ContentRelease, previous: ContentRelease | null): string {
+  const waiting = numberText(Math.max(released.machines - released.loaded, 0));
+  return previous ? `${released.version} đang tạm dừng: ${waiting} Máy chưa nhận được giao ${previous.version}.`
+    : `${released.version} đang tạm dừng: ${waiting} Máy chưa nhận thì giữ nguyên bản đang chạy. Không có bản trước để giao.`;
+}
+
+// Vì sao nút Quay lại bản trước đang tắt; null khi bấm được (06.20 mục 27.2).
+export function returnBlockedText({ previous }: Pick<ContentRollout, "previous">): string | null {
+  if (!previous) return "Chưa có bản trước. Muốn chặn Máy chưa nhận thì bấm Tạm dừng.";
+  return previous.available ? null : `Gói ${previous.version} không còn trong kho nên chưa quay lại được. Nhập lại tệp.`;
+}
+
+// Đường tới trang Sự kiện đã lọc hoạt động Khắc phục tệp (class_uid 7002, gồm cả cách ly) từ lúc bản này ra mọi Máy.
+export function quarantineEventsPath({ released_at }: Pick<ContentRelease, "released_at">): string {
+  const params = new URLSearchParams({ class_uid: "7002" });
+  if (released_at) params.set("from", new Date(released_at).toISOString());
+  return `/events?${params}`;
 }
 
 // Bản đang thử bao giờ ra mọi Máy, hoặc vì sao chưa (06.20 mục 26.4 và 33). Một Máy nạp lỗi hay quá 10 tệp bị cách ly thì bản
@@ -297,6 +324,8 @@ export function releaseProblemText(error: unknown): string {
     case "CONTENT_UNAVAILABLE": return "Bộ nhận diện này không còn trong kho gói.";
     case "RELEASE_NOT_NEWER": return "Bản này không cao hơn bản đang phát hành hoặc bản đang thử.";
     case "TRIAL_GROUP_GONE": return "Nhóm thử đã chọn vừa bị xoá.";
+    case "RELEASE_ENDED": return "Bản này không còn ở trạng thái bấm nút đó được. Xem lại tình hình.";
+    case "NO_PREVIOUS_CONTENT": return "Không còn bản trước để quay lại.";
     case "FORBIDDEN": return "Chỉ Administrator có phạm vi toàn bộ nhóm phát hành được bộ nhận diện.";
     default: return apiErrorMessage(error);
   }

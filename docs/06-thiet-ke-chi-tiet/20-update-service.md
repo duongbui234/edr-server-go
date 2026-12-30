@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), làm theo mục 38: phần của ticket 16 tới 18 đã có mã, phần của ticket 19 chưa |
+| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), làm theo mục 38: phần của ticket 16 tới 19 đã có mã |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2. Mục 20 tới 40: v1.59, mục 9.6, 11.3, 12.2, 12.3, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -49,6 +49,8 @@
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 17 của Phase 6): nhóm thử, đồng hồ thử và tự ra mọi Máy đã có mã. (1) Câu "chưa ổn" bọc trong `COALESCE(…, true)`: thiếu một mốc để so thì Máy là chưa ổn, không rơi ra ngoài phép đếm. Sửa theo: mục 26.4. (2) Trước ticket 18, lượt quét chỉ làm theo kết luận `release`; mọi lý do giữ đều để bản đứng chờ. Trang nói "không tự ra được" khi có Máy nạp lỗi hay quá 10 tệp bị cách ly, chưa hứa giờ giữ lại và chưa có nhãn "nhóm thử" ở trang Nhóm, con số "N Máy" ở hộp Phát hành, hai bộ lọc chưa ổn ở danh sách Máy hay số đo `content_held`. Sửa theo: không. Chưa sửa theo: mục 25.2, 33, 35 (ticket 18). (3) Hai nút phát hành của Console gửi tới `/content-releases` và `/content-releases/release-now`, không đúng tuyến của mục 25.3, nên bấm không được; đã sửa mã theo tài liệu. Sửa theo: không cần.
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): giữ lại, Cho đi tiếp, Bỏ, hai loại cảnh báo và lượt dọn đã có mã. Không bảng nào đổi. (1) `ContentRollout` thêm `trial_group_machines` cho câu "Vào nhóm thử CNTT, 10 Máy"; `ContentRelease` thêm `hold_due_at`, vì trang không tự tính được hạn giữ lại: Cho đi tiếp và lần dịch vụ chạy lại dời mốc. Sửa theo: mục 25.2, 33. (2) `ContentLoad` thêm `unsure_reason` và `reported_at`; dòng chưa ổn luôn có `state` là `silent`. Sửa theo: mục 25.2. (3) `quarantined_files` là số hiện tại, kể cả phần đã cho qua, chỉ có ở bản đang thử, không dừng lại lúc giữ; số đã làm bản bị giữ là `unreviewed_files`. Sửa theo: mục 25.2. (4) Trang không ghi giờ ở câu "Vừa nối lại": `reported_at` là giờ của `Status` gần nhất, không phải giờ nối lại. Sửa theo: mục 33. (5) Máy đang bị giữ lại vẫn được đếm đủ ở dòng của bản thử (số Máy, đã nạp, lỗi, không thử lại), dù server không giao bản đó thêm cho ai. Sửa theo: không cần. (6) Cho đi tiếp một bản mà gói đã rời kho thì được; không Máy nào nhận thêm, và 24 giờ sau bản bị giữ lại nếu gói vẫn thiếu. Sửa theo: không cần. Phần "Chưa sửa theo" của dòng ticket 17 (mục 25.2, 33, 35) đã giải quyết.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 19 của Phase 6): Tạm dừng, Chạy tiếp, Quay lại và việc giữ lại sau khôi phục đã có mã. Không bảng nào đổi. (1) Tạm dừng một bản đã tạm dừng nhận `RELEASE_ENDED`; bản đang bị giữ vẫn tạm dừng được. Sửa theo: không cần. (2) Bản đang phát hành bị tạm dừng vẫn đếm Máy, đã nạp, lỗi và không thử lại: tính mọi Máy đang quản lý trừ Máy đang được giao bản thử. Sửa theo: không cần. (3) Lúc khôi phục, kiểm toán ghi `content.hold` khi bản đang thử mới bị giữ và `content.pause` với lý do `restored`. Câu kiểm lúc khởi động mà lỗi thì Agent Management không khởi động, để không giao bản từ một bản sao chưa được giữ. Sửa theo: không cần. (4) Trang: nút Tạm dừng và Chạy tiếp kèm số phiên bản, không hỏi lại; bản bị giữ không có nút Chạy tiếp; bản đang thử bị tạm dừng có câu riêng; nút Quay lại cũng tắt khi gói của bản trước không còn trong kho; đường tới trang Sự kiện lọc `class_uid` 7002 (Khắc phục tệp, gồm cả khôi phục và xoá) vì trang chưa lọc được riêng việc cách ly. Sửa theo: không. Chưa sửa theo: mục 33.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -2042,6 +2044,12 @@ service AgentContentService {
   rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
   // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
   rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
+  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
+  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
+  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
+  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
 }
 
 message SetContentTrialRequest {
@@ -2216,20 +2224,6 @@ message ReleaseContentNowRequest {
 message ReleaseContentNowResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
-```
-
-Phần chưa làm. Chép lên khối trên khi ticket làm tới: `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
-
-```proto
-// Thêm vào service AgentContentService:
-  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
-  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
-  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
-  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
-
-// Các khai báo mới:
 
 message PauseContentReleaseRequest {
   AdminActor actor = 1; // Administrator có phạm vi toàn bộ.

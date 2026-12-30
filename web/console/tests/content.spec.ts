@@ -24,7 +24,7 @@ const store = {
 const release = (version: string, change: Partial<ContentRelease> = {}): ContentRelease => ({
   release_id: `7c9e6679-7425-40de-944b-${version.replaceAll(".", "").padStart(12, "0")}`, version, origin: "release", stage: "released",
   available: true, started_at: at, started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0, held_at: null,
-  paused_at: null, released_at: at, ended_reason: null, ended_at: null, ended_note: null, bad: false, machines: 1000, loaded: 940, failed: 2,
+  paused_reason: null, paused_at: null, released_at: at, ended_reason: null, ended_at: null, ended_note: null, bad: false, machines: 1000, loaded: 940, failed: 2,
   clock_from: null, release_due_at: null, hold_due_at: null, held_reason: null, not_retrying: 0, quarantined_files: 0, unreviewed_lost: 0, silent: 0, waiting_for: null, unreviewed_failures: 0, unreviewed_files: 0,
   ...change,
 });
@@ -384,4 +384,75 @@ test("Read only thấy bản bị giữ không có nút, mở được đúng lo
     return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" ")}`);
   });
   expect(violations).toEqual([]);
+});
+
+// Ba đường của Tạm dừng, Chạy tiếp, Quay lại (internal/apigateway/content_rollout.go), đổi tình hình như server.
+async function serveOperate(page: Page, server: Awaited<ReturnType<typeof servePackages>>) {
+  await page.route(/\/api\/v1\/content-releases\/[0-9a-f-]{36}\/(pause|resume|return)$/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    server.posts.push({ path, body: route.request().postDataJSON() as object });
+    const answer = server.answers.shift();
+    const before = server.rollout!;
+    if (answer) {
+      server.rollout = { ...before, revision: before.revision + 1 };
+      return route.fulfill({ status: answer.status, json: { code: answer.code } });
+    }
+    const released = before.released!;
+    server.rollout = { ...before, revision: before.revision + 1,
+      ...(path.endsWith("/pause") && { released: { ...released, paused_at: at, paused_reason: "manual" } }),
+      ...(path.endsWith("/resume") && { released: { ...released, paused_at: null, paused_reason: null } }),
+      ...(path.endsWith("/return") && { released: release("1.0.0", { origin: "return" }), previous: null }) };
+    return route.fulfill({ json: server.rollout });
+  });
+}
+
+const releasedID = release("1.1.0").release_id;
+
+test("Administrator tạm dừng rồi chạy tiếp bản đang phát hành", async ({ page }) => {
+  const server = await servePackages(page, "administrator");
+  await serveOperate(page, server);
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Tạm dừng 1.1.0" }).click();
+  await expect(section(page)).toContainText("1.1.0 đang tạm dừng: 60 Máy chưa nhận được giao 1.0.0.");
+  await expect(row(page, "1.1.0")).toContainText("Đang phát hành, đang tạm dừng");
+  await page.getByRole("button", { name: "Chạy tiếp 1.1.0" }).click();
+  await expect(page.getByRole("button", { name: "Tạm dừng 1.1.0" })).toBeVisible();
+  expect(server.posts).toEqual([
+    { path: `/api/v1/content-releases/${releasedID}/pause`, body: {} },
+    { path: `/api/v1/content-releases/${releasedID}/resume`, body: { revision: 8 } },
+  ]);
+});
+
+test("Quay lại bản trước nói rõ tệp cách ly không tự về, bắt ghi lý do, rồi hết bản trước thì nút tắt kèm lý do", async ({ page }) => {
+  const server = await servePackages(page, "administrator");
+  await serveOperate(page, server);
+  server.answers = [{ status: 409, code: "ROLLOUT_CHANGED" }];
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Quay lại bản trước" }).click();
+  const dialog = page.getByRole("dialog", { name: "Quay lại bản trước?" });
+  await expect(dialog).toContainText("Mọi Máy về 1.0.0. Tệp đã bị cách ly nhầm không tự trở về: mở từng Máy để khôi phục.");
+  await expect(dialog.getByRole("button", { name: "Máy có tệp bị cách ly trong lúc thử" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Sự kiện khắc phục tệp từ lúc bản này ra mọi Máy" }))
+    .toHaveAttribute("href", "/events?class_uid=7002&from=2026-12-30T01%3A00%3A00.000Z");
+  await dialog.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(dialog.getByLabel("Lý do")).toHaveAttribute("aria-invalid", "true");
+  expect(server.posts).toEqual([]);
+
+  await dialog.getByLabel("Lý do").fill("bắt nhầm phần mềm kế toán");
+  await dialog.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Tình hình vừa đổi, xem lại rồi bấm.");
+  await dialog.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Quay lại bản trước" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Quay lại bản trước" }))
+    .toHaveAccessibleDescription("Chưa có bản trước. Muốn chặn Máy chưa nhận thì bấm Tạm dừng.");
+  expect(server.posts).toEqual([7, 8].map((revision) => (
+    { path: `/api/v1/content-releases/${releasedID}/return`, body: { revision, reason: "bắt nhầm phần mềm kế toán" } })));
+});
+
+test("Read only không thấy ba nút của bản đã ra", async ({ page }) => {
+  await servePackages(page, "read_only");
+  await page.goto("/packages");
+  await expect(section(page)).toContainText("Đang phát hành 1.1.0");
+  await expect(section(page).getByRole("button", { name: /^(Tạm dừng|Chạy tiếp|Quay lại)/ })).toHaveCount(0);
 });

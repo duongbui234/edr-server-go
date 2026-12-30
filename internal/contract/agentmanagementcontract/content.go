@@ -18,6 +18,9 @@ const (
 	ContentReleaseMachinesPath = ContentReleasesPath + "/{release_id}/machines" // Máy đã được phép nạp một lần phát hành.
 	ContinueContentPath        = ContentReleasesPath + "/{release_id}/continue" // Nút Cho đi tiếp ở bản đang thử bị giữ.
 	DropContentPath            = ContentReleasesPath + "/{release_id}/drop"     // Nút Bỏ bản này ở bản đang thử.
+	PauseContentPath           = ContentReleasesPath + "/{release_id}/pause"    // Nút Tạm dừng ở bản đang thử hoặc đang phát hành.
+	ResumeContentPath          = ContentReleasesPath + "/{release_id}/resume"   // Nút Chạy tiếp ở bản đang tạm dừng.
+	ReturnContentPath          = ContentReleasesPath + "/{release_id}/return"   // Nút Quay lại bản trước ở bản đang phát hành.
 )
 
 // Trạng thái bộ nhận diện của một Máy so với bản đang phát hành (06.20 mục 28): MachineContent.state, bộ lọc content_state và
@@ -50,6 +53,7 @@ const (
 const (
 	ContentOriginRelease    = "release"     // Nút Phát hành.
 	ContentOriginReleaseNow = "release_now" // Nút Phát hành ngay, bỏ qua nhóm thử.
+	ContentOriginReturn     = "return"      // Nút Quay lại bản trước.
 )
 
 // Vì sao một bộ nhận diện không dùng được trên một Máy: cột failure của content_load, ContentLoad.failure và
@@ -115,6 +119,13 @@ const (
 	TrialGroupGone     = "TRIAL_GROUP_GONE"    // Nhóm thử đã chọn vừa bị xoá.
 	TrialGroupInUse    = "TRIAL_GROUP_IN_USE"  // Xoá một nhóm đang là nhóm thử.
 	ReleaseEnded       = "RELEASE_ENDED"       // Lần phát hành người bấm đang xem không còn ở trạng thái nhận được nút này.
+	NoPreviousContent  = "NO_PREVIOUS_CONTENT" // Quay lại mà không còn bản trước.
+)
+
+// Vì sao một bản đang tạm dừng (content_release.paused_reason, có CHECK).
+const (
+	ContentPausedManual   = "manual"   // Có người bấm Tạm dừng.
+	ContentPausedRestored = "restored" // Database vừa được khôi phục (06.20 mục 27.3).
 )
 
 // Hành động kiểm toán của phần này (06.20 mục 31).
@@ -126,11 +137,14 @@ const (
 	ContentHoldAction       = "content.hold"           // Lượt quét giữ bản đang thử lại.
 	ContentContinueAction   = "content.continue"       // Bấm Cho đi tiếp.
 	ContentDropAction       = "content.drop"           // Bấm Bỏ bản này.
+	ContentPauseAction      = "content.pause"          // Bấm Tạm dừng, hoặc database vừa khôi phục làm bản đang phát hành tạm dừng.
+	ContentResumeAction     = "content.resume"         // Bấm Chạy tiếp.
+	ContentReturnAction     = "content.return"         // Bấm Quay lại bản trước.
 )
 
 // Giới hạn của phần này. Đều nằm trong mã, không thành biến cấu hình (06.20 mục 35).
 const (
-	MinContentReason  = 10  // Số ký tự ít nhất của lý do Phát hành ngay; nhiều nhất là MaxLifecycleReason.
+	MinContentReason  = 10  // Số ký tự ít nhất của lý do Phát hành ngay và Quay lại; nhiều nhất là MaxLifecycleReason.
 	MaxWithdrawals    = 16  // Số lệnh rút tối đa trong nội dung gửi một Agent (06.20 mục 23.3).
 	ContentRunIDBytes = 16  // Độ dài ContentLoadRequest.run_id.
 	MinTrialHours     = 1   // Số giờ thử ít nhất (Q21); bảng content_rollout cũng chặn.
@@ -140,7 +154,7 @@ const (
 	MaxTrialQuarantineFiles = 1000
 )
 
-// CleanContentReason bỏ khoảng trắng hai đầu và kiểm lý do Phát hành ngay là một dòng 10–500 ký tự, không có ký tự điều
+// CleanContentReason bỏ khoảng trắng hai đầu và kiểm lý do Phát hành ngay hay Quay lại là một dòng 10–500 ký tự, không có ký tự điều
 // khiển. API Gateway và Agent Management cùng dùng.
 //
 // Trả lý do đã bỏ khoảng trắng và true; chuỗi rỗng và false khi không hợp lệ.

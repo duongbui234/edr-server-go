@@ -154,7 +154,35 @@ func readContentRollout(ctx context.Context, db treeReader, scope adminScope) (*
 			return nil, err
 		}
 	}
+	if out.Released.GetPausedAt() != nil {
+		if err := fillContentPaused(ctx, db, out.Released); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// contentPausedCountsSQL đếm Máy của bản đang phát hành khi nó bị tạm dừng: server không giao nó cho ai nên phép đếm chung
+// (contentReleaseJoin) ra 0, mà trang vẫn phải nói bao nhiêu Máy đã nhận và bao nhiêu Máy chưa. Đếm mọi Máy sẽ được giao bản
+// này nếu nó không bị tạm dừng, tức là mọi Máy trừ Máy đang được giao bản thử. Theo thứ tự: machines, loaded, failed,
+// not_retrying.
+const contentPausedCountsSQL = `
+	SELECT count(*), count(*) FILTER (WHERE cs.content_version = cre.version),
+	       count(*) FILTER (WHERE cl.state = 'failed' AND cs.content_version IS DISTINCT FROM cre.version),
+	       count(*) FILTER (WHERE cl.state = 'failed' AND cs.content_version IS DISTINCT FROM cre.version AND cl.failure IN ('crash', 'no_answer'))
+	FROM agent a` + contentTargetJoin + `
+	LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id
+	LEFT JOIN content_load cl ON cl.release_id = cre.release_id AND cl.agent_id = a.agent_id
+	WHERE a.lifecycle IN ('active', 'lost')
+	  AND NOT COALESCE(ctg.group_id IS NOT NULL AND ctr.held_at IS NULL AND ctr.paused_at IS NULL, false)`
+
+// fillContentPaused điền số Máy của item, bản đang phát hành đang bị tạm dừng. db là ảnh chụp hoặc giao dịch đang đọc item. Trả
+// lỗi database.
+func fillContentPaused(ctx context.Context, db treeReader, item *am.ContentRelease) error {
+	if err := db.QueryRowContext(ctx, contentPausedCountsSQL).Scan(&item.Machines, &item.Loaded, &item.Failed, &item.NotRetrying); err != nil {
+		return fmt.Errorf("đếm Máy của bản đang tạm dừng: %w", err)
+	}
+	return nil
 }
 
 // ListContentReleases trả một trang các lần phát hành, mới bấm nhất trước. Lỗi: PERMISSION_DENIED khi không phải một trong ba vai
@@ -199,6 +227,11 @@ func (s *contentService) ListContentReleases(ctx context.Context, req *am.ListCo
 		if item.GetStage() == contract.ContentStageTrial { // Nhiều nhất một dòng.
 			if err := fillContentTrial(ctx, s.db, item); err != nil {
 				return nil, s.unavailable(ctx, "đếm Máy thử trong lịch sử", err)
+			}
+		}
+		if item.GetStage() == contract.ContentStageReleased && item.GetPausedAt() != nil { // Cũng nhiều nhất một.
+			if err := fillContentPaused(ctx, s.db, item); err != nil {
+				return nil, s.unavailable(ctx, "đếm Máy của bản đang tạm dừng trong lịch sử", err)
 			}
 		}
 	}

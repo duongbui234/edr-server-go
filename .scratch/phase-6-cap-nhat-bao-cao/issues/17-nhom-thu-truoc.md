@@ -4,7 +4,7 @@
 
 **Blocked by:** [16 · Phát hành bộ nhận diện mã độc](16-phat-hanh-bo-nhan-dien.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Nhóm thử gồm cả nhóm con. Máy ngoài nhóm thử không nhận bản đang thử.
 - [x] Giờ thử tính từ Máy đầu tiên nạp xong, theo đồng hồ database, chỉnh được 1–72 giờ.
@@ -23,7 +23,7 @@
 - [x] Đồng hồ thử đứng lại lúc tạm dừng hay bị giữ, không tính quãng trước lần bấm, và tính lại từ đầu khi đồng hồ PostgreSQL nhảy. Tin cũ của một Máy đã chết, hay của lần thử trước, không làm nó chạy (ca 95, 125, 128).
 - [x] Nhóm thử không được là nhóm gốc, và không xoá được khi đang dùng. Bản đã ra mọi Máy thì nhóm đó xoá được.
 - [x] Phát hành ngay chính bản đang thử: mọi Máy nạp được, và lịch sử ghi đúng người và lý do của lần bấm đó (ca 99).
-- [ ] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được. (Vế đầu đã có; nút Tạm dừng là ticket 19.)
+- [x] Bấm nút dựa trên trang đã cũ thì bị từ chối, trang tải lại. Riêng Tạm dừng luôn bấm được. (Nút Tạm dừng làm ở ticket 19.)
 
 ## Để lại cho ticket sau
 

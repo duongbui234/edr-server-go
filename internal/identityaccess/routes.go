@@ -158,6 +158,9 @@ var routeActions = map[string]string{
 	"PUT " + am.ContentTrialPath:           packages.PackagesWrite, // Chọn nhóm thử và số giờ thử; đòi Origin và CSRF.
 	"POST " + am.ContinueContentPath:       packages.PackagesWrite, // Cho bản bị giữ đi tiếp; đòi Origin và CSRF.
 	"POST " + am.DropContentPath:           packages.PackagesWrite, // Bỏ bản đang thử; đòi Origin và CSRF.
+	"POST " + am.PauseContentPath:          packages.PackagesWrite, // Tạm dừng; đòi Origin và CSRF.
+	"POST " + am.ResumeContentPath:         packages.PackagesWrite, // Chạy tiếp bản đang tạm dừng; đòi Origin và CSRF.
+	"POST " + am.ReturnContentPath:         packages.PackagesWrite, // Quay lại bản trước; đòi Origin và CSRF.
 	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng và gỡ còn đòi phạm vi toàn
 	// bộ nhóm.
 	"GET " + rules.RulePackagesPath:       packages.PackagesRead,  // Các gói đang giữ, và gói nào đang dùng.

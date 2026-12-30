@@ -13,6 +13,7 @@ import {
   rolloutSchema, versionStateText, type ContentRelease, type ContentRollout, type LoadFilter,
 } from "./content-contracts";
 import { ContinueDialog, DropDialog, HeldBanner } from "./content-held";
+import { OperateButtons, ReturnDialog } from "./content-operate";
 import { TrialDialog } from "./content-trial-dialog";
 import { ContentHistoryDialog } from "./content-history";
 import { packageUsesText, uploadPackageText, type StoredPackage } from "./contracts";
@@ -29,9 +30,10 @@ function rolloutInterval(rollout: ContentRollout | undefined): number {
 }
 
 // Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), lịch sử của một phiên bản (kèm lần và bộ lọc Máy mở sẵn),
-// chọn nhóm thử, hoặc một trong hai nút của bản bị giữ.
+// chọn nhóm thử, một trong hai nút của bản bị giữ, hoặc Quay lại bản trước.
 type Open = { kind: "release"; version: string; now: boolean } | { kind: "history"; version: string; machines?: { releaseID: string; filter: LoadFilter } }
-  | { kind: "trial" } | { kind: "continue" } | { kind: "drop" } | null;
+  | { kind: "trial" } | { kind: "continue" } | { kind: "drop" }
+  | { kind: "return" } | null;
 
 // Tên đầy đủ của một bản bộ nhận diện, như cột Tên của bảng.
 const contentName = (version: string) => uploadPackageText({ kind: "content", name: "", version });
@@ -103,6 +105,7 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
     {data?.trial?.held_at && <HeldBanner trial={data.trial} canWrite={canWrite}
       onMachines={(filter) => showMachines(data.trial!, filter)} onContinue={() => setOpen({ kind: "continue" })}
       onDrop={() => setOpen({ kind: "drop" })} onReleaseNow={() => setOpen({ kind: "release", version: data.trial!.version, now: true })} />}
+    {data && canWrite && <OperateButtons rollout={data} reload={() => rollout.refetch()} onDone={onDone} onReturn={() => setOpen({ kind: "return" })} />}
     {data && canWrite && <div>
       <Button variant="outline" onClick={() => setOpen({ kind: "trial" })}>{data.trial_group ? "Đổi nhóm thử" : "Chọn nhóm thử"}</Button>
     </div>}
@@ -121,6 +124,8 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
     {open?.kind === "continue" && data?.trial && <ContinueDialog rollout={data} reload={reload} onDone={decided} onClose={() => setOpen(null)}
       onMachines={(filter) => showMachines(data.trial!, filter)} />}
     {open?.kind === "drop" && data?.trial && <DropDialog rollout={data} reload={reload} onDone={decided} onClose={() => setOpen(null)} />}
+    {open?.kind === "return" && data?.released && data.previous && <ReturnDialog rollout={data} reload={reload} onDone={decided}
+      onClose={() => setOpen(null)} onQuarantined={() => showMachines(data.released!, "quarantined")} />}
     {open?.kind === "release" && data && <ReleaseDialog version={open.version} now={open.now} rollout={data} history={history}
       reload={async () => { await Promise.all([rollout.refetch(), releases.refetch()]); }}
       onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); onDone(message); }} />}
