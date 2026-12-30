@@ -355,6 +355,7 @@ message OpenSessionResponse {
   bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
   bool policy_waiting = 5; // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
   bool accepts_upgrade_report = 6; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không nâng cấp.
+  bool accepts_content_load = 7; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không đổi bộ nhận diện.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -679,6 +680,19 @@ message Machine {
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
   MachineUpgrade upgrade = 12; // Vắng khi nhóm không có đích (06.21).
+  MachineContent content = 13; // Vắng khi Máy chỉ còn lịch sử (06.20 mục 28).
+}
+
+// Bộ nhận diện của một Máy.
+message MachineContent {
+  string version = 1; // Bản đang chạy theo Status gần nhất; rỗng khi chưa có hoặc chưa biết.
+  string state = 2; // none, current, ahead, behind, withdrawn, failed, unsupported hoặc unknown (mục 28).
+  string expected = 3; // Bản để so; rỗng khi chưa phát hành bản nào.
+  string failure = 4; // Như ContentLoad.failure, của bản đang giao cho Máy; rỗng khi không lỗi.
+  string detail = 5; // Lời của Agent, đã làm sạch.
+  bool overdue = 6; // Quá 3 ngày chưa lên bản để so: Máy không đạt (Q24).
+  bool in_trial = 7; // Máy đang được giao bản đang thử.
+  google.protobuf.Timestamp reported_at = 8; // Giờ nhận Status gần nhất; vắng khi chưa có.
 }
 
 // Việc nâng cấp của một Máy.
@@ -799,6 +813,7 @@ message ListMachinesRequest {
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
   string upgrade_state = 10; // Lọc theo MachineUpgrade.state; rỗng là không lọc.
+  string content_state = 11; // Lọc theo MachineContent.state; rỗng là không lọc.
 }
 
 message ListMachinesResponse {

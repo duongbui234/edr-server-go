@@ -1992,7 +1992,9 @@ Thêm vào `agent_management.proto`:
   bool accepts_content_load = 7; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không đổi bộ nhận diện.
 ```
 
-Tệp mới `agent_content.proto`:
+#### Tệp mới `agent_content.proto`
+
+Hợp đồng chỉ giữ lời gọi đã có mã. Khối này là phần ticket 16 làm:
 
 ```proto
 // 06.20 mục 20 trở đi: phát hành bộ nhận diện mã độc.
@@ -2021,20 +2023,6 @@ service AgentContentService {
   rpc StartContentRelease(StartContentReleaseRequest) returns (StartContentReleaseResponse);
   // Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
   rpc ReleaseContentNow(ReleaseContentNowRequest) returns (ReleaseContentNowResponse);
-  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
-  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
-  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
-  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
-  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
-  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
-  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
-  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
-  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp. Lỗi: INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi
-  // không có nhóm.
-  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
 }
 
 message RequestContentLoadRequest {
@@ -2169,6 +2157,28 @@ message ReleaseContentNowRequest {
 message ReleaseContentNowResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
+```
+
+Phần chưa làm. Chép lên khối trên khi ticket làm tới: `SetContentTrial` ở ticket 17; `ContinueContentTrial` và `DropContentTrial` ở ticket 18; `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
+
+```proto
+// Thêm vào service AgentContentService:
+  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
+  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
+  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
+  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
+  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
+  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
+  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
+  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
+  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp. Lỗi: INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi
+  // không có nhóm.
+  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+
+// Các khai báo mới:
 
 message PauseContentReleaseRequest {
   AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
