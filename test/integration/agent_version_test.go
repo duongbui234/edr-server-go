@@ -213,7 +213,8 @@ func TestAgentVersionFollowsTheTree(t *testing.T) {
 	require.True(t, l.decidedAt(c).After(before), "%v phải sau %v", l.decidedAt(c), before)
 
 	// Đồng hồ PostgreSQL vừa lùi: quyết định mới vẫn không được cũ hơn quyết định trước.
-	l.exec(`UPDATE agent_group_version_target SET decided_at = date_trunc('milliseconds', now()) + interval '1 hour' WHERE group_id = $1`, c)
+	// Lùi trong 5 phút; xa hơn thì mốc bị coi là sai và được kéo về (06.21 mục 10, "Đồng hồ").
+	l.exec(`UPDATE agent_group_version_target SET decided_at = date_trunc('milliseconds', now()) + interval '3 minutes' WHERE group_id = $1`, c)
 	ahead := l.decidedAt(c)
 	l.saveTarget(c, toVersion("1.2.0"))
 	require.Equal(t, ahead.Add(time.Millisecond), l.decidedAt(c).In(ahead.Location()))
@@ -330,7 +331,7 @@ func TestOtherSavesLeaveTheTargetAlone(t *testing.T) {
 	l.publish("1.1.0")
 	group := l.group("Kế toán", "")
 	l.saveTarget(group, lockedTo(toVersion("1.1.0")))
-	// Ticket 14 mới ghi dấu xác nhận; ghi thẳng để kiểm các lần lưu khác không xoá nó.
+	// Ghi thẳng dấu, để bài này chỉ kiểm việc các lần lưu khác không xoá nó.
 	l.exec(`UPDATE agent_group_version_target SET downgrade_confirmed_at = decided_at, downgrade_content = '\x2801' WHERE group_id = $1`, group)
 	row := func() string {
 		var out string
