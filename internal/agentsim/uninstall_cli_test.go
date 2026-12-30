@@ -1,6 +1,7 @@
 package agentsim
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
@@ -170,12 +171,14 @@ func TestSessionCommandYieldsToUninstall(t *testing.T) {
 		done <- err
 	}()
 	lines := make(chan string, 1)
-	first := make([]byte, 256)
-	n, err := stdout.Read(first)
-	require.NoError(t, err)
-	require.Contains(t, string(first[:n]), "session agent_id="+c.agentID)
+	output := bufio.NewReader(stdout)
+	for _, want := range []string{"program version=1.0.0 slot=a", "session agent_id=" + c.agentID} {
+		line, err := output.ReadString('\n')
+		require.NoError(t, err)
+		require.Contains(t, line, want)
+	}
 	go func() {
-		rest, _ := io.ReadAll(stdout)
+		rest, _ := io.ReadAll(output)
 		lines <- string(rest)
 	}()
 

@@ -1,16 +1,30 @@
-// 06.21: phiên bản Agent đích. Bản gốc ở 06.21 mục 12.3; phần theo dõi tiến độ, tự ngừng và thử lại chưa có ở đây.
+// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng, thử lại và khoá sau khôi phục chưa có ở đây.
 // Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "edr/lab/uplink/v1/uplink.proto";
 import "google/protobuf/timestamp.proto";
 
-// Chỉ cho API Gateway.
+// ReportUpgrade chỉ cho Agent Gateway; phần còn lại chỉ cho API Gateway.
 service AgentUpgradeService {
+  // Ghi một báo cáo của Agent và trả lời được đi tiếp hay không (mục 7.2). Lỗi: như ReportPolicy.
+  rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
   // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
   rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+}
+
+message ReportUpgradeRequest {
+  string gateway_instance_id = 1; // Như ReportPolicyRequest.
+  SessionRef session = 2; // Phiên đã nhận UpgradeReport.
+  edr.lab.uplink.v1.UpgradeStatus status = 3; // Chép nguyên từ UpgradeReport.
+}
+
+message ReportUpgradeResponse {
+  bool proceed = 1; // Chép vào UpgradeAck.
 }
 
 message ListAgentVersionsRequest {

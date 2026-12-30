@@ -90,6 +90,8 @@ message Hello {
   // Phiên bản mã gỡ cao nhất Agent biết kiểm, 0 hoặc vắng là chưa biết (LLD 9.7 mục 8.1). Khai từ 1 thì Agent cũng nhận
   // được bí mật mã gỡ mới giữa phiên và tin UninstallSecretSession trong GatewayFrame.
   uint32 uninstall_code_version = 12;
+  // Lần nâng cấp gần nhất chưa kết thúc tốt đẹp mà Agent còn nhớ; vắng là không có (06.21 mục 7.3).
+  UpgradeStatus upgrade = 13;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -108,6 +110,8 @@ message HelloResult {
   // Gateway này nhận UninstallEvent trên luồng SCAN và trả lời mọi báo cáo về bí mật mã gỡ. Vắng thì Agent gỡ mà không
   // báo (LLD 9.7 mục 8.1).
   bool accepts_uninstall_event = 6;
+  // Server trả lời được UpgradeReport trong phiên này. Vắng thì Agent không gửi và không bắt đầu nâng cấp (06.21 mục 7.1).
+  bool accepts_upgrade_report = 7;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -283,9 +287,11 @@ message AgentFrame {
     UninstallSecretReport uninstall_secret_report = 5;
     // Trả lời một PolicyUpdate, chỉ trên chính stream đã nhận nó.
     PolicyReport policy_report = 10;
+    // Hỏi hoặc báo về việc nâng cấp. Chỉ gửi khi HelloResult.accepts_upgrade_report.
+    UpgradeReport upgrade_report = 11;
   }
-  // 11–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
-  reserved 11 to 19;
+  // 12–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 12 to 19;
 }
 
 // Frame từ Gateway xuống agent trong Connect.
@@ -309,10 +315,11 @@ message GatewayFrame {
     // Trạng thái bí mật mã gỡ sau một báo cáo của Agent hoặc sau khi hỏi lại. Chỉ gửi cho phiên khai
     // uninstall_code_version từ 1: Agent bản cũ gặp frame này thì ngừng gửi (LLD 9.7 mục 6.2).
     UninstallSecretSession uninstall_secret_session = 12;
+    // Trả lời một UpgradeReport của chính stream này.
+    UpgradeAck upgrade_ack = 13;
   }
-  // 13–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
-  // (PackageNotice, thông báo thu hồi).
-  reserved 13 to 19;
+  // 14–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 14 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -786,4 +793,44 @@ message AgentVersionV1 {
   int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
   int64 downgrade_confirmed_at_unix_ms = 5; // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
   int64 retry_at_unix_ms = 6; // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
+}
+
+// Agent đang ở đâu trong một lần nâng cấp.
+enum UpgradeState {
+  UPGRADE_STATE_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua.
+  UPGRADE_STATE_WAITING = 1; // Vừa bỏ việc đang làm, chờ nội dung mới.
+  UPGRADE_STATE_DOWNLOADING = 2; // Xin tải, hoặc đang tải.
+  UPGRADE_STATE_RESTARTING = 3; // Đã kiểm xong gói, xin cài vào ngăn trống rồi khởi động lại.
+  UPGRADE_STATE_FAILED = 4; // Đã bỏ phiên bản này; failure nói vì sao.
+  UPGRADE_STATE_HELD = 5; // Đích thấp hơn bản đang chạy mà không có dấu xác nhận dùng được.
+}
+
+// Vì sao Agent bỏ một phiên bản. Lỗi mạng không nằm ở đây: Agent tự thử lại.
+enum UpgradeFailure {
+  UPGRADE_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  UPGRADE_FAILURE_PACKAGE_INVALID = 1; // Sai chữ ký số, sai mã băm hoặc không khớp manifest_sha256.
+  UPGRADE_FAILURE_STORAGE = 2; // Hết chỗ hoặc không ghi được đĩa.
+  UPGRADE_FAILURE_INSTALL = 3; // Không cài được vào ngăn trống.
+  UPGRADE_FAILURE_START = 4; // Bản mới không chạy tốt, đã quay về bản cũ.
+}
+
+// Một lần nâng cấp, như Agent thấy.
+message UpgradeStatus {
+  string version = 1; // Phiên bản đang nói tới, chép từ AgentVersionV1.
+  UpgradeState state = 2; // Đang ở bước nào.
+  UpgradeFailure failure = 3; // Chỉ có khi state là FAILED.
+  bytes detail = 4; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Kiểu bytes: một chuỗi sai UTF-8 làm Gateway không đọc được cả Hello, và Máy không mở phiên được nữa.
+  int64 retry_at_unix_ms = 5; // Chép từ AgentVersionV1 của lần này, để server nhận ra báo cáo cũ.
+}
+
+// Agent hỏi hoặc báo. Mỗi lúc chỉ có một tin chờ trả lời.
+message UpgradeReport {
+  uint32 seq = 1; // Agent đếm từ 1 trong mỗi stream.
+  UpgradeStatus status = 2; // Việc Agent muốn làm hoặc vừa làm.
+}
+
+// Server đã ghi báo cáo. Vắng tin này thì Agent coi như chưa được phép.
+message UpgradeAck {
+  uint32 seq = 1; // Chép từ UpgradeReport đang trả lời.
+  bool proceed = 2; // true: được làm bước vừa xin. Luôn false với WAITING, FAILED và HELD.
 }

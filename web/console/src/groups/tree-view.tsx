@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { groupMachinesPath } from "./machine-links";
+import { groupMachinesPath, groupUpgradesPath } from "./machine-links";
 import { policyIcons } from "./policy-icons";
 import { upgradeTotal } from "./text";
 import { ancestors, nestRows, type TreeBranch, type TreeRow } from "./tree";
@@ -51,11 +51,10 @@ export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedI
               <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(policy.failed)} lỗi{suffix}</Link>}
             {policy.slow > 0 && <Link to={groupMachinesPath(node.group_id, "slow")} className={countClass}>
               <policyIcons.slow aria-hidden="true" className="size-3.5 text-amber-600" />{number.format(policy.slow)} chậm{suffix}</Link>}
-            {/* Chữ thường, chưa dẫn đi đâu: trang Máy chưa lọc được theo trạng thái nâng cấp. */}
             {upgrade && <span className={`${countClass} text-muted-foreground hover:no-underline`}>
               {number.format(upgrade.on_target)}/{number.format(upgradeTotal(upgrade))} đã lên{suffix}</span>}
-            {upgrade && upgrade.failed > 0 && <span className={`${countClass} text-destructive hover:no-underline`}>
-              <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(upgrade.failed)} lỗi nâng cấp{suffix}</span>}
+            {upgrade && upgrade.failed > 0 && <Link to={groupUpgradesPath(node.group_id, "failed")} className={`${countClass} text-destructive`}>
+              <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(upgrade.failed)} lỗi nâng cấp{suffix}</Link>}
             <Link to={groupMachinesPath(node.group_id)} className={`${countClass} text-muted-foreground`}>{number.format(machines)} Máy{suffix}</Link>
           </span>
         </div>

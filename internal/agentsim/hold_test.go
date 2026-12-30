@@ -586,9 +586,12 @@ func TestSessionCommandReportsThenHolds(t *testing.T) {
 	stdout, printed := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- Main(ctx, []string{cmdSession}, printed) }()
-	line, err := bufio.NewReader(stdout).ReadString('\n')
-	require.NoError(t, err)
-	require.Regexp(t, `^session agent_id=[0-9a-f-]{36} acked=3 acked_seq=3\n$`, line)
+	lines := bufio.NewReader(stdout)
+	for _, want := range []string{`^program version=1\.0\.0 slot=a trial=false\n$`, `^session agent_id=[0-9a-f-]{36} acked=3 acked_seq=3\n$`} {
+		line, err := lines.ReadString('\n')
+		require.NoError(t, err)
+		require.Regexp(t, want, line)
+	}
 	require.Empty(t, done, "in xong vẫn giữ phiên")
 
 	stop()

@@ -13,7 +13,7 @@ import { Input } from "../components/ui/input";
 import { impactSchema, type GroupNode, type GroupTree } from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
 import { groupMachinesPath } from "./machine-links";
-import { groupErrorMessage, remainingInGroup, type Remaining } from "./text";
+import { groupErrorMessage, moveImpactText, remainingInGroup, type Remaining } from "./text";
 import { moveTargets, type TreeRow } from "./tree";
 
 // Các hộp thoại đổi cây nhóm (LLD 9.3 mục 22, 26): tạo nhóm con, đổi tên, dời, xoá.
@@ -193,7 +193,7 @@ export function MoveGroupDialog({ group, rows, onReload, onDone, onClose }: {
       setTarget(null);
       setRefusal(problem);
     };
-    return <ImpactDialog key="confirm" title={`Dời ${group.name} vào dưới ${target.name}?`} submit="Dời nhóm" onRefused={refused} onClose={onClose}
+    return <ImpactDialog key="confirm" title={`Dời ${group.name} vào dưới ${target.name}?`} submit="Dời nhóm" summary={moveImpactText} onRefused={refused} onClose={onClose}
       send={async (options, signal) => movedSchema.parse(await request<unknown>(`/agent-groups/${group.group_id}/move`, {
         method: "POST", body: { new_parent_id: target.group_id, expected_revision: seen.revision, ...options }, signal,
       }))}

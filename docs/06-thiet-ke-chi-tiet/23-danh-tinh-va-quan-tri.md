@@ -154,6 +154,8 @@
 
 **Thay đổi 30/12/2026** Ticket 09 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán)): thêm tuyến `GET /agent-versions` với `packages.read`; các tuyến xem, lưu và quay về policy nhận và trả thêm phiên bản Agent đích, vẫn với `policies.read` và `policies.write`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến lỗi theo phiên bản, cho chạy tiếp, thử lại và mở khoá (ticket 12, 13); tên hành động của dashboard và báo cáo.
 
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4](21-nang-cap-agent.md#124-rest-của-api-gateway)): `GET /machines` và `GET /machines/{machine_id}` trả thêm `upgrade`, danh sách lọc được theo `upgrade_state`; dời nhóm trả thêm `impact.upgrade`. Quyền không đổi. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp. Chưa sửa theo: các tuyến mà dòng của ticket 09 để lại cho ticket 12 và 13; tên hành động của dashboard và báo cáo.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1149,6 +1151,7 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `POST /package-uploads/{upload_id}/cancel` | `packages.write` | Huỷ lượt đang nhận, của bất kỳ ai. Không huỷ được khi server đã bắt đầu kiểm. |
 | `DELETE /packages/{package_id}` | `packages.write` | Xoá gói Agent hoặc bộ nhận diện khi Agent Management xác nhận không ai dùng. 204 khi đã xoá, 202 `{"state":"removing"}` khi Agent Management chưa trả lời trong 5 giây; server tự làm nốt. |
 | `GET /agent-versions` | `packages.read` | Các phiên bản Agent có trong kho hoặc đang ngừng, để chọn đích cho nhóm. Tối đa 10 bản trong kho. Không nhận tham số nào. |
+| `GET /machines`, `GET /machines/{machine_id}` | `machines.read` | Thêm `upgrade`: trạng thái nâng cấp Agent, phiên bản đích, lý do lỗi; `null` khi nhóm không có đích. Danh sách thêm tham số `upgrade_state`. |
 | `GET /rule-packages` | `packages.read` | Gói luật mà Detection engine đang giữ: chờ xem trước, bị từ chối kèm các luật sai, đang dùng. Không nhận tham số nào. |
 | `GET /rule-packages/{package_id}/preview` | `packages.read` | Luật nào thêm, đổi, bỏ, luật nào hết chỗ, và `preview_token` để áp dụng đúng bản đã xem. Không ghi gì. Mỗi người một lượt một lúc, lượt thứ hai nhận 429. |
 | `POST /rule-packages/{package_id}/apply` | `packages.write` | Áp dụng bản đã xem trước, thân `{preview_token}`. Tất cả hoặc không gì cả. Luật đã đổi từ lúc xem thì 409 và phải xem lại. Mã lỗi ở [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán). |

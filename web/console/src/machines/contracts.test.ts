@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { awaitsPolicy, machineHostname, policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels } from "./contracts";
+import {
+  awaitsPolicy, machineHostname, machineListSchema, policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels,
+  upgradeBlockedText, upgradeFailureText, upgradeStateLabels,
+} from "./contracts";
 
 describe("nhãn chung của Máy", () => {
   // Spec câu chuyện 16 và 06.1 khối StatusV1: tên trống hoặc toàn khoảng trắng hiển thị "Chưa biết".
@@ -50,5 +53,45 @@ describe("policy của Máy", () => {
 
   it("lần quét gần nhất có nguồn theo lịch", () => {
     expect(scanSourceLabels.schedule).toBe("Theo lịch");
+  });
+});
+
+// 06.21 mục 5.2, 15 và ca 34.
+describe("nâng cấp Agent của Máy", () => {
+  const machine = {
+    machine_id: "a7fc72bc-b9eb-42f1-85f5-b8d532b2549a", identity_status: "verified", hostname: "KT-05", group_id: "e0b8d3dd-70af-43d1-a947-2e649ff431fa",
+    agent_id: "7dcff4ce-88bf-463e-8482-e9bf56ed7af1", agent_version: "1.0.0", connection: "online", lifecycle: "active", last_seen_at: null,
+    policy_state: "applied", policy_slow: false,
+  };
+  const upgrade = {
+    state: "waiting", target: "1.1.0", reason: null, detail: null, blocked: null, changed_at: null, retryable: false, downgrade_confirmed_at: null,
+  };
+  const read = (extra: object) => machineListSchema.parse({ items: [{ ...machine, ...extra }], next_cursor: null }).items[0]!.upgrade;
+
+  it("gọi đúng tên bảy trạng thái", () => {
+    expect(upgradeStateLabels).toEqual({
+      on_target: "Đã lên", waiting: "Đang chờ", downloading: "Đang tải", restarting: "Chờ khởi động lại", failed: "Lỗi", higher: "Cao hơn đích",
+      unsupported: "Agent chưa hỗ trợ",
+    });
+    for (const state of Object.keys(upgradeStateLabels)) expect(read({ upgrade: { ...upgrade, state } })?.state).toBe(state);
+  });
+
+  it("đọc được Máy không có đích và phản hồi của API Gateway bản cũ", () => {
+    expect(read({ upgrade: null })).toBeNull();
+    expect(read({})).toBeNull();
+  });
+
+  it("đổi mã lý do thành câu, mã lạ thì hiện nguyên", () => {
+    expect(["package_invalid", "storage", "install_failed", "start_failed", "silent", "other", "la"].map(upgradeFailureText)).toEqual([
+      "Gói không qua được kiểm tra trên Máy", "Máy hết chỗ hoặc không ghi được đĩa", "Không cài được bản mới; bản cũ vẫn chạy",
+      "Bản mới không chạy được, đã quay về bản cũ", "Quá 30 phút mà không nối lại sau khi khởi động lại",
+      "Máy không giữ được bản vừa cài, hoặc Agent báo một lỗi mà server chưa biết", "la",
+    ]);
+  });
+
+  it("nói vì sao server chưa cho cài", () => {
+    expect(["halted", "package_missing", "restore_locked", "la"].map(upgradeBlockedText)).toEqual([
+      "Phiên bản đang ngừng", "Gói không còn trong kho", "Đang khoá sau khi khôi phục database", "la",
+    ]);
   });
 });

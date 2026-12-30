@@ -136,6 +136,9 @@ type PackageRequest struct {
 	// đây và đúng mã băm thì không tải lại, nên phía gọi chép trước được các tệp không đổi
 	// từ bản cũ (06.20 mục 4.3 bước 4).
 	Dir string
+	// Admit: gọi khi package.manifest đã đúng mà chưa tải tệp nào, với số byte còn phải tải. Lỗi của nó dừng lần tải và được
+	// trả nguyên. Việc tự nâng cấp đo chỗ trống ở đây; nil thì tải luôn.
+	Admit func(missing int64, manifest packagecontract.Manifest) error
 }
 
 // FetchedPackage là kết quả tải gói.
@@ -170,6 +173,7 @@ type FetchedPackage struct {
 //   - ErrPackageNotFound: Gateway trả 404.
 //   - *PackageUnavailableError: mạng đứt, Gateway bận hay lỗi 5xx; gọi lại được.
 //   - ErrCertRevoked: chứng chỉ đã bị thu hồi, Agent dừng hẳn.
+//   - lỗi của req.Admit; chưa tệp nào được tải.
 //   - lỗi khác: cấu hình sai, đĩa lỗi, hay Gateway trả một mã ngoài hợp đồng.
 func FetchPackage(ctx context.Context, cfg Config, id Identity, req PackageRequest) (FetchedPackage, error) {
 	if !slices.Contains(packagecontract.ServedKinds(), req.Kind) {
@@ -226,6 +230,15 @@ func (p *packageFetch) run(ctx context.Context) error {
 	if err := p.remove(packagecontract.ManifestFileName); err != nil {
 		return err
 	}
+	if p.req.Admit != nil {
+		missing, err := p.missing(pkg.Manifest)
+		if err == nil {
+			err = p.req.Admit(missing, pkg.Manifest)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	for _, file := range pkg.Manifest.Files {
 		if err := p.fetchFile(ctx, file); err != nil {
 			return err
@@ -237,6 +250,25 @@ func (p *packageFetch) run(ctx context.Context) error {
 		return err
 	}
 	return p.rename(partial, packagecontract.ManifestFileName)
+}
+
+// missing đếm số byte nội dung chưa có trên đĩa, theo cỡ tệp chứ không theo mã băm: chỉ để đo chỗ trống. Trả lỗi của đĩa.
+func (p *packageFetch) missing(manifest packagecontract.Manifest) (int64, error) {
+	var total int64
+	for _, file := range manifest.Files {
+		var have int64
+		for _, name := range []string{file.Name, PartialFile(file.Name)} { // Đã đủ, hoặc đang tải dở.
+			info, err := p.root.Lstat(name)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return 0, fmt.Errorf("xem tệp đã tải: %w", err)
+			}
+			if err == nil {
+				have = max(have, info.Size())
+			}
+		}
+		total += max(0, file.Size-have)
+	}
+	return total, nil
 }
 
 // fetchManifest tải và kiểm package.manifest (mục 4.3 bước 1 và 2). Sai thì tải lại đúng

@@ -15,7 +15,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 )
 
-// main chạy lệnh con; lỗi in ra stderr và thoát mã 1.
+// main chạy lệnh con; lỗi in ra stderr và thoát với mã của agentsim.ExitCode.
 func main() {
 	// Ctrl+C hay docker stop huỷ lời gọi đang chờ thay vì treo.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -23,6 +23,6 @@ func main() {
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "edr-agent-sim:", err)
-		os.Exit(1)
+		os.Exit(agentsim.ExitCode(err))
 	}
 }

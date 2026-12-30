@@ -60,8 +60,8 @@ func (s *policyService) RenameAgentGroup(ctx context.Context, req *am.RenameAgen
 }
 
 // MoveAgentGroup dời cả nhánh sang nhóm cha mới, tính lại policy đích của nhánh như lúc lưu policy (LLD
-// 9.3 mục 22.2). dry_run thì chỉ trả ảnh hưởng. Đã nằm đúng chỗ thì thành công mà không ghi gì. Dời không
-// đổi ai được xem gì (Đ13).
+// 9.3 mục 22.2). dry_run thì chỉ trả ảnh hưởng, gồm số Máy sẽ nâng cấp khi chỗ mới có đích khác (06.21 mục 6.2). Đã nằm
+// đúng chỗ thì thành công mà không ghi gì. Dời không đổi ai được xem gì (Đ13).
 //
 // Thêm lỗi FAILED_PRECONDITION: GROUP_CYCLE khi nhóm cha mới nằm trong chính nhánh; GROUP_TOO_DEEP khi
 // nhánh sau khi dời quá 5 tầng; POLICY_TOO_MANY_ENTRIES, POLICY_TOO_LARGE khi chỗ mới làm vượt trần, như overLimit;
@@ -97,7 +97,11 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 			if err != nil {
 				return err
 			}
-			if out.Impact, err = plan.impact(ctx, tx); err != nil || editor.dryRun {
+			if out.Impact, err = plan.impact(ctx, tx); err != nil {
+				return err
+			}
+			// Nhánh vừa rơi vào dưới một đích khác thì Máy trong đó tự nâng cấp, nên người dời phải thấy số Máy trước.
+			if out.Impact.Upgrade, err = plan.movedUpgradeImpact(ctx, tx); err != nil || editor.dryRun {
 				return err
 			}
 			if err := plan.confirmed(req.GetConfirmedLosses()); err != nil {
@@ -109,9 +113,13 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 			if err := plan.write(ctx, tx, nil, contract.PolicyOriginGroupMove, editor.by, s.jitter); err != nil {
 				return err
 			}
-			if err := writeTreeAudit(ctx, tx, s.audit, editor.event, treeAuditDetails{
+			details := treeAuditDetails{
 				ParentBefore: before.String(), ParentAfter: parent.String(), Groups: &out.Impact.Groups, Machines: &out.Impact.Machines,
-			}); err != nil {
+			}
+			if up := out.Impact.Upgrade; up != nil {
+				details.UpgradeMachines, details.DowngradeMachines = &up.Upgrade, &up.Downgrade
+			}
+			if err := writeTreeAudit(ctx, tx, s.audit, editor.event, details); err != nil {
 				return err
 			}
 			if err := s.auditLosses(ctx, tx, editor.event, plan.losses); err != nil {

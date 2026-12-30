@@ -114,6 +114,10 @@ message OpenSessionRequest {
   // Chép từ Hello. Vắng là Gateway bản cũ: Agent Management giữ giá trị đang lưu. Có mặt và bằng 0 là Agent không biết kiểm
   // mã gỡ: ghi đè, để không cấp mã mà nó không hiểu (LLD 9.7 mục 8.2).
   optional uint32 uninstall_code_version = 13;
+  edr.lab.uplink.v1.UpgradeStatus upgrade = 14; // Chép từ Hello.upgrade; vắng khi Agent không khai.
+  // Gateway luôn đặt true: nó có chép Hello.upgrade, nên vắng upgrade nghĩa là Agent không khai. Gateway bản cũ để false
+  // (06.21 mục 7.3).
+  bool reads_upgrade = 15;
 }
 
 // Kết quả mở phiên.
@@ -129,6 +133,7 @@ message OpenSessionResponse {
   repeated edr.lab.uplink.v1.Cursor received = 3;
   bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
   bool policy_waiting = 5; // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
+  bool accepts_upgrade_report = 6; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không nâng cấp.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:

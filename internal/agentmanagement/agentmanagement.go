@@ -236,6 +236,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	upgradeMetrics, err := NewUpgradeMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	quarantineMetrics, err := NewQuarantineMetrics(rt.Metrics)
 	if err != nil {
 		return err
@@ -295,6 +299,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		CommandMetrics:       commandMetrics,    // Cùng bộ số đo với các consumer.
 		PolicyNotices:        policyNotices,     // Vòng phát chạy cùng các worker dưới đây.
 		PolicyMetrics:        policyMetrics,     // Cùng bộ số đo với vòng đếm Máy.
+		UpgradeMetrics:       upgradeMetrics,    // Kết quả nâng cấp và báo cáo sai khuôn.
 	})
 	defer srv.Stop()
 	serveErr := make(chan error, 1)

@@ -281,17 +281,6 @@ const agentVersionJoin = `
 			|| COALESCE(vu.retry_content, ''::bytea) END AS content
 	) AS vw`
 
-// Trạng thái nâng cấp của một Máy (06.21 mục 5.2).
-const (
-	upgradeOnTarget    = "on_target"   // Bản đang chạy bằng đích.
-	upgradeWaiting     = "waiting"     // Đang chờ.
-	upgradeDownloading = "downloading" // Đang tải (ticket 10).
-	upgradeRestarting  = "restarting"  // Chờ khởi động lại (ticket 10).
-	upgradeFailed      = "failed"      // Lỗi (ticket 10).
-	upgradeHigher      = "higher"      // Đang chạy bản cao hơn đích, chưa được xác nhận hạ.
-	upgradeUnsupported = "unsupported" // Đã mở phiên mà Agent chưa khai mục phiên bản đích.
-)
-
 // upgradeFacts nối vào bản cài a ba thứ cần để so nó với một đích: phiên hiện hành (vs), báo cáo của Agent về mục
 // phiên bản đích (vp), và vv.running là bản đang chạy dạng ba số (NULL khi Agent khai chữ lạ). sp.supported: Agent khai
 // mục này và bản đang chạy so được; khai mục mà bản không phải ba số thì coi như chưa hỗ trợ (06.21 mục 4.3).
@@ -316,7 +305,7 @@ const upgradeStateJoin = agentVersionJoin + upgradeFacts + `
 		ELSE 'waiting' END AS state) AS up`
 
 // upgradeImpact đếm Máy hiện hành của các nhóm nhận đích từ nhóm saved sau thay đổi (06.21 mục 6.2): chính nó và các
-// nhóm bên dưới không tự đặt riêng. Dùng được cả ở bản xem trước, khi dòng đích mới chưa được ghi.
+// nhóm bên dưới không tự đặt riêng.
 //
 // Tham số:
 //   - db:    ảnh chụp hoặc giao dịch đang sửa cây.
@@ -332,23 +321,48 @@ func (p policyPlan) upgradeImpact(ctx context.Context, db treeReader, saved uuid
 			groups = append(groups, id)
 		}
 	}
-	target := p.versions[saved].target // Mọi nhóm trong danh sách cùng đích với nhóm đang lưu.
+	return p.countImpact(ctx, db, groups)
+}
+
+// movedUpgradeImpact như upgradeImpact, cho việc dời một nhánh: đếm ở mọi nhóm có đích đổi, và chúng có thể nhận các
+// đích khác nhau. Trả nil khi không nhóm nào đổi đích, để hộp xác nhận không nói tới việc nâng cấp.
+func (p policyPlan) movedUpgradeImpact(ctx context.Context, db treeReader) (*am.UpgradeImpact, error) {
+	var groups []uuid.UUID
+	for _, id := range p.tree.sortedIDs() {
+		if p.versions[id].target != p.tree[id].versionStored.target {
+			groups = append(groups, id)
+		}
+	}
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	return p.countImpact(ctx, db, groups)
+}
+
+// countImpact đếm Máy hiện hành của các nhóm trong groups theo đích mới của từng nhóm trong p. Dùng được cả ở bản xem
+// trước, khi dòng đích mới chưa được ghi. Trả lỗi database.
+func (p policyPlan) countImpact(ctx context.Context, db treeReader, groups []uuid.UUID) (*am.UpgradeImpact, error) {
+	targets := make([]string, len(groups)) // Cùng vị trí với groups; rỗng là nhóm không có đích.
+	for i, id := range groups {
+		targets[i] = p.versions[id].target
+	}
 	out := &am.UpgradeImpact{}
-	var size int64
 	if err := db.QueryRowContext(ctx, `
 		SELECT count(*),
 		       count(*) FILTER (WHERE vv.running = vg.target),
 		       count(*) FILTER (WHERE vg.target IS NOT NULL AND vv.running IS DISTINCT FROM vg.target AND vs.agent_id IS NOT NULL AND NOT sp.supported),
 		       count(*) FILTER (WHERE sp.supported AND vv.running < vg.target),
 		       count(*) FILTER (WHERE sp.supported AND vv.running > vg.target),
-		       COALESCE((SELECT total_bytes FROM package_catalog WHERE kind = 'agent' AND version = $2), 0)
-		FROM agent a`+upgradeFacts+`
-		CROSS JOIN LATERAL (SELECT string_to_array(NULLIF($2, ''), '.')::int[] AS target) AS vg
-		WHERE a.group_id = ANY($1::uuid[]) AND a.lifecycle IN ('active', 'lost')`,
-		uuidStrings(groups), target).Scan(&out.Machines, &out.OnTarget, &out.Unsupported, &out.Upgrade, &out.Downgrade, &size); err != nil {
+		       -- Máy sẽ hạ chỉ được tính vào lượng tải khi có xác nhận (ticket 14).
+		       COALESCE(sum(pc.total_bytes) FILTER (WHERE sp.supported AND vv.running < vg.target), 0)::bigint
+		FROM unnest($1::uuid[], $2::text[]) AS new(group_id, target)
+		JOIN agent a ON a.group_id = new.group_id AND a.lifecycle IN ('active', 'lost')
+		LEFT JOIN package_catalog pc ON pc.kind = 'agent' AND pc.version = new.target`+upgradeFacts+`
+		CROSS JOIN LATERAL (SELECT string_to_array(NULLIF(new.target, ''), '.')::int[] AS target) AS vg`,
+		uuidStrings(groups), targets).
+		Scan(&out.Machines, &out.OnTarget, &out.Unsupported, &out.Upgrade, &out.Downgrade, &out.DownloadBytes); err != nil {
 		return nil, fmt.Errorf("đếm Máy sẽ nâng cấp: %w", err)
 	}
-	out.DownloadBytes = size * int64(out.Upgrade) // Máy sẽ hạ chỉ được tính khi có xác nhận (ticket 14).
 	return out, nil
 }
 
@@ -384,19 +398,19 @@ func countUpgrades(ctx context.Context, tx *sql.Tx, scope adminScope, nodes map[
 			node.Upgrade = &am.UpgradeCounts{}
 		}
 		switch state {
-		case upgradeOnTarget:
+		case contract.UpgradeOnTarget:
 			node.Upgrade.OnTarget = count
-		case upgradeWaiting:
+		case contract.UpgradeWaiting:
 			node.Upgrade.Waiting = count
-		case upgradeDownloading:
+		case contract.UpgradeDownloading:
 			node.Upgrade.Downloading = count
-		case upgradeRestarting:
+		case contract.UpgradeRestarting:
 			node.Upgrade.Restarting = count
-		case upgradeFailed:
+		case contract.UpgradeFailed:
 			node.Upgrade.Failed = count
-		case upgradeHigher:
+		case contract.UpgradeHigher:
 			node.Upgrade.Higher = count
-		case upgradeUnsupported:
+		case contract.UpgradeUnsupported:
 			node.Upgrade.Unsupported = count
 		}
 	}
