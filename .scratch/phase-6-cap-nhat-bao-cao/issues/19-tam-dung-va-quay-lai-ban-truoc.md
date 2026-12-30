@@ -11,7 +11,7 @@
 - [ ] Trang nói rõ tệp bị cách ly nhầm không tự trả về, kèm đường tới trang Cách ly.
 - [ ] Khôi phục database về lúc bản phát hành còn cũ hơn: bộ nhận diện trên Máy không lùi theo.
 
-**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), đã duyệt (tự duyệt, 30/12/2026).** Phần của ticket này ở mục 38.
 
 - [ ] Tạm dừng bản đang phát hành: Máy chưa có nó nhận bản trước, nên Máy cài mới vẫn có bộ nhận diện.
 - [ ] Bản mới ra mọi Máy lúc bản đang phát hành bị tạm dừng: từ đó không Máy nào được giao lại bản bị dừng, kể cả khi tạm dừng bản mới hay bấm Quay lại (mục 26.5).

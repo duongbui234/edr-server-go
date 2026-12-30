@@ -12,7 +12,7 @@
 - [ ] Trang Máy ghi bản đang nạp, và lọc được Máy còn dùng bản cũ.
 - [ ] Bản đang phát hành và bản trước không xoá được. Bản không còn ai cần tự rời kho.
 
-**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), đã duyệt (tự duyệt, 30/12/2026).** Phần của ticket này ở mục 38.
 
 - [ ] Agent tải xong thì hỏi server ngay trước khi thay; không được trả lời thì giữ bản đang chạy (mục 24.4, 26.1).
 - [ ] Phía Agent là ba bảng: sổ (mục 24.1), thứ tự ưu tiên (mục 24.2), định nghĩa lần chết (mục 24.4). Thứ tự ưu tiên là một hàm thuần, test đi hết các dòng bằng dữ liệu (mục 24.5). Năm điều ở mục 20.4 luôn đúng.

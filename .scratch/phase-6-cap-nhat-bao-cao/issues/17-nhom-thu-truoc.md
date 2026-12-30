@@ -12,7 +12,7 @@
 - [ ] Phát hành ngay bắt buộc có lý do, lý do nằm trong kiểm toán.
 - [ ] Agent Management dừng qua lúc hết giờ thử: chạy lại thì chuyển đúng một lần.
 
-**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), đã duyệt (tự duyệt, 30/12/2026).** Phần của ticket này ở mục 38.
 
 - [ ] Bản mới chỉ tự ra khi có ít nhất một Máy thử khoẻ, và số Máy chưa ổn dưới 2 hoặc không quá 20% (Q39, mục 26.4). Chưa ổn là một trong năm điều ở mục đó, viết trong một câu lệnh duy nhất.
 - [ ] Cả nhóm thử sập một lần rồi tự bật lại, hay chết 23 phút trước khi hết giờ thử, thì bản không ra (ca 129, 131). Bản tốt mà vài Máy mất điện thì vẫn tự ra, muộn hơn (ca 130).

@@ -1,6 +1,6 @@
 # Agent hỏi trước khi nạp bộ nhận diện, và chỉ lùi theo lệnh rút
 
-Status: proposed (30/12/2026, cùng [LLD 06.20 mục 20 tới 40](../06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện))
+Status: accepted (tự duyệt, 30/12/2026, cùng [LLD 06.20 mục 20 tới 40](../06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện))
 
 Bộ nhận diện đi xuống qua đường policy ([ADR 0019](0019-ban-cap-nhat-di-qua-duong-policy.md)). Policy nói Máy phải dùng bản nào, nhưng không trả lời được hai câu:
 

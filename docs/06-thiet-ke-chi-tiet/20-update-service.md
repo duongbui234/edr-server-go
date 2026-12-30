@@ -2,9 +2,9 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: **bản nháp**, đã sửa theo review độc lập vòng 1 tới 4, chưa duyệt, chưa có mã |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2 |
-| Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
+| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), chưa có mã, làm theo mục 38 |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2. Mục 20 tới 40: v1.59, mục 9.6, 11.3, 12.2, 12.3, 16 |
+| Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** (người dùng, 30/12/2026): chia lại ticket. (1) Phần Agent tải gói tách khỏi ticket 04 thành ticket 37; ticket 06 và 07 cần thêm ticket 37. (2) Ba tiêu chí của ticket 22 chuyển sang ticket 23 và 24, ca kiểm thử chia theo. Sửa theo: mục 17, các ticket. Chưa sửa theo: không.
 
@@ -40,6 +40,8 @@
 
 **Thay đổi 30/12/2026** Sửa bản nháp mục 20 tới 40 theo review độc lập vòng 4 (8 dòng, 3 dòng chặn; bảng từng dòng ở mục 40). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Agent báo trong `Status` số lần chết của bản đang chạy; lớn hơn 0 thì Máy là chưa ổn (Đ44). Sửa theo: mục 24.4, 25.1, 26.2, 26.4, 32, 33. (2) 5 phút không có tin là chưa ổn, thay cho 30 phút; và mọi Máy phải báo đều 10 phút mới hết chưa ổn (Đ19, Đ32). Sửa theo: mục 20.3, 26.3, 26.4, 33, 34. (3) `command restored` không đụng tới dòng của từng Máy (Đ45). Sửa theo: mục 27.3. (4) Quên lệnh đó thì lúc khởi động Agent Management tự nhận ra bảng vừa được dựng lại (Đ46); hai kiểu khôi phục chưa nhận ra được là việc mở 9 và 10. Sửa theo: mục 27.3, 32, 35, 39. (5) Hạn nạp không tính lúc Máy ngủ; dấu dừng của Agent ghi từ lúc Windows báo sắp tắt, và tách khỏi sổ của bộ khởi động; tệp chừa chỗ để ghi sổ khi đĩa đầy; hàm thuần đủ năm việc (Đ22, Đ23, Đ41). Sửa theo: mục 24.1, 24.2, 24.4, 24.5. (6) Chạy tiếp và Cho đi tiếp kiểm đúng trạng thái ngay trong SQL. Sửa theo: mục 26.5, 27.1. (7) Mục 20.4 thành năm điều; thêm ca 129–139; sửa ca 79, 109, 118. Sửa theo: mục 20.4, 36, 38, ticket 16–19, 35, ADR 0023. Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt.
 
+**Thay đổi 30/12/2026** **Đã chốt** (tự duyệt, 30/12/2026): mục 20 tới 40, sau bốn vòng review độc lập; ticket 15. Chưa có mã. (1) Cả ba mươi bốn điểm Đ13–Đ46 theo đề xuất; không điểm nào làm khác điều người dùng đã chốt. Sửa theo: Trạng thái, mục 1, 8.1, 14, 16, 20, 20.2. (2) Dòng này giải quyết phần "Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt" của năm dòng trên, trừ những chỗ kể ở cuối dòng. Sửa theo: 04.3 v1.59, 06.1, 06.21, [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), `GLOSSARY.md`, [danh mục LLD](README.md), ticket 15–19 và 35. (3) Mục 37 ghi lại đúng mục của 04.3: thời hạn giữ ở 12.2, hai tin mới ở 12.3, việc sau khôi phục ở 9.6 và 16. Sửa theo: mục 37. (4) SQL và Protobuf chạy lại trên nhánh đã gộp ticket 10. Sửa theo: mục 40. Chưa sửa theo: các chỗ "cùng mã" ở mục 37 (khối proto của 06.1 và LLD 9.3, 06.19, 06.23, `scripts/proto-sync.sh`, `scripts/lab-restore.sh`, `AGENTS.md`), làm ở ticket 16–19; cột "Ghi ở" của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md), sửa lúc gộp vào `phase6/dot-1`.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -55,7 +57,7 @@ Xong phần này, người dùng làm được:
 **Ngoài phần này:**
 
 - Máy nào nhận bản nào, giới hạn lượt tải, tiến độ, tự ngừng: 06.21.
-- Phát hành bộ nhận diện, nhóm thử, tạm dừng, quay lại bản trước, nhắc 7 ngày: viết nối vào LLD này.
+- Phát hành bộ nhận diện, nhóm thử, tạm dừng, quay lại bản trước, nhắc 7 ngày: [phần hai](#phần-hai--phát-hành-bộ-nhận-diện) của LLD này, từ mục 20.
 - Định dạng luật trong gói, xem trước, áp dụng, gỡ: viết nối vào [06.16](16-detection-engine-va-luat.md).
 - Tải gói tự động, nhiều hệ điều hành trong một gói, nhiều máy chủ dùng chung kho.
 
@@ -471,9 +473,9 @@ Agent Management cần biết phiên bản nào có thật khi Administrator đ�
 
 - Danh sách gồm gói `available` và gói `removing` có `state_before` là `available`, vì gói đó có thể còn quay về. Thường nhiều nhất 15 gói; nhận lại từ kho có thể làm nhiều hơn, trần của lời gọi là 200.
 - Dòng đang có cùng loại, phiên bản và mã nội dung thì giữ `imported_at` cũ, để gói được nhận lại từ kho không bị tính là vừa nhập (lời nhắc 7 ngày, Q28). Cùng loại và phiên bản mà mã nội dung khác thì dòng được thay và ghi log cảnh báo. Chỉ xảy ra khi database của Update Service mất lịch sử.
-- Agent Management trả lời mỗi gói đang được dùng vào việc gì: đang là đích, đang phát hành, đang thử, là bản trước. Phần này viết ở 06.21 và phần bộ nhận diện; trước đó nó luôn trả lời là không dùng. Câu trả lời gồm cả phiên bản đang được dùng mà không có trong danh sách, để trang ghi được "Thiếu tệp, đang là phiên bản đích". Update Service lưu câu trả lời cuối để hiện trên trang; gói không có trong câu trả lời là không ai dùng.
+- Agent Management trả lời mỗi gói đang được dùng vào việc gì: đang là đích, đang phát hành, đang thử, là bản trước. Phần này viết ở 06.21, và ở [mục 29](#29-trả-lời-update-service) cho bộ nhận diện; trước đó nó luôn trả lời là không dùng. Câu trả lời gồm cả phiên bản đang được dùng mà không có trong danh sách, để trang ghi được "Thiếu tệp, đang là phiên bản đích". Update Service lưu câu trả lời cuối để hiện trên trang; gói không có trong câu trả lời là không ai dùng.
 - Phiên bản đang là đích mà không còn trong danh mục thì Agent Management không giao mục đó cho Agent và Console nói rõ; chi tiết ở 06.21.
-- Lời nhắc 7 ngày (Q28) cần giờ của lần nhập bộ nhận diện gần nhất. Phần bộ nhận diện lấy giờ này từ `imported_at` của danh mục rồi giữ một mốc riêng, vì dòng danh mục mất khi gói bị xoá.
+- Lời nhắc 7 ngày (Q28) cần giờ của lần nhập bộ nhận diện gần nhất. Phần bộ nhận diện lấy giờ này từ `imported_at` của danh mục rồi giữ một mốc riêng ([mục 30](#30-cảnh-báo)), vì dòng danh mục mất khi gói bị xoá.
 
 ### 8.2 Xoá đua với đặt đích
 
@@ -1250,7 +1252,7 @@ Gói lớn gấp hơn ba lần mà bộ nhớ gần như không đổi, nên API
 
 **Mạng.** Update Service vào mạng `backend` (PostgreSQL, API Gateway, các bên nhận) và `data` (topic `audit`), không vào `ingress` hay `external`.
 
-**Thứ tự nâng cấp.** Identity & Access (nhận `service` mới của kiểm toán và hai quyền) → `postgres-provision`, `redpanda-config`, `internal-ca-init` (cấp database, tài khoản, chứng chỉ) → Agent Management → Detection engine → Agent Gateway (volume mới, tuyến `/pkg/content/`) → Update Service → API Gateway. Sai thứ tự thì bên nhận bản cũ từ chối kết nối của Update Service, vòng báo ghi log và thử lại sau một phút.
+**Thứ tự nâng cấp.** Identity & Access (nhận `service` mới của kiểm toán và hai quyền) → `postgres-provision`, `redpanda-config`, `internal-ca-init` (cấp database, tài khoản, chứng chỉ) → Agent Management → Detection engine → Agent Gateway (volume mới, tuyến `/pkg/content/`) → Update Service → API Gateway. Sai thứ tự thì bên nhận bản cũ từ chối kết nối của Update Service, vòng báo ghi log và thử lại sau một phút. Phần phát hành bộ nhận diện có thứ tự riêng, ở [mục 35](#35-cấu-hình-số-đo-triển-khai).
 
 Từ lúc Identity & Access lên bản mới tới khi Update Service chạy lần đầu, trang Kiểm toán ghi "Đầy đủ tới: chưa xác định", vì mốc này lấy theo nơi gửi chậm nhất.
 
@@ -1315,7 +1317,7 @@ Seam 1 là lab, seam 2 là biên của từng service với PostgreSQL và Redpa
 
 ## 16. Tài liệu sửa sau khi duyệt
 
-Đã sửa ngày 30/12/2026, trừ các dòng ghi "cùng mã".
+Đã sửa ngày 30/12/2026, trừ các dòng ghi "cùng mã". Bảng này là của mục 1 tới 19; của phần phát hành bộ nhận diện ở mục 37.
 
 | Tài liệu | Mục |
 | --- | --- |
@@ -1410,7 +1412,7 @@ Chưa thử: đĩa chậm, và `lab-upgrade` với các thay đổi này (ca 30,
 
 # Phần hai · Phát hành bộ nhận diện
 
-Mục 20 tới 40 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md). **Trạng thái: bản nháp, đã sửa theo review độc lập vòng 1 tới 4, chưa duyệt, chưa có mã.** Mục 1 tới 19 không đổi.
+Mục 20 tới 40 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md). **Trạng thái: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), chưa có mã; làm theo mục 38.** Mục 1 tới 19 chỉ thêm các chỗ dẫn tới phần này.
 
 ## 20. Mục tiêu và ranh giới
 
@@ -1454,7 +1456,7 @@ Xong phần này, người dùng làm được:
 
 ### 20.2 Các điểm duyệt cùng phần này
 
-**Đề xuất của người viết, chưa chốt.**
+**Đã chốt** (tự duyệt, 30/12/2026): cả ba mươi bốn điểm theo đề xuất, sau bốn vòng review độc lập (mục 40). Không điểm nào làm khác điều người dùng đã chốt. Đ39 là cách làm của Q39 (người dùng, 30/12/2026); Đ20 theo cùng nguyên tắc với Q37.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -3477,17 +3479,19 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 
 ## 37. Tài liệu sửa sau khi duyệt
 
+Đã sửa ngày 30/12/2026, trừ các dòng ghi "cùng mã" và dòng Kế hoạch.
+
 | Tài liệu | Mục |
 | --- | --- |
-| [04.3](../03-kien-truc-backend.md) | 9.6: bước 3 (Q39 và các lý do giữ khác, Cho đi tiếp, Bỏ), bước 4 và 6–7 (xin phép trước khi nạp, hạn nạp, giữ hai bản), bước 8 (báo trong `Status`), thêm bước cho lệnh rút, dẫn tới phần này. 11.3: thêm dòng Phát hành bộ nhận diện (`content_release` giữ mãi, dòng theo Máy 30 ngày). 12.1: việc cần làm sau khôi phục. 12.3: các số đo. 18: dòng 06.20, và bỏ "phần bộ nhận diện mã độc nối vào 06.20" khỏi câu "Chưa viết". Số phiên bản của 04.3 đặt lúc gộp nhánh |
-| Tài liệu này | Đầu trang; mục 1 "Ngoài phần này" (dẫn tới mục 20); mục 8.1 gạch đầu dòng thứ ba và cuối (dẫn tới mục 29, 30); mục 14 thứ tự nâng cấp; mục 16 |
-| [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; khối `uplink.proto`, cùng mã; `Hello.content_version` ghi rõ là không dùng; Agent phải gửi `Status` mỗi phút |
+| [04.3](../03-kien-truc-backend.md) | v1.59. 9.6: bước 3 (Q39 và các lý do giữ khác, Cho đi tiếp, Bỏ), bước 4 và 6–7 (xin phép trước khi nạp, hạn nạp, giữ hai bản), bước 8 (báo trong `Status`), bước 9 mới cho lệnh rút, đoạn về khôi phục database. 11.3: dòng Phát hành bộ nhận diện. 12.2: thời hạn giữ. 12.3: hai tin mới. 16: việc cần làm sau khôi phục. 18: dòng 06.20, và câu "Chưa viết" |
+| Tài liệu này | Đầu trang; mục 1 "Ngoài phần này"; mục 8.1 gạch đầu dòng thứ ba và cuối; mục 14 thứ tự nâng cấp; mục 16 |
+| [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; đoạn "Nhịp `Status`": Agent phải gửi mỗi phút, và `Hello.content_version` không dùng. Khối `uplink.proto`, gồm chú thích của trường đó: cùng mã |
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Khối proto ở mục 23.2, cùng mã |
 | [06.21](21-nang-cap-agent.md) | Mục 4.3: câu "Bộ nhận diện sau này vào danh sách thứ nhất"; mục 8.3 bước 4: không khởi động lại khi sổ bộ nhận diện còn "lần nạp đang làm" hoặc bản đang chạy nạp chưa đủ 1 phút; mục 8.1: bộ nhận diện và sổ của nó cũng nằm ngoài hai ngăn; mục 8.4: bộ khởi động và phần này giữ hai sổ riêng, không dùng chung dấu dừng nào |
 | [06.19](19-alert-management.md) | Hai loại cảnh báo mới, cùng mã |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Các tuyến ở mục 25.3, tên hành động kiểm toán, cùng mã |
 | [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md) | Đổi sang accepted |
-| [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Cột "Ghi ở" của Q4, Q6, Q21, Q22, Q28, Q31, Q33, Q39 |
+| [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Cột "Ghi ở" của Q4, Q6, Q21, Q22, Q28, Q31, Q33, Q39: **chưa sửa**, vì ticket 11 và 12 có thể đang sửa cùng bảng. Sửa lúc gộp vào `phase6/dot-1` |
 | `GLOSSARY.md` | Thêm **Lệnh rút**, **Bị giữ lại**, **Bản bị rút**. **Nhóm thử**: thêm "không phải nhóm gốc" |
 | README của thư mục | Dòng 06.20 |
 | `scripts/proto-sync.sh`, `AGENTS.md`, `scripts/lab-restore.sh` | Cùng mã |
@@ -3543,14 +3547,14 @@ Rồi chạy migration bằng `agent_management_migration`, và chạy các câu
   - Còn đúng một loại vi phạm, là giới hạn đã ghi ở mục 27.3: khôi phục theo cách server không tự nhận ra, quên `command restored`, và chưa Máy thử nào biết quyết định bỏ.
   - 80 lần chạy đối chứng, mỗi lần tắt một luật của thiết kế. Lần nào kịch bản tương ứng cũng sai. Riêng việc kéo một giờ nhận ở tương lai về thì nay có hai luật cùng chặn, phải tắt cả hai mới thấy lỗi. Sáu luật mới của vòng 4 thì vét cạn hoặc chuỗi ngẫu nhiên cũng tự thấy, không cần kịch bản viết sẵn.
   - Chưa có trong mô hình: trần 16 lệnh rút và trần 32 gói (mô hình chỉ có năm phiên bản). SQL thì đã thử trần 16.
-- **SQL, PostgreSQL 16.16.** 29 migration đang có của Agent Management (gồm migration ở mục 11.2 và của 06.21), rồi migration của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 34 bài của câu kết luận ở mục 26.4 và 13 bài của vòng 4. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 124 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
+- **SQL, PostgreSQL 16.16.** 29 migration đang có của Agent Management (gồm migration ở mục 11.2 và của 06.21), rồi migration của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 35 bài của câu kết luận ở mục 26.4 và 13 bài của vòng 4. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 124 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
 - **Bộ thử của reviewer vòng 4** (Agent giả viết theo mục 24, chạy trên SQL trích từ tài liệu này). Bảy kịch bản: sáu kịch bản bản xấu không ra khỏi nhóm thử; bản tốt có 4 trên 10 Máy mất điện một lần thì tự ra khoảng 9 giờ sau giờ thử. Gỡ từng cách sửa thì bản xấu lại tự ra. 219 chuỗi ngẫu nhiên có Máy chết và có khôi phục database, 191 lần tự ra, không vi phạm điều nào ở mục 20.4. Đua thật: 33.318 thao tác, không lỗi, không lệch dấu. Chuỗi ngẫu nhiên của bộ này ít khi tự chạm đúng lỗi 2 và 3, nên hai lỗi đó dựa vào kịch bản viết sẵn và vào mô hình.
 - **Kịch bản của reviewer vòng 1 trên câu lệnh cũ:** đúng như báo cáo. Dòng 1, 4 và 6 cho ra mọi Máy; dòng 2 giao lại bản đang bị dừng; dòng 8 từ chối ở lần bật thứ tư; dòng 10 không có dấu quay lại nào. Trên câu lệnh mới thì cả sáu đều đúng.
 - **Kịch bản của reviewer vòng 2:** dòng 1, 3, 4, 9 và 11 chạy trên câu lệnh cũ cũng ra đúng lỗi đã báo; nay là ca 99, 101, 102, 107, 109 và đều đạt.
 - **Đua:** phát hành với xoá gói, 60 lượt, luôn đúng một bên thắng. Hết giờ thử với 7 lượt quét và 1 người bấm Bỏ, 30 lượt, lượt nào cũng đúng một kết cục. Cho đi tiếp với lỗi mới, 40 lượt: tuỳ lần chạy có 1 tới 21 lượt bấm được, còn lại phải xem lại; không lượt nào cho qua một lỗi chưa hiện.
 - **Khoá chéo.** Xin nạp, `Status`, sự kiện cách ly và lượt quét chạy cùng lúc 4 giây, 11.000 tới 38.000 thao tác tuỳ máy đang bận ra sao: không lần nào.
-- **10.000 Máy, khoảng 1.000 nhóm, 3.000 Máy thử,** máy đang bận: mã băm nội dung của mọi Máy 19 tới 33 ms; trạng thái của mọi Máy 77 tới 149 ms; kết luận của một lượt quét 16 tới 23 ms; ba con số trên trang 9 tới 13 ms; bắt đầu đồng hồ thử 8 tới 12 ms; nội dung hay giấy phép của một Máy dưới 2 ms. Danh sách lệnh rút khi đã có 5.000 lần phát hành: dưới 15 ms, chỉ chạy khi có người bấm hay bản tự ra.
-- **Protobuf.** Các khối ở mục 25 và ở LLD 9.4 mục 21 ghép vào bản chép của `proto/`, sau phần của 06.21 chưa có trong mã: `buf lint`, `buf build` và `buf breaking` so với `9d460564` đều đạt.
+- **10.000 Máy, khoảng 1.000 nhóm, 3.000 Máy thử,** máy đang bận: mã băm nội dung của mọi Máy 19 tới 36 ms; trạng thái của mọi Máy 77 tới 149 ms; kết luận của một lượt quét 16 tới 23 ms; ba con số trên trang 9 tới 13 ms; bắt đầu đồng hồ thử 8 tới 13 ms; nội dung hay giấy phép của một Máy dưới 2 ms. Danh sách lệnh rút khi đã có 5.000 lần phát hành: dưới 15 ms, chỉ chạy khi có người bấm hay bản tự ra.
+- **Protobuf.** Các khối ở mục 25 và ở LLD 9.4 mục 21 ghép vào bản chép của `proto/`, sau phần của 06.21 chưa có trong mã: `buf lint`, `buf build` và `buf breaking` so với `b8038ab6` (đã có mã của ticket 10) đều đạt.
 
 **Review vòng 1, từng dòng.** Dòng 1 tới 5 là lỗi chặn.
 

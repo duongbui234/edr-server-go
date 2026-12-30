@@ -11,7 +11,7 @@
 - [ ] Một cảnh báo hệ thống cho mỗi lần giữ, mức Trung bình.
 - [ ] Nhắc 7 ngày chỉ tính sau lần nhập đầu tiên, không nhắc lặp mỗi giờ.
 
-**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), bản nháp, chưa duyệt.** Phần của ticket này ở mục 38.
+**Thêm theo [06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), đã duyệt (tự duyệt, 30/12/2026).** Phần của ticket này ở mục 38.
 
 - [ ] Hết giờ thử mà Máy thử im lặng hoặc chưa chạy được bản này: đợi thêm tối đa 24 giờ rồi giữ lại và báo. Đã chốt (người dùng, 30/12/2026, Q39).
 - [ ] Còn hai lý do giữ nữa: gói không còn trong kho, database vừa khôi phục (mục 26.4).
