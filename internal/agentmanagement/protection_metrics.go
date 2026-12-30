@@ -35,7 +35,10 @@ type ProtectionMetrics struct {
 }
 
 // Giá trị nhãn kind của edr_agent_management_protection_alerts_total.
-const protectionKindOne = "one" // Cảnh báo riêng của một Máy.
+const (
+	protectionKindOne  = "one"  // Cảnh báo riêng của một Máy.
+	protectionKindMany = "many" // Cảnh báo chung của nhiều Máy.
+)
 
 // NewProtectionMetrics tạo số đo và đăng ký vào registry của tiến trình. Trả lỗi khi một tên đã đăng ký.
 func NewProtectionMetrics(registry prometheus.Registerer) (*ProtectionMetrics, error) {
@@ -66,6 +69,7 @@ func NewProtectionMetrics(registry prometheus.Registerer) (*ProtectionMetrics, e
 		m.ignored.WithLabelValues(what)
 	}
 	m.alerts.WithLabelValues(protectionKindOne)
+	m.alerts.WithLabelValues(protectionKindMany)
 	for _, collector := range []prometheus.Collector{m.ignored, m.machines, m.alerts, m.unsent, m.held} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo lớp bảo vệ: %w", err)
@@ -83,8 +87,14 @@ func (m *ProtectionMetrics) ignore(what string) {
 
 // published cộng một bản tin cảnh báo đã gửi, theo loại của hợp đồng cảnh báo.
 func (m *ProtectionMetrics) published(kind string) {
-	if m != nil && kind == alertcontract.KindAgentProtectionOff {
+	if m == nil {
+		return
+	}
+	switch kind {
+	case alertcontract.KindAgentProtectionOff:
 		m.alerts.WithLabelValues(protectionKindOne).Inc()
+	case alertcontract.KindAgentProtectionOffMany:
+		m.alerts.WithLabelValues(protectionKindMany).Inc()
 	}
 }
 

@@ -1596,6 +1596,9 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   protect_page() { console_curl -b "$jar" "$console_base/api/v1/machines/$protect_machine" | jq -r "$1"; }
   # protect_is đạt khi trạng thái hiện của lớp bảo vệ là $1 và lời cuối Agent báo là $2.
   protect_is() { test "$(protect_page '.protection | "\(.state) \(.last_state)"')" = "$1 $2"; }
+  # Ca 10, "can thiệp rồi tắt": lệnh protection gửi một lần can thiệp (cùng cảnh báo tại máy và lịch sử bảo vệ) trước khi
+  # Agent giữ phiên. Cảnh báo can thiệp đi qua Detection engine, cảnh báo lớp bảo vệ ở dưới thì không: phải có cả hai.
+  protect_sim protection >/dev/null || true
   agent_up "$protect_state"
   check "Máy mới báo lớp bảo vệ đang bật" eventually 30 protect_is on on
   protect_sim protection-set -e EDR_AGENT_SIM_PROTECTION=off -e EDR_AGENT_SIM_PROTECTION_REASON=turned_off >/dev/null || true
@@ -1614,6 +1617,26 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
        FROM alert WHERE entity_value LIKE '%$protect_machine%'")" = "Lớp bảo vệ bị tắt hoặc lỗi quá 15 phút:system:1:true"
   }
   check "đợt đủ 15 phút thành đúng một cảnh báo của Máy, qua outbox và Alert Management" eventually 60 protect_alerted
+  # protect_tampered đạt khi Máy này cũng có cảnh báo của luật Can thiệp Agent, không bị cảnh báo lớp bảo vệ thay thế.
+  protect_tampered() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT count(*) FROM alert WHERE rule_id = '2936248d-3caf-4a03-a53f-209002431695' AND entity_value LIKE '%$protect_agent%'")" = 1
+  }
+  check "can thiệp rồi tắt: Máy có cả cảnh báo can thiệp" eventually 90 protect_tampered
+  # Cảnh báo chung (ca 46, rút ngắn). Ghi thẳng một đợt đã đủ 90 giây thay vì dựng 21 Máy: kiểm role runtime gom được lô,
+  # đọc được đợt, và bản tin tới Alert Management thành một cảnh báo một lần.
+  psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "WITH burst AS (INSERT INTO agent_protection_burst (started_at) VALUES (clock_timestamp()) RETURNING burst_id)
+     INSERT INTO agent_protection_alert (agent_id, machine_id, group_id, hostname, state, reason, bad_ms, burst_id, occurred_at, created_at)
+     SELECT agent_id, machine_id, group_id, hostname, 'error', 'driver', 900000, burst_id, clock_timestamp(), clock_timestamp() - interval '2 minutes'
+     FROM agent, burst WHERE agent_id = '$protect_agent'" >/dev/null || true
+  # protect_burst đạt khi đợt đó là đúng một cảnh báo chung, số lần 1, câu mở đầu đếm Máy và lý do.
+  protect_burst() {
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(event_count || ':' || (description LIKE 'Bản tin đầu có 1 Máy: 1 lỗi vì driver không nạp được. %')::text, ' ')
+       FROM alert WHERE title = 'Nhiều Máy cùng mất lớp bảo vệ'")" = "1:true"
+  }
+  check "đợt nhiều Máy thành một cảnh báo chung, qua lô và Alert Management" eventually 60 protect_burst
   # Ca 36: tắt máy, Agent làm đúng Đ22 còn gửi trạng thái trước đó.
   protect_sim protection-stop >/dev/null || true
   sleep 12 # Quá nhịp gửi ngay 10 giây: nếu Agent báo gì khác thì đã tới.

@@ -104,6 +104,41 @@ func TestSystemAlertDescriptionPutsFactsBeforeAction(t *testing.T) {
 	}
 }
 
+// TestSystemAlertForProtectionBurst: cảnh báo chung về lớp bảo vệ mang mọi Máy của bản tin, gộp theo đợt, và cửa sổ gộp
+// tính theo giờ mở đợt nên một đợt kéo qua mốc đổi ngày vẫn là một cảnh báo (LLD 9.4 ca 9 và 46).
+func TestSystemAlertForProtectionBurst(t *testing.T) {
+	burst := uuid.MustParse("5a1d9b3e-7c24-4f86-91aa-0d3b5e2c8f10")
+	opened := time.Date(2026, 12, 20, 16, 40, 0, 0, time.UTC) // 23:40 giờ Việt Nam: ngày gộp trước testTime.
+	agents := make([]Agent, MaxAgents)
+	for i := range agents {
+		agents[i] = Agent{ID: uuid.New(), GroupID: testGroup, Hostname: "KT", LastSeen: testTime}
+	}
+	batch := func(at time.Time) SystemAlert {
+		return SystemAlert{Kind: KindAgentProtectionOffMany, OccurrenceID: uuid.New(), OccurredAt: at, GroupAt: opened,
+			BurstID: burst, Agents: agents, Facts: "Bản tin đầu có 1000 Máy."}
+	}
+	first, err := batch(opened).Message()
+	require.NoError(t, err)
+	later, err := batch(opened.Add(40 * time.Hour)).Message() // Hai ngày gộp sau.
+	require.NoError(t, err)
+
+	rule := uuid.MustParse("7ae2fa33-5eb5-4051-8d24-17dbb0463a67")
+	require.Equal(t, rule, first.RuleID)
+	require.Equal(t, "Nhiều Máy cùng mất lớp bảo vệ", first.Title)
+	require.Equal(t, "Bản tin đầu có 1000 Máy. "+protectionManyAction, first.Description)
+	require.Equal(t, SeverityHigh, first.Severity)
+	require.Equal(t, 70, first.RiskScore)
+	require.Equal(t, []string{"edr.protection_burst"}, first.EntityFields)
+	require.Equal(t, burst.String(), first.EntityValue)
+	require.Equal(t, NewAlertID(rule, WindowStart(opened, DefaultGroupStart, DefaultGroupLength), burst.String()), first.AlertID)
+	require.Equal(t, first.AlertID, later.AlertID, "cửa sổ gộp theo giờ mở đợt, không theo giờ của bản tin")
+	require.Equal(t, int64(1), later.Count, "số lần là số bản tin, không phải số Máy")
+	require.Equal(t, agents, first.Agents)
+	require.NotContains(t, GlobalRuleIDs(), rule.String(), "cảnh báo mang tên Máy chỉ người có phạm vi được xem")
+	_, err = Encode(first)
+	require.NoError(t, err, "đủ trần số Máy vẫn mã hoá được")
+}
+
 // TestSystemAlertGroupsMassEnrollment kiểm lý do gộp theo nhóm: cài 1.000 Máy
 // của một nhóm trong một ngày chỉ ra một cảnh báo.
 func TestSystemAlertGroupsMassEnrollment(t *testing.T) {
@@ -180,6 +215,8 @@ func TestSystemAlertRejectsMissingFacts(t *testing.T) {
 		"thiếu bản cài":            {Kind: KindAgentReplaced, MachineID: testMachine},
 		"khoá tạm thiếu tài khoản": {Kind: KindAccountLocked, MachineID: testMachine, Agent: agent},
 		"SIEM thiếu kết nối":       {Kind: KindSIEMUnreachable, MachineID: testMachine, Agent: agent},
+		"cảnh báo chung thiếu đợt": {Kind: KindAgentProtectionOffMany, Agents: []Agent{agent}},
+		"cảnh báo chung thiếu Máy": {Kind: KindAgentProtectionOffMany, BurstID: testUser},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := alert.Message()

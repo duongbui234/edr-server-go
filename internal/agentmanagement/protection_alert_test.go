@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -40,4 +41,28 @@ func TestProtectionTextStatesWhatWasSeen(t *testing.T) {
 			require.Equal(t, tt.action, action)
 		})
 	}
+}
+
+// Ca 33 của LLD 9.4, phần cảnh báo chung: số Máy đếm theo Máy, nhóm theo trạng thái và lý do, đông nhất đứng trước, và
+// không chữ nào lấy từ lời của Agent (protectionRow không mang cột detail).
+func TestProtectionManyTextCountsMachines(t *testing.T) {
+	t.Parallel()
+	rows := func(n int, state, reason string) []protectionRow {
+		out := make([]protectionRow, n)
+		for i := range out {
+			out[i] = protectionRow{machineID: uuid.New(), state: state, reason: reason}
+		}
+		return out
+	}
+	batch := append(rows(2, protectionOff, "turned_off"), rows(28, protectionError, "driver")...)
+	require.Equal(t, "Bản tin đầu có 30 Máy: 28 lỗi vì driver không nạp được, 2 bị tắt trong phần cài đặt.", protectionManyText(batch))
+
+	// Một Máy có hai dòng thì tính một lần, theo dòng sau cùng.
+	twice := rows(1, protectionError, "engine")
+	twice = append(twice, protectionRow{machineID: twice[0].machineID, state: protectionOff, reason: "service_stopped"})
+	require.Equal(t, "Bản tin đầu có 1 Máy: 1 bị tắt vì dịch vụ quét dừng.", protectionManyText(twice))
+
+	// Bằng số thì theo chữ; lý do chưa rõ, hoặc do bản mới hơn ghi, không đi sau chữ "vì".
+	mixed := append(rows(1, protectionOff, "other"), rows(1, protectionError, "ly_do_moi")...)
+	require.Equal(t, "Bản tin đầu có 2 Máy: 1 bị tắt không rõ lý do, 1 lỗi không rõ lý do.", protectionManyText(mixed))
 }

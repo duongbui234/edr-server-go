@@ -10,8 +10,8 @@ import (
 )
 
 // Loại cảnh báo hệ thống, trùng giá trị cột kind trong outbox của Agent
-// Management (các loại agent.*; riêng KindAgentProtectionOff nằm ở bảng agent_protection_alert), Identity & Access (khoá tài khoản) và Integration
-// Service (các loại integration.*).
+// Management (các loại agent.*; riêng hai loại về lớp bảo vệ nằm ở bảng agent_protection_alert), Identity & Access (khoá tài
+// khoản) và Integration Service (các loại integration.*).
 const (
 	KindCloneSuspected = "agent.clone_suspected" // Hai máy cùng dùng danh tính của một Agent.
 	KindAgentReplaced  = "agent.replaced"        // Bản cài mới thay bản cài cũ của cùng Máy.
@@ -23,7 +23,9 @@ const (
 	KindAgentUninstalledUnverified  = "agent.uninstalled_unverified"   // Không đối chiếu được mã vì database vừa khôi phục.
 	// KindAgentProtectionOff: lớp bảo vệ của một Máy bị tắt hoặc lỗi quá 15 phút (LLD 9.4 mục 22.2).
 	KindAgentProtectionOff = "agent.protection_off"
-	KindAccountLocked      = "account_temporarily_locked" // Tài khoản quản trị nhập sai mật khẩu quá số lần.
+	// KindAgentProtectionOffMany: quá 20 Máy cùng mất lớp bảo vệ trong một giờ (LLD 9.4 mục 22.1). Một bản tin mang nhiều Máy.
+	KindAgentProtectionOffMany = "agent.protection_off_many"
+	KindAccountLocked          = "account_temporarily_locked" // Tài khoản quản trị nhập sai mật khẩu quá số lần.
 	// Hai loại về kết nối SIEM của Integration Service (06.22 mục 8).
 	KindSIEMUnreachable = "integration.siem_unreachable" // Không gửi được đều đặn quá 15 phút.
 	KindSIEMBacklog     = "integration.siem_backlog"     // Bản tin chờ sắp bị topic xoá, hoặc đã bị xoá.
@@ -71,6 +73,10 @@ func GlobalRuleIDs() []string {
 // ProtectionOffAction là phần "việc cần làm" trong mô tả của KindAgentProtectionOff (LLD 9.4 mục 22.2). Bên gửi nối thêm
 // vào sau nó khi cần một câu riêng, rồi đặt cả đoạn vào SystemAlert.Action.
 const ProtectionOffAction = "Mở trang Máy để xem lúc này ra sao. Có cảnh báo Can thiệp Agent của cùng Máy thì xem nó trước."
+
+// protectionManyAction là phần "việc cần làm" trong mô tả của KindAgentProtectionOffMany (LLD 9.4 mục 22.2).
+const protectionManyAction = "Nhiều Máy cùng lúc thường là do một bản cập nhật hoặc một thiết đặt chung. " +
+	"Xem lý do ở vài Máy trong danh sách."
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
 // có dòng trong bảng luật của Detection engine, nhưng SOC vẫn lọc và mở nó như
@@ -221,6 +227,12 @@ var systemRules = map[string]systemRule{
 		description: ProtectionOffAction,
 		severity:    SeverityHigh, riskScore: 70,
 	},
+	KindAgentProtectionOffMany: {
+		id:          uuid.MustParse("7ae2fa33-5eb5-4051-8d24-17dbb0463a67"),
+		title:       "Nhiều Máy cùng mất lớp bảo vệ",
+		description: protectionManyAction,
+		severity:    SeverityHigh, riskScore: 70,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
@@ -247,6 +259,17 @@ type SystemAlert struct {
 	Facts string
 	// Action thay phần việc cần làm của luật khi lần này cần câu khác; rỗng là dùng câu của luật.
 	Action string
+
+	// Ba trường dưới chỉ dùng cho KindAgentProtectionOffMany, loại duy nhất mang nhiều Máy (LLD 9.4 mục 22.2).
+
+	// Agents là mọi bản cài của bản tin, mỗi bản cài kèm nhóm, tên Máy và giờ đủ 15 phút của nó; tối đa MaxAgents. Danh sách
+	// này quyết định ai được xem cảnh báo, nên thiếu một bản cài là một nhóm không thấy Máy của mình.
+	Agents []Agent
+	// BurstID là đợt mà các Máy này thuộc về, và là thực thể gộp: mọi bản tin của một đợt vào cùng một cảnh báo.
+	BurstID uuid.UUID
+	// GroupAt là giờ dùng để tính cửa sổ gộp, lấy bằng giờ mở đợt; để trống thì dùng OccurredAt. Không có nó thì một đợt mở
+	// lúc 23:40 tách làm hai cảnh báo khi sang ngày mới.
+	GroupAt time.Time
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
@@ -297,6 +320,12 @@ func (a SystemAlert) Message() (Message, error) {
 		if a.Username != "" {
 			m.Observables = []Observable{{Name: "user.name", Type: ObservableUser, Value: a.Username}}
 		}
+	case KindAgentProtectionOffMany:
+		if a.BurstID == uuid.Nil || len(a.Agents) == 0 {
+			return Message{}, fmt.Errorf("cảnh báo %s thiếu burst_id hoặc danh sách Máy", a.Kind)
+		}
+		m.Agents = a.Agents // Encode kiểm số lượng và gộp bản cài trùng.
+		m.EntityFields, entity = []string{"edr.protection_burst"}, a.BurstID.String()
 	default:
 		if a.MachineID == uuid.Nil || a.Agent.ID == uuid.Nil {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu machine_id hoặc agent_id", a.Kind)
@@ -318,7 +347,11 @@ func (a SystemAlert) Message() (Message, error) {
 		}
 	}
 	m.EntityValue = entity
-	m.AlertID = NewAlertID(rule.id, WindowStart(a.OccurredAt, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
+	grouped := a.OccurredAt // Giờ quyết định cửa sổ gộp.
+	if !a.GroupAt.IsZero() {
+		grouped = a.GroupAt
+	}
+	m.AlertID = NewAlertID(rule.id, WindowStart(grouped, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
 	return m, nil
 }
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 import { eventIDSchema, eventItemSchema } from "../events/contracts";
+import { machineTime } from "../machines/contracts";
 
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
@@ -180,6 +181,8 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.check": "Phần gặp sự cố",
   // Hai cảnh báo về kết nối SIEM do Integration Service phát (06.22 mục 8): đối tượng là kết nối gặp lỗi.
   "edr.integration": "Kết nối",
+  // Cảnh báo chung khi nhiều Máy cùng mất lớp bảo vệ (LLD 9.4 mục 22.2). Giá trị là mã của đợt, trang thay bằng giờ thấy đầu tiên.
+  "edr.protection_burst": "Đợt mất bảo vệ",
 };
 // Giá trị của edr.integration là tên kết nối do Integration Service ghi. Tên chưa biết hiện nguyên.
 const integrationLabels: Readonly<Record<string, string>> = { siem: "SIEM" };
@@ -201,14 +204,16 @@ export function alertCount(events: number, partial: boolean): string {
 
 // Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy, nhóm và tài khoản được ghi bằng UUID
 // trong hồ sơ, nên thay bằng tên khi biết: tên Máy và tên đăng nhập lấy ở chính cảnh báo, tên nhóm lấy ở groups.
-// Mã của edr.check được thay bằng lời. Thực thể nhiều trường thì thay từng phần rồi nối bằng " · ".
+// Mã của edr.check được thay bằng lời, còn mã đợt của edr.protection_burst thay bằng giờ thấy đầu tiên của cảnh báo: mã ấy
+// không nói gì với người đọc. Thực thể nhiều trường thì thay từng phần rồi nối bằng " · ".
 export function alertEntity(alert: Alert, groups: GroupNames): { label: string; value: string } {
   const label = alert.entity_fields.map((name) => entityLabels[name] ?? name).join(", ");
   const named = (field: string, value: string) => (field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
     : field === "edr.group_id" ? groups.get(value)
       : field === "edr.check" ? checkLabels[value]
       : field === "edr.integration" ? integrationLabels[value]
-        : field === "user.uid" ? alert.account_name : undefined) || value || "Không có";
+        : field === "edr.protection_burst" ? machineTime(alert.first_seen_at)
+          : field === "user.uid" ? alert.account_name : undefined) || value || "Không có";
   if (alert.entity_fields.length < 2) return { label, value: named(alert.entity_fields[0] ?? "", alert.entity_value) };
   const parts = entityParts(alert.entity_value, alert.entity_fields.length);
   return { label, value: parts ? parts.map((part, index) => named(alert.entity_fields[index], part)).join(" · ") : alert.entity_value };
