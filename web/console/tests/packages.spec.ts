@@ -86,7 +86,8 @@ for (const role of ["administrator", "soc_analyst", "read_only"]) {
     // Khoá chỉ vào server qua tệp trên máy chủ: trang không có chỗ nào để thêm khoá. Chỗ duy nhất gửi được tệp lên là
     // nút Nhập gói, và chỉ Administrator có nó.
     await expect(main.locator("input, form")).toHaveCount(admin ? 1 : 0);
-    await expect(main.getByRole("button")).toHaveText(admin ? ["Nhập gói"] : []);
+    // Bảng Bộ nhận diện còn mời Administrator chọn nhóm thử, kể cả khi kho trống.
+    await expect(main.getByRole("button")).toHaveText(admin ? ["Nhập gói", "Chọn nhóm thử"] : []);
   });
 }
 

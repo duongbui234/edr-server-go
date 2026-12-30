@@ -8,7 +8,9 @@ import type { StoredPackage } from "./contracts";
 
 const time = z.iso.datetime({ offset: true });
 const count = z.number().int().nonnegative();
-const group = z.object({ group_id: z.string(), name: z.string() });
+// Nhóm ngoài phạm vi người xem thì server nói có một nhóm mà không cho mã lẫn tên (outside_scope).
+const group = z.object({ group_id: z.string().nullable(), name: z.string().nullable() });
+export const groupName = (value: z.infer<typeof group>) => value.name ?? "ngoài phạm vi của bạn";
 
 // Một lần phát hành. stage lạ làm cả phản hồi thành lỗi, thay vì hiện một tình hình sai.
 export const releaseSchema = z.object({
@@ -22,6 +24,8 @@ export const releaseSchema = z.object({
   reason: z.string().nullable(), // Lý do người bấm ghi; chỉ hiện như chữ thường.
   trial_group: group.nullable(), // Nhóm thử lúc bấm; null khi không thử.
   trial_hours: count,
+  clock_from: time.nullable(), // Mốc tính giờ thử; null khi chưa Máy thử nào nạp.
+  release_due_at: time.nullable(), // Lúc sớm nhất tự ra mọi Máy; null khi đồng hồ thử chưa chạy hoặc đang đứng.
   held_at: time.nullable(), // Lúc bị giữ lại; null khi không bị giữ.
   paused_at: time.nullable(), // Lúc tạm dừng; null khi không tạm dừng.
   released_at: time.nullable(), // Lúc ra mọi Máy; null khi chưa.
@@ -32,6 +36,11 @@ export const releaseSchema = z.object({
   machines: count, // Số Máy đang được giao bản này.
   loaded: count, // Trong đó đã báo đang chạy.
   failed: count, // Trong đó báo không nạp được.
+  // Các trường dưới chỉ có giá trị với bản đang thử.
+  silent: count, // Số Máy thử chưa ổn.
+  waiting_for: z.string().nullable(), // Đủ giờ thử mà chưa ra thì đang chờ: machines hoặc package.
+  unreviewed_failures: count, // Số Máy nạp lỗi chưa ai cho qua.
+  unreviewed_files: count, // Số tệp bị cách ly chưa ai cho qua.
 });
 export type ContentRelease = z.infer<typeof releaseSchema>;
 
@@ -130,7 +139,7 @@ export const numberText = (value: number) => numbers.format(value);
 
 // Các câu của khối tình hình trên bảng (06.20 mục 33).
 //   now: giờ của trình duyệt, chỉ để quyết có ghi năm vào mốc giờ hay không.
-export function rolloutLines({ released, trial, previous, trial_group }: ContentRollout, now: Date): string[] {
+export function rolloutLines({ released, trial, previous, trial_group, trial_hours }: ContentRollout, now: Date): string[] {
   const lines: string[] = [];
   const unavailable = (release: ContentRelease) =>
     `Gói ${release.version} không còn dùng được trong kho nên không Máy nào nhận thêm. Nhập lại tệp.`;
@@ -141,16 +150,48 @@ export function rolloutLines({ released, trial, previous, trial_group }: Content
     if (!released.available) lines.push(unavailable(released));
   }
   if (trial) {
-    lines.push(`Đang thử ${trial.version}${trial.trial_group ? ` ở nhóm ${trial.trial_group.name}` : ""}, `
+    lines.push(`Đang thử ${trial.version}${trial.trial_group ? ` ở nhóm ${groupName(trial.trial_group)}` : ""}, `
       + `${numberText(trial.loaded)} trên ${numberText(trial.machines)} Máy đã nạp, ${numberText(trial.failed)} Máy lỗi.`);
     if (trial.held_at) lines.push(`${trial.version} đang bị giữ lại.`);
+    else if (!trial.paused_at) lines.push(...trialProgressLines(trial, now));
     if (!trial.available) lines.push(unavailable(trial));
   }
   if (previous) lines.push(`Bản trước: ${previous.version}.`);
   if (!released && !trial) lines.push("Chưa phát hành bộ nhận diện nào. Máy chưa có bộ nhận diện thì lớp bảo vệ báo lỗi.");
-  if (!trial_group) lines.push(noTrialGroupText);
+  lines.push(trial_group ? `Nhóm thử cho lần phát hành kế tiếp: ${groupName(trial_group)}, ${trial_hours} giờ.` : noTrialGroupText);
   return lines;
 }
+
+// Bản đang thử bao giờ ra mọi Máy, hoặc vì sao chưa (06.20 mục 26.4 và 33). Một Máy nạp lỗi hay quá 10 tệp bị cách ly thì bản
+// không tự ra được nữa: nói thẳng, không hứa giờ. Server vẫn là nơi quyết.
+function trialProgressLines(trial: ContentRelease, now: Date): string[] {
+  const blockers = [
+    ...(trial.unreviewed_failures > 0 ? [`${numberText(trial.unreviewed_failures)} Máy nạp lỗi`] : []),
+    ...(trial.unreviewed_files > 10 ? [`${numberText(trial.unreviewed_files)} tệp bị cách ly trên Máy thử`] : []),
+  ];
+  if (blockers.length > 0) return [`Bản này không tự ra mọi Máy được: ${blockers.join(", ")}. Chỉ Phát hành ngay đưa nó ra.`];
+  if (!trial.clock_from) return ["Đồng hồ thử chạy khi Máy đầu tiên nạp xong."];
+  const done = `Đã đủ ${trial.trial_hours} giờ thử`;
+  if (trial.waiting_for === "package") return [`${done}, nhưng gói không còn trong kho: nhập lại tệp.`];
+  if (trial.waiting_for === "machines") {
+    return [trial.silent > 0 ? `${done}, đang chờ Máy thử: ${numberText(trial.silent)} Máy chưa ổn, có thể vì đang tắt.`
+      : `${done}, đang chờ một Máy thử chạy ổn bản này.`];
+  }
+  if (!trial.release_due_at) return [];
+  if (new Date(trial.release_due_at) > now) return [`Sớm nhất ${shortMoment(trial.release_due_at, now)} thì ra mọi Máy.`];
+  return [`${done}, chờ server đưa ra mọi Máy.`];
+}
+
+// Câu của hộp chọn nhóm thử khi không lưu được.
+export function trialProblemText(error: unknown): string {
+  if (error instanceof ApiError && error.code === "NOT_FOUND") return "Nhóm này vừa bị xoá. Chọn nhóm khác.";
+  return releaseProblemText(error);
+}
+
+// Thiết đặt thử: nhóm rỗng là không thử; giờ 1–72 như server kiểm.
+export const trialSettingsSchema = z.object({
+  hours: z.number("Ghi số giờ từ 1 tới 72.").int("Ghi số giờ nguyên.").min(1, "Ít nhất 1 giờ.").max(72, "Nhiều nhất 72 giờ."),
+});
 
 export const noTrialGroupText = "Chưa chọn nhóm thử nên bản mới sẽ ra thẳng mọi Máy.";
 

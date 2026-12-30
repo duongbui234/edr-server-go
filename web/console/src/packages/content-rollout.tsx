@@ -9,9 +9,10 @@ import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
-  markedBadText, noTrialGroupText, numberText, releaseActions, releasePageSchema, releaseProblemText, releaseReasonSchema, rolloutLines,
+  groupName, markedBadText, noTrialGroupText, numberText, releaseActions, releasePageSchema, releaseProblemText, releaseReasonSchema, rolloutLines,
   rolloutSchema, versionStateText, type ContentRelease, type ContentRollout,
 } from "./content-contracts";
+import { TrialDialog } from "./content-trial-dialog";
 import { ContentHistoryDialog } from "./content-history";
 import { packageUsesText, uploadPackageText, type StoredPackage } from "./contracts";
 
@@ -26,8 +27,8 @@ function rolloutInterval(rollout: ContentRollout | undefined): number {
   return moving ? 10_000 : 60_000;
 }
 
-// Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), hoặc lịch sử của một phiên bản.
-type Open = { kind: "release"; item: StoredPackage; now: boolean } | { kind: "history"; item: StoredPackage } | null;
+// Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), lịch sử của một phiên bản, hoặc chọn nhóm thử.
+type Open = { kind: "release"; item: StoredPackage; now: boolean } | { kind: "history"; item: StoredPackage } | { kind: "trial" } | null;
 
 // Trạng thái phát hành của bảng Bộ nhận diện. enabled sai với bảng của loại gói khác: không hỏi server và không thêm gì.
 //
@@ -35,6 +36,7 @@ type Open = { kind: "release"; item: StoredPackage; now: boolean } | { kind: "hi
 //   onDone:   một lần phát hành đã được nhận; nhận câu báo cho trang.
 export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (message: string) => void) {
   const { request } = useAuth();
+  const client = useQueryClient();
   const [open, setOpen] = useState<Open>(null);
   const rollout = useQuery({
     queryKey: rolloutKey,
@@ -88,9 +90,19 @@ export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (
       <Button variant="outline" aria-busy={rollout.isFetching} onClick={() => void rollout.refetch()}>Thử lại tình hình phát hành</Button>
     </div>}
     {data && rolloutLines(data, new Date()).map((line) => <p key={line}>{line}</p>)}
+    {data && canWrite && <div>
+      <Button variant="outline" onClick={() => setOpen({ kind: "trial" })}>{data.trial_group ? "Đổi nhóm thử" : "Chọn nhóm thử"}</Button>
+    </div>}
   </div>;
 
   const dialogs = <>
+    {open?.kind === "trial" && data && <TrialDialog rollout={data} onClose={() => setOpen(null)}
+      reload={async () => (await rollout.refetch()).data}
+      onSaved={(after) => {
+        client.setQueryData(rolloutKey, after);
+        setOpen(null);
+        onDone(after.trial_group ? "Đã lưu nhóm thử cho lần phát hành kế tiếp." : "Đã bỏ nhóm thử. Bản mới sẽ ra thẳng mọi Máy.");
+      }} />}
     {open?.kind === "release" && data && <ReleaseDialog item={open.item} now={open.now} rollout={data} history={history}
       reload={async () => { await Promise.all([rollout.refetch(), releases.refetch()]); }}
       onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); onDone(message); }} />}
@@ -126,7 +138,7 @@ function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }:
   const warning = now
     ? held ? "Bản này đang bị giữ lại. Phát hành ngay đưa nó tới mọi Máy." : "Bản này chưa qua nhóm thử. Phát hành ngay đưa nó tới mọi Máy."
     : rollout.trial_group
-      ? `Bản này vào nhóm thử ${rollout.trial_group.name} trong ${rollout.trial_hours} giờ rồi mới ra mọi Máy.`
+      ? `Bản này vào nhóm thử ${groupName(rollout.trial_group)}. Ổn thì tự ra mọi Máy sau ${rollout.trial_hours} giờ, tính từ lúc Máy đầu tiên nạp xong.`
       : noTrialGroupText;
 
   async function send(reason?: string) {

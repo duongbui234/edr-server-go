@@ -25,6 +25,7 @@ const release = (version: string, change: Partial<ContentRelease> = {}): Content
   release_id: `7c9e6679-7425-40de-944b-${version.replaceAll(".", "").padStart(12, "0")}`, version, origin: "release", stage: "released",
   available: true, started_at: at, started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0, held_at: null,
   paused_at: null, released_at: at, ended_reason: null, ended_at: null, ended_note: null, bad: false, machines: 1000, loaded: 940, failed: 2,
+  clock_from: null, release_due_at: null, silent: 0, waiting_for: null, unreviewed_failures: 0, unreviewed_files: 0,
   ...change,
 });
 const rollout = (change: Partial<ContentRollout> = {}): ContentRollout => ({
@@ -117,6 +118,42 @@ test("tình hình đổi giữa chừng thì tải lại rồi bấm; bản từ
     { version: "1.2.0", revision: 8, confirm_bad: false }, // Lần bấm sau mang tình hình vừa tải lại.
     { version: "1.2.0", revision: 9, confirm_bad: true },
   ]);
+});
+
+test("Administrator chọn nhóm thử; trang cũ bị từ chối thì tải lại rồi bấm, và nút phát hành nói bản sẽ vào đâu", async ({ page }) => {
+  const server = await servePackages(page, "administrator");
+  await serveTree(page, [rootGroup, accounting]);
+  const saved: object[] = [];
+  await page.route("**/api/v1/content-rollout/trial", (route) => {
+    const body = route.request().postDataJSON() as { group_id: string; hours: number };
+    saved.push(body);
+    if (saved.length === 1) {
+      server.rollout = { ...server.rollout!, revision: 8 };
+      return route.fulfill({ status: 409, json: { code: "ROLLOUT_CHANGED" } });
+    }
+    server.rollout = { ...server.rollout!, revision: 9, trial_group: { group_id: body.group_id, name: "Kế toán" }, trial_hours: body.hours };
+    return route.fulfill({ json: server.rollout });
+  });
+  await page.goto("/packages");
+  await page.getByRole("button", { name: "Chọn nhóm thử" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nhóm thử bộ nhận diện" });
+  const select = dialog.getByLabel("Nhóm thử");
+  await expect(select.locator("option")).toHaveText(["Không thử, ra thẳng mọi Máy", /Kế toán/]); // Không có nhóm gốc.
+  await select.selectOption(accounting.group_id);
+  await dialog.getByLabel("Số giờ thử").fill("73");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog).toContainText("Nhiều nhất 72 giờ.");
+  expect(saved).toEqual([]);
+  await dialog.getByLabel("Số giờ thử").fill("24");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Tình hình vừa đổi, xem lại rồi bấm.");
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toEqual([{ group_id: accounting.group_id, hours: 24, revision: 7 }, { group_id: accounting.group_id, hours: 24, revision: 8 }]);
+  await expect(section(page)).toContainText("Nhóm thử cho lần phát hành kế tiếp: Kế toán, 24 giờ.");
+  await page.getByRole("button", { name: "Phát hành Bộ nhận diện 1.2.0", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Phát hành Bộ nhận diện 1.2.0?" }))
+    .toContainText("Bản này vào nhóm thử Kế toán. Ổn thì tự ra mọi Máy sau 24 giờ, tính từ lúc Máy đầu tiên nạp xong.");
 });
 
 test("Phát hành ngay bắt buộc ghi lý do, làm được bằng bàn phím", async ({ page }) => {

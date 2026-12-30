@@ -11,7 +11,8 @@ const release = (change: Partial<ContentRelease> = {}): ContentRelease => ({
   release_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", version: "1.1.0", origin: "release", stage: "released", available: true,
   started_at: "2027-01-14T06:52:00Z", started_by_name: "quan-tri", reason: null, trial_group: null, trial_hours: 0,
   held_at: null, paused_at: null, released_at: "2027-01-14T06:52:00Z", ended_reason: null, ended_at: null, ended_note: null, bad: false,
-  machines: 1000, loaded: 940, failed: 2, ...change,
+  machines: 1000, loaded: 940, failed: 2, clock_from: null, release_due_at: null, silent: 0, waiting_for: null,
+  unreviewed_failures: 0, unreviewed_files: 0, ...change,
 });
 const rollout = (change: Partial<ContentRollout> = {}): ContentRollout => ({
   revision: 7, trial: null, released: release(), previous: null, trial_group: null, trial_hours: 4, ...change,
@@ -36,7 +37,24 @@ describe("khối tình hình phát hành", () => {
       "Gói 1.1.0 không còn dùng được trong kho nên không Máy nào nhận thêm. Nhập lại tệp.",
       "Đang thử 1.2.0 ở nhóm CNTT, 8 trên 10 Máy đã nạp, 0 Máy lỗi.",
       "1.2.0 đang bị giữ lại.",
+      "Nhóm thử cho lần phát hành kế tiếp: CNTT, 4 giờ.",
     ]);
+  });
+
+  it("nói bản đang thử bao giờ ra, đang chờ bao nhiêu Máy, hay vì sao không tự ra được", () => {
+    const progress = (change: Partial<ContentRelease>) =>
+      rolloutLines(rollout({ released: null, trial: release({ version: "1.2.0", stage: "trial", trial_hours: 4, failed: 0, ...change }) }), now)[1];
+    const clock = { clock_from: "2027-01-14T08:00:00Z", release_due_at: "2027-01-14T12:00:00Z" };
+    expect(progress({})).toBe("Đồng hồ thử chạy khi Máy đầu tiên nạp xong.");
+    expect(progress(clock)).toMatch(/^Sớm nhất \d{2}:\d{2} 14\/01 thì ra mọi Máy\.$/);
+    const late = { ...clock, release_due_at: "2027-01-14T09:00:00Z" };
+    expect(progress({ ...late, waiting_for: "machines", silent: 3 })).toBe("Đã đủ 4 giờ thử, đang chờ Máy thử: 3 Máy chưa ổn, có thể vì đang tắt.");
+    expect(progress({ ...late, waiting_for: "machines" })).toBe("Đã đủ 4 giờ thử, đang chờ một Máy thử chạy ổn bản này.");
+    expect(progress({ ...late, waiting_for: "package" })).toBe("Đã đủ 4 giờ thử, nhưng gói không còn trong kho: nhập lại tệp.");
+    expect(progress(late)).toBe("Đã đủ 4 giờ thử, chờ server đưa ra mọi Máy.");
+    expect(progress({ ...clock, unreviewed_failures: 1, unreviewed_files: 11 }))
+      .toBe("Bản này không tự ra mọi Máy được: 1 Máy nạp lỗi, 11 tệp bị cách ly trên Máy thử. Chỉ Phát hành ngay đưa nó ra.");
+    expect(progress({ ...clock, unreviewed_files: 10 })).toMatch(/^Sớm nhất/); // 10 tệp chưa phải là quá.
   });
 });
 
