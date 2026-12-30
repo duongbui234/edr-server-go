@@ -106,6 +106,9 @@ test("chưa chọn phiên bản thì báo ở ô và chưa gửi gì; kho trốn
   await page.getByRole("button", { name: "Bỏ và đi tiếp" }).click(); // Đang sửa dở nên trang hỏi.
   await section(page).getByRole("radio", { name: "Đặt phiên bản" }).check();
   await expect(section(page)).toContainText("Kho chưa có gói Agent nào dùng được. Nhập gói ở trang Gói cập nhật.");
+  await save(page).click(); // Không có ô nào để chỉ vào, nên câu lỗi phải tự báo.
+  await expect(section(page).getByRole("alert")).toHaveText("Chọn một phiên bản.");
+  expect(server.sent).toEqual([]);
 });
 
 test("đọc danh sách phiên bản lỗi thì thử lại được; gói vừa bị xoá thì đọc lại danh sách", async ({ page }) => {

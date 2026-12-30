@@ -76,7 +76,8 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
     onRefused: useCallback(() => void refetch(), [refetch]), // Gói có thể vừa bị xoá hay ngừng: đọc lại danh sách.
   });
   const isRoot = groupID === rootGroupID;
-  const saved = editor.base.agent_version?.version ?? null;
+  // Các dòng của ô chọn; rỗng là kho chưa có gói Agent nào dùng được, vắng là chưa đọc được danh sách.
+  const options = versions.data && versionOptions(versions.data.versions, editor.base.agent_version?.version ?? null);
 
   return <div ref={editor.area} tabIndex={-1} className="space-y-3 outline-none">
     {editor.messages}
@@ -97,9 +98,11 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
             <Button variant="outline" onClick={() => void refetch()}>Thử lại danh sách phiên bản</Button>
           </div>}
           {/* Chỉ dựng ô khi đã có danh sách, để phiên bản điền sẵn được chọn đúng. */}
-          {versions.data && <VersionSelect id={selectID} options={versionOptions(versions.data.versions, saved)}
+          {options && options.length > 0 && <VersionSelect id={selectID} options={options}
             error={errors.version?.message} field={register("version")} />}
-          {!versions.data && errors.version && <p className="text-sm text-destructive">{errors.version.message}</p>}
+          {options?.length === 0 && <p className="text-sm">Kho chưa có gói Agent nào dùng được. Nhập gói ở trang Gói cập nhật.</p>}
+          {/* Bấm Lưu lúc chưa có ô để chọn: không có ô nào nhận focus, nên câu lỗi phải tự báo cho trình đọc màn hình. */}
+          {!options?.length && errors.version && <p role="alert" className="text-sm text-destructive">{errors.version.message}</p>}
         </div>}
         <div>
           <label className={radioClass}><input type="checkbox" aria-describedby={lockHelpID} {...register("locked")} />Khoá phiên bản đích cho các nhóm bên dưới</label>
@@ -116,9 +119,9 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
   </div>;
 }
 
-// Ô chọn phiên bản. Danh sách rỗng là kho chưa có gói Agent nào dùng được.
+// Ô chọn phiên bản.
 //
-// - options: kết quả của versionOptions.
+// - options: kết quả của versionOptions, có ít nhất một dòng.
 // - error:   câu lỗi của ô, từ luật kiểm của biểu mẫu.
 // - field:   phần register("version") của react-hook-form.
 function VersionSelect({ id, options, error, field }: {
@@ -127,7 +130,6 @@ function VersionSelect({ id, options, error, field }: {
   error?: string;
   field: UseFormRegisterReturn;
 }) {
-  if (options.length === 0) return <p className="text-sm">Kho chưa có gói Agent nào dùng được. Nhập gói ở trang Gói cập nhật.</p>;
   return <FormField id={id} label="Phiên bản" error={error}>
     <select id={id} required aria-invalid={Boolean(error)} aria-describedby={error && `${id}-error`} className={selectClass} {...field}>
       <option value="">Chọn phiên bản</option>
