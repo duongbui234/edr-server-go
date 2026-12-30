@@ -12,6 +12,8 @@
 
 **Thay đổi 30/12/2026** Ticket 10 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: báo tiến độ (mục 7), Agent giả lập tự lên bản mới (mục 8.1–8.3, 8.5), trang Máy (mục 15). Sửa theo: Trạng thái, mục 12.3. (2) Dời nhóm trả số Máy sẽ nâng cấp ở hộp xác nhận và kiểm toán; dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục 6.2, việc mở 5. (3) Gateway xử lý `UpgradeReport` lần lượt, không giữ báo cáo chờ. Sửa theo: mục 12.2. (4) Ghi rõ hai số đo đếm gì, thêm một số đo của Gateway và một biến của `agent-sim`. Sửa theo: mục 17. (5) Ghi rõ những chỗ thiết kế chưa nói của `agent-sim`, và phần chốt ngăn còn thiếu tới ticket 12. Sửa theo: mục 8.5. (6) "Chờ khởi động lại" chỉ kéo dài khoảng 0,2 giây nên bài thử đọc nó ở tích hợp, không ở `lab-smoke`. Sửa theo: mục 18 ca 9, 11, 12. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Theo [06.20 mục 20 tới 40](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) (tự duyệt, 30/12/2026; ticket 15 của Phase 6). Không đổi quyết định nào ở mục 1. (1) Bộ nhận diện vào danh sách gửi, không vào danh sách trạng thái. Sửa theo: mục 1, 4.3. (2) Bộ nhận diện và sổ của nó nằm ngoài hai ngăn; Agent không khởi động lại để nâng cấp giữa lúc nạp bộ nhận diện; hai bên giữ hai sổ và không dùng chung dấu dừng. Sửa theo: mục 8.1, 8.3, 8.4. (3) Bộ nhận diện không dùng chung khoá sau khôi phục, mà có cách riêng. Sửa theo: mục 10.1. Chưa sửa theo: `agent-sim` chưa có điều (2), làm ở ticket 16.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -27,7 +29,7 @@ Xong phần này, người dùng làm được:
 **Ngoài phần này:**
 
 - Định dạng gói, chữ ký số, kho gói, các bước Agent kiểm gói: [06.20](20-update-service.md).
-- Mục policy `bộ nhận diện` và nhóm thử của nó: viết nối vào 06.20.
+- Mục policy `bộ nhận diện` và nhóm thử của nó: [06.20 từ mục 20](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện).
 - Con số "chưa lên đích sau 7 ngày" trên dashboard: LLD dashboard; dữ liệu nó cần ở mục 5.2.
 - Khung giờ bảo trì theo nhóm, chia theo phần trăm: người dùng không chọn (Q5, Q19).
 
@@ -179,7 +181,7 @@ Hiện `policySources` sinh ra cả hai phép nối, và `policyTargets` không 
 | Gửi, gồm cả phiên bản Agent đích | `takePolicy`, `openPolicySections`, `CheckSessions` |
 | Trạng thái, giữ bốn mục như nay | `machinePolicyJoin`, từng mục ở chi tiết Máy (`machines.go`), thời gian áp policy (`policyApplyWait`), số mục lỗi (`policy_metrics.go`) |
 
-Bộ nhận diện sau này vào danh sách thứ nhất.
+Bộ nhận diện (mục policy 6, [06.20 mục 23.2](20-update-service.md#232-máy-này-phải-dùng-bản-nào)) cũng chỉ vào danh sách thứ nhất, cùng lý do.
 
 `agent_policy` vẫn giữ một dòng cho mục này: `supported` cho biết Agent có hỗ trợ không, `applied_digest` để không gửi lại nội dung cũ. Agent khai mục 5 mà `agent_version` không phải ba số thì coi như chưa hỗ trợ, vì không so được phiên bản.
 
@@ -343,7 +345,7 @@ Phần này là hợp đồng cho EDR Agent thật và là việc của `agent-s
 
 ### 8.1 Ghi trên đĩa
 
-Hai ngăn chỉ chứa tệp chương trình. Mọi thứ khác nằm ngoài, để bản nào chạy cũng dùng tiếp: danh tính, hàng đợi gửi, mốc đã `Ack`, sổ lệnh, kho cách ly, bí mật mã gỡ, policy đã áp, và tệp tiến độ. Thiếu sổ lệnh thì bản mới quét lại các lệnh cũ; thiếu kho cách ly thì tệp cách ly không khôi phục được nữa.
+Hai ngăn chỉ chứa tệp chương trình. Mọi thứ khác nằm ngoài, để bản nào chạy cũng dùng tiếp: danh tính, hàng đợi gửi, mốc đã `Ack`, sổ lệnh, kho cách ly, bí mật mã gỡ, policy đã áp, tệp tiến độ, và bộ nhận diện cùng sổ của nó ([06.20 mục 24.1](20-update-service.md#241-trên-đĩa)). Thiếu sổ lệnh thì bản mới quét lại các lệnh cũ; thiếu kho cách ly thì tệp cách ly không khôi phục được nữa.
 
 Hai luật về khuôn của các tệp đó:
 
@@ -388,7 +390,7 @@ Mỗi lần xem lịch mà giờ bắt đầu đã qua hơn 5 phút và chưa t�
    Kiểm xong `package.manifest` thì đã biết cỡ các tệp: chỗ trống phải đủ cho phần chưa tải, cho ngăn trống, và cho hàng đợi gửi đầy tới trần của nó. Không đủ thì `STORAGE`. Bản cập nhật không được chiếm chỗ của sự kiện. Tải từng tệp một: Gateway huỷ yêu cầu cũ khi cùng Agent gửi yêu cầu mới cùng loại (mục 11).
 2. Mất mạng, 5xx, 404: thử lại, chờ 5 giây rồi tăng dần tới 5 phút, có xê dịch ngẫu nhiên. 503 có `Retry-After`: chờ đúng số đó, **không** nhân đôi (mục 11). Các lỗi này không bao giờ thành `FAILED`; trang vẫn hiện Đang tải.
 3. Gói không qua được một bước kiểm nào sau lần tải lại mà 06.20 mục 4.3 cho phép: báo `FAILED` với `PACKAGE_INVALID`. Bản đang chạy không bị đụng tới. Mọi `FAILED`, vì lý do nào cũng vậy, đều xoá phần đã tải.
-4. Hỏi `RESTARTING`. Đang quét theo lệnh thì đợi quét xong mới hỏi, tối đa 24 giờ: lần quét bị ngắt không tự chạy lại. Được thì ghi tiến độ và làm tới cùng, không xét policy nữa.
+4. Hỏi `RESTARTING`. Đang quét theo lệnh thì đợi quét xong mới hỏi, tối đa 24 giờ: lần quét bị ngắt không tự chạy lại. Công cụ quét đang nạp dở một bộ nhận diện, hoặc vừa nạp xong chưa đủ 1 phút, thì cũng đợi: đổi hai thứ cùng lúc thì không biết thứ nào làm chết Agent ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Được thì ghi tiến độ và làm tới cùng, không xét policy nữa.
 5. Ghi số lần cài dở và một mã lần chạy thử mới vào việc gần nhất, cài vào ngăn trống, rồi chuyển ngăn: ghi `active` trỏ sang ngăn mới, kèm mã đó và ngăn cũ. Đó là lần ghi cuối trước khi khởi động lại. Cài không được thì `INSTALL_FAILED`; dở 3 lần (tiến trình chết, mất điện) thì cũng `INSTALL_FAILED`, không cài lại nữa.
 
 **Giấy phép cài chỉ dùng được trong tiến trình vừa nhận nó, và trong 10 phút, tính cả lúc Máy ngủ.** Khởi động lại mà vẫn ở ngăn cũ và sổ chạy thử không có kết luận cho mã của việc gần nhất, hay quá 10 phút mà chưa chuyển ngăn, thì việc trở về `DOWNLOADING` (gói đã tải đủ) và Agent hỏi lại từ bước 1. Không có hạn này thì Máy mất điện ngay sau khi được phép, ba ngày sau bật lên, sẽ cài một bản đã bị ngừng hoặc hạ về một đích đã bị bỏ.
@@ -410,6 +412,8 @@ Chốt ngay lúc nhận `HelloResult` thì quá sớm: bản tắt vì policy đ
 Trang hiện "Đã lên" từ lúc mở phiên. Bản đó quay về sau đó thì dòng đổi theo `Hello` kế tiếp, và vẫn chỉ đếm một lần.
 
 Bộ khởi động nằm ngoài hai ngăn, không đổi khi nâng cấp. Nó quyết định quay về ngăn cũ, vì bản mới có thể hỏng tới mức không tự làm được.
+
+Agent còn đếm lần chết của **bộ nhận diện**, trong một sổ khác do chính Agent ghi ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Hai sổ không dùng chung dấu dừng nào, và bộ khởi động không đụng tới sổ kia: bên khởi động trước mà xoá dấu chung thì bên còn lại thấy lần tắt máy nào cũng là một lần chết. Trong lúc chạy thử, mọi lần chết tính cho bản Agent mới.
 
 Máy có thể mất điện giữa hai lần ghi bất kỳ. Vì vậy mỗi lần chạy thử có một mã riêng (mục 8.1), và mọi kết luận gắn với mã đó:
 
@@ -658,7 +662,7 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 
 **Quên chạy lệnh.** Không có dấu nào nên không có khoá, và các dòng "quên chạy lệnh" ở bảng trên là kết quả. Nhớ ra thì dừng cả bốn dịch vụ như lúc khôi phục ([LLD 9.3 mục 10.3](09-03-gui-xuong-agent.md#103-khôi-phục-database)) rồi chạy `command restored keep`: từ lúc đó mọi thứ như trên, còn Máy đã đổi bản thì giữ bản đó. Phải dừng cả Gateway để Máy mở phiên mới, nếu không thì hộp mở khoá ghi mọi Máy là chưa nối lại. Dùng `keep`, vì `cancel` huỷ cả các lệnh quét tạo sau lần khôi phục. Lệnh báo lỗi thì không có gì đổi, và `scripts/lab-restore.sh` dừng trước khi mở dịch vụ.
 
-**Không gồm bộ nhận diện mã độc.** Q37 chỉ nói nâng cấp Agent, và chặn cả bộ nhận diện thì Máy thiếu bản mới trong lúc chờ người bấm. Khôi phục database làm bản đang phát hành lùi thì xử lý ra sao là việc của LLD bộ nhận diện (ticket 15, điểm (d) của spec); đề xuất của người viết là không dùng chung khoá này. Khôi phục database của dịch vụ khác cũng không khoá, vì đích nằm ở Agent Management.
+**Không gồm bộ nhận diện mã độc.** Q37 chỉ nói nâng cấp Agent, và chặn cả bộ nhận diện thì Máy thiếu bản mới trong lúc chờ người bấm. Bộ nhận diện vì vậy không dùng chung khoá này. Nó có cách riêng: bản đang thử bị giữ lại, bản đang phát hành tạm dừng, và không Máy nào lùi theo database ([06.20 mục 27.3](20-update-service.md#273-khôi-phục-database)). **Đã chốt** (tự duyệt, 30/12/2026). Khôi phục database của dịch vụ khác cũng không khoá, vì đích nằm ở Agent Management.
 
 ## 11. Giới hạn lượt tải của Gateway
 

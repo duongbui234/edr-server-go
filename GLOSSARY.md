@@ -269,16 +269,25 @@ Dữ liệu mà bộ máy quét trên **Máy** dùng để nhận ra mã độc,
 Cặp khoá của bên phát hành, mỗi loại **gói cập nhật** một cặp riêng. Phần bí mật không bao giờ nằm trên EDR Server; EDR Server và **Agent** chỉ có phần công khai để kiểm chữ ký số.
 
 **Nhóm thử**
-**Nhóm Máy**, gồm cả nhóm con, nhận bản **bộ nhận diện mã độc** mới trước mọi **Máy** khác, để lỗi lộ ra ở ít **Máy** nhất.
+**Nhóm Máy**, gồm cả nhóm con, nhận bản **bộ nhận diện mã độc** mới trước mọi **Máy** khác, để lỗi lộ ra ở ít **Máy** nhất. Không được là nhóm gốc, vì nhóm gốc là mọi **Máy**.
 
 **Tình trạng lớp bảo vệ**
-**Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** chưa báo thì là chưa biết, không được coi là đang bật.
+**Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** không báo, hoặc đang nối mà đã ngừng báo, thì là chưa biết, không được coi là đang bật. **Máy** vừa tắt nguồn thì giữ trạng thái trước đó.
 
 **Máy không đạt**
 **Máy** vi phạm ít nhất một tiêu chí bảo vệ của tổ chức về lớp bảo vệ, kết nối, **policy**, **bộ nhận diện mã độc**, phiên bản **Agent** hoặc lần quét gần nhất. Tiêu chí nào **Agent** không báo thì **Máy** là chưa biết, không phải không đạt.
 
 **Tạm dừng phát hành**
 Ngừng đưa một bản **bộ nhận diện mã độc** tới những **Máy** chưa nhận. **Máy** đã nhận vẫn dùng bản đó. Khác với quay lại bản trước, là đưa mọi **Máy** về bản trước đó.
+
+**Bị giữ lại**
+Tình trạng của một bản **bộ nhận diện mã độc** đang ở **nhóm thử** mà có dấu hiệu bất thường: nó không tự ra mọi **Máy** cho tới khi Administrator xem rồi cho đi tiếp hoặc bỏ. EDR Server tự giữ; **tạm dừng phát hành** thì do người bấm.
+
+**Lệnh rút**
+Quyết định gửi tới mọi **Agent** khi Administrator bỏ một bản đang thử hay quay lại bản trước: mọi bản **bộ nhận diện mã độc** cao hơn một phiên bản, được giao trước lúc đó, thì thôi dùng. Không có lệnh rút thì **Agent** không lùi theo server, kể cả khi database vừa được khôi phục. Không phải một **lệnh** gửi tới từng **Máy**.
+
+**Bản bị rút**
+Bản **bộ nhận diện mã độc** mà một **lệnh rút** bảo **Agent** thôi dùng. **Agent** rời bản đó khi có bản khác dùng được, không tự quay về nó, và chỉ nạp lại khi Administrator phát hành lại.
 
 **Số liệu theo ngày**
 Số **Máy** của mỗi **nhóm Máy** theo từng tình trạng, EDR Server ghi lại mỗi ngày một lần để xem được xu hướng. Số tính theo cây nhóm của chính ngày đó, nên dời nhóm về sau không đổi số cũ. Phần của ngày đã qua mà chưa ghi thì không dựng lại được.

@@ -904,6 +904,7 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 40 | Tắt lớp bảo vệ rồi mất kết nối vẫn cảnh báo, khi Máy đã báo đang tắt được khoảng 1 phút | LLD 9.4 |
 | 41 | Hơn 20 Máy tắt bảo vệ rải rác trong một giờ: cảnh báo riêng đã gửi thì giữ, thêm một cảnh báo chung | LLD 9.4 |
 | 42 | 15 phút tắt bảo vệ được cộng dồn; bật lại liền đủ 5 phút mới tính từ đầu | LLD 9.4 |
+| 43 | Máy mới cài đã nối server mà sau 4 giờ chưa có bộ nhận diện nào thì cảnh báo (người dùng, 30/12/2026) | LLD 9.4 mục 18.3 |
 
 | Tiêu chí của Máy không đạt (Q24) | Không đạt khi |
 | --- | --- |

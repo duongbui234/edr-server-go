@@ -50,6 +50,8 @@
 
 **Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào ở mục 1. (1) Mục phiên bản Agent đích đã có mã: các trường đọc, lưu, quay về, ảnh hưởng và cây nhóm trong `agent_policy.proto`, cùng nội dung gửi xuống ở [06.21 mục 4.2](21-nang-cap-agent.md#42-nội-dung-gửi-xuống). Mục này không tính vào trạng thái policy chung của Máy. Sửa theo: mục 21, 23.2; dòng này giải quyết phần "khối Protobuf ở mục 23.2 và danh sách mục policy ở mục 21, 22, 24" của dòng cùng ngày ở trên, trừ `confirm_downgrade`. Chưa sửa theo: `confirm_downgrade` ở mục 23.2 và câu ghi `group_changed_at` khi chuyển Máy, ở ticket 14 của Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.20 mục 27.3](20-update-service.md#273-khôi-phục-database) và [LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. `command restored` làm thêm hai việc: giữ và tạm dừng việc phát hành bộ nhận diện, và quên các lần tắt lớp bảo vệ chưa cảnh báo. Sửa theo: mục 10.3 bước 4. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -870,7 +872,7 @@ Chọn trước để script chạy một mạch tới cuối. Nếu dừng gi�
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
 2. **Migration và phạm vi chặn** như hiện nay.
 3. **Đưa hai group mới về đầu topic** bằng `rpk group seek <group> --to start --topics <topic> --allow-new-topics`, dùng danh tính của `redpanda-config`. Trước đó chờ group không còn thành viên, tối đa 60 giây. Sau đó đọc lại: mọi partition phải có CURRENT-OFFSET bằng LOG-START-OFFSET, sai thì dừng. Không dựa vào mã thoát, vì `rpk` thoát 0 cả khi từ chối.
-4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán. Từ Phase 6, lệnh này còn khoá mọi việc nâng cấp Agent tới khi Administrator mở, xoá mọi dấu xác nhận hạ phiên bản Agent, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ" và bỏ kết quả cũ khỏi bộ đếm tự ngừng ([06.21 mục 10](21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)); bỏ qua nó thì có Máy tự hạ, hoặc tự lên lại một bản vừa bị bỏ.
+4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán. Từ Phase 6, lệnh này còn khoá mọi việc nâng cấp Agent tới khi Administrator mở, xoá mọi dấu xác nhận hạ phiên bản Agent, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ" và bỏ kết quả cũ khỏi bộ đếm tự ngừng ([06.21 mục 10](21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)); bỏ qua nó thì có Máy tự hạ, hoặc tự lên lại một bản vừa bị bỏ. Nó cũng giữ lại bản bộ nhận diện đang thử và tạm dừng bản đang phát hành tới khi Administrator xem ([06.20 mục 27.3](20-update-service.md#273-khôi-phục-database)), và quên những lần lớp bảo vệ bị tắt chưa kịp cảnh báo có trong bản sao ([LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút)); hai việc này chưa có mã, làm ở ticket 19 và 20.
 5. **Mở lại cả bốn dịch vụ.** Consumer đọc lại 7 ngày kết quả lệnh và 72 giờ báo cáo quét. Phần đã áp giữ nguyên trạng thái và số liệu, phần database đã quên được ghi lại.
 
 | Lúc sao lưu, lệnh ở | Từ đó tới lúc sự cố | Sau khi khôi phục |
