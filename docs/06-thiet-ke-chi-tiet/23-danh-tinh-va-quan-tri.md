@@ -142,6 +142,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.21 mục 10.1 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): mở khoá nâng cấp Agent sau khi khôi phục database dùng `packages.write`. Sửa theo: mục 1.2. Chưa sửa theo: tuyến `POST /agent-upgrades/unlock` ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
+
 **Thay đổi 30/12/2026** Ticket 04 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5](20-update-service.md#95-rest)): thêm bốn tuyến nhập gói với `packages.write`; `GET /packages` trả thêm `uploads`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến xoá gói (ticket 07); tên hành động của dashboard và báo cáo.
 
 **Thay đổi 30/12/2026** Ticket 07 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 7.2 và 9.5](20-update-service.md#72-xoá)): thêm tuyến `DELETE /packages/{package_id}` với `packages.write`; `GET /packages` trả thêm gói đang được dùng vào việc gì, lý do lần xoá gần nhất không được, và giờ Agent Management nhận danh sách gần nhất. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến xoá mà các dòng của ticket 03 và 04 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
@@ -231,7 +233,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp; xem và xem trước gói luật | `packages.read` | Có | Có | Có |
-| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng; mở khoá nâng cấp Agent sau khi khôi phục database | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
 | Phase 6 · Thử lại việc nâng cấp Agent trên một Máy | `agents.retry_upgrade` | Có, Máy trong phạm vi | Không | Không |
 | Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |

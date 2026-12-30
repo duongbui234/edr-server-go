@@ -147,7 +147,6 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
   }, [notice]);
   const label = packageKindLabels[kind];
   const rules = kind === "rules";
-  const canRemove = canWrite && !rules; // Gói luật do Detection engine giữ: chưa xoá được từ trang này, server cũng từ chối.
   // Chỉ gói luật có tên riêng: hai loại kia mỗi loại là một dòng phiên bản duy nhất. Ngược lại, chỉ hai loại kia được
   // Agent Management dùng.
   const columns = [...(rules ? ["Tên gói"] : []), "Phiên bản", "Phát hành", "Cỡ", "Người nhập", "Nhập lúc", "Tình trạng",
@@ -166,7 +165,7 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
           <Time value={item.imported_at} />, <StateText item={item} />, ...(rules ? [] : [packageUsesText(item)]),
           <div className="flex gap-2">
             <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>
-            {canRemove && item.state !== "removing" && <Button variant="outline" aria-label={`Xoá ${uploadPackageText(item)}`}
+            {canRemove(canWrite, item) && item.state !== "removing" && <Button variant="outline" aria-label={`Xoá ${uploadPackageText(item)}`}
               onClick={() => { setNotice(""); setRemoving(item); }}>Xoá</Button>}
           </div>,
         ],
@@ -175,6 +174,13 @@ function KindSection({ kind, keys, overdue, packages, canWrite, reload }: {
     {removing && <RemovePackageDialog item={removing} reload={reload} onClose={() => setRemoving(null)}
       onDone={(message) => { setRemoving(null); setNotice(message); void reload(); }} />}
   </section>;
+}
+
+// Gói xoá được từ trang này: người xem là Administrator, và gói luật thì Detection engine chưa giữ nó. Gói luật bên đó
+// đang giữ thì gỡ ở trang Luật, server cũng từ chối (06.20 mục 7.2). Gói bị khoá hay thiếu tệp trước khi giao vẫn là
+// "waiting", nên có nút: không thì nó chiếm chỗ mãi.
+function canRemove(canWrite: boolean, { kind, rule_review }: StoredPackage): boolean {
+  return canWrite && (kind !== "rules" || rule_review === "waiting");
 }
 
 // Ô tình trạng: câu tình trạng, và vì sao lần xoá gần nhất không được nếu có. Gói luật chờ xem trước thì câu đó dẫn
