@@ -1878,7 +1878,7 @@ Ngày 30/12/2026, sau review vòng 3. SQL và Protobuf trích thẳng từ tài 
 - **Mô hình viết lại trước khi sửa luật,** ở cả vòng 2 và vòng 3: lần nào review cũng tìm ra lỗi mà mô hình cũ báo sạch. Vòng 3 thêm đường đi thật của một `Status`: hàng đợi trên Agent, giữ chỗ, ghi bus, xác nhận, Ack, rồi `applyStatus`. Mô hình có 36 kịch bản. Luật của vòng 2 sai ở sáu kịch bản, đúng các chỗ review nêu; luật ở đây đúng cả 36.
 - **Đứt giữa chừng:** 27.900 cách. Một Máy nối ba lần; mỗi lần đứt ở một trong năm bước của đường trên, quãng đứt từ 1 phút tới 14 giờ, lớp bảo vệ bật lại sớm, muộn, không bao giờ, hoặc luôn bật mà Agent làm sai. Luật ở đây: không lần nào báo sớm hay báo nhầm, và tắt suốt thì luôn báo đúng một lần. Luật của vòng 2: 616 lần báo sớm, 324 lần coi một tin lẻ là đã chắc.
 - **Vét cạn:** 102 triệu chuỗi bảy `Status`, gồm bật, tắt, không có trường; cách nhau 10 giây, 1 phút, 10 phút trong một phiên hoặc 1 phút, 14 phút, 14 giờ khi đổi phiên. Thêm 34 triệu chuỗi với các quãng sát ranh giới 45 giây và 3 phút. Mỗi chuỗi chạy có và không có vòng quét. Một phép soát viết riêng, không dùng chung mã với luật, không thấy vi phạm nào: không báo sớm hơn 15 phút thật, không báo hai lần cho một đợt, không báo khi chỉ có tin lúc tắt máy, đã chắc là tắt thì báo trong 21 phút (32 phút nếu `Status` tới thưa), Máy tắt nguồn vẫn hiện trạng thái trước đó. 21 phút là 15 phút, cộng một quãng dưới 3 phút còn tạm giữ, cộng 3 phút im lặng.
-- **SQL, PostgreSQL 16.16.** Migration ở mục 23 chạy sau 27 migration đang có và phần của 06.20, 06.21: lên, xuống, lên lại bằng role migration. Tám câu ở mục 20, 20.1, 22.1, 22.4 và 24 chạy bằng role runtime; câu ở mục 24 nối sau đúng đoạn SQL đang có trong `machines.go`.
+- **SQL, PostgreSQL 16.16.** Migration ở mục 23 chạy sau 29 migration đang có của Agent Management và migration ở 06.20 mục 32: lên, xuống, lên lại bằng role migration. Tám câu ở mục 20, 20.1, 22.1, 22.4 và 24 chạy bằng role runtime; câu ở mục 24 nối sau đúng đoạn SQL đang có trong `machines.go`.
 - **SQL so với mô hình:** 36 kịch bản ra cùng kết quả (kịch bản 3.000 và 1.000 Máy rút còn vài chục Máy khi chạy trên SQL). 3.600 `Status` ngẫu nhiên, có đồng hồ lùi, đổi phiên, giờ nhận sớm hơn lúc mở phiên, tin trống, thiếu bộ nhận diện: khớp ở từng cột, từng chữ trạng thái trên trang và cả 86 cảnh báo.
 - **Qua `applyStatus`:** 160 cách đứt chọn ngẫu nhiên, mỗi bản ghi trên bus đi qua đúng câu ghi `agent_status_report` đang có trong `status_consumer.go` rồi mới tới câu ở mục 20. Khớp mô hình ở mọi bản ghi; trong đó 57 bản ghi lại bị bỏ vì trùng số, 121 bản lên bus ở phiên sau phiên đã giữ chỗ.
 - **Đối chứng:** tắt lần lượt 7 luật của vòng 3, 18 luật của vòng 2 và 10 luật của vòng 1. Cả 35 lần kịch bản tương ứng đều ra kết quả sai; ở 25 lần của vòng 2 và 3 đã kiểm là không do câu SQL lỗi. Nghĩa là không luật nào thừa, và bộ thử bắt được khi thiếu.
@@ -1896,7 +1896,7 @@ Ngày 30/12/2026, sau review vòng 3. SQL và Protobuf trích thẳng từ tài 
   | Có phần này, thiếu bộ nhận diện, đã có bản để giao | 1,7 ms | 4,7 ms | 1,6 ms |
   | Cả 10.000 Máy cùng đủ 15 phút | 3,4 ms | 7,4 ms | 2,9 ms |
 
-- **Protobuf.** Hai khối ở mục 21 ghép cùng phần của 06.20 và 06.21 vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `ae95772` đều đạt.
+- **Protobuf.** Hai khối ở mục 21 ghép cùng phần của 06.20 và 06.21 chưa có trong mã vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `9d460564` đều đạt.
 
 **Review vòng 3, từng dòng.** Không có lỗi mất dữ liệu, sai quyền hay kẹt:
 

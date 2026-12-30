@@ -1657,7 +1657,7 @@ CROSS JOIN LATERAL (SELECT CASE
 - Máy ra khỏi nhóm thử giữa chừng thì từ đó được giao bản đang phát hành. Nó đã nạp bản đang thử thì ở yên đó, vì không có lệnh rút nào (mục 24.2). Quay lại nhóm thì lại được giao bản đang thử.
 - Nhóm thử bị một Agent Management bản cũ xoá giữa lúc thử: phép nối ra rỗng, nên không Máy nào **nhận thêm** bản đang thử. Chưa Máy nào nạp thì sau 24 giờ bản đó bị giữ lại. Đã có Máy nạp thì các Máy đó vẫn được xét, và bản vẫn tự ra khi đủ điều kiện ở mục 26.4. Đây là giới hạn đã biết, chỉ có trong lúc hai bản Agent Management cùng chạy.
 
-Mục này chỉ vào **danh sách gửi** của [06.21 mục 4.3](21-nang-cap-agent.md#43-tách-khỏi-trạng-thái-policy-chung), không vào danh sách tính trạng thái policy chung. Máy chưa lên bộ nhận diện mới vì vậy không bị coi là "Đang chờ áp dụng" policy.
+Mục này chỉ vào **danh sách gửi** của [06.21 mục 4.3](21-nang-cap-agent.md#43-tách-khỏi-trạng-thái-policy-chung), tức `sendSources` của `policy_state.go`, không vào `policySources` là danh sách tính trạng thái policy chung. Máy chưa lên bộ nhận diện mới vì vậy không bị coi là "Đang chờ áp dụng" policy.
 
 Trạng thái đổi thì phát `POLICY_CHANGED` cho mọi Agent sau khi commit, theo nhịp đang có của `policy_notice.go`; mất thông báo thì lượt đối chiếu 60 giây bù.
 
@@ -3436,13 +3436,13 @@ Rồi chạy migration bằng `agent_management_migration`, và chạy các câu
   - Còn đúng một loại vi phạm, là giới hạn đã ghi ở mục 27.3: quên `command restored` khi chưa Máy thử nào biết quyết định bỏ.
   - 73 lần chạy đối chứng, mỗi lần tắt một luật của thiết kế. Lần nào kịch bản tương ứng cũng sai.
   - Chưa có trong mô hình: trần 16 lệnh rút và trần 32 gói (mô hình chỉ có năm phiên bản). SQL thì đã thử trần 16.
-- **SQL, PostgreSQL 16.16.** 27 migration đang có, migration của mục 11.2, của 06.21, của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 33 ca của câu kết luận ở mục 26.4, 18 ca của vòng 2 và 15 ca của vòng 3. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 107 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
+- **SQL, PostgreSQL 16.16.** 29 migration đang có của Agent Management (gồm migration ở mục 11.2 và của 06.21), rồi migration của mục 32 và của LLD 9.4 mục 23: lên, hai tệp cuối xuống rồi lên lại, bằng role migration. Mọi câu ở mục 23 và 25 tới 30 chạy bằng role runtime và đạt, gồm 33 ca của câu kết luận ở mục 26.4, 18 ca của vòng 2 và 15 ca của vòng 3. Mọi đường phát hành ở mục 26.5 và 27 chạy đúng các khối của tài liệu, không viết lại trong bài thử. Sau mỗi giao dịch, bài thử so dấu trong mảnh nội dung với cột `mark`. 107 lần chạy đối chứng, mỗi lần bỏ một điều kiện trong câu lệnh: lần nào ca tương ứng cũng đỏ.
 - **Kịch bản của reviewer vòng 1 trên câu lệnh cũ:** đúng như báo cáo. Dòng 1, 4 và 6 cho ra mọi Máy; dòng 2 giao lại bản đang bị dừng; dòng 8 từ chối ở lần bật thứ tư; dòng 10 không có dấu quay lại nào. Trên câu lệnh mới thì cả sáu đều đúng.
 - **Kịch bản của reviewer vòng 2:** dòng 1, 3, 4, 9 và 11 chạy trên câu lệnh cũ cũng ra đúng lỗi đã báo; nay là ca 99, 101, 102, 107, 109 và đều đạt.
 - **Đua:** phát hành với xoá gói, 60 lượt, luôn đúng một bên thắng. Hết giờ thử với 7 lượt quét và 1 người bấm Bỏ, 30 lượt, lượt nào cũng đúng một kết cục. Cho đi tiếp với lỗi mới, 40 lượt: tuỳ lần chạy có 1 tới 21 lượt bấm được, còn lại phải xem lại; không lượt nào cho qua một lỗi chưa hiện.
 - **Khoá chéo.** Xin nạp, `Status`, sự kiện cách ly và lượt quét chạy cùng lúc 4 giây, 11.000 tới 38.000 thao tác tuỳ máy đang bận ra sao: không lần nào.
 - **10.000 Máy, khoảng 1.000 nhóm, 3.000 Máy thử,** máy đang bận: mã băm nội dung của mọi Máy 19 tới 33 ms; trạng thái của mọi Máy 77 tới 149 ms; kết luận của một lượt quét 16 tới 23 ms; ba con số trên trang 9 tới 13 ms; bắt đầu đồng hồ thử 8 tới 12 ms; nội dung hay giấy phép của một Máy dưới 2 ms. Danh sách lệnh rút khi đã có 5.000 lần phát hành: dưới 15 ms, chỉ chạy khi có người bấm hay bản tự ra.
-- **Protobuf.** Các khối ở mục 25 và ở LLD 9.4 mục 21 ghép vào bản chép của `proto/`, sau phần của mục 9.3 và của 06.21: `buf lint`, `buf build` và `buf breaking` so với `ae95772` đều đạt.
+- **Protobuf.** Các khối ở mục 25 và ở LLD 9.4 mục 21 ghép vào bản chép của `proto/`, sau phần của 06.21 chưa có trong mã: `buf lint`, `buf build` và `buf breaking` so với `9d460564` đều đạt.
 
 **Review vòng 1, từng dòng.** Dòng 1 tới 5 là lỗi chặn.
 
