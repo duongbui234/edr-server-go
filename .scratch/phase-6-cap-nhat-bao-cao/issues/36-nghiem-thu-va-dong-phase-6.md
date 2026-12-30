@@ -15,3 +15,4 @@
 - [ ] Code review cả phase theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
 - [ ] Có bản tóm tắt và hướng dẫn đọc Phase 6 theo `docs/agents/phase-guide.md`, liên kết từ `README.md`.
 - [ ] Mô tả PR chỉ rõ thứ tự đọc (Q34). `make check` đạt.
+- [ ] Cột "Ghi ở" của bảng quyết định Phase 6 trong [kế hoạch](../../../docs/04-ke-hoach-trien-khai-backend-va-console.md) dẫn tới đúng mục của LLD đã viết, thay cho tên chung như "LLD bộ nhận diện".

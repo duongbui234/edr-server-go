@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09 và 10 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
-| HLD cha | [04.3](../03-kien-truc-backend.md) v1.56, mục 9.5, 11.2, 11.3, 11.6, 16 |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09, 10, 11 và 12 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| HLD cha | [04.3](../03-kien-truc-backend.md) v1.59, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026; Q36–Q38 của Phase 6). (1) Máy được tự thử lại khi chưa chắc lỗi do bản mới (Q36). Sửa theo: mục 1.1, 1.2 (Đ10), 7.2, 8.4. (2) Máy im lặng thì tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối mới vào được (Q38). Sửa theo: mục 1.1, 1.2 (Đ4), 9.1, 17. (3) Sau khi khôi phục database, mọi việc nâng cấp Agent bị khoá tới khi Administrator xác nhận (Q37); cách làm do người viết tự duyệt (Đ12). Sửa theo: mục 1, 1.1, 1.2, 2, 3, 4.2, 5.2, 9.5, 10, 10.1 (mới), 12.3, 12.4, 12.5, 13–18, 20, 22, việc mở 2; 04.3 v1.52, LLD 9.3, LLD 9.7 (dòng Thay đổi), 06.23 mục 1.2, thuật ngữ, ticket 08, 09, 12, 13, 14, 35. Dòng này giải quyết phần "Chưa sửa theo: 06.21, ticket 12 và 35" ở dòng cùng ngày của kế hoạch. Chưa sửa theo: tuyến REST ở 06.23 mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
@@ -14,7 +14,13 @@
 
 **Thay đổi 30/12/2026** Theo [06.20 mục 20 tới 40](20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) (tự duyệt, 30/12/2026; ticket 15 của Phase 6). Không đổi quyết định nào ở mục 1. (1) Bộ nhận diện vào danh sách gửi, không vào danh sách trạng thái. Sửa theo: mục 1, 4.3. (2) Bộ nhận diện và sổ của nó nằm ngoài hai ngăn; Agent không khởi động lại để nâng cấp giữa lúc nạp bộ nhận diện; hai bên giữ hai sổ và không dùng chung dấu dừng. Sửa theo: mục 8.1, 8.3, 8.4. (3) Bộ nhận diện không dùng chung khoá sau khôi phục, mà có cách riêng. Sửa theo: mục 10.1. Chưa sửa theo: `agent-sim` chưa có điều (2), làm ở ticket 16.
 
-**Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `agent-sim` đã nhận và nạp bộ nhận diện: bộ nhận diện cùng sổ của nó nằm ngoài hai ngăn, Agent chờ nạp xong và đủ 1 phút mới khởi động lại để nâng cấp, và lần chết trong lúc chạy thử bản Agent mới không tính vào sổ bộ nhận diện. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: không mục nào. Chưa sửa theo: không.
+**Thay đổi 30/12/2026** Ticket 11 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: giới hạn lượt tải của Gateway (mục 11) và bài `download` của `lab-load`. Sửa theo: Trạng thái, mục 18 ca 17. (2) Đo lại trên lab: giữ trần 32. `Ack` p95 đạt ngưỡng Q35 ở cả bảy lượt, nhưng phép đo chưa đủ nhạy để kết luận về mức 20%. Sửa theo: mục 11, việc mở 1. (3) Hạn 30 giây trên từng lượt tải không giải phóng được kết nối HTTP/2 đã chết, nên thêm hạn ghi cho cả cổng Agent. Sửa theo: mục 11. (4) Ghi rõ ba chỗ thiết kế chưa nói: mỗi tệp xin chỗ riêng, chỗ được trả ngay lúc hết hạn, đồng hồ bị quên sau 60 giây nghỉ. Sửa theo: mục 11. (5) Số đo lượt bị từ chối có nhãn `reason`. Sửa theo: mục 17. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 12 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: chạy thử và quay về bản cũ ở Agent giả lập (mục 8.4), tính Máy im lặng (mục 9.1), Thử lại (mục 9.4), và phần của `command restored` đưa tiến độ về "Đang chờ" (mục 10). Sửa theo: Trạng thái, mục 12.3. (2) Ghi rõ những chỗ bảng dấu hiệu chưa nói. Sửa theo: mục 8.4. (3) `agent-sim` có biến rút ngắn thời gian chạy thử; đoạn "Phần chốt ngăn còn thiếu tới ticket 12" đã làm xong nên bỏ. Sửa theo: mục 8.5, 17. (4) Vòng quét coi đồng hồ PostgreSQL nhảy lùi cũng là một vòng sai, có hạn 30 giây, và đếm số đo theo dòng vừa đổi. Sửa theo: mục 9.1. (5) Nói rõ lúc nào Thử lại được nhận, mã trả về, và nút gửi thẳng không hỏi lại. Sửa theo: mục 9.4, 12.4, 15. (6) Việc dọn ở mục 9.5 chưa có ticket nào nhận. Sửa theo: việc mở 6. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `agent-sim` đã nhận và nạp bộ nhận diện: bộ nhận diện cùng sổ của nó nằm ngoài hai ngăn, Agent chờ bộ nhận diện yên mới khởi động lại để nâng cấp, và lần chết trong lúc chạy thử bản Agent mới không tính vào sổ bộ nhận diện. Dòng này giải quyết phần "Chưa sửa theo" của dòng ticket 15. Sửa theo: không mục nào. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026; khi gộp ticket 12 vào ticket 16), không đổi quyết định nào ở mục 1. Mốc chờ trước khi khởi động lại để nâng cấp đổi từ "nạp đủ 1 phút" thành "chạy yên đủ thời gian chạy thử", để bộ nhận diện đang làm Máy chết không bị tính cho bản Agent mới ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Sửa theo: mục 8.3 bước 4. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -392,7 +398,7 @@ Mỗi lần xem lịch mà giờ bắt đầu đã qua hơn 5 phút và chưa t�
    Kiểm xong `package.manifest` thì đã biết cỡ các tệp: chỗ trống phải đủ cho phần chưa tải, cho ngăn trống, và cho hàng đợi gửi đầy tới trần của nó. Không đủ thì `STORAGE`. Bản cập nhật không được chiếm chỗ của sự kiện. Tải từng tệp một: Gateway huỷ yêu cầu cũ khi cùng Agent gửi yêu cầu mới cùng loại (mục 11).
 2. Mất mạng, 5xx, 404: thử lại, chờ 5 giây rồi tăng dần tới 5 phút, có xê dịch ngẫu nhiên. 503 có `Retry-After`: chờ đúng số đó, **không** nhân đôi (mục 11). Các lỗi này không bao giờ thành `FAILED`; trang vẫn hiện Đang tải.
 3. Gói không qua được một bước kiểm nào sau lần tải lại mà 06.20 mục 4.3 cho phép: báo `FAILED` với `PACKAGE_INVALID`. Bản đang chạy không bị đụng tới. Mọi `FAILED`, vì lý do nào cũng vậy, đều xoá phần đã tải.
-4. Hỏi `RESTARTING`. Đang quét theo lệnh thì đợi quét xong mới hỏi, tối đa 24 giờ: lần quét bị ngắt không tự chạy lại. Công cụ quét đang nạp dở một bộ nhận diện, hoặc vừa nạp xong chưa đủ 1 phút, thì cũng đợi: đổi hai thứ cùng lúc thì không biết thứ nào làm chết Agent ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Được thì ghi tiến độ và làm tới cùng, không xét policy nữa.
+4. Hỏi `RESTARTING`. Đang quét theo lệnh thì đợi quét xong mới hỏi, tối đa 24 giờ: lần quét bị ngắt không tự chạy lại. Công cụ quét đang nạp dở một bộ nhận diện, hoặc bộ nhận diện đang chạy chưa tin được mà chưa chạy yên đủ 10 phút kể từ lần nạp hay lần chết gần nhất, thì cũng đợi: đổi hai thứ cùng lúc thì không biết thứ nào làm chết Agent ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Được thì ghi tiến độ và làm tới cùng, không xét policy nữa.
 5. Ghi số lần cài dở và một mã lần chạy thử mới vào việc gần nhất, cài vào ngăn trống, rồi chuyển ngăn: ghi `active` trỏ sang ngăn mới, kèm mã đó và ngăn cũ. Đó là lần ghi cuối trước khi khởi động lại. Cài không được thì `INSTALL_FAILED`; dở 3 lần (tiến trình chết, mất điện) thì cũng `INSTALL_FAILED`, không cài lại nữa.
 
 **Giấy phép cài chỉ dùng được trong tiến trình vừa nhận nó, và trong 10 phút, tính cả lúc Máy ngủ.** Khởi động lại mà vẫn ở ngăn cũ và sổ chạy thử không có kết luận cho mã của việc gần nhất, hay quá 10 phút mà chưa chuyển ngăn, thì việc trở về `DOWNLOADING` (gói đã tải đủ) và Agent hỏi lại từ bước 1. Không có hạn này thì Máy mất điện ngay sau khi được phép, ba ngày sau bật lên, sẽ cài một bản đã bị ngừng hoặc hạ về một đích đã bị bỏ.
@@ -441,6 +447,15 @@ Hai dòng "không ở trong phiên" đếm từ lúc bắt đầu chạy thử, 
 - **Hỏng:** ghi phiên bản vào danh sách đã lỗi và khai `FAILED`, `START_FAILED` ở `Hello` kế tiếp.
 - **Chưa chắc:** từ trên Máy không phân biệt được bản mới hỏng với server hay mạng đang hỏng, nên một lần chưa đủ để kết luận. Agent về ngăn cũ, giữ gói đã tải, việc thành `WAITING`. Bản cũ nối được thì làm lại từ mục 8.3 bước 1 và chạy thử lần nữa. Lần thứ hai vẫn vậy thì coi là hỏng. Số lần này đếm riêng cho mỗi cặp phiên bản và `retry_at`. **Đã chốt** (người dùng, 30/12/2026, Q36) việc tự thử lại; số lần và 10 phút chạy thử là điểm tự duyệt (Đ10).
 
+**Đã chốt** (tự duyệt, 30/12/2026), những chỗ bảng trên chưa nói:
+
+- Bộ khởi động xét số lần khởi động lúc bật, trước khi tăng nó. Vì vậy bản mới sập ba lần, và lần bật thứ tư chạy bản cũ.
+- `SEQ_CONFLICT` và `UNSUPPORTED_VERSION` cho một lô cũng tính như `INVALID_BATCH`: gửi lại y hệt thì không bao giờ qua. Có hai ngoại lệ, vì Gateway cũ trả lời một bản tốt đúng như vậy: các luồng mà Agent vốn giữ lại tới phiên sau khi gặp `UNSUPPORTED_VERSION`, và luồng `STATUS` bị `UNSUPPORTED_VERSION`.
+- Lô bị từ chối lúc chạy thử thì không ghi "luồng đã dừng" vào tệp dùng chung. Ghi thì bản cũ quay về cũng không gửi được luồng đó nữa.
+- Số phút trong phiên chỉ vào sổ khi dừng sạch, vì lần chạy bị sập không được cộng. Số phút ngoài phiên vào sổ mỗi phút.
+- Chỉ kết luận "điều 4 chưa đạt" khi chính tiến trình này đã ở trong phiên đủ 1 phút. Không có luật này thì Máy tắt lúc còn thiếu vài giây, bật lại, đủ 10 phút ngay lúc vào phiên và quay về trước khi đích kịp tới.
+- Không đọc được chính ngăn vừa cài thì quay về ngay, coi là hỏng.
+
 Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agent chưa có thì cài tay (nhu cầu 31).
 
 ### 8.5 `agent-sim`
@@ -450,7 +465,7 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 - "Khởi động lại" là đóng phiên, bỏ mọi trạng thái trong bộ nhớ rồi nạp lại từ đĩa, trong cùng tiến trình. Phần đóng vai bộ khởi động chạy trước, chỉ đọc và ghi hai tệp đó.
 - Gói lab chứa `behavior.json`: `ok`; `crash` (tắt mỗi lần khởi động); `hang` (không bao giờ báo đã đọc xong); `late_crash` (tắt mỗi lần, một phút sau `HelloResult`); `silent` (chuyển ngăn xong thì không nối lại); `late_silent` (một phút sau `HelloResult` thì bỏ phiên và không nối lại, tiến trình vẫn sống); `no_upgrade` (chạy tốt nhưng không khai mục 5). Nhờ vậy bản lỗi là một gói ký thật, không phải công tắc trong `agent-sim`. Gói không có tệp này thì chạy như `ok`. Trường `version` tuỳ chọn là phiên bản chương trình tự khai, cho ca gói dán nhầm số (ca 19b).
 
-**Đã chốt** (tự duyệt, 30/12/2026), những chỗ mục 8.1–8.3 chưa nói:
+**Đã chốt** (tự duyệt, 30/12/2026), những chỗ mục 8.1–8.4 chưa nói:
 
 - Mọi tệp của mục 8.1, hai ngăn và phần đã tải nằm trong thư mục `<tệp trạng thái>-upgrade`, nên nhiều Máy giả lập dùng chung một volume mà không lẫn nhau. Gỡ Agent thì xoá thư mục này trước tệp trạng thái. Lệnh `upgrade-state` in ngăn đang dùng và việc đang dở.
 - Bị từ chối thì việc trong tệp tiến độ về `WAITING`; không có trả lời thì giữ nguyên, vì server có thể đã ghi. Chờ để hỏi lại (mục 7.1) không phải là lỡ giờ bắt đầu, nên không chọn giờ mới. Lỡ giờ thì chọn lại trong khoảng ngắn hơn giữa 5 phút và `jitter_seconds`.
@@ -458,12 +473,13 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 - Giấy phép cài hết hạn mà chưa chuyển ngăn thì không tính là một lần cài dở.
 - Tệp tiến độ hỏng thì bắt đầu lại như Máy chưa từng nhận đích; server xử lý ca này ở mục 7.3. Ghi tệp không được thì giữ kết luận `STORAGE` trong bộ nhớ, xoá phần đã tải, và thử ghi lại mỗi phút.
 - Chương trình tự tắt (`crash`, `late_crash`) thì lệnh `session` thoát với mã 3. Bật lại là việc của bên gọi, như bộ quản lý dịch vụ trên Máy thật.
-
-**Phần chốt ngăn còn thiếu tới ticket 12.** Hiện bản mới được chốt ngay khi đúng phiên bản, đã nhận `HelloResult`, và đã báo áp một `AgentVersionV1` nhận trong chính lần chạy đó (hoặc server không nhận báo cáo). Chưa có 10 phút chạy thử (Đ10), chưa đếm dấu hiệu hỏng và chưa quay về bản cũ: gói dán nhầm số và gói `no_upgrade` đứng yên ở trạng thái chạy thử, gói `crash`, `hang` và `silent` nằm lại ở ngăn mới. Khuôn trên đĩa đã đủ trường cho các phần đó.
+- `EDR_AGENT_SIM_TRIAL_PERIOD` rút ngắn 10 phút của điều 5 ở mục 8.4, để `lab-smoke` không dài thêm 10 phút mỗi lần nâng. Các mốc khác của mục 8.4 không đổi được. Agent thật không có biến này.
+- Lệnh `session` thoát vì được bảo dừng, vì server đóng phiên và không cho nối lại, hay vì một lỗi gRPC do mạng hoặc server, thì vẫn là dừng sạch. Bên canh lần chạy thử đã tính các lỗi đó theo thời gian không ở trong phiên.
+- Lúc chạy thử, `agent-sim` mở tệp trạng thái mà không chạy migration. Khuôn trên đĩa khác khuôn nó ghi được thì nó đứng yên, và bộ khởi động quay về sau 2 phút như với bản treo.
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
-Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao.
+Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Ticket 12 mới làm việc tính Máy im lặng. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao.
 
 ### 9.1 Máy im lặng
 
@@ -472,7 +488,7 @@ Dòng `restarting` quá 30 phút kể từ lần được phép gần nhất th�
 **Server vẫn chạy.** Mỗi vòng quét kiểm hai điều. Cả hai phải đúng liên tục 30 phút mới bắt đầu tính im lặng; một vòng sai, hay khởi động lại, là đếm lại từ đầu:
 
 - chính bản Agent Management này đã trả lời **thành công** một `ListRevokedCertificates` của Gateway trong 2 phút qua. Gateway hỏi mỗi 10 giây và câu trả lời phải đọc PostgreSQL, nên nó cho thấy cả ba bên đang chạy;
-- các câu của vòng quét chạy được, và vòng trước cách đây không quá 2 phút theo giờ PostgreSQL. Xa hơn nghĩa là máy chủ vừa ngủ, hoặc đồng hồ vừa nhảy.
+- các câu của vòng quét chạy được, và giờ PostgreSQL ở vòng này lệch vòng trước không quá 2 phút, về phía nào cũng vậy. Xa hơn nghĩa là máy chủ vừa ngủ, hoặc đồng hồ vừa nhảy. Mỗi vòng có hạn 30 giây; quá hạn là một vòng sai.
 
 **Máy khác vẫn nối mới vào được.** Chứng chỉ của Gateway hết hạn, hay tường lửa chặn kết nối mới, thì các phiên cũ vẫn online mà Máy đang khởi động lại không vào được. Vì vậy phải có một phiên mở **sau `reported_at` ít nhất 10 phút** (hết hạn giấy phép cài, Máy này đáng lẽ đang nối lại) và **cách đây ít nhất 10 phút** (Agent nghỉ dài nhất 5 phút giữa hai đợt nối lại, theo [06.1](01-giao-tiep-agent-server.md), nên nó đã kịp thử). Chỉ đòi "có phiên mở sau `reported_at`" thì chưa đủ: lúc cả nhóm đang nâng, luôn có Máy khác vừa lên được ngay trước khi đường nối hỏng.
 
@@ -501,7 +517,8 @@ FROM (SELECT q.agent_id, q.version, a.agent_version = q.version AS done -- Bản
                WHERE s.is_current AND s.opened_at <= statement_timestamp() - interval '10 minutes'))
       ORDER BY q.reported_at LIMIT 500 -- Phần còn lại để vòng sau, 15 giây nữa.
       FOR UPDATE OF q SKIP LOCKED) AS late -- Agent đang mở phiên giữ dòng này thì bỏ qua: nó không im lặng.
-WHERE u.agent_id = late.agent_id AND u.version = late.version;
+WHERE u.agent_id = late.agent_id AND u.version = late.version
+RETURNING u.state; -- Để đếm upgrade_results_total.
 ```
 
 ### 9.2 Ngừng
@@ -547,6 +564,12 @@ Nội dung trở lại như trước khi ngừng. Agent đã bỏ lịch nên ch
 `RetryUpgrade(machine_id, agent_id, version)`: khoá dòng, đòi trạng thái `failed`, hoặc `waiting` khi phiên bản đang ngừng (bấm Thử lại rồi phiên bản mới bị ngừng thì dấu đó hết tác dụng), và phiên bản vẫn là đích còn trong danh mục. Không đạt thì `UPGRADE_NOT_FAILED` hoặc `AGENT_VERSION_UNAVAILABLE`. Đặt `retry_at` là giờ PostgreSQL cắt tới mili giây, và lớn hơn cả giá trị cũ lẫn `halted_at` đang mở ít nhất 1 ms, phòng khi đồng hồ PostgreSQL vừa lùi; ghi `retry_content`; về `waiting`; xoá `finished_at` và `counted` nên lần lỗi cũ không còn bị đếm. Ghi kiểm toán rồi phát `POLICY_CHANGED` cho đúng Agent đó.
 
 Chỉ nội dung của Agent này đổi, nên Máy khác không nhận gì mới. Thử lại được cả khi phiên bản đang ngừng (Đ5), vì `retry_at` mới muộn hơn `halted_at`.
+
+**Đã chốt** (tự duyệt, 30/12/2026):
+
+- `failed` và `waiting` ở đây là trạng thái **hiện trên trang** (mục 5.2), và nút dùng chung một câu với phép kiểm lúc bấm. Máy đã ở đích, cao hơn đích hay chưa hỗ trợ thì không thử lại được, dù bảng còn dòng `failed` cũ.
+- `waiting` chỉ được nhận khi việc ngừng đang chặn chính Máy đó. Hai người cùng bấm thì người sau nhận `UPGRADE_NOT_FAILED`, và Máy chỉ có một lần thử mới.
+- Máy ngoài phạm vi, không có, hay bản cài đã kết thúc thì đều trả `NOT_FOUND`, để người bấm không biết được Máy nào có thật.
 
 ### 9.5 Dọn
 
@@ -670,12 +693,13 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 
 `EDR_AGENT_GATEWAY_MAX_DOWNLOADS`, mặc định **32**, tính chung cho gói Agent và bộ nhận diện trên một Gateway.
 
-- Chỗ đếm sau khi đã kiểm chứng chỉ và đường dẫn, ngay trước khi gửi tệp. `HEAD` và 404 không tính.
+- Chỗ đếm sau khi đã kiểm chứng chỉ và đường dẫn, ngay trước khi gửi tệp. `HEAD` và 404 không tính. `package.manifest` và từng tệp là các yêu cầu riêng, mỗi yêu cầu xin chỗ riêng.
 - Hết chỗ thì 503 kèm `Retry-After` ngẫu nhiên 10–30 giây. Ngẫu nhiên ở phía server để cả Agent bản sau không phải nhớ tự làm; Agent chờ đúng số đó.
 - Mỗi Agent một chỗ cho mỗi loại gói. Yêu cầu mới của cùng Agent và cùng loại huỷ yêu cầu cũ và nhận chỗ của nó: kết nối cũ thường đã chết mà Gateway chưa biết.
-- Mỗi lần ghi có hạn 30 giây, gia hạn khi ghi được. Agent mất mạng thì chỗ được trả sau tối đa 30 giây.
+- Mỗi lần ghi có hạn 30 giây, gia hạn khi ghi được. Agent mất mạng thì chỗ được trả sau tối đa 30 giây: Gateway trả chỗ ngay lúc hết hạn rồi mới cắt, không đợi hàm đang gửi tệp thoát ra.
+- Hạn 30 giây có hai lớp. Hạn trên từng lượt tải chỉ khiến Gateway gửi một khung `RST_STREAM` qua chính kết nối đó; kết nối đã chết thì khung này kẹt lại, và hàm gửi tệp treo tới khi TCP bỏ cuộc, khoảng 15 phút. Vì vậy cổng Agent đặt thêm `http.HTTP2Config.WriteByteTimeout` 30 giây: 30 giây không ghi thêm được byte nào thì đóng cả kết nối. Hạn này áp cho cả phiên gRPC trên cổng đó; Agent bị đóng thì nối lại và gửi bù như khi mất mạng.
 - Mỗi Agent, với mỗi loại gói, giữ chỗ tối đa 5 phút liền rồi Gateway cắt. Yêu cầu kế tiếp nhận 503 kèm `Retry-After` như khi hết chỗ, rồi đồng hồ về 0 và Agent tải tiếp bằng `Range`. Thiếu 503 đó thì Máy vừa bị cắt nối lại ngay và luôn lấy lại chỗ trước các Máy đang chờ 10–30 giây, nên 32 Máy có đường truyền rất chậm vẫn chặn mọi Máy khác.
-- Đồng hồ 5 phút là của Agent, không phải của từng yêu cầu: yêu cầu thay chỗ, hay yêu cầu tới chưa quá 60 giây sau khi yêu cầu trước kết thúc, dùng tiếp đồng hồ cũ. Tính theo yêu cầu thì Máy cứ đứt rồi nối lại mỗi 4 phút sẽ giữ chỗ mãi.
+- Đồng hồ 5 phút là của Agent, không phải của từng yêu cầu: yêu cầu thay chỗ, hay yêu cầu tới chưa quá 60 giây sau khi yêu cầu trước kết thúc, dùng tiếp đồng hồ cũ. Tính theo yêu cầu thì Máy cứ đứt rồi nối lại mỗi 4 phút sẽ giữ chỗ mãi. Quá 60 giây không tải thì đồng hồ bị quên, kể cả đồng hồ đã hết 5 phút: Agent đó đã nhường chỗ đủ lâu nên không phải nhận thêm 503.
 - Trả chỗ bằng `defer`, cả khi `http.ServeContent` hỏng giữa chừng.
 
 **Vì sao là 32.** Đo ngày 30/12/2026 bằng chương trình tạm: máy chủ Go 1.26 nói TLS 1.3 và HTTP/2, gửi tệp bằng `http.ServeContent`, hai nhân CPU, đường ra bóp ở 1 Gbit/s với hàng đợi 1 MB. 100 Agent tải trong lúc mỗi Agent gửi 2 yêu cầu 8 KiB mỗi giây thay cho lô sự kiện, máy chủ ngủ 40 ms thay cho Redpanda.
@@ -695,7 +719,29 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 - Cho Agent nhân đôi thời gian chờ sau mỗi 503 thì giới hạn 16 chưa xong sau 90 giây.
 - Một giây CPU gửi được khoảng 240–390 MB, tính cả các yêu cầu nhỏ. Ở 1 Gbit/s máy chủ dùng chưa tới nửa nhân; TLS không phải chỗ nghẽn.
 
-Phép đo này không có Gateway thật, Redpanda hay PostgreSQL. **Ticket 11 đo lại** bằng `lab-load`: `Ack` p95 lúc cả nhóm tải so với lúc tải đều. Nền hiện nay của lab là 1.061 ms, nên không suy được tỉ lệ 20% từ bảng trên. Không đạt thì báo số thật cho người dùng, không tự đổi ngưỡng.
+Phép đo này không có Gateway thật, Redpanda hay PostgreSQL, nên ticket 11 đo lại trên lab.
+
+**Đo lại trên lab** (30/12/2026, ticket 11). Chạy bằng `EDR_LOAD_TESTS=download make lab-load`: 100 Agent, mỗi Agent 2 sự kiện mỗi giây. Ba phút đầu tải đều để làm nền, rồi cả nhóm được giao gói 100 MB và mỗi Agent chờ ngẫu nhiên tới 60 giây. Đường ra của cổng Agent bóp ở 1 Gbit/s, hàng đợi 1 MB, sự kiện và gói chung một hàng. Nền và lúc tải lấy trong cùng một lượt. Mọi lượt đã chạy đều có trong bảng; mỗi ô có mũi tên là "tải đều → cả nhóm tải".
+
+| Trần | Lượt | Agent cuối xong sau | Lượt bị 503 | `Ack` p95 từ lần gửi đầu | Tỉ lệ | Lô phải gửi lại | `Ack` p95 của lần gửi được nhận | CPU bận của cả máy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 16 | 1 | 90 giây | 35 | 1.128 → 1.182 ms | 1,05 | 17% → 13% | 115 → 296 ms | 46% → 83% |
+| 16 | 2 | 92 giây | 37 | 1.146 → 333 ms | 0,29 | 15% → 4% | 171 → 272 ms | 63% → 95% |
+| 32 | 1 | 87 giây | 16 | 1.146 → 1.217 ms | 1,06 | 11% → 11% | 195 → 412 ms | 90% → 97% |
+| 32 | 2 | 89 giây | 25 | 1.133 → 1.055 ms | 0,93 | 16% → 7% | 114 → 152 ms | 33% → 54% |
+| 32 | 3 | 88 giây | 21 | 1.076 → 1.016 ms | 0,94 | 10% → 5% | 110 → 313 ms | 27% → 24% |
+| 64 | 1 | 84 giây | 0 | 1.107 → 95 ms | 0,09 | 12% → 2% | 166 → 86 ms | 46% → 37% |
+| 64 | 2 | 92 giây | 0 | 1.080 → 1.145 ms | 1,06 | 10% → 5% | 138 → 563 ms | 34% → 96% |
+
+Điều kiện máy: i7-12700H, 20 CPU, 39 GB RAM, dùng chung với các container và bài thử khác. Lượt 32 đầu tiên chạy lúc máy bận nhất; sáu lượt sau chỉ bắt đầu khi tải máy dưới 10, nhưng việc khác vẫn chen vào giữa lượt. Không lượt nào mất hay trùng sự kiện, và không lượt nào Gateway cho quá trần.
+
+- **Xong trong 10 phút: đạt**, 84–92 giây ở mọi trần. Chỗ nghẽn là đường truyền: tốc độ chung 867–950 Mbit/s trên đường 1 Gbit/s. Ở đường 200 Mbit/s thì ước lượng khoảng 7 phút.
+- **`Ack` p95 không chậm quá 20%: đạt theo đúng định nghĩa, nhưng chưa chứng minh được gì nhiều.** Ngưỡng tính từ lần gửi đầu của lô (kế hoạch, Q33). 100 Agent bắt đầu cùng lúc nên 10–17% số lô lúc tải đều gặp trần 64 lô đồng thời, nhận `RETRY_LATER` và chờ một giây ([04.3 mục 13](../03-kien-truc-backend.md#13-đáp-ứng-mục-tiêu)). Tỉ lệ đó quá 5% nên p95 của nền là một giây chờ này, và phần chậm vài trăm mili giây do tải gói không hiện ra.
+- **Chỉ tính lần gửi được nhận thì sáu trong bảy lượt chậm hơn quá 20%**, từ 1,3 tới 4,1 lần, còn một lượt nhanh hơn. Không quy hết cho việc tải gói được: hai quãng 75 giây liền nhau trong cùng lượt, đều không tải gì, đã lệch nhau từ 0,5 tới 2,9 lần. Lượt 64 đầu tiên giữ đường truyền đầy suốt 84 giây mà p95 chỉ 86 ms, nên đường truyền đầy tự nó không làm `Ack` chậm. Ở lượt 32 thứ ba, các lô chậm dồn thành từng đợt và trúng cả Agent không tải; nguyên nhân chưa tìm ra.
+- **Giữ 32.** Ba mức không khác nhau ngoài mức dao động. Ở trần 64 không yêu cầu nào bị từ chối, cao nhất đếm được 53 lượt cùng lúc (mẫu mỗi 2 giây), tức trần không có tác dụng; ở 16 thì số lượt bị 503 nhiều hơn mà không nhanh hơn. Trần vẫn cần cho lúc nhiều Agent có đường truyền chậm giữ chỗ lâu.
+- Muốn kết luận về mức 20% thì phải đo trên máy không chạy việc khác, và sau khi bớt được `RETRY_LATER` lúc tải đều (việc mở 1).
+
+Agent của bài này băm gói ngay khi nhận và không ghi xuống đĩa. Đĩa của 100 Agent trong lab chính là đĩa của Redpanda và PostgreSQL, nên ghi 10 GB xuống đó là đo cái đĩa chung, điều không có ở nơi mỗi Agent là một máy riêng. Bài `download` không nằm trong danh sách mặc định của `make lab-load`: nó đo một trần đã chọn xong, và chỉ cần chạy lại khi đổi trần, cách Gateway gửi gói hay đường ghi sự kiện.
 
 ## 12. Hợp đồng
 
@@ -811,6 +857,10 @@ service AgentUpgradeService {
   rpc ReportUpgrade(ReportUpgradeRequest) returns (ReportUpgradeResponse);
   // Các phiên bản Agent trong danh mục hoặc đang ngừng. Cả ba vai trò.
   rpc ListAgentVersions(ListAgentVersionsRequest) returns (ListAgentVersionsResponse);
+  // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi:
+  // NOT_FOUND khi không có Máy, Máy đã đổi bản cài hoặc ngoài phạm vi; FAILED_PRECONDITION (UPGRADE_NOT_FAILED,
+  // AGENT_VERSION_UNAVAILABLE).
+  rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
 }
 
 message ReportUpgradeRequest {
@@ -845,11 +895,19 @@ message AgentVersionHalt {
   uint32 failed = 3; // Số Máy lỗi lúc ngừng.
   uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
 }
+
+message RetryUpgradeRequest {
+  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
+  string machine_id = 2; // Máy đang xem.
+  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
+  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
+}
+
+message RetryUpgradeResponse {}
 ```
 
 ```protobuf
-// Phần chưa làm. Chép lên khối trên khi ticket làm tới: lỗi theo Máy và Thử lại ở ticket 12, ngừng, cho chạy tiếp, số
-// đếm và khoá ở ticket 13.
+// Phần chưa làm. Chép lên khối trên khi ticket 13 làm tới: lỗi theo Máy, ngừng, cho chạy tiếp, số đếm và khoá.
 
 import "edr/internal/agentmanagement/v1/agent_policy.proto";
 
@@ -863,9 +921,6 @@ import "edr/internal/agentmanagement/v1/agent_policy.proto";
   // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
   // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
   rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
-  // Thử lại một Máy đang lỗi, hoặc đang chờ ở một phiên bản đang ngừng (mục 9.4). Administrator có Máy trong phạm vi. Lỗi: NOT_FOUND khi không có Máy hoặc ngoài phạm vi;
-  // FAILED_PRECONDITION (UPGRADE_NOT_FAILED, AGENT_VERSION_UNAVAILABLE).
-  rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
 
 // Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
@@ -938,15 +993,6 @@ message UnlockAgentUpgradesRequest {
 }
 
 message UnlockAgentUpgradesResponse {}
-
-message RetryUpgradeRequest {
-  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
-  string machine_id = 2; // Máy đang xem.
-  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
-  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
-}
-
-message RetryUpgradeResponse {}
 ```
 
 Thêm vào hai tệp có sẵn (bản gốc: `agent_policy.proto` ở [LLD 9.3 mục 23.2](09-03-gui-xuong-agent.md), `agent_administration.proto` ở 06.11):
@@ -1060,7 +1106,7 @@ message MachineUpgrade {
 | `GET /agent-versions/{version}/failures` | `ListVersionFailures` |
 | `POST /agent-versions/{version}/resume` | `{"halt_id"}`; 409 `VERSION_NOT_HALTED` |
 | `POST /agent-upgrades/unlock` | `{"lock_id", "targets_digest"}`, chuỗi băm viết bằng hex; 409 `UPGRADES_NOT_LOCKED`, `UPGRADE_TARGETS_CHANGED` |
-| `POST /machines/{machine_id}/agents/{agent_id}/retry-upgrade` | `{"version"}`; 409 `UPGRADE_NOT_FAILED`, `AGENT_VERSION_UNAVAILABLE` |
+| `POST /machines/{machine_id}/agents/{agent_id}/retry-upgrade` | `{"version"}`; 204 khi đã ghi; 404 khi không có Máy hoặc ngoài phạm vi; 409 `UPGRADE_NOT_FAILED`, `AGENT_VERSION_UNAVAILABLE` |
 
 `PUT` trả 409 cho `AGENT_VERSION_UNAVAILABLE`, `AGENT_VERSION_HALTED`, `DOWNGRADE_COUNT_CHANGED`; 400 cho `CONFIRM_DOWNGRADE_NOT_ALLOWED`.
 
@@ -1234,7 +1280,7 @@ ALTER TABLE agent_group DROP COLUMN agent_version_rev;
 - Nhóm có Máy "Cao hơn đích": nút **Hạ các Máy này**, mở cùng hộp đó với đích không đổi. Đích kế thừa từ nhóm cha thì trang chỉ sang nhóm cha, hoặc đặt đích riêng cho nhóm này.
 - Đích không còn trong kho: "Gói 1.0.0 không còn trong kho nên Máy chưa nhận được. Nhập lại gói hoặc chọn bản khác."
 
-**Máy.** Danh sách thêm cột **Nâng cấp** và bộ lọc. Ngăn chi tiết hiện bản đang chạy, đích, trạng thái, giờ đổi gần nhất, lý do lỗi bằng tiếng Việt kèm lời của Agent, và nút **Thử lại** khi `retryable`. "Agent chưa hỗ trợ" kèm câu "Cần cài tay bản mới một lần".
+**Máy.** Danh sách thêm cột **Nâng cấp** và bộ lọc. Ngăn chi tiết hiện bản đang chạy, đích, trạng thái, giờ đổi gần nhất, lý do lỗi bằng tiếng Việt kèm lời của Agent, và nút **Thử lại** khi `retryable`. Nút gửi thẳng, không có hộp xác nhận: nó chỉ chạm một Máy, và Máy đó tự quay về được. Bị từ chối thì trang nói lý do rồi đọc lại. "Agent chưa hỗ trợ" kèm câu "Cần cài tay bản mới một lần".
 
 | `reason` | Chữ trên trang |
 | --- | --- |
@@ -1293,6 +1339,7 @@ Những gì mất không lấy lại được: không có dữ liệu sự kiệ
 | `EDR_AGENT_GATEWAY_MAX_DOWNLOADS` | `32` | Số lượt tải cùng lúc của một Gateway; phải dương |
 | `EDR_AGENT_SIM_VERSION` | `1.0.0` | Phiên bản của ngăn đầu tiên |
 | `EDR_AGENT_SIM_SUPPORTS_UPGRADE` | `true` | `false` thì đóng vai Agent chưa biết tự nâng cấp: không khai mục 5, không báo tiến độ |
+| `EDR_AGENT_SIM_TRIAL_PERIOD` | `10m` | Bản mới phải ở trong phiên bao lâu thì được chốt (mục 8.4); phải dương. `lab-smoke` đặt `20s` |
 
 Các hằng số 5 Máy, 20% và 24 giờ (Q20), 30 phút và 2 giờ im lặng (Q38) là quyết định của người dùng, nên nằm trong mã, không thành biến.
 
@@ -1305,7 +1352,7 @@ Các hằng số 5 Máy, 20% và 24 giờ (Q20), 30 phút và 2 giờ im lặng 
 | `edr_agent_management_upgrade_reports_ignored_total{reason}` | Tăng đều: Agent và server hiểu khác nhau. Chỉ đếm báo cáo sai khuôn; báo cáo đúng khuôn mà bị từ chối thì không |
 | `edr_agent_gateway_upgrade_report_throttled_total` | Tăng: có Agent gửi quá 60 báo cáo mỗi phút (mục 12.2) |
 | `edr_agent_gateway_downloads_running` | Bằng trần liên tục quá một giờ |
-| `edr_agent_gateway_downloads_rejected_total` | Tăng khi `downloads_running` thấp hơn trần: chỗ bị rò |
+| `edr_agent_gateway_downloads_rejected_total{reason}` | `full` (hết chỗ) tăng khi `downloads_running` thấp hơn trần: chỗ bị rò. `turn_over` (vừa giữ đủ 5 phút, mục 11) tăng đều: có Agent đường truyền rất chậm |
 
 Không số đo nào có nhãn phiên bản hay Agent.
 
@@ -1343,20 +1390,20 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 14e | Được phép cài rồi mất điện, bật lại ở ngăn cũ sau khi phiên bản bị ngừng, đích bị đổi, hoặc đích hạ bị bỏ: Agent hỏi lại và không cài. Máy ngủ 3 ngày giữa lúc cài: cũng vậy | Go, `agent-sim`, đồng hồ giả |
 | 15 | `Hello.upgrade` sai mọi kiểu, gồm `detail` không phải UTF-8: phiên vẫn mở | Go |
 | 16 | Agent cũ với server mới, Agent mới với Gateway cũ, Gateway mới với Agent Management cũ | Go, bufconn |
-| 17 | 100 Agent, gói 100 MB, chờ 1 phút: xong trong 10 phút; `Ack` p95 so với tải đều; đo ở 16, 32, 64 (Đ8) | `lab-load` |
+| 17 | 100 Agent, gói 100 MB, chờ 1 phút: xong trong 10 phút; `Ack` p95 so với tải đều; đo ở 16, 32, 64 (Đ8) | `lab-load`, bài `download` (chỉ chạy khi gọi tên); số đo ở mục 11 |
 | 18 | Quá trần thì 503 và `Retry-After` 10–30; `HEAD` không tính; yêu cầu thứ hai cùng Agent, cùng loại thay chỗ, khác loại thì không; 32 client rất chậm và 68 client nhanh: client nhanh xong mà không phải đợi client chậm; 32 client chậm cứ đứt rồi nối lại mỗi 4 phút, cả khi đóng tử tế lẫn khi Gateway chưa biết: client nhanh vẫn xong; kết nối chết trả chỗ trong 30 giây; huỷ giữa chừng 1.000 lần không rò chỗ | Go, đồng hồ giả |
 | 19 | Gói `crash`: về bản cũ, gửi tiếp sự kiện, "Lỗi" kèm lý do; khởi động lại Agent vẫn không thử lại | `lab-smoke` |
 | 19a | Bản mới chưa gặp server mà Máy tắt bình thường 5 lần: không quay về. Ba lần không có dấu dừng sạch: quay về. Gói `hang`: quay về sau 2 phút, kể cả khi không có mạng. Gói `late_crash`: Đã lên, quay về, Lỗi, đếm một lần; chạy yên 10 phút thì chốt | Go, đồng hồ giả |
 | 19b | Gói dán số 1.1.0 mà chương trình khai 1.0.0: quay về, Lỗi, không cài lại. Cài dở 3 lần: `INSTALL_FAILED` | Go |
 | 19c | (Đ10) Chứng chỉ Gateway hết hạn 10, 15 và 40 phút lúc chạy thử, trước và sau khi đã vào phiên: quay về, không Lỗi, thử lại và lên được. Bản mới hỏng TLS thật: Lỗi ở lần thứ hai. Bản mới không nối được TCP: quay về sau 2 giờ, Lỗi ở lần thứ hai | Go, đồng hồ giả |
 | 19f | Gói `late_silent`: "Đã lên", rồi quay về sau 2 giờ Máy bật, trang thôi ghi "Đã lên"; lần thứ hai thì Lỗi, đếm một lần (Đ10). Bản mất phiên rồi nối TCP được mà không vào lại được phiên: quay về sau 10 phút | Go, `agent-sim`, đồng hồ giả |
-| 19h | Mất điện sau **từng** lần ghi đĩa, từ lúc được phép cài tới lúc chốt hoặc đã tính xong lần quay về, và hai lần mất điện liền nhau: kết cục như khi không mất điện, mỗi lần chạy thử tính đúng một lần. Kết luận của lần trước còn trong sổ: lần chạy thử thứ hai và lần Thử lại vẫn chạy bản mới thật. Chốt 1.1.0, cài tay 1.0.0, lên lại 1.1.0: số lần khởi động đếm từ 0 | Go, `agent-sim` |
+| 19h | Mất điện sau **từng** lần ghi đĩa, từ lúc được phép cài tới lúc chốt hoặc đã tính xong lần quay về, và hai lần mất điện liền nhau: kết cục như khi không mất điện, mỗi lần chạy thử tính đúng một lần. Kết luận của lần trước còn trong sổ: lần chạy thử thứ hai và lần Thử lại vẫn chạy bản mới thật. Chốt 1.1.0, cài tay 1.0.0, lên lại 1.1.0: số lần khởi động đếm từ 0 | Go, `agent-sim`. Lần mất điện thứ hai xét trong 12 lần ghi sau lần thứ nhất, để bài thử xong trong vài chục giây; bản xét mọi cặp đã chạy một lượt ngày 30/12/2026 và đạt |
 | 19g | Gói `no_upgrade`, và bản nhận `AgentVersionV1` mà không ghi được: không chốt, quay về, Lỗi ở lần thứ hai (Đ10). Bản tốt với Agent Management cũ, với Agent Management vừa lùi giữa lúc chạy thử, và với database vừa khôi phục: vẫn chốt, không Lỗi. Agent Management dừng 15 phút mà phiên vẫn mở: không Lỗi, lên được | Go, `agent-sim`, đồng hồ giả |
 | 19d | Nhảy từ 1.0.0 lên 1.2.0 đổi khuôn tệp rồi quay về lúc chạy thử: 1.0.0 đọc được danh tính và hàng đợi. Sau khi nâng, lệnh cũ không chạy lại, tệp cách ly khôi phục được, mã gỡ còn đúng | Go, `agent-sim` |
 | 19e | Đang quét theo lệnh: đợi quét xong mới xin cài | Go, `agent-sim` |
 | 20 | Server đóng phiên `SERVER_UNAVAILABLE` suốt 10 phút lúc chạy thử bản mới: không quay về. `PROTOCOL_ERROR`: quay về | Go, đồng hồ giả |
-| 21 | Gói `silent`, có Máy khác vừa mở phiên: Lỗi sau 30 phút; nối lại với bản mới thì Đã lên, với bản cũ thì giữ Lỗi kèm lý do thật | Go, đồng hồ giả |
-| 22 | Lần lượt Gateway không hỏi, PostgreSQL trả lỗi trong 35 phút, hai vòng quét cách nhau 3 phút, đồng hồ PostgreSQL nhảy tới 40 phút: không Máy nào bị tính im lặng trước khi đủ 30 phút mới (Đ4) | Go, đồng hồ giả |
+| 21 | Gói `silent`, có Máy khác vừa mở phiên: Lỗi sau 30 phút; nối lại với bản mới thì Đã lên, với bản cũ thì giữ Lỗi kèm lý do thật | Tích hợp cho phía server; Go, đồng hồ giả cho phía Agent |
+| 22 | Lần lượt Gateway không hỏi, PostgreSQL trả lỗi trong 35 phút, hai vòng quét cách nhau 3 phút, đồng hồ PostgreSQL nhảy tới 40 phút: không Máy nào bị tính im lặng trước khi đủ 30 phút mới (Đ4) | Go, đồng hồ giả; hai ca đầu thêm tích hợp |
 | 22b | (Đ4) 26 Máy đang nâng, chứng chỉ Gateway hết hạn 40 phút, các phiên cũ vẫn online, có Máy vừa lên được ngay trước đó: không Máy nào bị tính im lặng, không ngừng. Nửa đêm, bản làm im mọi Máy, không ai mở phiên: Lỗi sau 2 giờ và ngừng. Tổ chức chỉ có một Máy: Lỗi sau 2 giờ | Tích hợp |
 | 22a | Lùi rồi nâng lại Agent Management khi 6 Máy đang `restarting` và lên được trong lúc lùi: không Máy nào thành Lỗi. 45 Máy, 40 lên được và 5 không: đếm 5 trên 45, không ngừng | Tích hợp |
 | 23 | Thử lại KT-07: chỉ nội dung của KT-07 đổi; thử lại khi không lỗi, khi đang chờ ở phiên bản vừa bị ngừng (được), khi đích đã đổi, khi ngoài phạm vi; có kiểm toán (Đ9) | Tích hợp |
@@ -1386,7 +1433,7 @@ Không số đo nào có nhãn phiên bản hay Agent.
 | 31n | (Đ12) Lùi Agent Management, khôi phục bằng lệnh của bản cũ từ bản sao có dấu xác nhận hạ, nâng lại: khoá trước khi mở cổng, dấu bị xoá, không Máy nào nâng hay hạ; ép bước lúc khởi động lỗi thì cây vẫn được sửa, Agent vẫn bị chặn, số đo bằng 1, vòng quét không ngừng phiên bản nào theo số của bản sao rồi làm nốt. Hai bản cùng khởi động, hay khởi động thêm lần nữa: `lock_id` không đổi. Máy đã nối lại trước khi nâng Agent Management không bị ghi là chưa nối lại. Nâng từ bản trước 06.21 với `agent_restore_mark` có sẵn dòng: không khoá | Tích hợp |
 | 32 | Quay về phiên bản policy có đích thấp hơn, không kèm xác nhận: không Máy nào hạ (Đ7) | Tích hợp |
 | 33 | Quyền: từng thao tác của mục 13 với ba vai trò, phạm vi toàn bộ và một nhóm; tên Máy ngoài phạm vi không lộ; tài khoản chỉ có một nhóm vẫn thấy cảnh báo ngừng. Mỗi thao tác ghi, và lần server tự ngừng, có đúng một dòng kiểm toán ở bảng mục 13 | Tích hợp |
-| 34 | Trang: ba lựa chọn, hộp hạ phiên bản, mọi trạng thái, lý do, đang ngừng, dải và hộp mở khoá, trống, lỗi tải; Update Service dừng thì phần phiên bản vẫn hiện; bàn phím và nhãn | vitest |
+| 34 | Trang: ba lựa chọn, hộp hạ phiên bản, mọi trạng thái, lý do, đang ngừng, dải và hộp mở khoá, trống, lỗi tải; Update Service dừng thì phần phiên bản vẫn hiện; bàn phím và nhãn | vitest, Playwright |
 | 35 | Nhận đích, tắt máy hoặc cho ngủ trước giờ bắt đầu, bật lại sau giờ đó: bắt đầu trong 5 phút, không phải ngay | Go, đồng hồ giả |
 | 36 | Mỗi truy vấn của danh sách Máy, cây nhóm và vòng quét ở 10.000 Máy dưới 1 giây | Tích hợp |
 
@@ -1401,7 +1448,7 @@ Phần không cần mã đã sửa ngày 30/12/2026. Phần còn lại sửa cù
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Dòng Thay đổi. Proto ở mục 23.2: ticket 09 |
 | [LLD 9.7](09-07-vong-doi-agent.md) | Dòng Thay đổi: cột mới của `agent_restore_mark` |
 | [06.20](20-update-service.md) | Việc mở 4 |
-| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: thêm `agents.retry_upgrade`, và mở khoá sau khôi phục vào dòng `packages.write` |
+| [06.23](23-danh-tinh-va-quan-tri.md) | 1.2: thêm `agents.retry_upgrade`, và mở khoá sau khôi phục vào dòng `packages.write`. Mục 3: tuyến Thử lại ở ticket 12, ba tuyến còn lại ở ticket 13 |
 | [06.19](19-alert-management.md) | Loại cảnh báo mới: ticket 13 |
 | [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md) | Mới |
 | README của thư mục | Thêm dòng 06.21 |
@@ -1423,11 +1470,12 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 
 | # | Việc | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không | Q35, mục 11 | Người viết đo; không đạt thì người dùng quyết | Ticket 11 |
+| 1 | `Ack` p95 lúc cả nhóm tải có chậm quá 20% không, và 32 có còn đúng không. **Đã chốt một phần** (tự duyệt, 30/12/2026, ticket 11): giữ 32; `Ack` p95 đạt theo định nghĩa của Q33 ở cả bảy lượt. Còn mở: nền dính `RETRY_LATER` và máy đo dùng chung nên số đo chưa đủ nhạy với mức 20%. Đề xuất của người viết, chưa chốt: nhận kết quả này cho ticket 11, và lượt đo lại các ngưỡng Q35 của ticket 36 phải chạy trên máy rảnh | Q35, mục 11 | Người dùng | Ticket 36 |
 | 2 | Khôi phục database về lúc đích còn **cao hơn** thì Máy lên lại bản vừa bị hạ. Có cần khoá mọi việc nâng cấp sau khôi phục cho tới khi Administrator xác nhận không | **Đã chốt** (người dùng, 30/12/2026, Q37): có khoá, thiết kế ở mục 10.1 | Người dùng | Ticket 13 |
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
 | 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. **Đã chốt** (tự duyệt, 30/12/2026, ticket 10): dời nhóm trả `impact.upgrade` như quay về phiên bản (mục 6.2) | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
+| 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. **Đã chốt** (tự duyệt, 30/12/2026): làm cùng ticket 13, ngay trong vòng quét | Mục 9.5, 20 | Người viết | Ticket 13 |
 
 ## 22. Kiểm tra bản nháp
 

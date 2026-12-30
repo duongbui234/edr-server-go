@@ -5,9 +5,13 @@ import (
 	"net/http"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Phiên bản Agent đích của nhóm trên REST (06.21 mục 12.4).
@@ -78,10 +82,6 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
-	if g.upgrades == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
-		return
-	}
 	out, err := g.upgrades.ListAgentVersions(r.Context(), &am.ListAgentVersionsRequest{Actor: adminActor(actor)})
 	if err != nil {
 		writePolicyError(w, session.GetRequestId(), err)
@@ -100,6 +100,36 @@ func (g *gateway) listAgentVersions(w http.ResponseWriter, r *http.Request, sess
 	writeJSON(w, http.StatusOK, struct {
 		Versions []agentVersionSummaryJSON `json:"versions"`
 	}{versions})
+}
+
+// retryUpgrade cho một Máy thử lại phiên bản đích mà nó đã lỗi (06.21 mục 9.4) và trả 204. Nút trên trang chỉ hiện khi bấm
+// được, nên 409 nghĩa là trang đã cũ: người khác vừa bấm, đích vừa đổi, hoặc gói vừa bị xoá.
+//
+// Tham số:
+//   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
+//   - actor:   danh tính và phạm vi nhóm do Check trả, không lấy gì từ trình duyệt.
+func (g *gateway) retryUpgrade(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body struct {
+		// Version là phiên bản người bấm đang thấy trên trang. Agent Management kiểm khuôn, và từ chối khi đích đã khác.
+		Version string `json:"version"`
+	}
+	machineID, agentID, ok := installationPath(r)
+	if !ok || !readBodyWithin(w, r, &body, maxLifecycleBody) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	_, err := g.upgrades.RetryUpgrade(r.Context(), &am.RetryUpgradeRequest{
+		Actor: adminActor(actor), MachineId: machineID, AgentId: agentID, Version: body.Version,
+	})
+	if status.Code(err) == codes.NotFound && rpcerr.Reason(err) == auth.NotFound {
+		writeError(w, session.GetRequestId(), http.StatusNotFound, auth.NotFound, "Không tìm thấy bản cài này của Máy.")
+		return
+	}
+	if err != nil {
+		writePolicyError(w, session.GetRequestId(), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // parseAgentVersion đọc agent_version trong thân lưu. raw rỗng là vắng cả mục: trả nil, true, tức giữ nguyên thiết đặt

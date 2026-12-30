@@ -905,6 +905,7 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 41 | Hơn 20 Máy tắt bảo vệ rải rác trong một giờ: cảnh báo riêng đã gửi thì giữ, thêm một cảnh báo chung | LLD 9.4 |
 | 42 | 15 phút tắt bảo vệ được cộng dồn; bật lại liền đủ 5 phút mới tính từ đầu | LLD 9.4 |
 | 43 | Máy mới cài đã nối server mà sau 4 giờ chưa có bộ nhận diện nào thì cảnh báo (người dùng, 30/12/2026) | LLD 9.4 mục 18.3 |
+| 44 | SOC Analyst có một trong các nhóm của một cảnh báo nhiều Máy thì đóng được cả cảnh báo, giữ luật đang có (người dùng, 30/12/2026) | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) mục 6.1, LLD 9.4 việc mở 8 |
 
 | Tiêu chí của Máy không đạt (Q24) | Không đạt khi |
 | --- | --- |

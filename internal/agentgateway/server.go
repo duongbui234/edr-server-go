@@ -138,42 +138,59 @@ type Options struct {
 	// không tính vào giới hạn này. Bắt buộc dương: NewServer panic như với
 	// BusWriteTimeout, để không có mặc định thứ hai lệch với cấu hình.
 	MaxConcurrentBatches int
+	// MaxDownloads: số lượt tải gói tối đa cùng lúc trên bản Gateway này, chung cho
+	// gói Agent và bộ nhận diện (06.21 mục 11). Quá thì 503 kèm Retry-After. Bắt
+	// buộc dương, cùng lý do với MaxConcurrentBatches.
+	MaxDownloads int
 	// Metrics: registry Prometheus của service (app.Runtime.Metrics), nơi
 	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total,
 	// edr_agent_gateway_command_result_throttled_total,
 	// edr_agent_gateway_scan_throttled_total,
 	// edr_agent_gateway_policy_report_throttled_total,
-	// edr_agent_gateway_upgrade_report_throttled_total và
-	// edr_agent_gateway_content_load_throttled_total. nil thì các bộ đếm vẫn chạy
+	// edr_agent_gateway_upgrade_report_throttled_total,
+	// edr_agent_gateway_content_load_throttled_total,
+	// edr_agent_gateway_downloads_running và
+	// edr_agent_gateway_downloads_rejected_total. nil thì các bộ đếm vẫn chạy
 	// nhưng không được xuất (test không đọc /metrics).
 	Metrics prometheus.Registerer
 	// Log: logger của service.
 	Log *slog.Logger
 }
 
-// registerCounter tạo một bộ đếm không nhãn và đăng ký vào reg. Test dựng nhiều
-// Gateway trên cùng registry thì dùng lại bộ đếm đã đăng ký.
+// registerCounter tạo một bộ đếm không nhãn và đăng ký vào reg bằng registerMetric.
 //
 // Tham số:
 //   - reg:  registry của service; nil thì chỉ tạo bộ đếm, không xuất.
 //   - name: tên số đo, kết thúc bằng _total.
 //   - help: ý nghĩa của số đo, hiện trong /metrics.
 //
-// Trả bộ đếm dùng được; panic khi reg từ chối vì lý do khác trùng tên (lỗi
-// lắp ráp: một metric khác cùng tên).
+// Trả bộ đếm dùng được.
 func registerCounter(reg prometheus.Registerer, name, help string) prometheus.Counter {
-	counter := prometheus.NewCounter(prometheus.CounterOpts{Name: name, Help: help})
+	return registerMetric[prometheus.Counter](reg, name, prometheus.NewCounter(prometheus.CounterOpts{Name: name, Help: help}))
+}
+
+// registerMetric đăng ký số đo metric vào reg. Test dựng nhiều Gateway trên cùng
+// registry thì dùng lại số đo đã đăng ký.
+//
+// Tham số:
+//   - reg:    registry của service; nil thì không đăng ký.
+//   - name:   tên số đo, chỉ để ghi vào thông báo panic.
+//   - metric: số đo vừa tạo.
+//
+// Trả metric, hoặc số đo cùng tên đã có trong reg. Panic khi reg từ chối vì lý do
+// khác trùng tên (lỗi lắp ráp: một số đo khác loại cùng tên).
+func registerMetric[M prometheus.Collector](reg prometheus.Registerer, name string, metric M) M {
 	if reg == nil {
-		return counter
+		return metric
 	}
-	if err := reg.Register(counter); err != nil {
+	if err := reg.Register(metric); err != nil {
 		var existing prometheus.AlreadyRegisteredError
 		if errors.As(err, &existing) {
-			return existing.ExistingCollector.(prometheus.Counter)
+			return existing.ExistingCollector.(M)
 		}
-		panic(fmt.Sprintf("agentgateway.NewServer: đăng ký bộ đếm %s: %v", name, err))
+		panic(fmt.Sprintf("agentgateway.NewServer: đăng ký số đo %s: %v", name, err))
 	}
-	return counter
+	return metric
 }
 
 // NewServer tạo cổng agent: một listener TLS 1.3 cho cả Enroll (không chứng
@@ -186,11 +203,12 @@ func registerCounter(reg prometheus.Registerer, name, help string) prometheus.Co
 //
 // Trả *http.Server chưa lắng nghe; phía gọi gọi ServeTLS(listener, "", "")
 // (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng. Panic khi thiếu
-// RawWriter, hoặc BusWriteTimeout hay MaxConcurrentBatches không dương: đó là lỗi lắp ráp của phía gọi
-// (Run kiểm cấu hình trước), và Gateway chạy tiếp sẽ không bao giờ Ack được.
+// RawWriter, hoặc BusWriteTimeout, MaxConcurrentBatches hay MaxDownloads không dương: đó là lỗi
+// lắp ráp của phía gọi (Run kiểm cấu hình trước), và Gateway chạy tiếp sẽ không bao giờ Ack được
+// hay không cho ai tải gói.
 func NewServer(opts Options) *http.Server {
-	if opts.RawWriter == nil || opts.BusWriteTimeout <= 0 || opts.MaxConcurrentBatches <= 0 {
-		panic("agentgateway.NewServer: thiếu RawWriter, hoặc BusWriteTimeout hay MaxConcurrentBatches không dương")
+	if opts.RawWriter == nil || opts.BusWriteTimeout <= 0 || opts.MaxConcurrentBatches <= 0 || opts.MaxDownloads <= 0 {
+		panic("agentgateway.NewServer: thiếu RawWriter, hoặc BusWriteTimeout, MaxConcurrentBatches hay MaxDownloads không dương")
 	}
 	if opts.EnrollTotalPerMinute <= 0 {
 		opts.EnrollTotalPerMinute = defaultEnrollTotal
@@ -276,7 +294,10 @@ func NewServer(opts Options) *http.Server {
 	})
 
 	srv := &http.Server{
-		Handler: routeRequests(grpcSrv, &packageHandler{root: opts.Packages, revocations: opts.Revocations, log: opts.Log}),
+		Handler: routeRequests(grpcSrv, &packageHandler{
+			root: opts.Packages, revocations: opts.Revocations, log: opts.Log,
+			downloads: newDownloadLimiter(opts.MaxDownloads, time.Now, opts.Metrics), // Sống bằng tiến trình Gateway.
+		}),
 		TLSConfig: &tls.Config{
 			// Certificates: chứng chỉ server gửi cho agent lúc bắt tay.
 			Certificates: []tls.Certificate{opts.ServerCertificate},
@@ -294,6 +315,12 @@ func NewServer(opts Options) *http.Server {
 		},
 		// Chặn client mở kết nối rồi gửi header nhỏ giọt để giữ tài nguyên.
 		ReadHeaderTimeout: 10 * time.Second,
+		// WriteByteTimeout đóng kết nối HTTP/2 khi một lần ghi xuống TCP quá hạn này.
+		// Agent mất mạng giữa lúc tải thì khung RST_STREAM mà downloadLimiter dùng để cắt
+		// cũng kẹt trong đúng kết nối đó; thiếu hạn này goroutine, tệp đang mở và kết nối
+		// còn treo tới khi TCP bỏ cuộc, khoảng 15 phút. Phiên gRPC chung cổng cũng chịu
+		// hạn này: kết nối không nhận nổi một khung trong 30 giây thì phiên đã hỏng.
+		HTTP2: &http.HTTP2Config{WriteByteTimeout: downloadWriteTimeout},
 	}
 	// Shutdown gọi các hàm này trong goroutine riêng mỗi lần được gọi;
 	// sync.Once để gọi Shutdown hai lần không đóng kênh hai lần (panic).

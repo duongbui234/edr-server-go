@@ -80,7 +80,7 @@ func startContentMachine(t *testing.T, content bool) *contentMachine {
 		ServerCertificate: server, ClientCAs: pool, AgentManagement: conn, Revocations: revocations, Packages: root,
 		RawWriter: writer, StatusWriter: status, CommandResultWriter: writer,
 		EnrollTimeout: 5 * time.Second, AgentManagementTimeout: 5 * time.Second, BusWriteTimeout: 5 * time.Second,
-		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, InstanceID: "bo-nhan-dien", Log: log,
+		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, MaxDownloads: 32, InstanceID: "bo-nhan-dien", Log: log, // 32 lượt tải: mặc định của cấu hình.
 	})
 	m.cfg = agentsim.Config{GatewayAddr: addr, ServerName: gatewayServerName, RootCAs: pool, Hostname: "KT-09", ReplyTimeout: 10 * time.Second, Log: log}
 	if content {

@@ -593,7 +593,8 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
     await expect(async () => expect((await installState(scrapped)).secret_versions).toHaveLength(1)).toPass({ timeout: 60_000 });
     expect(await typeCode(scrapped, first)).toBe("Mã không đúng cho Máy này");
 
-    // SOC Analyst và Read-only đọc đủ chữ, không có nút nào; gọi thẳng ba tuyến thì bị từ chối và được ghi lại.
+    // SOC Analyst và Read-only đọc đủ chữ, không có nút nào; gọi thẳng ba tuyến đó, hay tuyến thử lại việc nâng cấp (06.21 mục
+    // 13), thì bị từ chối và được ghi lại.
     const machine = (await (await context.request.get(`/api/v1/machines?q=${scrapped}`)).json()).items[0];
     const target = `/api/v1/machines/${machine.machine_id}/agents/${machine.agent_id}`;
     for (const [username, user] of [["p4-vongdoi-soc", soc], ["p4-vongdoi-xem", reader]] as const) {
@@ -607,6 +608,7 @@ test("Phase 4 · Huỷ đăng ký, mã gỡ hiện một lần, cấp lại bí 
         ["unenroll", "agents.unenroll", { reason: "thử" }],
         ["uninstall-codes", "uninstall_codes.write", { reason: "thử", expires_in_seconds: 3_600 }],
         ["uninstall-secret/rotate", "uninstall_codes.write", { reason: "thử" }],
+        ["retry-upgrade", "agents.retry_upgrade", { version: "1.1.0" }],
       ] as const) {
         // Hai tuyến dùng chung một quyền, nên đếm phần tăng thêm chứ không chỉ xem đã có dòng nào chưa.
         const refusals = () => auditRows(`event_type = 'access_denied' AND action = '${action}' AND actor_id = '${user.userID}' AND outcome = 'failure'`);

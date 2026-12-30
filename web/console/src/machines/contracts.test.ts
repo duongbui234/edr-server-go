@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api";
 import {
   awaitsPolicy, machineHostname, machineListSchema, policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels,
-  upgradeBlockedText, upgradeFailureText, upgradeStateLabels,
+  upgradeBlockedText, upgradeFailureText, upgradeRetryError, upgradeStateLabels,
 } from "./contracts";
 
 describe("nhãn chung của Máy", () => {
@@ -93,5 +94,15 @@ describe("nâng cấp Agent của Máy", () => {
     expect(["halted", "package_missing", "restore_locked", "la"].map(upgradeBlockedText)).toEqual([
       "Phiên bản đang ngừng", "Gói không còn trong kho", "Đang khoá sau khi khôi phục database", "la",
     ]);
+  });
+
+  it("nói vì sao Thử lại không được, và khi nào bấm lại vẫn an toàn", () => {
+    expect(upgradeRetryError(new ApiError(409, "UPGRADE_NOT_FAILED"))).toContain("Máy không còn lỗi ở phiên bản này");
+    expect(upgradeRetryError(new ApiError(409, "AGENT_VERSION_UNAVAILABLE"))).toContain("không còn trong kho");
+    expect(upgradeRetryError(new ApiError(404, "NOT_FOUND"))).toContain("Không tìm thấy bản cài này nữa");
+    expect(upgradeRetryError(new ApiError(403, "FORBIDDEN"))).toBe("Bạn không có quyền thực hiện thao tác này.");
+    for (const error of [new ApiError(503, "TEMPORARILY_UNAVAILABLE"), new TypeError("mất mạng")]) {
+      expect(upgradeRetryError(error)).toBe("Chưa biết đã ghi lần thử lại hay chưa. Bấm lại vẫn an toàn.");
+    }
   });
 });

@@ -48,8 +48,9 @@ const (
 	// thử lại: xử lý như lệnh huỷ đăng ký (04.3 mục 9.7 bước 4).
 	StatusCertRevoked = http.StatusForbidden
 	// StatusBusy: Gateway tạm thời không phục vụ được (chưa nạp hoặc không
-	// làm mới được danh sách thu hồi); kèm header Retry-After (giây). Agent
-	// chờ rồi thử lại, tải tiếp từ phần đã có.
+	// làm mới được danh sách thu hồi), hoặc đã đủ lượt tải cùng lúc (06.21 mục
+	// 11); kèm header Retry-After (giây). Agent chờ đúng số đó rồi thử lại, tải
+	// tiếp từ phần đã có.
 	StatusBusy = http.StatusServiceUnavailable
 )
 

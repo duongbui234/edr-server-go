@@ -125,6 +125,8 @@ type Config struct {
 	// Content: cách máy giả lập nhận và nạp bộ nhận diện mã độc (06.20 mục 24). nil là Agent bản cũ: không khai mục đó của
 	// policy nên trang Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nạp, và cần Policy đi kèm.
 	Content *ContentSupport
+	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt; 0 là 10 phút (06.21 mục 8.4). Chỉ rút ngắn trong lab.
+	TrialPeriod time.Duration
 
 	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	runner *commandRunner
@@ -134,8 +136,8 @@ type Config struct {
 	upgrader *upgrader
 	// content: bên giữ bộ nhận diện mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	content *contentAgent
-	// onTrial: chương trình đang chạy thử, do Program.Hold đặt. Lần chết lúc đó thuộc về bản Agent, và bộ nhận diện đứng yên.
-	onTrial bool
+	// trial: bên canh bản mới, Program.supervise gắn vào khi đang chạy thử; nil ở nơi khác, khi đó mọi tin bị bỏ qua.
+	trial *trialWatch
 	// greeted: gọi ở mỗi HelloResult, trên goroutine đọc frame; Program.Hold dùng để hẹn giờ hỏng của các gói late_*.
 	greeted func()
 }

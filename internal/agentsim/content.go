@@ -28,9 +28,6 @@ const (
 	loadPermit = 10 * time.Minute
 	// loadLimit: công cụ quét được nạp trong bao lâu, không tính lúc Máy ngủ.
 	loadLimit = 10 * time.Minute
-	// steadyBeforeUpgrade: bộ nhận diện vừa đổi chưa đủ lâu thì chưa khởi động lại để nâng cấp Agent. Hai thứ đổi cùng lúc thì
-	// không biết thứ nào làm chết Agent.
-	steadyBeforeUpgrade = time.Minute
 )
 
 // ContentSupport bật việc nhận và nạp bộ nhận diện của máy giả lập (Config.Content).
@@ -122,6 +119,9 @@ type contentAgent struct {
 	log     *slog.Logger
 	disk    *contentDisk
 	settled func() // Báo bên nâng cấp Agent là lần nạp vừa có kết quả; nil khi Agent không tự nâng cấp.
+	// steady: R chưa tin được phải chạy yên chừng này kể từ lần nạp hay lần chết gần nhất thì mới được khởi động lại để nâng cấp
+	// Agent. Bằng thời gian chạy thử, nên một R đang làm Agent chết không kịp đổ lỗi cho bản Agent mới.
+	steady time.Duration
 
 	// Ba kênh dưới có sức chứa 1: nhiều lần dồn lại chỉ cần xử lý một lần, và bên báo không bao giờ chờ.
 	changed chan struct{} // Đánh thức run.
@@ -173,7 +173,7 @@ func newContentAgent(ctx context.Context, cfg Config, id Identity, st *State) (*
 	}
 	c := &contentAgent{
 		support: cfg.Content, cfg: cfg, id: id, st: st, clock: cfg.clock(), wall: cfg.Content.Wall, random: cfg.random(), log: cfg.logger(), disk: disk,
-		changed: make(chan struct{}, 1), news: make(chan struct{}, 1), retime: make(chan struct{}, 1), trial: cfg.onTrial, purge: true,
+		changed: make(chan struct{}, 1), news: make(chan struct{}, 1), retime: make(chan struct{}, 1), trial: cfg.trial.active(), purge: true, steady: cfg.trialPeriod(),
 	}
 	if c.wall == nil {
 		// Round(0) bỏ giờ đơn điệu: giờ đơn điệu của Linux đứng yên trong lúc Máy ngủ.
@@ -205,6 +205,7 @@ func newContentAgent(ctx context.Context, cfg Config, id Identity, st *State) (*
 	c.ledger = ledger
 	// Ghi trước khi mở công cụ quét. Không ghi được thì vẫn phải bảo vệ Máy: chạy theo sổ trong bộ nhớ, watch ghi lại sau.
 	c.force(ctx, "ghi việc khởi động", func(l contentLedger) (contentLedger, bool) { return l.started(c.trial, newRunID()) })
+	cfg.trial.notify(func() { c.trialKept(ctx) }) // Ngăn được chốt thì lần chết lại tính cho bộ nhận diện.
 	return c, nil
 }
 
@@ -504,7 +505,9 @@ func (c *contentAgent) engineFault(ctx context.Context, fault ContentEngineFault
 }
 
 // claimRestart hỏi có được khởi động lại để nâng cấp Agent lúc này không, và nếu được thì chưa cho lần nạp nào bắt đầu tới khi
-// releaseRestart. nil là Agent không có bộ nhận diện: luôn được.
+// releaseRestart. Không được khi đang nạp, hoặc R chưa tin được và chưa chạy yên đủ steady: hai thứ đổi cùng lúc thì không biết
+// thứ nào làm chết Agent, mà trong lúc chạy thử mọi lần chết tính cho bản Agent mới (06.20 mục 24.4). nil là Agent không có bộ
+// nhận diện: luôn được.
 func (c *contentAgent) claimRestart() bool {
 	if c == nil {
 		return true
@@ -513,7 +516,7 @@ func (c *contentAgent) claimRestart() bool {
 	defer c.mu.Unlock()
 	// Tính bằng thời gian đã chạy, nên tắt mở máy ngay sau khi nạp không làm bản vừa nạp thành cũ.
 	ran := c.ledger.Quiet + c.clock.Now().Sub(c.quietFrom)
-	fresh := c.ledger.Running != nil && !c.ledger.Running.Trusted && ran < steadyBeforeUpgrade
+	fresh := c.ledger.Running != nil && !c.ledger.Running.Trusted && ran < c.steady
 	if c.ledger.Loading != nil || fresh {
 		return false
 	}
@@ -533,7 +536,7 @@ func (c *contentAgent) releaseRestart() {
 }
 
 // trialKept ghi rằng bản Agent mới đã chạy thử xong và được giữ: từ đây lần chết lại tính cho bộ nhận diện, và bộ nhận diện lại
-// được đổi. Bên nâng cấp gọi khi đang giữ khoá của nó.
+// được đổi. Bên canh lần chạy thử gọi ngay sau khi chốt ngăn.
 func (c *contentAgent) trialKept(ctx context.Context) {
 	if c == nil {
 		return

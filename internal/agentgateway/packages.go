@@ -2,6 +2,7 @@ package agentgateway
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -33,6 +34,9 @@ type packageHandler struct {
 	root *os.Root
 	// revocations: danh sách thu hồi; chứng chỉ đã thu hồi nhận 403.
 	revocations *RevocationList
+	// downloads: bộ đếm lượt tải đang chạy, chung cho mọi loại gói (06.21 mục 11).
+	// Thiếu nó thì cả nhóm Agent cùng tải chiếm hết đường ra của Gateway.
+	downloads *downloadLimiter
 	// log: logger của service; ghi agent nào tải gói nào (debug) và lỗi đọc
 	// thư mục gói (warn). Thiếu nó thì 404 vì lỗi đĩa không để lại dấu vết.
 	log *slog.Logger
@@ -50,11 +54,12 @@ type packageHandler struct {
 //   - 401: kết nối không có chứng chỉ agent đã xác minh (chỉ được Enroll);
 //   - 403: chứng chỉ đã bị thu hồi (spec Phase 0, "Cổng agent");
 //   - 503 kèm Retry-After: Gateway chưa nạp, hoặc không làm mới được danh
-//     sách thu hồi quá MaxStaleness;
+//     sách thu hồi quá MaxStaleness; hoặc hết chỗ tải (send);
 //   - 404: phiên bản hay tên tệp không hợp lệ, tệp không có, hoặc không phải tệp
 //     thường;
 //   - 200 cả tệp, hoặc 206 một đoạn khi có Range (http.ServeContent);
-//     416 khi Range nằm ngoài tệp.
+//     416 khi Range nằm ngoài tệp. Gateway có thể cắt giữa chừng; Agent tải tiếp
+//     bằng Range.
 func (h *packageHandler) serve(kind packagecontract.Kind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		agentID, ok := h.admit(w, r)
@@ -75,14 +80,53 @@ func (h *packageHandler) serve(kind packagecontract.Kind) http.HandlerFunc {
 		// đúng bản này; request sau mới thấy 404.
 		defer func() { _ = f.Close() }() // Chỉ đọc: lỗi lúc đóng không làm sai byte đã gửi.
 
-		h.log.DebugContext(r.Context(), "tải gói", "agent_id", agentID, "path", name, "range", r.Header.Get("Range"))
 		// Đặt sẵn Content-Type để ServeContent không đoán theo đuôi tệp hay nội
 		// dung: gói là byte nhị phân, agent không hiển thị nó.
 		w.Header().Set("Content-Type", "application/octet-stream")
-		// ServeContent xử lý Range (206 và Content-Range), If-Range, HEAD và
-		// Last-Modified; agent tải tiếp bằng "Range: bytes=<đã có>-". Last-Modified là
-		// giờ sửa của tệp, mà Update Service đặt bằng giờ phát hành (06.20 mục 4.3).
-		http.ServeContent(w, r, path.Base(name), info.ModTime(), f)
+		// HEAD không gửi byte nào của tệp nên không cần chỗ.
+		if r.Method == http.MethodHead {
+			http.ServeContent(w, r, path.Base(name), info.ModTime(), f)
+			return
+		}
+		h.send(w, r, downloadKey{agentID: agentID, kind: kind}, name, info.ModTime(), f)
+	}
+}
+
+// send gửi một tệp gói trong giới hạn lượt tải (06.21 mục 11). Hết chỗ thì trả 503 kèm
+// Retry-After 10–30 giây và không gửi gì.
+//
+// Tham số:
+//   - w, r:       yêu cầu đã qua admit và open, chưa ghi gì.
+//   - key:        Agent nào tải loại gói nào; mỗi cặp có nhiều nhất một lượt.
+//   - name:       đường dẫn trong kho, để ghi log và đặt tên tệp.
+//   - modifiedAt: giờ sửa của tệp, thành Last-Modified.
+//   - content:    tệp đang mở; phía gọi đóng.
+//
+// Gateway lấy lại chỗ giữa chừng thì hàm panic với http.ErrAbortHandler, để net/http đóng luồng
+// như một lần đứt chứ không như một phản hồi trọn vẹn.
+func (h *packageHandler) send(w http.ResponseWriter, r *http.Request, key downloadKey, name string, modifiedAt time.Time, content io.ReadSeeker) {
+	ctx := r.Context()
+	cutter := &responseCutter{controller: http.NewResponseController(w)}
+	defer cutter.finish()
+	turn := h.downloads.acquire(key.agentID, key.kind, cutter.cut)
+	if turn == nil {
+		retryAfter := downloadRetryAfter()
+		h.log.DebugContext(ctx, "hết chỗ tải gói", "agent_id", key.agentID, "path", name, "retry_after_seconds", retryAfter)
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		http.Error(w, "quá nhiều máy đang tải, thử lại sau", packagecontract.StatusBusy)
+		return
+	}
+	// Chạy cả khi ServeContent panic. Thiếu nó thì mỗi lần hỏng mất hẳn một chỗ.
+	defer func() { _ = turn.release() }() // Lý do mất chỗ đã đọc ở dưới.
+
+	h.log.DebugContext(ctx, "tải gói", "agent_id", key.agentID, "path", name, "range", r.Header.Get("Range"))
+	// ServeContent xử lý Range (206 và Content-Range), If-Range và Last-Modified;
+	// agent tải tiếp bằng "Range: bytes=<đã có>-". Last-Modified là giờ sửa của tệp,
+	// mà Update Service đặt bằng giờ phát hành (06.20 mục 4.3).
+	http.ServeContent(downloadWriter{ResponseWriter: w, turn: turn}, r, path.Base(name), modifiedAt, content)
+	if err := turn.release(); err != nil {
+		h.log.InfoContext(ctx, "cắt lượt tải gói", "agent_id", key.agentID, "path", name, "err", err)
+		panic(http.ErrAbortHandler)
 	}
 }
 

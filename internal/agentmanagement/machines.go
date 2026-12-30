@@ -54,7 +54,7 @@ const machineConnectionJoin = `
 	) AS state`
 
 // machineColumns là các trường công khai chung, theo thứ tự scanMachine đọc. Câu
-// dùng nó phải nối cả machineConnectionJoin, machinePolicyJoin, upgradeStateJoin và contentMachineJoin.
+// dùng nó phải nối cả machineConnectionJoin, machinePolicyJoin, upgradeStateJoin, upgradeRetryJoin và contentMachineJoin.
 const machineColumns = `m.machine_id, m.identity_status, a.hostname, a.group_id, a.agent_id, a.agent_version,
 	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow, ` + machineUpgradeColumns + `, ` + machineContentColumns
 
@@ -65,7 +65,7 @@ const machineUpgradeColumns = `COALESCE(up.state, ''), COALESCE(vt.target, ''),
 	CASE WHEN up.state = 'failed' THEN vu.reason END, CASE WHEN up.state = 'failed' THEN vu.detail END,
 	CASE WHEN up.state IN ('waiting', 'downloading') THEN va.blocked END,
 	CASE WHEN vu.state = CASE up.state WHEN 'on_target' THEN 'upgraded' WHEN 'higher' THEN 'held' ELSE up.state END THEN vu.changed_at END,
-	CASE WHEN up.state = 'higher' THEN vt.downgrade_confirmed_at END`
+	CASE WHEN up.state = 'higher' THEN vt.downgrade_confirmed_at END, vr.pending AND vc.version IS NOT NULL`
 
 // machineFilter là bộ lọc của một danh sách Máy, đã chuẩn hoá. Cursor gắn với cả
 // struct, nên đổi bất kỳ trường nào là phải tải lại từ trang đầu.
@@ -188,7 +188,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 
 	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
-		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+contentMachineJoin+`
+		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+upgradeRetryJoin+contentMachineJoin+`
 		WHERE `+filter.installation()+`
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
 		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
@@ -283,7 +283,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
-		) a ON true`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+contentMachineJoin+`
+		) a ON true`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+upgradeRetryJoin+contentMachineJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
 		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -481,11 +481,12 @@ type machineUpgradeRow struct {
 	state, target           string         // Rỗng cả hai khi nhóm không có đích.
 	reason, detail, blocked sql.NullString // NULL khi trạng thái không có phần đó.
 	changed, confirmed      sql.NullTime   // Như trên.
+	retryable               bool           // Bấm Thử lại thì có tác dụng.
 }
 
 // fields trả đích quét, đúng thứ tự machineUpgradeColumns.
 func (r *machineUpgradeRow) fields() []any {
-	return []any{&r.state, &r.target, &r.reason, &r.detail, &r.blocked, &r.changed, &r.confirmed}
+	return []any{&r.state, &r.target, &r.reason, &r.detail, &r.blocked, &r.changed, &r.confirmed, &r.retryable}
 }
 
 // proto trả việc nâng cấp của Máy theo hợp đồng quản trị; nil khi nhóm không có đích.
@@ -502,7 +503,7 @@ func (r *machineUpgradeRow) proto() *am.MachineUpgrade {
 		// Vắng khi Agent chưa bắt đầu.
 		ChangedAt:            machineTimestamp(r.changed),
 		DowngradeConfirmedAt: machineTimestamp(r.confirmed), // Chỉ khi Máy vẫn cao hơn đích.
-		// Retryable để false: nút Thử lại chưa có (ticket 12 của Phase 6).
+		Retryable:            r.retryable,                   // Trang hiện nút Thử lại (06.21 mục 9.4).
 	}
 }
 

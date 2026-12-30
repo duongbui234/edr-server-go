@@ -2,6 +2,7 @@ package agentmanagement
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -22,6 +23,10 @@ type UpgradeMetrics struct {
 	results *prometheus.CounterVec
 	// ignored đếm báo cáo bị bỏ vì sai khuôn. Tăng đều là Agent và server hiểu khác nhau.
 	ignored *prometheus.CounterVec
+	// watch là thời gian server đã chạy tốt liền, tính bằng giây. Dưới 1.800 suốt một giờ thì chưa tính được Máy im lặng, và
+	// Máy hỏng lúc khởi động lại ở mãi "Chờ khởi động lại" (06.21 mục 9.1):
+	//   max_over_time(edr_agent_management_upgrade_silence_watch_seconds[1h]) < 1800
+	watch prometheus.Gauge
 }
 
 // NewUpgradeMetrics tạo số đo và đăng ký vào registry của tiến trình. Trả lỗi khi một tên đã đăng ký.
@@ -35,6 +40,10 @@ func NewUpgradeMetrics(registry prometheus.Registerer) (*UpgradeMetrics, error) 
 			Name: "edr_agent_management_upgrade_reports_ignored_total",
 			Help: "Number of agent upgrade reports dropped because the agent sent something invalid, by reason.",
 		}, []string{"reason"}),
+		watch: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_agent_management_upgrade_silence_watch_seconds",
+			Help: "How long this process has been continuously able to serve agents; silent upgrades are judged from 1800 seconds.",
+		}),
 	}
 	// Tạo sẵn chuỗi 0 để cảnh báo theo mức tăng thấy chuỗi từ lúc khởi động.
 	for _, result := range []string{upgradeStoredUpgraded, contract.UpgradeFailed} {
@@ -43,7 +52,7 @@ func NewUpgradeMetrics(registry prometheus.Registerer) (*UpgradeMetrics, error) 
 	for _, reason := range []string{upgradeIgnoredVersion, upgradeIgnoredState} {
 		m.ignored.WithLabelValues(reason)
 	}
-	for _, collector := range []prometheus.Collector{m.results, m.ignored} {
+	for _, collector := range []prometheus.Collector{m.results, m.ignored, m.watch} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo nâng cấp Agent: %w", err)
 		}
@@ -67,5 +76,12 @@ func (m *UpgradeMetrics) finish(results ...string) {
 		if result != "" {
 			m.results.WithLabelValues(result).Inc()
 		}
+	}
+}
+
+// watching đặt thời gian server đã chạy tốt liền, sau mỗi vòng quét. m nil thì bỏ qua, như ignore.
+func (m *UpgradeMetrics) watching(steady time.Duration) {
+	if m != nil {
+		m.watch.Set(steady.Seconds())
 	}
 }

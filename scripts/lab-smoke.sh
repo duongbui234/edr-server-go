@@ -1974,7 +1974,7 @@ $pkg_sha"
   check "tệp ghép từ hai lần tải đúng mã băm" test "${resumed##*$'\n'}" = "$pkg_sha"
   check "mọi service sẵn sàng lại sau ca giết Gateway" wait_ready
 
-  echo "Nâng cấp Agent từ trang Nhóm (LLD 06.21 mục 18, ca 9, 11 và 12)"
+  echo "Nâng cấp Agent từ trang Nhóm (LLD 06.21 mục 18, ca 9, 11, 12 và 19)"
   # KT-05 chạy 1.0.0 (mặc định của agent-sim) và lên $pkg_version, gói 100 MB vừa nhập. Nhóm riêng, để không Máy nào khác
   # của lab bị nâng cấp.
   admin_login
@@ -2019,7 +2019,8 @@ $pkg_sha"
 
   # Hãm CPU của Gateway như ca trên, chặt gấp đôi để kịp đứt hai lần giữa lúc tải.
   docker update --cpu-period 200000 --cpu-quota 1000 "$pkg_gateway" >/dev/null
-  agent_up "$up_state"
+  # Bản mới ở trong phiên đủ lâu mới được chốt. Mặc định 10 phút như Agent thật; ở đây 20 giây, để ca này không dài thêm 10 phút.
+  agent_up "$up_state" -e EDR_AGENT_SIM_TRIAL_PERIOD=20s
   check "Agent đang tải dở bản mới" eventually 60 downloaded_past 1000000
   docker network disconnect "${project}_backend" "$project-$up_state" || true # Agent đã tắt thì các kiểm ở dưới nói rõ hơn.
   up_held="$(up_disk '.downloads[$v] // 0' || true)"
@@ -2047,18 +2048,25 @@ $pkg_sha"
   up_settled() { test "$(up_disk '[.version, .on_trial, (.downloads | length)] | join(" ")')" = "$pkg_version false 0"; }
   check "Máy chốt ngăn mới và xoá gói đã cài" eventually 60 up_settled
 
+  # small_package đóng, ký và nhập một gói Agent phiên bản $1 có tệp chính 1 MB. Phần còn lại là các tệp đi kèm, đã có trong
+  # $pkg_dir. Hỏng ở bước nào thì kiểm của bước đó báo.
+  small_package() {
+    local version="$1"; shift
+    rm -f "$pkg_dir/goi.edrpkg"
+    head -c 1000000 /dev/urandom >"$pkg_dir/edr-agent.msi"
+    "${compose[@]}" run --rm -T --no-deps -u "$(id -u):$(id -g)" -v "$pkg_dir:/work" package-tool build --kind agent \
+      --version "$version" --min-server 0.6.0 --key /keys/agent.key --out goi.edrpkg edr-agent.msi "$@" >/dev/null 2>&1 || true
+    upload="$(jq -cn --argjson size "$(stat -c %s "$pkg_dir/goi.edrpkg" 2>/dev/null || echo 0)" '{file_name: "goi.edrpkg", size_bytes: $size}' |
+      upload_api POST "" -H 'Content-Type: application/json' --data-binary @- || true)"
+    upload_id="$(jq -r '.upload.id // empty' <<<"$upload" 2>/dev/null || true)"
+    check "gửi gói $version (${upload_id:-$upload})" upload_parts 0 1 # 1 MB nằm gọn trong một phần.
+    eventually 60 upload_settled || true
+    check "server nhận gói $version" test "$(upload_state || true)" = "done"
+  }
+
   # Ca 12: một gói đúng chữ ký số, nhưng tệp trong kho bị tráo sau khi server đã nhận.
   bad_version="1.$((pkg_time / 86400)).$((pkg_time % 86400 + 1))"
-  rm -f "$pkg_dir/goi.edrpkg"
-  head -c 1000000 /dev/urandom >"$pkg_dir/edr-agent.msi"
-  "${compose[@]}" run --rm -T --no-deps -u "$(id -u):$(id -g)" -v "$pkg_dir:/work" package-tool \
-    build --kind agent --version "$bad_version" --min-server 0.6.0 --key /keys/agent.key --out goi.edrpkg edr-agent.msi >/dev/null 2>&1 || true
-  upload="$(jq -cn --argjson size "$(stat -c %s "$pkg_dir/goi.edrpkg" 2>/dev/null || echo 0)" '{file_name: "goi.edrpkg", size_bytes: $size}' |
-    upload_api POST "" -H 'Content-Type: application/json' --data-binary @- || true)"
-  upload_id="$(jq -r '.upload.id // empty' <<<"$upload" 2>/dev/null || true)"
-  check "gửi gói $bad_version (${upload_id:-$upload})" upload_parts 0 1 # 1 MB nằm gọn trong một phần.
-  eventually 60 upload_settled || true
-  check "server nhận gói $bad_version" test "$(upload_state || true)" = "done"
+  small_package "$bad_version"
   head -c 1000000 /dev/urandom >"$pkg_dir/edr-agent.msi" # Cùng cỡ, khác nội dung.
   chmod 644 "$pkg_dir/edr-agent.msi"                     # Gateway phải đọc được, nếu không thì lỗi là lỗi khác.
   check "tráo tệp chính của $bad_version trong kho" \
@@ -2067,24 +2075,59 @@ $pkg_sha"
   check "Agent từ chối gói bị tráo, trang Máy ghi Lỗi kèm lý do" eventually 90 up_page_is \
     '[.upgrade.state, .upgrade.reason, .agent_version] | join(" ")' "failed package_invalid $pkg_version"
   check "bản đang chạy còn nguyên" up_settled
-  check "đặt lại $pkg_version: Máy đã ở đúng phiên bản" save_target 2 "$(target_json "$pkg_version")"
+
+  # Ca 19: gói crash là một bản ký đúng mà chương trình tắt ngay mỗi lần khởi động, với mã thoát 3. Container không tự bật lại,
+  # nên script bật lại nó như Windows bật lại dịch vụ. Sau ba lần tắt, lần bật thứ tư chạy bản cũ.
+  crash_version="1.$((pkg_time / 86400)).$((pkg_time % 86400 + 2))"
+  echo '{"behavior":"crash"}' >"$pkg_dir/behavior.json"
+  small_package "$crash_version" behavior.json
+  # up_died đạt khi container của Máy đã dừng với mã 3. Dừng vì lý do khác thì mã khác, và kiểm này đỏ.
+  up_died() { test "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$project-$up_state")" = "exited 3"; }
+  # up_failed_since đạt khi từ giờ $1 Agent đã nói với server rằng bản crash không chạy được. Agent xét lại đích mỗi lần khởi
+  # động, nên dòng này còn cho biết nó đã xét xong mà không cài lại.
+  up_failed_since() {
+    docker logs --since "$1" "$project-$up_state" 2>/dev/null |
+      grep "^upgrade version=$crash_version state=failed failure=start " >/dev/null
+  }
+  # up_rolled_back đạt khi Máy chạy lại bản $pkg_version đã chốt và nhớ bản crash đã lỗi.
+  up_rolled_back() {
+    test "$(up_disk "[.version, .on_trial, any(.failed[]; .version == \"$crash_version\")] | join(\" \")")" = "$pkg_version false true"
+  }
+  check "đặt $crash_version làm phiên bản Agent của nhóm" eventually 90 save_target 2 "$(target_json "$crash_version")"
+  check "bản $crash_version tắt ngay lần chạy đầu" eventually 90 up_died
+  for up_start in 2 3; do
+    docker start "$project-$up_state" >/dev/null || true
+    check "bật lại, bản $crash_version tắt lần thứ $up_start" eventually 30 up_died
+  done
+  docker start "$project-$up_state" >/dev/null || true
+  check "lần bật thứ tư chạy bản cũ, trang Máy ghi Lỗi kèm lý do" eventually 60 up_page_is \
+    '[.upgrade.state, .upgrade.reason, .agent_version] | join(" ")' "failed start_failed $pkg_version"
+  check "bản cũ đã chốt lại và nhớ bản lỗi" up_rolled_back
+  up_restarted="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  docker restart --time 20 "$project-$up_state" >/dev/null || true
+  check "khởi động lại Agent: bản cũ vẫn nhớ và báo lại bản lỗi" eventually 60 up_failed_since "$up_restarted"
+  check "Agent chỉ tải $crash_version một lần" test "$(docker logs "$project-$up_state" 2>/dev/null |
+    grep -c "^upgrade version=$crash_version state=downloading .* answer=proceed " || true)" = 1
+
+  check "đặt lại $pkg_version: Máy đã ở đúng phiên bản" save_target 3 "$(target_json "$pkg_version")"
   check "trang Máy hết ghi Lỗi" eventually 60 up_page_is .upgrade.state on_target
-  # Bỏ đích, để gói không còn nhóm nào dùng và xoá được ở cuối bài.
-  check "nhóm thôi đặt phiên bản đích" save_target 3 '{"mode":"inherit","version":null,"locked":false}'
+  # Bỏ đích, để hai gói không còn nhóm nào dùng và xoá được ở cuối bài.
+  check "nhóm thôi đặt phiên bản đích" save_target 4 '{"mode":"inherit","version":null,"locked":false}'
   check "trang Máy không còn nói về nâng cấp" up_page_is .upgrade null
-  # bad_package_gone bấm Xoá gói bị tráo; đạt khi trang Gói cập nhật không còn nó.
-  bad_package_gone() {
+  # package_gone bấm Xoá gói Agent phiên bản $1; đạt khi trang Gói cập nhật không còn nó.
+  package_gone() {
     local id
-    id="$(packages_page | jq -r --arg v "$bad_version" '.packages[] | select(.kind == "agent" and .version == $v) | .id')" || return 1
+    id="$(packages_page | jq -r --arg v "$1" '.packages[] | select(.kind == "agent" and .version == $v) | .id')" || return 1
     test -n "$id" || return 0
     console_curl -o /dev/null -b "$jar" -H "X-CSRF-Token: $csrf" -X DELETE "$console_base/api/v1/packages/$id"
     return 1
   }
-  check "xoá gói bị tráo" eventually 60 bad_package_gone
+  check "xoá gói bị tráo" eventually 60 package_gone "$bad_version"
+  check "xoá gói crash" eventually 60 package_gone "$crash_version"
   agent_down "$up_state"
 
-  # Danh tính, hàng đợi gửi và mốc đã nhận đi cùng Máy qua lần nâng cấp: vẫn bản cài đó, và ba sự kiện mới mang số 4 tới 6.
-  # Hàng đợi bị tạo lại thì số bắt đầu lại từ 1.
+  # Danh tính, hàng đợi gửi và mốc đã nhận đi cùng Máy qua lần nâng cấp và lần quay về: vẫn bản cài đó, và ba sự kiện mới mang
+  # số 4 tới 6. Hàng đợi bị tạo lại thì số bắt đầu lại từ 1.
   check "KT-05 vẫn là bản cài cũ và gửi tiếp từ sự kiện thứ tư" \
     test "$(up_sim kt05 || true)" = "kt05 agent_id=$up_agent batches=1 acked=3 acked_seq=6"
   check "Máy có đúng một bản cài" up_page_is '.installations | length' 1

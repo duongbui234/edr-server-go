@@ -35,12 +35,14 @@
 
 **Kết quả (30/12/2026):** Administrator bấm Phát hành hay Phát hành ngay thì bản mới tới mọi Máy; Agent giả lập tải phần đã đổi, xin phép, nạp, tự về bản cũ khi cần và báo trong `Status`; trang Gói cập nhật và trang Máy hiện kết quả. Phần server ở `internal/agentmanagement/content_*.go`, `internal/agentgateway/content_load.go`, `internal/apigateway/content_rollout.go`; phần Agent ở `internal/agentsim/content*.go`; Console ở `web/console/src/packages/content-*.tsx` và `web/console/src/machines/content.tsx`; thiết kế ở [06.20 mục 20 tới 40](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện), những chỗ làm khác ghi ở dòng Thay đổi của ticket này. Bài thử đầu-cuối ở `test/integration/content_agent_test.go`: PostgreSQL, Redpanda và Agent Gateway thật.
 
+**Gộp với ticket 11 và 12 (30/12/2026):** bộ nhận diện nối vào bên canh lần chạy thử của ticket 12. Mốc chờ trước khi khởi động lại để nâng cấp Agent đổi từ "nạp đủ 1 phút" thành "chạy yên đủ thời gian chạy thử" (10 phút), vì mốc cũ để bộ nhận diện chết sau hai phút làm bản Agent mới bị ghi là hỏng ([06.20 mục 24.4](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Hai luật chạy cùng nhau thử ở `internal/agentsim/content_trial_test.go` và `TestSessionCommandUpgradesWhileRunningContent` (ca 140).
+
 **Để lại cho ticket sau:**
 
 - Ticket 17: chưa RPC nào chọn được nhóm thử, bài thử đặt `content_rollout.trial_group_id` bằng SQL. Đường phát hành có nhóm thử đã viết theo mục 26.5 ở server. `MachineContent` chỉ có cờ `in_trial`, không có số phiên bản đang thử. Đồng hồ thử, lượt quét, `waiting_for`, `silent` chưa có.
 - Ticket 18: giữ lại, Cho đi tiếp, Bỏ, cảnh báo, `quarantined_files`. Lệnh rút đã đi từ server xuống và Agent đã làm theo, nhưng chưa việc nào sinh ra nó.
 - Ticket 19: Tạm dừng, Chạy tiếp, Quay lại, `command restored` cho phần này (`content_rollout.database_ref` đã có trong migration).
-- Đo "100 Agent trong 10 phút": một bài ở `lab-load`, làm sau khi ticket 11 gộp.
+- Đo "100 Agent trong 10 phút": một bài ở `lab-load`, giao riêng sau khi gộp.
 - Một bên đọc `Status` bận khoảng 65% ở 10.000 Máy ([06.20 mục 39 việc 11](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#39-việc-còn-mở)).
 
 **Chưa chạy trên lab:** bước "Phát hành bộ nhận diện mã độc" của `scripts/lab-smoke.sh` đã viết và qua `bash -n` nhưng chưa chạy lần nào; job lab của CI trên PR chạy lần đầu.

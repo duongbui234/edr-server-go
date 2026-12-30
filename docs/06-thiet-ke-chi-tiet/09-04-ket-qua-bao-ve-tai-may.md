@@ -24,6 +24,8 @@
 
 **Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: duyệt mục 18 tới 29; ticket 15 của Phase 6. Chưa có mã. (1) **Đã chốt** (người dùng, 30/12/2026, Q43): Máy nối với server đủ 4 giờ mà chưa có bộ nhận diện nào thì cảnh báo; bỏ hai phương án kia. Câu lệnh không đổi. Sửa theo: mục 18.1, 18.2 (Đ19), 18.3, 27 (ca 44), 28 (bước 4, việc mở 9), 29. (2) **Đã chốt** (tự duyệt, 30/12/2026): Đ13, Đ16, Đ18 tới Đ22 theo đề xuất. Review vòng 3 không còn lỗi mất dữ liệu, sai quyền hay kẹt; phần sửa theo vòng đó và câu lệnh đổi ở dòng trên không có vòng review riêng, chỉ được kiểm bằng mô hình và SQL. Sửa theo: Trạng thái, mục 18, 18.2. (3) Quãng "đang dừng" của Agent tính từ dấu dừng ở 06.20, không phải sổ chạy thử của 06.21, vì từ review vòng 4 của 06.20 hai bên giữ hai sổ. Sửa theo: mục 21.1. (4) Các dòng trên ghi "Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt", gồm mục 10.3 của LLD 9.3: đã sửa. Sửa theo: 04.3 v1.59, 06.1, LLD 9.3, `GLOSSARY.md`, [danh mục LLD](README.md), ticket 15, 20, 25, 26, 35. Chưa sửa theo: các chỗ "cùng mã" ở mục 28, làm ở ticket 20; cột "Ghi ở" của kế hoạch, sửa lúc gộp vào `phase6/dot-1`.
 
+**Thay đổi 30/12/2026** Chốt việc mở 8. (1) **Đã chốt** (người dùng, 30/12/2026, Q44): SOC Analyst có một trong các nhóm của một cảnh báo chung thì đóng được cả cảnh báo. Không đổi luật và không đổi câu SQL nào. Sửa theo: mục 25.1, Việc còn mở, [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) (Q44). Chưa sửa theo: không còn chỗ nào.
+
 ## 1. Mục tiêu và ranh giới
 
 Bộ quét của Agent đôi khi nhầm. Nó cách ly một tệp của phần mềm kế toán, và hôm nay server chỉ có một dòng lịch sử: không ai biết tệp nào đang bị giữ và không trả lại được. LLD này thêm bốn thứ:
@@ -1754,7 +1756,7 @@ Các điểm review nêu mà bản này **không** sửa, kèm lý do. Những l
 | Giới hạn | Vì sao chấp nhận |
 | --- | --- |
 | Cảnh báo chung có thể chỉ có một Máy. Ví dụ KT-11 tắt từ 14:00; 20 Máy khác lỗi từ 14:09, tới 14:15 thì KT-11 mở cảnh báo chung, còn 20 Máy kia tự khỏi trước phút 15 | Lúc 14:15 đúng là có 21 Máy cùng không được bảo vệ. Muốn tránh thì phải đợi lâu hơn 5 phút mới tính một Máy là "sắp tới lượt"; khi đó một sự cố lan trong 10 phút sinh thêm nhiều cảnh báo riêng, ngược ý Q28. Đợt này không hút Máy lẻ sau đó, vì chỉ có một Máy thật |
-| SOC Analyst của một nhóm đóng được cảnh báo chung của nhiều nhóm | Luật quyền đang có của trang Cảnh báo cho mọi cảnh báo nhiều Máy. Đổi luật là việc của người dùng (việc mở 8) |
+| SOC Analyst của một nhóm đóng được cảnh báo chung của nhiều nhóm | Luật quyền đang có của trang Cảnh báo cho mọi cảnh báo nhiều Máy. Người dùng đã quyết giữ (Q44, việc mở 8) |
 | Câu dữ kiện của cảnh báo chung cho người phạm vi hẹp biết số Máy của bản tin đầu, tính cả nhóm khác, và lý do chung | Không lộ tên Máy hay nhóm nào, và người đó cần biết sự cố rộng hơn nhóm mình. "Số lần" thì không lộ gì: nó là số bản tin (mục 22.4), nên cũng đừng đọc nó như số Máy |
 | SOC đóng cảnh báo riêng khi Máy còn tắt thì không có nhắc lại | Q28: mỗi Máy một cảnh báo. Máy vẫn hiện ở bộ lọc và ở Máy không đạt cho tới khi bật lại |
 | Email và SIEM chỉ có Máy của bản tin đầu | Email chụp số liệu lúc khớp lần đầu, là luật đang có. Sau 90 giây thì bản tin đầu đã có mọi Máy hỏng cùng lúc; Máy lan ra sau thì xem trên trang |
@@ -1868,7 +1870,7 @@ Các tài liệu dưới đây đã sửa ngày 30/12/2026, trừ các dòng ghi
 | --- | --- | --- | --- | --- |
 | 6 | Agent Windows phân biệt được "có người tắt" với "tự hỏng" tới đâu, có biết ngay hay phải hỏi định kỳ, và có biết Windows đang tắt hay sắp ngủ **trước** khi dịch vụ quét dừng không (Đ22) | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 7 | Máy tắt lớp bảo vệ rồi mất kết nối, chưa đủ 15 phút: có cần báo không. **Đã chốt** (người dùng, 30/12/2026, Q40): có, khi Máy đã báo đang tắt được khoảng 1 phút. Là Đ14, mục 20.1 | Q28 chỉ nói quá 15 phút | Người dùng | Trước bước 2 của ticket 20 |
-| 8 | SOC Analyst chỉ có một nhóm có được đóng một cảnh báo gồm Máy của nhiều nhóm không | Luật đang có của [06.19](19-alert-management.md) cho phép; cảnh báo chung làm trường hợp này gặp nhiều hơn | Người dùng | Trước khi nghiệm thu Phase 6 |
+| 8 | SOC Analyst chỉ có một nhóm có được đóng một cảnh báo gồm Máy của nhiều nhóm không | **Đã chốt** (người dùng, 30/12/2026, Q44): được, giữ luật đang có của [06.19](19-alert-management.md). Cảnh báo chung làm trường hợp này gặp nhiều hơn; mỗi lần đóng có tên người và mở lại được | Người dùng | Trước khi nghiệm thu Phase 6 |
 | 9 | Máy chưa bao giờ có bộ nhận diện thì sau bao lâu mới cảnh báo. **Đã chốt** (người dùng, 30/12/2026, Q43): 4 giờ Máy nối với server. Là Đ19, mục 18.3 | Q28 nói 15 phút cho mọi lỗi; tải lần đầu lâu hơn thế (mục 18.3) | Người dùng | Trước bước 4 của ticket 20 |
 
 ## 29. Kiểm tra bản nháp phần hai

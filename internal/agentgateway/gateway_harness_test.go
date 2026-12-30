@@ -396,6 +396,7 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 		RawWriter:              discardWriter{},
 		BusWriteTimeout:        5 * time.Second,
 		MaxConcurrentBatches:   64,
+		MaxDownloads:           32, // Mặc định của cấu hình.
 		Metrics:                h.metrics,
 		Log:                    log,
 	}

@@ -49,7 +49,7 @@ type upgradeMachine struct {
 // startUpgradeMachine dựng lab, Gateway và Máy đã đăng ký. Agent chưa chạy: bài thử gọi run.
 func startUpgradeMachine(t *testing.T) *upgradeMachine {
 	t.Helper()
-	l := startUpgradeLab(t)
+	l := startUpgradeLab(t, nil)
 	m := &upgradeMachine{
 		upgradeLab: l, store: t.TempDir(), publisher: packagetest.NewPublisher(t), path: filepath.Join(t.TempDir(), "agent.db"),
 		events: make(chan agentsim.UpgradeEvent, 64),
@@ -99,10 +99,12 @@ func (m *upgradeMachine) startGateway() {
 		ServerCertificate: server, ClientCAs: pool, AgentManagement: conn, Revocations: revocations, Packages: root,
 		RawWriter: writer, StatusWriter: writer, CommandResultWriter: writer,
 		EnrollTimeout: 5 * time.Second, AgentManagementTimeout: 5 * time.Second, BusWriteTimeout: 5 * time.Second,
-		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, InstanceID: "nang-cap", Log: log,
+		HeartbeatInterval: time.Minute, MaxConcurrentBatches: 64, MaxDownloads: 32, InstanceID: "nang-cap", Log: log,
 	}
 	m.addr, _, m.kill = serveLabGatewayWithCrash(t, m.gateway)
-	m.cfg = agentsim.Config{GatewayAddr: m.addr, ServerName: gatewayServerName, RootCAs: pool, Hostname: "KT-05", ReplyTimeout: 10 * time.Second, Log: log}
+	m.cfg = agentsim.Config{GatewayAddr: m.addr, ServerName: gatewayServerName, RootCAs: pool, Hostname: "KT-05", ReplyTimeout: 10 * time.Second, Log: log,
+		TrialPeriod: 200 * time.Millisecond, // Mặc định 10 phút; các bài ở đây chờ Máy chốt ngăn mới theo giờ thật.
+	}
 }
 
 // withState mở trạng thái của Máy cho một việc rồi đóng. Chỉ dùng khi Agent không chạy.
@@ -159,7 +161,7 @@ func (m *upgradeMachine) run(permitted func() error) (stop func()) {
 	done := make(chan error, 1)
 	go func() {
 		done <- agentsim.RunPrograms(ctx, m.path, packagecontract.Version{1, 0, 0}, func(ctx context.Context, program *agentsim.Program) error {
-			st, err := agentsim.OpenState(ctx, m.path) // Mỗi lần khởi động đọc lại mọi thứ từ đĩa.
+			st, err := program.OpenState(ctx, m.path) // Mỗi lần khởi động đọc lại mọi thứ từ đĩa.
 			if err != nil {
 				return err
 			}
@@ -268,7 +270,7 @@ func TestAgentUpgradesAcrossAGatewayKilledMidDownload(t *testing.T) {
 
 	require.Equal(t, contract.UpgradeRestarting, whenPermitted, "server ghi trạng thái rồi mới cho phép")
 	require.Equal(t, agentsim.UpgradeState{Version: "1.1.0", Slot: "b", Target: "1.1.0", Failed: []agentsim.UpgradeRecord{}, Downloads: map[string]int64{}}, m.installed())
-	close(m.events) // Agent đã dừng nên không ai ghi nữa.
+	close(m.events)                // Agent đã dừng nên không ai ghi nữa.
 	var last agentsim.UpgradeEvent // Lượt tải cuối; lượt bị đứt theo phiên không được báo.
 	for e := range m.events {
 		if e.Answer == "" {

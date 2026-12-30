@@ -39,6 +39,7 @@ type contentLab struct {
 	loadTime  time.Duration // Công cụ quét nạp một gói trong bao lâu.
 	free      int64         // Số byte trống mà Máy báo.
 	trial     bool          // Bật Agent khi bản mới đang chạy thử.
+	watch     *trialWatch   // Bên canh lần chạy thử thật, thay cho trial; nil thì theo trial.
 	step      func(ContentStep) error
 	faults    chan ContentEngineFault
 	// write thay cách ghi tệp của sổ; nil thì ghi thẳng, không chờ xuống đĩa thật.
@@ -106,7 +107,7 @@ func (l *contentLab) bootOffline() {
 	st, err := OpenState(l.t.Context(), l.path)
 	require.NoError(l.t, err)
 	skipSync(l.t, st)
-	cfg := Config{Log: slog.New(slog.DiscardHandler), Random: half, onTrial: l.trial, Content: &ContentSupport{
+	cfg := Config{Log: slog.New(slog.DiscardHandler), Random: half, trial: l.watch, Content: &ContentSupport{
 		Keys: l.publisher.Keys(l.t), LoadTime: l.loadTime, Step: l.step, EngineFaults: l.faults,
 		FreeBytes: func(string) (int64, error) { return l.free, nil },
 		Wall: func() time.Time {
@@ -138,6 +139,10 @@ func (l *contentLab) bootOffline() {
 			}
 		},
 	}}
+	if cfg.trial == nil && l.trial {
+		// Một bên canh không ai chạy: ngăn chưa chốt, và bài thử tự gọi trialKept khi cần.
+		cfg.trial = newTrialWatch(&Program{active: activeSlot{TrialID: "lần-1"}}, cfg)
+	}
 	agent, err := newContentAgent(l.t.Context(), cfg, Identity{AgentID: l.agentID}, st)
 	require.NoError(l.t, err)
 	ctx, stop := context.WithCancelCause(l.t.Context())
@@ -1193,8 +1198,8 @@ func TestContentStandsStillWhileTheAgentIsOnTrial(t *testing.T) {
 	})
 }
 
-// Bộ nhận diện vừa đổi chưa chạy đủ một phút, hoặc đang nạp, thì chưa khởi động lại để nâng cấp Agent; đã nhường thì chưa nạp gì
-// cho tới khi bên nâng cấp thôi (ca 64, 94).
+// Bộ nhận diện vừa đổi chưa chạy yên đủ thời gian chạy thử, hoặc đang nạp, thì chưa khởi động lại để nâng cấp Agent; đã nhường
+// thì chưa nạp gì cho tới khi bên nâng cấp thôi (ca 64, 94).
 func TestAgentUpgradeWaitsForFreshContent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newContentLab(t)
@@ -1207,7 +1212,9 @@ func TestAgentUpgradeWaitsForFreshContent(t *testing.T) {
 		l.shutdown()
 		l.boot()
 		require.False(t, l.agent.claimRestart(), "tắt mở máy không làm bản vừa nạp thành cũ")
-		l.after(100 * time.Second)
+		l.after(defaultTrialPeriod - time.Minute)
+		require.False(t, l.agent.claimRestart(), "chưa chạy yên đủ thời gian chạy thử")
+		l.after(2 * time.Minute)
 		require.True(t, l.agent.claimRestart(), "không phải đợi đủ 8 giờ")
 		l.requests()
 		l.assign(l.publish("1.1.0", "ok"), 200)

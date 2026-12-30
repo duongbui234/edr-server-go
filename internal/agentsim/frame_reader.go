@@ -69,6 +69,8 @@ type pushHandlers struct {
 	upgradeAck func(*uplinkv1.UpgradeAck)
 	// contentAnswer: nhận trả lời của một ContentLoadRequest; nil thì bị bỏ. Không đi qua replies vì cùng lý do.
 	contentAnswer func(*uplinkv1.ContentLoadAnswer)
+	// ended: nhận lý do phiên kết thúc, một lần; nil thì không ai cần biết.
+	ended func(error)
 }
 
 // startFrameReader chạy goroutine đọc của một phiên. Goroutine thoát khi
@@ -104,6 +106,9 @@ func (r *frameReader) run() {
 			continue
 		}
 		r.err = endReason(f, err)
+		if r.push.ended != nil {
+			r.push.ended(r.err)
+		}
 		close(r.ended)
 		break
 	}
