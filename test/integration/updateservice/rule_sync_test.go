@@ -770,3 +770,45 @@ func TestAdministratorAppliesARulePackageInTheBrowser(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, out.status, out.body)
 	require.Equal(t, http.StatusOK, c.call(t, admin, http.MethodGet, "/packages", "").status, "trang Gói cập nhật không cần Detection engine")
 }
+
+// TestWaitingPackageAppliesWithoutOtherServices là phần "một bên dừng" của ca G16 (06.16 mục 26 và 28). Gói đã tới Detection
+// engine thì không cần Update Service nữa. Identity & Access dừng thì không ai qua được cửa kiểm quyền, và gói không
+// đổi. Bài này không có Redpanda nào, nên bản sao kiểm toán phải nằm chờ trong database mà không làm hỏng việc áp dụng.
+func TestWaitingPackageAppliesWithoutOtherServices(t *testing.T) {
+	t.Parallel()
+	l, host := newLab(t), newEngineHost(t)
+	key := l.signingKey(t, "rules/k1.pem")
+	service := l.start(t, serving{rules: host.store(t)})
+	i := newImporter(service.client)
+	c := startConsole(t, service.client, apigateway.WithRulePackages(host.gateway(t)))
+	admin := c.login(t, "primary", "permanent-password")
+	id := i.store(t, rulePackage(t, "3.0.0", rulesJSON(t, 3, "", 4)).sign(t, key)).GetPackageId()
+	l.requireReview(t, i, "3.0.0", contract.ReviewPending)
+	service.stop()
+
+	preview, apply := "/rule-packages/"+id+"/preview", "/rule-packages/"+id+"/apply"
+	seen := c.call(t, admin, http.MethodGet, preview, "")
+	require.Equal(t, http.StatusOK, seen.status, "xem trước không cần Update Service: %s", seen.body)
+	var body struct {
+		Token string `json:"preview_token"` // Mã phải gửi lại khi áp dụng.
+	}
+	require.NoError(t, json.Unmarshal([]byte(seen.body), &body))
+	request := `{"preview_token":"` + body.Token + `"}`
+
+	c.stopIAM()
+	c.call(t, admin, http.MethodGet, preview, "").requireCode(t, http.StatusServiceUnavailable, auth.Unavailable)
+	c.call(t, admin, http.MethodPost, apply, request).requireCode(t, http.StatusServiceUnavailable, auth.Unavailable)
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": pending}, host.states(t), "chưa kiểm được quyền thì không được đổi gì")
+	c.runIAM()
+	// gRPC chờ một nhịp rồi mới nối lại, nên những lần gọi đầu có thể vẫn bị từ chối.
+	require.True(t, l.eventually(t, func() bool { return c.call(t, admin, http.MethodGet, preview, "").status == http.StatusOK }))
+
+	done := c.call(t, admin, http.MethodPost, apply, request)
+	require.Equal(t, http.StatusOK, done.status, done.body)
+	require.Equal(t, map[string]dev1.RulePackageState{"3.0.0": applied}, host.states(t))
+	var recorded, waiting int
+	require.NoError(t, host.admin.QueryRowContext(t.Context(), `SELECT count(*), count(o.audit_id) FROM audit_events e LEFT JOIN audit_outbox o ON o.audit_id = e.id
+		WHERE e.action = 'rule_package.apply' AND e.outcome = 'success' AND e.object_id = $1`, id).Scan(&recorded, &waiting))
+	require.Equal(t, 1, recorded)
+	require.Equal(t, 1, waiting, "bản sao kiểm toán chờ Redpanda trong database")
+}
