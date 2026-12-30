@@ -495,6 +495,7 @@ func (u *upgrader) run(ctx context.Context) error {
 			if err := u.askInstall(ctx, move); err != nil {
 				return err
 			}
+			u.cfg.content.releaseRestart() // Chưa khởi động lại: bộ nhận diện được nạp tiếp.
 		}
 	}
 	return nil
@@ -556,6 +557,9 @@ func (u *upgrader) plan(ctx context.Context) upgradeMove {
 	}
 	if (scanning || err != nil) && now.Sub(u.readyAt) < scanWaitLimit {
 		return idle(upgradeTick) // Lần quét bị ngắt không tự chạy lại. Quét xong thì wake được gọi.
+	}
+	if !u.cfg.content.claimRestart() {
+		return idle(upgradeTick) // Đang nạp bộ nhận diện, hoặc nó vừa đổi chưa tới một phút. Nạp xong thì wake được gọi.
 	}
 	move.do, move.status.State = moveInstall, uplinkv1.UpgradeState_UPGRADE_STATE_RESTARTING
 	return move

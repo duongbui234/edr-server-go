@@ -55,6 +55,9 @@ const (
 	// PolicySectionAgentVersion là phiên bản Agent đích; nhóm con kế thừa, ghi đè hoặc giữ nguyên bản đang chạy. Mục này
 	// chỉ đi trên đường gửi, không tính vào trạng thái áp dụng policy của Máy (06.21 mục 4.3).
 	PolicySectionAgentVersion = "agent_version"
+	// PolicySectionContent là bộ nhận diện mã độc Máy phải dùng, do việc phát hành quyết chứ không đặt trong policy của nhóm
+	// nào. Cũng chỉ đi trên đường gửi, như mục trên (06.20 mục 23.2).
+	PolicySectionContent = "content"
 )
 
 // Loại của một mục trong hai danh sách (Q26). Chặn ứng dụng không nhận PolicyEntryFolder.

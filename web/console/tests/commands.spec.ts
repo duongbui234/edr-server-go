@@ -17,7 +17,7 @@ const machine: Machine = {
   last_seen_at: created,
   policy_state: "applied",
   policy_slow: false,
-  upgrade: null,
+  upgrade: null, content: null,
 };
 const tree = [rootGroup, groupNode(group.group_id, group.name), groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", group.group_id)];
 const certificate = { serial_hex: "1a2b", not_before: created, not_after: "2030-12-25T00:00:00Z", revoked_at: null };

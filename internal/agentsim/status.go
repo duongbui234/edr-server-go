@@ -43,6 +43,9 @@ func (s *Session) ReportStatus(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if s.content != nil {
+		status.Content = s.content.status()
+	}
 	item, err := proto.Marshal(status)
 	if err != nil {
 		return 0, fmt.Errorf("mã hoá Status: %w", err)
@@ -51,6 +54,9 @@ func (s *Session) ReportStatus(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	res, err := s.flushStream(ctx, uplinkv1.Stream_STREAM_STATUS, uplinkcontract.StatusPayloadV1)
+	if err == nil && s.content != nil && !s.held[uplinkv1.Stream_STREAM_STATUS] { // Luồng bị giữ thì server chưa nhận gì.
+		s.content.acked(ctx, status.Content) // Mọi Status đã được Ack, gồm chính Status này.
+	}
 	return res.AckedSeq, err
 }
 

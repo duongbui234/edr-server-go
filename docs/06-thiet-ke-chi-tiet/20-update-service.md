@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), chưa có mã, làm theo mục 38 |
+| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), làm theo mục 38: phần của ticket 16 đã có mã, phần của ticket 17 tới 19 chưa |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2. Mục 20 tới 40: v1.59, mục 9.6, 11.3, 12.2, 12.3, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -41,6 +41,10 @@
 **Thay đổi 30/12/2026** Sửa bản nháp mục 20 tới 40 theo review độc lập vòng 4 (8 dòng, 3 dòng chặn; bảng từng dòng ở mục 40). Không có quyết định mới của người dùng; mọi điểm vẫn là đề xuất của người viết, chưa chốt. (1) Agent báo trong `Status` số lần chết của bản đang chạy; lớn hơn 0 thì Máy là chưa ổn (Đ44). Sửa theo: mục 24.4, 25.1, 26.2, 26.4, 32, 33. (2) 5 phút không có tin là chưa ổn, thay cho 30 phút; và mọi Máy phải báo đều 10 phút mới hết chưa ổn (Đ19, Đ32). Sửa theo: mục 20.3, 26.3, 26.4, 33, 34. (3) `command restored` không đụng tới dòng của từng Máy (Đ45). Sửa theo: mục 27.3. (4) Quên lệnh đó thì lúc khởi động Agent Management tự nhận ra bảng vừa được dựng lại (Đ46); hai kiểu khôi phục chưa nhận ra được là việc mở 9 và 10. Sửa theo: mục 27.3, 32, 35, 39. (5) Hạn nạp không tính lúc Máy ngủ; dấu dừng của Agent ghi từ lúc Windows báo sắp tắt, và tách khỏi sổ của bộ khởi động; tệp chừa chỗ để ghi sổ khi đĩa đầy; hàm thuần đủ năm việc (Đ22, Đ23, Đ41). Sửa theo: mục 24.1, 24.2, 24.4, 24.5. (6) Chạy tiếp và Cho đi tiếp kiểm đúng trạng thái ngay trong SQL. Sửa theo: mục 26.5, 27.1. (7) Mục 20.4 thành năm điều; thêm ca 129–139; sửa ca 79, 109, 118. Sửa theo: mục 20.4, 36, 38, ticket 16–19, 35, ADR 0023. Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt.
 
 **Thay đổi 30/12/2026** **Đã chốt** (tự duyệt, 30/12/2026): mục 20 tới 40, sau bốn vòng review độc lập; ticket 15. Chưa có mã. (1) Cả ba mươi bốn điểm Đ13–Đ46 theo đề xuất; không điểm nào làm khác điều người dùng đã chốt. Sửa theo: Trạng thái, mục 1, 8.1, 14, 16, 20, 20.2. (2) Dòng này giải quyết phần "Chưa sửa theo: các tài liệu ở mục 37, chờ duyệt" của năm dòng trên, trừ những chỗ kể ở cuối dòng. Sửa theo: 04.3 v1.59, 06.1, 06.21, LLD 9.3, [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), `GLOSSARY.md`, [danh mục LLD](README.md), ticket 15–19 và 35. (3) Mục 37 ghi lại đúng mục của 04.3: thời hạn giữ ở 12.2, hai tin mới ở 12.3, việc sau khôi phục ở 9.6 và 16. Sửa theo: mục 37. (4) SQL và Protobuf chạy lại trên nhánh đã gộp ticket 10. Sửa theo: mục 40. Chưa sửa theo: các chỗ "cùng mã" ở mục 37 (khối proto của 06.1 và 06.11, 06.19, 06.23, `scripts/proto-sync.sh`, `scripts/lab-restore.sh`, `AGENTS.md`), làm ở ticket 16–19; cột "Ghi ở" của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md), sửa lúc gộp vào `phase6/dot-1`.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 16): phát hành bộ nhận diện khi chưa có nhóm thử đã có mã ở Agent Management, Agent Gateway, API Gateway, `agent-sim`, trang Gói cập nhật và trang Máy. Không điểm nào đổi điều người dùng đã chốt. (1) Câu SQL trạng thái từng Máy tính lệnh rút một lần cho cả truy vấn thay vì hỏi từng Máy, và đổi bí danh để nối được vào truy vấn trang Máy. Cấu trúc lấy theo khối thay thế ở LLD 9.14 mục 3.3 (ticket 25, chưa review), không lấy phần đánh giá đạt/không đạt và cột `since` của nó. Đã so trên 10.000 Máy: hai câu cho cùng trạng thái; khi có 1.900 lệnh rút không trúng Máy nào thì đếm cả đội từ 5,4–7,0 giây còn 0,14–0,33 giây, đổi lại hỏi một Máy tăng từ khoảng 2 ms lên khoảng 10 ms. Sửa theo: mục 28. Chưa sửa theo: LLD 9.14 (chưa vào nhánh này). (2) Gateway chặn lời xin nạp theo **Agent**, 6 lần trong một phút, đếm qua cả lần nối lại, thay cho "một lời gọi mỗi 10 giây cho một phiên": đếm theo phiên thì nối lại là được đếm từ đầu. Thêm số đo `edr_agent_gateway_content_load_throttled_total`. Sửa theo: mục 25.2, 35. (3) Bảng số lần chết đầy thì ngoài R và P cũng không bỏ gói vừa được đếm: gói có phiên bản thấp nhất mà bị bỏ ngay thì không bao giờ đếm tới ba. Sửa theo: mục 24.1. (4) Gói đã đủ trên đĩa thì Agent không chờ `jitter_seconds`, vì không có lượt tải nào để giãn. Sửa theo: mục 24.3. (5) Phát hành ngay bản đang thử mà danh mục đã đổi nội dung của phiên bản đó thì trả `CONTENT_UNAVAILABLE`: mảnh mới sẽ không được gửi cho Máy nào. Sửa theo: mục 26.5. (6) Đo ở 10.000 Máy (ca 76): mục `content` làm việc xử lý một `Status` tăng từ 2,5 ms lên 3,9 ms (4,4 ms khi mang lỗi); 167 tin mỗi giây chiếm khoảng 65% thời gian của một bên đọc tuần tự. Sửa theo: mục 39 việc 11. (7) `agent-sim` thêm lệnh `content-state` và hai biến. Sửa theo: mục 24.5. (8) Các dòng "cùng mã" của mục 37 thuộc ticket 16 đã sửa: 06.1, 06.11, 06.21, 06.23, `scripts/proto-sync.sh`, `AGENTS.md`, và 04.3 v1.60. Chưa sửa theo: 06.19 (ticket 18), LLD 9.3 và `scripts/lab-restore.sh` cho phần bộ nhận diện của `command restored` (ticket 19). (9) Chưa có trong mã: các RPC Chọn nhóm thử, Tạm dừng, Chạy tiếp, Cho đi tiếp, Bỏ, Quay lại (ticket 17 tới 19); các trường `silent`, `quarantined_files`, `waiting_for`, `unreviewed_*`, `newest_*`, `import_overdue` đã có trong Protobuf nhưng chưa có giá trị và chưa vào JSON (ticket 17, 18). Mốc "100 Agent trong 10 phút" chưa đo, cần một bài ở `lab-load`. Sửa theo: mục 24.3.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi gộp ticket 12 vào ticket 16): hai luật đếm lần chết chạy cùng nhau. (1) Mốc chờ trước khi khởi động lại để nâng cấp Agent đổi từ "R nạp đủ 1 phút" thành "R chưa tin được phải chạy yên đủ 10 phút, bằng thời gian chạy thử", vì mốc cũ để bộ nhận diện chết sau hai phút làm bản Agent mới bị ghi là hỏng. Sửa theo: mục 24.4, 36 (ca 94), 37, [06.21 mục 8.3](21-nang-cap-agent.md#83-tải-và-cài). (2) Nói rõ Agent tự khởi động lại để nâng cấp là dừng sạch. Sửa theo: mục 24.4. (3) Thêm ca 140. Sửa theo: mục 36. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1748,7 +1752,7 @@ Sổ là một tệp: ghi tệp tạm, `fsync`, rồi đổi tên. Mọi thay đ
 | **P**: như trên | Nạp xong bản mới: R cũ thành P, kèm dấu của nó. R cũ bị rút hay hỏng thì **giữ P đang có** | R đổi mà không phải do nạp bản mới (dòng 2 hoặc 4), hoặc P chính là bản vừa nạp |
 | **Các lệnh rút**, tối đa 16 | Mỗi lần nhận nội dung thì gộp thêm, kể cả khi `version` rỗng | Có lệnh mới hơn với X thấp hơn hoặc bằng. Đầy thì bỏ lệnh có dấu nhỏ nhất |
 | **Dấu lớn nhất từng thấy** | Mỗi lần nhận nội dung, tính cả dấu của các lệnh | Không xoá; chỉ tăng |
-| **Số lần chết theo gói** (phiên bản, mã nội dung), tối đa 32 gói. Số của R đi trong mỗi `Status` (`crashes`, mục 25.1) | Mục 24.4, trước khi mở công cụ quét | Gói đó đã chạy yên đủ 8 giờ. Đầy thì bỏ gói có phiên bản thấp nhất, trừ R và P |
+| **Số lần chết theo gói** (phiên bản, mã nội dung), tối đa 32 gói. Số của R đi trong mỗi `Status` (`crashes`, mục 25.1) | Mục 24.4, trước khi mở công cụ quét | Gói đó đã chạy yên đủ 8 giờ. Đầy thì bỏ gói có phiên bản thấp nhất, trừ R, P và gói vừa đếm |
 | **Giờ chạy yên** của R, một số duy nhất | Mỗi phút khi R chạy yên | Về 0 khi R đổi, và khi R chết một lần |
 | Cờ **tin được**, của R và của P | R đủ 8 giờ chạy yên | Gói không còn trên đĩa |
 | **Lần lỗi gần nhất**: phiên bản, dấu, lý do, đã có `Status` nào mang nó được Ack chưa | Tải, kiểm hay nạp hỏng; đủ ba lần chết; dòng 7 của mục 24.2 | Được phép nạp một bản |
@@ -1813,11 +1817,11 @@ Rồi đi từ trên xuống, **dòng nào đúng trước thì làm dòng đó*
 ### 24.3 Tải
 
 1. Chờ ngẫu nhiên trong `jitter_seconds`. Máy vừa ngủ dậy mà giờ hẹn đã qua thì chờ lại, như [06.21 mục 8.2](21-nang-cap-agent.md#82-quyết-định).
-2. Còn giữ đúng bản đó trên đĩa thì chỉ băm lại, không tải.
+2. Còn giữ đúng bản đó trên đĩa thì chỉ băm lại, không tải, và không chờ ở bước 1.
 3. Không thì làm sáu bước của mục 4.3: 98 trong 100 tệp có SHA-256 giống bản đang có thì **chép** sang thư mục đang dựng rồi băm lại, 2 tệp kia thì tải. Phải chép, không dùng chung tệp: hỏng một tệp thì không được hỏng cả hai bản.
 4. Mất mạng, 404, 503: thử lại như 06.21 mục 8.3 bước 2, không bao giờ thành lỗi. Đủ chỗ trống thì mới tải; không đủ là `STORAGE`. Kiểm không qua sau lần tải lại là `PACKAGE_INVALID`. Cả hai được báo ngay, dù chưa hề xin nạp.
 
-100 Agent, mỗi Agent 2 tệp cỡ 3 MB, là 600 MB qua Gateway, cộng tối đa 5 phút chờ ngẫu nhiên: dưới 10 phút của Q35 ngay cả ở 10 MB mỗi giây. Đây là ước lượng; ticket 16 đo.
+100 Agent, mỗi Agent 2 tệp cỡ 3 MB, là 600 MB qua Gateway, cộng tối đa 5 phút chờ ngẫu nhiên: dưới 10 phút của Q35 ngay cả ở 10 MB mỗi giây. Đây là ước lượng, **chưa đo**: cần một bài ở `lab-load`.
 
 ### 24.4 Xin phép, thay, và tự về bản cũ
 
@@ -1872,7 +1876,9 @@ Công cụ quét đang chạy R mà báo lỗi do bộ nhận diện thì R hỏ
 
 **Giới hạn: sổ không sống qua lần bật.** Máy có đĩa về trạng thái cũ mỗi lần bật thì không đếm tới ba được. Bản làm Windows sập trên loại Máy này chỉ lộ ra khi Máy thôi báo về, theo điều kiện "chưa ổn" ở mục 26.4. Nếu ảnh đĩa của nó không có bộ nhận diện nào thì `no_usable` là `true` mỗi lần bật, và bản hỏng được thử lại 24 giờ một lần.
 
-**Cùng lúc với nâng cấp Agent.** Bản Agent mới đang chạy thử (06.21 mục 8.4) thì không đổi bộ nhận diện, và lần chết lúc đó, của Agent hay của công cụ quét, tính cho bản Agent mới, không tính vào sổ này. Còn "lần nạp đang làm", hoặc R mới nạp chưa đủ 1 phút, thì không khởi động lại để nâng cấp. Hai thứ đổi cùng lúc thì không biết thứ nào làm chết Agent.
+**Cùng lúc với nâng cấp Agent.** Bản Agent mới đang chạy thử (06.21 mục 8.4) thì không đổi bộ nhận diện, và lần chết lúc đó, của Agent hay của công cụ quét, tính cho bản Agent mới, không tính vào sổ này. Chiều ngược lại, lần chết vì bộ nhận diện không được rơi vào lúc chạy thử: còn "lần nạp đang làm", hoặc R chưa tin được mà chưa chạy yên đủ **10 phút** kể từ lần nạp hay lần chết gần nhất, thì không khởi động lại để nâng cấp. Mười phút là thời gian chạy thử, đo cộng dồn như 8 giờ của "tin được". Hai thứ đổi cùng lúc thì không biết thứ nào làm chết Agent. Mốc 1 phút của bản trước để lọt đúng kiểu bản xấu hay gặp, chết hai phút sau khi nạp: nâng cấp lọt vào giữa, ba lần chết tính cho bản Agent mới, và bản tốt bị ghi là hỏng. Còn lọt: bộ nhận diện chết thưa hơn 10 phút một lần, hay chỉ chết khi gặp một loại tệp, mà rơi đúng lúc chạy thử; từ trên Máy không phân biệt được, chấp nhận.
+
+Agent tự khởi động lại để nâng cấp cũng là **dừng sạch**: ghi dấu trước khi giao cho bộ khởi động. Thiếu nó thì bản Agent mới chết trước khi kịp đặt dấu của mình để lại dấu `đang chạy`, và lần chết đó bị tính cho bộ nhận diện.
 
 ### 24.5 `agent-sim`
 
@@ -1889,6 +1895,7 @@ Công cụ quét đang chạy R mà báo lỗi do bộ nhận diện thì R hỏ
   | Về P | 2, 4 | |
   | Chạy không có bộ nhận diện | 2 | |
 - Đếm số tệp và số byte đã tải, để ca 2 trong 100 tệp kiểm được bằng con số. Tiêm được hai đồng hồ: một tính cả lúc ngủ (hạn giấy phép), một không (hạn nạp, giờ chạy yên).
+- Lệnh `session` nhận và nạp bộ nhận diện; `EDR_AGENT_SIM_SUPPORTS_CONTENT=false` đóng vai Agent bản cũ, `EDR_AGENT_SIM_CONTENT_LOAD_TIME` (mặc định `1s`) là thời gian công cụ quét giả nạp một bản. Lệnh `content-state` in sổ và các bản trên đĩa thành một dòng JSON.
 - Gói lab chứa `behavior.json`: `ok`; `engine` (từ chối nạp); `hang` (nạp không bao giờ xong, vẫn báo bản cũ); `crash` (chết ngay khi nạp, sổ còn "lần nạp đang làm"); `early_crash` (chết trong phút đầu sau khi nạp xong); `late_crash` (chết ba lần, một phút rưỡi sau mỗi lần khởi động); `crash_once` (như trên nhưng chỉ một lần, rồi chạy bình thường); `silent` (báo đã nạp rồi thôi nối); `silent_early` (tắt hẳn trước khi báo); `quarantine:N` (báo cách ly N tệp sau khi nạp, và tăng số tự đếm).
 
 ## 25. Hợp đồng
@@ -1992,7 +1999,9 @@ Thêm vào `agent_management.proto`:
   bool accepts_content_load = 7; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không đổi bộ nhận diện.
 ```
 
-Tệp mới `agent_content.proto`:
+#### Tệp mới `agent_content.proto`
+
+Hợp đồng chỉ giữ lời gọi đã có mã. Khối này là phần ticket 16 làm:
 
 ```proto
 // 06.20 mục 20 trở đi: phát hành bộ nhận diện mã độc.
@@ -2021,20 +2030,6 @@ service AgentContentService {
   rpc StartContentRelease(StartContentReleaseRequest) returns (StartContentReleaseResponse);
   // Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
   rpc ReleaseContentNow(ReleaseContentNowRequest) returns (ReleaseContentNowResponse);
-  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
-  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
-  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
-  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
-  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
-  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
-  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
-  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
-  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp. Lỗi: INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi
-  // không có nhóm.
-  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
 }
 
 message RequestContentLoadRequest {
@@ -2169,6 +2164,28 @@ message ReleaseContentNowRequest {
 message ReleaseContentNowResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
+```
+
+Phần chưa làm. Chép lên khối trên khi ticket làm tới: `SetContentTrial` ở ticket 17; `ContinueContentTrial` và `DropContentTrial` ở ticket 18; `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
+
+```proto
+// Thêm vào service AgentContentService:
+  // Nút Tạm dừng. Không xét revision: bấm gấp thì phải được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
+  // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
+  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
+  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
+  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
+  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
+  // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
+  rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
+  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp. Lỗi: INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi
+  // không có nhóm.
+  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+
+// Các khai báo mới:
 
 message PauseContentReleaseRequest {
   AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
@@ -2260,7 +2277,7 @@ message MachineContent {
   string content_state = 11; // Lọc theo MachineContent.state; rỗng là không lọc.
 ```
 
-`RequestContentLoad` chỉ nhận danh tính `agent-gateway`, phần còn lại chỉ nhận `api-gateway`; cả hai thêm vào danh sách lời gọi được phép của Agent Management. Mỗi phiên một lời gọi mỗi lúc và tối đa một lời gọi mỗi 10 giây, Gateway bỏ phần thừa: Agent đúng luật không bao giờ chạm tới.
+`RequestContentLoad` chỉ nhận danh tính `agent-gateway`, phần còn lại chỉ nhận `api-gateway`; cả hai thêm vào danh sách lời gọi được phép của Agent Management. Mỗi phiên một lời gọi mỗi lúc, và mỗi Agent tối đa 6 lời gọi trong một phút, đếm qua cả lần nối lại; Gateway bỏ phần thừa và đếm vào `edr_agent_gateway_content_load_throttled_total`: Agent đúng luật không bao giờ chạm tới.
 
 ### 25.3 REST
 
@@ -2727,6 +2744,8 @@ INSERT INTO content_release (version, manifest_sha256, origin, stage, first_mark
 VALUES ($1, $2, $8, 'released', $3, $3, $4, $5, $6, $7, $9, $5, $5)
 ```
 
+Phát hành ngay chính bản đang thử cũng phải giữ được dòng danh mục của đúng nội dung đã bấm cho thử (mục 29). Danh mục đã đổi nội dung của phiên bản đó thì trả `CONTENT_UNAVAILABLE`, vì mảnh mới sẽ không được gửi cho Máy nào.
+
 (e) Ghi người bấm Phát hành ngay:
 
 ```sql
@@ -2980,20 +2999,32 @@ Mọi mốc nằm ở tương lai đều được kéo về, gồm cả lúc b�
 
 ```sql
 -- Nối tiếp sau phép nối của mục 23.2. $1: giờ PostgreSQL. Định nghĩa duy nhất của "bộ nhận diện của Máy này ra sao".
-LEFT JOIN agent_status_report s ON s.agent_id = a.agent_id
-LEFT JOIN agent_policy ap ON ap.agent_id = a.agent_id AND ap.section = 'content'
+-- Bí danh có chữ c đứng đầu: câu của trang Máy đã dùng s cho phiên.
+LEFT JOIN agent_status_report cs ON cs.agent_id = a.agent_id -- Bản Máy đang chạy, theo Status gần nhất.
+LEFT JOIN agent_policy cp ON cp.agent_id = a.agent_id AND cp.section = 'content' -- Agent có hỗ trợ mục này không.
 -- Bản để so: bản đang phát hành; nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó. Không có bản trước thì vẫn so với nó.
 LEFT JOIN content_release ref ON ref.release_id = CASE WHEN re.paused_at IS NOT NULL AND pr.release_id IS NOT NULL THEN pr.release_id ELSE re.release_id END
-LEFT JOIN content_load l ON l.release_id = ref.release_id AND l.agent_id = a.agent_id AND l.state = 'failed' -- Kể cả lỗi mang dấu trước: Máy đã chết vì bản này thì không thử lại chỉ vì có dấu mới.
+LEFT JOIN content_load cl ON cl.release_id = ref.release_id AND cl.agent_id = a.agent_id AND cl.state = 'failed' -- Kể cả lỗi mang dấu trước: Máy đã chết vì bản này thì không thử lại chỉ vì có dấu mới.
+LEFT JOIN ( -- Các cặp (bản, dấu) đang chạy còn một lệnh rút chưa làm theo. Tính một lần cho cả câu, không lại cho từng Máy.
+  WITH releases AS MATERIALIZED ( -- Gộp theo mức rút: chỉ dấu mới nhất của mỗi mức quyết định kết quả.
+    SELECT string_to_array(withdraw_above, '.')::int[] AS above, max(withdraw_mark) AS mark
+    FROM content_release WHERE withdraw_mark IS NOT NULL GROUP BY 1
+  ), running AS MATERIALIZED (
+    SELECT DISTINCT content_version, COALESCE(content_mark, 0) AS mark, string_to_array(content_version, '.')::int[] AS version
+    FROM agent_status_report WHERE content_version <> '' -- Máy chưa có bộ nhận diện thì không có gì để rút.
+  )
+  SELECT v.content_version, v.mark, true AS withdrawn FROM running v
+  WHERE EXISTS (SELECT 1 FROM releases r WHERE r.mark > v.mark AND (r.above IS NULL OR v.version > r.above))
+) lag ON lag.content_version = cs.content_version AND lag.mark = COALESCE(cs.content_mark, 0)
 CROSS JOIN LATERAL (SELECT CASE
   WHEN ref.release_id IS NULL THEN 'none' -- Chưa phát hành bản nào: không áp dụng.
-  WHEN s.content_version IS NULL THEN CASE WHEN ap.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
-  WHEN s.content_version = ref.version THEN 'current'
-  WHEN EXISTS (SELECT 1 FROM content_release w WHERE w.withdraw_mark > COALESCE(s.content_mark, 0) AND s.content_version <> ''
-               AND (w.withdraw_above IS NULL OR string_to_array(s.content_version, '.')::int[] > string_to_array(w.withdraw_above, '.')::int[])) THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
-  WHEN l.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
-  WHEN s.content_version = '' OR string_to_array(s.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
+  WHEN cs.content_version IS NULL THEN CASE WHEN cp.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
+  WHEN cs.content_version = ref.version THEN 'current'
+  WHEN lag.withdrawn THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
+  WHEN cl.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
+  WHEN cs.content_version = '' OR string_to_array(cs.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
   ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
+  OFFSET 0 -- Rào: không có nó, PostgreSQL chép cả biểu thức vào mọi chỗ đọc content.state và tính lại từng chỗ.
 ) AS content
 CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
   AND ref.paused_at IS NULL -- Bản để so đang tạm dừng: server không cho Máy lên, nên không chê Máy.
@@ -3340,6 +3371,7 @@ Các con số của Q21, Q24, Q28 và các khoảng 30 phút, 10 phút nằm tro
 
 | Số đo | Cần chú ý khi |
 | --- | --- |
+| `edr_agent_gateway_content_load_throttled_total` | Tăng: có Agent xin nạp dồn dập, ngoài luật của mục 24.4 |
 | `edr_agent_management_content_sweep_age_seconds` | Quá 120: không bản nào được ra hay bị giữ |
 | `edr_agent_management_content_held` | Bằng 1 |
 | `edr_agent_management_content_unsure_machines` | Số Máy thử chưa ổn. Trên 20% số Máy đã được phép nạp mà đã hết giờ thử: bản không tự ra được |
@@ -3430,7 +3462,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 91 | Đổi nhóm thử khi người khác đang mở hộp Phát hành. Trang mở từ trước lúc khôi phục database, bấm sau đó. Máy báo dấu lớn hơn giờ server mà chưa chạy `command restored`, rồi có người bấm một nút | `ROLLOUT_CHANGED` ở cả hai ca đầu; dấu mới lớn hơn dấu của Máy, Máy theo | Tích hợp |
 | 92 | Agent cũ chưa từng khai mục 6 mở phiên; Agent mới khai mục 6; Agent mới lùi về bản cũ | "Agent chưa hỗ trợ"; "Chưa biết" tới `Status` đầu tiên; "Agent chưa hỗ trợ" | Tích hợp |
 | 93 | Agent Management bản cũ và mới cùng đọc `Status`, đúng lúc Máy thử duy nhất tự về bản cũ | Không ra: `content_at` cũ dần dù `received_at` mới | Tích hợp |
-| 94 | Agent rời bản 3, rồi bản 4, rồi database quay về lúc bản 3 còn phát hành; 33 gói khác nhau từng làm một Máy chết. Có lịch nâng cấp Agent khi bộ nhận diện vừa đổi 20 giây; khi đã đổi 2 phút mà chưa chạy yên đủ 8 giờ | Không nạp lại bản 3; bỏ gói có phiên bản thấp nhất, trừ R và P; nâng cấp đợi; nâng cấp chạy | `agent-sim` |
+| 94 | Agent rời bản 3, rồi bản 4, rồi database quay về lúc bản 3 còn phát hành; 33 gói khác nhau từng làm một Máy chết. Có lịch nâng cấp Agent khi bộ nhận diện vừa đổi 20 giây; khi đã đổi 2 phút; khi đã chạy yên 11 phút mà chưa đủ 8 giờ | Không nạp lại bản 3; bỏ gói có phiên bản thấp nhất, trừ R và P; nâng cấp đợi; đợi; nâng cấp chạy | `agent-sim` |
 | 95 | Máy nạp xong lúc bản đang tạm dừng, 6 giờ sau mới Chạy tiếp. Bấm thử lại một bản khi tin cuối của một Máy đã tắt còn nằm chờ. Máy có sẵn bản đó nối lại 3 giờ sau lần bấm (Đ18) | Vẫn phải thử đủ 4 giờ từ lúc Chạy tiếp; đồng hồ thử không chạy vì tin đó; tính từ lúc nối lại | Tích hợp |
 | 96 | Máy lỗi lúc mất mạng, có người bấm Tạm dừng rồi Chạy tiếp, Máy mới nối lại; Máy đó còn giữ một nội dung mới hơn lúc nối (Đ31) | Lỗi mang dấu cũ vẫn giữ bản lại; Agent báo lỗi xong mới xin nạp | Tích hợp, `agent-sim` |
 | 97 | Bấm Cho đi tiếp khi vừa có thêm một Máy lỗi; thêm 10 tệp; thêm 11 tệp; lỗi mới đua với lần bấm, 40 lượt (Đ30) | `ROLLOUT_CHANGED`; được; `ROLLOUT_CHANGED`; mỗi lượt chỉ ghi nhận đúng lỗi đã thấy | Tích hợp |
@@ -3476,6 +3508,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 137 | Bấm Chạy tiếp một bản đang bị giữ, kể cả khi nó vừa bị giữ vừa bị tạm dừng; bấm Cho đi tiếp một bản chỉ bị tạm dừng | `RELEASE_ENDED` ở cả hai, không dòng nào đổi | Tích hợp |
 | 138 | Bản đang chạy bị rút, bản trước trên đĩa **cũng** bị rút, bản được giao từng làm Máy này chết ba lần | `no_usable` là `true`, server cho thử lại 24 giờ một lần; không bị từ chối mãi | Tích hợp, `agent-sim` |
 | 139 | Ba Máy thử: hai Máy hỏng lúc mất mạng rồi cùng nối lại, một lượt quét chen vào giữa tin tốt cũ và tin báo hỏng của chúng; Máy thứ ba báo đều. Như vậy khi hai Máy đó không hỏng gì | Không ra, rồi giữ `load_failed`; ra đúng 10 phút sau khi nối lại | Tích hợp |
+| 140 | Bộ nhận diện làm Agent chết 90 giây sau mỗi lần bật, có lịch nâng cấp Agent ở giữa; bản Agent mới chết ba lần lúc chạy thử trong khi bộ nhận diện chưa tin được; bản Agent mới được chốt rồi Máy chết | Nâng cấp đợi tới khi bộ nhận diện bị bỏ và bản trước chạy yên; về ngăn cũ mà sổ bộ nhận diện không tính lần nào; tính cho bộ nhận diện | `agent-sim` |
 
 ## 37. Tài liệu sửa sau khi duyệt
 
@@ -3488,7 +3521,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; đoạn "Nhịp `Status`": Agent phải gửi mỗi phút, và `Hello.content_version` không dùng. Khối `uplink.proto`, gồm chú thích của trường đó: cùng mã |
 | [LLD 9.3](09-03-gui-xuong-agent.md) | Mục 10.3 bước 4: việc thêm của `command restored` |
 | [06.11](11-dang-ky-agent.md) | Khối `agent_management.proto` và `agent_administration.proto`, cùng mã |
-| [06.21](21-nang-cap-agent.md) | Mục 4.3: câu "Bộ nhận diện sau này vào danh sách thứ nhất"; mục 8.3 bước 4: không khởi động lại khi sổ bộ nhận diện còn "lần nạp đang làm" hoặc bản đang chạy nạp chưa đủ 1 phút; mục 8.1: bộ nhận diện và sổ của nó cũng nằm ngoài hai ngăn; mục 8.4: bộ khởi động và phần này giữ hai sổ riêng, không dùng chung dấu dừng nào |
+| [06.21](21-nang-cap-agent.md) | Mục 4.3: câu "Bộ nhận diện sau này vào danh sách thứ nhất"; mục 8.3 bước 4: không khởi động lại khi sổ bộ nhận diện còn "lần nạp đang làm" hoặc bản đang chạy chưa tin được mà chưa chạy yên đủ 10 phút; mục 8.1: bộ nhận diện và sổ của nó cũng nằm ngoài hai ngăn; mục 8.4: bộ khởi động và phần này giữ hai sổ riêng, không dùng chung dấu dừng nào |
 | [06.19](19-alert-management.md) | Hai loại cảnh báo mới, cùng mã |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Các tuyến ở mục 25.3, tên hành động kiểm toán, cùng mã |
 | [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md) | Đổi sang accepted |
@@ -3519,6 +3552,7 @@ Ticket 16 đã phải viết `withdrawals` và **cả bảng ở mục 24.2** �
 | 8 | Phát hành mỗi ngày thì mốc 3 ngày dời mỗi ngày (mục 28) | Q24 | Ticket 25 | LLD dashboard |
 | 9 | Nhận ra hai kiểu khôi phục mà mục 27.3 còn bỏ sót khi quên `command restored`. Khôi phục theo thời điểm: timeline của PostgreSQL đổi. Chép ổ đĩa: từ 3 Máy trở lên **ngoài** nhóm thử báo `seen_mark` lớn hơn mọi dấu đã cấp; đòi nhiều Máy để một Máy bị chiếm quyền không tự chặn được mọi lần phát hành | Review vòng 4 đề xuất, chưa thử. Đ46 đã lo kiểu hay gặp nhất | Ticket 35 | Lúc làm phần khôi phục ở lab |
 | 10 | Cho phần tự nhận ra khôi phục ở mục 27.3 lo luôn các lệnh đang chờ (LLD 9.7) và khoá nâng cấp Agent (Q37). Hiện hai phần đó vẫn cần người chạy lệnh | Đ46 | Ticket 35 | Như trên |
+| 11 | Một bên đọc tuần tự của `Status` bận khoảng 65% ở 10.000 Máy sau khi thêm mục `content` (đầu trang, ticket 16). Đề xuất của người viết, chưa chốt: đo lại bằng bài tải, rồi chia partition và chạy nhiều bên đọc trước khi quá 80% | Đo ở ca 76 | Người viết LLD | Bài tải 10.000 Agent |
 
 ## 40. Kiểm tra bản nháp
 

@@ -38,6 +38,7 @@ var policySectionNames = map[uplink.PolicySection]string{
 	uplink.PolicySection_POLICY_SECTION_APP_BLOCKS:      contract.PolicySectionAppBlocks,
 	uplink.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS: contract.PolicySectionFileExceptions,
 	uplink.PolicySection_POLICY_SECTION_AGENT_VERSION:   contract.PolicySectionAgentVersion,
+	uplink.PolicySection_POLICY_SECTION_CONTENT:         contract.PolicySectionContent,
 }
 
 // policyStatus là tình trạng một mục do Agent báo, đã làm sạch nên ghi thẳng được vào agent_policy.
@@ -132,6 +133,11 @@ func openPolicySections(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, sect
 		UPDATE agent_policy SET supported = false WHERE agent_id = $1 AND supported AND section <> ALL($2::text[])`,
 		agentID, names); err != nil {
 		return false, fmt.Errorf("bỏ các mục policy Agent thôi khai: %w", err)
+	}
+	if !slices.Contains(names, contract.PolicySectionContent) {
+		if err := markContentUnsupported(ctx, tx, agentID); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM agent a`+sendTargets+`

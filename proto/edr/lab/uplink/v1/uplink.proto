@@ -71,7 +71,7 @@ message Hello {
   // Không dùng (LLD 9.3 Đ11): phiên bản policy là SHA-256 của nội dung, ở policy_sections.
   // Agent để trống, server không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   repeated PolicySectionVersion policy_versions = 5;
-  // Phiên bản gói nội dung (chữ ký, luật) đang dùng.
+  // Không dùng: Agent để trống, server không đọc. Bộ nhận diện đang chạy nằm ở StatusV1.content, vì nó đổi giữa phiên.
   string content_version = 6;
   // Mốc agent thấy lần cuối cho từng luồng. Server đối chiếu với mốc của mình
   // để phát hiện mốc server lùi (06.1 mục "Mở phiên và đối chiếu mốc").
@@ -112,6 +112,8 @@ message HelloResult {
   bool accepts_uninstall_event = 6;
   // Server trả lời được UpgradeReport trong phiên này. Vắng thì Agent không gửi và không bắt đầu nâng cấp (06.21 mục 7.1).
   bool accepts_upgrade_report = 7;
+  // Server trả lời được ContentLoadRequest trong phiên này. Vắng thì Agent không gửi và giữ nguyên bộ nhận diện đang dùng.
+  bool accepts_content_load = 8;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -289,9 +291,11 @@ message AgentFrame {
     PolicyReport policy_report = 10;
     // Hỏi hoặc báo về việc nâng cấp. Chỉ gửi khi HelloResult.accepts_upgrade_report.
     UpgradeReport upgrade_report = 11;
+    // Xin nạp một bộ nhận diện đã tải đủ. Chỉ gửi khi HelloResult.accepts_content_load.
+    ContentLoadRequest content_load_request = 12;
   }
-  // 12–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
-  reserved 12 to 19;
+  // 13–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 13 to 19;
 }
 
 // Frame từ Gateway xuống agent trong Connect.
@@ -317,9 +321,11 @@ message GatewayFrame {
     UninstallSecretSession uninstall_secret_session = 12;
     // Trả lời một UpgradeReport của chính stream này.
     UpgradeAck upgrade_ack = 13;
+    // Trả lời một ContentLoadRequest của chính stream này.
+    ContentLoadAnswer content_load_answer = 14;
   }
-  // 14–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
-  reserved 14 to 19;
+  // 15–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 15 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -578,6 +584,9 @@ message StatusV1 {
   optional string hostname = 1;
   // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
   StatusQueueV1 queue = 2;
+  // Số 3 dành cho tình trạng lớp bảo vệ (LLD 9.4 mục 21.1).
+  // Bộ nhận diện đang chạy và lần nạp lỗi gần nhất. Vắng hẳn: Agent bản cũ, server hiện "Chưa biết".
+  ContentStatus content = 4;
 }
 
 // Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
@@ -709,6 +718,7 @@ enum PolicySection {
   POLICY_SECTION_APP_BLOCKS = 3; // Chặn ứng dụng, nội dung là AppBlocksV1.
   POLICY_SECTION_FILE_EXCEPTIONS = 4; // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
   POLICY_SECTION_AGENT_VERSION = 5; // Phiên bản Agent đích, nội dung là AgentVersionV1.
+  POLICY_SECTION_CONTENT = 6; // Bộ nhận diện phải dùng, nội dung là ContentTargetV1.
 }
 
 // Vì sao Agent không áp được một mục.
@@ -833,4 +843,57 @@ message UpgradeReport {
 message UpgradeAck {
   uint32 seq = 1; // Chép từ UpgradeReport đang trả lời.
   bool proceed = 2; // true: được làm bước vừa xin. Luôn false với WAITING, FAILED và HELD.
+}
+
+// Nội dung của POLICY_SECTION_CONTENT. version rỗng: không có bản nào để nạp; withdrawals thì vẫn phải chép vào sổ và làm theo.
+message ContentTargetV1 {
+  string version = 1; // Phiên bản phải dùng, ba số "1.2.0".
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte.
+  int64 mark = 3; // Dấu của quyết định này (06.20 mục 23.1). Số lớn hơn là quyết định mới hơn. Không phải giờ để tính khoảng.
+  uint32 jitter_seconds = 4; // Agent chọn giờ bắt đầu tải ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+  repeated ContentWithdrawal withdrawals = 5; // Các lệnh rút còn hiệu lực, tối đa 16, mới nhất trước. Agent chép vào sổ và so mọi bản với chúng.
+}
+
+// Một lệnh rút, do một lần bấm Bỏ hoặc Quay lại sinh ra. Bản B mà Máy dùng theo dấu D là bị rút khi B cao hơn above_version và mark
+// lớn hơn D: không được chạy tiếp, không được tự về, không được nạp (06.20 mục 23.3).
+message ContentWithdrawal {
+  string above_version = 1; // Mọi bản cao hơn bản này; rỗng là mọi bản.
+  int64 mark = 2; // Dấu của lần bấm.
+}
+
+// Vì sao một bộ nhận diện không dùng được. Lỗi mạng không nằm ở đây: Agent tự tải lại.
+enum ContentFailure {
+  CONTENT_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  CONTENT_FAILURE_PACKAGE_INVALID = 1; // Sai chữ ký số, sai mã băm hoặc không khớp manifest_sha256.
+  CONTENT_FAILURE_STORAGE = 2; // Hết chỗ hoặc không ghi được đĩa.
+  CONTENT_FAILURE_ENGINE = 3; // Công cụ quét từ chối tệp mẫu, hoặc nạp quá 10 phút chưa xong.
+  CONTENT_FAILURE_CRASH = 4; // Windows, Agent hay công cụ quét chết đột ngột ba lần vì gói này trước khi nó chạy yên đủ 8 giờ (06.20 mục 24.4). Tắt máy bình thường không tính.
+}
+
+// Bộ nhận diện của Máy, đi kèm mỗi Status. Mỗi lần gửi là cả trạng thái, nên mất một tin thì tin sau sửa lại.
+message ContentStatus {
+  string loaded_version = 1; // Bản đang chạy thật; rỗng là chưa có bản nào.
+  int64 acted_mark = 2; // Dấu của bản đang chạy: dấu lớn nhất trong nội dung lúc được phép nạp nó, hoặc lúc được giao lại đúng nó; 0 là chưa có.
+  string failed_version = 3; // Bản không dùng được gần nhất; rỗng khi không có. Được phép nạp một bản thì xoá. Chưa có Status nào mang lỗi này được Ack thì Agent chưa xin nạp gì thêm.
+  int64 failed_mark = 4; // ContentTargetV1.mark lúc đó, để server nhận ra lỗi của lần trước. Bản đã làm Máy chết mà được giao lại thì là mark mới, dù Agent không thử.
+  ContentFailure failure = 5; // Lý do.
+  bytes detail = 6; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Kiểu bytes: chuỗi sai UTF-8 không được làm hỏng cả Status.
+  uint32 quarantined = 7; // Số tệp Agent đã cách ly từ lúc nạp bản đang chạy. Sống qua khởi động lại; đổi bản hay đăng ký lại thì về 0.
+  int64 seen_mark = 8; // Dấu lớn nhất Agent từng nhận trong một nội dung, kể cả dấu của lệnh rút. Không bao giờ giảm. Server thấy nó lớn hơn mọi dấu đã cấp thì biết database vừa về bản cũ.
+  uint32 crashes = 9; // Số lần chết trong sổ của đúng loaded_version, đọc từ sổ lúc dựng Status. Về 0 khi bản đó đã tin được (06.20 mục 24.1), không về 0 khi nạp lại. Lớn hơn 0 thì Máy chưa ổn (mục 26.4).
+}
+
+// Agent đã tải đủ và kiểm xong, xin thay bản đang chạy. Mỗi lúc chỉ có một tin chờ trả lời.
+message ContentLoadRequest {
+  uint32 seq = 1; // Agent đếm từ 1 trong mỗi stream.
+  string version = 2; // Chép từ ContentTargetV1.
+  int64 mark = 3; // Chép từ ContentTargetV1.
+  bytes run_id = 4; // 16 byte ngẫu nhiên, giữ trong sổ. Đổi sau mọi lần chết ghi vào sổ, kể cả khi chỉ công cụ quét chết còn Agent vẫn chạy; tắt máy bình thường thì giữ nguyên. Server đếm số run_id đã xin mà không có kết quả.
+  bool no_usable = 5; // Agent không có bản đang chạy, hoặc bản đang chạy đã bị rút theo sổ. Bản trước có trên đĩa mà cũng bị rút hay hỏng thì vẫn là true: bản trước còn dùng được thì Agent đã về nó (dòng 4 của bảng ở 06.20 mục 24.2) chứ không xin. Chỉ khi đó gói từng làm Máy này chết mới được thử lại, 24 giờ một lần.
+}
+
+// Server đã ghi lần xin này. Vắng tin này thì Agent coi như chưa được phép.
+message ContentLoadAnswer {
+  uint32 seq = 1; // Chép từ ContentLoadRequest đang trả lời.
+  bool proceed = 2; // true: được nạp, trong 10 phút và chỉ trong lần chạy này.
 }

@@ -132,6 +132,9 @@ func newPolicyAgent(cfg Config, st *State, at *machineTime, changed func()) *pol
 	if cfg.upgrader != nil { // Agent không biết tự nâng cấp thì không khai mục này, và server ghi "Agent chưa hỗ trợ".
 		p.sections[uplinkv1.PolicySection_POLICY_SECTION_AGENT_VERSION] = cfg.upgrader.section()
 	}
+	if cfg.content != nil { // Như trên, với bộ nhận diện.
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_CONTENT] = cfg.content.section()
+	}
 	return p
 }
 

@@ -208,6 +208,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
 		WithAgentUpgrades(am.NewAgentUpgradeServiceClient(adminConn)),
+		WithContentRollout(am.NewAgentContentServiceClient(adminConn)), // Như trên.
 		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection), WithRulePackages(rulePackageClient),
 		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient),
 		WithIocSourceAdmin(iocSourceClient), WithUpdateService(packageClient))

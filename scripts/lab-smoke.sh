@@ -2153,6 +2153,59 @@ $pkg_sha"
   check "đủ sáu sự kiện, không mất, không trùng" eventually 60 norm_seqs_are "$up_agent" "1 2 3 4 5 6"
   admin_logout >/dev/null
   check "mọi service sẵn sàng lại sau ca nâng cấp" wait_ready
+
+  echo "Phát hành bộ nhận diện mã độc (LLD 06.20 mục 35)"
+  # Hai bản cỡ nhỏ, phát hành lần lượt. Lab chưa chọn nhóm thử nên bản nào cũng ra thẳng mọi Máy, sau tối đa 5 giây chờ ngẫu
+  # nhiên. Máy của ca nâng cấp ở trên nhận cả hai. Hai gói ở lại kho: bản đang phát hành và bản trước không xoá được, bản cũ
+  # hơn của những lần smoke trước thì Update Service tự xoá sau một giờ.
+  admin_login
+  check "đăng nhập lại để phát hành bộ nhận diện" test -n "$csrf"
+  content_first="1.$((pkg_time / 86400)).$((pkg_time % 86400))"
+  content_second="1.$((pkg_time / 86400)).$((pkg_time % 86400 + 1))"
+  echo '{"behavior":"ok"}' >"$pkg_dir/behavior.json" # Công cụ quét giả nạp gói này bình thường.
+  head -c 1000000 /dev/urandom >"$pkg_dir/base.dat"  # Giống nhau ở hai bản, nên bản sau không phải tải lại.
+  # content_import đóng, ký và nhập bản bộ nhận diện $1; nội dung của tệp khác nhau giữa hai bản là số của chính bản đó.
+  content_import() {
+    rm -f "$pkg_dir/goi.edrpkg"
+    echo "$1" >"$pkg_dir/new.dat"
+    "${compose[@]}" run --rm -T --no-deps -u "$(id -u):$(id -g)" -v "$pkg_dir:/work" package-tool \
+      build --kind content --version "$1" --min-server 0.6.0 --key /keys/content.key --out goi.edrpkg \
+      behavior.json base.dat new.dat >/dev/null 2>&1 || return 1
+    upload="$(jq -cn --argjson size "$(stat -c %s "$pkg_dir/goi.edrpkg")" '{file_name: "goi.edrpkg", size_bytes: $size}' |
+      upload_api POST "" -H 'Content-Type: application/json' --data-binary @- || true)"
+    upload_id="$(jq -r '.upload.id // empty' <<<"$upload" 2>/dev/null || true)"
+    upload_parts 0 1 || return 1 # Khoảng 1 MB nằm gọn trong một phần.
+    eventually 60 upload_settled || true
+    test "$(upload_state || true)" = "done"
+  }
+  # content_page in giá trị của biểu thức jq $1 trên tình hình phát hành, như trang Gói cập nhật nhận.
+  content_page() { console_curl -b "$jar" "$console_base/api/v1/content-rollout" | jq -r "$1"; }
+  # content_press bấm một nút phát hành: $1 = "release" hay "release-now", $2 = phiên bản, $3 = biểu thức jq thêm trường vào thân.
+  # Đạt khi server nhận. Server chỉ nhận sau khi Update Service đã báo gói cho Agent Management, nên gọi qua eventually.
+  content_press() {
+    local body
+    body="$(jq -cn --arg v "$2" --argjson revision "$(content_page .revision)" "{version: \$v, revision: \$revision} $3")"
+    test "$(api_status "$jar" "$csrf" POST "/content-rollout/$1" "$body")" = 200
+  }
+  # content_shows đạt khi trang Máy ghi Máy đang dùng đúng bản $1.
+  content_shows() { up_page_is '.content.state + " " + .content.version' "current $1"; }
+
+  check "nhập bộ nhận diện $content_first" content_import "$content_first"
+  agent_up "$up_state"
+  check "bấm Phát hành ngay $content_first" eventually 90 content_press release-now "$content_first" '+ {reason: "kiểm thử khói của lab"}'
+  check "Máy tải, được phép rồi nạp $content_first; trang Máy ghi Đang dùng" eventually 120 content_shows "$content_first"
+  check "nhập bộ nhận diện $content_second" content_import "$content_second"
+  check "bấm Phát hành $content_second" eventually 90 content_press release "$content_second" ''
+  check "Máy lên $content_second" eventually 120 content_shows "$content_second"
+  content_log="$(docker logs "$project-$up_state" 2>/dev/null || true)"
+  check "bản sau chỉ tải tệp đã đổi" grep -q "^content-download version=$content_second files=1 " <<<"$content_log"
+  check "Máy giữ $content_first để tự quay về" \
+    test "$(up_sim content-state | jq -r '[.loaded, .previous] | join(" ")' || true)" = "$content_second $content_first"
+  check "trang Gói cập nhật ghi bản đang phát hành, bản trước và số Máy đã nạp" \
+    test "$(content_page '[.released.version, .previous.version, (.released.loaded >= 1 | tostring)] | join(" ")' || true)" = \
+    "$content_second $content_first true"
+  agent_down "$up_state"
+  admin_logout >/dev/null
   rm -rf "$pkg_dir"
   trap - EXIT
 fi
