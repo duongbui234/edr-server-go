@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.62 |
+| Phiên bản | 1.65 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0023](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -134,6 +134,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.60).** Theo ticket 16 của Phase 6: Administrator phát hành bộ nhận diện khi chưa có nhóm thử, Agent giả lập tải, xin phép, nạp và báo, trang Máy hiện và lọc được bản đang dùng. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6, đoạn khôi phục ở mục 16, dòng 06.20 ở mục 18. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.62).** Theo ticket 13 của Phase 6 (v1.60 và v1.61 dành cho ticket khác): Agent Management tự ngừng một phiên bản Agent khi nhiều Máy lỗi và gửi cảnh báo, Administrator xem Máy lỗi rồi cho chạy tiếp, và sau khi khôi phục database thì việc nâng cấp Agent bị khoá tới khi Administrator mở. Không đổi container, topic hay luồng: cảnh báo đi `alert.raw` như các cảnh báo hệ thống khác. Sửa theo: dòng Hiện trạng của mục 9.5 và bảng tài liệu chi tiết. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026 (v1.65).** Theo ticket 17 của Phase 6 (v1.63 và v1.64 dành cho ticket khác): Administrator chọn nhóm thử, và bản mới tự ra mọi Máy khi hết giờ thử mà đủ điều kiện. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -380,7 +382,7 @@ Khôi phục database của Agent Management thì đích trong đó là đích c
 
 ### 9.6 Cập nhật bộ nhận diện mã độc
 
-**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký". Đã có bước 1, 2 và 4 tới 8, cùng bước 3 khi chưa chọn nhóm thử (Phát hành và Phát hành ngay đưa bản mới thẳng tới mọi Máy); Agent là agent giả lập, đã làm theo lệnh rút của bước 9. Chưa có mã: nhóm thử, tự ra và giữ lại ở bước 3, các nút Cho đi tiếp, Bỏ, Tạm dừng, Quay lại (nên chưa việc nào sinh lệnh rút), và đoạn khôi phục database ở cuối mục. Thiết kế ở [06.20 mục 20 tới 40](06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện).
+**Hiện trạng:** Phase 6. Bộ nhận diện mã độc là dữ liệu mà bộ máy quét trên Agent dùng để nhận ra mã độc; bản cũ của trang này gọi là "chữ ký". Đã có bước 1, 2 và 4 tới 8, cùng phần lớn bước 3: chọn nhóm thử, bản mới tới nhóm đó trước, tự ra mọi Máy khi hết giờ thử và đủ điều kiện, và Phát hành ngay; bản chưa đủ điều kiện thì đứng chờ. Agent là agent giả lập, đã làm theo lệnh rút của bước 9. Chưa có mã: giữ lại và cảnh báo ở bước 3, các nút Cho đi tiếp, Bỏ, Tạm dừng, Quay lại (nên chưa việc nào sinh lệnh rút), và đoạn khôi phục database ở cuối mục. Thiết kế ở [06.20 mục 20 tới 40](06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

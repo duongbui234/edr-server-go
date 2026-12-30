@@ -1943,7 +1943,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: GROUP_CHANGED; GROUP_ROOT_FIXED; GROUP_NOT_EMPTY kèm ba con số của những gì còn lại.
+          description: GROUP_CHANGED; GROUP_ROOT_FIXED; GROUP_NOT_EMPTY kèm ba con số của những gì còn lại; TRIAL_GROUP_IN_USE khi nhóm đang là nhóm thử bộ nhận diện.
           content:
             application/json:
               schema:
@@ -3886,6 +3886,50 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/PackageUnavailable'
+  /content-rollout/trial:
+    put:
+      summary: Chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 27.1. Bản đang thử giữ nguyên nhóm và số giờ lúc bấm. Cần phạm vi toàn bộ nhóm, Agent
+        Management kiểm.
+      operationId: setContentTrial
+      x-internal-rpc: SetContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, hours, revision]
+              additionalProperties: false
+              properties:
+                group_id: {type: string, description: 'UUID của nhóm thử, gồm cả nhóm con; chuỗi rỗng là không thử. Không được là nhóm gốc.'}
+                hours: {type: integer, minimum: 1, maximum: 72}
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: ROLLOUT_CHANGED. Tình hình đã đổi từ lúc trang tải.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /packages/{package_id}:
     delete:
       summary: Xoá một gói khỏi kho

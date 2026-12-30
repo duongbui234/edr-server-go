@@ -46,6 +46,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi gộp ticket 12 vào ticket 16): hai luật đếm lần chết chạy cùng nhau. (1) Mốc chờ trước khi khởi động lại để nâng cấp Agent đổi từ "R nạp đủ 1 phút" thành "R chưa tin được phải chạy yên đủ 10 phút, bằng thời gian chạy thử", vì mốc cũ để bộ nhận diện chết sau hai phút làm bản Agent mới bị ghi là hỏng. Sửa theo: mục 24.4, 36 (ca 94), 37, [06.21 mục 8.3](21-nang-cap-agent.md#83-tải-và-cài). (2) Nói rõ Agent tự khởi động lại để nâng cấp là dừng sạch. Sửa theo: mục 24.4. (3) Thêm ca 140. Sửa theo: mục 36. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 17 của Phase 6): nhóm thử, đồng hồ thử và tự ra mọi Máy đã có mã. (1) Câu "chưa ổn" bọc trong `COALESCE(…, true)`: thiếu một mốc để so thì Máy là chưa ổn, không rơi ra ngoài phép đếm. Sửa theo: mục 26.4. (2) Trước ticket 18, lượt quét chỉ làm theo kết luận `release`; mọi lý do giữ đều để bản đứng chờ. Trang nói "không tự ra được" khi có Máy nạp lỗi hay quá 10 tệp bị cách ly, chưa hứa giờ giữ lại và chưa có nhãn "nhóm thử" ở trang Nhóm, con số "N Máy" ở hộp Phát hành, hai bộ lọc chưa ổn ở danh sách Máy hay số đo `content_held`. Sửa theo: không. Chưa sửa theo: mục 25.2, 33, 35 (ticket 18). (3) Hai nút phát hành của Console gửi tới `/content-releases` và `/content-releases/release-now`, không đúng tuyến của mục 25.3, nên bấm không được; đã sửa mã theo tài liệu. Sửa theo: không cần.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -2001,7 +2003,7 @@ Thêm vào `agent_management.proto`:
 
 #### Tệp mới `agent_content.proto`
 
-Hợp đồng chỉ giữ lời gọi đã có mã. Khối này là phần ticket 16 làm:
+Hợp đồng chỉ giữ lời gọi đã có mã. Khối này là phần ticket 16 và 17 đã làm:
 
 ```proto
 // 06.20 mục 20 trở đi: phát hành bộ nhận diện mã độc.
@@ -2030,6 +2032,20 @@ service AgentContentService {
   rpc StartContentRelease(StartContentReleaseRequest) returns (StartContentReleaseResponse);
   // Nút Phát hành ngay: bỏ qua nhóm thử, bắt buộc có lý do. Lỗi: như trên, và INVALID_ARGUMENT khi lý do không đủ 10–500 ký tự.
   rpc ReleaseContentNow(ReleaseContentNowRequest) returns (ReleaseContentNowResponse);
+  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
+  // INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
+  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+}
+
+message SetContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string group_id = 2; // Nhóm thử, gồm cả nhóm con; rỗng là không thử, bản mới ra thẳng mọi Máy.
+  uint32 hours = 3; // 1–72.
+  int64 revision = 4; // ContentRollout.revision đang xem.
+}
+
+message SetContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
 }
 
 message RequestContentLoadRequest {
@@ -2166,7 +2182,7 @@ message ReleaseContentNowResponse {
 }
 ```
 
-Phần chưa làm. Chép lên khối trên khi ticket làm tới: `SetContentTrial` ở ticket 17; `ContinueContentTrial` và `DropContentTrial` ở ticket 18; `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
+Phần chưa làm. Chép lên khối trên khi ticket làm tới: `ContinueContentTrial` và `DropContentTrial` ở ticket 18; `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
 
 ```proto
 // Thêm vào service AgentContentService:
@@ -2181,9 +2197,6 @@ Phần chưa làm. Chép lên khối trên khi ticket làm tới: `SetContentTri
   rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
   // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
   rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
-  // Nhóm thử và thời gian thử cho lần phát hành kế tiếp. Lỗi: INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi
-  // không có nhóm.
-  rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
 
 // Các khai báo mới:
 
@@ -2238,17 +2251,6 @@ message ReturnToPreviousContentRequest {
 }
 
 message ReturnToPreviousContentResponse {
-  ContentRollout rollout = 1; // Tình hình mới.
-}
-
-message SetContentTrialRequest {
-  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
-  string group_id = 2; // Rỗng là không thử.
-  uint32 hours = 3; // 1–72.
-  int64 revision = 4; // Như trên.
-}
-
-message SetContentTrialResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
 ```
@@ -2580,12 +2582,13 @@ FROM (
          s.content_version IS NOT DISTINCT FROM tr.version AS running,
          a.lifecycle IN ('active', 'lost') AS present, -- Bản cài còn dùng.
          a.lifecycle NOT IN ('active', 'lost') OR tg.group_id IS NULL AS gone, -- Đã gỡ, đã cài lại, hoặc đã rời nhóm thử.
+         COALESCE( -- Thiếu một mốc để so thì coi là chưa ổn: không chắc thì không được tự ra.
          s.content_at < $1::timestamptz - interval '5 minutes' -- Chưa ổn: 5 phút nay không có tin nào, tức là hụt ít nhất bốn Status liền,
            -- hoặc chưa báo đều đủ 10 phút: Máy vừa nối lại thì tin tốt cũ tới trước, tin báo lỗi hay báo đã chết nằm ngay sau nó,
            OR s.content_at < s.content_steady_from + interval '10 minutes'
            OR $1 < GREATEST(l.asked_at, l.loaded_at) + interval '30 minutes' -- hoặc vừa được phép hay vừa nạp,
            OR s.content_version IS DISTINCT FROM tr.version -- hoặc được phép nạp mà không chạy bản này, kể cả khi chưa từng báo gì (NULL),
-           OR s.content_crashes > 0 AS unsure -- hoặc đã chết đột ngột vì nó rồi bật lại, và từ đó chưa chạy yên đủ 8 giờ.
+           OR s.content_crashes > 0, true) AS unsure -- hoặc đã chết đột ngột vì nó rồi bật lại, và từ đó chưa chạy yên đủ 8 giờ.
   FROM agent a
 /* mục 23.2 */
   JOIN content_load l ON l.release_id = tr.release_id AND l.agent_id = a.agent_id AND l.state IN ('loading', 'loaded')
