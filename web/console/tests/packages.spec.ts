@@ -11,13 +11,15 @@ const emptyStore = {
   ],
   packages: [] as object[],
   uploads: [] as object[], // Server chỉ gửi lượt nhập cho người nhập được gói.
+  rules_synced_at: "2026-12-30T02:00:00.000Z" as string | null, rules_overdue: false, // Detection engine vừa nhận danh sách gói luật.
 };
 
 // Một gói đúng hợp đồng; phần khác biệt đưa vào change.
 const stored = (change: object) => ({
   id: "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90", kind: "agent", name: "", title: "", version: "1.10.0", min_server_version: "0.6.0",
   released_at: "2026-12-01T02:00:00.000Z", file_count: 2, total_bytes: 48 * 1024 ** 2, manifest_sha256: "ab".repeat(32),
-  key_ids: ["0123456789abcdef"], imported_by_name: "quan-tri", imported_at: "2026-12-30T02:00:00.000Z", state: "available", ...change,
+  key_ids: ["0123456789abcdef"], imported_by_name: "quan-tri", imported_at: "2026-12-30T02:00:00.000Z", state: "available",
+  rule_review: "", rule_problems: [] as object[], rule_problem_count: 0, ...change,
 });
 
 const me = "aaf55c44-85fa-4e20-9ab0-69b04c48350a"; // Tài khoản của phiên giả.
@@ -100,6 +102,60 @@ test("Trang Gói cập nhật xếp gói theo loại và nói rõ tình trạng"
   // Bảng cuộn được bằng bàn phím: khung của nó nhận tiêu điểm.
   await page.getByRole("group", { name: "Danh sách Gói Agent" }).focus();
   await expect(page.getByRole("group", { name: "Danh sách Gói Agent" })).toBeFocused();
+});
+
+// Gói luật còn đi tiếp sang Detection engine, nên dòng của nó nói đang ở đâu bên đó và dẫn tới việc kế tiếp.
+test("Gói luật nói rõ đang ở đâu bên Detection engine, gói bị từ chối liệt kê luật sai", async ({ page }) => {
+  const rules = (version: string, change: object) => stored({ id: version, kind: "rules", name: "windows-co-ban", title: "Luật Windows cơ bản", version, ...change });
+  await mockAPI(page, "read_only", () => ({ json: { ...emptyStore, rules_overdue: true, packages: [
+    rules("3.4.0", { rule_review: "waiting" }),
+    rules("3.3.0", { rule_review: "waiting", rule_problems: [{ rule_key: "", code: "RULE_PACKAGE_INVALID", detail: "" }], rule_problem_count: 1 }),
+    rules("3.2.0", { rule_review: "rejected", rule_problem_count: 2, rule_problems: [
+      { rule_key: "certutil-tai-tep", code: "FIELD_TYPE", detail: "severity_id" }, { rule_key: "", code: "KEY_INVALID", detail: "luật thứ 17" },
+    ] }),
+    rules("3.1.0", { rule_review: "pending" }), rules("3.0.0", { rule_review: "applied" }),
+  ] } }));
+  await page.goto("/packages");
+  const section = page.getByRole("region", { name: "Gói luật" });
+  await expect(section).toContainText(/Detection engine chưa nhận danh sách gói luật từ \d\d:00 30\/12.*\. Gói luật mới nhập chưa xem trước được\./);
+  const rows = section.getByRole("row");
+  for (const [index, text] of ["Đang chờ Detection engine", "Detection engine không nhận gói này", "Bị từ chối", "Chờ xem trước", "Đang dùng"].entries()) {
+    await expect(rows.nth(index + 1)).toContainText(text);
+  }
+  await expect(section.getByRole("link")).toHaveCount(1); // Chỉ gói chờ xem trước mới có chỗ để đi tiếp.
+  await expect(section.getByRole("link", { name: "Chờ xem trước Gói luật windows-co-ban 3.1.0" })).toHaveAttribute("href", "/rules/packages/3.1.0");
+
+  await page.getByRole("button", { name: "Xem chi tiết Gói luật windows-co-ban 3.2.0" }).click();
+  const dialog = page.getByRole("dialog", { name: "Gói luật windows-co-ban 3.2.0" });
+  await expect(dialog).toContainText("Bị từ chối: 2 luật sai.");
+  await expect(dialog.getByRole("row").nth(1)).toHaveText(/^certutil-tai-tep.*Giá trị sai kiểu: severity_id$/);
+  await expect(dialog.getByRole("row").nth(2)).toHaveText(/^—.*Thiếu mã luật hoặc mã sai khuôn: luật thứ 17$/);
+  await expect(dialog).toContainText("Nếu server vừa nâng cấp, hãy gỡ rồi nhập lại để kiểm lại.");
+  await expect(dialog).not.toContainText("Danh sách chỉ hiện các lỗi đầu tiên");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Xem chi tiết Gói luật windows-co-ban 3.1.0" }).click();
+  await expect(page.getByRole("dialog")).not.toContainText("Bị từ chối");
+});
+
+// Detection engine chạy lại thì gói đang chờ tự thành "Chờ xem trước", người vận hành không phải tải lại trang.
+test("Gói luật đang chờ Detection engine tự cập nhật trên trang", async ({ page }) => {
+  await page.clock.install();
+  let review = "waiting", reads = 0;
+  await mockAPI(page, "read_only", () => {
+    reads++;
+    return { json: { ...emptyStore, packages: [stored({ kind: "rules", name: "windows-co-ban", version: "3.0.0", rule_review: review })] } };
+  });
+  await page.goto("/packages");
+  const section = page.getByRole("region", { name: "Gói luật" });
+  await expect(section).toContainText("Đang chờ Detection engine");
+  review = "pending";
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(section.getByRole("link", { name: /^Chờ xem trước/ })).toBeVisible({ timeout: 100 });
+  }).toPass();
+  const seen = reads;
+  await page.clock.runFor(60_000);
+  expect(reads).toBe(seen); // Gói đã tới nơi thì trang thôi hỏi.
 });
 
 // Update Service dừng: trang nói tạm thời không dùng được, nút thử lại dùng được bằng bàn phím, và các mục khác của

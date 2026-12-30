@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { shortMoment } from "../machines/contracts";
+import { ruleProblemSchema } from "../rules/packages/contracts";
 
 // Khuôn của GET /api/v1/packages (06.20 mục 9.5). API Gateway dựng thân ở internal/apigateway/packages.go; đổi bên
 // nào phải đổi bên kia.
@@ -38,6 +40,10 @@ const storedPackageSchema = z.object({
   imported_by_name: z.string(), // Người nhập.
   imported_at: z.iso.datetime().nullable(), // Giờ vào kho.
   state: z.enum(["available", "missing", "locked", "removing"]), // Tình trạng, 06.20 mục 7.1.
+  // Gói luật đang ở đâu bên Detection engine (06.20 mục 8.3); rỗng ở hai loại kia.
+  rule_review: z.enum(["", "waiting", "pending", "rejected", "applied"]),
+  rule_problems: z.array(ruleProblemSchema), // Các chỗ sai của gói luật, server đã cắt bớt.
+  rule_problem_count: z.number().int().nonnegative(), // Tổng số luật sai, kể cả phần bị cắt.
 });
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
@@ -84,17 +90,45 @@ export const packageStoreSchema = z.object({
   trusted_keys: z.array(trustedKeysSchema), // Một phần tử cho mỗi loại.
   packages: z.array(storedPackageSchema), // Gói chưa xoá, đã xếp phiên bản mới trước.
   uploads: z.array(packageUploadSchema), // Lượt đang chạy và 10 lượt gần nhất, mới trước; rỗng với người không nhập được gói.
+  rules_synced_at: z.iso.datetime().nullable(), // Lần gần nhất Detection engine nhận danh sách gói luật; null là chưa lần nào.
+  rules_overdue: z.boolean(), // Quá 5 phút chưa báo được.
 });
 export type PackageStore = z.infer<typeof packageStoreSchema>;
 
-// Câu tình trạng của một dòng (06.20 mục 12 và 13). Bên nhận mà gói đang xoá phải chờ khác nhau theo loại.
-export function packageStateText({ kind, state }: Pick<StoredPackage, "kind" | "state">): string {
-  switch (state) {
-    case "available": return "Dùng được";
+// Câu tình trạng của một dòng (06.20 mục 8.3, 12 và 13). Tình trạng của tệp trong kho xét trước, vì chỉ nó mới đòi người vận
+// hành làm gì. Bên nhận mà gói đang xoá phải chờ khác nhau theo loại.
+export function packageStateText(item: Pick<StoredPackage, "kind" | "state" | "rule_review" | "rule_problems">): string {
+  switch (item.state) {
+    case "available": return reviewText(item);
     case "missing": return "Thiếu tệp, hãy nhập lại";
     case "locked": return "Khoá đã gỡ"; // Không khoá nào server tin đã ký gói này.
-    case "removing": return kind === "rules" ? "Đang xoá, chờ Detection engine" : "Đang xoá, chờ Agent Management";
+    case "removing": return item.kind === "rules" ? "Đang xoá, chờ Detection engine" : "Đang xoá, chờ Agent Management";
   }
+}
+
+// Gói dùng được thì gói luật còn nói thêm nó đang ở đâu bên Detection engine.
+function reviewText({ rule_review, rule_problems }: Pick<StoredPackage, "rule_review" | "rule_problems">): string {
+  switch (rule_review) {
+    case "": return "Dùng được";
+    // Detection engine đã trả lời là không nhận, nên gửi lại cũng vô ích: khác với đang chờ nó chạy lại.
+    case "waiting": return rule_problems.some(({ code }) => code === "RULE_PACKAGE_INVALID") ? "Detection engine không nhận gói này" : "Đang chờ Detection engine";
+    case "pending": return "Chờ xem trước";
+    case "rejected": return "Bị từ chối";
+    case "applied": return "Đang dùng";
+  }
+}
+
+// Gói luật đang trên đường tới Detection engine: trang đọc lại dày hơn để thấy lúc nó tới. Gói bị trả về thì không tính.
+export function isRuleHandoff(item: StoredPackage): boolean {
+  return item.state === "available" && item.rule_review === "waiting" && item.rule_problems.length === 0;
+}
+
+// Cảnh báo khi lâu quá chưa báo được cho Detection engine; rỗng khi vẫn đều.
+//   now: giờ của trình duyệt, chỉ để quyết có ghi năm hay không. Quá hạn hay chưa là do server tính.
+export function rulesOverdueText({ rules_overdue, rules_synced_at }: Pick<PackageStore, "rules_overdue" | "rules_synced_at">, now: Date): string {
+  if (!rules_overdue) return "";
+  return `Detection engine chưa nhận danh sách gói luật ${rules_synced_at ? `từ ${shortMoment(rules_synced_at, now)}` : "lần nào"}. `
+    + "Gói luật mới nhập chưa xem trước được.";
 }
 
 // Cảnh báo đầu trang khi server không tin khoá nào; rỗng khi còn ít nhất một khoá. Kho trống thì không có gói nào

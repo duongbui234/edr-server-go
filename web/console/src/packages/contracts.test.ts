@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isActive, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, sizeText,
+  isActive, isRuleHandoff, keyNotices, noKeysText, packageCountTexts, packageStateText, packageStoreSchema, rejectionText, rulesOverdueText, sizeText,
   uploadPackageText, uploadPercent, uploadReplySchema, uploadResultText, type PackageUpload, type StoredPackage,
 } from "./contracts";
 
@@ -14,7 +14,8 @@ const body = JSON.parse(`{"server_version":"0.6.0","free_bytes":8589934592,"min_
   "packages":[{"id":"8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90","kind":"rules","name":"windows-co-ban","title":"Luật Windows cơ bản",
     "version":"1.10.0","min_server_version":"0.6.0","released_at":"2026-12-01T02:00:00.000Z","file_count":3,"total_bytes":4096,
     "manifest_sha256":"ab","key_ids":["0123456789abcdef"],"imported_by_name":"quan-tri","imported_at":"2026-12-30T02:00:00.000Z",
-    "state":"locked"}],"uploads":[]}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
+    "state":"locked","rule_review":"rejected","rule_problems":[{"rule_key":"luat-1","code":"QUERY_INVALID","detail":"cột 5"}],
+    "rule_problem_count":2000}],"uploads":[],"rules_synced_at":"2026-12-30T03:00:00.000Z","rules_overdue":true}`) as { packages: object[]; trusted_keys: { key_ids: string[] }[] };
 
 // Thân của một lượt nhập, cùng chuỗi với receivingJSON ở internal/apigateway/package_uploads_test.go.
 const receiving = uploadReplySchema.parse({ upload: JSON.parse(`{"id":"0b9b8f0e-3a55-4d4e-9d0a-6f1d3f6a7c11",
@@ -32,7 +33,7 @@ describe("hợp đồng kho gói", () => {
   });
 
   // Tình trạng hay loại lạ là lỗi tải, không được vẽ thành một gói dùng được.
-  it.each([{ state: "unknown" }, { kind: "driver" }, { version: null }])("từ chối gói sai khuôn %o", (wrong) => {
+  it.each([{ state: "unknown" }, { kind: "driver" }, { version: null }, { rule_review: "unknown" }])("từ chối gói sai khuôn %o", (wrong) => {
     expect(packageStoreSchema.safeParse({ ...body, packages: [{ ...body.packages[0], ...wrong }] }).success).toBe(false);
   });
 });
@@ -63,9 +64,44 @@ describe("câu về khoá công khai", () => {
   });
 });
 
-it("gói đang xoá nói đúng bên phải chờ", () => {
-  expect(packageStateText({ kind: "rules", state: "removing" })).toBe("Đang xoá, chờ Detection engine");
-  expect(packageStateText({ kind: "agent", state: "removing" })).toBe("Đang xoá, chờ Agent Management");
+describe("tình trạng của một gói", () => {
+  const text = (change: Partial<StoredPackage>) => packageStateText({ kind: "rules", state: "available", rule_review: "", rule_problems: [], ...change });
+  const refused = [{ rule_key: "", code: "RULE_PACKAGE_INVALID", detail: "" }]; // Detection engine không nhận cả gói.
+
+  it("gói đang xoá nói đúng bên phải chờ", () => {
+    expect(text({ state: "removing" })).toBe("Đang xoá, chờ Detection engine");
+    expect(text({ kind: "agent", state: "removing" })).toBe("Đang xoá, chờ Agent Management");
+  });
+
+  it("gói luật dùng được thì nói nó đang ở đâu bên Detection engine", () => {
+    expect((["waiting", "pending", "rejected", "applied"] as const).map((rule_review) => text({ rule_review })))
+      .toEqual(["Đang chờ Detection engine", "Chờ xem trước", "Bị từ chối", "Đang dùng"]);
+    expect(text({ rule_review: "waiting", rule_problems: refused })).toBe("Detection engine không nhận gói này");
+    expect(text({ kind: "agent" })).toBe("Dùng được");
+  });
+
+  it("tệp trong kho hỏng hay khoá đã gỡ thì nói điều đó trước", () => {
+    expect(text({ state: "missing", rule_review: "waiting" })).toBe("Thiếu tệp, hãy nhập lại");
+    expect(text({ state: "locked", rule_review: "applied" })).toBe("Khoá đã gỡ");
+  });
+
+  it("chỉ gói còn đang được giao mới làm trang đọc lại dày hơn", () => {
+    const item = (change: Partial<StoredPackage>) => ({ state: "available", rule_review: "waiting", rule_problems: [], ...change }) as unknown as StoredPackage;
+    expect(isRuleHandoff(item({}))).toBe(true);
+    for (const change of [{ rule_problems: refused }, { state: "missing" }, { rule_review: "pending" }] as const) {
+      expect(isRuleHandoff(item(change as Partial<StoredPackage>))).toBe(false);
+    }
+  });
+
+  it("nói Detection engine chưa nhận danh sách từ lúc nào", () => {
+    const now = new Date("2026-12-30T08:00:00.000Z");
+    const synced = "2026-12-30T03:05:00.000Z";
+    expect(rulesOverdueText({ rules_overdue: false, rules_synced_at: synced }, now)).toBe("");
+    expect(rulesOverdueText({ rules_overdue: true, rules_synced_at: synced }, now))
+      .toMatch(/^Detection engine chưa nhận danh sách gói luật từ \d\d:05 \d\d\/12\. Gói luật mới nhập chưa xem trước được\.$/);
+    expect(rulesOverdueText({ rules_overdue: true, rules_synced_at: null }, now))
+      .toBe("Detection engine chưa nhận danh sách gói luật lần nào. Gói luật mới nhập chưa xem trước được.");
+  });
 });
 
 it("đổi cỡ sang chữ theo bậc 1.024", () => {

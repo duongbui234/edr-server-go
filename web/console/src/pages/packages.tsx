@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
@@ -9,10 +10,11 @@ import { DetailTable } from "../components/detail-table";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import {
-  isActive, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema, sizeText,
-  uploadPackageText, uploadResultText, type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
+  isActive, isRuleHandoff, keyNotices, noKeysText, packageCountTexts, packageKindLabels, packageKinds, packageStateText, packageStoreSchema,
+  rulesOverdueText, sizeText, uploadPackageText, uploadResultText, type PackageKind, type PackageStore, type PackageUpload, type StoredPackage, type TrustedKeys,
 } from "../packages/contracts";
 import { PackageImport } from "../packages/import";
+import { RuleProblems } from "../rules/packages/problems";
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 
@@ -41,10 +43,13 @@ function PackageStoreView() {
     // signal để huỷ GET đang chạy khi rời trang; phản hồi sai khuôn làm zod ném lỗi và hiện như lỗi tải.
     queryFn: async ({ signal }) => packageStoreSchema.parse(await request<unknown>("/packages", { signal })),
     // Có lượt nhập không do tab này gửi thì tự đọc lại để thấy nó tiến và kết thúc: mỗi giây khi server đang kiểm, mỗi
-    // 5 giây khi đang nhận. Tab này đang gửi thì không: đọc lỗi một lần sẽ gỡ khối đang gửi khỏi trang.
-    refetchInterval: ({ state }) => {
-      const active = importing ? undefined : state.data?.uploads.find(isActive);
-      return active ? (active.state === "verifying" ? 1_000 : 5_000) : false;
+    // 5 giây khi đang nhận. Gói luật đang chờ Detection engine cũng vậy, thưa dần thành 30 giây khi đã quá hạn báo. Tab này
+    // đang gửi thì không: đọc lỗi một lần sẽ gỡ khối đang gửi khỏi trang.
+    refetchInterval: ({ state: { data } }) => {
+      if (importing || !data) return false;
+      const active = data.uploads.find(isActive);
+      if (active) return active.state === "verifying" ? 1_000 : 5_000;
+      return data.packages.some(isRuleHandoff) && (data.rules_overdue ? 30_000 : 5_000);
     },
   });
   // Đang thử lại sau một lần lỗi thì TanStack Query quay về pending. Vẫn giữ khối báo lỗi, để nút "Thử lại" không
@@ -106,6 +111,7 @@ function PackageStoreDetail({ store, reload, onImporting }: {
     </p>}
     {packageKinds.map((kind) => <KindSection key={kind} kind={kind}
       keys={store.trusted_keys.find((keys) => keys.kind === kind)}
+      overdue={kind === "rules" ? rulesOverdueText(store, new Date()) : ""}
       packages={store.packages.filter((item) => item.kind === kind)} />)}
     {recent.length > 0 && <RecentUploads uploads={recent} serverVersion={store.server_version} />}
   </div>;
@@ -120,9 +126,10 @@ function Notice({ text }: { text: string }) {
 }
 
 // Phần của một loại gói: các câu về khoá, rồi bảng gói.
-function KindSection({ kind, keys, packages }: {
+function KindSection({ kind, keys, overdue, packages }: {
   kind: PackageKind; // Loại của phần này.
   keys: TrustedKeys | undefined; // Khoá đang tin cho loại này.
+  overdue: string; // Câu báo bên nhận lâu quá chưa nhận danh sách; rỗng khi vẫn đều.
   packages: StoredPackage[]; // Gói của loại này, phiên bản mới trước.
 }) {
   const headingId = useId(); // Tên vùng là tiêu đề, để trình đọc màn hình và test tìm đúng phần.
@@ -133,13 +140,14 @@ function KindSection({ kind, keys, packages }: {
   return <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border border-border bg-card p-4">
     <h2 id={headingId} className="font-semibold">{label}</h2>
     {keyNotices(kind, keys).map((text) => <Notice key={text} text={text} />)}
+    {overdue && <Notice text={overdue} />}
     {packages.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có gói loại này.</p>
       : <DetailTable label={`Danh sách ${label}`} columns={columns} rows={packages.map((item) => ({
         key: item.id,
         cells: [
           ...(kind === "rules" ? [item.title || item.name] : []),
           item.version, <Time value={item.released_at} />, sizeText(item.total_bytes), item.imported_by_name,
-          <Time value={item.imported_at} />, packageStateText(item),
+          <Time value={item.imported_at} />, <StateCell item={item} />,
           <Button variant="outline" aria-label={`Xem chi tiết ${uploadPackageText(item)}`} onClick={() => setOpen(item)}>Xem</Button>,
         ],
       }))} />}
@@ -147,8 +155,16 @@ function KindSection({ kind, keys, packages }: {
   </section>;
 }
 
+// Tình trạng của một gói. Gói luật chờ xem trước thì câu đó dẫn thẳng tới bản xem trước, việc kế tiếp của người vận hành.
+function StateCell({ item }: { item: StoredPackage }) {
+  const text = packageStateText(item);
+  if (item.state !== "available" || item.rule_review !== "pending") return text;
+  // aria-label: đọc rời khỏi bảng, "Chờ xem trước" không nói là của gói nào.
+  return <Link className="text-primary underline" to={`/rules/packages/${item.id}`} aria-label={`${text} ${uploadPackageText(item)}`}>{text}</Link>;
+}
+
 // Những thứ của một gói mà người vận hành chỉ cần khi đối chiếu với bên phát hành: mã nội dung và mã khoá in ra ở
-// "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu.
+// "edr-package inspect", số tệp, và phiên bản EDR Server tối thiểu. Gói luật bị từ chối thì thêm các luật sai.
 function PackageDialog({ item, onClose }: { item: StoredPackage; onClose: () => void }) {
   const headingId = useId();
   return <ModalDialog labelledBy={headingId} busy={false} onClose={onClose} className="w-full max-w-xl">
@@ -160,6 +176,9 @@ function PackageDialog({ item, onClose }: { item: StoredPackage; onClose: () => 
       <dt className="text-muted-foreground">Số tệp</dt><dd>{item.file_count}</dd>
       <dt className="text-muted-foreground">Cần EDR Server từ</dt><dd>{item.min_server_version}</dd>
     </dl>
+    {item.rule_review === "rejected" && <div className="mb-4">
+      <RuleProblems label={`Lỗi của ${uploadPackageText(item)}`} problems={item.rule_problems} count={item.rule_problem_count} />
+    </div>}
     <Button variant="outline" onClick={onClose}>Đóng</Button>
   </ModalDialog>;
 }
