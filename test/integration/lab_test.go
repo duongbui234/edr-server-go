@@ -656,6 +656,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		BusWriteTimeout: cmp.Or(opts.busWriteTimeout, 5*time.Second),
 		// MaxConcurrentBatches: 64 như mặc định của cấu hình; test quá tải đặt nhỏ.
 		MaxConcurrentBatches: cmp.Or(opts.maxConcurrentBatches, 64),
+		MaxDownloads:         32, // Mặc định của cấu hình; không bài nào ở đây tải đủ nhiều để chạm tới.
 		Log:                  log,
 	}
 	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)
