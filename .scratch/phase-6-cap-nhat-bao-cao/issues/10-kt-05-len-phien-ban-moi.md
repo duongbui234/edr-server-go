@@ -16,3 +16,4 @@
 - [ ] Mất mạng hoặc giết Gateway giữa lúc tải: tải tiếp phần còn lại, mã băm đúng.
 - [ ] Tráo một tệp ngay trong kho: Agent từ chối, báo lỗi, bản đang chạy còn nguyên.
 - [ ] Gửi lại policy hay nối lại giữa chừng không đưa tiến độ về đầu.
+- [ ] Dời nhóm xuống dưới một nhóm có đích khác thì hộp xác nhận và kiểm toán nói số Máy sẽ nâng cấp, như lúc lưu hay quay về một phiên bản policy (06.21 việc mở 5).

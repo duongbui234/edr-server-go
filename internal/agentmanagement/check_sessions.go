@@ -65,7 +65,7 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		       COALESCE(s.is_current AND s.ended_at IS NULL AND c.agent_id = s.agent_id
 		         AND statement_timestamp() >= c.not_before AND statement_timestamp() < c.not_after, false),
 		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`),
-		       EXISTS (SELECT 1 FROM agent a`+policyTargets+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
+		       EXISTS (SELECT 1 FROM agent a`+sendTargets+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
 		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6))),
 		       EXISTS (SELECT 1 FROM agent_secret_rotation sr WHERE sr.agent_id = s.agent_id AND s.supports_uninstall_secret AND s.uninstall_code_version >= $7
 		               AND (s.uninstall_secret_offered_version IS DISTINCT FROM sr.secret_version OR s.uninstall_secret_offered_at IS NULL

@@ -1,5 +1,5 @@
 // Các phép tính thuần trên cây nhóm: thứ tự hiện, số Máy gồm nhóm con, câu mô tả lịch.
-import type { GroupNode, GroupTree, PolicyCounts, Schedule } from "./contracts";
+import type { GroupNode, GroupTree, PolicyCounts, Schedule, UpgradeCounts } from "./contracts";
 
 // Một dòng của cây khi vẽ thành danh sách.
 export type TreeRow = {
@@ -7,6 +7,7 @@ export type TreeRow = {
   depth: number; // 0 ở nhóm trên cùng, dùng để dựng danh sách lồng (nestRows) và thụt lề trong các ô chọn nhóm.
   machines: number; // Gồm cả nhóm con.
   policy: PolicyCounts; // Gồm cả nhóm con.
+  upgrade: UpgradeCounts | null; // Gồm cả nhóm con; null khi cả nhánh không có Máy nào có đích.
 };
 
 // flattenTree xếp cây theo thứ tự hiện: cha rồi tới con, các nhóm cùng cha theo tên. Nhóm có parent_id không
@@ -20,17 +21,26 @@ export function flattenTree(groups: readonly GroupNode[]): TreeRow[] {
   }
   const rows: TreeRow[] = [];
   const visit = (node: GroupNode, depth: number): TreeRow => {
-    const row: TreeRow = { node, depth, machines: node.machines, policy: { ...node.policy } };
+    const row: TreeRow = { node, depth, machines: node.machines, policy: { ...node.policy }, upgrade: node.upgrade && { ...node.upgrade } };
     rows.push(row);
     for (const child of sorted(children.get(node.group_id))) {
       const below = visit(child, depth + 1);
       row.machines += below.machines;
       for (const key of Object.keys(row.policy) as (keyof PolicyCounts)[]) row.policy[key] += below.policy[key];
+      row.upgrade = addUpgrades(row.upgrade, below.upgrade);
     }
     return row;
   };
   for (const top of sorted(children.get(null))) visit(top, 0);
   return rows;
+}
+
+// Cộng số Máy theo trạng thái nâng cấp của hai nhóm. Bên nào không có Máy nào có đích (null) thì giữ bên kia.
+function addUpgrades(a: UpgradeCounts | null, b: UpgradeCounts | null): UpgradeCounts | null {
+  if (!a || !b) return a ?? (b && { ...b }); // Chép ra để lần cộng sau không sửa vào dòng của nhóm con.
+  const sum = { ...a };
+  for (const key of Object.keys(sum) as (keyof UpgradeCounts)[]) sum[key] += b[key];
+  return sum;
 }
 
 function sorted(groups: GroupNode[] = []): GroupNode[] {

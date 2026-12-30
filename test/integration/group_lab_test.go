@@ -345,7 +345,8 @@ func (l *groupTreeLab) snapshot() string {
 	l.t.Helper()
 	var out strings.Builder
 	for _, table := range []string{"agent_group", "agent_group_policy", "agent_group_policy_target", "agent",
-		"agent_group_policy_list", "agent_group_list_target", "agent_policy_content"} {
+		"agent_group_policy_list", "agent_group_list_target", "agent_policy_content",
+		"agent_group_policy_agent_version", "agent_group_version_target"} {
 		var rows string
 		require.NoError(l.t, l.super.QueryRowContext(l.t.Context(),
 			`SELECT COALESCE(string_agg(to_jsonb(x)::text, E'\n' ORDER BY to_jsonb(x)::text), '') FROM `+table+` x`).Scan(&rows)) // #nosec G202 -- Tên bảng là hằng ở trên.
@@ -421,6 +422,40 @@ func (l *groupTreeLab) requireSoundTree() {
 	}
 	require.NoError(l.t, rows.Err())
 	l.requireSoundLists()
+	l.requireSoundVersions()
+}
+
+// requireSoundVersions là phần phiên bản Agent đích của requireSoundTree (06.21 mục 4.1): câu SQL tính lại đích, nguồn và
+// nhóm khoá từ thiết đặt riêng của từng nhóm, rồi so với các dòng đã lưu.
+func (l *groupTreeLab) requireSoundVersions() {
+	l.t.Helper()
+	var bad string
+	require.NoError(l.t, l.super.QueryRowContext(l.t.Context(), `
+		WITH RECURSIVE own AS (
+			SELECT g.group_id, g.parent_id, p.target, COALESCE(p.locked, false) AS locked
+			FROM agent_group g
+			LEFT JOIN agent_group_policy_agent_version p ON p.group_id = g.group_id AND p.version = g.agent_version_rev
+			WHERE g.deleted_at IS NULL
+		), walk AS ( -- effective là đích; source là nhóm đã đặt, kể cả khi đặt "giữ nguyên".
+			SELECT group_id, NULLIF(target, 'keep') AS effective, CASE WHEN target IS NOT NULL THEN group_id END AS source,
+			       CASE WHEN locked THEN group_id END AS lock, false AS dirty
+			FROM own WHERE parent_id IS NULL
+			UNION ALL
+			SELECT o.group_id,
+			       CASE WHEN w.lock IS NULL AND o.target IS NOT NULL THEN NULLIF(o.target, 'keep') ELSE w.effective END,
+			       CASE WHEN w.lock IS NULL AND o.target IS NOT NULL THEN o.group_id ELSE w.source END,
+			       COALESCE(w.lock, CASE WHEN o.locked THEN o.group_id END),
+			       w.lock IS NOT NULL AND (o.target IS NOT NULL OR o.locked)
+			FROM own o JOIN walk w ON o.parent_id = w.group_id
+		), problem AS (
+			SELECT 'còn thiết đặt đích dưới khoá: ' || group_id AS what FROM walk WHERE dirty
+			UNION ALL SELECT 'thừa hoặc thiếu dòng đích: ' || COALESCE(w.group_id, t.group_id)
+			          FROM walk w FULL JOIN agent_group_version_target t USING (group_id) WHERE w.group_id IS NULL OR t.group_id IS NULL
+			UNION ALL SELECT 'sai đích, nguồn hoặc nhóm khoá: ' || w.group_id FROM walk w JOIN agent_group_version_target t USING (group_id)
+			          WHERE t.target IS DISTINCT FROM w.effective OR t.source_group_id IS DISTINCT FROM w.source OR t.locked_by IS DISTINCT FROM w.lock
+		)
+		SELECT COALESCE(string_agg(what, E'\n'), '') FROM problem`).Scan(&bad))
+	require.Empty(l.t, bad)
 }
 
 // requireSoundLists là phần hai danh sách của requireSoundTree: câu SQL cộng dồn lại từ các dòng lịch sử, rồi so với nội

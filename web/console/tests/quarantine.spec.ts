@@ -5,7 +5,7 @@ import type { AlertDetail } from "../src/alerts/contracts";
 import type { GroupPolicy } from "../src/groups/contracts";
 import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
 import type { FileException, QuarantineItem, QuarantinePage } from "../src/quarantine/contracts";
-import { emptyLists, groupNode, rootGroup, serveTree } from "./groups";
+import { emptyLists, groupNode, noAgentVersion, rootGroup, serveTree } from "./groups";
 
 const now = "2026-12-29T06:05:00Z"; // 13:05 ở Việt Nam.
 const accounting = "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11";
@@ -38,7 +38,7 @@ const exception: FileException = {
 };
 const root = { group_id: rootGroup.group_id, name: "Toàn tổ chức", outside_scope: false };
 const policy = (change: Partial<GroupPolicy> = {}): GroupPolicy => ({
-  version: 1, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists,
+  version: 1, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, ...noAgentVersion,
   saved_at: null, saved_by_name: null, ...change,
 });
 const blocking = policy({ effective_blocks: { locked_by: null, entries: [{ kind: "sha256", value: sha256, note: "cấm", source: root }] },

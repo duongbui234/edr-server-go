@@ -66,6 +66,8 @@
 
 **Thay đổi 30/12/2026** Theo [06.20](20-update-service.md) (tự duyệt, 30/12/2026, khi làm ticket 37). (1) `If-Range` mang giờ phát hành đã ký thay cho `Last-Modified` mà Agent tự lưu; hai giá trị này bằng nhau với mọi tệp của kho. (2) Phiên bản trong URL phải viết đúng dạng ba số. Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói". Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào. `POLICY_SECTION_AGENT_VERSION = 5` và `AgentVersionV1` đã vào khối proto lab theo [06.21 mục 12.1](21-nang-cap-agent.md#121-với-agent-uplinkproto). Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: `UpgradeReport`, `UpgradeAck`, `Hello.upgrade` và `HelloResult.accepts_upgrade_report`, ở ticket 10 của Phase 6.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -793,6 +795,7 @@ enum PolicySection {
   POLICY_SECTION_SCAN_EXCLUSIONS = 2; // Loại trừ quét, nội dung là ScanExclusionsV1.
   POLICY_SECTION_APP_BLOCKS = 3; // Chặn ứng dụng, nội dung là AppBlocksV1.
   POLICY_SECTION_FILE_EXCEPTIONS = 4; // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
+  POLICY_SECTION_AGENT_VERSION = 5; // Phiên bản Agent đích, nội dung là AgentVersionV1.
 }
 
 // Vì sao Agent không áp được một mục.
@@ -867,6 +870,16 @@ message AppBlocksV1 {
 // Nội dung của POLICY_SECTION_FILE_EXCEPTIONS.
 message FileExceptionsV1 {
   repeated bytes sha256 = 1; // 32 byte, tăng dần, không trùng.
+}
+
+// Nội dung của POLICY_SECTION_AGENT_VERSION. Rỗng cả nội dung là nhóm chưa từng có quyết định nào.
+message AgentVersionV1 {
+  string version = 1; // Phiên bản phải chạy, ba số "1.1.0". Rỗng là không có việc gì; khi đó chỉ có decided_at_unix_ms.
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte: băm phần manifest bên trong package.manifest, không băm cả tệp.
+  uint32 jitter_seconds = 3; // Agent chọn giờ bắt đầu ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+  int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
+  int64 downgrade_confirmed_at_unix_ms = 5; // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
+  int64 retry_at_unix_ms = 6; // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
 }
 ```
 

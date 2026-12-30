@@ -28,6 +28,8 @@ type groupNodeJSON struct {
 	Machines     uint32           `json:"machines"`       // Máy có Agent hiện hành.
 	Policy       policyCountsJSON `json:"policy"`         // Số Máy đó chia theo trạng thái áp dụng.
 	HasOwnPolicy bool             `json:"has_own_policy"` // Nhóm có giá trị riêng hoặc đang khoá.
+
+	Upgrade *upgradeCountsJSON `json:"upgrade"` // Số Máy theo trạng thái nâng cấp; null khi nhóm không có đích hoặc không có Máy.
 }
 
 // policyCountsJSON là số Máy theo bốn trạng thái áp dụng (LLD 9.3 mục 21).
@@ -61,6 +63,7 @@ func (g *gateway) getGroupTree(w http.ResponseWriter, r *http.Request, session *
 	for _, node := range out.GetGroups() {
 		tree.Groups = append(tree.Groups, groupNodeJSON{
 			groupJSON: toGroupJSON(node.GetGroup()), Machines: node.GetMachines(), HasOwnPolicy: node.GetHasOwnPolicy(),
+			Upgrade: toUpgradeCountsJSON(node.GetUpgrade()),
 			Policy: policyCountsJSON{
 				Applied: node.GetApplied(), Pending: node.GetPending(), Slow: node.GetSlow(),
 				Failed: node.GetFailed(), Unsupported: node.GetUnsupported(),

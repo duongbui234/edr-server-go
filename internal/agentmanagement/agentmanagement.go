@@ -42,6 +42,7 @@ var migrationFiles embed.FS
 // biến riêng. Khung chạy (app.Run) đọc struct này trước khi mở cổng nào.
 type Config struct {
 	config.Base
+	UpgradeConfig
 	// DatabaseURL: chuỗi kết nối tới database edr_agent_management bằng role
 	// agent_management_runtime. Bắt buộc: thiếu thì service không khởi động.
 	DatabaseURL string `env:"EDR_AGENT_MANAGEMENT_DATABASE_URL,required"`
@@ -69,6 +70,25 @@ type Config struct {
 	// KafkaBrokers là các địa chỉ Redpanda (phân cách bằng dấu phẩy). Worker
 	// gửi cảnh báo đã commit lên alert, đọc agent.status và agent.cmdresult.
 	KafkaBrokers []string `env:"EDR_AGENT_MANAGEMENT_KAFKA_BROKERS,required" envSeparator:","`
+}
+
+// UpgradeConfig là phần cấu hình của việc nâng cấp Agent mà cả service lẫn lệnh quản trị đọc: lệnh nào ghi cây nhóm
+// cũng ghi khoảng chờ này vào nội dung phiên bản đích, nên hai bên phải đọc cùng một giá trị.
+type UpgradeConfig struct {
+	// UpgradeJitter: Agent chờ ngẫu nhiên từ 0 tới giá trị này rồi mới tải gói, để cả tổ chức không tải cùng lúc (06.21
+	// mục 17). Đổi thì lần khởi động kế tiếp ghi lại nội dung của mọi nhóm có đích.
+	UpgradeJitter time.Duration `env:"EDR_AGENT_MANAGEMENT_UPGRADE_JITTER" envDefault:"30m"`
+}
+
+// maxUpgradeJitter là giá trị lớn nhất của EDR_AGENT_MANAGEMENT_UPGRADE_JITTER (06.21 mục 17).
+const maxUpgradeJitter = 24 * time.Hour
+
+// check trả lỗi khi khoảng chờ âm hoặc quá maxUpgradeJitter. 0 hợp lệ: Agent tải ngay.
+func (c UpgradeConfig) check() error {
+	if c.UpgradeJitter < 0 || c.UpgradeJitter > maxUpgradeJitter {
+		return errors.New("EDR_AGENT_MANAGEMENT_UPGRADE_JITTER phải nằm trong khoảng 0 tới 24h")
+	}
+	return nil
 }
 
 // Migrate chạy các migration nhúng trong binary lên db bằng role migration.
@@ -107,8 +127,8 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, không đọc được
-// danh tính mTLS, không mở được database hay CA, cấu hình Kafka sai, một bộ
+// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, EDR_AGENT_MANAGEMENT_UPGRADE_JITTER ngoài khoảng, không đọc
+// được danh tính mTLS, không mở được database hay CA, cấu hình Kafka sai, một bộ
 // đếm hay số đo không đăng ký được vào registry (trùng tên), không mở được
 // cổng gRPC, hoặc gRPC dừng bất thường.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -116,6 +136,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// thì NewGRPCServer âm thầm thay bằng 30 ngày.
 	if cfg.LostAfter <= 0 {
 		return errors.New("EDR_AGENT_MANAGEMENT_LOST_AFTER phải là một khoảng thời gian dương")
+	}
+	if err := cfg.check(); err != nil {
+		return err
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentManagement)
 	if err != nil {
@@ -249,7 +272,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 
 	// Trước khi mở cổng, để lời gọi đầu tiên đã thấy cây đúng (LLD 9.3 mục 20.2).
-	if err := RepairGroupTree(ctx, db, recorder); err != nil {
+	if err := RepairGroupTree(ctx, db, recorder, cfg.UpgradeJitter); err != nil {
 		rt.Log.WarnContext(ctx, "chưa tự sửa được cây nhóm và policy đích, lần khởi động sau làm lại", "err", err)
 	}
 
@@ -259,18 +282,19 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("mở cổng gRPC nội bộ %s: %w", cfg.GRPCAddr, err)
 	}
 	srv := NewGRPCServer(db, ca, identity, ServerOptions{
-		Downlink:             producer,         // Cùng kết nối Kafka, dùng TryProduce cho gợi ý sau commit.
-		AgentCertTTL:         cfg.AgentCertTTL, // Hạn chứng chỉ cấp cho Agent lúc Enroll.
-		LostAfter:            cfg.LostAfter,    // Ngưỡng offline để báo mất liên lạc lâu.
-		Log:                  rt.Log,           // Logger của tiến trình.
-		Audit:                recorder,         // Mỗi lần ghi lỗi báo metric chung.
-		UninstallSecrets:     secrets,          // Bộ mã hoá bí mật mới trước khi ghi Agent.
-		RejectedObservations: rejected,         // Đếm giờ Hello không dùng được.
-		RevocationEvidence:   evidence,         // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
-		UnrecognizedSessions: unrecognized,     // Tăng là database vừa lùi về bản cũ hoặc đồng hồ máy chủ sai.
-		CommandMetrics:       commandMetrics,   // Cùng bộ số đo với các consumer.
-		PolicyNotices:        policyNotices,    // Vòng phát chạy cùng các worker dưới đây.
-		PolicyMetrics:        policyMetrics,    // Cùng bộ số đo với vòng đếm Máy.
+		Downlink:             producer,          // Cùng kết nối Kafka, dùng TryProduce cho gợi ý sau commit.
+		AgentCertTTL:         cfg.AgentCertTTL,  // Hạn chứng chỉ cấp cho Agent lúc Enroll.
+		LostAfter:            cfg.LostAfter,     // Ngưỡng offline để báo mất liên lạc lâu.
+		UpgradeJitter:        cfg.UpgradeJitter, // Khoảng chờ ghi vào nội dung phiên bản đích.
+		Log:                  rt.Log,            // Logger của tiến trình.
+		Audit:                recorder,          // Mỗi lần ghi lỗi báo metric chung.
+		UninstallSecrets:     secrets,           // Bộ mã hoá bí mật mới trước khi ghi Agent.
+		RejectedObservations: rejected,          // Đếm giờ Hello không dùng được.
+		RevocationEvidence:   evidence,          // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
+		UnrecognizedSessions: unrecognized,      // Tăng là database vừa lùi về bản cũ hoặc đồng hồ máy chủ sai.
+		CommandMetrics:       commandMetrics,    // Cùng bộ số đo với các consumer.
+		PolicyNotices:        policyNotices,     // Vòng phát chạy cùng các worker dưới đây.
+		PolicyMetrics:        policyMetrics,     // Cùng bộ số đo với vòng đếm Máy.
 	})
 	defer srv.Stop()
 	serveErr := make(chan error, 1)

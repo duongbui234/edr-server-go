@@ -25,7 +25,8 @@ func protoValue(m proto.Message) protoreflect.Value {
 
 // emptyListsJSON là phần hai danh sách trong phản hồi xem policy khi chưa nhóm nào đặt gì: mảng rỗng, không null.
 const emptyListsJSON = `"scan_exclusions":{"entries":[],"locked":false},"app_blocks":{"entries":[],"locked":false},
-		"effective_exclusions":{"entries":[],"locked_by":null},"effective_blocks":{"entries":[],"locked_by":null},"lists_over_limit":false`
+		"effective_exclusions":{"entries":[],"locked_by":null},"effective_blocks":{"entries":[],"locked_by":null},"lists_over_limit":false,
+		"agent_version":null,"effective_agent_version":null`
 
 // TestGetGroupPolicyJSON kiểm phản hồi mẫu của LLD 9.3 mục 23.3; giá trị vắng là null, và nguồn ngoài
 // phạm vi không lộ ID hay tên.
@@ -83,7 +84,7 @@ func TestGroupPolicyListsJSON(t *testing.T) {
 			"locked_by":{"group_id":"`+sampleGroup+`","name":"Kế toán","outside_scope":false}},
 		"effective_blocks":{"entries":[{"kind":"sha256","value":"`+sampleSHA256+`","note":null,
 			"source":{"group_id":null,"name":null,"outside_scope":true}}],"locked_by":null},
-		"lists_over_limit":true}`, w.Body.String())
+		"lists_over_limit":true,"agent_version":null,"effective_agent_version":null}`, w.Body.String())
 }
 
 // TestSaveGroupPolicyBody kiểm các cách viết hợp lệ của thân lưu, và mọi cách viết sai dừng ở Gateway:
@@ -266,9 +267,10 @@ func TestSavedPolicyJSON(t *testing.T) {
 		Lists: []*am.PolicyListLoss{{Section: "scan_exclusions", Entries: 12}, {Section: "app_blocks", Locked: true}},
 	}}}
 	want := `{"version":4,"impact":{"groups":2,"machines":42,"unsupported_machines":3,"losses":[
-		{"group_id":"` + sampleGroup + `","name":"Kế toán","scan_schedule":{"value":{"mode":"full","days":[7],"time":"02:05"},"locked":true},"lists":[]},
+		{"group_id":"` + sampleGroup + `","name":"Kế toán","scan_schedule":{"value":{"mode":"full","days":[7],"time":"02:05"},"locked":true},"lists":[],"agent_version":null},
 		{"group_id":"` + sampleMachineID + `","name":"Kho","scan_schedule":null,"lists":[
-			{"section":"scan_exclusions","entries":12,"locked":false},{"section":"app_blocks","entries":0,"locked":true}]}],"losses_digest":"9c1e"}}`
+			{"section":"scan_exclusions","entries":12,"locked":false},{"section":"app_blocks","entries":0,"locked":true}],"agent_version":null}],"losses_digest":"9c1e",
+		"upgrade":null}}`
 	w := policyDo(t, &policyClient{out: &am.SaveGroupPolicyResponse{Version: 4, Impact: impact}}, http.MethodPut, policyPath, "policies.write", `{"expected_version":3}`)
 	require.JSONEq(t, want, w.Body.String())
 	w = policyDo(t, &policyClient{out: &am.RestorePolicyVersionResponse{Version: 4, Impact: impact}}, http.MethodPost, policyPath+"/versions/2/restore", "policies.write", `{"expected_version":3}`)
@@ -292,7 +294,8 @@ func TestPolicyVersionsJSON(t *testing.T) {
 	detail := &am.GetPolicyVersionResponse{Version: cleared, ScanSchedule: &am.ScanScheduleSetting{}, PreviousScanSchedule: &am.ScanScheduleSetting{Value: &am.ScanSchedule{Mode: "off"}}}
 	w = policyDo(t, &policyClient{out: detail}, http.MethodGet, policyPath+"/versions/3", "policies.read", "")
 	require.JSONEq(t, `{`+clearedBody+`,"scan_schedule":{"value":null,"locked":false},"previous_scan_schedule":{"value":{"mode":"off"},"locked":false},
-		"scan_exclusions":null,"app_blocks":null,"previous_scan_exclusions":null,"previous_app_blocks":null}`, w.Body.String(),
+		"scan_exclusions":null,"app_blocks":null,"previous_scan_exclusions":null,"previous_app_blocks":null,
+		"agent_version":null,"previous_agent_version":null}`, w.Body.String(),
 		"phiên bản do Agent Management bản cũ lưu không nói gì về danh sách, khác với danh sách trống")
 	detail.PreviousScanSchedule = nil
 	w = policyDo(t, &policyClient{out: detail}, http.MethodGet, policyPath+"/versions/3", "policies.read", "")
@@ -305,7 +308,7 @@ func TestPolicyVersionsJSON(t *testing.T) {
 	require.JSONEq(t, `{`+clearedBody+`,"scan_schedule":{"value":null,"locked":false},"previous_scan_schedule":null,
 		"scan_exclusions":{"entries":[],"locked":false},"previous_scan_exclusions":null,
 		"app_blocks":{"entries":[{"kind":"sha256","value":"`+sampleSHA256+`","note":"cấm công cụ quản trị từ xa"}],"locked":true},
-		"previous_app_blocks":{"entries":[],"locked":false}}`, w.Body.String())
+		"previous_app_blocks":{"entries":[],"locked":false},"agent_version":null,"previous_agent_version":null}`, w.Body.String())
 }
 
 // TestPolicyVersionRoutesRefuseBadInput kiểm số phiên bản, trang và phiên bản đang xem sai khuôn đều dừng

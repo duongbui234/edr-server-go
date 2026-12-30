@@ -3,13 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { groupMachinesPath } from "./machine-links";
 import { policyIcons } from "./policy-icons";
+import { upgradeTotal } from "./text";
 import { ancestors, nestRows, type TreeBranch, type TreeRow } from "./tree";
 
 const number = new Intl.NumberFormat("vi-VN");
 const countClass = "inline-flex items-center gap-1 rounded px-1 whitespace-nowrap hover:underline";
 
 // Cây nhóm ở bên trái trang Nhóm, dạng danh sách lồng: trình đọc màn hình đọc được tầng, và mọi liên kết đi được bằng
-// phím Tab. Mỗi dòng có tên, dấu policy riêng, số Máy lỗi và chậm nếu có, tổng Máy; các số đều gồm nhóm con.
+// phím Tab. Mỗi dòng có tên, dấu policy riêng, số Máy lỗi và chậm nếu có, tiến độ nâng cấp Agent nếu nhánh có đích, tổng
+// Máy; các số đều gồm nhóm con.
 //
 // - rows:       kết quả của flattenTree.
 // - selectedID: nhóm đang xem ở bên phải.
@@ -24,7 +26,7 @@ export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedI
     setFolded((current) => new Set([...current].filter((id) => !above.split(",").includes(id))));
   }, [selectedID, above]);
 
-  const branch = ({ row: { node, machines, policy }, children }: TreeBranch) => {
+  const branch = ({ row: { node, machines, policy, upgrade }, children }: TreeBranch) => {
     const open = !folded.has(node.group_id);
     const childrenID = `group-children-${node.group_id}`;
     const suffix = <span className="sr-only"> ở {node.name}, gồm nhóm con</span>;
@@ -49,6 +51,11 @@ export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedI
               <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(policy.failed)} lỗi{suffix}</Link>}
             {policy.slow > 0 && <Link to={groupMachinesPath(node.group_id, "slow")} className={countClass}>
               <policyIcons.slow aria-hidden="true" className="size-3.5 text-amber-600" />{number.format(policy.slow)} chậm{suffix}</Link>}
+            {/* Chữ thường, chưa dẫn đi đâu: trang Máy chưa lọc được theo trạng thái nâng cấp. */}
+            {upgrade && <span className={`${countClass} text-muted-foreground hover:no-underline`}>
+              {number.format(upgrade.on_target)}/{number.format(upgradeTotal(upgrade))} đã lên{suffix}</span>}
+            {upgrade && upgrade.failed > 0 && <span className={`${countClass} text-destructive hover:no-underline`}>
+              <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(upgrade.failed)} lỗi nâng cấp{suffix}</span>}
             <Link to={groupMachinesPath(node.group_id)} className={`${countClass} text-muted-foreground`}>{number.format(machines)} Máy{suffix}</Link>
           </span>
         </div>

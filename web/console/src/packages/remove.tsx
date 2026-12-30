@@ -33,7 +33,7 @@ export function RemovePackageDialog({ item, reload, onDone, onClose }: {
         onDone(`${name} không còn trong kho.`); // Người khác vừa xoá, hoặc lần bấm trước đã xong mà trang chưa biết.
         return;
       }
-      setProblem(removeProblemText(error));
+      setProblem(removeProblemText(error, item.kind));
       setBusy(false);
       await reload();
     }

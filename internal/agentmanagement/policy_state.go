@@ -2,13 +2,17 @@ package agentmanagement
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
 // policySource nói policy đích của một mục nằm ở đâu, bằng các mảnh SQL. Đây là định nghĩa duy nhất; đường gửi policy
-// và mọi trang đếm trạng thái đều dựng câu của mình từ policySources, nên không nơi nào quên một mục.
+// dựng câu từ sendSources, mọi trang đếm trạng thái dựng từ policySources, nên không nơi nào quên một mục.
+//
+// Hai danh sách khác nhau ở đúng phiên bản Agent đích: nó được gửi như mọi mục, nhưng không tính vào trạng thái policy
+// chung, vì tiến độ nâng cấp là chuyện khác với "Agent đã nhận đích" (06.21 mục 4.3).
 type policySource struct {
 	section   string // Tên mục trong agent_policy.
 	alias     string // Phần đuôi của hai bí danh bảng: t_<alias> là policy đích, p_<alias> là báo cáo của Agent.
@@ -19,7 +23,7 @@ type policySource struct {
 	content   string // Nội dung; NULL với hai danh sách, vì nó nằm ở agent_policy_content.
 }
 
-// policySources là bốn mục của một Máy (LLD 9.4 mục 4.3), theo thứ tự hiện trên trang.
+// policySources là bốn mục của một Máy tính vào trạng thái áp dụng (LLD 9.4 mục 4.3), theo thứ tự hiện trên trang.
 var policySources = []policySource{
 	{
 		section: contract.PolicySectionScanSchedule, alias: "schedule",
@@ -48,24 +52,47 @@ func listSource(section, alias string) policySource {
 	}
 }
 
-// eachSource ghép một mảnh SQL của từng mục, cách nhau bằng sep.
+// sendSources là mọi mục server gửi xuống Agent: bốn mục trên và phiên bản Agent đích.
+var sendSources = append(slices.Clone(policySources), policySource{
+	// Nội dung khác nhau theo từng bản cài, ghép bởi agentVersionJoin; a cần thêm enrolled_at, group_changed_at.
+	section: contract.PolicySectionAgentVersion, alias: "version",
+	join: agentVersionJoin,
+	// Agent khai mục này mà bản đang chạy không phải ba số thì không so được, nên không gửi (06.21 mục 4.3).
+	digest:    `CASE WHEN a.agent_version ~ ` + versionPattern + ` THEN sha256(vw.content) END`,
+	changedAt: `NULL::timestamptz`, overLimit: `false`, content: `vw.content`,
+})
+
+// eachSource ghép một mảnh SQL của từng mục tính trạng thái, cách nhau bằng sep.
 func eachSource(sep string, part func(policySource) string) string {
-	parts := make([]string, len(policySources))
-	for i, source := range policySources {
+	return joinSources(policySources, sep, part)
+}
+
+// joinSources ghép một mảnh SQL của từng mục trong sources, cách nhau bằng sep.
+func joinSources(sources []policySource, sep string, part func(policySource) string) string {
+	parts := make([]string, len(sources))
+	for i, source := range sources {
 		parts[i] = part(source)
 	}
 	return strings.Join(parts, sep)
 }
 
-// policyTargets nối mỗi bản cài a (bảng agent, đứng trước nó, có thêm enrolled_at) với policy đích ở cả bốn mục, mỗi mục
-// một dòng, và báo cáo gần nhất của Agent về mục đó. Dùng khi cần từng mục: gửi policy, và ngăn chi tiết Máy. Cho ra:
+// targetsOf nối mỗi bản cài a (bảng agent, đứng trước nó, có thêm enrolled_at) với policy đích ở mọi mục trong sources,
+// mỗi mục một dòng, và báo cáo gần nhất của Agent về mục đó. Cho ra:
 //   - pt: section, digest, changed_at, over_limit, content, nghĩa như policySource;
 //   - ap: dòng agent_policy, mọi cột NULL khi Agent chưa từng khai mục.
-var policyTargets = eachSource("", func(s policySource) string { return "\n\t" + s.join }) + `
-	CROSS JOIN LATERAL (VALUES ` + eachSource(", ", func(s policySource) string {
-	return `('` + s.section + `'::text, ` + s.digest + `, ` + s.changedAt + `, ` + s.overLimit + `, ` + s.content + `)`
-}) + `) AS pt(section, digest, changed_at, over_limit, content)
+func targetsOf(sources []policySource) string {
+	return joinSources(sources, "", func(s policySource) string { return "\n\t" + s.join }) + `
+	CROSS JOIN LATERAL (VALUES ` + joinSources(sources, ", ", func(s policySource) string {
+		return `('` + s.section + `'::text, ` + s.digest + `, ` + s.changedAt + `, ` + s.overLimit + `, ` + s.content + `)`
+	}) + `) AS pt(section, digest, changed_at, over_limit, content)
 	LEFT JOIN agent_policy ap ON ap.agent_id = a.agent_id AND ap.section = pt.section`
+}
+
+// policyTargets là targetsOf trên bốn mục tính trạng thái: ngăn chi tiết Máy, thời gian áp và số mục lỗi.
+var policyTargets = targetsOf(policySources)
+
+// sendTargets là targetsOf trên mọi mục gửi được: mở phiên, đối chiếu phiên và lấy policy.
+var sendTargets = targetsOf(sendSources)
 
 // sectionState là biểu thức SQL cho trạng thái áp dụng của một mục (contract.Policy*); câu dùng nó cần s là phiên hiện
 // hành của Agent. Xét từ trên xuống:

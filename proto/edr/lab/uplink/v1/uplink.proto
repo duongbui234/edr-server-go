@@ -701,6 +701,7 @@ enum PolicySection {
   POLICY_SECTION_SCAN_EXCLUSIONS = 2; // Loại trừ quét, nội dung là ScanExclusionsV1.
   POLICY_SECTION_APP_BLOCKS = 3; // Chặn ứng dụng, nội dung là AppBlocksV1.
   POLICY_SECTION_FILE_EXCEPTIONS = 4; // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
+  POLICY_SECTION_AGENT_VERSION = 5; // Phiên bản Agent đích, nội dung là AgentVersionV1.
 }
 
 // Vì sao Agent không áp được một mục.
@@ -775,4 +776,14 @@ message AppBlocksV1 {
 // Nội dung của POLICY_SECTION_FILE_EXCEPTIONS.
 message FileExceptionsV1 {
   repeated bytes sha256 = 1; // 32 byte, tăng dần, không trùng.
+}
+
+// Nội dung của POLICY_SECTION_AGENT_VERSION. Rỗng cả nội dung là nhóm chưa từng có quyết định nào.
+message AgentVersionV1 {
+  string version = 1; // Phiên bản phải chạy, ba số "1.1.0". Rỗng là không có việc gì; khi đó chỉ có decided_at_unix_ms.
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte: băm phần manifest bên trong package.manifest, không băm cả tệp.
+  uint32 jitter_seconds = 3; // Agent chọn giờ bắt đầu ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+  int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
+  int64 downgrade_confirmed_at_unix_ms = 5; // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
+  int64 retry_at_unix_ms = 6; // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
 }
