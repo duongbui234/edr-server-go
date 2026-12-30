@@ -338,6 +338,25 @@ func TestContinueContentTrialResumesTheClock(t *testing.T) {
 	require.WithinDuration(t, time.Now().Add(3*time.Hour), l.trial().GetReleaseDueAt().AsTime(), time.Minute)
 }
 
+// Database vừa về bản cũ mà chưa chạy lệnh nào (ca 102): Cho đi tiếp cấp dấu cao hơn mọi dấu Máy đã thấy nên không bị giữ lại
+// vì đúng chuyện đó, và phải thử lại đủ giờ từ đầu.
+func TestContinueContentTrialAfterARestore(t *testing.T) {
+	l := startTrialLab(t)
+	a := l.tried("2.0.0", 1)[0]
+	l.elapse(time.Hour)
+	l.exec(`UPDATE agent_status_report SET content_seen = (SELECT last_mark + 1000000 FROM content_rollout)`)
+	l.sweep()
+	l.requireHeld(contract.ContentHeldRestored)
+	l.continueSeen()
+	l.requireNotHeld("dấu mới lớn hơn mọi dấu Máy đã thấy")
+	require.Nil(t, l.trial().GetClockFrom(), "đồng hồ thử chạy lại từ đầu")
+	require.WithinDuration(t, time.Now().Add(24*time.Hour), l.trial().GetHoldDueAt().AsTime(), time.Minute)
+	a.say(runs("2.0.0", a.target().GetMark()))
+	l.sweep()
+	require.WithinDuration(t, time.Now().Add(4*time.Hour), l.trial().GetReleaseDueAt().AsTime(), time.Minute)
+	require.Equal(t, []string{"2.0.0", "1.0.0", ""}, l.stages())
+}
+
 // Ba con số trên trang, kết luận và nút đếm như nhau, kể cả với Máy đã gỡ, cài lại hay rời nhóm (ca 100): bấm một lần với đúng
 // ba số đó là được, và danh sách Máy lọc ra đúng các Máy đó.
 func TestContinueContentTrialCountsTheSameMachinesAsThePage(t *testing.T) {
@@ -554,6 +573,10 @@ func TestDropContentTrial(t *testing.T) {
 	l := startTrialLab(t)
 	agents := l.tried("2.0.0", 2)
 	agents[0].breaks(brokeEngine)
+	// Máy vừa được phép nạp đúng lúc bấm Bỏ (ca 57): chưa báo gì, mà vẫn phải rời bản đó.
+	late := l.contentAgents(l.trialGroup, 1)[0]
+	permitted := late.target().GetMark()
+	require.True(t, late.ask("2.0.0", permitted, run(1), false))
 	l.sweep()
 	actor := commandActor("administrator")
 	release := l.trial().GetReleaseId()
@@ -573,6 +596,9 @@ func TestDropContentTrial(t *testing.T) {
 		require.Greater(t, target.GetWithdrawals()[0].GetMark(), target.GetMark())
 	}
 	require.Equal(t, contract.ContentWithdrawn, agents[1].shown().GetState(), "tới khi Máy báo đã rời")
+	late.say(runs("2.0.0", permitted)) // Nạp xong sau lúc bỏ.
+	require.Equal(t, contract.ContentWithdrawn, late.shown().GetState())
+	require.Greater(t, late.target().GetWithdrawals()[0].GetMark(), permitted)
 	audits := l.contentAudits(actor)
 	require.Equal(t, contract.ContentDropAction, audits[len(audits)-1].Action)
 	require.Contains(t, audits[len(audits)-1].Details, "Bắt nhầm")

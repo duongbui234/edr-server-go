@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), làm theo mục 38: phần của ticket 16 đã có mã, phần của ticket 17 tới 19 chưa |
+| Trạng thái | Mục 1 tới 19, gói cập nhật: đã duyệt (tự duyệt, 30/12/2026), mã đang viết theo mục 17. Mục 20 tới 40, phát hành bộ nhận diện: đã duyệt (tự duyệt, 30/12/2026, sau bốn vòng review độc lập), làm theo mục 38: phần của ticket 16 tới 18 đã có mã, phần của ticket 19 chưa |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.42, mục 8.1, 9.5 bước 1–3 và 7, 9.6 bước 1–2 và 5, 11.6, 12.2. Mục 20 tới 40: v1.59, mục 9.6, 11.3, 12.2, 12.3, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md), [ADR 0018](../adr/0018-khoa-ky-goi-nam-ngoai-server.md), [ADR 0021](../adr/0021-dinh-dang-goi-va-thuat-toan-ky.md), [ADR 0023](../adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md), [kế hoạch, quyết định Q1–Q39 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -47,6 +47,8 @@
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi gộp ticket 12 vào ticket 16): hai luật đếm lần chết chạy cùng nhau. (1) Mốc chờ trước khi khởi động lại để nâng cấp Agent đổi từ "R nạp đủ 1 phút" thành "R chưa tin được phải chạy yên đủ 10 phút, bằng thời gian chạy thử", vì mốc cũ để bộ nhận diện chết sau hai phút làm bản Agent mới bị ghi là hỏng. Sửa theo: mục 24.4, 36 (ca 94), 37, [06.21 mục 8.3](21-nang-cap-agent.md#83-tải-và-cài). (2) Nói rõ Agent tự khởi động lại để nâng cấp là dừng sạch. Sửa theo: mục 24.4. (3) Thêm ca 140. Sửa theo: mục 36. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 17 của Phase 6): nhóm thử, đồng hồ thử và tự ra mọi Máy đã có mã. (1) Câu "chưa ổn" bọc trong `COALESCE(…, true)`: thiếu một mốc để so thì Máy là chưa ổn, không rơi ra ngoài phép đếm. Sửa theo: mục 26.4. (2) Trước ticket 18, lượt quét chỉ làm theo kết luận `release`; mọi lý do giữ đều để bản đứng chờ. Trang nói "không tự ra được" khi có Máy nạp lỗi hay quá 10 tệp bị cách ly, chưa hứa giờ giữ lại và chưa có nhãn "nhóm thử" ở trang Nhóm, con số "N Máy" ở hộp Phát hành, hai bộ lọc chưa ổn ở danh sách Máy hay số đo `content_held`. Sửa theo: không. Chưa sửa theo: mục 25.2, 33, 35 (ticket 18). (3) Hai nút phát hành của Console gửi tới `/content-releases` và `/content-releases/release-now`, không đúng tuyến của mục 25.3, nên bấm không được; đã sửa mã theo tài liệu. Sửa theo: không cần.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): giữ lại, Cho đi tiếp, Bỏ, hai loại cảnh báo và lượt dọn đã có mã. Không bảng nào đổi. (1) `ContentRollout` thêm `trial_group_machines` cho câu "Vào nhóm thử CNTT, 10 Máy"; `ContentRelease` thêm `hold_due_at`, vì trang không tự tính được hạn giữ lại: Cho đi tiếp và lần dịch vụ chạy lại dời mốc. Sửa theo: mục 25.2, 33. (2) `ContentLoad` thêm `unsure_reason` và `reported_at`; dòng chưa ổn luôn có `state` là `silent`. Sửa theo: mục 25.2. (3) `quarantined_files` là số hiện tại, kể cả phần đã cho qua, chỉ có ở bản đang thử, không dừng lại lúc giữ; số đã làm bản bị giữ là `unreviewed_files`. Sửa theo: mục 25.2. (4) Trang không ghi giờ ở câu "Vừa nối lại": `reported_at` là giờ của `Status` gần nhất, không phải giờ nối lại. Sửa theo: mục 33. (5) Máy đang bị giữ lại vẫn được đếm đủ ở dòng của bản thử (số Máy, đã nạp, lỗi, không thử lại), dù server không giao bản đó thêm cho ai. Sửa theo: không cần. (6) Cho đi tiếp một bản mà gói đã rời kho thì được; không Máy nào nhận thêm, và 24 giờ sau bản bị giữ lại nếu gói vẫn thiếu. Sửa theo: không cần. Phần "Chưa sửa theo" của dòng ticket 17 (mục 25.2, 33, 35) đã giải quyết.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -2035,6 +2037,11 @@ service AgentContentService {
   // Nhóm thử và thời gian thử cho lần phát hành kế tiếp; bản đang thử giữ nguyên nhóm và số giờ lúc bấm (mục 27.1). Lỗi:
   // INVALID_ARGUMENT khi chọn nhóm gốc hoặc giờ ngoài 1–72, NOT_FOUND khi không có nhóm.
   rpc SetContentTrial(SetContentTrialRequest) returns (SetContentTrialResponse);
+  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
+  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
+  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
+  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
+  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
 }
 
 message SetContentTrialRequest {
@@ -2045,6 +2052,30 @@ message SetContentTrialRequest {
 }
 
 message SetContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message ContinueContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang bị giữ lại.
+  int64 revision = 3; // Như trên.
+  uint32 failures_seen = 4; // ContentRelease.unreviewed_failures đang xem.
+  uint32 files_seen = 5; // ContentRelease.unreviewed_files đang xem.
+  uint32 lost_seen = 6; // ContentRelease.unreviewed_lost đang xem.
+}
+
+message ContinueContentTrialResponse {
+  ContentRollout rollout = 1; // Tình hình mới.
+}
+
+message DropContentTrialRequest {
+  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
+  string release_id = 2; // Bản đang thử, kể cả đang bị giữ hoặc tạm dừng.
+  int64 revision = 3; // Như trên.
+  string reason = 4; // Không bắt buộc, tối đa 500 ký tự.
+}
+
+message DropContentTrialResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
 
@@ -2072,6 +2103,7 @@ message ContentRollout {
   string newest_version = 7; // Phiên bản cao nhất còn dùng được; rỗng khi chưa nhập lần nào.
   google.protobuf.Timestamp newest_imported_at = 8; // Lần nhập gần nhất làm phiên bản đó cao lên; vắng khi chưa nhập lần nào.
   bool import_overdue = 9; // Đã quá 7 ngày kể từ mốc trên.
+  uint32 trial_group_machines = 10; // Số Máy của nhóm thử đã chọn, gồm cả nhóm con; 0 khi chưa chọn.
 }
 
 // Một lần phát hành.
@@ -2100,7 +2132,7 @@ message ContentRelease {
   uint32 loaded = 22; // Trong đó đã báo đang chạy.
   uint32 failed = 23; // Trong đó báo không nạp được.
   uint32 silent = 24; // Trong đó chưa ổn (mục 26.4), kể cả Máy đã gỡ, cài lại hay rời nhóm thử, trừ Máy đã có người cho qua.
-  uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử, tính tới khi giữ lại; dừng đếm ở 1.000.
+  uint32 quarantined_files = 25; // Tệp bị cách ly trên Máy thử trong lúc thử, kể cả phần đã cho qua; chỉ có ở bản đang thử; dừng đếm ở 1.000.
   // Đủ giờ thử mà chưa ra thì đang chờ gì: machines (chưa đủ Máy thử ổn) hoặc package (gói không còn trong kho). Rỗng khi chưa đủ
   // giờ, hoặc không đang thử.
   string waiting_for = 26;
@@ -2109,6 +2141,7 @@ message ContentRelease {
   string ended_note = 29; // Lời người bấm Bỏ hoặc Quay lại để lại khi kết thúc bản này; rỗng khi không ghi.
   uint32 not_retrying = 30; // Trong failed: số Máy có lý do crash hoặc no_answer. Chúng không thử lại bản này dù có người bấm Cho đi tiếp.
   uint32 unreviewed_lost = 31; // Số Máy thử chưa ổn đã gỡ, cài lại hay rời nhóm mà chưa ai cho qua, từ cùng câu với hai số trên. Gửi lại nguyên ở Cho đi tiếp.
+  google.protobuf.Timestamp hold_due_at = 32; // Qua giờ này mà vẫn chưa nạp hay chưa ổn thì bản đang thử bị giữ lại; vắng khi đã bị giữ, đang tạm dừng hay không thử.
 }
 
 message GetContentRolloutRequest {
@@ -2156,6 +2189,9 @@ message ContentLoad {
   uint32 quarantined_files = 8; // Tệp của Máy này đã tính vào giới hạn 10 tệp: số lớn hơn giữa sự kiện nhận được và số Agent tự đếm.
   bool gone = 9; // Bản cài này đã gỡ, đã được cài lại, hoặc đã rời nhóm thử.
   uint32 crashes = 10; // ContentStatus.crashes khi Máy đang chạy đúng bản này; 0 khi đang chạy bản khác. Lớn hơn 0 thì trang ghi "vừa chết đột ngột".
+  // Vì sao Máy thử này chưa ổn (mục 26.4): silent, crashed, not_running, reconnected hoặc just_allowed; rỗng khi state khác silent.
+  string unsure_reason = 11;
+  google.protobuf.Timestamp reported_at = 12; // Giờ nhận của Status gần nhất; chỉ điền cùng unsure_reason, vắng khi Máy chưa từng báo.
 }
 
 message StartContentReleaseRequest {
@@ -2182,7 +2218,7 @@ message ReleaseContentNowResponse {
 }
 ```
 
-Phần chưa làm. Chép lên khối trên khi ticket làm tới: `ContinueContentTrial` và `DropContentTrial` ở ticket 18; `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
+Phần chưa làm. Chép lên khối trên khi ticket làm tới: `PauseContentRelease`, `ResumeContentRelease` và `ReturnToPreviousContent` ở ticket 19.
 
 ```proto
 // Thêm vào service AgentContentService:
@@ -2190,11 +2226,6 @@ Phần chưa làm. Chép lên khối trên khi ticket làm tới: `ContinueConte
   rpc PauseContentRelease(PauseContentReleaseRequest) returns (PauseContentReleaseResponse);
   // Nút Chạy tiếp, sau khi tạm dừng. Bản đang thử mà bị giữ lại thì chỉ Cho đi tiếp mới gỡ được. Lỗi: FAILED_PRECONDITION (RELEASE_ENDED).
   rpc ResumeContentRelease(ResumeContentReleaseRequest) returns (ResumeContentReleaseResponse);
-  // Nút Cho đi tiếp, sau khi bản đang thử bị giữ lại. ROLLOUT_CHANGED cả khi có lỗi hay nhiều tệp cách ly hơn lúc người bấm xem.
-  // Bản không bị giữ thì FAILED_PRECONDITION (RELEASE_ENDED).
-  rpc ContinueContentTrial(ContinueContentTrialRequest) returns (ContinueContentTrialResponse);
-  // Nút Bỏ bản này: chỉ với bản đang thử. Bản bị đánh dấu lỗi, Máy đã nạp quay về bản đang phát hành.
-  rpc DropContentTrial(DropContentTrialRequest) returns (DropContentTrialResponse);
   // Nút Quay lại bản trước. Lỗi: FAILED_PRECONDITION (NO_PREVIOUS_CONTENT, CONTENT_UNAVAILABLE).
   rpc ReturnToPreviousContent(ReturnToPreviousContentRequest) returns (ReturnToPreviousContentResponse);
 
@@ -2216,30 +2247,6 @@ message ResumeContentReleaseRequest {
 }
 
 message ResumeContentReleaseResponse {
-  ContentRollout rollout = 1; // Tình hình mới.
-}
-
-message ContinueContentTrialRequest {
-  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
-  string release_id = 2; // Bản đang bị giữ lại.
-  int64 revision = 3; // Như trên.
-  uint32 failures_seen = 4; // ContentRelease.unreviewed_failures đang xem.
-  uint32 files_seen = 5; // ContentRelease.unreviewed_files đang xem.
-  uint32 lost_seen = 6; // ContentRelease.unreviewed_lost đang xem.
-}
-
-message ContinueContentTrialResponse {
-  ContentRollout rollout = 1; // Tình hình mới.
-}
-
-message DropContentTrialRequest {
-  AdminActor actor = 1; // Administrator có phạm vi toàn bộ.
-  string release_id = 2; // Bản đang thử, kể cả đang bị giữ hoặc tạm dừng.
-  int64 revision = 3; // Như trên.
-  string reason = 4; // Không bắt buộc, tối đa 500 ký tự.
-}
-
-message DropContentTrialResponse {
   ContentRollout rollout = 1; // Tình hình mới.
 }
 
@@ -3314,7 +3321,7 @@ Các hộp xác nhận:
 - **Quay lại bản trước:** nút tắt khi không còn bản trước, kèm lý do ở mục 27.2: "Chưa có bản trước. Muốn chặn Máy chưa nhận thì bấm Tạm dừng". Hộp có ô lý do, và "Mọi Máy về `2026.107.1`. Tệp đã bị cách ly nhầm **không** tự trở về: mở từng Máy để khôi phục." Kèm hai đường dẫn: **Máy có tệp bị cách ly trong lúc thử**, và trang Sự kiện đã lọc hoạt động cách ly từ lúc bản này ra mọi Máy. Không có trang danh sách cách ly cho cả tổ chức, nên phải dẫn tới hai chỗ này.
 - **Bản từng bị đánh dấu lỗi:** "`2026.112.1` từng bị đánh dấu lỗi lúc 14:05 14/01: bắt nhầm phần mềm kế toán. Vẫn phát hành?"
 
-**Mở một dòng** thì có lịch sử các lần phát hành và danh sách Máy lọc theo: đã nạp, lỗi, chưa ổn, chưa ổn mà đã gỡ hoặc rời nhóm, đang nạp, có tệp bị cách ly. Dòng lỗi có lý do và lời của Agent. Dòng chưa ổn nói vì sao: "Không báo về từ 13:40", "Vừa nối lại lúc 13:40, chờ báo đều 10 phút", "Vừa được phép nạp", "Chưa chạy được bản này", hoặc, khi `crashes` lớn hơn 0, "Vừa chết đột ngột 1 lần khi chạy bản này, chờ chạy yên đủ 8 giờ". Cuối danh sách: "và 3 Máy ngoài phạm vi của bạn". Mọi con số ở đây đếm được từ câu lệnh, không lấy từ độ dài của trang đang hiện.
+**Mở một dòng** thì có lịch sử các lần phát hành và danh sách Máy lọc theo: đã nạp, lỗi, chưa ổn, chưa ổn mà đã gỡ hoặc rời nhóm, đang nạp, có tệp bị cách ly. Dòng lỗi có lý do và lời của Agent. Dòng chưa ổn nói vì sao: "Không báo về từ 13:40", "Vừa nối lại, chờ báo đều 10 phút", "Vừa được phép nạp", "Chưa chạy được bản này", hoặc, khi `crashes` lớn hơn 0, "Vừa chết đột ngột 1 lần khi chạy bản này, chờ chạy yên đủ 8 giờ". Cuối danh sách: "và 3 Máy ngoài phạm vi của bạn". Mọi con số ở đây đếm được từ câu lệnh, không lấy từ độ dài của trang đang hiện.
 
 | `failure` | Chữ trên trang |
 | --- | --- |

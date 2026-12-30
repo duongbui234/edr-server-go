@@ -3930,6 +3930,100 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/continue:
+    post:
+      summary: Cho bản đang thử bị giữ lại đi tiếp
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 26.5. Ba số là thứ người bấm đang thấy; tình hình xấu hơn thì trả ROLLOUT_CHANGED. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: continueContentTrial
+      x-internal-rpc: ContinueContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id của bản đang thử.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, failures_seen, files_seen, lost_seen]
+              additionalProperties: false
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                failures_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_failures đang hiện.}
+                files_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_files đang hiện.}
+                lost_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_lost đang hiện.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/drop:
+    post:
+      summary: Bỏ bản đang thử
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 27.1. Bản bị đánh dấu lỗi và Máy đã nạp nhận lệnh rút. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: dropContentTrial
+      x-internal-rpc: DropContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id của bản đang thử.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                reason: {type: string, maxLength: 500, description: Lời để lại, một dòng.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /packages/{package_id}:
     delete:
       summary: Xoá một gói khỏi kho
