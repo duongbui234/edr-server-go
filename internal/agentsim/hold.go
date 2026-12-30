@@ -93,26 +93,26 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 	taken := context.Cause(holdCtx) // Vì sao tự dừng; nil khi hold dừng vì lỗi của phiên.
 	stop(nil)
 	watching.Wait()
-	if err == nil && ctx.Err() == nil {
-		return taken
+	if ctx.Err() == nil {
+		if err == nil {
+			return taken
+		}
+		// Bản cài vừa bị đổi thì phiên cũ có thể hỏng trước nhịp xem kế tiếp: hàng đợi của nó đã bị xoá, hay server đã thu
+		// hồi chứng chỉ cũ. Trả lỗi đó thì người vận hành đi tìm một hỏng hóc không có thật.
+		if changed, readErr := st.installChange(ctx, id.AgentID); readErr == nil && changed != nil {
+			return changed
+		}
 	}
 	// Bên chạy lệnh và bên theo dõi đã thoát: từ đây không ai ghi vào phần sắp bị dọn.
 	return rememberEnd(ctx, st, id.AgentID, err)
 }
 
-// watchInstall chờ tới khi tiến trình khác đổi bản cài mà Hold đang dùng. Trả ErrUninstalling hoặc
-// errReenrolledElsewhere; nil khi ctx bị huỷ. Lỗi đọc tệp thì nhịp sau đọc lại: vòng gửi gặp cùng lỗi và báo nó.
+// watchInstall chờ tới khi tiến trình khác đổi bản cài mà Hold đang dùng. Trả lý do như installChange; nil khi ctx bị huỷ.
+// Lỗi đọc tệp thì nhịp sau đọc lại: vòng gửi gặp cùng lỗi và báo nó.
 func (s *State) watchInstall(ctx context.Context, clock Clock, agentID string) error {
 	for ctx.Err() == nil {
-		var uninstalling, same bool
-		err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uninstall), EXISTS (SELECT 1 FROM identity WHERE id = ? AND agent_id = ?)`,
-			currentInstall, agentID).Scan(&uninstalling, &same)
-		switch {
-		case err != nil:
-		case uninstalling:
-			return ErrUninstalling
-		case !same:
-			return errReenrolledElsewhere
+		if changed, err := s.installChange(ctx, agentID); err == nil && changed != nil {
+			return changed
 		}
 		select {
 		case <-ctx.Done():
@@ -120,6 +120,25 @@ func (s *State) watchInstall(ctx context.Context, clock Clock, agentID string) e
 		}
 	}
 	return nil
+}
+
+// installChange xem agentID, bản cài mà Hold đang dùng, còn là bản cài của Máy không.
+//
+// Trả changed là ErrUninstalling khi Máy đang gỡ Agent, errReenrolledElsewhere khi Máy đã đăng ký lại, nil khi chưa có gì
+// đổi; err là lỗi đọc tệp trạng thái, khi đó changed không nói lên điều gì.
+func (s *State) installChange(ctx context.Context, agentID string) (changed, err error) {
+	var uninstalling, same bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uninstall), EXISTS (SELECT 1 FROM identity WHERE id = ? AND agent_id = ?)`,
+		currentInstall, agentID).Scan(&uninstalling, &same); err != nil {
+		return nil, fmt.Errorf("đọc bản cài đang dùng: %w", err)
+	}
+	switch {
+	case uninstalling:
+		return ErrUninstalling, nil
+	case !same:
+		return errReenrolledElsewhere, nil
+	}
+	return nil, nil
 }
 
 // holdSession ghi rằng có một Hold đang dùng tệp trạng thái, cho lệnh uninstall biết mà chờ.
