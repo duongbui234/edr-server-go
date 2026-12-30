@@ -52,7 +52,7 @@ func listSource(section, alias string) policySource {
 	}
 }
 
-// sendSources là mọi mục server gửi xuống Agent: bốn mục trên và phiên bản Agent đích.
+// sendSources là mọi mục server gửi xuống Agent: bốn mục trên, phiên bản Agent đích và bộ nhận diện mã độc.
 var sendSources = append(slices.Clone(policySources), policySource{
 	// Nội dung khác nhau theo từng bản cài, ghép bởi agentVersionJoin; a cần thêm enrolled_at, group_changed_at.
 	section: contract.PolicySectionAgentVersion, alias: "version",
@@ -60,6 +60,12 @@ var sendSources = append(slices.Clone(policySources), policySource{
 	// Agent khai mục này mà bản đang chạy không phải ba số thì không so được, nên không gửi (06.21 mục 4.3).
 	digest:    `CASE WHEN a.agent_version ~ ` + versionPattern + ` THEN sha256(vw.content) END`,
 	changedAt: `NULL::timestamptz`, overLimit: `false`, content: `vw.content`,
+}, policySource{
+	// Do việc phát hành quyết, không đặt trong policy của nhóm. Luôn có nội dung: không có bản nào để giao thì vẫn gửi các lệnh rút.
+	section: contract.PolicySectionContent, alias: "content",
+	join:      contentTargetJoin,
+	digest:    `sha256(cwant.content)`,
+	changedAt: `NULL::timestamptz`, overLimit: `false`, content: `cwant.content`,
 })
 
 // eachSource ghép một mảnh SQL của từng mục tính trạng thái, cách nhau bằng sep.

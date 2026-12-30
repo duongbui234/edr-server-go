@@ -75,11 +75,17 @@ type ServerOptions struct {
 	// UpgradeMetrics đếm kết quả nâng cấp Agent và báo cáo nâng cấp sai khuôn; lab dựng gRPC riêng có thể để nil.
 	UpgradeMetrics *UpgradeMetrics
 	// PackageUses cho biết phiên bản nào trong kho gói đang được dùng, nên không xoá được (06.20 mục 8.2).
-	// nil là đọc phiên bản đang làm đích của các nhóm (06.21 mục 6.4). Test của phép đua truyền hàm riêng.
+	// nil là đọc phiên bản đang làm đích của các nhóm (06.21 mục 6.4) và bộ nhận diện đang thử, đang phát hành hay đang giữ
+	// để quay lại (06.20 mục 29). Test của phép đua truyền hàm riêng.
 	PackageUses PackageUses
 	// UpgradeJitter là khoảng chờ ngẫu nhiên ghi vào nội dung phiên bản đích (06.21 mục 17); 0 là Agent tải ngay. Phải
 	// bằng giá trị đã đưa cho RepairGroupTree, nếu không thì mỗi lần sửa cây lại đổi nội dung của mọi nhóm.
 	UpgradeJitter time.Duration
+	// ContentJitter là khoảng chờ ngẫu nhiên ghi vào nội dung mỗi lần phát hành bộ nhận diện (06.20 mục 35); 0 là Agent tải
+	// ngay. Đổi thì chỉ các lần phát hành sau dùng giá trị mới.
+	ContentJitter time.Duration
+	// ContentMetrics đếm lần xin nạp bị từ chối và phần Status bất thường của bộ nhận diện; lab dựng gRPC riêng có thể để nil.
+	ContentMetrics *ContentMetrics
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -101,7 +107,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		opts.LostAfter = 30 * 24 * time.Hour
 	}
 	if opts.PackageUses == nil {
-		opts.PackageUses = targetPackageUses
+		opts.PackageUses = packageUsesNow
 	}
 	if opts.Audit == nil {
 		// Lab tích hợp dựng gRPC riêng bằng logger, ngoài khung chạy app.
@@ -168,6 +174,12 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.PackageCatalogService_RetirePackage_FullMethodName:                   {mtls.UpdateService},
 		amv1.AgentUpgradeService_ReportUpgrade_FullMethodName:                     {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được báo tiến độ (06.21 mục 12.3).
 		amv1.AgentUpgradeService_ListAgentVersions_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentContentService_RequestContentLoad_FullMethodName:                {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được xin nạp (06.20 mục 26.1).
+		amv1.AgentContentService_GetContentRollout_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentContentService_ListContentReleases_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentContentService_ListContentLoads_FullMethodName:                  {mtls.APIGateway},
+		amv1.AgentContentService_StartContentRelease_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentContentService_ReleaseContentNow_FullMethodName:                 {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -206,6 +218,13 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		jitter:    opts.UpgradeJitter, // Lưu, quay về và dời nhóm ghi lại phiên bản đích.
 	})
 	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{db: db, log: opts.Log, metrics: opts.UpgradeMetrics})
+	amv1.RegisterAgentContentServiceServer(srv, &contentService{
+		db: db, audit: opts.Audit, // Mỗi lần phát hành và kiểm toán của nó nằm trong một giao dịch.
+		log:     opts.Log,           // Chi tiết lỗi kho chỉ nằm ở đây.
+		notices: opts.PolicyNotices, // Gợi ý "policy đổi" sau commit.
+		metrics: opts.ContentMetrics,
+		jitter:  opts.ContentJitter,
+	})
 	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
 	amv1.RegisterPackageCatalogServiceServer(srv, &catalogService{db: db, log: opts.Log, uses: opts.PackageUses})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{

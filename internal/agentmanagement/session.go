@@ -236,5 +236,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		PolicyWaiting: policyDue,
 		// Gateway chép vào HelloResult. Bản cũ không có trường này, nên Agent không hỏi và không nâng cấp.
 		AcceptsUpgradeReport: true,
+		// Như trên, cho việc xin nạp bộ nhận diện: vắng thì Agent không hỏi và giữ nguyên bản đang chạy.
+		AcceptsContentLoad: true,
 	}, nil
 }

@@ -78,7 +78,7 @@ func TestStatusConsumerAppliesStatus(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, invalid, slog.New(slog.DiscardHandler))
+		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, invalid, nil, slog.New(slog.DiscardHandler))
 	}()
 	t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 
@@ -268,7 +268,7 @@ func TestAgentStageGauges(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, nil, slog.New(slog.DiscardHandler))
+		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
 	}()
 	t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 

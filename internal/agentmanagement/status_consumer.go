@@ -70,10 +70,12 @@ func NewStatusRecordErrors() *prometheus.CounterVec {
 //     hạn thử lại; nil thì không đếm.
 //   - invalid:  đếm tin bị bỏ theo mã lỗi (NewStatusRecordErrors); nil thì
 //     không đếm.
+//   - content:  đếm phần bộ nhận diện bất thường trong Status; nil thì không
+//     đếm.
 //   - log:      logger của tiến trình.
 //
 // Hàm chạy đến khi ctx huỷ; phía gọi đóng client sau khi chờ worker.
-func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now func() time.Time, rejected, skipped prometheus.Counter, invalid *prometheus.CounterVec, log *slog.Logger) {
+func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now func() time.Time, rejected, skipped prometheus.Counter, invalid *prometheus.CounterVec, content *ContentMetrics, log *slog.Logger) {
 	for ctx.Err() == nil {
 		fetches := client.PollRecords(ctx, 64)
 		for _, fetchErr := range fetches.Errors() {
@@ -88,7 +90,7 @@ func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now 
 			case agentpresencecontract.KindPhase1Presence, agentpresencecontract.KindPresence:
 				code, detail = applyPresenceRecord(ctx, db, now, rejected, skipped, record, log)
 			case agentpresencecontract.KindStatus:
-				code, detail = applyStatusRecord(ctx, db, skipped, record, log)
+				code, detail = applyStatusRecord(ctx, db, skipped, content, record, log)
 			}
 			if ctx.Err() != nil {
 				// Dừng mà không đánh dấu offset: lần chạy sau đọc lại tin
@@ -162,7 +164,7 @@ func applyPresenceRecord(ctx context.Context, db *sql.DB, now func() time.Time, 
 // hàng đợi đã nghỉ, số đã áp) hoặc đã bỏ sau lỗi dữ liệu (đếm skipped), kể
 // cả khi ctx bị huỷ giữa chừng. Trả INVALID_PAYLOAD hoặc INVALID_KEY kèm lý
 // do khi tin sai dạng.
-func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Counter, record *kgo.Record, log *slog.Logger) (string, error) {
+func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Counter, content *ContentMetrics, record *kgo.Record, log *slog.Logger) (string, error) {
 	status := &amv1.AgentStatus{}
 	err := proto.Unmarshal(record.Value, status)
 	if err == nil {
@@ -177,7 +179,7 @@ func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Count
 		return agentpresencecontract.ErrorInvalidKey, errors.New("key khác agent_id")
 	}
 	err = applyWithRetry(ctx, func() error {
-		err := applyStatus(ctx, db, status)
+		err := applyStatus(ctx, db, status, content)
 		if err != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "lưu Status của Agent", "offset", record.Offset, "err", err)
 		}
@@ -348,10 +350,11 @@ func applyConnectionIP(ctx context.Context, tx *sql.Tx, gatewayID, agentID strin
 //   - ctx:    huỷ thì rollback.
 //   - db:     PostgreSQL của Agent Management.
 //   - status: Status đã qua ValidateStatus.
+//   - content: đếm phần bất thường của bộ nhận diện trong Status; nil thì không đếm.
 //
 // Trả lỗi giao dịch để thử lại đúng offset; lỗi dữ liệu PostgreSQL (lớp 22,
 // 23) là vĩnh viễn và phía gọi bỏ tin.
-func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) error {
+func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus, content *ContentMetrics) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -415,7 +418,15 @@ func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) erro
 			return fmt.Errorf("đổi tên Máy: %w", err)
 		}
 	}
-	return tx.Commit()
+	ignored, err := applyContentStatus(ctx, tx, agentID, status.GetStatus().GetContent(), time.UnixMilli(status.GetReceivedAtUnixMs()))
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	content.ignore(ignored...) // Sau commit: Status phải áp lại thì chưa đếm.
+	return nil
 }
 
 // clampInt64 đổi số đếm uint64 của Agent sang bigint của PostgreSQL; số vượt

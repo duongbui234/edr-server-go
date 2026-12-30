@@ -54,9 +54,9 @@ const machineConnectionJoin = `
 	) AS state`
 
 // machineColumns là các trường công khai chung, theo thứ tự scanMachine đọc. Câu
-// dùng nó phải nối cả machineConnectionJoin, machinePolicyJoin và upgradeStateJoin.
+// dùng nó phải nối cả machineConnectionJoin, machinePolicyJoin, upgradeStateJoin và contentMachineJoin.
 const machineColumns = `m.machine_id, m.identity_status, a.hostname, a.group_id, a.agent_id, a.agent_version,
-	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow, ` + machineUpgradeColumns
+	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow, ` + machineUpgradeColumns + `, ` + machineContentColumns
 
 // machineUpgradeColumns là việc nâng cấp của một Máy (06.21 mục 5.2), theo thứ tự machineUpgradeRow đọc. Trạng thái trên
 // trang suy ra từ nhiều thứ, còn dòng tiến độ vu chỉ nói về việc Agent làm. Vì vậy lý do, lời của Agent và giờ đổi chỉ
@@ -77,6 +77,7 @@ type machineFilter struct {
 	Policy     string // Trạng thái áp dụng policy, một trong contract.Policy*; rỗng là không lọc.
 	Slow       bool   // Chỉ Máy online quá 5 phút chưa áp policy mới.
 	Upgrade    string // Trạng thái nâng cấp, một trong contract.UpgradeStates; rỗng là không lọc.
+	Content    string // Trạng thái bộ nhận diện mã độc, một trong contract.ContentStates; rỗng là không lọc.
 }
 
 // currentInstallation chọn Agent hiện hành a của mỗi Máy, nhiều nhất một dòng một Máy nhờ chỉ mục
@@ -126,8 +127,8 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 // trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
 // Mặc định chỉ có Máy đang quản lý. lifecycle là ended, unenrolled hoặc uninstalled thì
 // trả các Máy đã kết thúc, mỗi Máy một dòng của bản cài mới nhất, với agent_id, connection
-// và policy_state rỗng, không có upgrade: Máy không còn Agent hiện hành. Lọc kèm kết nối,
-// policy hoặc trạng thái nâng cấp thì không có Máy nào (LLD 9.7 mục 7, 8.4).
+// và policy_state rỗng, không có upgrade hay content: Máy không còn Agent hiện hành. Lọc kèm
+// kết nối, policy, trạng thái nâng cấp hoặc bộ nhận diện thì không có Máy nào (LLD 9.7 mục 7, 8.4).
 // Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
 	scope, event, err := authorizeCommand(ctx, req.GetActor(), commandReaders) // Cùng ba vai trò; cần event để ghi lần bị từ chối.
@@ -137,6 +138,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 	filter := machineFilter{
 		Q: strings.TrimSpace(req.GetQ()), Connection: req.GetConnection(), Lifecycle: req.GetLifecycle(),
 		Policy: req.GetPolicyState(), Slow: req.GetPolicySlow(), Upgrade: req.GetUpgradeState(),
+		Content: req.GetContentState(),
 	}
 	limit := req.GetLimit()
 	if limit == 0 {
@@ -186,7 +188,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 
 	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
-		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+`
+		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+contentMachineJoin+`
 		WHERE `+filter.installation()+`
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
 		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
@@ -196,11 +198,12 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		  AND ($11 = '' OR NOT $16 AND ps.policy_state = $11)
 		  AND (NOT $12 OR NOT $16 AND pl.policy_slow)
 		  AND ($17 = '' OR NOT $16 AND up.state = $17)
+		  AND ($18 = '' OR NOT $16 AND cstate.state = $18)
 		  AND ($13::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($13, $14))
 		ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id
 		LIMIT $15`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
 		scope.all, scope.groups, groupID, filter.Q, searchID,
-		filter.Connection, lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1, filter.ended(), filter.Upgrade)
+		filter.Connection, lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1, filter.ended(), filter.Upgrade, filter.Content)
 	if err != nil {
 		return nil, adminUnavailable()
 	}
@@ -240,6 +243,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 func clearLiveState(machine *am.Machine) {
 	machine.AgentId, machine.Connection, machine.PolicyState, machine.PolicySlow = "", "", "", false
 	machine.Upgrade = nil // Đích của nhóm không còn liên quan tới Máy này.
+	machine.Content = nil // Bản đang phát hành cũng vậy.
 }
 
 // GetMachine đọc chi tiết theo Machine ID trong req. Nhóm của Agent hiện
@@ -279,7 +283,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
-		) a ON true`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+`
+		) a ON true`+machineConnectionJoin+machinePolicyJoin+upgradeStateJoin+contentMachineJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
 		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -440,6 +444,9 @@ func validMachineFilter(filter machineFilter) bool {
 	if filter.Upgrade != "" && !slices.Contains(contract.UpgradeStates, filter.Upgrade) {
 		return false
 	}
+	if filter.Content != "" && !slices.Contains(contract.ContentStates, filter.Content) {
+		return false
+	}
 	switch filter.Lifecycle {
 	case "", "active", "lost", contract.LifecycleEnded, "unenrolled", "uninstalled", "replaced":
 		return true
@@ -454,15 +461,18 @@ func scanMachine(row interface{ Scan(...any) error }, extra ...any) (*am.Machine
 	var machine am.Machine
 	var lastSeen sql.NullTime
 	var upgrade machineUpgradeRow
+	var content machineContentRow
 	fields := []any{&machine.MachineId, &machine.IdentityStatus, &machine.Hostname, &machine.GroupId,
 		&machine.AgentId, &machine.AgentVersion, &machine.Connection, &machine.Lifecycle, &lastSeen,
 		&machine.PolicyState, &machine.PolicySlow}
 	fields = append(fields, upgrade.fields()...)
+	fields = append(fields, content.fields()...)
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return nil, err
 	}
 	machine.LastSeenAt = machineTimestamp(lastSeen)
 	machine.Upgrade = upgrade.proto()
+	machine.Content = content.proto()
 	return &machine, nil
 }
 
