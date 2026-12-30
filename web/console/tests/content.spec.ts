@@ -226,7 +226,7 @@ test("trang Máy: cột Bộ nhận diện, lọc theo trạng thái và mục t
   await page.goto("/machines?content_state=failed"); // Địa chỉ mang bộ lọc, để trang khác dẫn sang được.
   const region = page.getByRole("region", { name: "Danh sách Máy" });
   await expect(page.getByLabel("Bộ nhận diện", { exact: true })).toHaveValue("failed");
-  await expect(region.locator("tbody tr").locator("td:nth-child(8)")).toHaveText([
+  await expect(region.locator("tbody tr").locator("td:nth-child(9)")).toHaveText([
     "1.1.0Đang dùng bản đang phát hành", "1.0.0Không nạp được bản mới", "Agent chưa hỗ trợ",
   ]);
   expect(queries).toEqual(["?content_state=failed"]);
