@@ -24,16 +24,19 @@ const (
 	// một cửa sổ (LLD 9.3 mục 23.1). Mỗi báo cáo là một giao dịch PostgreSQL ở Agent
 	// Management; Agent bình thường chỉ báo khi policy đổi, nhiều nhất vài lần một phút.
 	policyReportLimit = 60
+	// upgradeReportLimit là số UpgradeReport tối đa Gateway chuyển từ một Agent trong một cửa sổ (06.21 mục 12.2). Mỗi báo
+	// cáo cũng là một giao dịch PostgreSQL. Agent đúng hợp đồng chỉ gửi vài báo cáo cho cả một lần nâng cấp.
+	upgradeReportLimit = 60
 )
 
-// acceptedResults là một lô, hoặc một báo cáo policy, đã nhận: lúc nhận và số bản ghi.
+// acceptedResults là một lô, hoặc một báo cáo policy hay nâng cấp, đã nhận: lúc nhận và số bản ghi.
 type acceptedResults struct {
 	at      time.Time
 	records int
 }
 
 // agentLimiter giữ một trần cho từng Agent trên bản Gateway này: kết quả lệnh, luồng
-// SCAN, hoặc báo cáo policy. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
+// SCAN, báo cáo policy hoặc báo cáo nâng cấp. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
 type agentLimiter struct {
 	// limit là số bản ghi mỗi Agent được nhận trong một cửa sổ.
 	limit int
@@ -61,6 +64,12 @@ func newScanLimiter(now func() time.Time) *agentLimiter {
 // newPolicyReportLimiter tạo trần báo cáo policy, mỗi báo cáo tính là một bản ghi.
 func newPolicyReportLimiter(now func() time.Time) *agentLimiter {
 	return &agentLimiter{limit: policyReportLimit, now: now, agents: make(map[string][]acceptedResults)}
+}
+
+// newUpgradeReportLimiter tạo trần báo cáo nâng cấp, mỗi báo cáo tính là một bản ghi. Tách khỏi trần báo cáo policy để
+// Agent gửi dồn loại này không làm mất loại kia.
+func newUpgradeReportLimiter(now func() time.Time) *agentLimiter {
+	return &agentLimiter{limit: upgradeReportLimit, now: now, agents: make(map[string][]acceptedResults)}
 }
 
 // take xin nhận một lô. Lô được tính ngay khi xin, để hai phiên của
