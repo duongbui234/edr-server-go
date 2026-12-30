@@ -12,7 +12,7 @@
 - [ ] Quan hệ với cảnh báo can thiệp đang có đúng như LLD đã chốt.
 - [ ] Lọc được trang Máy theo tình trạng này.
 
-**Thêm theo [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ), bản nháp, chưa duyệt.** Thứ tự làm ở mục 28. Đ14, Đ15, Đ17 đã chốt (người dùng, 30/12/2026, Q40–Q42). Còn một câu chờ người dùng: Máy chưa từng có bộ nhận diện thì sau bao lâu mới báo (mục 18.3). Câu đó chỉ chặn bước 4, và bước 4 còn đợi [ticket 16](16-phat-hanh-bo-nhan-dien.md).
+**Thêm theo [LLD 9.4](../../../docs/06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ), đã duyệt (tự duyệt, 30/12/2026).** Thứ tự làm ở mục 28. Bốn chỗ do người dùng quyết định (30/12/2026): Đ14, Đ15, Đ17 (Q40–Q42) và con số 4 giờ của Đ19 (Q43). Bước 4 đợi [ticket 16](16-phat-hanh-bo-nhan-dien.md).
 
 - [ ] 15 phút là tổng thời gian lớp bảo vệ không chạy, theo giờ của server. Bật liền đủ 5 phút mới tính lại từ đầu (mục 20, Đ15, Q42).
 - [ ] Agent khởi động lại mỗi 14 phút vẫn ra cảnh báo; khởi động lại mỗi ngày trong lúc vẫn tắt thì không có cảnh báo mới. `Status` không có trường này chỉ đổi trang sang "Chưa biết" (mục 19).
@@ -30,7 +30,7 @@
 - [ ] Cảnh báo riêng được gửi ngay, kể cả khi một cảnh báo chung còn đang đợi 90 giây (mục 22.4).
 - [ ] 200 Máy cùng tắt: bản tin đầu tiên và email có đủ 200 Máy. Bị giết rồi gửi lại không tăng số lần (mục 22.4).
 - [ ] Chưa phát hành bộ nhận diện nào thì `NO_CONTENT` không sinh cảnh báo. Máy đã từng bật rồi mất bộ nhận diện thì có, ở phút 15 (mục 20).
-- [ ] Bước 4: đã phát hành mà Máy nối mạng đủ 4 giờ vẫn chưa có bộ nhận diện thì có cảnh báo (mục 20, Đ19). Con số 4 giờ **chờ người dùng**.
+- [ ] Bước 4: đã phát hành mà Máy nối mạng đủ 4 giờ vẫn chưa có bộ nhận diện thì có cảnh báo (mục 18.3, 20, Đ19, Q43).
 - [ ] Cảnh báo ghi trạng thái, lý do và số phút, không chép lời của Agent. Máy đã im lặng thì không nêu số phút (mục 22.2). Trang Cảnh báo có nhãn cho `edr.protection_burst`.
 - [ ] `command restored` quên các đợt chưa cảnh báo của bản sao, trong cùng giao dịch với các việc đang có của lệnh (mục 20, ca 53).
 - [ ] Một `Status` có phần bảo vệ sai dạng vẫn cập nhật được tên Máy và số đo hàng đợi (mục 21.3).

@@ -1,6 +1,6 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: **bản nháp**, đã sửa theo review vòng 3, một điểm chờ người dùng (mục 18.3), chưa duyệt, chưa có mã. HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). Mục 18 tới 29, tình trạng lớp bảo vệ của Phase 6: đã duyệt (tự duyệt, 30/12/2026, sau ba vòng review độc lập), chưa có mã, làm theo mục 28. HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -21,6 +21,8 @@
 **Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: sửa theo **review vòng 3**. Không có quyết định mới của người dùng; các số dưới đây là đề xuất của người viết, chưa chốt. (1) `Status` cũ còn trong hàng đợi không còn thành báo động giả: quãng mất kết nối chỉ được cộng khi phiên sau nói tắt đủ 45 giây, nên cảnh báo sau khi nối lại muộn hơn 45 tới 105 giây; Agent giữ nhiều nhất một `Status` chưa được Ack. Sửa theo: mục 18.2 (Đ21), 20, 21.1, 21.3, 25. (2) Máy được chép vào cảnh báo chung vẫn đếm theo giờ của chính nó, nên không hút Máy lẻ vào đợt cũ (Đ18). Máy vừa nối lại mà chưa chắc thì chưa được đếm. Sửa theo: mục 18.2, 22.1, 22.2. (3) `Status` giữ chỗ ở phiên cũ mà lên bus ở phiên mới được coi là một phiên riêng. Sửa theo: mục 20. (4) `command restored` quên các đợt chưa cảnh báo của bản sao; câu "không cần thêm việc gì vào `command restored`" của bản trước là sai. Sửa theo: mục 19, 20, 25.1. (5) Cảnh báo về Máy đã im lặng không nêu số phút. Sửa theo: mục 20.1, 22.2, 23. (6) Máy ngủ thì Agent xử như dừng, thức dậy xử như khởi động (Đ22). Sửa theo: mục 18.2, 21.1, 25.1. Sửa theo, cho cả sáu: mục 27 (ca 4, 11, 33, 37, 39, và 48–54 mới), 28, 29, ticket 20 và 35 của Phase 6. Mục 18.3 giữ nguyên, còn chờ người dùng. Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt; trong đó mục 10.3 của [LLD 9.3](09-03-gui-xuong-agent.md) chưa có việc mới của `command restored`.
 
 **Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: đổi một câu lệnh theo 06.20, sau review vòng 2 của phần bộ nhận diện. Câu hỏi "server có bản nào để giao cho Máy này không" xét gói có trong danh mục, không xét nội dung có rỗng không: từ nay nội dung luôn kèm danh sách bản đang bị rút, nên không có bản nào để giao thì nó vẫn khác rỗng. Ý nghĩa của câu này không đổi. Sửa theo: mục 20. Chưa sửa theo: như dòng trên.
+
+**Thay đổi 30/12/2026** Tình trạng lớp bảo vệ: duyệt mục 18 tới 29; ticket 15 của Phase 6. Chưa có mã. (1) **Đã chốt** (người dùng, 30/12/2026, Q43): Máy nối với server đủ 4 giờ mà chưa có bộ nhận diện nào thì cảnh báo; bỏ hai phương án kia. Câu lệnh không đổi. Sửa theo: mục 18.1, 18.2 (Đ19), 18.3, 27 (ca 44), 28 (bước 4, việc mở 9), 29. (2) **Đã chốt** (tự duyệt, 30/12/2026): Đ13, Đ16, Đ18 tới Đ22 theo đề xuất. Review vòng 3 không còn lỗi mất dữ liệu, sai quyền hay kẹt; phần sửa theo vòng đó và câu lệnh đổi ở dòng trên không có vòng review riêng, chỉ được kiểm bằng mô hình và SQL. Sửa theo: Trạng thái, mục 18, 18.2. (3) Quãng "đang dừng" của Agent tính từ dấu dừng ở 06.20, không phải sổ chạy thử của 06.21, vì từ review vòng 4 của 06.20 hai bên giữ hai sổ. Sửa theo: mục 21.1. (4) Các dòng trên ghi "Chưa sửa theo: các tài liệu ở mục 28, chờ duyệt", gồm mục 10.3 của LLD 9.3: đã sửa. Sửa theo: 04.3 v1.59, 06.1, LLD 9.3, `GLOSSARY.md`, [danh mục LLD](README.md), ticket 15, 20, 25, 26, 35. Chưa sửa theo: các chỗ "cùng mã" ở mục 28, làm ở ticket 20; cột "Ghi ở" của kế hoạch, sửa lúc gộp vào `phase6/dot-1`.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1111,7 +1113,7 @@ Lần đó chưa chạy được phần cộng dồn, kiểm đường dẫn, Ag
 
 # Phần hai · Tình trạng lớp bảo vệ
 
-Mục 18 tới 29 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md) của Phase 6. **Trạng thái: bản nháp, đã sửa theo ba vòng review, chưa duyệt, chưa có mã.** Một câu ở mục 18.3 đang chờ người dùng. Mục 1 tới 17 không đổi.
+Mục 18 tới 29 là phần hai của LLD này, viết cho [ticket 15](../../.scratch/phase-6-cap-nhat-bao-cao/issues/15-lld-bo-nhan-dien-va-lop-bao-ve.md) của Phase 6. **Trạng thái: đã duyệt (tự duyệt, 30/12/2026, sau ba vòng review độc lập), chưa có mã; làm theo mục 28.** Mục 1 tới 17 không đổi.
 
 ## 18. Tình trạng lớp bảo vệ: mục tiêu và ranh giới
 
@@ -1129,7 +1131,7 @@ Phần này nằm ở đây chứ không ở [06.20](20-update-service.md#20-m�
 
 ### 18.1 Quyết định đã chốt
 
-**Đã chốt** (người dùng, 29/12/2026; Q40–Q42 ngày 30/12/2026).
+**Đã chốt** (người dùng, 29/12/2026; Q40–Q43 ngày 30/12/2026).
 
 | Q | Nội dung dùng ở đây | Mục |
 | --- | --- | --- |
@@ -1140,10 +1142,11 @@ Phần này nằm ở đây chứ không ở [06.20](20-update-service.md#20-m�
 | 40 | Tắt lớp bảo vệ rồi mất kết nối vẫn cảnh báo, khi Máy đã báo đang tắt được khoảng 1 phút | 20, 20.1 |
 | 41 | Hơn 20 Máy tắt bảo vệ rải rác trong một giờ: cảnh báo riêng đã gửi thì giữ, thêm một cảnh báo chung | 22.1 |
 | 42 | 15 phút tắt bảo vệ được cộng dồn; bật lại liền đủ 5 phút mới tính từ đầu | 20 |
+| 43 | Máy mới cài đã nối server mà sau 4 giờ chưa có bộ nhận diện nào thì cảnh báo | 18.3, 20 |
 
 ### 18.2 Các điểm duyệt cùng phần này
 
-Trừ dòng ghi **Đã chốt**, mọi dòng là **đề xuất của người viết, chưa chốt**. Một phần của Đ19 do người dùng quyết, ở mục 18.3.
+**Đã chốt** (tự duyệt, 30/12/2026): Đ13, Đ16, Đ18 tới Đ22 theo đề xuất, sau ba vòng review độc lập (mục 29). Đ14, Đ15, Đ17 và con số 4 giờ của Đ19 do người dùng quyết định, ghi ngay tại dòng đó. Không điểm nào làm khác điều người dùng đã chốt.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -1153,29 +1156,23 @@ Trừ dòng ghi **Đã chốt**, mọi dòng là **đề xuất của người v
 | Đ16 | **Không gộp** với cảnh báo "Can thiệp Agent" đang có; hai cảnh báo dẫn tới nhau qua trang Máy (mục 22.3). Đây là câu trả lời cho điểm (f) của spec | Gộp thì một trong hai tin bị mất: "có người vừa đụng vào Agent" và "đã 15 phút không được bảo vệ" cần hai việc khác nhau |
 | Đ17 | **Đã chốt** (người dùng, 30/12/2026, Q41): cảnh báo riêng đã gửi thì giữ nguyên, và cảnh báo chung mở sau đó có đủ mọi Máy (mục 22.1) | |
 | Đ18 | "Trong một giờ" của Q28 là một giờ **ngay trước** lúc Máy đó đủ 15 phút. Còn quá 20 Máy thì vào cảnh báo chung, không thì cảnh báo riêng. Một cảnh báo chung chỉ nhận Máy trong **một giờ** kể từ lúc mở; sau đó có quá 20 Máy nữa thì là cảnh báo chung mới. Máy được chép vào cảnh báo chung vẫn đếm theo giờ của chính nó (mục 22.1) | SOC đóng cảnh báo chung là báo động giả, rồi mọi đợt sau trong ngày rơi vào cảnh báo đã đóng đó: không email, không ai biết |
-| Đ19 | Thiếu bộ nhận diện mà bản cài **đã từng** báo đang bật: đếm như mọi lỗi khác. Chưa từng bật: đếm riêng, và chỉ khi server có bản để giao cho Máy đó; đủ 4 giờ thì báo. Con số 4 giờ **chờ người dùng** (mục 18.3) | Đếm 15 phút như nhau thì lần phát hành đầu tiên đưa cả tổ chức vào một cảnh báo. Không đếm thì Máy tải hỏng mãi không bao giờ có cảnh báo, trái với Q28 |
+| Đ19 | Thiếu bộ nhận diện mà bản cài **đã từng** báo đang bật: đếm như mọi lỗi khác. Chưa từng bật: đếm riêng, và chỉ khi server có bản để giao cho Máy đó; đủ 4 giờ thì báo. Con số 4 giờ: **Đã chốt** (người dùng, 30/12/2026, Q43; mục 18.3) | Đếm 15 phút như nhau thì lần phát hành đầu tiên đưa cả tổ chức vào một cảnh báo. Không đếm thì Máy tải hỏng mãi không bao giờ có cảnh báo, trái với Q28 |
 | Đ20 | Cảnh báo chung đợi 90 giây rồi mới gửi, để bản tin đầu có đủ Máy (mục 22.4) | Email chụp danh sách ở bản tin đầu tiên và không gửi lại: 200 Máy cùng tắt mà email chỉ nêu một Máy |
 | Đ21 | "Đã báo đang tắt được khoảng 1 phút" của Q40 là: nói vậy ít nhất 45 giây trong cùng một phiên, hoặc ở ba phiên liền nhau, mà chưa lần nào nói bật. Hai phiên liền nhau rồi lại im lặng 3 phút cũng tính. Chưa được vậy thì gọi là **chưa chắc**, và quãng im lặng sau đó không được tính. Quãng mất kết nối thì đợi phiên sau nói tắt đủ 45 giây mới tính, kể cả khi đã chắc (mục 20) | Không có luật này thì server phải tin rằng Agent nào cũng im lặng đúng cách lúc tắt máy. Một bản Agent làm sai là mỗi chiều một cảnh báo chung chứa gần hết số PC. Tin ngay lời đầu của phiên sau thì một lời cũ còn trong hàng đợi của Agent cũng thành báo động giả |
 | Đ22 | Windows đang tắt, đang khởi động lại, sắp ngủ, hoặc Agent đang được dừng: Agent giữ trạng thái trước đó, không báo `OFF` hay `ERROR`. Vừa thức dậy thì như vừa khởi động: để trống tới khi công cụ quét chạy (mục 21.1) | Chỉ còn lưới ở server: trang vẫn đúng, nhưng Máy tắt chậm hơn 45 giây, hoặc Máy tự thức vài lần trong đêm, thì thành báo động giả |
 
-### 18.3 Chờ người dùng trả lời, và những lúc không có cảnh báo
+### 18.3 Máy chưa từng có bộ nhận diện, và những lúc không có cảnh báo
 
-**Chờ người dùng trả lời: Máy chưa bao giờ có bộ nhận diện thì sau bao lâu mới báo?**
+**Đã chốt** (người dùng, 30/12/2026, Q43): Máy nối với server đủ **4 giờ** mà vẫn chưa có bộ nhận diện nào thì có cảnh báo.
 
-Bộ nhận diện là danh sách dấu hiệu để công cụ quét nhận ra tệp độc. Chưa có nó thì Agent vẫn chạy mà không bắt được gì. Máy mới cài phải tải trọn bộ về, khoảng 300 MB; lần phát hành đầu tiên thì mọi Máy cùng tải. Q28 nói lỗi quá 15 phút là cảnh báo. Áp đúng 15 phút vào đây thì Máy nào tải chậm cũng thành cảnh báo mức Cao.
+Bộ nhận diện là danh sách dấu hiệu để công cụ quét nhận ra tệp độc. Chưa có nó thì Agent vẫn chạy mà không bắt được gì. Máy mới cài phải tải trọn bộ về, khoảng 300 MB; lần phát hành đầu tiên thì mọi Máy cùng tải. Áp đúng 15 phút của Q28 vào đây thì Máy nào tải chậm cũng thành cảnh báo mức Cao, nên trường hợp này có mốc riêng. Máy đã từng có bộ nhận diện rồi mất thì vẫn theo 15 phút.
 
-Máy đã từng có bộ nhận diện rồi mất thì không thuộc câu này: nó theo đúng 15 phút.
+Hệ quả, đã nói với người dùng:
 
-| Lựa chọn | Hậu quả |
-| --- | --- |
-| **A. Sau 4 giờ Máy nối với server mà vẫn chưa có** (đề xuất) | Máy tải hỏng mãi được báo ngay trong ngày làm việc đầu tiên. Trong 4 giờ đó chỉ thấy ở trang Máy và danh sách Máy không đạt. Tổ chức trên khoảng 6.000 Máy có thể có một cảnh báo chung thừa ở lần phát hành đầu tiên, vì tải chưa xong |
-| **B. Sau 15 phút, như mọi lỗi khác** | Biết sớm nhất. Đổi lại, Máy mới cài ở nơi mạng chậm là một cảnh báo mức Cao, và lần phát hành đầu tiên gần như chắc chắn có một cảnh báo chung chứa hầu hết Máy |
-| **C. Không báo** | Máy tải hỏng mãi thì không có cảnh báo nào. Chỉ biết khi có người mở trang Máy hoặc danh sách Máy không đạt |
+- Máy tải hỏng mãi được báo ngay trong ngày làm việc đầu tiên. Trong 4 giờ đó chỉ thấy ở trang Máy và danh sách Máy không đạt.
+- Tổ chức trên khoảng **6.000 Máy** có thể có thêm một cảnh báo chung ở lần phát hành đầu tiên, vì tải chưa xong. Con số này tính ra, chưa đo: 1.000 Máy tải 300 MB là 300 GB, mất khoảng 40 phút trên đường 1 Gbit/giây; 6.000 Máy là 4 giờ. Cộng tối đa 5 phút chờ ngẫu nhiên và 5 phút giữa hai lần hỏi ([06.20 mục 24.3, 24.4](20-update-service.md#243-tải)).
 
-- **Vì sao 4 giờ.** 1.000 Máy tải 300 MB là 300 GB, mất khoảng 40 phút trên đường 1 Gbit/giây; 6.000 Máy là 4 giờ. Cộng tối đa 5 phút chờ ngẫu nhiên và 5 phút giữa hai lần hỏi ([06.20 mục 24.3, 24.4](20-update-service.md#243-tải)). Đây là phép tính, chưa đo.
-- Chỉ đếm lúc Máy đang nối. Laptop gập cả tuần không bị đếm.
-- Chưa phát hành bộ nhận diện nào, hoặc bản duy nhất đang tạm dừng, thì không đếm ở mọi lựa chọn.
-- Muốn số khác thì nói số đó. Chọn B: ở câu của mục 20 đổi `14400000` thành `900000`, ở câu của mục 22.1 đổi `13800000` thành `300000`. Chọn C: `$7` của mục 20 luôn là `false`, bỏ bước 4 của ticket 20. Phần còn lại không đổi; cả ba đã chạy thử (mục 29).
+Chỉ đếm lúc Máy đang nối, nên laptop gập cả tuần không bị đếm. Chưa phát hành bộ nhận diện nào, hoặc bản duy nhất đang tạm dừng, thì cũng không đếm.
 
 **Những lúc không có cảnh báo,** dù lớp bảo vệ có lúc không chạy. Đây là cái giá của các câu đã chốt, không cần trả lời.
 
@@ -1427,7 +1424,7 @@ Agent phải làm:
 - Phân biệt được thì nói rõ: có người tắt là `OFF`; tự hỏng là `ERROR`. Không chắc thì `ERROR`, `PROTECTION_REASON_UNSPECIFIED` và để lời giải thích ở `detail`. Server ghi lý do này là `other`.
 - Chưa có bộ nhận diện nào dùng được là `ERROR`, `NO_CONTENT` ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)).
 - Lúc mới khởi động mà công cụ quét chưa kịp chạy thì để trống trường này, tối đa 1 phút.
-- **Lúc dừng thì giữ trạng thái trước đó (Đ22).** Windows đang tắt hay khởi động lại, hoặc Agent được yêu cầu dừng để nâng cấp hay gỡ, thì các phần của Agent dừng lần lượt: có vài giây công cụ quét đã dừng mà Agent vẫn gửi được. `Status` trong quãng đó mang trạng thái ngay trước khi bắt đầu dừng. Quãng này bắt đầu từ lúc Agent ghi dấu dừng sạch của [06.21 mục 8.4](21-nang-cap-agent.md#84-chạy-thử-bản-mới-quay-về-bản-cũ), và dài nhiều nhất 5 phút. Quá 5 phút mà Agent còn chạy, ví dụ có người bấm huỷ tắt máy, thì báo đúng trạng thái lúc đó.
+- **Lúc dừng thì giữ trạng thái trước đó (Đ22).** Windows đang tắt hay khởi động lại, hoặc Agent được yêu cầu dừng để nâng cấp hay gỡ, thì các phần của Agent dừng lần lượt: có vài giây công cụ quét đã dừng mà Agent vẫn gửi được. `Status` trong quãng đó mang trạng thái ngay trước khi bắt đầu dừng. Quãng này bắt đầu từ lúc Agent ghi dấu dừng sạch vào sổ của nó ([06.20 mục 24.4](20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)), và dài nhiều nhất 5 phút. Quá 5 phút mà Agent còn chạy, ví dụ có người bấm huỷ tắt máy, thì báo đúng trạng thái lúc đó.
 - **Ngủ xử như dừng, thức dậy xử như khởi động (Đ22).** Windows báo sắp ngủ thì giữ trạng thái trước đó như trên. Vừa thức dậy thì để trống trường này tới khi công cụ quét chạy, tối đa 1 phút. Windows có thể tự thức vài lần mỗi đêm, mỗi lần vài chục giây; lần nào cũng báo lỗi vì công cụ quét chưa kịp chạy thì server thấy cả đêm Máy không được bảo vệ.
 - **Mỗi lúc nhiều nhất một `Status` chưa được Ack.** Đang mất kết nối thì không lập `Status` mới. Nối lại thì gửi nốt cái cũ, rồi lập **ngay** một cái mới theo trạng thái lúc đó. Server không dựa vào luật này để tránh báo nhầm (mục 20), nhưng thiếu nó thì trang hiện lời cũ lâu hơn vài giây.
 - Trạng thái đổi thì gửi `Status` ngay, nhưng không dày hơn 10 giây một lần.
@@ -1833,7 +1830,7 @@ Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 45 giây, 90 gi�
 | 41 | 21 Máy tắt lớp bảo vệ hai phút rồi cả phòng mất điện, vòng quét bị giữ tới phút 40; 20 Máy tắt nguồn bình thường có gửi `OFF`, một Máy bị tắt thật | Một cảnh báo chung đủ 21 Máy; một cảnh báo riêng | Tích hợp |
 | 42 | 150 Máy tắt cách nhau 2 phút; sáu đợt 25 Máy cách nhau 55 phút (Đ18) | 20 riêng, 5 chung, không Máy nào sót hay ở hai đợt; ba cảnh báo chung, mỗi cái 50 Máy | Tích hợp |
 | 43 | Tắt 10 phút, khởi động lại, một `Status` không có trường này, rồi mất mạng hẳn; 20 Máy tắt 6 phút rồi lùi về bản cũ mà vẫn nối, một Máy bị tắt thật | Báo ở phút 15, trang ghi "Chưa biết"; một cảnh báo riêng | Tích hợp |
-| 44 | Đã phát hành: Máy tải hỏng mãi; tải xong sau 3 giờ 50 phút; 21 Máy cùng tải hỏng; thiếu 10 phút, tắt máy ba ngày, vẫn thiếu; bản duy nhất đang tạm dừng (Đ19, viết theo lựa chọn A) | Một cảnh báo ở giờ thứ 4; không; một chung; không; không | Tích hợp |
+| 44 | Đã phát hành: Máy tải hỏng mãi; tải xong sau 3 giờ 50 phút; 21 Máy cùng tải hỏng; thiếu 10 phút, tắt máy ba ngày, vẫn thiếu; bản duy nhất đang tạm dừng (Đ19, Q43) | Một cảnh báo ở giờ thứ 4; không; một chung; không; không | Tích hợp |
 | 45 | Một trong hai Gateway kẹt đường ghi khi một Máy ở đó vừa tắt 4 phút rồi bật lại (giới hạn ở mục 25.1) | Một cảnh báo; tin tới thì trang ghi "đang bật" | Tích hợp |
 | 46 | "Số lần" của cảnh báo chung 21 Máy, 2.500 Máy; gửi lại một lô | 1; 3; không tăng | Tích hợp, `lab-smoke` |
 | 47 | Trang: Máy tắt nguồn bình thường mà Agent có gửi `OFF`; bộ lọc và Máy không đạt của Máy đó | "đang bật. Vài giây cuối Agent báo…"; nằm ở "Đang bật", đạt | Tích hợp, vitest |
@@ -1847,14 +1844,17 @@ Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 45 giây, 90 gi�
 
 ## 28. Tài liệu sửa, thứ tự làm, việc còn mở
 
+Các tài liệu dưới đây đã sửa ngày 30/12/2026, trừ các dòng ghi "cùng mã" và dòng Kế hoạch.
+
 | Tài liệu sửa sau khi duyệt | Mục |
 | --- | --- |
-| [04.3](../03-kien-truc-backend.md) | 9.4: thêm bước tình trạng lớp bảo vệ và dòng Hiện trạng. 11.3: `agent_protection_alert` 30 ngày. 12.3: các số đo. 18: dòng LLD 9.4. Số phiên bản đặt lúc gộp nhánh |
+| [04.3](../03-kien-truc-backend.md) | v1.59. 9.4: bước 6 và dòng Hiện trạng. 11.3: dòng Tình trạng lớp bảo vệ. 12.2: `agent_protection_alert` 30 ngày. 16: việc thêm của `command restored`. 18: dòng LLD 9.4 |
 | [06.1](01-giao-tiep-agent-server.md) | Dòng Thay đổi; khối `uplink.proto`, cùng mã; Agent phải gửi `Status` mỗi phút, không để nó xếp sau telemetry, nhiều nhất một cái chưa được Ack, lúc dừng hay ngủ thì giữ trạng thái trước đó |
-| [LLD 9.3](09-03-gui-xuong-agent.md) | Khối `agent_administration.proto`, cùng mã. Mục 10.3: `command restored` thêm câu ở mục 20 |
+| [LLD 9.3](09-03-gui-xuong-agent.md) | Mục 10.3 bước 4: `command restored` thêm câu ở mục 20 |
+| [06.11](11-dang-ky-agent.md) | Khối `agent_administration.proto`, cùng mã |
 | [06.19](19-alert-management.md) | Mục 3.2: hai loại mới; `Facts`, `Agents`, `BurstID`, `GroupAt`; nhãn `edr.protection_burst`, cùng mã |
 | [06.23](23-danh-tinh-va-quan-tri.md) | Bộ lọc `protection_state`, cùng mã |
-| [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Cột "Ghi ở" của Q9, Q28, Q40, Q41, Q42 |
+| [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) | Q43 đã ghi. Cột "Ghi ở" của Q9, Q28, Q40, Q41, Q42: **chưa sửa**, cùng lý do như ở [06.20 mục 37](20-update-service.md#37-tài-liệu-sửa-sau-khi-duyệt) |
 | `GLOSSARY.md` | **Tình trạng lớp bảo vệ**: thêm "Agent không báo, hoặc đang nối mà đã ngừng báo, thì là chưa biết; Máy vừa tắt nguồn thì giữ trạng thái trước đó" |
 
 **Thứ tự làm.** Tất cả ở [ticket 20](../../.scratch/phase-6-cap-nhat-bao-cao/issues/20-tinh-trang-lop-bao-ve.md), bốn bước chạy được riêng:
@@ -1862,14 +1862,14 @@ Không thêm biến nào. Các số 15 phút, 5 phút, 3 phút, 45 giây, 90 gi�
 1. Hợp đồng, bảng, trang và bộ lọc, luật lúc dừng và lúc ngủ của `agent-sim`: ca 1, 14–16, 24, 25, 30, 36, 47.
 2. Cộng dồn, vòng quét và cảnh báo riêng, câu của `command restored`: ca 2–6, 10–13, 18–23, 29, 32–35, 37–39, 43, 45, 48, 49, 52–54. `$7` ở mục 20 luôn là `false`.
 3. Đợt chung: ca 7–9, 17, 26–28, 31, 40–42, 46, 50, 51, phần 21 Máy của ca 19 và phần 25 Máy của ca 48.
-4. Thiếu bộ nhận diện từ lúc cài: câu `$7` và ca 44. Đợi [ticket 16](../../.scratch/phase-6-cap-nhat-bao-cao/issues/16-phat-hanh-bo-nhan-dien.md) vì đọc bảng `content_release`, và đợi trả lời ở mục 18.3.
+4. Thiếu bộ nhận diện từ lúc cài: câu `$7` và ca 44. Đợi [ticket 16](../../.scratch/phase-6-cap-nhat-bao-cao/issues/16-phat-hanh-bo-nhan-dien.md) vì đọc bảng `content_release`.
 
 | # | Việc còn mở | Căn cứ | Ai quyết | Khi nào |
 | --- | --- | --- | --- | --- |
 | 6 | Agent Windows phân biệt được "có người tắt" với "tự hỏng" tới đâu, có biết ngay hay phải hỏi định kỳ, và có biết Windows đang tắt hay sắp ngủ **trước** khi dịch vụ quét dừng không (Đ22) | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 7 | Máy tắt lớp bảo vệ rồi mất kết nối, chưa đủ 15 phút: có cần báo không. **Đã chốt** (người dùng, 30/12/2026, Q40): có, khi Máy đã báo đang tắt được khoảng 1 phút. Là Đ14, mục 20.1 | Q28 chỉ nói quá 15 phút | Người dùng | Trước bước 2 của ticket 20 |
 | 8 | SOC Analyst chỉ có một nhóm có được đóng một cảnh báo gồm Máy của nhiều nhóm không | Luật đang có của [06.19](19-alert-management.md) cho phép; cảnh báo chung làm trường hợp này gặp nhiều hơn | Người dùng | Trước khi nghiệm thu Phase 6 |
-| 9 | Máy chưa bao giờ có bộ nhận diện thì sau bao lâu mới cảnh báo. Đề xuất 4 giờ Máy nối mạng (**Đã đưa vào bản nháp, chưa chốt**) | Q28 nói 15 phút cho mọi lỗi; tải lần đầu lâu hơn thế (mục 18.3) | Người dùng | Trước bước 4 của ticket 20 |
+| 9 | Máy chưa bao giờ có bộ nhận diện thì sau bao lâu mới cảnh báo. **Đã chốt** (người dùng, 30/12/2026, Q43): 4 giờ Máy nối với server. Là Đ19, mục 18.3 | Q28 nói 15 phút cho mọi lỗi; tải lần đầu lâu hơn thế (mục 18.3) | Người dùng | Trước bước 4 của ticket 20 |
 
 ## 29. Kiểm tra bản nháp phần hai
 
@@ -1885,7 +1885,7 @@ Ngày 30/12/2026, sau review vòng 3. SQL và Protobuf trích thẳng từ tài 
 - **Gộp:** 20 Máy cùng tắt ra 20 cảnh báo riêng, 21 Máy ra một cảnh báo chung, kể cả khi đọc bù sau một giờ. 30 Máy đủ giờ trên 30 kết nối cùng lúc: một đợt. 150 Máy cách nhau 2 phút: 20 riêng, 5 chung. Tám lần thả 120 Máy ở giờ ngẫu nhiên, nhịp đổi liên tục giữa đông, sát 20 Máy một giờ và thưa: riêng hay chung khớp với phép đếm viết lại từ Q28 ở từng Máy. Cho dòng chép mang giờ mở đợt như vòng 2 thì sai 22 Máy.
 - **Máy im lặng** (mục 20.1): 150 lần cho vòng quét đua với một `Status` báo bật, không lần nào quyết định theo dòng cũ. Đường báo về dừng 25 phút, Agent Management dừng 25 phút, đồng hồ nhảy một ngày: không báo giả; bỏ phần giữ vòng quét thì đều báo giả.
 - **Gửi:** cảnh báo riêng đi ngay dù trước nó có đợt chung còn đợi 90 giây; câu của vòng 1 thì kẹt. 200 Máy vào một lô, gửi lại sau khi bị giết ra đúng lô cũ dù đợt đã có thêm Máy; 2.500 Máy trên tám kết nối gom cùng lúc không Máy nào vào hai lô.
-- **Ba lựa chọn ở mục 18.3:** sửa đúng các con số mục đó chỉ rồi chạy với 1 Máy và 21 Máy tải mãi không xong. A: báo ở giờ thứ 4, một cảnh báo chung. B: báo ở phút 15, một cảnh báo chung. C: không báo.
+- **Máy chưa từng có bộ nhận diện (mục 18.3):** 1 Máy tải mãi không xong thì có một cảnh báo ở giờ thứ 4; 21 Máy thì có một cảnh báo chung. Con số 4 giờ đã nằm sẵn trong hai câu lệnh từ trước khi người dùng chọn, nên chốt Q43 không đổi câu nào. Bộ thử của phần này chạy lại sau khi gộp mã của ticket 10: 127 bài đều đạt.
 - **Tải, một kết nối, 10.000 Máy, commit bền.** Cần 6 ms mỗi tin trở xuống để kịp 167 `Status` mỗi giây. Mỗi Máy có 20 phiên trong `agent_session`, vì câu ở mục 20 nay tra bảng đó. Dòng cuối đo ở 2.000 Máy cuối, là đoạn chậm nhất, và **có lúc không** đạt mức đó khi máy bận. Ba lần đo, máy chung với việc khác (tải 10–38 trên 20 lõi) nên số dao động nhiều:
 
   | Mỗi `Status` mất | Lần 1 | Lần 2 | Lần 3 |
@@ -1896,7 +1896,7 @@ Ngày 30/12/2026, sau review vòng 3. SQL và Protobuf trích thẳng từ tài 
   | Có phần này, thiếu bộ nhận diện, đã có bản để giao | 1,7 ms | 4,7 ms | 1,6 ms |
   | Cả 10.000 Máy cùng đủ 15 phút | 3,4 ms | 7,4 ms | 2,9 ms |
 
-- **Protobuf.** Hai khối ở mục 21 ghép cùng phần của 06.20 và 06.21 chưa có trong mã vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `9d460564` đều đạt.
+- **Protobuf.** Hai khối ở mục 21 ghép cùng phần của 06.20 và 06.21 chưa có trong mã vào bản chép của `proto/`: `buf lint`, `buf build` và `buf breaking` so với `b8038ab6` đều đạt.
 
 **Review vòng 3, từng dòng.** Không có lỗi mất dữ liệu, sai quyền hay kẹt:
 
@@ -1921,7 +1921,7 @@ Ngày 30/12/2026, sau review vòng 3. SQL và Protobuf trích thẳng từ tài 
 | 4 | Phép đếm Máy bỏ sót Máy đã im lặng quá 15 phút | Sửa: bỏ điều kiện đó, thay bằng "đã chắc" (mục 22.1) | 41 |
 | 5 | Đợt chung nhận Máy tới 24 giờ | Sửa: chỉ một giờ (Đ18, mục 22.1) | 9, 42 |
 | 6 | Tin trống rồi mất mạng thì vòng quét bỏ qua | Sửa: `state` giữ trạng thái đã biết, thêm `blank` (mục 19, 20.1) | 43 |
-| 7 | Máy chưa từng có bộ nhận diện không bao giờ được báo | Sửa: đếm riêng khi server có bản để giao (Đ19, mục 20). Bao lâu thì báo: chờ người dùng (mục 18.3) | 29, 44 |
+| 7 | Máy chưa từng có bộ nhận diện không bao giờ được báo | Sửa: đếm riêng khi server có bản để giao (Đ19, mục 20). Bao lâu thì báo: chờ người dùng (nay là 4 giờ, Q43, mục 18.3) | 29, 44 |
 | 8 | Một Gateway kẹt thì có thể báo nhầm | Giữ, ghi ở mục 25.1 | 45 |
 | 9 | "Số lần" không phải số Máy | Sửa câu ở mục 22.4 và 25.1 | 46 |
 

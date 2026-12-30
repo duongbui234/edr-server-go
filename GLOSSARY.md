@@ -272,7 +272,7 @@ Cặp khoá của bên phát hành, mỗi loại **gói cập nhật** một c�
 **Nhóm Máy**, gồm cả nhóm con, nhận bản **bộ nhận diện mã độc** mới trước mọi **Máy** khác, để lỗi lộ ra ở ít **Máy** nhất. Không được là nhóm gốc, vì nhóm gốc là mọi **Máy**.
 
 **Tình trạng lớp bảo vệ**
-**Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** chưa báo thì là chưa biết, không được coi là đang bật.
+**Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** không báo, hoặc đang nối mà đã ngừng báo, thì là chưa biết, không được coi là đang bật. **Máy** vừa tắt nguồn thì giữ trạng thái trước đó.
 
 **Máy không đạt**
 **Máy** vi phạm ít nhất một tiêu chí bảo vệ của tổ chức về lớp bảo vệ, kết nối, **policy**, **bộ nhận diện mã độc**, phiên bản **Agent** hoặc lần quét gần nhất. Tiêu chí nào **Agent** không báo thì **Máy** là chưa biết, không phải không đạt.

@@ -17,7 +17,7 @@ Phần gói luật: [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engi
 - [ ] Khôi phục Detection engine về trước lúc nhận, áp dụng, gỡ gói luật, và gỡ khoá: đúng bốn dòng cuối ở 06.16 mục 26. Quy trình khôi phục nhắc chờ Update Service báo xong rồi mới áp dụng gói.
 - [ ] Lùi bản khi đang có hơn 2.700 luật: API Gateway lùi trước Detection engine, trang Luật cũ vẫn mở được, nâng lại rồi áp dụng gói vẫn được.
 
-**Thêm theo ticket 15, bản nháp, chưa duyệt.**
+**Thêm theo ticket 15, đã duyệt (tự duyệt, 30/12/2026).**
 
 - [ ] Sau `command restored`: bản đang thử bị giữ lại, bản đang phát hành tạm dừng, có cảnh báo; Administrator xem rồi mới chạy tiếp ([06.20](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) mục 27.3). Cùng nguyên tắc với Q37. Lỗi và số tệp cách ly đã biết trong bản sao vẫn còn. Bấm Cho đi tiếp thì thử lại đủ giờ (ca 102). Bỏ qua lệnh đó thì Agent Management tự làm phần bộ nhận diện lúc khởi động (ca 135). Hướng dẫn khôi phục nhắc xem cả hai: Chạy tiếp bản đang phát hành, và bản đang thử (06.20 mục 35).
 - [ ] Quyết việc mở 9 và 10 của 06.20 mục 39: có nhận ra thêm khôi phục theo thời điểm và chép ổ đĩa không, và phần tự nhận ra có lo luôn lệnh đang chờ và khoá nâng cấp không. Không làm thì ghi vào hướng dẫn khôi phục rằng hai kiểu đó bắt buộc phải chạy `command restored`.
