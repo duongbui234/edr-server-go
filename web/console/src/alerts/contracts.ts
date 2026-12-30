@@ -183,6 +183,8 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.integration": "Kết nối",
   // Cảnh báo chung khi nhiều Máy cùng mất lớp bảo vệ (LLD 9.4 mục 22.2). Giá trị là mã của đợt, trang thay bằng giờ thấy đầu tiên.
   "edr.protection_burst": "Đợt mất bảo vệ",
+  // Cảnh báo "phiên bản Agent bị ngừng" của Agent Management (06.21 mục 9.2). Giá trị đã đọc được: "1.1.0 (ngừng … UTC)".
+  "edr.agent_version": "Phiên bản Agent",
 };
 // Giá trị của edr.integration là tên kết nối do Integration Service ghi. Tên chưa biết hiện nguyên.
 const integrationLabels: Readonly<Record<string, string>> = { siem: "SIEM" };

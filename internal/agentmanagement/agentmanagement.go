@@ -70,6 +70,9 @@ type Config struct {
 	// KafkaBrokers là các địa chỉ Redpanda (phân cách bằng dấu phẩy). Worker
 	// gửi cảnh báo đã commit lên alert, đọc agent.status và agent.cmdresult.
 	KafkaBrokers []string `env:"EDR_AGENT_MANAGEMENT_KAFKA_BROKERS,required" envSeparator:","`
+	// ContentJitter: Agent chờ ngẫu nhiên từ 0 tới giá trị này rồi mới tải bộ nhận diện (06.20 mục 35). Ngắn hơn của gói
+	// Agent vì phần phải tải nhỏ, và bản sửa bộ nhận diện cần tới Máy sớm. Lệnh rút không chờ khoảng này.
+	ContentJitter time.Duration `env:"EDR_AGENT_MANAGEMENT_CONTENT_JITTER" envDefault:"5m"`
 }
 
 // UpgradeConfig là phần cấu hình của việc nâng cấp Agent mà cả service lẫn lệnh quản trị đọc: lệnh nào ghi cây nhóm
@@ -82,6 +85,9 @@ type UpgradeConfig struct {
 
 // maxUpgradeJitter là giá trị lớn nhất của EDR_AGENT_MANAGEMENT_UPGRADE_JITTER (06.21 mục 17).
 const maxUpgradeJitter = 24 * time.Hour
+
+// maxContentJitter là giá trị lớn nhất của EDR_AGENT_MANAGEMENT_CONTENT_JITTER (06.20 mục 35).
+const maxContentJitter = 24 * time.Hour
 
 // check trả lỗi khi khoảng chờ âm hoặc quá maxUpgradeJitter. 0 hợp lệ: Agent tải ngay.
 func (c UpgradeConfig) check() error {
@@ -111,14 +117,14 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
 // hồi khẩn cấp, phiên không nhận ra, phạm vi chặn, hàng chờ kiểm toán, đường
-// lệnh, đường policy, tệp cách ly, gỡ Agent) → tự sửa cây nhóm và policy đích
+// lệnh, đường policy, bộ nhận diện, tệp cách ly, gỡ Agent) → tự sửa cây nhóm và policy đích
 // (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi cảnh báo,
 // gửi bản sao kiểm toán lên topic audit, đọc agent.status, đọc kết quả lệnh, đọc
 // báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, tính
-// Máy im lặng khi nâng cấp, báo policy đổi, đếm Máy theo trạng thái policy, đếm
-// bí mật mã gỡ chờ giao, phục hồi bằng chứng thu hồi, xoá lịch sử policy quá
-// hạn, gửi cảnh báo lớp bảo vệ, quét Máy đang tắt lớp bảo vệ rồi im lặng) →
-// đăng ký
+// Máy im lặng khi nâng cấp, báo policy đổi, đếm Máy theo trạng thái policy và bộ
+// nhận diện, đếm bí mật mã gỡ chờ giao, phục hồi bằng chứng thu hồi, xoá lịch sử
+// policy quá hạn, gửi cảnh báo lớp bảo vệ, quét Máy đang tắt lớp bảo vệ rồi im
+// lặng) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
@@ -129,10 +135,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, EDR_AGENT_MANAGEMENT_UPGRADE_JITTER ngoài khoảng, không đọc
-// được danh tính mTLS, không mở được database hay CA, cấu hình Kafka sai, một bộ
-// đếm hay số đo không đăng ký được vào registry (trùng tên), không mở được
-// cổng gRPC, hoặc gRPC dừng bất thường.
+// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, EDR_AGENT_MANAGEMENT_UPGRADE_JITTER hay
+// EDR_AGENT_MANAGEMENT_CONTENT_JITTER ngoài khoảng, không đọc được danh tính mTLS, không mở được database hay CA, cấu hình
+// Kafka sai, một bộ đếm hay số đo không đăng ký được vào registry (trùng tên), không mở được cổng gRPC, hoặc gRPC dừng bất
+// thường.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	// Kiểm đúng như thông báo: 0 cũng không phải khoảng dương, và nếu cho qua
 	// thì NewGRPCServer âm thầm thay bằng 30 ngày.
@@ -141,6 +147,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	if err := cfg.check(); err != nil {
 		return err
+	}
+	if cfg.ContentJitter < 0 || cfg.ContentJitter > maxContentJitter {
+		return errors.New("EDR_AGENT_MANAGEMENT_CONTENT_JITTER phải nằm trong khoảng 0 tới 24h")
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentManagement)
 	if err != nil {
@@ -242,6 +251,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	contentMetrics, err := NewContentMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	quarantineMetrics, err := NewQuarantineMetrics(rt.Metrics)
 	if err != nil {
 		return err
@@ -285,6 +298,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := RepairGroupTree(ctx, db, recorder, cfg.UpgradeJitter); err != nil {
 		rt.Log.WarnContext(ctx, "chưa tự sửa được cây nhóm và policy đích, lần khởi động sau làm lại", "err", err)
 	}
+	// Khôi phục bằng command restored của bản cũ thì chưa có khoá: làm nốt trước khi mở cổng (06.21 mục 10.1). Giao dịch riêng, vì
+	// chung giao dịch thì bước này lỗi sẽ huỷ luôn việc sửa cây, mà việc đó chỉ được làm lại ở lần khởi động sau.
+	if err := CompleteRestoreLock(ctx, db, recorder); err != nil {
+		rt.Log.WarnContext(ctx, "chưa khoá được việc nâng cấp sau khi khôi phục, vòng quét làm lại", "err", err)
+	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
@@ -307,6 +325,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		PolicyNotices:        policyNotices,     // Vòng phát chạy cùng các worker dưới đây.
 		PolicyMetrics:        policyMetrics,     // Cùng bộ số đo với vòng đếm Máy.
 		UpgradeMetrics:       upgradeMetrics,    // Kết quả nâng cấp và báo cáo sai khuôn.
+		ContentJitter:        cfg.ContentJitter, // Khoảng chờ ghi vào nội dung mỗi lần phát hành bộ nhận diện.
+		ContentMetrics:       contentMetrics,    // Cùng bộ số đo với consumer agent.status và vòng đếm Máy.
 		GatewayContact:       gatewayContact,    // Vòng quét nâng cấp đọc, để biết Gateway còn hỏi được.
 	})
 	defer srv.Stop()
@@ -324,19 +344,22 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	workers.Go(func() { NewProtectionSweeper(db, nil, rt.Log, protectionMetrics).Run(workerCtx) })
 	workers.Go(func() {
-		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, protectionMetrics, rt.Log)
+		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, contentMetrics, protectionMetrics, rt.Log)
 	})
 	workers.Go(func() { lastScans.Run(workerCtx) })
 	workers.Go(func() { NewCommandSweeper(db, time.Now, rt.Log, commandMetrics, commandResults).Run(workerCtx) })
 	workers.Go(func() {
 		NewQuarantineSweeper(db, time.Now, rt.Log, quarantineMetrics, policyNotices).Run(workerCtx)
 	})
-	workers.Go(func() { NewUpgradeSweeper(db, time.Now, rt.Log, upgradeMetrics, gatewayContact).Run(workerCtx) })
+	workers.Go(func() {
+		NewUpgradeSweeper(db, time.Now, rt.Log, upgradeMetrics, gatewayContact, recorder, producer, policyNotices).Run(workerCtx)
+	})
 	workers.Go(func() { runPolicyHistoryPurge(workerCtx, db, rt.Log) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})
 	workers.Go(func() { NewPolicyCounter(db, time.Now, rt.Log, policyMetrics).Run(workerCtx) })
+	workers.Go(func() { NewContentCounter(db, rt.Log, contentMetrics).Run(workerCtx) })
 	workers.Go(func() { NewSecretRotationCounter(db, time.Now, rt.Log, uninstallMetrics).Run(workerCtx) })
 	workers.Go(func() {
 		policyNotices.Run(workerCtx) // Bỏ ngay phần chưa phát khi huỷ, nên không kéo dài quá trình tắt.

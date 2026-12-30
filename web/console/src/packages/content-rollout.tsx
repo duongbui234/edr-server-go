@@ -1,0 +1,180 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
+import { ApiError, apiErrorMessage } from "../api";
+import { useAuth } from "../auth/auth-provider";
+import { FormAlert, FormField } from "../components/auth-form";
+import { ModalDialog } from "../components/modal-dialog";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import {
+  markedBadText, noTrialGroupText, numberText, releaseActions, releasePageSchema, releaseProblemText, releaseReasonSchema, rolloutLines,
+  rolloutSchema, versionStateText, type ContentRelease, type ContentRollout,
+} from "./content-contracts";
+import { ContentHistoryDialog } from "./content-history";
+import { packageUsesText, uploadPackageText, type StoredPackage } from "./contracts";
+
+// Phần phát hành của bảng Bộ nhận diện (06.20 mục 33): khối tình hình trên bảng, ba cột và các nút của mỗi dòng, hộp xác nhận.
+
+const rolloutKey = ["content-rollout"];
+const releasesKey = ["content-releases"];
+
+// Đang có Máy chưa lên bản thì đọc lại dày để thấy số tiến; đủ rồi thì thưa.
+function rolloutInterval(rollout: ContentRollout | undefined): number {
+  const moving = [rollout?.trial, rollout?.released].some((release) => release && release.loaded < release.machines);
+  return moving ? 10_000 : 60_000;
+}
+
+// Hộp đang mở: hỏi trước khi phát hành (now là Phát hành ngay), hoặc lịch sử của một phiên bản.
+type Open = { kind: "release"; item: StoredPackage; now: boolean } | { kind: "history"; item: StoredPackage } | null;
+
+// Trạng thái phát hành của bảng Bộ nhận diện. enabled sai với bảng của loại gói khác: không hỏi server và không thêm gì.
+//
+//   canWrite: người xem là Administrator, nên có nút. Hai vai trò kia thấy mọi con số, không thấy nút.
+//   onDone:   một lần phát hành đã được nhận; nhận câu báo cho trang.
+export function useContentRollout(enabled: boolean, canWrite: boolean, onDone: (message: string) => void) {
+  const { request } = useAuth();
+  const [open, setOpen] = useState<Open>(null);
+  const rollout = useQuery({
+    queryKey: rolloutKey,
+    enabled,
+    queryFn: async ({ signal }) => rolloutSchema.parse(await request<unknown>("/content-rollout", { signal })),
+    refetchInterval: ({ state: { data } }) => rolloutInterval(data),
+  });
+  // Lịch sử chỉ đổi khi tình hình đổi, nên khoá theo revision thay vì hỏi theo nhịp.
+  const releases = useInfiniteQuery({
+    queryKey: [...releasesKey, rollout.data?.revision ?? 0],
+    enabled: enabled && rollout.isSuccess,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal }) => releasePageSchema.parse(await request<unknown>(
+      `/content-releases?limit=100${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`, { signal })),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const history = releases.data?.pages.flatMap((page) => page.items) ?? [];
+  const data = rollout.data;
+
+  // Ba ô của một dòng: trạng thái, số Máy đã nạp, số Máy lỗi. Chưa đọc được tình hình thì vẫn nói gói đang được dùng vào việc gì.
+  function cells(item: StoredPackage): ReactNode[] {
+    if (!data) return [packageUsesText(item), "—", "—"];
+    const release = [data.trial, data.released, data.previous].find((candidate) => candidate?.version === item.version);
+    // Bản trước thường không được giao cho Máy nào, nên "0 trên 0" ở dòng của nó chỉ gây hiểu lầm.
+    const counted = release && (release.stage !== "previous" || release.machines > 0);
+    return [
+      versionStateText(item.version, data, history),
+      counted ? `${numberText(release.loaded)}/${numberText(release.machines)}` : "—",
+      counted ? numberText(release.failed) : "—",
+    ];
+  }
+
+  function actions(item: StoredPackage): ReactNode {
+    if (!data) return null;
+    const name = uploadPackageText(item);
+    const can = releaseActions(item, data);
+    return <>
+      {canWrite && can.release && <Button aria-label={`Phát hành ${name}`} onClick={() => setOpen({ kind: "release", item, now: false })}>Phát hành</Button>}
+      {canWrite && can.releaseNow && <Button variant="outline" aria-label={`Phát hành ngay ${name}`}
+        onClick={() => setOpen({ kind: "release", item, now: true })}>Phát hành ngay</Button>}
+      {history.some((release) => release.version === item.version) && <Button variant="outline" aria-label={`Lịch sử phát hành ${name}`}
+        onClick={() => setOpen({ kind: "history", item })}>Lịch sử</Button>}
+    </>;
+  }
+
+  // Khối tình hình đứng trên bảng, cả khi kho chưa có bộ nhận diện nào.
+  const status = !enabled ? null : <div className="grid gap-1 text-sm">
+    {rollout.isPending && <p role="status">Đang tải tình hình phát hành…</p>}
+    {rollout.isError && <div className="grid justify-items-start gap-2">
+      <FormAlert>Chưa đọc được tình hình phát hành bộ nhận diện. {apiErrorMessage(rollout.error)}</FormAlert>
+      <Button variant="outline" aria-busy={rollout.isFetching} onClick={() => void rollout.refetch()}>Thử lại tình hình phát hành</Button>
+    </div>}
+    {data && rolloutLines(data, new Date()).map((line) => <p key={line}>{line}</p>)}
+  </div>;
+
+  const dialogs = <>
+    {open?.kind === "release" && data && <ReleaseDialog item={open.item} now={open.now} rollout={data} history={history}
+      reload={async () => { await Promise.all([rollout.refetch(), releases.refetch()]); }}
+      onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); onDone(message); }} />}
+    {open?.kind === "history" && <ContentHistoryDialog version={open.item.version} name={uploadPackageText(open.item)}
+      releases={history.filter((release) => release.version === open.item.version)}
+      more={releases.hasNextPage ? () => void releases.fetchNextPage() : undefined} onClose={() => setOpen(null)} />}
+  </>;
+
+  return { columns: ["Trạng thái", "Đã nạp", "Lỗi"], cells, actions, status, dialogs };
+}
+
+// Hộp xác nhận của hai nút phát hành (06.20 mục 27.1 và 33). Lần bấm mang revision đang hiện; server trả ROLLOUT_CHANGED nếu tình
+// hình đã đổi, hộp đọc lại và người bấm xem rồi bấm tiếp.
+function ReleaseDialog({ item, now, rollout, history, reload, onDone, onClose }: {
+  item: StoredPackage; // Gói người dùng chọn.
+  now: boolean; // Phát hành ngay: ra mọi Máy, bắt buộc ghi lý do.
+  rollout: ContentRollout;
+  history: ContentRelease[]; // Để nói vì sao bản này từng bị đánh dấu lỗi.
+  reload: () => Promise<void>; // Đọc lại tình hình và lịch sử.
+  onDone: (message: string) => void;
+  onClose: () => void;
+}) {
+  const { request } = useAuth();
+  const client = useQueryClient();
+  const headingId = useId(), warningId = useId(), reasonId = useId();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [confirmBad, setConfirmBad] = useState(false); // Server nói bản này từng bị đánh dấu lỗi, người bấm chưa trả lời.
+  const { register, handleSubmit, formState: { errors } } = useForm({ resolver: zodResolver(releaseReasonSchema), defaultValues: { reason: "" } });
+  const name = uploadPackageText(item);
+  const held = rollout.trial?.version === item.version && rollout.trial.held_at !== null;
+  const title = now ? `Phát hành ngay ${name}?` : `Phát hành ${name}?`;
+  const warning = now
+    ? held ? "Bản này đang bị giữ lại. Phát hành ngay đưa nó tới mọi Máy." : "Bản này chưa qua nhóm thử. Phát hành ngay đưa nó tới mọi Máy."
+    : rollout.trial_group
+      ? `Bản này vào nhóm thử ${rollout.trial_group.name} trong ${rollout.trial_hours} giờ rồi mới ra mọi Máy.`
+      : noTrialGroupText;
+
+  async function send(reason?: string) {
+    setBusy(true);
+    setProblem("");
+    try {
+      const after = rolloutSchema.parse(await request<unknown>(now ? "/content-releases/release-now" : "/content-releases", {
+        method: "POST",
+        body: { version: item.version, revision: rollout.revision, confirm_bad: confirmBad, ...(reason !== undefined && { reason }) },
+      }));
+      client.setQueryData(rolloutKey, after); // Bảng đổi ngay, không chờ lượt đọc lại.
+      void client.invalidateQueries({ queryKey: releasesKey });
+      void client.invalidateQueries({ queryKey: ["packages"] }); // Cột Tình trạng và nút Xoá theo việc gói đang được dùng.
+      onDone(after.trial?.version === item.version ? `Đã đưa ${name} vào nhóm thử.` : `Đã phát hành ${name} tới mọi Máy.`);
+    } catch (error) {
+      await reload();
+      if (error instanceof ApiError && error.code === "RELEASE_MARKED_BAD") setConfirmBad(true);
+      else setProblem(releaseProblemText(error));
+      setBusy(false);
+    }
+  }
+
+  const buttons = <div className="flex flex-wrap justify-end gap-2">
+    <Button variant="outline" disabled={busy} onClick={onClose}>Thôi</Button>
+    <Button type={now ? "submit" : "button"} disabled={busy} onClick={now ? undefined : () => void send()}>
+      {busy ? "Đang gửi…" : confirmBad ? "Vẫn phát hành" : now ? "Phát hành ngay" : "Phát hành"}
+    </Button>
+  </div>;
+  const notices = <>
+    {confirmBad && <FormAlert>{markedBadText(item.version, history, new Date())}</FormAlert>}
+    {problem && <FormAlert>{problem}</FormAlert>}
+  </>;
+
+  return <ModalDialog labelledBy={headingId} describedBy={warningId} busy={busy} onClose={onClose} className="w-full max-w-md space-y-3 text-sm">
+    <h2 id={headingId} className="text-base font-semibold wrap-anywhere">{title}</h2>
+    <p id={warningId}>{warning}</p>
+    {now ? <form noValidate className="space-y-3" aria-busy={busy} onSubmit={handleSubmit(({ reason }) => send(reason))}>
+      <FormField id={reasonId} label="Lý do" error={errors.reason?.message}>
+        {/* readOnly thay cho disabled: chữ đã gõ còn nguyên và ô không mất tiêu điểm trong lúc gửi. */}
+        <Input id={reasonId} autoComplete="off" readOnly={busy} aria-required="true" {...register("reason")}
+          aria-invalid={Boolean(errors.reason)} aria-describedby={errors.reason ? `${reasonId}-error` : `${reasonId}-hint`} />
+        <p id={`${reasonId}-hint`} className="text-muted-foreground">Lý do vào nhật ký kiểm toán và lịch sử phát hành.</p>
+      </FormField>
+      {notices}
+      {buttons}
+    </form> : <>
+      {notices}
+      {buttons}
+    </>}
+  </ModalDialog>;
+}

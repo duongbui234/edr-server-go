@@ -76,7 +76,10 @@ var routeActions = map[string]string{
 	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
 	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
 	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
-	"GET " + am.AgentVersionsPath:             packages.PackagesRead, // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.AgentVersionsPath:             packages.PackagesRead,  // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.VersionFailuresPath:           packages.PackagesRead,  // Máy lỗi ở một phiên bản; Agent Management lọc tên Máy theo phạm vi.
+	"POST " + am.ResumeVersionPath:            packages.PackagesWrite, // Hiệu lực với mọi nhóm, nên Agent Management còn đòi phạm vi toàn bộ.
+	"POST " + am.UnlockUpgradesPath:           packages.PackagesWrite, // Mở khoá sau khôi phục; cũng đòi phạm vi toàn bộ.
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
@@ -145,6 +148,13 @@ var routeActions = map[string]string{
 	"PUT " + packages.PackageUploadContentPath: packages.PackagesWrite, // Gửi một phần; cũng dời hạn không hoạt động của phiên.
 	"GET " + packages.PackageUploadPath:        packages.PackagesWrite, // Tiến độ một lượt: có tên người và tên tệp nên không cho người chỉ xem.
 	"POST " + packages.PackageUploadCancelPath: packages.PackagesWrite, // Huỷ lượt đang nhận.
+	// Phát hành bộ nhận diện mã độc (06.20 mục 25.3), cùng hai hành động với kho gói. Agent Management còn đòi phạm vi toàn bộ
+	// nhóm ở hai tuyến ghi.
+	"GET " + am.ContentRolloutPath:         packages.PackagesRead,  // Bản đang phát hành, bản trước, bản đang thử.
+	"GET " + am.ContentReleasesPath:        packages.PackagesRead,  // Mọi lần phát hành.
+	"GET " + am.ContentReleaseMachinesPath: packages.PackagesRead,  // Máy của một lần phát hành; Agent Management lọc theo nhóm được cấp.
+	"POST " + am.ReleaseContentPath:        packages.PackagesWrite, // Phát hành; tuyến ghi nên Check đòi Origin và CSRF.
+	"POST " + am.ReleaseContentNowPath:     packages.PackagesWrite, // Phát hành ngay, không qua nhóm thử.
 	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng và gỡ còn đòi phạm vi toàn
 	// bộ nhóm.
 	"GET " + rules.RulePackagesPath:       packages.PackagesRead,  // Các gói đang giữ, và gói nào đang dùng.

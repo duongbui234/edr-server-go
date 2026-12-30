@@ -236,7 +236,11 @@ func TestSessionCommandUpgradesTheAgent(t *testing.T) {
 	session := c.startSession()
 	session.await("program version=1.1.0 ")
 	session.await("session agent_id=" + c.agentID)
-	require.Eventually(t, func() bool { return !c.upgradeState().OnTrial }, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới")
+	// Ngăn được chốt trước, việc và gói đã tải được dọn ngay sau đó. Chỉ chờ chốt thì phiên có thể bị dừng giữa hai bước.
+	require.Eventually(t, func() bool {
+		state := c.upgradeState()
+		return !state.OnTrial && state.Task == nil && len(state.Downloads) == 0
+	}, 10*time.Second, 20*time.Millisecond, "chưa chốt ngăn mới và dọn xong")
 	session.finish()
 
 	require.Equal(t, UpgradeState{Version: "1.1.0", Slot: "b", Target: "1.1.0", Failed: []UpgradeRecord{}, Downloads: map[string]int64{}}, c.upgradeState())
@@ -287,10 +291,15 @@ func TestSessionCommandRollsBackACrashingPackage(t *testing.T) {
 		require.Equal(t, "restarting", state.Task.State)
 	}
 	c.withState(func(st *State) { enqueueRecords(t, st, 3) })
+	// Lab đọc dòng này để biết bản cũ có kể lại bản lỗi sau mỗi lần khởi động: tin đó đi trong Hello, không gửi riêng.
+	reported := "upgrade version=1.1.0 state=failed failure=start answer=none "
 	for range 2 {
 		session := c.startSession()
 		session.await("program version=1.0.0 slot=a trial=false")
-		session.await("session agent_id=" + c.agentID)
+		// Hai dòng in từ hai goroutine nên không cố định dòng nào tới trước.
+		for len(session.starting("session agent_id="+c.agentID)) == 0 || len(session.starting(reported)) == 0 {
+			session.await("")
+		}
 		session.finish()
 		c.requireStartFailed(signUnclean)
 	}

@@ -252,8 +252,11 @@ func TestSilenceNeedsProofThatMachinesCanConnect(t *testing.T) {
 	require.Equal(t, 26, failed())
 	require.EqualValues(t, 26, l.counted("failed"))
 
-	// Đủ bằng chứng thì không đợi tới 2 giờ.
+	// Đủ bằng chứng thì không đợi tới 2 giờ. 26 Máy lỗi đã làm phiên bản bị ngừng; bài này chỉ bàn việc tính im lặng, nên gỡ cả
+	// lần ngừng đó.
+	require.Equal(t, 1, l.count(`SELECT count(*) FROM agent_version_halt WHERE resumed_at IS NULL`))
 	l.exec(`DELETE FROM agent_upgrade`)
+	l.exec(`DELETE FROM agent_version_halt`)
 	l.installing(40*time.Minute, silent[0])
 	l.opened(late, 11*time.Minute)
 	l.sweeps(sweepEvery)

@@ -73,7 +73,7 @@ func startProtectionAlertLab(t *testing.T) *protectionAlertLab {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(workerCtx, l.runtime, consumer, time.Now, nil, nil, nil, l.measured, slog.New(slog.DiscardHandler))
+		agentmanagement.RunStatusConsumer(workerCtx, l.runtime, consumer, time.Now, nil, nil, nil, nil, l.measured, slog.New(slog.DiscardHandler))
 	}()
 	t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 	l.restartSweeper()

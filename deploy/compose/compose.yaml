@@ -645,6 +645,8 @@ services:
       EDR_AGENT_MANAGEMENT_LOST_AFTER: ${EDR_AGENT_MANAGEMENT_LOST_AFTER:-720h}
       # Khoảng chờ ngẫu nhiên trước khi Agent bắt đầu nâng cấp (06.21 mục 17). Sản phẩm mặc định 30 phút; lab đặt 5 giây.
       EDR_AGENT_MANAGEMENT_UPGRADE_JITTER: ${EDR_AGENT_MANAGEMENT_UPGRADE_JITTER:-5s}
+      # Khoảng chờ ngẫu nhiên trước khi Agent tải bộ nhận diện vừa phát hành (06.20 mục 35). Sản phẩm mặc định 5 phút; lab đặt 5 giây.
+      EDR_AGENT_MANAGEMENT_CONTENT_JITTER: ${EDR_AGENT_MANAGEMENT_CONTENT_JITTER:-5s}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       - *store-ca
@@ -1388,6 +1390,7 @@ services:
   #                                                         (tải và kiểm một gói trong kho)
   #   scripts/compose.sh run --rm agent-sim session         (giữ phiên; tự lên phiên bản Agent mà nhóm đặt)
   #   scripts/compose.sh run --rm agent-sim upgrade-state   (in phiên bản đang chạy và việc nâng cấp dở, dạng JSON)
+  #   scripts/compose.sh run --rm agent-sim content-state   (in bộ nhận diện đang chạy, bản giữ lại và lần lỗi gần nhất, dạng JSON)
   # Máy mới chạy phiên bản 1.0.0; đổi bằng -e EDR_AGENT_SIM_VERSION=<phiên bản>. Máy đã có ngăn chương trình thì chạy bản
   # trong ngăn. Bản vừa cài chạy thử 10 phút như Agent thật; -e EDR_AGENT_SIM_TRIAL_PERIOD=20s rút ngắn cho lab.
   agent-sim:

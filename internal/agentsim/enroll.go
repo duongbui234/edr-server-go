@@ -125,6 +125,9 @@ type Config struct {
 	// Upgrade: cách máy giả lập tự nâng cấp (06.21). nil là Agent bản cũ: không khai mục phiên bản Agent của policy nên trang
 	// Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nâng cấp, và cần Policy đi kèm vì đích đi qua policy.
 	Upgrade *UpgradeSupport
+	// Content: cách máy giả lập nhận và nạp bộ nhận diện mã độc (06.20 mục 24). nil là Agent bản cũ: không khai mục đó của
+	// policy nên trang Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nạp, và cần Policy đi kèm.
+	Content *ContentSupport
 	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt; 0 là 10 phút (06.21 mục 8.4). Chỉ rút ngắn trong lab.
 	TrialPeriod time.Duration
 
@@ -134,6 +137,8 @@ type Config struct {
 	policy *policyAgent
 	// upgrader: bên tự nâng cấp mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	upgrader *upgrader
+	// content: bên giữ bộ nhận diện mà Hold gắn vào các phiên của nó; nil ở nơi khác.
+	content *contentAgent
 	// trial: bên canh bản mới, Program.supervise gắn vào khi đang chạy thử; nil ở nơi khác, khi đó mọi tin bị bỏ qua.
 	trial *trialWatch
 	// greeted: gọi ở mỗi HelloResult, trên goroutine đọc frame; Program.Hold dùng để hẹn giờ hỏng của các gói late_*.
@@ -397,6 +402,12 @@ func requestCertificate(ctx context.Context, cfg Config, st *State, slot install
 		return Identity{}, err
 	}
 	stored.agentID, stored.certificate = resp.GetAgentId(), resp.GetCertificateDer()
+	if cfg.Content != nil {
+		// Trước khi lưu danh tính: chết ở giữa thì lần sau đăng ký lại và ghi đè tệp này.
+		if err := recordContentServer(st.path, stored.agentID, resp.GetCaChainDer()); err != nil {
+			return Identity{}, err
+		}
+	}
 	if err := st.saveEnrollment(ctx, slot, stored); err != nil {
 		return Identity{}, err
 	}

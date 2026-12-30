@@ -10,7 +10,7 @@ const lastSeen = "2027-01-14T03:12:00Z"; // 10:12 ở Việt Nam.
 const machine = (n: number, protection: Partial<MachineProtection> | null, change: Partial<Machine> = {}): Machine => ({
   machine_id: `5d2f8b34-7c1a-4e96-b0d3-${String(n).padStart(12, "0")}`, agent_id: `0b9e6c1e-52a0-4c58-8a53-${String(n).padStart(12, "0")}`,
   identity_status: "verified", hostname: `KT-0${n}`, group_id: accounting.group_id, agent_version: "1.0.0", connection: "online", lifecycle: "active",
-  last_seen_at: lastSeen, policy_state: "applied", policy_slow: false, upgrade: null,
+  last_seen_at: lastSeen, policy_state: "applied", policy_slow: false, upgrade: null, content: null,
   protection: protection && {
     state: "on", reason: null, detail: null, since: "2027-01-14T02:12:00Z", reported_at: lastSeen, last_state: "on", ...protection,
   },

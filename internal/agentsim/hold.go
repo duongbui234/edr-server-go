@@ -51,7 +51,8 @@ var errReenrolledElsewhere = errors.New("máy đã đăng ký lại bằng lện
 // Agent không được nối lại (CERT_REVOKED và UNENROLLED thì bản cài được dọn trong
 // st và lần chạy sau cũng dừng); ErrUninstalling khi Máy đang gỡ Agent; lỗi của
 // ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có cfg.Files hay
-// cfg.Upgrade mà thiếu cfg.Policy; ErrRestartToUpgrade khi vừa cài xong bản mới, phía
+// cfg.Upgrade hay cfg.Content mà thiếu cfg.Policy; ErrContentCrashed khi gói bộ nhận diện của
+// lab làm Agent chết; ErrRestartToUpgrade khi vừa cài xong bản mới, phía
 // gọi phải nạp lại mọi thứ từ đĩa (RunPrograms).
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	if cfg.Policy != nil && cfg.Commands == nil {
@@ -62,6 +63,9 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 	}
 	if cfg.Upgrade != nil && cfg.Policy == nil {
 		return errors.New("đích nâng cấp đi qua policy: đặt Config.Policy cùng Config.Upgrade")
+	}
+	if cfg.Content != nil && cfg.Policy == nil {
+		return errors.New("bộ nhận diện được giao qua policy: đặt Config.Policy cùng Config.Content")
 	}
 	release, err := st.holdSession(ctx)
 	if err != nil {
@@ -80,8 +84,17 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 	}
 	holdCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	if cfg.Content != nil {
+		if cfg.content, err = newContentAgent(ctx, cfg, id, st); err != nil { // Trước upgrader, vốn hỏi nó trước khi khởi động lại.
+			return err
+		}
+		defer cfg.content.close()
+	}
 	if cfg.Upgrade != nil {
 		cfg.upgrader = newUpgrader(ctx, cfg, id, st) // Trước mọi goroutine đọc cfg.
+		if cfg.content != nil {
+			cfg.content.settled = cfg.upgrader.wake
+		}
 	}
 	var watching sync.WaitGroup
 	var protection protectionWatch // Chỉ goroutine dưới đây đọc ghi.
@@ -95,6 +108,13 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		// Tải và cài chạy tiếp qua các lần mất phiên nên sống theo Hold, không theo phiên.
 		watching.Go(func() {
 			if err := cfg.upgrader.run(holdCtx); err != nil {
+				stop(err)
+			}
+		})
+	}
+	if cfg.content != nil {
+		watching.Go(func() {
+			if err := cfg.content.run(holdCtx); err != nil {
 				stop(err)
 			}
 		})
@@ -202,6 +222,11 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 		statusDue  <-chan time.Time // Hẹn giờ của Status kế tiếp.
 	)
 	for {
+		if cfg.content.silent() { // Gói lab làm Máy im lặng: Agent còn chạy nhưng không nối server nữa.
+			sender.close()
+			<-ctx.Done()
+			return nil
+		}
 		if err := sender.send(ctx, withStatus); err != nil {
 			if ctx.Err() != nil {
 				return nil // Dừng theo yêu cầu, không phải lỗi.
@@ -227,7 +252,9 @@ func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 			withStatus = false
 		case <-statusDue:
 			withStatus = true
-		case <-st.statusChanged:
+		case <-st.statusChanged: // Lớp bảo vệ vừa đổi: server cần biết ngay (LLD 9.4 mục 21.1).
+			withStatus = true
+		case <-cfg.content.changes(): // Vừa nạp xong, nạp hỏng hay chết: server cần biết ngay, không chờ hết phút.
 			withStatus = true
 		case <-sender.session.frames.ended:
 			// Vòng send đọc lý do đóng rồi dừng hoặc nối lại.

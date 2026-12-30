@@ -74,7 +74,7 @@ func startProtectionPage(t *testing.T, tokenUses int) *protectionPage {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, nil, protection, slog.New(slog.DiscardHandler))
+		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, time.Now, nil, nil, nil, nil, protection, slog.New(slog.DiscardHandler))
 	}()
 	t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 	p.marker = p.agent()

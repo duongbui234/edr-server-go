@@ -34,6 +34,7 @@
 #   - proto/edr/internal/agentmanagement/v1/package_catalog.proto
 #                                                  ↔ 06.20, mục "9.3 Update Service → Agent Management"
 #   - agent_upgrade.proto trong cùng package         ↔ 06.21, mục "12.3 Dịch vụ mới", khối đầu tiên
+#   - agent_content.proto trong cùng package         ↔ 06.20, mục "Tệp mới agent_content.proto" trong 25.2, khối đầu tiên
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -143,6 +144,9 @@ extract_block "$lld/20-update-service.md" "### 9.3 Update Service → Agent Mana
 # lấy khối đầu.
 extract_block "$lld/21-nang-cap-agent.md" '### 12.3 Dịch vụ mới: `agent_upgrade.proto`' \
   > "$work/doc/edr/internal/agentmanagement/v1/agent_upgrade.proto"
+# Hợp đồng phát hành bộ nhận diện mã độc. Mục này có thêm khối thứ hai cho phần chưa làm; extract_block chỉ lấy khối đầu.
+extract_block "$lld/20-update-service.md" '#### Tệp mới `agent_content.proto`' \
+  > "$work/doc/edr/internal/agentmanagement/v1/agent_content.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \

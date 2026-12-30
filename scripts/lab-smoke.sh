@@ -770,6 +770,22 @@ admin_logout() {
 # packages_page in thân GET /api/v1/packages, trang Gói cập nhật.
 packages_page() { console_curl -b "$jar" "$console_base/api/v1/packages"; }
 
+# upgrade_lock in khoá nâng cấp đang mở như trang Gói cập nhật nhận (LLD 06.21 mục 10.1), rỗng khi không khoá. Cần phiên
+# Administrator ở jar. Thoát khác 0 khi không đọc được trang, để lỗi không bị hiểu là không khoá.
+upgrade_lock() {
+  local page
+  page="$(console_curl -b "$jar" "$console_base/api/v1/agent-versions")" && jq -e '.versions' <<<"$page" >/dev/null || return
+  jq -c '.lock // empty' <<<"$page"
+}
+# unlock_upgrades mở khoá đó nếu đang khoá, như Administrator xem hộp mở khoá rồi bấm Mở khoá. Đạt khi vốn không khoá hoặc
+# mở được. Cần phiên ở jar và token ở csrf, và lab_api.
+unlock_upgrades() {
+  local lock
+  lock="$(upgrade_lock)" || return
+  test -z "$lock" ||
+    test "$(api_status "$jar" "$csrf" POST /agent-upgrades/unlock "$(jq -c '{lock_id, targets_digest}' <<<"$lock")")" = 204
+}
+
 # Luồng có Administrator chỉ chạy trên lab chưa khởi tạo (như CI sau
 # lab-clean): nhiều kiểm của nó cần dữ liệu còn trống, và smoke không
 # đụng tới Administrator mà người dùng đã tạo.
@@ -2056,6 +2072,9 @@ $pkg_sha"
   # của lab bị nâng cấp.
   admin_login
   check "đăng nhập lại để đặt phiên bản đích" test -n "$csrf"
+  # Lab từng khôi phục database bằng bản chưa biết khoá, hay lần smoke trước dừng giữa chừng, thì đang khoá sẵn và không
+  # Máy nào nâng được.
+  check "mở khoá nâng cấp nếu lab đang khoá sẵn" unlock_upgrades
   up_state="smoke-nang-cap-$pkg_time"
   pkg_downloads+=("$project-$up_state") # Container giữ phiên của Agent cũng được dọn khi thoát giữa chừng.
   up_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$up_state\"}" | jq -r '.group_id // empty' || true)"
@@ -2211,6 +2230,59 @@ $pkg_sha"
   check "đủ sáu sự kiện, không mất, không trùng" eventually 60 norm_seqs_are "$up_agent" "1 2 3 4 5 6"
   admin_logout >/dev/null
   check "mọi service sẵn sàng lại sau ca nâng cấp" wait_ready
+
+  echo "Phát hành bộ nhận diện mã độc (LLD 06.20 mục 35)"
+  # Hai bản cỡ nhỏ, phát hành lần lượt. Lab chưa chọn nhóm thử nên bản nào cũng ra thẳng mọi Máy, sau tối đa 5 giây chờ ngẫu
+  # nhiên. Máy của ca nâng cấp ở trên nhận cả hai. Hai gói ở lại kho: bản đang phát hành và bản trước không xoá được, bản cũ
+  # hơn của những lần smoke trước thì Update Service tự xoá sau một giờ.
+  admin_login
+  check "đăng nhập lại để phát hành bộ nhận diện" test -n "$csrf"
+  content_first="1.$((pkg_time / 86400)).$((pkg_time % 86400))"
+  content_second="1.$((pkg_time / 86400)).$((pkg_time % 86400 + 1))"
+  echo '{"behavior":"ok"}' >"$pkg_dir/behavior.json" # Công cụ quét giả nạp gói này bình thường.
+  head -c 1000000 /dev/urandom >"$pkg_dir/base.dat"  # Giống nhau ở hai bản, nên bản sau không phải tải lại.
+  # content_import đóng, ký và nhập bản bộ nhận diện $1; nội dung của tệp khác nhau giữa hai bản là số của chính bản đó.
+  content_import() {
+    rm -f "$pkg_dir/goi.edrpkg"
+    echo "$1" >"$pkg_dir/new.dat"
+    "${compose[@]}" run --rm -T --no-deps -u "$(id -u):$(id -g)" -v "$pkg_dir:/work" package-tool \
+      build --kind content --version "$1" --min-server 0.6.0 --key /keys/content.key --out goi.edrpkg \
+      behavior.json base.dat new.dat >/dev/null 2>&1 || return 1
+    upload="$(jq -cn --argjson size "$(stat -c %s "$pkg_dir/goi.edrpkg")" '{file_name: "goi.edrpkg", size_bytes: $size}' |
+      upload_api POST "" -H 'Content-Type: application/json' --data-binary @- || true)"
+    upload_id="$(jq -r '.upload.id // empty' <<<"$upload" 2>/dev/null || true)"
+    upload_parts 0 1 || return 1 # Khoảng 1 MB nằm gọn trong một phần.
+    eventually 60 upload_settled || true
+    test "$(upload_state || true)" = "done"
+  }
+  # content_page in giá trị của biểu thức jq $1 trên tình hình phát hành, như trang Gói cập nhật nhận.
+  content_page() { console_curl -b "$jar" "$console_base/api/v1/content-rollout" | jq -r "$1"; }
+  # content_press bấm một nút phát hành: $1 = "release" hay "release-now", $2 = phiên bản, $3 = biểu thức jq thêm trường vào thân.
+  # Đạt khi server nhận. Server chỉ nhận sau khi Update Service đã báo gói cho Agent Management, nên gọi qua eventually.
+  content_press() {
+    local body
+    body="$(jq -cn --arg v "$2" --argjson revision "$(content_page .revision)" "{version: \$v, revision: \$revision} $3")"
+    test "$(api_status "$jar" "$csrf" POST "/content-rollout/$1" "$body")" = 200
+  }
+  # content_shows đạt khi trang Máy ghi Máy đang dùng đúng bản $1.
+  content_shows() { up_page_is '.content.state + " " + .content.version' "current $1"; }
+
+  check "nhập bộ nhận diện $content_first" content_import "$content_first"
+  agent_up "$up_state"
+  check "bấm Phát hành ngay $content_first" eventually 90 content_press release-now "$content_first" '+ {reason: "kiểm thử khói của lab"}'
+  check "Máy tải, được phép rồi nạp $content_first; trang Máy ghi Đang dùng" eventually 120 content_shows "$content_first"
+  check "nhập bộ nhận diện $content_second" content_import "$content_second"
+  check "bấm Phát hành $content_second" eventually 90 content_press release "$content_second" ''
+  check "Máy lên $content_second" eventually 120 content_shows "$content_second"
+  content_log="$(docker logs "$project-$up_state" 2>/dev/null || true)"
+  check "bản sau chỉ tải tệp đã đổi" grep -q "^content-download version=$content_second files=1 " <<<"$content_log"
+  check "Máy giữ $content_first để tự quay về" \
+    test "$(up_sim content-state | jq -r '[.loaded, .previous] | join(" ")' || true)" = "$content_second $content_first"
+  check "trang Gói cập nhật ghi bản đang phát hành, bản trước và số Máy đã nạp" \
+    test "$(content_page '[.released.version, .previous.version, (.released.loaded >= 1 | tostring)] | join(" ")' || true)" = \
+    "$content_second $content_first true"
+  agent_down "$up_state"
+  admin_logout >/dev/null
   rm -rf "$pkg_dir"
   trap - EXIT
 fi
@@ -2406,6 +2478,7 @@ check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fai
 restored="$(EDR_RESTORE_COMMANDS=cancel "$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
 check "khôi phục dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
+check "khôi phục báo việc nâng cấp Agent đang khoá" grep -q 'Việc nâng cấp Agent đang khoá' <<<"$restored"
 restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
 check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
   test "$(holds_of "$agent_id")" = "1:7-9"
@@ -2416,6 +2489,10 @@ if [[ -n "${waiting_command:-}" ]]; then # Chỉ có khi luồng Administrator �
       "SELECT state || ':' || cancel_reason FROM agent_command WHERE command_id = '$waiting_command'")" = cancelled:database_restored
 fi
 if [[ -n "${schedule_agent:-}" ]]; then
+  # Khôi phục khoá mọi việc nâng cấp Agent cho tới khi một Administrator xem lại rồi mở (LLD 06.21 mục 10.1).
+  check "trang Gói cập nhật báo đang khoá sau khi khôi phục" test -n "$(upgrade_lock || true)"
+  check "mở khoá nâng cấp sau khi khôi phục" unlock_upgrades
+  check "trang Gói cập nhật hết báo khoá" test -z "$(upgrade_lock || echo "không đọc được")"
   check "sau khi khôi phục: nhóm mới biến mất, Máy về nhóm cũ, lịch về phiên bản 1" \
     test "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT a.group_id || ':' || g.policy_version || ':' ||
       (SELECT count(*) FROM agent_group WHERE group_id = '$later_group') FROM agent a JOIN agent_group g USING (group_id) WHERE a.agent_id = '$schedule_agent'")" = \

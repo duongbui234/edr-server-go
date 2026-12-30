@@ -9,6 +9,7 @@
 - [ ] `make lab-smoke` có một ca đầu cuối cho mỗi loại gói và một báo cáo.
 - [ ] `make lab-console` có trang Gói cập nhật, phiên bản đích, bộ nhận diện, gói luật, Dashboard, Báo cáo, với ba vai trò và bàn phím.
 - [ ] Mười ngưỡng Q35 đo lại trên bản cuối. Không đạt thì báo số thật cho người dùng quyết, không tự nới.
+- [ ] Ngưỡng `Ack` p95 khi 100 Agent cùng tải gói đo lại trên máy không chạy việc khác, và tìm lý do 10–17% số lô bị Gateway bảo gửi lại sau 1 giây khi chưa ai tải (Q46, ticket 11).
 - [ ] Mọi dòng ở bảng Ca bắt buộc trong spec có bằng chứng.
 - [ ] 04.3 mục 9.5, 9.6, 9.10, 11.5, 11.6 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. [Danh mục LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) và phần mô tả lab ở `AGENTS.md` sửa theo mã.
 - [ ] Bộ cài Windows, bộ máy quét và bộ nhận diện thật ghi "chưa chứng minh" và chuyển sang việc 7.4 (Q1).

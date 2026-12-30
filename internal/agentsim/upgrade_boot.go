@@ -444,8 +444,13 @@ func (p *Program) switchSlot(trialID string) error {
 	return err
 }
 
+// contentRestartDelay: Windows chờ chừng này rồi bật lại dịch vụ vừa chết vì bộ nhận diện.
+const contentRestartDelay = 5 * time.Second
+
 // RunPrograms chạy Agent như một dịch vụ có bộ khởi động đứng trước: chọn ngăn, chạy chương trình, và khi vừa cài xong bản mới
-// hay vừa quay về bản cũ thì làm lại từ đầu trong cùng tiến trình (mục 8.5).
+// hay vừa quay về bản cũ thì làm lại từ đầu trong cùng tiến trình (mục 8.5). Chương trình chết vì bộ nhận diện
+// (ErrContentCrashed) thì được bật lại sau contentRestartDelay, như Windows làm; Agent tự bỏ bản hỏng sau ba lần chết nên không
+// lặp mãi. Lần chạy đó không có dấu dừng sạch: đang chạy thử thì nó tính cho bản Agent mới (06.20 mục 24.4).
 //
 // Tham số:
 //   - ctx:              huỷ thì chương trình phải dừng và trả về.
@@ -463,6 +468,13 @@ func RunPrograms(ctx context.Context, stateFile string, first packagecontract.Ve
 		}
 		err = run(ctx, program)
 		switch {
+		case errors.Is(err, ErrContentCrashed):
+			program.abandon()
+			select {
+			case <-ctx.Done():
+				return nil // Máy tắt trong lúc dịch vụ chưa kịp bật lại.
+			case <-time.After(contentRestartDelay):
+			}
 		case errors.Is(err, ErrRolledBack), errors.Is(err, ErrRestartToUpgrade):
 			program.abandon() // Không còn gì phải ghi: lần chạy thử đã có kết luận, hoặc chưa bắt đầu.
 		case ctx.Err() != nil || orderedToStop(err):

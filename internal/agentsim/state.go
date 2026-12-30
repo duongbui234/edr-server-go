@@ -215,7 +215,7 @@ func protectStateFiles(path string) error {
 // Tham số:
 //   - path: tệp trạng thái (EDR_AGENT_SIM_STATE_FILE).
 //
-// Trả lỗi khi một tệp hay thư mục nâng cấp có mà không xoá được; không có thì bỏ qua.
+// Trả lỗi khi một tệp, thư mục nâng cấp hay thư mục bộ nhận diện có mà không xoá được; không có thì bỏ qua.
 func RemoveState(path string) error {
 	// Thư mục nâng cấp đi trước, và active đi đầu tiên: chết giữa chừng thì dấu "đang gỡ" trong tệp trạng thái còn đó để gỡ
 	// tiếp, và bộ khởi động không gặp một ngăn mất nửa. Xoá sau thì bản cài mới chạy tiếp chương trình của bản cài cũ.
@@ -225,6 +225,9 @@ func RemoveState(path string) error {
 	}
 	if err := os.RemoveAll(upgrade); err != nil {
 		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
+	}
+	if err := os.RemoveAll(path + contentDirSuffix); err != nil {
+		return fmt.Errorf("xoá thư mục bộ nhận diện: %w", err)
 	}
 	for _, suffix := range stateFileSuffixes {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {

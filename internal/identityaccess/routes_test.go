@@ -244,15 +244,29 @@ func TestIntegrationPermissions(t *testing.T) {
 // TestPackagePermissions: cả ba vai trò xem được kho gói cập nhật; chỉ Administrator nhập
 // và xoá (06.20 mục 10, quyết định 13 của Phase 6).
 func TestPackagePermissions(t *testing.T) {
-	action, ok := routeAction("GET", "/api/v1/packages")
-	require.True(t, ok)
-	require.Equal(t, "packages.read", action)
+	// Phiên bản Agent và Máy lỗi, cùng tiến trình phát hành bộ nhận diện, đọc như kho gói; cho chạy tiếp và mở khoá chỉ
+	// Administrator (06.21 mục 13).
+	for _, template := range []string{
+		"/api/v1/packages", "/api/v1/content-rollout", "/api/v1/content-releases", "/api/v1/content-releases/{release_id}/machines",
+		"/api/v1/agent-versions", "/api/v1/agent-versions/{version}/failures",
+	} {
+		action, ok := routeAction("GET", template)
+		require.True(t, ok, template)
+		require.Equal(t, "packages.read", action, template)
+	}
+	for _, path := range []string{"/api/v1/agent-versions/{version}/resume", "/api/v1/agent-upgrades/unlock"} {
+		action, ok := routeAction("POST", path)
+		require.True(t, ok, path)
+		require.Equal(t, "packages.write", action, path)
+	}
 	for _, route := range [][2]string{ // Xoá gói, và mọi tuyến về lượt nhập gói, kể cả tuyến xem tiến độ.
 		{"DELETE", "/api/v1/packages/{package_id}"},
 		{"POST", "/api/v1/package-uploads"},
 		{"PUT", "/api/v1/package-uploads/{upload_id}/content"},
 		{"GET", "/api/v1/package-uploads/{upload_id}"},
 		{"POST", "/api/v1/package-uploads/{upload_id}/cancel"},
+		{"POST", "/api/v1/content-rollout/release"}, // Phát hành bộ nhận diện (06.20 mục 25.3).
+		{"POST", "/api/v1/content-rollout/release-now"},
 	} {
 		action, ok := routeAction(route[0], route[1])
 		require.True(t, ok, route)

@@ -18,6 +18,7 @@ import { scheduleText } from "../groups/tree";
 import { MachineFileExceptions, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { MachineQuarantine } from "../quarantine/items";
 import type { RestoreTarget } from "../quarantine/restore-dialog";
+import { MachineContentSection } from "./content";
 import { DetailFields } from "./detail-fields";
 import { EmergencyRevocation } from "./emergency-revocation";
 import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
@@ -226,6 +227,10 @@ function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove, s
     <section>
       <h3>Nâng cấp Agent</h3>
       <MachineUpgradeSection detail={detail} />
+    </section>
+    <section>
+      <h3>Bộ nhận diện</h3>
+      <MachineContentSection detail={detail} />
     </section>
     <section>
       <h3>Lần quét gần nhất</h3>

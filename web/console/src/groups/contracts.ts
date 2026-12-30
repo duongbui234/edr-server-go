@@ -27,7 +27,7 @@ const policyCountsSchema = z.object({ applied: count, pending: count, slow: coun
 export type PolicyCounts = z.infer<typeof policyCountsSchema>;
 
 // Số Máy của một nhóm theo trạng thái nâng cấp (06.21 mục 5.2). API Gateway dựng ở internal/apigateway/agent_versions.go.
-const upgradeCountsSchema = z.object({
+export const upgradeCountsSchema = z.object({
   on_target: count, // Đã lên.
   waiting: count, // Đang chờ.
   downloading: count, // Đang tải.
@@ -96,6 +96,14 @@ export const agentVersionSettingSchema = z.object({
 });
 export type AgentVersionSetting = z.infer<typeof agentVersionSettingSchema>;
 
+// Lần ngừng đang mở của một phiên bản Agent (06.21 mục 9.2).
+export const agentVersionHaltSchema = z.object({
+  halt_id: z.uuid(), // Gửi lại khi cho chạy tiếp.
+  halted_at: time, // Lúc ngừng.
+  failed: count, // Số Máy lỗi lúc ngừng.
+  tried: count, // Số Máy đã có kết quả lúc ngừng.
+});
+
 // Đích đang có hiệu lực ở một nhóm.
 const effectiveAgentVersionSchema = z.object({
   version: z.string().nullable(), // null là không có đích: chưa nhóm nào đặt, hoặc đang đặt giữ nguyên.
@@ -106,13 +114,36 @@ const effectiveAgentVersionSchema = z.object({
 });
 export type EffectiveAgentVersion = z.infer<typeof effectiveAgentVersionSchema>;
 
-// Phản hồi của GET /api/v1/agent-versions: phiên bản chọn được và phiên bản đang ngừng, cao nhất trước.
+// Việc sẽ xảy ra với một phiên bản đích nếu mở khoá lúc này (06.21 mục 10.1).
+const unlockTargetSchema = z.object({
+  version: z.string(), // Đích đang ghi.
+  groups: z.array(groupRefSchema), // Các nhóm tự đặt phiên bản này.
+  upgrade: count, // Máy sẽ nâng cấp.
+  downgrade: count, // Máy sẽ hạ, theo một xác nhận có sau lần khôi phục.
+  unseen: count, // Máy chưa nối lại từ lúc khoá, chưa biết đang chạy bản nào.
+  failed: count, // Máy đang lỗi ở phiên bản này.
+  blocked: z.string().nullable(), // "halted" hoặc "package_missing": mở khoá rồi phiên bản này vẫn chưa đi.
+});
+export type UnlockTarget = z.infer<typeof unlockTargetSchema>;
+
+// Khoá mọi việc nâng cấp Agent sau khi khôi phục database. Hai trường cuối chỉ có khi người xem mở được khoá, nên trang
+// dựa vào chúng để hiện nút, không tự đoán phạm vi.
+export const upgradeLockSchema = z.object({
+  lock_id: z.uuid(), // Gửi lại khi mở.
+  locked_at: time, // Lúc chạy command restored.
+  targets: z.array(unlockTargetSchema).optional(), // Rỗng khi không nhóm nào có đích.
+  targets_digest: z.string().regex(/^[0-9a-f]{64}$/).optional(), // Gửi lại khi mở, để không mở bộ đích chưa ai xem.
+});
+export type UpgradeLock = z.infer<typeof upgradeLockSchema>;
+
+// Phản hồi của GET /api/v1/agent-versions: phiên bản chọn được và phiên bản đang ngừng, cao nhất trước, và khoá nếu đang khoá.
 export const agentVersionsSchema = z.object({
   versions: z.array(z.object({
     version: z.string(),
     available: z.boolean(), // Còn trong kho, tức chọn làm đích được.
-    halt: z.object({ halt_id: z.uuid(), halted_at: time, failed: count, tried: count }).nullable(), // null khi không đang ngừng.
+    halt: agentVersionHaltSchema.nullable(), // null khi không đang ngừng.
   })),
+  lock: upgradeLockSchema.optional(), // Chỉ có khi đang khoá.
 });
 export type AgentVersion = z.infer<typeof agentVersionsSchema>["versions"][number];
 

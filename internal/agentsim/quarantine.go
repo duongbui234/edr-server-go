@@ -270,6 +270,9 @@ func (g *fileGuard) hold(ctx context.Context, id string) error {
 	})
 	if err == nil {
 		g.st.wakeSender()
+		if g.held != nil {
+			g.held(ctx, 1)
+		}
 	}
 	return err
 }

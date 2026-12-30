@@ -27,6 +27,11 @@ type UpgradeMetrics struct {
 	// Máy hỏng lúc khởi động lại ở mãi "Chờ khởi động lại" (06.21 mục 9.1):
 	//   max_over_time(edr_agent_management_upgrade_silence_watch_seconds[1h]) < 1800
 	watch prometheus.Gauge
+	// halted là số phiên bản Agent đang ngừng, và locked là 1 khi việc nâng cấp đang khoá sau khi khôi phục database (06.21 mục
+	// 17). Cả hai đọc ở mỗi vòng quét, nên mọi bản Agent Management ra cùng con số. Cần xem khi khoá lâu:
+	//   min_over_time(edr_agent_management_agent_upgrades_locked[1h]) == 1
+	halted prometheus.Gauge
+	locked prometheus.Gauge
 }
 
 // NewUpgradeMetrics tạo số đo và đăng ký vào registry của tiến trình. Trả lỗi khi một tên đã đăng ký.
@@ -44,6 +49,14 @@ func NewUpgradeMetrics(registry prometheus.Registerer) (*UpgradeMetrics, error) 
 			Name: "edr_agent_management_upgrade_silence_watch_seconds",
 			Help: "How long this process has been continuously able to serve agents; silent upgrades are judged from 1800 seconds.",
 		}),
+		halted: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_agent_management_agent_versions_halted",
+			Help: "Number of agent versions the server has stopped sending out because too many machines failed.",
+		}),
+		locked: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "edr_agent_management_agent_upgrades_locked",
+			Help: "1 while every agent upgrade is locked after a database restore, until an administrator unlocks it.",
+		}),
 	}
 	// Tạo sẵn chuỗi 0 để cảnh báo theo mức tăng thấy chuỗi từ lúc khởi động.
 	for _, result := range []string{upgradeStoredUpgraded, contract.UpgradeFailed} {
@@ -52,7 +65,7 @@ func NewUpgradeMetrics(registry prometheus.Registerer) (*UpgradeMetrics, error) 
 	for _, reason := range []string{upgradeIgnoredVersion, upgradeIgnoredState} {
 		m.ignored.WithLabelValues(reason)
 	}
-	for _, collector := range []prometheus.Collector{m.results, m.ignored, m.watch} {
+	for _, collector := range []prometheus.Collector{m.results, m.ignored, m.watch, m.halted, m.locked} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo nâng cấp Agent: %w", err)
 		}
@@ -77,6 +90,19 @@ func (m *UpgradeMetrics) finish(results ...string) {
 			m.results.WithLabelValues(result).Inc()
 		}
 	}
+}
+
+// observe đặt số phiên bản đang ngừng và việc nâng cấp có đang khoá không, sau mỗi vòng quét. m nil thì bỏ qua, như ignore.
+func (m *UpgradeMetrics) observe(halted int, locked bool) {
+	if m == nil {
+		return
+	}
+	m.halted.Set(float64(halted))
+	if locked {
+		m.locked.Set(1)
+		return
+	}
+	m.locked.Set(0)
 }
 
 // watching đặt thời gian server đã chạy tốt liền, sau mỗi vòng quét. m nil thì bỏ qua, như ignore.

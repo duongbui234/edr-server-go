@@ -50,6 +50,8 @@
 
 **Thay đổi 30/12/2026** Ticket 10 của Phase 6, theo [06.21 mục 12.2 và 12.3](21-nang-cap-agent.md#122-gateway-với-agent-management-agent_managementproto) (tự duyệt, 30/12/2026). (1) `OpenSession` nhận `upgrade` và `reads_upgrade`, trả `accepts_upgrade_report`. (2) `Machine` có `upgrade`, `ListMachines` lọc được theo `upgrade_state`. Sửa theo: hai khối Protobuf. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, theo [06.20 mục 25.2](20-update-service.md#252-nội-bộ-agent-management) (tự duyệt, 30/12/2026); không đổi quyết định nào. (1) `OpenSessionResponse` có `accepts_content_load = 7`. (2) `Machine` có `content = 13` kiểu `MachineContent`, `ListMachinesRequest` có `content_state = 11`. Sửa theo: hai khối Protobuf. Các RPC phát hành bộ nhận diện ở tệp `agent_content.proto` riêng, khối của chúng nằm ở 06.20 mục 25.2. Chưa sửa theo: không.
+
 **Thay đổi 30/12/2026** Ticket 20 của Phase 6, theo [LLD 9.4 mục 21.2](09-04-ket-qua-bao-ve-tai-may.md#212-nội-bộ-agent-management) (tự duyệt, 30/12/2026). `Machine` có `protection`, `ListMachines` lọc được theo `protection_state`. Sửa theo: khối "Protobuf: quản trị Agent". Chưa sửa theo: không.
 
 ## Phạm vi và quyết định
@@ -357,6 +359,7 @@ message OpenSessionResponse {
   bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
   bool policy_waiting = 5; // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
   bool accepts_upgrade_report = 6; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không nâng cấp.
+  bool accepts_content_load = 7; // Gateway chép vào HelloResult. Bản cũ không có trường này nên Agent không đổi bộ nhận diện.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -681,6 +684,7 @@ message Machine {
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
   MachineUpgrade upgrade = 12; // Vắng khi nhóm không có đích (06.21).
+  MachineContent content = 13; // Vắng khi Máy chỉ còn lịch sử (06.20 mục 28).
   MachineProtection protection = 14; // Vắng khi Máy chỉ còn lịch sử (LLD 9.4 mục 21.2).
 }
 
@@ -692,6 +696,18 @@ message MachineProtection {
   google.protobuf.Timestamp since = 4; // Giờ nhận Status đầu tiên mang last_state; Agent khởi động lại không làm nó tính lại. Vắng khi Agent chưa từng báo.
   google.protobuf.Timestamp reported_at = 5; // Giờ nhận Status gần nhất, để trang nói Agent ngừng báo từ lúc nào.
   string last_state = 6; // Lần cuối Agent có báo thì nói gì: on, off hoặc error; rỗng khi chưa từng báo. Khác state khi không còn tin được lời đó: đã ngừng báo, hoặc là lời vài giây trước khi tắt máy.
+}
+
+// Bộ nhận diện của một Máy.
+message MachineContent {
+  string version = 1; // Bản đang chạy theo Status gần nhất; rỗng khi chưa có hoặc chưa biết.
+  string state = 2; // none, current, ahead, behind, withdrawn, failed, unsupported hoặc unknown (mục 28).
+  string expected = 3; // Bản để so; rỗng khi chưa phát hành bản nào.
+  string failure = 4; // Như ContentLoad.failure, của bản đang giao cho Máy; rỗng khi không lỗi.
+  string detail = 5; // Lời của Agent, đã làm sạch.
+  bool overdue = 6; // Quá 3 ngày chưa lên bản để so: Máy không đạt (Q24).
+  bool in_trial = 7; // Máy đang được giao bản đang thử.
+  google.protobuf.Timestamp reported_at = 8; // Giờ nhận Status gần nhất; vắng khi chưa có.
 }
 
 // Việc nâng cấp của một Máy.
@@ -812,6 +828,7 @@ message ListMachinesRequest {
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
   string upgrade_state = 10; // Lọc theo MachineUpgrade.state; rỗng là không lọc.
+  string content_state = 11; // Lọc theo MachineContent.state; rỗng là không lọc.
   string protection_state = 12; // on, off, error, unknown, hoặc not_on (tắt hoặc lỗi); rỗng là không lọc.
 }
 

@@ -185,6 +185,7 @@ Trang **Dashboard** trả lời bốn câu hỏi trong một màn hình: Máy n�
 
 - Sáu tiêu chí ở bảng Q24 của kế hoạch. Mỗi tiêu chí cho một trong ba kết quả: đạt, vi phạm, chưa biết. Máy là **không đạt** khi có tiêu chí vi phạm, **chưa biết** khi không vi phạm gì nhưng có tiêu chí chưa biết, còn lại là **đạt**.
 - Tiêu chí không áp dụng thì tính là đạt: nhóm không đặt phiên bản đích, tổ chức chưa phát hành bộ nhận diện nào.
+- Hạn của tiêu chí policy, bộ nhận diện và phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, không đếm lại khi có bản mới, và chỉ tính tới lần cuối server thấy Máy (Q45).
 - Một định nghĩa duy nhất, dùng cho dashboard, bộ lọc trang Máy, số liệu theo ngày và báo cáo.
 - Chỉ đếm Máy còn Agent hiện hành, trong phạm vi nhóm của người xem.
 - Số liệu theo ngày ghi lúc 03:00 giờ Việt Nam, cho từng nhóm, cả số riêng và số gồm nhóm con theo cây lúc đó (Q29). Service ngừng lúc 03:00 thì ghi bù khi chạy lại trong cùng ngày; hết ngày mà chưa ghi thì ngày đó để trống.
