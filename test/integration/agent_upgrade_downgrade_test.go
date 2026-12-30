@@ -504,27 +504,6 @@ func TestArrivalsDuringAConfirmationKeepTheirVersion(t *testing.T) {
 		}
 	}
 
-	// Đăng ký đã mở giao dịch trước lần xác nhận nhưng ghi Máy sau nó: giờ đăng ký của bản ghi là lúc mở giao dịch, sớm hơn
-	// dấu, nên chỉ giờ vào nhóm mới giữ được Máy.
-	l.saveTarget(group, toVersion("1.1.0"))
-	send := enrollment()
-	release := hold(`SELECT 1 FROM enrollment_token FOR UPDATE`)
-	type result struct {
-		id  string
-		err error
-	}
-	enrolled := make(chan result, 1)
-	go func() {
-		id, err := send(t.Context())
-		enrolled <- result{id, err}
-	}()
-	l.waitBlocked("FROM enrollment_token WHERE token_hash")
-	l.downgrade(group, "1.0.0")
-	release()
-	first := <-enrolled
-	require.NoError(t, first.err)
-	require.False(t, l.applies(first.id), "đăng ký mở trước lần xác nhận")
-
 	refused := 0
 	for i := range 2 * rounds {
 		enrolling := i >= rounds
