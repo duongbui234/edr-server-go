@@ -190,8 +190,10 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
     {history.hasNextPage && !history.isError && <Button variant="outline" disabled={history.isFetching} onClick={() => readMore(history.fetchNextPage)}>
       {history.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}</Button>}
     {restoring && <ImpactDialog title={`Quay về bản ${restoring.content.version}?`} submit="Quay về" onRefused={refused} onClose={() => setRestoring(null)}
-      summary={(impact) => impact.upgrade
-        ? `${impactText(impact, "policy")} ${upgradeText(impact.upgrade, restoring.content.agent_version?.version ?? null)}`
+      // Quay về cũng là đặt đích, nên muốn hạ thì xác nhận lại ở đây (06.21 mục 6.3): bản được chép không mang theo lần cũ.
+      downgrade={restoring.content.agent_version?.version ? { version: restoring.content.agent_version.version, required: false } : undefined}
+      summary={(impact, downgrading) => impact.upgrade
+        ? `${impactText(impact, "policy")} ${upgradeText(impact.upgrade, restoring.content.agent_version?.version ?? null, downgrading)}`
         : impactText(impact, "policy")}
       // includes_agent_version: hộp này có cho xem đích của bản cũ, nên server được đặt lại nó (06.21 mục 6.3).
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(

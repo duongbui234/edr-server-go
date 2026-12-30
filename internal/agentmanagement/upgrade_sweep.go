@@ -156,11 +156,13 @@ func (s *UpgradeSweeper) Run(ctx context.Context) {
 }
 
 // Sweep chạy một vòng. Việc này lỗi không chặn việc sau, trừ một chỗ: chưa làm nốt được khoá của một lần khôi phục thì bỏ việc
-// tính Máy im lặng và việc ngừng, vì các số đang đếm là của bản sao (06.21 mục 9).
+// tính Máy im lặng và việc ngừng, vì các số đang đếm là của bản sao (06.21 mục 9). Sửa các mốc giờ nằm ở tương lai chạy trước
+// việc tính im lặng, để Máy có mốc sai được tính từ giờ thật (mục 10).
 //
 // Thời gian server đã chạy tốt liền đếm lại từ đầu khi việc làm nốt khoá hay việc tính Máy im lặng lỗi: lúc PostgreSQL hỏng thì
-// Agent cũng không mở phiên được. Lỗi của việc ngừng, của Redpanda hay của việc dọn không làm vậy, nên một lỗi riêng của chúng
-// không giữ Máy hỏng ở "Chờ khởi động lại" mãi.
+// Agent cũng không mở phiên được. Lỗi của việc sửa mốc giờ, của việc ngừng, của Redpanda hay của việc dọn không làm vậy, nên một
+// lỗi riêng của chúng không giữ Máy hỏng ở "Chờ khởi động lại" mãi. Việc sửa mốc lỗi không nói gì về Agent có nối được server
+// không: nó chờ khoá cây, và dòng còn mốc ở tương lai thì việc tính im lặng không chọn, tức lệch về phía không ghi Lỗi.
 //
 // Trả mọi lỗi của vòng ghép lại.
 func (s *UpgradeSweeper) Sweep(ctx context.Context) error {
@@ -168,6 +170,7 @@ func (s *UpgradeSweeper) Sweep(ctx context.Context) error {
 	defer cancel()
 	now := s.now()
 	restored := CompleteRestoreLock(ctx, s.db, s.audit)
+	repaired := s.repairClocks(ctx)
 	var steady time.Duration
 	var silent, halted error
 	if restored == nil {
@@ -180,7 +183,38 @@ func (s *UpgradeSweeper) Sweep(ctx context.Context) error {
 	if restored == nil {
 		halted = s.halt(ctx)
 	}
-	return errors.Join(restored, silent, halted, s.publishHaltAlerts(ctx), s.observe(ctx), s.purge(ctx, now))
+	return errors.Join(restored, repaired, silent, halted, s.publishHaltAlerts(ctx), s.observe(ctx), s.purge(ctx, now))
+}
+
+// repairClocks sửa các mốc nằm quá xa ở tương lai (06.21 mục 10). Chỉ lấy khoá cây nhóm khi thấy có mốc cần sửa, để vòng quét
+// 15 giây một lần không xếp hàng cùng người đang sửa policy. Trả lỗi database, gồm cả khi chờ khoá quá hạn; vòng sau làm lại.
+func (s *UpgradeSweeper) repairClocks(ctx context.Context) error {
+	var needed bool
+	if err := s.db.QueryRowContext(ctx, futureTimesExist, upgradeClockSlack.Seconds()).Scan(&needed); err != nil {
+		return fmt.Errorf("tìm mốc giờ nằm ở tương lai: %w", err)
+	}
+	if !needed {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mở giao dịch sửa mốc giờ: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockGroupTree(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := repairFutureTimes(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit sửa mốc giờ: %w", err)
+	}
+	if rows > 0 { // Bản khác có thể vừa sửa trong lúc chờ khoá.
+		s.log.WarnContext(ctx, "đã sửa mốc giờ nằm ở tương lai; đồng hồ PostgreSQL từng chạy nhanh", "rows", rows)
+	}
+	return nil
 }
 
 // halt ngừng các phiên bản đủ lỗi rồi báo Agent của các nhóm đó. Trả lỗi database hay kiểm toán.

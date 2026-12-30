@@ -156,6 +156,9 @@ const (
 	// Hai lý do của việc chọn phiên bản Agent đích (06.21 mục 6.1). Chỉ xét khi thiết đặt đổi sang một phiên bản khác.
 	AgentVersionUnavailable = "AGENT_VERSION_UNAVAILABLE" // Phiên bản không có trong danh mục gói.
 	AgentVersionHalted      = "AGENT_VERSION_HALTED"      // Server đang ngừng phiên bản này.
+	// Hai lý do của xác nhận hạ phiên bản (06.21 mục 6.1, 10).
+	ConfirmDowngradeNotAllowed = "CONFIRM_DOWNGRADE_NOT_ALLOWED" // Xác nhận hạ mà yêu cầu không chọn một số phiên bản; HTTP 400.
+	DowngradeCountChanged      = "DOWNGRADE_COUNT_CHANGED"       // Nhóm nhận đã có thêm Máy so với con số người dùng thấy.
 )
 
 // Khoá trong ErrorInfo.metadata của hai lý do từ chối danh sách. Giá trị là chuỗi JSON của []PolicyEntryError

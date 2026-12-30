@@ -5,7 +5,7 @@ import {
   type PolicyVersion,
 } from "./contracts";
 import {
-  agentVersionText, effectiveText, effectiveVersionText, groupErrorMessage, impactText, isLockedAbove, isVersionLockedAbove, lockedSectionsText, lockText,
+  agentVersionText, downgradeText, effectiveText, effectiveVersionText, groupErrorMessage, impactText, isLockedAbove, isVersionLockedAbove, lockedSectionsText, lockText,
   lossText, moveImpactText, originText, remainingInGroup, savedMoment, settingText, treePollInterval, upgradeProgressText, upgradeText, upgradeTotal, versionImpactText,
   versionLockText,
 } from "./text";
@@ -132,6 +132,21 @@ describe("phiên bản Agent đích", () => {
     expect(upgradeText({ ...upgrade, upgrade: 0, downgrade: 17, download_bytes: 0 }, "1.0.0"))
       .toBe("Không Máy nào sẽ nâng cấp. 17 Máy đang chạy bản cao hơn giữ nguyên.");
     expect(upgradeText({ ...upgrade, upgrade: 2, download_bytes: 1024 ** 3 }, null)).toBe("2 Máy sẽ nâng cấp, tải khoảng 1 GB.");
+  });
+
+  it("đã đánh dấu ô hạ thì nói số Máy sẽ hạ, lượng tải tính chung", () => {
+    const lower = { ...upgrade, upgrade: 0, downgrade: 17, machines: 22, download_bytes: 17 * 100 * 1024 ** 2 };
+    expect(downgradeText(lower, "1.0.0")).toBe("17 trên 22 Máy đang chạy bản cao hơn 1.0.0.");
+    expect(upgradeText(lower, "1.0.0", true)).toBe("17 Máy sẽ hạ về 1.0.0. Tải khoảng 1,7 GB.");
+    expect(upgradeText({ ...upgrade, upgrade: 2, downgrade: 1, download_bytes: 1024 ** 3 }, "1.0.0", true))
+      .toBe("2 Máy sẽ nâng cấp lên 1.0.0. 1 Máy sẽ hạ về 1.0.0. Tải khoảng 1 GB.");
+    // Không còn Máy nào cao hơn thì dấu chọn không đổi câu.
+    expect(upgradeText(upgrade, "1.1.0", true)).toBe(upgradeText(upgrade, "1.1.0"));
+  });
+
+  it("chỉ xác nhận hạ thì đích không đổi nhưng vẫn kể số Máy", () => {
+    const only = impact({ groups: 0, unsupported_machines: 0, upgrade: { ...upgrade, upgrade: 0, downgrade: 17, unsupported: 0, download_bytes: 0 } });
+    expect(versionImpactText(only, "1.0.0")).toBe("Đích không đổi. Không Máy nào sẽ nâng cấp. 17 Máy đang chạy bản cao hơn giữ nguyên.");
   });
 
   // 06.21 việc mở 5: dời nhóm là một cách đổi đích của cả nhánh.

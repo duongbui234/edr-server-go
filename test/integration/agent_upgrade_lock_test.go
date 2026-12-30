@@ -63,7 +63,7 @@ func (l *upgradeLab) gauge(name string) float64 {
 	return 0
 }
 
-// confirmDowngrade ghi dấu xác nhận hạ lên đích của group, như Administrator xác nhận trên trang Nhóm (ticket 14 làm phần đó).
+// confirmDowngrade ghi thẳng dấu xác nhận hạ lên đích của group, để các bài thử khoá không phụ thuộc điều kiện của lần lưu.
 // Nội dung mảnh là trường downgrade_confirmed_at_unix_ms bằng 1: chỉ cần khác rỗng.
 func (l *upgradeLab) confirmDowngrade(group string) {
 	l.t.Helper()

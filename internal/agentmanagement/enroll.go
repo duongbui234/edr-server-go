@@ -667,8 +667,12 @@ func (s *service) issueAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO agent (agent_id, machine_id, install_id, public_key_sha256, group_id, enrolled_with_token_id,
 		                   machine_guid, hostname, os_version, agent_version, enroll_response,
-		                   uninstall_secret_enc, uninstall_secret_key_version, enrolled_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		                   uninstall_secret_enc, uninstall_secret_key_version, enrolled_at, group_changed_at)
+		-- group_changed_at thường để NULL: câu gửi policy dùng enrolled_at. Chỉ ghi khi dấu xác nhận hạ của nhóm muộn hơn
+		-- enrolled_at, tức đồng hồ PostgreSQL vừa lùi, để bản cài vào sau lần xác nhận vẫn không hạ (06.21 mục 4.1). Câu này chạy
+		-- sau lockLiveGroup nên thấy lần xác nhận vừa commit.
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		        (SELECT downgrade_confirmed_at FROM agent_group_version_target WHERE group_id = $5 AND downgrade_confirmed_at > $14))`,
 		agentID, machineID, in.installID, in.pubHash, token.group, token.id,
 		host.GetMachineGuid(), host.GetHostname(), host.GetOsVersion(), host.GetAgentVersion(), stored, secret, keyVersion, token.now); err != nil {
 		return nil, fmt.Errorf("ghi Agent: %w", err)

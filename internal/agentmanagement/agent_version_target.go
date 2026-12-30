@@ -105,7 +105,7 @@ type storedVersionTarget struct {
 	exists      bool         // false: nhóm chưa có dòng, do Agent Management bản cũ tạo.
 	decidedAt   sql.NullTime // Lúc có đích này hoặc bỏ đích; NULL khi chưa từng có quyết định.
 	content     []byte       // Mảnh target_content đang lưu; đổi khi khoảng chờ ngẫu nhiên đổi.
-	confirmedAt sql.NullTime // Lần xác nhận hạ về đúng đích này (ticket 14 mới ghi).
+	confirmedAt sql.NullTime // Lần xác nhận hạ về đúng đích này (upgrade_downgrade.go).
 }
 
 // versionTargetColumns là các cột của dòng đích mà versionTargetRow đọc; câu dùng nó phải đặt tên
@@ -316,8 +316,9 @@ const upgradeStateJoin = agentVersionJoin + upgradeFacts + `
 //   - db:    ảnh chụp hoặc giao dịch đang sửa cây.
 //   - saved: nhóm đang lưu; cây trong p đã sửa và đã bỏ phần các nhóm bị mất.
 //
-// Không có đích thì chỉ đếm tổng số Máy. Trả lỗi database.
-func (p policyPlan) upgradeImpact(ctx context.Context, db treeReader, saved uuid.UUID) (*am.UpgradeImpact, error) {
+// confirmed là yêu cầu có kèm xác nhận hạ: khi đó lượng tải tính cả Máy sẽ hạ. Không có đích thì chỉ đếm tổng số Máy. Trả
+// lỗi database.
+func (p policyPlan) upgradeImpact(ctx context.Context, db treeReader, saved uuid.UUID, confirmed bool) (*am.UpgradeImpact, error) {
 	var groups []uuid.UUID
 	for _, id := range p.tree.sortedIDs() {
 		source := p.versions[id].source
@@ -326,7 +327,7 @@ func (p policyPlan) upgradeImpact(ctx context.Context, db treeReader, saved uuid
 			groups = append(groups, id)
 		}
 	}
-	return p.countImpact(ctx, db, groups)
+	return p.countImpact(ctx, db, groups, confirmed)
 }
 
 // movedUpgradeImpact như upgradeImpact, cho việc dời một nhánh: đếm ở mọi nhóm có đích đổi, và chúng có thể nhận các
@@ -341,12 +342,12 @@ func (p policyPlan) movedUpgradeImpact(ctx context.Context, db treeReader) (*am.
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	return p.countImpact(ctx, db, groups)
+	return p.countImpact(ctx, db, groups, false) // Dời nhóm không bao giờ mang xác nhận hạ.
 }
 
 // countImpact đếm Máy hiện hành của các nhóm trong groups theo đích mới của từng nhóm trong p. Dùng được cả ở bản xem
-// trước, khi dòng đích mới chưa được ghi. Trả lỗi database.
-func (p policyPlan) countImpact(ctx context.Context, db treeReader, groups []uuid.UUID) (*am.UpgradeImpact, error) {
+// trước, khi dòng đích mới chưa được ghi. confirmed thì lượng tải tính cả Máy sẽ hạ. Trả lỗi database.
+func (p policyPlan) countImpact(ctx context.Context, db treeReader, groups []uuid.UUID, confirmed bool) (*am.UpgradeImpact, error) {
 	targets := make([]string, len(groups)) // Cùng vị trí với groups; rỗng là nhóm không có đích.
 	for i, id := range groups {
 		targets[i] = p.versions[id].target
@@ -358,13 +359,13 @@ func (p policyPlan) countImpact(ctx context.Context, db treeReader, groups []uui
 		       count(*) FILTER (WHERE vg.target IS NOT NULL AND vv.running IS DISTINCT FROM vg.target AND vs.agent_id IS NOT NULL AND NOT sp.supported),
 		       count(*) FILTER (WHERE sp.supported AND vv.running < vg.target),
 		       count(*) FILTER (WHERE sp.supported AND vv.running > vg.target),
-		       -- Máy sẽ hạ chỉ được tính vào lượng tải khi có xác nhận (ticket 14).
-		       COALESCE(sum(pc.total_bytes) FILTER (WHERE sp.supported AND vv.running < vg.target), 0)::bigint
+		       -- Máy sẽ hạ chỉ được tính vào lượng tải khi có xác nhận (06.21 mục 6.2).
+		       COALESCE(sum(pc.total_bytes) FILTER (WHERE sp.supported AND (vv.running < vg.target OR $3 AND vv.running > vg.target)), 0)::bigint
 		FROM unnest($1::uuid[], $2::text[]) AS new(group_id, target)
 		JOIN agent a ON a.group_id = new.group_id AND a.lifecycle IN ('active', 'lost')
 		LEFT JOIN package_catalog pc ON pc.kind = 'agent' AND pc.version = new.target`+upgradeFacts+`
 		CROSS JOIN LATERAL (SELECT string_to_array(NULLIF(new.target, ''), '.')::int[] AS target) AS vg`,
-		uuidStrings(groups), targets).
+		uuidStrings(groups), targets, confirmed).
 		Scan(&out.Machines, &out.OnTarget, &out.Unsupported, &out.Upgrade, &out.Downgrade, &out.DownloadBytes); err != nil {
 		return nil, fmt.Errorf("đếm Máy sẽ nâng cấp: %w", err)
 	}
@@ -461,8 +462,8 @@ func (t groupTree) effectiveVersionProto(ctx context.Context, tx *sql.Tx, scope 
 }
 
 // checkNewTarget kiểm phiên bản mà thiết đặt next vừa chọn (06.21 mục 6.1 bước 2 và 3). Chỉ kiểm khi đó là một phiên
-// bản khác thiết đặt đang có: gói bị khoá không được chặn việc sửa lịch quét hay ổ khoá, và đích đang dùng thì vốn
-// không xoá được.
+// bản khác thiết đặt đang có, hoặc yêu cầu xác nhận hạ về nó (confirm): gói bị khoá không được chặn việc sửa lịch quét hay
+// ổ khoá, và đích đang dùng thì vốn không xoá được. Phiên bản đang ngừng chỉ bị từ chối khi khác thiết đặt đang có.
 //
 // Lúc lưu thật, dòng danh mục được giữ bằng FOR SHARE: RetirePackage khoá cùng dòng bằng FOR UPDATE, nên xoá gói và
 // chọn chính gói đó chạy lần lượt và đúng một bên thắng (06.20 mục 8.2). Bản xem trước chạy trong giao dịch chỉ đọc
@@ -470,8 +471,9 @@ func (t groupTree) effectiveVersionProto(ctx context.Context, tx *sql.Tx, scope 
 //
 // Trả AGENT_VERSION_UNAVAILABLE khi phiên bản không có trong danh mục, AGENT_VERSION_HALTED khi đang ngừng, hoặc lỗi
 // database.
-func checkNewTarget(ctx context.Context, tx *sql.Tx, current, next agentVersionSetting, dryRun bool) error {
-	if next.target == "" || next.target == versionKeep || next.target == current.target {
+func checkNewTarget(ctx context.Context, tx *sql.Tx, current, next agentVersionSetting, dryRun, confirm bool) error {
+	changed := next.target != current.target
+	if next.target == "" || next.target == versionKeep || !changed && !confirm {
 		return nil
 	}
 	query := `SELECT 1 FROM package_catalog WHERE kind = 'agent' AND version = $1`
@@ -485,6 +487,9 @@ func checkNewTarget(ctx context.Context, tx *sql.Tx, current, next agentVersionS
 	}
 	if err != nil {
 		return fmt.Errorf("kiểm phiên bản trong danh mục: %w", err)
+	}
+	if !changed {
+		return nil // Đích đang dùng bị ngừng vẫn xác nhận hạ được: Máy chưa nhận gì tới khi phiên bản được chạy tiếp.
 	}
 	var halted bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM agent_version_halt WHERE version = $1 AND resumed_at IS NULL)`,

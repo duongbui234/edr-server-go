@@ -2,13 +2,15 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { TriangleAlert } from "lucide-react";
 import { useCallback, useId, type ReactNode } from "react";
 import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
+import { Link } from "react-router";
 import { apiErrorMessage } from "../api";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import {
   agentVersionFormSchema, agentVersionFormValues, formAgentVersion, sameAgentVersion, versionOptions, type AgentVersionFormValues,
 } from "./agent-version-form";
-import { rootGroupID, type AgentVersionSetting, type GroupPolicy, type UpgradeCounts } from "./contracts";
+import { rootGroupID, type AgentVersionSetting, type EffectiveAgentVersion, type GroupPolicy, type UpgradeCounts } from "./contracts";
+import { refName } from "./ref-name";
 import { agentVersionText, effectiveVersionText, isVersionLockedAbove, upgradeProgressText, versionImpactText, versionLockText } from "./text";
 import { useAgentVersions } from "./use-agent-versions";
 import { useSectionEditor, type SectionProps } from "./use-section-editor";
@@ -37,7 +39,8 @@ export function AgentVersionSection({ upgrade, ...props }: SectionProps & { upgr
       {effective.halted && <Warning>Server đang ngừng {effective.version}.</Warning>}
       {upgrade && <p>{upgradeProgressText(upgrade)}</p>}
     </div>
-    {canEdit && <AgentVersionForm {...props} lockID={isVersionLockedAbove(policy, groupID) ? lockID : undefined} />}
+    {canEdit && <AgentVersionForm {...props} lockID={isVersionLockedAbove(policy, groupID) ? lockID : undefined}
+      higher={upgrade?.higher ?? 0} />}
   </section>;
 }
 
@@ -51,7 +54,8 @@ function Warning({ children }: { children: ReactNode }) {
 // Biểu mẫu sửa phiên bản đích của riêng nhóm.
 //
 // - lockID: id của câu nói nhóm nào đang khoá, khi nhóm phía trên khoá mục này; vắng thì sửa được.
-function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string }) {
+// - higher: số Máy của nhóm và nhóm con đang chạy bản cao hơn đích, để mời hạ (06.21 mục 15).
+function AgentVersionForm({ lockID, higher, ...props }: SectionProps & { lockID?: string; higher: number }) {
   const { groupID, name, policy } = props;
   const selectID = useId();
   const lockHelpID = useId();
@@ -107,13 +111,48 @@ function AgentVersionForm({ lockID, ...props }: SectionProps & { lockID?: string
       </fieldset>
       <Button type="submit" disabled={locked || !editor.changed}>Lưu<span className="sr-only"> phiên bản Agent đích</span></Button>
     </form>
+    {higher > 0 && policy.effective_agent_version?.version && <HigherMachines groupID={groupID} effective={policy.effective_agent_version}
+      own={editor.base.agent_version?.mode === "version" && !locked} locked={locked} changed={editor.changed} onDowngrade={editor.confirmDowngrade} />}
     {editor.dialog(`Lưu phiên bản Agent đích của ${name}?`, "phiên bản Agent đích",
       (setting) => <>
         <p>Phần của nhóm này sẽ là: {setting && agentVersionText(setting, groupID)}.</p>
         {versions.data?.lock && <p>Việc nâng cấp Agent đang khoá sau khi khôi phục database. Có hiệu lực sau khi mở khoá.</p>}
       </>,
-      (impact, setting) => versionImpactText(impact, setting?.version ?? null))}
+      (impact, setting, downgrading) => versionImpactText(impact, setting?.version ?? null, downgrading),
+      (setting) => setting?.mode === "version" && setting.version
+        ? { version: setting.version, title: `Hạ các Máy của ${name} về ${setting.version}?` } : null)}
   </div>;
+}
+
+// Việc làm được với các Máy đang chạy bản cao hơn đích (06.21 mục 15). Đích do chính nhóm đặt thì mở hộp xác nhận hạ; đích
+// kế thừa thì chỉ sang nhóm đã đặt, vì xác nhận gắn với dòng đích của nhóm đó.
+//
+// - own:     nhóm tự đặt một số phiên bản và sửa được.
+// - locked:  nhóm phía trên đang khoá, nên không đặt đích riêng ở đây được.
+// - changed: biểu mẫu còn phần chưa lưu; hạ lúc này sẽ dùng thiết đặt đã lưu, không phải thứ đang nhập.
+function HigherMachines({ groupID, effective, own, locked, changed, onDowngrade }: {
+  groupID: string;
+  effective: EffectiveAgentVersion;
+  own: boolean;
+  locked: boolean;
+  changed: boolean;
+  onDowngrade: () => void;
+}) {
+  const hintID = useId();
+  const { source } = effective;
+  if (own) {
+    return <div className="space-y-1.5">
+      <Button variant="outline" disabled={changed} aria-describedby={changed ? hintID : undefined} onClick={onDowngrade}>Hạ các Máy này</Button>
+      {changed && <p id={hintID} className="text-xs text-muted-foreground">Lưu hoặc bỏ phần đang sửa rồi mới hạ được.</p>}
+    </div>;
+  }
+  if (!source || source.group_id === groupID) return null;
+  return <p className="text-sm wrap-anywhere">
+    Muốn hạ các Máy cao hơn đích thì hạ ở{" "}
+    {source.group_id && !source.outside_scope ? <Link className="font-semibold underline" to={`/groups/${source.group_id}`}>{refName(source)}</Link>
+      : refName(source)}
+    , nơi đặt đích này{locked ? "." : ", hoặc đặt đích riêng cho nhóm này."}
+  </p>;
 }
 
 // Ô chọn phiên bản.

@@ -1588,8 +1588,14 @@ type SaveGroupPolicyRequest struct {
 	ScanExclusions  *PolicyListSetting     `protobuf:"bytes,7,opt,name=scan_exclusions,json=scanExclusions,proto3" json:"scan_exclusions,omitempty"`     // Vắng là giữ nguyên.
 	AppBlocks       *PolicyListSetting     `protobuf:"bytes,8,opt,name=app_blocks,json=appBlocks,proto3" json:"app_blocks,omitempty"`                    // Vắng là giữ nguyên.
 	AgentVersion    *AgentVersionSetting   `protobuf:"bytes,9,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`           // Vắng là giữ nguyên.
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Xác nhận hạ phiên bản cho mọi nhóm lấy đích từ nhóm này. Chỉ đi cùng agent_version ở mode VERSION, kể cả khi thiết đặt không
+	// đổi; thiếu thì CONFIRM_DOWNGRADE_NOT_ALLOWED. Lưu đích thấp hơn mà không xác nhận thì không Máy nào hạ.
+	ConfirmDowngrade bool `protobuf:"varint,10,opt,name=confirm_downgrade,json=confirmDowngrade,proto3" json:"confirm_downgrade,omitempty"`
+	// Tổng số Máy của các nhóm đó mà người dùng đã thấy ở bản xem trước, tức upgrade.machines. Chỉ xét khi confirm_downgrade và
+	// không dry_run: tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED. Vắng là 0.
+	ConfirmDowngradeMachines uint32 `protobuf:"varint,11,opt,name=confirm_downgrade_machines,json=confirmDowngradeMachines,proto3" json:"confirm_downgrade_machines,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *SaveGroupPolicyRequest) Reset() {
@@ -1683,6 +1689,20 @@ func (x *SaveGroupPolicyRequest) GetAgentVersion() *AgentVersionSetting {
 		return x.AgentVersion
 	}
 	return nil
+}
+
+func (x *SaveGroupPolicyRequest) GetConfirmDowngrade() bool {
+	if x != nil {
+		return x.ConfirmDowngrade
+	}
+	return false
+}
+
+func (x *SaveGroupPolicyRequest) GetConfirmDowngradeMachines() uint32 {
+	if x != nil {
+		return x.ConfirmDowngradeMachines
+	}
+	return 0
 }
 
 type SaveGroupPolicyResponse struct {
@@ -2280,10 +2300,14 @@ type RestorePolicyVersionRequest struct {
 	ExpectedVersion int32                  `protobuf:"varint,4,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"` // Phiên bản đang xem.
 	DryRun          bool                   `protobuf:"varint,5,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                            // true: chỉ tính ảnh hưởng.
 	ConfirmedLosses string                 `protobuf:"bytes,6,opt,name=confirmed_losses,json=confirmedLosses,proto3" json:"confirmed_losses,omitempty"`  // Như MoveAgentGroupRequest.
+	// Như SaveGroupPolicyRequest. Chỉ đi cùng includes_agent_version và một phiên bản cũ có đích là một số phiên bản; dấu
+	// "đã xác nhận hạ" ghi ở phiên bản cũ không được mang theo (06.21 Đ7).
+	ConfirmDowngrade bool `protobuf:"varint,7,opt,name=confirm_downgrade,json=confirmDowngrade,proto3" json:"confirm_downgrade,omitempty"`
 	// false (Console bản cũ): giữ nguyên thiết đặt đích hiện tại. true: bên gọi đã cho người dùng xem và quay về cả đích.
-	IncludesAgentVersion bool `protobuf:"varint,8,opt,name=includes_agent_version,json=includesAgentVersion,proto3" json:"includes_agent_version,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	IncludesAgentVersion     bool   `protobuf:"varint,8,opt,name=includes_agent_version,json=includesAgentVersion,proto3" json:"includes_agent_version,omitempty"`
+	ConfirmDowngradeMachines uint32 `protobuf:"varint,9,opt,name=confirm_downgrade_machines,json=confirmDowngradeMachines,proto3" json:"confirm_downgrade_machines,omitempty"` // Như SaveGroupPolicyRequest.
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *RestorePolicyVersionRequest) Reset() {
@@ -2358,11 +2382,25 @@ func (x *RestorePolicyVersionRequest) GetConfirmedLosses() string {
 	return ""
 }
 
+func (x *RestorePolicyVersionRequest) GetConfirmDowngrade() bool {
+	if x != nil {
+		return x.ConfirmDowngrade
+	}
+	return false
+}
+
 func (x *RestorePolicyVersionRequest) GetIncludesAgentVersion() bool {
 	if x != nil {
 		return x.IncludesAgentVersion
 	}
 	return false
+}
+
+func (x *RestorePolicyVersionRequest) GetConfirmDowngradeMachines() uint32 {
+	if x != nil {
+		return x.ConfirmDowngradeMachines
+	}
+	return 0
 }
 
 type RestorePolicyVersionResponse struct {
@@ -3136,7 +3174,7 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\bGroupRef\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
-	"\routside_scope\x18\x03 \x01(\bR\foutsideScope\"\xcb\x04\n" +
+	"\routside_scope\x18\x03 \x01(\bR\foutsideScope\"\xb6\x05\n" +
 	"\x16SaveGroupPolicyRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12)\n" +
@@ -3147,7 +3185,10 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x0fscan_exclusions\x18\a \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x0escanExclusions\x12Q\n" +
 	"\n" +
 	"app_blocks\x18\b \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\tappBlocks\x12Y\n" +
-	"\ragent_version\x18\t \x01(\v24.edr.internal.agentmanagement.v1.AgentVersionSettingR\fagentVersion\"z\n" +
+	"\ragent_version\x18\t \x01(\v24.edr.internal.agentmanagement.v1.AgentVersionSettingR\fagentVersion\x12+\n" +
+	"\x11confirm_downgrade\x18\n" +
+	" \x01(\bR\x10confirmDowngrade\x12<\n" +
+	"\x1aconfirm_downgrade_machines\x18\v \x01(\rR\x18confirmDowngradeMachines\"z\n" +
 	"\x17SaveGroupPolicyResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12E\n" +
 	"\x06impact\x18\x02 \x01(\v2-.edr.internal.agentmanagement.v1.PolicyImpactR\x06impact\"\xa9\x02\n" +
@@ -3195,15 +3236,17 @@ const file_edr_internal_agentmanagement_v1_agent_policy_proto_rawDesc = "" +
 	"\x18previous_scan_exclusions\x18\x06 \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x16previousScanExclusions\x12b\n" +
 	"\x13previous_app_blocks\x18\a \x01(\v22.edr.internal.agentmanagement.v1.PolicyListSettingR\x11previousAppBlocks\x12Y\n" +
 	"\ragent_version\x18\b \x01(\v24.edr.internal.agentmanagement.v1.AgentVersionSettingR\fagentVersion\x12j\n" +
-	"\x16previous_agent_version\x18\t \x01(\v24.edr.internal.agentmanagement.v1.AgentVersionSettingR\x14previousAgentVersion\"\xba\x02\n" +
+	"\x16previous_agent_version\x18\t \x01(\v24.edr.internal.agentmanagement.v1.AgentVersionSettingR\x14previousAgentVersion\"\xa5\x03\n" +
 	"\x1bRestorePolicyVersionRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\x05R\aversion\x12)\n" +
 	"\x10expected_version\x18\x04 \x01(\x05R\x0fexpectedVersion\x12\x17\n" +
 	"\adry_run\x18\x05 \x01(\bR\x06dryRun\x12)\n" +
-	"\x10confirmed_losses\x18\x06 \x01(\tR\x0fconfirmedLosses\x124\n" +
-	"\x16includes_agent_version\x18\b \x01(\bR\x14includesAgentVersion\"\x7f\n" +
+	"\x10confirmed_losses\x18\x06 \x01(\tR\x0fconfirmedLosses\x12+\n" +
+	"\x11confirm_downgrade\x18\a \x01(\bR\x10confirmDowngrade\x124\n" +
+	"\x16includes_agent_version\x18\b \x01(\bR\x14includesAgentVersion\x12<\n" +
+	"\x1aconfirm_downgrade_machines\x18\t \x01(\rR\x18confirmDowngradeMachines\"\x7f\n" +
 	"\x1cRestorePolicyVersionResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12E\n" +
 	"\x06impact\x18\x02 \x01(\v2-.edr.internal.agentmanagement.v1.PolicyImpactR\x06impact\"K\n" +

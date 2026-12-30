@@ -2022,6 +2022,17 @@ paths:
                   description: Phiên bản Agent đích (06.21 mục 6.1). Vắng cả mục là giữ nguyên; null là yêu cầu sai.
                   allOf:
                   - $ref: '#/components/schemas/AgentVersionSetting'
+                confirm_downgrade:
+                  type: boolean
+                  default: false
+                  description: Xác nhận hạ về đúng phiên bản ở agent_version, cho mọi nhóm lấy đích từ nhóm này (06.21 mục 6.1). Gửi được cả
+                    khi đích không đổi.
+                confirm_downgrade_machines:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: impact.upgrade.machines mà người dùng đã thấy ở bản xem trước. Chỉ xét ở lần lưu thật có
+                    confirm_downgrade; tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED.
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -2029,7 +2040,7 @@ paths:
       responses:
         '200':
           description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
-            trả 200, version giữ nguyên.
+            trả 200, version giữ nguyên, trừ khi có confirm_downgrade, vì lần xác nhận luôn thành một phiên bản mới.
           content:
             application/json:
               schema:
@@ -2040,7 +2051,8 @@ paths:
                   impact:
                     $ref: '#/components/schemas/PolicyImpact'
         '400':
-          description: INVALID_REQUEST, hoặc POLICY_ENTRY_INVALID kèm các mục sai. Policy giữ nguyên.
+          description: INVALID_REQUEST, hoặc POLICY_ENTRY_INVALID kèm các mục sai, hoặc CONFIRM_DOWNGRADE_NOT_ALLOWED khi
+            confirm_downgrade không đi với một phiên bản ở agent_version. Policy giữ nguyên.
           content:
             application/json:
               schema:
@@ -2061,7 +2073,8 @@ paths:
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
             POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
-            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng.
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng;
+            DOWNGRADE_COUNT_CHANGED khi nhóm đã có thêm Máy so với lúc người dùng xem.
           content:
             application/json:
               schema:
@@ -2213,6 +2226,17 @@ paths:
                   default: false
                   description: Bên gọi đã cho người dùng xem phiên bản Agent đích của bản này. false thì giữ nguyên đích đang đặt
                     (06.21 mục 6.3).
+                confirm_downgrade:
+                  type: boolean
+                  default: false
+                  description: Xác nhận hạ về phiên bản đích của bản được chép. Chỉ đi cùng includes_agent_version và một bản đặt số phiên
+                    bản; xác nhận cũ ghi ở bản đó không được mang theo (06.21 mục 6.3).
+                confirm_downgrade_machines:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: impact.upgrade.machines mà người dùng đã thấy ở bản xem trước. Chỉ xét ở lần lưu thật có
+                    confirm_downgrade; tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED.
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -2220,7 +2244,7 @@ paths:
       responses:
         '200':
           description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
-            trả 200, version giữ nguyên.
+            trả 200, version giữ nguyên, trừ khi có confirm_downgrade, vì lần xác nhận luôn thành một phiên bản mới.
           content:
             application/json:
               schema:
@@ -2231,7 +2255,12 @@ paths:
                   impact:
                     $ref: '#/components/schemas/PolicyImpact'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: INVALID_REQUEST, hoặc CONFIRM_DOWNGRADE_NOT_ALLOWED khi confirm_downgrade đi với một bản không đặt số
+            phiên bản, hoặc thiếu includes_agent_version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2246,7 +2275,8 @@ paths:
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
             POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
-            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng.
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng;
+            DOWNGRADE_COUNT_CHANGED khi nhóm đã có thêm Máy so với lúc người dùng xem.
           content:
             application/json:
               schema:

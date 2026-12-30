@@ -207,6 +207,12 @@ message SaveGroupPolicyRequest {
   PolicyListSetting scan_exclusions = 7; // Vắng là giữ nguyên.
   PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
   AgentVersionSetting agent_version = 9; // Vắng là giữ nguyên.
+  // Xác nhận hạ phiên bản cho mọi nhóm lấy đích từ nhóm này. Chỉ đi cùng agent_version ở mode VERSION, kể cả khi thiết đặt không
+  // đổi; thiếu thì CONFIRM_DOWNGRADE_NOT_ALLOWED. Lưu đích thấp hơn mà không xác nhận thì không Máy nào hạ.
+  bool confirm_downgrade = 10;
+  // Tổng số Máy của các nhóm đó mà người dùng đã thấy ở bản xem trước, tức upgrade.machines. Chỉ xét khi confirm_downgrade và
+  // không dry_run: tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED. Vắng là 0.
+  uint32 confirm_downgrade_machines = 11;
 }
 
 message SaveGroupPolicyResponse {
@@ -280,8 +286,12 @@ message RestorePolicyVersionRequest {
   int32 expected_version = 4; // Phiên bản đang xem.
   bool dry_run = 5; // true: chỉ tính ảnh hưởng.
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+  // Như SaveGroupPolicyRequest. Chỉ đi cùng includes_agent_version và một phiên bản cũ có đích là một số phiên bản; dấu
+  // "đã xác nhận hạ" ghi ở phiên bản cũ không được mang theo (06.21 Đ7).
+  bool confirm_downgrade = 7;
   // false (Console bản cũ): giữ nguyên thiết đặt đích hiện tại. true: bên gọi đã cho người dùng xem và quay về cả đích.
   bool includes_agent_version = 8;
+  uint32 confirm_downgrade_machines = 9; // Như SaveGroupPolicyRequest.
 }
 
 message RestorePolicyVersionResponse {
