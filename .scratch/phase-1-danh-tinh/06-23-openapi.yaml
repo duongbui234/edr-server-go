@@ -3679,14 +3679,27 @@ paths:
                 type: object
                 required: [versions]
                 properties:
+                  lock:
+                    description: Phase 6, 06.21 mục 10.1. Chỉ có khi việc nâng cấp đang khoá sau khôi phục database.
+                    $ref: '#/components/schemas/AgentUpgradeLock'
                   versions:
                     type: array
                     items:
                       type: object
-                      required: [version, available, halt]
+                      required: [version, available, groups, counts, recent_failed, recent_tried, halt, resumed_at, resumed_by_name]
                       properties:
                         version: {type: string, description: Ba số.}
                         available: {type: boolean, description: 'Còn trong danh mục, tức chọn làm đích được.'}
+                        groups: {type: integer, minimum: 0, description: Số nhóm trong phạm vi đang lấy phiên bản này làm đích.}
+                        counts:
+                          description: Máy trong phạm vi có đích là phiên bản này, theo trạng thái; null khi không Máy nào.
+                          oneOf:
+                          - $ref: '#/components/schemas/UpgradeCounts'
+                          - type: 'null'
+                        recent_failed: {type: integer, minimum: 0, description: 'Số lỗi trong 24 giờ mà bộ đếm tự ngừng đang thấy, trên mọi nhóm.'}
+                        recent_tried: {type: integer, minimum: 0, description: 'Số Máy đã có kết quả trong 24 giờ, trên mọi nhóm.'}
+                        resumed_at: {type: [string, 'null'], format: date-time, description: Lần cho chạy tiếp gần nhất.}
+                        resumed_by_name: {type: [string, 'null'], description: Người cho chạy tiếp lần đó.}
                         halt:
                           description: Lần ngừng đang mở; null khi không đang ngừng.
                           oneOf:
@@ -3704,6 +3717,150 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-versions/{version}/failures:
+    get:
+      summary: Các Máy đang lỗi ở một phiên bản Agent
+      description: Phase 6. 06.21 mục 12.4, 13. Mới nhất trước. Tên Máy chỉ trong phạm vi nhóm; ngoài phạm vi chỉ có số.
+      operationId: listVersionFailures
+      x-internal-rpc: ListVersionFailures
+      x-edr-action: packages.read
+      x-edr-activity: none
+      security:
+      - UserSession: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        description: Phiên bản Agent, ba số.
+        schema: {type: string}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Cả ba vai trò.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, outside_scope]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [machine_id, agent_id, hostname, group, from_version, reason, detail, failed_at, retryable]
+                      properties:
+                        machine_id: {type: string, format: uuid}
+                        agent_id: {type: string, format: uuid}
+                        hostname: {type: string}
+                        group:
+                          $ref: '#/components/schemas/GroupRef'
+                        from_version: {type: [string, 'null'], description: null khi không biết.}
+                        reason: {type: string, description: Mã lý do ở 06.21 mục 7.2.}
+                        detail: {type: [string, 'null'], description: Lời của Agent.}
+                        failed_at: {type: string, format: date-time}
+                        retryable: {type: boolean, description: Nút Thử lại dùng được.}
+                  next_cursor: {type: [string, 'null']}
+                  outside_scope: {type: integer, minimum: 0, description: Số Máy lỗi ngoài phạm vi của người xem.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-versions/{version}/resume:
+    post:
+      summary: Cho một phiên bản đang ngừng chạy tiếp
+      description: Phase 6. 06.21 mục 9.3, 12.4. Đếm lại từ đầu; Máy đã lỗi không tự thử lại.
+      operationId: resumeAgentVersion
+      x-internal-rpc: ResumeAgentVersion
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        description: Phiên bản Agent, ba số.
+        schema: {type: string}
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [halt_id]
+              additionalProperties: false
+              properties:
+                halt_id: {type: string, format: uuid, description: Lần ngừng người bấm đang thấy trên trang.}
+      responses:
+        '204':
+          description: Đã cho chạy tiếp.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: VERSION_NOT_HALTED. Lần ngừng đó không còn mở; đọc lại rồi xem.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-upgrades/unlock:
+    post:
+      summary: Mở khoá nâng cấp Agent sau khi khôi phục database
+      description: >-
+        Phase 6. 06.21 mục 10.1, 12.4. Gửi lại lock_id và targets_digest đã đọc ở GET /agent-versions, để không mở một bộ
+        đích chưa ai xem.
+      operationId: unlockAgentUpgrades
+      x-internal-rpc: UnlockAgentUpgrades
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lock_id, targets_digest]
+              additionalProperties: false
+              properties:
+                lock_id: {type: string, format: uuid}
+                targets_digest: {type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 của bộ đích, viết bằng hex.}
+      responses:
+        '204':
+          description: Đã mở khoá.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            UPGRADES_NOT_LOCKED khi khoá đó đã mở hoặc đã được thay; UPGRADE_TARGETS_CHANGED khi đích, xác nhận hạ hay việc
+            ngừng đã khác với lúc xem.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/GroupUnavailable'
   /packages:
@@ -5529,6 +5686,31 @@ components:
         failed: {type: integer, minimum: 0}
         higher: {type: integer, minimum: 0}
         unsupported: {type: integer, minimum: 0}
+    AgentUpgradeLock:
+      type: object
+      description: >-
+        Khoá sau khi khôi phục database (06.21 mục 10.1). targets và targets_digest chỉ có khi người xem mở được khoá.
+      required: [lock_id, locked_at]
+      properties:
+        lock_id: {type: string, format: uuid}
+        locked_at: {type: string, format: date-time}
+        targets_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        targets:
+          type: array
+          items:
+            type: object
+            required: [version, groups, upgrade, downgrade, unseen, failed, blocked]
+            properties:
+              version: {type: string}
+              groups:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupRef'
+              upgrade: {type: integer, minimum: 0, description: Máy sẽ nâng cấp.}
+              downgrade: {type: integer, minimum: 0, description: Máy sẽ hạ.}
+              unseen: {type: integer, minimum: 0, description: Máy chưa nối lại từ lúc khoá.}
+              failed: {type: integer, minimum: 0, description: Máy đang lỗi ở phiên bản này.}
+              blocked: {type: [string, 'null'], enum: [halted, package_missing, null]}
     PolicyImpact:
       type: object
       required: [groups, machines, unsupported_machines, losses, losses_digest, upgrade]

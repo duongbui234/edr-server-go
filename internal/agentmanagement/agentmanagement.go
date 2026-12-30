@@ -280,6 +280,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := RepairGroupTree(ctx, db, recorder, cfg.UpgradeJitter); err != nil {
 		rt.Log.WarnContext(ctx, "chưa tự sửa được cây nhóm và policy đích, lần khởi động sau làm lại", "err", err)
 	}
+	// Khôi phục bằng command restored của bản cũ thì chưa có khoá: làm nốt trước khi mở cổng (06.21 mục 10.1). Giao dịch riêng, vì
+	// chung giao dịch thì bước này lỗi sẽ huỷ luôn việc sửa cây, mà việc đó chỉ được làm lại ở lần khởi động sau.
+	if err := CompleteRestoreLock(ctx, db, recorder); err != nil {
+		rt.Log.WarnContext(ctx, "chưa khoá được việc nâng cấp sau khi khôi phục, vòng quét làm lại", "err", err)
+	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
@@ -321,7 +326,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() {
 		NewQuarantineSweeper(db, time.Now, rt.Log, quarantineMetrics, policyNotices).Run(workerCtx)
 	})
-	workers.Go(func() { NewUpgradeSweeper(db, time.Now, rt.Log, upgradeMetrics, gatewayContact).Run(workerCtx) })
+	workers.Go(func() {
+		NewUpgradeSweeper(db, time.Now, rt.Log, upgradeMetrics, gatewayContact, recorder, producer, policyNotices).Run(workerCtx)
+	})
 	workers.Go(func() { runPolicyHistoryPurge(workerCtx, db, rt.Log) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.

@@ -1,17 +1,24 @@
 package agentmanagement
 
-// Vòng quét của phần nâng cấp Agent (06.21 mục 9). Hiện chỉ có việc tính Máy im lặng: Máy đã được phép cài rồi khởi động
-// lại mà không bao giờ báo gì nữa. Chỉ server nhận ra được Máy như vậy, và phải chắc rằng lỗi không ở phía server trước đã.
+// Vòng quét của phần nâng cấp Agent (06.21 mục 9). Mỗi vòng, lần lượt: làm nốt khoá của một lần khôi phục nếu còn thiếu (mục
+// 10.1); tính Máy im lặng, tức Máy đã được phép cài rồi khởi động lại mà không bao giờ báo gì nữa, và chỉ khi chắc rằng lỗi
+// không ở phía server; ngừng phiên bản đủ lỗi; gửi cảnh báo của lần ngừng; cập nhật số đo; mỗi ngày một lần thì dọn phần quá hạn.
+// Việc này lỗi không chặn việc sau.
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
 const (
@@ -28,6 +35,9 @@ const (
 	gatewayContactWithin = 2 * time.Minute
 	// upgradeSweepGap: hai vòng liền nhau lệch quá khoảng này theo giờ PostgreSQL thì máy chủ vừa ngủ hoặc đồng hồ vừa nhảy.
 	upgradeSweepGap = 2 * time.Minute
+	// haltAlertTimeout: hạn gửi một cảnh báo ngừng. Redpanda không nhận được thì dòng ở lại cho vòng sau, thay vì ăn hết hạn
+	// của vòng quét và giữ khoá dòng.
+	haltAlertTimeout = 5 * time.Second
 )
 
 // settleSilentUpgrades kết thúc các lần cài không còn tin gì (06.21 mục 9.1). Mọi giờ ở đây đều do PostgreSQL ghi và so. Trả
@@ -101,14 +111,19 @@ func (w *silenceWatch) round(now, stored time.Time, answered bool) time.Duration
 }
 
 // UpgradeSweeper chạy vòng quét của phần nâng cấp Agent. Nhiều bản Agent Management chạy song song được, vì mỗi câu bỏ qua
-// dòng bản khác đang giữ.
+// dòng bản khác đang giữ, và việc ngừng xếp hàng sau một khoá chung.
 type UpgradeSweeper struct {
 	db      *sql.DB
 	now     func() time.Time // Đồng hồ Agent Management; chỉ đo khoảng cách giữa các vòng, không so với giờ trong database.
 	log     *slog.Logger
 	metrics *UpgradeMetrics
 	contact *GatewayContact
+	audit   *audit.Recorder // Kiểm toán của việc ngừng và khoá, cùng giao dịch với chúng.
+	alerts  *kgo.Client     // Producer ghi topic alert.raw; nil thì cảnh báo ngừng ở lại trong database.
+	notices *PolicyNotices  // Báo Agent của các nhóm vừa bị ngừng; nil thì chúng nhận ở lần đối chiếu 60 giây.
 	watch   silenceWatch
+	skipped []string  // Các lần ngừng không dựng được cảnh báo, bỏ qua tới khi khởi động lại. Chỉ goroutine của vòng quét dùng.
+	purged  time.Time // Lần dọn gần nhất thành công, theo đồng hồ Agent Management; zero khi chưa dọn lần nào.
 }
 
 // NewUpgradeSweeper dựng vòng quét; chưa vòng nào chạy nên thời gian chạy tốt bắt đầu từ 0.
@@ -119,8 +134,15 @@ type UpgradeSweeper struct {
 //   - log:     log vận hành.
 //   - metrics: số đo của phần nâng cấp.
 //   - contact: do server gRPC của cùng tiến trình cập nhật.
-func NewUpgradeSweeper(db *sql.DB, now func() time.Time, log *slog.Logger, metrics *UpgradeMetrics, contact *GatewayContact) *UpgradeSweeper {
-	return &UpgradeSweeper{db: db, now: now, log: log, metrics: metrics, contact: contact}
+//   - recorder: kiểm toán của Agent Management.
+//   - alerts:  producer của topic alert.raw.
+//   - notices: bộ phát thông báo "policy đổi" đang chạy.
+func NewUpgradeSweeper(db *sql.DB, now func() time.Time, log *slog.Logger, metrics *UpgradeMetrics, contact *GatewayContact,
+	recorder *audit.Recorder, alerts *kgo.Client, notices *PolicyNotices) *UpgradeSweeper {
+	return &UpgradeSweeper{
+		db: db, now: now, log: log, metrics: metrics, contact: contact, audit: recorder, alerts: alerts, notices: notices,
+		skipped: []string{}, // Khác nil: nil thành NULL trong SQL và "<> ALL(NULL)" không chọn dòng nào.
+	}
 }
 
 // Run quét theo nhịp tới khi ctx bị huỷ. Lỗi chỉ ghi log; vòng sau làm lại.
@@ -133,20 +155,95 @@ func (s *UpgradeSweeper) Run(ctx context.Context) {
 	}
 }
 
-// Sweep chạy một vòng: xem server có đang chạy tốt không, rồi mới tính Máy im lặng.
+// Sweep chạy một vòng. Việc này lỗi không chặn việc sau, trừ một chỗ: chưa làm nốt được khoá của một lần khôi phục thì bỏ việc
+// tính Máy im lặng và việc ngừng, vì các số đang đếm là của bản sao (06.21 mục 9).
 //
-// Trả lỗi khi PostgreSQL không chạy được câu nào đó; khi đó thời gian chạy tốt đếm lại từ đầu, vì lúc PostgreSQL hỏng thì
-// Agent cũng không mở phiên được.
+// Thời gian server đã chạy tốt liền đếm lại từ đầu khi việc làm nốt khoá hay việc tính Máy im lặng lỗi: lúc PostgreSQL hỏng thì
+// Agent cũng không mở phiên được. Lỗi của việc ngừng, của Redpanda hay của việc dọn không làm vậy, nên một lỗi riêng của chúng
+// không giữ Máy hỏng ở "Chờ khởi động lại" mãi.
+//
+// Trả mọi lỗi của vòng ghép lại.
 func (s *UpgradeSweeper) Sweep(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, upgradeSweepTimeout)
 	defer cancel()
 	now := s.now()
-	steady, err := s.sweepSilent(ctx, now)
-	if err != nil {
+	restored := CompleteRestoreLock(ctx, s.db, s.audit)
+	var steady time.Duration
+	var silent, halted error
+	if restored == nil {
+		steady, silent = s.sweepSilent(ctx, now)
+	}
+	if restored != nil || silent != nil {
 		s.watch.since, steady = now, 0
 	}
 	s.metrics.watching(steady)
-	return err
+	if restored == nil {
+		halted = s.halt(ctx)
+	}
+	return errors.Join(restored, silent, halted, s.publishHaltAlerts(ctx), s.observe(ctx), s.purge(ctx, now))
+}
+
+// halt ngừng các phiên bản đủ lỗi rồi báo Agent của các nhóm đó. Trả lỗi database hay kiểm toán.
+func (s *UpgradeSweeper) halt(ctx context.Context) error {
+	groups, versions, err := haltFailingVersions(ctx, s.db, s.audit)
+	if err != nil {
+		return fmt.Errorf("ngừng phiên bản lỗi: %w", err)
+	}
+	if len(versions) > 0 {
+		s.log.WarnContext(ctx, "đã ngừng phiên bản Agent vì nhiều Máy lỗi", "versions", versions)
+		s.notices.groupsChanged(groups)
+	}
+	return nil
+}
+
+// publishHaltAlerts gửi mọi cảnh báo ngừng còn chờ. Trả lỗi database hoặc Redpanda của dòng đầu tiên không gửi được; dòng đó
+// được gửi lại ở vòng sau.
+func (s *UpgradeSweeper) publishHaltAlerts(ctx context.Context) error {
+	if s.alerts == nil {
+		return nil
+	}
+	for {
+		attempt, cancel := context.WithTimeout(ctx, haltAlertTimeout)
+		sent, err := publishNextHaltAlert(attempt, s.db, s.alerts, s.skipped)
+		cancel()
+		var bad *alertcontract.UnsendableError
+		if errors.As(err, &bad) { // Đọc lại bao nhiêu lần cũng vậy: bỏ qua để dòng sau vẫn đi được.
+			s.skipped = append(s.skipped, bad.OccurrenceID.String())
+			s.log.ErrorContext(ctx, "bỏ qua cảnh báo ngừng không dựng được bản tin tới khi khởi động lại", "err", err)
+			continue
+		}
+		if err != nil || !sent {
+			return err
+		}
+	}
+}
+
+// observe đọc số phiên bản đang ngừng và việc nâng cấp có đang khoá không, cho số đo. Khoá tính cả lần khôi phục chưa khoá được,
+// đúng như câu ở mục 4.2 đang chặn. Trả lỗi database.
+func (s *UpgradeSweeper) observe(ctx context.Context) error {
+	var halted int
+	var locked bool
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT (SELECT count(*) FROM agent_version_halt WHERE resumed_at IS NULL),
+		       EXISTS (SELECT 1 FROM agent_upgrade_lock WHERE released_at IS NULL)
+		       OR EXISTS (SELECT 1 FROM agent_restore_mark WHERE NOT upgrades_locked)`).Scan(&halted, &locked); err != nil {
+		return fmt.Errorf("đọc tình trạng ngừng và khoá: %w", err)
+	}
+	s.metrics.observe(halted, locked)
+	return nil
+}
+
+// purge dọn phần quá hạn, mỗi ngày một lần. now là giờ tiến trình lúc bắt đầu vòng; đồng hồ lùi cũng làm dọn ngay, thay vì chờ
+// giờ đuổi kịp. Lỗi thì vòng sau thử lại.
+func (s *UpgradeSweeper) purge(ctx context.Context, now time.Time) error {
+	if !s.purged.IsZero() && now.Sub(s.purged).Abs() < upgradePurgeEvery {
+		return nil
+	}
+	if err := PurgeUpgradeHistory(ctx, s.db); err != nil {
+		return err
+	}
+	s.purged = now
+	return nil
 }
 
 // sweepSilent là thân của Sweep. now là giờ tiến trình lúc bắt đầu vòng. Trả thời gian server đã chạy tốt liền, hoặc lỗi

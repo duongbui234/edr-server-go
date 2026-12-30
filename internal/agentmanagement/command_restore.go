@@ -22,6 +22,10 @@ import (
 
 const commandRestoredUsage = "dùng: edr-agent-management command restored keep|cancel"
 
+// commandRestoredLockNotice là dòng nhắc người vận hành: từ lần khôi phục này không Máy nào đổi phiên bản Agent cho tới khi
+// Administrator mở khoá trên trang (06.21 mục 10.1).
+const commandRestoredLockNotice = "Việc nâng cấp Agent đang khoá: báo Administrator mở trang Gói cập nhật để xem lại và mở khoá.\n"
+
 // restoredCommand là một lệnh đang chờ trong bản sao vừa nạp.
 type restoredCommand struct {
 	id        uuid.UUID // Mã lệnh.
@@ -48,12 +52,12 @@ type restoredCommand struct {
 // gỡ khi dịch vụ mở lại (LLD 9.4 mục 11).
 //
 // Cả hai lựa chọn đều ghi một dòng agent_restore_mark, để biết hồ sơ cấp mã gỡ có thể
-// thiếu từ lúc nào (LLD 9.7 mục 11), và đưa tiến độ nâng cấp Agent về mức mà bản sao còn
-// nói đúng được (06.21 mục 10).
+// thiếu từ lúc nào (LLD 9.7 mục 11), khoá mọi việc nâng cấp Agent tới khi Administrator mở,
+// và đưa tiến độ nâng cấp về mức mà bản sao còn nói đúng được (06.21 mục 10).
 //
 // Tham số:
 //   - args:   phần sau "command restored" trên dòng lệnh.
-//   - stdout: mỗi lệnh một dòng rồi một dòng tổng, in sau khi đã commit.
+//   - stdout: mỗi lệnh một dòng, một dòng nhắc về khoá nâng cấp, rồi một dòng tổng, in sau khi đã commit.
 //
 // Trả lỗi khi lựa chọn sai, Agent Management còn chạy, hoặc database hay kiểm toán
 // không ghi được. Khi lỗi, không lệnh nào đổi.
@@ -82,13 +86,14 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 		fmt.Fprintf(&out, "command_id=%s kind=%s machine_id=%s hostname=%q created_by=%q created_at=%s state=%s\n",
 			c.id, c.kind, c.machineID, c.hostname, c.author, c.createdAt.UTC().Format(time.RFC3339), c.state)
 	}
+	out.WriteString(commandRestoredLockNotice)
 	fmt.Fprintf(&out, "command restored %s commands=%d\n", args[0], len(commands))
 	_, err = stdout.Write(out.Bytes())
 	return err
 }
 
 // settleRestored giữ hoặc kết thúc các lệnh đang chờ, kèm một dòng kiểm toán cho
-// mỗi lệnh, dấu khôi phục và phần nâng cấp Agent, trong một giao dịch.
+// mỗi lệnh, dấu khôi phục và khoá nâng cấp Agent, trong một giao dịch.
 //
 // Tham số:
 //   - keep:  true để giữ lệnh còn hạn; false để kết thúc mọi lệnh Chờ gửi, Đã gửi.
@@ -150,7 +155,8 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_restore_mark (restored_at) VALUES (clock_timestamp())`); err != nil {
 		return nil, fmt.Errorf("ghi dấu khôi phục: %w", err)
 	}
-	if err := forgetRestoredUpgrades(ctx, tx); err != nil {
+	// Sau khi có dấu, để khoá đánh dấu luôn cả dấu vừa ghi. Cùng giao dịch: lệnh lỗi giữa chừng thì không có gì đổi.
+	if err := lockRestoredUpgrades(ctx, tx, recorder, event, sql.NullTime{}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -167,15 +173,19 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 //     rồi ghi Lỗi. Máy vẫn chạy bản đó thì phiên kế tiếp ghi "đã lên" lại, không đếm;
 //   - không kết quả nào còn được đếm vào việc tự ngừng, vì tỉ lệ lỗi trong bản sao thiếu các Máy đã lên sau đó.
 //
-// Máy lỗi giữ nguyên lý do, nên nút Thử lại vẫn dùng được. Trả lỗi database.
-func forgetRestoredUpgrades(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `
+// Máy lỗi giữ nguyên lý do, nên nút Thử lại vẫn dùng được. Trả số dòng về "đang chờ" cho kiểm toán của khoá, hoặc lỗi database.
+func forgetRestoredUpgrades(ctx context.Context, tx *sql.Tx) (waiting int64, err error) {
+	returned, err := tx.ExecContext(ctx, `
 		UPDATE agent_upgrade SET state = 'waiting', finished_at = NULL, counted = false, changed_at = statement_timestamp()
-		WHERE state IN ('downloading', 'restarting', 'upgraded')`); err != nil {
-		return fmt.Errorf("đưa các lần nâng cấp về đang chờ: %w", err)
+		WHERE state IN ('downloading', 'restarting', 'upgraded')`)
+	if err != nil {
+		return 0, fmt.Errorf("đưa các lần nâng cấp về đang chờ: %w", err)
+	}
+	if waiting, err = returned.RowsAffected(); err != nil {
+		return 0, fmt.Errorf("đếm lần nâng cấp vừa về đang chờ: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_upgrade SET counted = false WHERE counted`); err != nil {
-		return fmt.Errorf("thôi đếm kết quả nâng cấp của bản sao: %w", err)
+		return 0, fmt.Errorf("thôi đếm kết quả nâng cấp của bản sao: %w", err)
 	}
-	return nil
+	return waiting, nil
 }

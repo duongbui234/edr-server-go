@@ -70,7 +70,7 @@ func TestCommandRestored(t *testing.T) {
 			out, err := run(tc.choice)
 			require.NoError(t, err)
 			lines := strings.Split(strings.TrimSpace(out), "\n")
-			require.Len(t, lines, len(tc.states)+1, out)
+			require.Len(t, lines, len(tc.states)+2, out) // Thêm dòng nhắc về khoá nâng cấp và dòng tổng.
 			var want []restoredAudit
 			for name, c := range commands {
 				state, touched := tc.states[name]
@@ -99,11 +99,14 @@ func TestCommandRestored(t *testing.T) {
 				require.Equal(t, "cancelled:database_restored:- unknown:-:database_restored", reasons)
 				again, err := run("cancel") // Chạy lại sau lỗi giữa chừng của script: không còn gì để huỷ.
 				require.NoError(t, err)
-				require.Equal(t, "command restored cancel commands=0\n", again)
+				require.Equal(t, restoredLockNotice+"command restored cancel commands=0\n", again)
 			}
 		})
 	}
 }
+
+// restoredLockNotice là dòng "command restored" in trước dòng tổng, nhắc rằng việc nâng cấp Agent đang khoá.
+const restoredLockNotice = "Việc nâng cấp Agent đang khoá: báo Administrator mở trang Gói cập nhật để xem lại và mở khoá.\n"
 
 // TestCommandRestoredNeedsAudit: không ghi được kiểm toán thì không lệnh nào đổi và
 // lệnh CLI báo lỗi, để script khôi phục dừng lại.
