@@ -147,8 +147,37 @@ func TestConfirmedDowngradeReachesOnlyThatBranch(t *testing.T) {
 	require.Empty(t, l.errors.String())
 }
 
+// TestConfirmationThatAlsoLocksReachesGroupsThatLoseTheirTarget (06.21 mục 6.1; phiếu 14 tiêu chí 1, 2): một lần lưu vừa khoá
+// vừa xác nhận thì nhóm con vừa mất đích riêng cũng nhận dấu. Máy của nó đã nằm trong số mà bản xem trước nói.
+func TestConfirmationThatAlsoLocksReachesGroupsThatLoseTheirTarget(t *testing.T) {
+	t.Parallel()
+	l := startUpgradeLab(t, nil)
+	l.publish("1.0.0", "1.1.0")
+	parent := l.group("Kế toán", "")
+	child := l.group("Kế toán kho", parent)
+	l.saveTarget(parent, toVersion("1.1.0"))
+	l.saveTarget(child, toVersion("1.1.0")) // Đích riêng, sẽ mất khi nhóm cha khoá.
+	machine := l.agents(child, "1.1.0", 1)[0]
+
+	locked := toVersion("1.0.0")
+	locked.Locked = true
+	req := &am.SaveGroupPolicyRequest{Actor: commandActor("administrator"), GroupId: parent, ExpectedVersion: l.get(parent).GetVersion(),
+		AgentVersion: locked, DryRun: true}
+	preview, err := l.policy.SaveGroupPolicy(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, preview.GetImpact().GetLosses(), 1)
+	require.EqualValues(t, 1, preview.GetImpact().GetUpgrade().GetDowngrade())
+	req.DryRun, req.ConfirmedLosses = false, preview.GetImpact().GetLossesDigest()
+	req.ConfirmDowngrade, req.ConfirmDowngradeMachines = true, preview.GetImpact().GetUpgrade().GetMachines()
+	_, err = l.policy.SaveGroupPolicy(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, 2, l.marks())
+	require.True(t, l.applies(machine.id))
+}
+
 // TestMachinesThatArriveLaterKeepTheirVersion (06.21 mục 4.1 và 10; mục 18, ca 30 và 31a; phiếu 14 tiêu chí 3, 6): Máy chuyển
 // vào hay đăng ký vào sau lần xác nhận giữ bản đang chạy, kể cả khi đồng hồ PostgreSQL vừa lùi nên giờ vào nhóm sớm hơn dấu.
+// Cả một nhóm dời xuống dưới nhóm đã xác nhận cũng vậy.
 func TestMachinesThatArriveLaterKeepTheirVersion(t *testing.T) {
 	t.Parallel()
 	l := startUpgradeLab(t, nil)
@@ -159,7 +188,21 @@ func TestMachinesThatArriveLaterKeepTheirVersion(t *testing.T) {
 	l.saveTarget(from, toVersion("1.1.0"))
 	l.saveTarget(group, toVersion("1.1.0"))
 	movers := l.agents(from, "1.1.0", 2)
+	branch := l.group("Nhân sự", "") // Chưa đặt đích; Máy của nó có trước lần xác nhận.
+	staff := l.agents(branch, "1.1.0", 1)[0]
 	l.downgrade(group, "1.0.0")
+
+	// Dời cả nhóm: Máy không đổi nhóm nên giờ vào nhóm vẫn sớm hơn dấu. Chỉ việc dấu là của từng dòng đích, không chép từ
+	// nhóm cha, giữ cho nó không hạ.
+	_, err := l.policy.MoveAgentGroup(t.Context(), &am.MoveAgentGroupRequest{
+		Actor: commandActor("administrator"), GroupId: branch, NewParentId: group, ExpectedRevision: 1})
+	require.NoError(t, err)
+	staff.open("1.1.0", nil)
+	require.Equal(t, "1.0.0", delivery.content(staff.id).GetVersion(), "nhóm vừa dời lấy đích của nhóm cha")
+	require.Zero(t, delivery.content(staff.id).GetDowngradeConfirmedAtUnixMs())
+	require.False(t, staff.ask("1.0.0", saysDownloading))
+	require.Equal(t, contract.UpgradeHigher, staff.shown().GetState())
+
 	move := func(a *upgradeAgent) {
 		t.Helper()
 		out, err := l.policy.MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), group, from, a.id))

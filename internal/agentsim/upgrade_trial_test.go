@@ -696,3 +696,52 @@ func TestFailedDowngradeIsRetriedWithoutANewConfirmation(t *testing.T) {
 		require.Equal(t, lower, l.program.Version)
 	})
 }
+
+// Ca 24b (06.21 mục 8.2 và 18): Máy đã lỗi 1.1.0, được cài tay đúng bản đó, hạ về 1.0.0 theo xác nhận, rồi được đặt lại 1.1.0.
+// Bản đã chạy được thì không còn là bản lỗi, nên Agent tự lên lại mà không ai phải bấm Thử lại.
+func TestFailedVersionInstalledByHandIsNotRememberedAsFailed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		l := newUpgradeLab(t)
+		l.online()
+		l.plays = behaviorHang
+		require.NoError(t, l.assign(version110, nil))
+		l.restarted()
+		l.after(readyWithin)
+		l.rolledBack()
+		require.Equal(t, stateFailed, l.online().GetState())
+
+		l.plays = "" // Bản cài tay chạy tốt.
+		l.installByHand(version110)
+		require.Equal(t, version110, l.program.Version)
+		require.NoError(t, l.resend()) // Agent xét lại đích và thấy mình đang chạy đúng bản đó.
+		require.Empty(t, l.progress().Failed)
+
+		l.online()
+		lower := func(v *uplinkv1.AgentVersionV1) { v.DecidedAtUnixMs, v.DowngradeConfirmedAtUnixMs = 40, 40 }
+		require.NoError(t, l.assign(version100, lower))
+		l.restarted()
+		require.Equal(t, version100, l.program.Version)
+		l.online()
+		require.NoError(t, l.assign(version100, lower)) // Bản chạy thử chỉ chốt khi đã nhận đích.
+		l.after(defaultTrialPeriod)                     // Chốt xong thì Agent mới xét đích kế tiếp.
+		require.False(t, l.program.OnTrial())
+		require.Nil(t, l.progress().Task)
+
+		require.NoError(t, l.assign(version110, func(v *uplinkv1.AgentVersionV1) { v.DecidedAtUnixMs = 60 }))
+		l.restarted()
+		require.Equal(t, version110, l.program.Version)
+	})
+}
+
+// installByHand đóng vai người chạy bộ cài trên Máy: dừng Agent, ghi đè chương trình của ngăn đang chạy rồi khởi động lại. Tiến
+// độ nâng cấp và danh tính giữ nguyên. Bài thử chỉ dùng khi ngăn đang chạy là ngăn đầu tiên.
+func (l *upgradeLab) installByHand(version packagecontract.Version) {
+	l.t.Helper()
+	l.shutdown()
+	disk, err := openUpgradeDisk(l.path)
+	require.NoError(l.t, err)
+	require.NoError(l.t, disk.createFirstSlot(version))
+	disk.close()
+	l.boot()
+}
