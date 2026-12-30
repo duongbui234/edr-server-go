@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09, 10, 11 và 12 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
+| Trạng thái | Đã duyệt (tự duyệt, 30/12/2026); đã có mã phần của ticket 09, 10, 11, 12 và 13 (mục 20), phần còn lại chưa. Bốn điểm hỏi lại đã có trả lời (người dùng, 30/12/2026, Q36–Q38), không còn chỗ nào chờ người dùng |
 | HLD cha | [04.3](../03-kien-truc-backend.md) v1.59, mục 9.5, 11.2, 11.3, 11.6, 16 |
 | Căn cứ | [Spec Phase 6](../../.scratch/phase-6-cap-nhat-bao-cao/spec.md) nhu cầu 15–31, [ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md), [ADR 0022](../adr/0022-agent-hoi-truoc-khi-nang-cap.md), [06.20](20-update-service.md), [LLD 9.3](09-03-gui-xuong-agent.md) mục 20–24, [kế hoạch, Q1–Q38 của Phase 6](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-6) |
 
@@ -17,6 +17,8 @@
 **Thay đổi 30/12/2026** Ticket 11 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: giới hạn lượt tải của Gateway (mục 11) và bài `download` của `lab-load`. Sửa theo: Trạng thái, mục 18 ca 17. (2) Đo lại trên lab: giữ trần 32. `Ack` p95 đạt ngưỡng Q35 ở cả bảy lượt, nhưng phép đo chưa đủ nhạy để kết luận về mức 20%. Sửa theo: mục 11, việc mở 1. (3) Hạn 30 giây trên từng lượt tải không giải phóng được kết nối HTTP/2 đã chết, nên thêm hạn ghi cho cả cổng Agent. Sửa theo: mục 11. (4) Ghi rõ ba chỗ thiết kế chưa nói: mỗi tệp xin chỗ riêng, chỗ được trả ngay lúc hết hạn, đồng hồ bị quên sau 60 giây nghỉ. Sửa theo: mục 11. (5) Số đo lượt bị từ chối có nhãn `reason`. Sửa theo: mục 17. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026** Ticket 12 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: chạy thử và quay về bản cũ ở Agent giả lập (mục 8.4), tính Máy im lặng (mục 9.1), Thử lại (mục 9.4), và phần của `command restored` đưa tiến độ về "Đang chờ" (mục 10). Sửa theo: Trạng thái, mục 12.3. (2) Ghi rõ những chỗ bảng dấu hiệu chưa nói. Sửa theo: mục 8.4. (3) `agent-sim` có biến rút ngắn thời gian chạy thử; đoạn "Phần chốt ngăn còn thiếu tới ticket 12" đã làm xong nên bỏ. Sửa theo: mục 8.5, 17. (4) Vòng quét coi đồng hồ PostgreSQL nhảy lùi cũng là một vòng sai, có hạn 30 giây, và đếm số đo theo dòng vừa đổi. Sửa theo: mục 9.1. (5) Nói rõ lúc nào Thử lại được nhận, mã trả về, và nút gửi thẳng không hỏi lại. Sửa theo: mục 9.4, 12.4, 15. (6) Việc dọn ở mục 9.5 chưa có ticket nào nhận. Sửa theo: việc mở 6. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: tự ngừng và cảnh báo (mục 9.2), Cho chạy tiếp (mục 9.3), danh sách Máy lỗi, khoá và mở khoá sau khôi phục (mục 4.2, 10.1), dọn mỗi ngày (mục 9.5), phần phiên bản của trang Gói cập nhật cùng dải và hộp mở khoá (mục 15), hai chỗ mở khoá của `lab-smoke`. Khối proto ở mục 12.3 gộp làm một, được `make proto-sync` so trọn. Sửa theo: Trạng thái, mục 9, 12.3, 20, việc mở 6; tuyến REST ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và OpenAPI nháp, giải quyết phần "Chưa sửa theo" của dòng đầu tiên. (2) `command restored` xoá luôn dấu xác nhận hạ, vì việc đó nằm trong cùng giao dịch với việc khoá (mục 10); ticket 14 chỉ còn bài thử với dấu do server ghi thật. Sửa theo: mục 20. (3) Đồng hồ 30 phút của mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, vì các việc đó không nói gì về chuyện Máy có vào được server không. Sửa theo: mục 9. (4) Còn một dấu khôi phục chưa khoá thì trang không hiện khoá nào và `UnlockAgentUpgrades` trả `UPGRADES_NOT_LOCKED`, kể cả khi bản sao có sẵn một dòng khoá chưa mở: `lock_id` của dòng đó sắp được thay. Sửa theo: mục 10.1. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `agent-sim` đã nhận và nạp bộ nhận diện: bộ nhận diện cùng sổ của nó nằm ngoài hai ngăn, Agent chờ bộ nhận diện yên mới khởi động lại để nâng cấp, và lần chết trong lúc chạy thử bản Agent mới không tính vào sổ bộ nhận diện. Dòng này giải quyết phần "Chưa sửa theo" của dòng ticket 15. Sửa theo: không mục nào. Chưa sửa theo: không.
 
@@ -479,7 +481,9 @@ Bản phát hành đầu tiên cho nâng cấp phải tự có phần này; Agen
 
 ## 9. Im lặng, tự ngừng, chạy tiếp, thử lại
 
-Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Ticket 12 mới làm việc tính Máy im lặng. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao.
+Một vòng quét trong Agent Management chạy mỗi 15 giây trên mọi bản đang chạy, lần lượt: sửa các mốc nằm ở tương lai (mục 10), tính Máy im lặng, ngừng, gửi cảnh báo. Việc này lỗi không chặn việc sau. Việc sửa mốc ở tương lai là của ticket 14, chưa có. Trước bốn việc đó, vòng quét làm nốt khoá của một lần khôi phục nếu còn thiếu (mục 10.1); chưa làm xong thì vòng này bỏ hai việc tính im lặng và ngừng, vì các số đang đếm là của bản sao. Sau bốn việc đó nó cập nhật số đo, và mỗi ngày một lần thì dọn (mục 9.5).
+
+**Đã chốt** (tự duyệt, 30/12/2026): 30 phút ở mục 9.1 chỉ đếm lại khi việc làm nốt khoá hay việc tính im lặng lỗi. Tự ngừng, gửi cảnh báo, số đo hay dọn mà lỗi thì không, nên Redpanda dừng cả ngày không làm Máy im lặng thôi bị tính.
 
 ### 9.1 Máy im lặng
 
@@ -683,7 +687,7 @@ Có số thứ ba vì đúng lúc cần nhất thì hai số đầu sai: 17 Máy
 - Lúc khởi động, ngay sau lượt sửa cây (`RepairGroupTree`) và trước khi mở cổng. Đây là một giao dịch riêng: chung giao dịch thì bước này lỗi sẽ huỷ luôn việc sửa cây, mà việc đó chỉ được làm lại ở lần khởi động sau.
 - Giao dịch lấy khoá cây nhóm rồi mới tìm dấu chưa khoá. Hai bản cùng khởi động thì bản sau không thấy dấu nào, nên không thay `lock_id`.
 - `locked_at` lấy `restored_at` của dấu mới nhất, không lấy giờ làm nốt. Gateway không khởi động lại theo Agent Management, nên lấy giờ làm nốt thì mọi Máy đã nối lại từ lâu bị ghi là chưa nối lại.
-- Bước này lỗi thì dịch vụ vẫn chạy, và vòng quét ở mục 9 làm lại trước mọi việc khác. Trong lúc chờ, không Máy nào đi vì mục 4.2 vẫn chặn. Trang chưa có dải báo vì chưa có dòng khoá; `edr_agent_management_agent_upgrades_locked` đã bằng 1 và nhật ký có cảnh báo. Xác nhận hạ bấm trong lúc chờ cũng bị xoá, phải bấm lại.
+- Bước này lỗi thì dịch vụ vẫn chạy, và vòng quét ở mục 9 làm lại trước mọi việc khác. Trong lúc chờ, không Máy nào đi vì mục 4.2 vẫn chặn. Trang chưa có dải báo vì chưa có dòng khoá; `edr_agent_management_agent_upgrades_locked` đã bằng 1 và nhật ký có cảnh báo. Xác nhận hạ bấm trong lúc chờ cũng bị xoá, phải bấm lại. Bản sao có sẵn một dòng khoá chưa mở thì trang cũng không hiện nó và `UnlockAgentUpgrades` trả `UPGRADES_NOT_LOCKED`, vì `lock_id` đó sắp được thay (**Đã chốt**, tự duyệt, 30/12/2026).
 
 **Quên chạy lệnh.** Không có dấu nào nên không có khoá, và các dòng "quên chạy lệnh" ở bảng trên là kết quả. Nhớ ra thì dừng cả bốn dịch vụ như lúc khôi phục ([LLD 9.3 mục 10.3](09-03-gui-xuong-agent.md#103-khôi-phục-database)) rồi chạy `command restored keep`: từ lúc đó mọi thứ như trên, còn Máy đã đổi bản thì giữ bản đó. Phải dừng cả Gateway để Máy mở phiên mới, nếu không thì hộp mở khoá ghi mọi Máy là chưa nối lại. Dùng `keep`, vì `cancel` huỷ cả các lệnh quét tạo sau lần khôi phục. Lệnh báo lỗi thì không có gì đổi, và `scripts/lab-restore.sh` dừng trước khi mở dịch vụ.
 
@@ -837,16 +841,17 @@ Gateway chỉ chuyển tiếp, lần lượt từng báo cáo trong vòng đọc
 
 ### 12.3 Dịch vụ mới: `agent_upgrade.proto`
 
-Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. Khối đầu là phần đã làm và `make proto-sync` so nó với `proto/`; khối thứ hai là phần còn lại.
+Tệp `proto/edr/internal/agentmanagement/v1/agent_upgrade.proto`, bản gốc ở đây. Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management. `make proto-sync` so khối này với `proto/`.
 
 ```protobuf
-// 06.21: phiên bản Agent đích và tiến độ nâng cấp. Bản gốc ở 06.21 mục 12.3; phần tự ngừng, thử lại và khoá sau khôi phục chưa có ở đây.
+// 06.21: phiên bản Agent đích, tiến độ nâng cấp, tự ngừng và khoá sau khi khôi phục database. Bản gốc ở 06.21 mục 12.3.
 // Phân quyền theo danh tính mTLS của bên gọi như các dịch vụ khác của Agent Management.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_policy.proto";
 import "edr/internal/agentmanagement/v1/agent_presence.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 import "google/protobuf/timestamp.proto";
@@ -861,6 +866,15 @@ service AgentUpgradeService {
   // NOT_FOUND khi không có Máy, Máy đã đổi bản cài hoặc ngoài phạm vi; FAILED_PRECONDITION (UPGRADE_NOT_FAILED,
   // AGENT_VERSION_UNAVAILABLE).
   rpc RetryUpgrade(RetryUpgradeRequest) returns (RetryUpgradeResponse);
+  // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
+  rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
+  // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
+  // (VERSION_NOT_HALTED) khi halt_id không còn mở.
+  rpc ResumeAgentVersion(ResumeAgentVersionRequest) returns (ResumeAgentVersionResponse);
+  // Mở khoá sau khi khôi phục database (mục 10.1). Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
+  // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
+  // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
+  rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
 }
 
 message ReportUpgradeRequest {
@@ -879,51 +893,8 @@ message ListAgentVersionsRequest {
 
 message ListAgentVersionsResponse {
   repeated AgentVersionSummary versions = 1; // Phiên bản cao nhất trước. Tối đa 10 bản trong kho cộng các bản đang ngừng.
-}
-
-// Tình hình của một phiên bản Agent.
-message AgentVersionSummary {
-  string version = 1; // Ba số.
-  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
-  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
-}
-
-// Lần ngừng đang mở.
-message AgentVersionHalt {
-  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
-  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
-  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
-  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
-}
-
-message RetryUpgradeRequest {
-  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
-  string machine_id = 2; // Máy đang xem.
-  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
-  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
-}
-
-message RetryUpgradeResponse {}
-```
-
-```protobuf
-// Phần chưa làm. Chép lên khối trên khi ticket 13 làm tới: lỗi theo Máy, ngừng, cho chạy tiếp, số đếm và khoá.
-
-import "edr/internal/agentmanagement/v1/agent_policy.proto";
-
-// Thêm vào service AgentUpgradeService.
-  // Các Máy đang lỗi ở một phiên bản, mới nhất trước. Cả ba vai trò, chỉ Máy trong phạm vi.
-  rpc ListVersionFailures(ListVersionFailuresRequest) returns (ListVersionFailuresResponse);
-  // Cho chạy tiếp một phiên bản đang ngừng. Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
-  // (VERSION_NOT_HALTED) khi halt_id không còn mở.
-  rpc ResumeAgentVersion(ResumeAgentVersionRequest) returns (ResumeAgentVersionResponse);
-  // Mở khoá sau khi khôi phục database (mục 10.1). Administrator có phạm vi toàn bộ. Lỗi: FAILED_PRECONDITION
-  // (UPGRADES_NOT_LOCKED) khi lock_id đã được mở hoặc không phải của lần khôi phục gần nhất; (UPGRADE_TARGETS_CHANGED)
-  // khi đích, xác nhận hạ, việc ngừng hoặc gói đã khác với lúc xem.
-  rpc UnlockAgentUpgrades(UnlockAgentUpgradesRequest) returns (UnlockAgentUpgradesResponse);
-
-// Thêm vào message ListAgentVersionsResponse:
   AgentUpgradeLock lock = 2; // Khoá sau khi khôi phục database (mục 10.1); vắng khi không khoá.
+}
 
 // Khoá chung cho mọi việc nâng cấp Agent. Hai trường cuối chỉ có khi người xem mở được khoá.
 message AgentUpgradeLock {
@@ -944,13 +915,35 @@ message UnlockTarget {
   string blocked = 7; // halted hoặc package_missing: mở khoá rồi phiên bản này vẫn chưa đi, trừ Máy vừa bấm Thử lại. Rỗng khi không vướng gì khác.
 }
 
-// Thêm vào message AgentVersionSummary:
+// Tình hình của một phiên bản Agent.
+message AgentVersionSummary {
+  string version = 1; // Ba số.
+  bool available = 2; // Còn trong danh mục, tức chọn làm đích được.
   uint32 groups = 3; // Số nhóm trong phạm vi đang lấy làm đích.
   UpgradeCounts counts = 4; // Máy trong phạm vi có đích là phiên bản này.
   uint32 recent_failed = 5; // Bộ đếm tự ngừng: Máy lỗi trong 24 giờ, trên mọi nhóm.
   uint32 recent_tried = 6; // Bộ đếm tự ngừng: Máy đã có kết quả trong 24 giờ, trên mọi nhóm.
+  AgentVersionHalt halt = 7; // Vắng khi không đang ngừng.
   google.protobuf.Timestamp resumed_at = 8; // Lần cho chạy tiếp gần nhất; vắng khi chưa có.
   string resumed_by_name = 9; // Người cho chạy tiếp lần đó.
+}
+
+// Lần ngừng đang mở.
+message AgentVersionHalt {
+  string halt_id = 1; // Gửi lại khi cho chạy tiếp, để không mở nhầm lần khác.
+  google.protobuf.Timestamp halted_at = 2; // Lúc ngừng.
+  uint32 failed = 3; // Số Máy lỗi lúc ngừng.
+  uint32 tried = 4; // Số Máy đã có kết quả lúc ngừng.
+}
+
+message RetryUpgradeRequest {
+  AdminActor actor = 1; // Administrator có Máy trong phạm vi.
+  string machine_id = 2; // Máy đang xem.
+  string agent_id = 3; // Bản cài đang xem; Máy đã đổi bản cài thì NOT_FOUND.
+  string version = 4; // Phiên bản đang thấy lỗi; đích đã đổi thì UPGRADE_NOT_FAILED.
+}
+
+message RetryUpgradeResponse {}
 
 message ListVersionFailuresRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
@@ -1462,9 +1455,9 @@ Phần không cần mã đã sửa ngày 30/12/2026. Phần còn lại sửa cù
 | 11 | Giới hạn lượt tải; đo `Ack` | 17, 18 |
 | 12 | Quay về bản cũ; im lặng, gồm ngoại lệ của nó ở mục 7.2; Thử lại; thao tác quyền mới; `command restored` đưa các dòng về `waiting` và đặt `counted = false` | 19–23, 19a–19d, 19f–19h, 22a, 22b, 33 (thử lại), 34 (Thử lại) |
 | 13 | Tự ngừng, cảnh báo, cho chạy tiếp; phần phiên bản của trang Gói cập nhật; khoá sau khôi phục: `restore_locked` ở mục 4.2, `command restored` khoá, làm nốt cho lệnh của bản cũ, mở khoá, dải và hộp trên trang | 3 (đang ngừng), 24, 24a, 25–28, 31i–31n, 33 (chạy tiếp, mở khoá), 34 (Gói cập nhật) |
-| 14 | Dấu xác nhận hạ ở server và Agent; `command restored` xoá dấu; sửa mốc ở tương lai; hộp xác nhận | 3 (xác nhận hạ), 24b, 29–32, 31a–31e, 31g, 31h, phần xác nhận hạ của 31i, 31l–31n, 34 (hộp hạ) |
+| 14 | Dấu xác nhận hạ ở server và Agent; sửa mốc ở tương lai; hộp xác nhận | 3 (xác nhận hạ), 24b, 29–32, 31a–31e, 31g, 31h, phần xác nhận hạ của 31i, 31l–31n, 34 (hộp hạ) |
 
-Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và Thử lại, và sau ticket 13, vì ca 31, 31a và 31h cần mở khoá. Trước ticket 12 chưa có lỗi vì im lặng, nên phần đó của ca 14 cũng thuộc ticket 12. Ticket 09 tạo mọi bảng và cột trong một migration, gồm `agent_upgrade_lock` và `agent_restore_mark.upgrades_locked`, nên các ticket sau không đụng lược đồ. Riêng phần đọc hai chỗ đó trong câu ở mục 4.2 (`restore_locked`) thì ticket 13 mới thêm, cùng lúc với lệnh khoá và nút mở: `command restored` trước ticket 13 ghi dấu chưa khoá, nên đọc sớm hơn thì sau một lần khôi phục lab không ai mở được. Lab đã khôi phục trong lúc làm ticket 09–12 thì bị khoá ngay khi bản của ticket 13 chạy lên. Từ ticket 13, `lab-smoke` phải mở khoá ở hai chỗ: trước bước nâng cấp đầu tiên nếu lab đang khoá (vì lý do vừa nêu, hoặc vì lượt trước chết giữa chừng), và sau bước khôi phục Agent Management. Ticket 35 diễn tập khôi phục cả lab, gồm ca 31, 31h, 31i và 31n. Trước ticket 14, server không nhận `confirm_downgrade`, nên đích thấp hơn luôn là "Cao hơn đích".
+Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và Thử lại, và sau ticket 13, vì ca 31, 31a và 31h cần mở khoá. Trước ticket 12 chưa có lỗi vì im lặng, nên phần đó của ca 14 cũng thuộc ticket 12. Ticket 09 tạo mọi bảng và cột trong một migration, gồm `agent_upgrade_lock` và `agent_restore_mark.upgrades_locked`, nên các ticket sau không đụng lược đồ. Riêng phần đọc hai chỗ đó trong câu ở mục 4.2 (`restore_locked`) thì ticket 13 mới thêm, cùng lúc với lệnh khoá và nút mở: `command restored` trước ticket 13 ghi dấu chưa khoá, nên đọc sớm hơn thì sau một lần khôi phục lab không ai mở được. Lab đã khôi phục trong lúc làm ticket 09–12 thì bị khoá ngay khi bản của ticket 13 chạy lên. Từ ticket 13, `lab-smoke` phải mở khoá ở hai chỗ: trước bước nâng cấp đầu tiên nếu lab đang khoá (vì lý do vừa nêu, hoặc vì lượt trước chết giữa chừng), và sau bước khôi phục Agent Management. Ticket 35 diễn tập khôi phục cả lab, gồm ca 31, 31h, 31i và 31n. Trước ticket 14, server không nhận `confirm_downgrade`, nên đích thấp hơn luôn là "Cao hơn đích". Việc `command restored` xoá dấu xác nhận hạ đã làm ở ticket 13, cùng giao dịch với việc khoá; ticket 14 chỉ còn bài thử với dấu do server ghi thật (ca 31, 31n).
 
 ## 21. Việc còn mở
 
@@ -1475,7 +1468,7 @@ Ticket 14 làm sau ticket 12, vì ca 24b và 31d cần quay về bản cũ và T
 | 3 | Đối chiếu mục 8 với EDR Agent Windows: hai ngăn, khởi động lại dịch vụ, khuôn tệp dùng chung | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
 | 4 | Nhiều Gateway: giới hạn 32 tính riêng từng Gateway, còn đường truyền có thể dùng chung | Mới có một Gateway | Người viết | Khi có nhiều Gateway |
 | 5 | Dời nhóm xuống dưới một nhóm có đích khác làm Máy nâng cấp, mà hộp xác nhận và kiểm toán của lần dời không nói số Máy sẽ nâng. **Đã chốt** (tự duyệt, 30/12/2026, ticket 10): dời nhóm trả `impact.upgrade` như quay về phiên bản (mục 6.2) | Mục 6.2 chỉ nói bản xem trước của lần lưu | Người viết | Trước khi bật tự nâng cấp ở ticket 10 |
-| 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. **Đã chốt** (tự duyệt, 30/12/2026): làm cùng ticket 13, ngay trong vòng quét | Mục 9.5, 20 | Người viết | Ticket 13 |
+| 6 | Không ticket nào ở mục 20 nhận việc dọn mỗi ngày của mục 9.5. **Đã chốt** (tự duyệt, 30/12/2026): làm cùng ticket 13, ngay trong vòng quét; đã có mã | Mục 9.5, 20 | Người viết | Ticket 13 |
 
 ## 22. Kiểm tra bản nháp
 

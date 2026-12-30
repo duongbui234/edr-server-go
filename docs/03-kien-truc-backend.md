@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.60 |
+| Phiên bản | 1.62 |
 | Ngày | 30/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0023](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -132,6 +132,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 30/12/2026 (v1.59).** Theo [06.20 mục 20 tới 40](06-thiet-ke-chi-tiet/20-update-service.md#phần-hai--phát-hành-bộ-nhận-diện) và [ADR 0023](adr/0023-hoi-truoc-khi-nap-bo-nhan-dien.md) (tự duyệt, 30/12/2026; ticket 15 của Phase 6), gồm quyết định Q39 (người dùng, 30/12/2026); chưa có mã. (1) Khi nào một bản bộ nhận diện được tự ra mọi Máy, và khi nào bị giữ lại. (2) Agent hỏi Agent Management ngay trước khi nạp, giữ hai bản trên đĩa và tự về bản cũ khi bản mới làm Máy chết. (3) Máy chỉ lùi khi có người bỏ hay quay lại một bản, bằng lệnh rút. (4) Sau khi khôi phục database thì bản đang thử bị giữ, bản đang phát hành tạm dừng. Không đổi container hay topic; luồng 9.6 thêm bước 9, số bước cũ giữ nguyên. (5) Agent báo lớp bảo vệ đang bật, bị tắt hay lỗi, và server cảnh báo khi không được bảo vệ đủ 15 phút, theo [LLD 9.4 mục 18 tới 29](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md#phần-hai--tình-trạng-lớp-bảo-vệ) (tự duyệt, 30/12/2026) và Q40–Q43 (người dùng, 30/12/2026); chưa có mã. Luồng 9.4 thêm bước 6. Số v1.57 và v1.58 dành cho ticket 11 và 12. Sửa theo: mục 9.4, 9.6, 11.3, 12.2, 12.3, 16, 18. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.60).** Theo ticket 16 của Phase 6: Administrator phát hành bộ nhận diện khi chưa có nhóm thử, Agent giả lập tải, xin phép, nạp và báo, trang Máy hiện và lọc được bản đang dùng. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6, đoạn khôi phục ở mục 16, dòng 06.20 ở mục 18. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026 (v1.62).** Theo ticket 13 của Phase 6 (v1.60 và v1.61 dành cho ticket khác): Agent Management tự ngừng một phiên bản Agent khi nhiều Máy lỗi và gửi cảnh báo, Administrator xem Máy lỗi rồi cho chạy tiếp, và sau khi khôi phục database thì việc nâng cấp Agent bị khoá tới khi Administrator mở. Không đổi container, topic hay luồng: cảnh báo đi `alert.raw` như các cảnh báo hệ thống khác. Sửa theo: dòng Hiện trạng của mục 9.5 và bảng tài liệu chi tiết. Chưa sửa theo: không.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -355,7 +357,7 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 
 ### 9.5 Nâng cấp Agent
 
-**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, bước 2 và bước 3. Agent Management giữ danh mục các phiên bản đang có trong kho; Administrator xoá được một phiên bản khi Agent Management xác nhận không nhóm nào lấy nó làm đích. Bước 4 đã có, trừ phần xác nhận hạ phiên bản: đặt đích thấp hơn bản đang chạy thì Máy giữ nguyên bản cao hơn. Đã có bước 5 và 6. Bước 7–9 và 11 đã chạy với Agent giả lập: chờ ngẫu nhiên, hỏi trước khi tải và trước khi cài, tải tiếp khi đứt, kiểm chữ ký số và mã băm, cài vào ngăn trống rồi mở phiên bằng bản mới; trang Máy hiện từng trạng thái. Bước 10 cũng vậy: bản mới chạy thử 10 phút, không tốt thì Máy quay về bản cũ và trang ghi lý do. Máy im lặng sau khi được phép cài thành Lỗi sau 30 phút, hoặc 2 giờ khi không chắc Máy khác có nối mới vào được không; Administrator bấm **Thử lại** cho từng Máy. Gateway đã giới hạn số lượt tải ở bước 7. Gỡ khoá công khai thì gói chỉ ký bằng khoá đó không tải được nữa. Chưa có mã: xác nhận hạ phiên bản, tự ngừng (bước 12), và khoá nâng cấp sau khi khôi phục database (đoạn cuối mục này); thiết kế ở [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md).
+**Hiện trạng:** Phase 6. Đã có công cụ `edr-package` của bước 1, bước 2 và bước 3. Agent Management giữ danh mục các phiên bản đang có trong kho; Administrator xoá được một phiên bản khi Agent Management xác nhận không nhóm nào lấy nó làm đích. Bước 4 đã có, trừ phần xác nhận hạ phiên bản: đặt đích thấp hơn bản đang chạy thì Máy giữ nguyên bản cao hơn. Đã có bước 5 và 6. Bước 7–9 và 11 đã chạy với Agent giả lập: chờ ngẫu nhiên, hỏi trước khi tải và trước khi cài, tải tiếp khi đứt, kiểm chữ ký số và mã băm, cài vào ngăn trống rồi mở phiên bằng bản mới; trang Máy hiện từng trạng thái. Bước 10 cũng vậy: bản mới chạy thử 10 phút, không tốt thì Máy quay về bản cũ và trang ghi lý do. Máy im lặng sau khi được phép cài thành Lỗi sau 30 phút, hoặc 2 giờ khi không chắc Máy khác có nối mới vào được không; Administrator bấm **Thử lại** cho từng Máy. Gateway đã giới hạn số lượt tải ở bước 7. Gỡ khoá công khai thì gói chỉ ký bằng khoá đó không tải được nữa. Đã có bước 12: trang Gói cập nhật báo phiên bản đang ngừng, liệt kê Máy lỗi và lý do, rồi Administrator **Cho chạy tiếp**. Khoá nâng cấp sau khi khôi phục database và nút mở khoá ở đoạn cuối mục này cũng đã có. Chưa có mã: xác nhận hạ phiên bản; thiết kế ở [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -900,7 +902,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
 | [06.20](06-thiet-ke-chi-tiet/20-update-service.md) | Update Service: định dạng gói, chữ ký số, nhập, kho gói. Đã có công cụ ký, nhập, xoá gói, giao gói luật và trang Gói cập nhật. Phát hành bộ nhận diện: đã duyệt, đã có mã phần không cần nhóm thử | 9.5, 9.6, 9.10 |
-| [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) | Nâng cấp Agent: phiên bản đích theo nhóm, tiến độ, quay về bản cũ, tự ngừng, hạ phiên bản, giới hạn lượt tải. Chưa có mã | 9.5 |
+| [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) | Nâng cấp Agent: phiên bản đích theo nhóm, tiến độ, quay về bản cũ, tự ngừng, khoá sau khôi phục, giới hạn lượt tải: đã có mã. Hạ phiên bản: chưa | 9.5 |
 | [06.22](06-thiet-ke-chi-tiet/22-integration-service.md) | Integration Service: kết nối ra ngoài, gửi SIEM. Đã có khung, khai đích, bản thử, luồng gửi cảnh báo, gửi lại khi đứt, khoảng chưa gửi, gửi lại bằng tay và cảnh báo hệ thống | 9.10 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |

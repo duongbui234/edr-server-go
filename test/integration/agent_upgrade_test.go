@@ -31,6 +31,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -84,6 +85,8 @@ type upgradeLab struct {
 	errors   *lockedBuffer                          // Chỉ các dòng ERROR: phần nâng cấp bị bỏ vì database từ chối cũng nằm ở đây.
 	clock    *stillClock                            // Đồng hồ của vòng quét và của lần Gateway hỏi gần nhất; phần còn lại dùng giờ thật.
 	sweeper  *agentmanagement.UpgradeSweeper        // Vòng quét của tiến trình này; bài thử tự gọi từng vòng.
+	alerts   *kgo.Client                            // Nơi vòng quét dựng sau đó gửi cảnh báo ngừng; nil là không gửi.
+	notices  *agentmanagement.PolicyNotices         // Bộ phát "policy đổi" của vòng quét dựng sau đó; nil là không phát.
 	replica  func() *agentmanagement.UpgradeSweeper // Dựng vòng quét của một bản Agent Management nữa, cũng được Gateway hỏi.
 }
 
@@ -101,7 +104,8 @@ func startUpgradeLab(t *testing.T, downlink *kgo.Client) *upgradeLab {
 	log := slog.New(slog.NewJSONHandler(l.errors, &slog.HandlerOptions{Level: slog.LevelError}))
 	contact := agentmanagement.NewGatewayContact(l.clock.now)
 	l.replica = func() *agentmanagement.UpgradeSweeper {
-		return agentmanagement.NewUpgradeSweeper(l.runtime, l.clock.now, log, metrics, contact)
+		return agentmanagement.NewUpgradeSweeper(l.runtime, l.clock.now, log, metrics, contact,
+			audit.New(mtls.AgentManagement, log, prometheus.NewRegistry()), l.alerts, l.notices)
 	}
 	l.sweeper = l.replica()
 	srv := agentmanagement.NewGRPCServer(l.runtime, l.ca, loadInternalIdentity(t, l.identities, mtls.AgentManagement), agentmanagement.ServerOptions{

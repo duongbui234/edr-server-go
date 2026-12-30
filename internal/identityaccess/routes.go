@@ -76,7 +76,10 @@ var routeActions = map[string]string{
 	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
 	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
 	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
-	"GET " + am.AgentVersionsPath:             packages.PackagesRead, // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.AgentVersionsPath:             packages.PackagesRead,  // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.VersionFailuresPath:           packages.PackagesRead,  // Máy lỗi ở một phiên bản; Agent Management lọc tên Máy theo phạm vi.
+	"POST " + am.ResumeVersionPath:            packages.PackagesWrite, // Hiệu lực với mọi nhóm, nên Agent Management còn đòi phạm vi toàn bộ.
+	"POST " + am.UnlockUpgradesPath:           packages.PackagesWrite, // Mở khoá sau khôi phục; cũng đòi phạm vi toàn bộ.
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,

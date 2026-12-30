@@ -37,6 +37,8 @@
 
 **Gộp với ticket 11 và 12 (30/12/2026):** bộ nhận diện nối vào bên canh lần chạy thử của ticket 12. Mốc chờ trước khi khởi động lại để nâng cấp Agent đổi từ "nạp đủ 1 phút" thành "chạy yên đủ thời gian chạy thử" (10 phút), vì mốc cũ để bộ nhận diện chết sau hai phút làm bản Agent mới bị ghi là hỏng ([06.20 mục 24.4](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md#244-xin-phép-thay-và-tự-về-bản-cũ)). Hai luật chạy cùng nhau thử ở `internal/agentsim/content_trial_test.go` và `TestSessionCommandUpgradesWhileRunningContent` (ca 140).
 
+**Gộp với ticket 13 (30/12/2026):** tự ngừng và khoá sau khôi phục của ticket 13 chỉ cho phiên bản Agent. Phần của `command restored` dành cho bộ nhận diện ([06.20 mục 27.3](../../../docs/06-thiet-ke-chi-tiet/20-update-service.md): giữ bản đang thử, tạm dừng bản đang phát hành, Agent Management tự nhận ra lúc khởi động) chưa có mã; theo mục 38 đó là việc của ticket 19.
+
 **Để lại cho ticket sau:**
 
 - Ticket 17: chưa RPC nào chọn được nhóm thử, bài thử đặt `content_rollout.trial_group_id` bằng SQL. Đường phát hành có nhóm thử đã viết theo mục 26.5 ở server. `MachineContent` chỉ có cờ `in_trial`, không có số phiên bản đang thử. Đồng hồ thử, lượt quét, `waiting_for`, `silent` chưa có.

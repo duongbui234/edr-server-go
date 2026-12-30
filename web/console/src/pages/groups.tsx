@@ -17,9 +17,11 @@ import { lowerFirst } from "../groups/ref-name";
 import { treePollInterval } from "../groups/text";
 import { flattenTree } from "../groups/tree";
 import { GroupTreeView } from "../groups/tree-view";
+import { useAgentVersions } from "../groups/use-agent-versions";
 import { useRefreshGroups } from "../groups/use-group-policy";
 import { groupTreeKey, useGroupTree } from "../groups/use-group-tree";
 import { machineTime } from "../machines/contracts";
+import { UpgradeLockBanner } from "../upgrades/lock";
 
 // Trang Nhóm (LLD 9.3 mục 26, LLD 9.4 mục 10). Bộ đệm chỉ sống khi trang có phiên, không tự thử lại: lỗi phải hiện ngay kèm nút Thử lại.
 export function GroupsPage() {
@@ -54,6 +56,9 @@ function Groups() {
   // Việc đang chờ người dùng đồng ý bỏ phần chưa lưu: mở một địa chỉ, hoặc tạo nhóm dưới nhóm này.
   const [leaving, setLeaving] = useState<{ to: string | GroupNode; unsaved: string } | null>(null);
   const tree = useGroupTree(({ data, error }) => showsOldData(error) && treePollInterval(savedAt, Date.now(), data));
+  // Khoá sau khôi phục chặn mọi đích, nên trang đọc ngay cả khi người dùng chưa mở ô chọn phiên bản (06.21 mục 15).
+  const versions = useAgentVersions(true);
+  const lockUnknown = versions.isError || (versions.isPending && versions.errorUpdateCount > 0);
   const shown = showsOldData(tree.error) ? tree.data : undefined;
   const rows = useMemo(() => flattenTree(shown?.groups ?? []), [shown]);
   const canEdit = useCanEditGroups(shown);
@@ -113,9 +118,17 @@ function Groups() {
       <h1 ref={pageTitle} id={detailIsMain ? undefined : "page-heading"} tabIndex={-1} className="page-title"><span id="groups-title">Nhóm</span></h1>
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">Cập nhật lúc {updated ? <time dateTime={updated}>{machineTime(updated)}</time> : "—"}</p>
-        <Button variant="outline" onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Làm mới</Button>
+        <Button variant="outline" onClick={() => {
+          void refresh();
+          void versions.refetch();
+        }}><RefreshCw aria-hidden="true" />Làm mới</Button>
       </div>
     </div>
+    <UpgradeLockBanner lock={versions.data?.lock} reload={versions.refetch} />
+    {lockUnknown && <div className="space-y-2">
+      <FormAlert>Chưa đọc được việc nâng cấp Agent có đang khoá không.</FormAlert>
+      <Button variant="outline" aria-busy={versions.isFetching} onClick={() => void versions.refetch()}>Thử lại tình trạng khoá</Button>
+    </div>}
     {tree.isError && <div className="space-y-2">
       <FormAlert>Chưa đọc được cây nhóm. {apiErrorMessage(tree.error)}{shown ? " Cây bên dưới là lần đọc trước." : ""}</FormAlert>
       <Button variant="outline" onClick={() => {

@@ -770,6 +770,22 @@ admin_logout() {
 # packages_page in thân GET /api/v1/packages, trang Gói cập nhật.
 packages_page() { console_curl -b "$jar" "$console_base/api/v1/packages"; }
 
+# upgrade_lock in khoá nâng cấp đang mở như trang Gói cập nhật nhận (LLD 06.21 mục 10.1), rỗng khi không khoá. Cần phiên
+# Administrator ở jar. Thoát khác 0 khi không đọc được trang, để lỗi không bị hiểu là không khoá.
+upgrade_lock() {
+  local page
+  page="$(console_curl -b "$jar" "$console_base/api/v1/agent-versions")" && jq -e '.versions' <<<"$page" >/dev/null || return
+  jq -c '.lock // empty' <<<"$page"
+}
+# unlock_upgrades mở khoá đó nếu đang khoá, như Administrator xem hộp mở khoá rồi bấm Mở khoá. Đạt khi vốn không khoá hoặc
+# mở được. Cần phiên ở jar và token ở csrf, và lab_api.
+unlock_upgrades() {
+  local lock
+  lock="$(upgrade_lock)" || return
+  test -z "$lock" ||
+    test "$(api_status "$jar" "$csrf" POST /agent-upgrades/unlock "$(jq -c '{lock_id, targets_digest}' <<<"$lock")")" = 204
+}
+
 # Luồng có Administrator chỉ chạy trên lab chưa khởi tạo (như CI sau
 # lab-clean): nhiều kiểm của nó cần dữ liệu còn trống, và smoke không
 # đụng tới Administrator mà người dùng đã tạo.
@@ -1979,6 +1995,9 @@ $pkg_sha"
   # của lab bị nâng cấp.
   admin_login
   check "đăng nhập lại để đặt phiên bản đích" test -n "$csrf"
+  # Lab từng khôi phục database bằng bản chưa biết khoá, hay lần smoke trước dừng giữa chừng, thì đang khoá sẵn và không
+  # Máy nào nâng được.
+  check "mở khoá nâng cấp nếu lab đang khoá sẵn" unlock_upgrades
   up_state="smoke-nang-cap-$pkg_time"
   pkg_downloads+=("$project-$up_state") # Container giữ phiên của Agent cũng được dọn khi thoát giữa chừng.
   up_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$up_state\"}" | jq -r '.group_id // empty' || true)"
@@ -2382,6 +2401,7 @@ check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fai
 restored="$(EDR_RESTORE_COMMANDS=cancel "$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
 check "khôi phục dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
+check "khôi phục báo việc nâng cấp Agent đang khoá" grep -q 'Việc nâng cấp Agent đang khoá' <<<"$restored"
 restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
 check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
   test "$(holds_of "$agent_id")" = "1:7-9"
@@ -2392,6 +2412,10 @@ if [[ -n "${waiting_command:-}" ]]; then # Chỉ có khi luồng Administrator �
       "SELECT state || ':' || cancel_reason FROM agent_command WHERE command_id = '$waiting_command'")" = cancelled:database_restored
 fi
 if [[ -n "${schedule_agent:-}" ]]; then
+  # Khôi phục khoá mọi việc nâng cấp Agent cho tới khi một Administrator xem lại rồi mở (LLD 06.21 mục 10.1).
+  check "trang Gói cập nhật báo đang khoá sau khi khôi phục" test -n "$(upgrade_lock || true)"
+  check "mở khoá nâng cấp sau khi khôi phục" unlock_upgrades
+  check "trang Gói cập nhật hết báo khoá" test -z "$(upgrade_lock || echo "không đọc được")"
   check "sau khi khôi phục: nhóm mới biến mất, Máy về nhóm cũ, lịch về phiên bản 1" \
     test "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT a.group_id || ':' || g.policy_version || ':' ||
       (SELECT count(*) FROM agent_group WHERE group_id = '$later_group') FROM agent a JOIN agent_group g USING (group_id) WHERE a.agent_id = '$schedule_agent'")" = \

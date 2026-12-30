@@ -51,7 +51,9 @@ async function servePackages(page: Page, role: string, change: Partial<ContentRo
   };
   await session(page, role);
   await page.route("**/api/v1/packages", (route) => route.fulfill({ json: store }));
-  await page.route("**/api/v1/content-rollout", (route) => server.rollout ? route.fulfill({ json: server.rollout })
+  // Trang Gói cũng đọc tình hình nâng cấp Agent (06.21 mục 15); phần đó có bài riêng ở agent-upgrades.spec.ts.
+  await page.route("**/api/v1/agent-versions", (route) => route.fulfill({ json: { versions: [] } }));
+  await page.route("**/api/v1/content-rollout",(route) => server.rollout ? route.fulfill({ json: server.rollout })
     : route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
   await page.route(/\/api\/v1\/content-releases(\/release-now)?(\?|$)/, async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { items: server.history, next_cursor: null } });

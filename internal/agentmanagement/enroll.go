@@ -184,6 +184,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentContentService_ListContentLoads_FullMethodName:                  {mtls.APIGateway},
 		amv1.AgentContentService_StartContentRelease_FullMethodName:               {mtls.APIGateway},
 		amv1.AgentContentService_ReleaseContentNow_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentUpgradeService_ListVersionFailures_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentUpgradeService_ResumeAgentVersion_FullMethodName:                {mtls.APIGateway}, // Cần phạm vi toàn bộ, kiểm lại trong RPC.
+		amv1.AgentUpgradeService_UnlockAgentUpgrades_FullMethodName:               {mtls.APIGateway}, // Như trên (06.21 mục 10.1).
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -222,9 +225,11 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		jitter:    opts.UpgradeJitter, // Lưu, quay về và dời nhóm ghi lại phiên bản đích.
 	})
 	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{
-		db: db, audit: opts.Audit, // Thử lại và kiểm toán của nó nằm trong một giao dịch.
-		downlink: opts.Downlink, // Gợi ý "policy đổi" cho đúng Agent vừa được thử lại.
-		log:      opts.Log,      // Chi tiết lỗi kho chỉ nằm ở đây.
+		db: db, audit: opts.Audit, // Thử lại, cho chạy tiếp, mở khoá và kiểm toán của chúng nằm trong một giao dịch.
+		downlink: opts.Downlink,      // Gợi ý "policy đổi" cho đúng Agent vừa được thử lại.
+		notices:  opts.PolicyNotices, // Gợi ý cho các nhóm có đích sau khi cho chạy tiếp hay mở khoá.
+		gate:     gate,               // Mở khoá xếp hàng cùng các lần sửa cây nhóm.
+		log:      opts.Log,           // Chi tiết lỗi kho chỉ nằm ở đây.
 		metrics:  opts.UpgradeMetrics,
 	})
 	amv1.RegisterAgentContentServiceServer(srv, &contentService{

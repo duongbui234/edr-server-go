@@ -265,7 +265,12 @@ func TestAgentUpgradesAcrossAGatewayKilledMidDownload(t *testing.T) {
 
 	require.Equal(t, "1.1.0", m.requireShown(contract.UpgradeOnTarget).GetAgentVersion())
 	m.enqueue(6)
-	require.Eventually(t, func() bool { return !m.installed().OnTrial }, sessionTimeout, 20*time.Millisecond, "chưa chốt ngăn mới")
+	// Ngăn được chốt trước, việc và gói đã tải được dọn ngay sau đó trên goroutine nâng cấp. Chỉ chờ chốt rồi dừng Agent thì
+	// có lúc dừng đúng giữa hai bước, và phép so trạng thái bên dưới đỏ oan.
+	require.Eventually(t, func() bool {
+		state := m.installed() // Đọc đĩa của Máy, không ghi gì nên đọc được khi Agent còn chạy.
+		return !state.OnTrial && state.Task == nil && len(state.Downloads) == 0
+	}, sessionTimeout, 20*time.Millisecond, "chưa chốt ngăn mới và dọn xong")
 	stop()
 
 	require.Equal(t, contract.UpgradeRestarting, whenPermitted, "server ghi trạng thái rồi mới cho phép")

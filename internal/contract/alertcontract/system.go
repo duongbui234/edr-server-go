@@ -37,6 +37,8 @@ const (
 	// KindIocSourceFailing: nguồn đang bật mà quá một ngày không kéo được, hay đã kéo được nhưng không cho IoC nào
 	// (ticket 26 của Phase 5).
 	KindIocSourceFailing = "integration.ioc_source_failing"
+	// KindUpgradeHalted: Agent Management ngừng một phiên bản Agent vì nhiều Máy nâng cấp lỗi (06.21 mục 9.2). Không gắn Máy.
+	KindUpgradeHalted = "agent.upgrade_halted"
 )
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
@@ -56,14 +58,16 @@ const (
 	groupSyncFailedRuleID        = "e93559b6-d345-4e92-86d8-295be8501cc7"
 	iocPullHeldRuleID            = "e9dfecf3-5680-4874-b00d-5572d16deb33"
 	iocSourceFailingRuleID       = "7cb91f4e-b4ed-48e9-be10-e9efb18cb49a"
+	upgradeHaltedRuleID          = "84a55279-5354-48c9-9d85-0069e43a70a1"
 )
 
 // GlobalRuleIDs trả rule_id của những cảnh báo hệ thống không mang dữ liệu của Máy nào: tình
-// trạng phát hiện và các loại về kết nối. Alert Management cho mọi tài khoản xem chúng,
+// trạng phát hiện, các loại về kết nối, và phiên bản Agent bị ngừng. Alert Management cho mọi tài khoản xem chúng,
 // kể cả tài khoản giới hạn nhóm (06.19 mục 6.1). Mỗi lời gọi trả một slice mới.
 func GlobalRuleIDs() []string {
 	return []string{HealthRuleID, siemUnreachableRuleID, siemBacklogRuleID, integrationUnreachableRuleID,
-		emailRejectedRuleID, smtpUnreachableRuleID, groupSyncFailedRuleID, iocPullHeldRuleID, iocSourceFailingRuleID}
+		emailRejectedRuleID, smtpUnreachableRuleID, groupSyncFailedRuleID, iocPullHeldRuleID, iocSourceFailingRuleID,
+		upgradeHaltedRuleID}
 }
 
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
@@ -207,6 +211,16 @@ var systemRules = map[string]systemRule{
 			"Administrator mở trang Tích hợp để xem lỗi.",
 		severity: SeverityMedium, riskScore: 50,
 	},
+	// Tên, mô tả, mức độ và điểm theo 06.21 mục 9.2. Mô tả không nêu Máy nào: cảnh báo này ai cũng xem được, người cần biết
+	// Máy nào lỗi mở trang Gói cập nhật, nơi tên Máy theo phạm vi của người xem.
+	KindUpgradeHalted: {
+		id:    uuid.MustParse(upgradeHaltedRuleID),
+		title: "Phiên bản Agent bị ngừng vì nhiều Máy lỗi",
+		description: "Từ 5 Máy và hơn 20% số Máy đã thử bị lỗi trong 24 giờ, nên server không đưa phiên bản này xuống nữa. " +
+			"Các Máy lỗi vẫn chạy bản cũ, trừ Máy không nối lại. " +
+			"Mở trang Gói cập nhật để xem lý do của từng Máy rồi mới cho chạy tiếp.",
+		severity: SeverityHigh, riskScore: 70,
+	},
 }
 
 // SystemAlert là các dữ kiện mà Agent Management, Identity & Access, Integration Service hoặc
@@ -226,6 +240,10 @@ type SystemAlert struct {
 	// Connection là tên kết nối hỏng ("siem", "integration-service", "smtp", "agent-management", "ioc:<tên nguồn>"). Bắt
 	// buộc với các loại integration.*: mỗi kết nối là một thực thể, nên hai kết nối hỏng thành hai cảnh báo.
 	Connection string
+
+	// AgentVersion là phiên bản Agent bị ngừng, ba số. Bắt buộc với KindUpgradeHalted. Thực thể của cảnh báo ghép nó với
+	// OccurredAt (lúc ngừng), để lần ngừng thứ hai trong cùng ngày không nhập vào cảnh báo SOC đã đóng.
+	AgentVersion string
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
@@ -261,6 +279,13 @@ func (a SystemAlert) Message() (Message, error) {
 			return Message{}, fmt.Errorf("cảnh báo %s thiếu connection", a.Kind)
 		}
 		m.EntityFields, entity = []string{"edr.integration"}, a.Connection // Không có Máy nào liên quan.
+	case KindUpgradeHalted:
+		if a.AgentVersion == "" {
+			return Message{}, fmt.Errorf("cảnh báo %s thiếu agent_version", a.Kind)
+		}
+		// Giờ UTC tới phút là đủ để hai lần ngừng trong một ngày thành hai thực thể: giữa chúng phải có một lần Administrator
+		// bấm cho chạy tiếp và ít nhất năm Máy lỗi mới.
+		m.EntityFields, entity = []string{"edr.agent_version"}, a.AgentVersion+" (ngừng "+a.OccurredAt.UTC().Format("2006-01-02 15:04 UTC")+")"
 	case KindAccountLocked:
 		if a.UserID == uuid.Nil {
 			return Message{}, errors.New("cảnh báo khoá tài khoản thiếu user_id")

@@ -47,6 +47,8 @@ async function mockAPI(page: Page, role: string, reply: () => { status?: number;
       await route.fulfill({ json: { items: [], next_cursor: null } });
     } else if (path === "/api/v1/packages") {
       await route.fulfill(await reply());
+    } else if (path === "/api/v1/agent-versions") {
+      await route.fulfill({ json: { versions: [] } }); // Phần nâng cấp Agent có bài riêng ở agent-upgrades.spec.ts.
     } else {
       await route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
     }
