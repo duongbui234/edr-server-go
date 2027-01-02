@@ -112,6 +112,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): ghi thành Q45–Q46. (1) Hạn của ba tiêu chí Máy không đạt đếm từ lúc Máy bắt đầu đi sau, chỉ tính tới lần cuối server thấy Máy; thay cách đọc Q24 "sau N ngày kể từ bản đang phát hành". Sửa theo: bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25). (2) Nhận kết quả đo của ticket 11. Sửa theo: 06.21 việc mở 1, ticket 11, ticket 36. Chưa sửa theo: không có.
 
+**Thay đổi 02/01/2027** **Đã chốt** (người dùng, 02/01/2027): ghi thành Q47–Q49. (1) Hạn của tiêu chí bộ nhận diện và phiên bản Agent đứng lại trong lúc server chặn cập nhật, Máy không hiện Không đạt vì món đang bị chặn; chuyển nhóm không đếm lại. Sửa theo: đoạn dưới bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25), ticket 26. (2) Một lần lưu vừa khoá vừa xác nhận hạ phiên bản thì hạ cả nhóm con đang đặt phiên bản riêng, như ticket 14 đã làm. Sửa theo: 06.21 mục 6.1. Chưa sửa theo: không có.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -910,6 +912,9 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | 44 | SOC Analyst có một trong các nhóm của một cảnh báo nhiều Máy thì đóng được cả cảnh báo, giữ luật đang có (người dùng, 30/12/2026) | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) mục 6.1, LLD 9.4 việc mở 8 |
 | 45 | Hạn của ba tiêu chí policy, bộ nhận diện và phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, không đếm lại khi có bản mới hơn, và chỉ tính tới lần cuối server thấy Máy (người dùng, 30/12/2026) | LLD 9.14 (đang viết), bảng Q24 dưới |
 | 46 | Nhận kết quả đo `Ack` p95 của ticket 11 theo cách tính của Q33 và giữ trần 32 lượt tải cùng lúc. Ticket 36 đo lại trên máy rảnh (người dùng, 30/12/2026) | [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) việc mở 1 |
+| 47 | Server chặn cập nhật (ngừng phiên bản, tạm dừng bộ nhận diện, gói rời kho) thì hạn của món bị chặn đứng lại: phần đã đếm trước đó được giữ, quãng bị chặn không đếm. Máy đã quá hạn từ trước tạm không hiện Không đạt vì món đó, hết chặn thì hiện lại ngay (người dùng, 02/01/2027) | LLD 9.14 (đang viết) |
+| 48 | Chuyển Máy sang nhóm khác: món còn nợ giữ nguyên mốc, chỉ món mới phát sinh đếm từ đầu (người dùng, 02/01/2027) | LLD 9.14 (đang viết) |
+| 49 | Một lần lưu vừa khoá phiên bản Agent vừa xác nhận hạ thì hạ cả nhóm con đang đặt phiên bản riêng; số Máy đó đã nằm trong hộp xác nhận (người dùng, 02/01/2027) | [06.21](06-thiet-ke-chi-tiet/21-nang-cap-agent.md) mục 6.1 |
 
 | Tiêu chí của Máy không đạt (Q24) | Không đạt khi |
 | --- | --- |
@@ -920,7 +925,7 @@ Elastic hướng dẫn mô hình air-gapped với kho package và artifact tại
 | Phiên bản Agent | Sau 7 ngày chưa lên phiên bản đích |
 | Quét | Không có lần quét nào trong 30 ngày |
 
-Ba mốc 24 giờ, 3 ngày và 7 ngày đếm từ lúc Máy bắt đầu đi sau; có bản mới hơn trong lúc đó thì không đếm lại. Thời gian chỉ tính tới lần cuối server thấy Máy, nên Máy tắt không bị tính vi phạm vì tắt lâu, còn Máy đang bật mà kẹt thì có (Q45). Đổi lại, Máy vừa nối lại sau lâu ngày bị tính không đạt cho tới khi cập nhật xong.
+Ba mốc 24 giờ, 3 ngày và 7 ngày đếm từ lúc Máy bắt đầu đi sau; có bản mới hơn trong lúc đó thì không đếm lại. Thời gian chỉ tính tới lần cuối server thấy Máy, nên Máy tắt không bị tính vi phạm vì tắt lâu, còn Máy đang bật mà kẹt thì có (Q45). Đổi lại, Máy vừa nối lại sau lâu ngày bị tính không đạt cho tới khi cập nhật xong. Lúc server chặn cập nhật thì hạn đứng lại và Máy không hiện Không đạt vì món bị chặn; hết chặn thì đếm tiếp (Q47). Chuyển nhóm không đếm lại món còn nợ (Q48).
 
 Các ngưỡng dưới đây chưa đo. Lab không đạt thì báo số thật cho người dùng quyết, không tự nới.
 

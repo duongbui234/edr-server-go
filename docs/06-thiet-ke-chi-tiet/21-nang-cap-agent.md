@@ -28,6 +28,8 @@
 
 **Thay đổi 30/12/2026** Ticket 14 của Phase 6 (tự duyệt, 30/12/2026), không đổi quyết định nào ở mục 1. (1) Đã có mã: dấu xác nhận hạ khi lưu và khi quay về (mục 6), sửa mốc ở tương lai (mục 10), hộp hạ phiên bản và nút **Hạ các Máy này** (mục 15). Sửa theo: Trạng thái, mục 9. (2) Ghi rõ những chỗ thiết kế chưa nói: xác nhận cần chính yêu cầu nêu phiên bản và không được ở dưới ổ khoá; một lần lưu vừa khoá vừa xác nhận thì dấu tới cả nhóm vừa mất thiết đặt riêng; bản xem trước đếm cả khi đích không đổi; lỗi của việc sửa mốc không đếm lại 30 phút; Máy chưa có `group_changed_at` thì xét `enrolled_at`; nút và ô chọn trên trang. Sửa theo: mục 6.1, 6.2, 9, 10, 15. (3) Ca 29 và ca đầu của ca 31 kiểm bằng test tích hợp, chưa có trong `lab-smoke`. Sửa theo: việc mở 7. Chưa sửa theo: mục 18.
 
+**Thay đổi 02/01/2027** **Đã chốt** (người dùng, 02/01/2027, Q49). (1) Một lần lưu vừa khoá vừa xác nhận hạ thì hạ cả nhóm con đang đặt phiên bản riêng, như ticket 14 đã làm. Sửa theo: mục 6.1. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -263,7 +265,7 @@ Mỗi lần ngừng là một dòng mới, nên bảng này cũng là lịch s�
 
 Không có xác nhận mà đích thấp hơn bản đang chạy của một số Máy thì lần lưu vẫn thành công. Các Máy đó giữ nguyên và hiện "Cao hơn đích". Console không để người dùng rơi vào đây mà không biết: mục 15.
 
-Khoá và dời nhóm dùng đúng luật của lịch quét, gồm cả việc báo trước các nhóm mất giá trị riêng (`PolicyLoss`). Dời nhóm không bao giờ mang xác nhận hạ, và ổ khoá tự nó cũng không: chỉ cờ `confirm_downgrade` mới ghi dấu. Một lần lưu vừa khoá vừa xác nhận thì dấu tới mọi nhóm lấy đích từ nhóm được lưu **sau** lần lưu, gồm nhóm vừa mất thiết đặt riêng vì khoá; các Máy đó nằm trong số trang đã cho xem. **Đã chốt** (tự duyệt, 30/12/2026).
+Khoá và dời nhóm dùng đúng luật của lịch quét, gồm cả việc báo trước các nhóm mất giá trị riêng (`PolicyLoss`). Dời nhóm không bao giờ mang xác nhận hạ, và ổ khoá tự nó cũng không: chỉ cờ `confirm_downgrade` mới ghi dấu. Một lần lưu vừa khoá vừa xác nhận thì dấu tới mọi nhóm lấy đích từ nhóm được lưu **sau** lần lưu, gồm nhóm vừa mất thiết đặt riêng vì khoá; các Máy đó nằm trong số trang đã cho xem. **Đã chốt** (tự duyệt, 30/12/2026); **Đã chốt** (người dùng, 02/01/2027, Q49).
 
 ### 6.2 Số Máy sẽ bị ảnh hưởng
 
