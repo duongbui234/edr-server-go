@@ -18,6 +18,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -60,6 +61,9 @@ type Config struct {
 	// IntegrationServiceAddr là địa chỉ mTLS của Integration Service. Rỗng thì các
 	// tuyến tích hợp trả 503, để nâng cấp API Gateway trước cũng không hỏng phần khác.
 	IntegrationServiceAddr string `env:"EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR"`
+	// UpdateServiceAddr là địa chỉ mTLS của Update Service. Rỗng thì tuyến Gói cập nhật
+	// trả 503, để nâng cấp API Gateway trước cũng không hỏng phần khác.
+	UpdateServiceAddr string `env:"EDR_API_GATEWAY_UPDATE_SERVICE_ADDR"`
 	// InternalTLS* là danh tính client mTLS do Internal CA cấp cho API Gateway.
 	InternalTLSCAFile   string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE,required"`
 	InternalTLSCertFile string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE,required"`
@@ -80,7 +84,7 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 }
 
 // DialDetectionEngine tạo kết nối tới Detection engine ở addr với danh tính API Gateway, hạn
-// ruleRPCTimeout cho mỗi lời gọi và hạn dài hơn cho lượt nhập IoC (longRPCs). Run và test
+// ruleRPCTimeout cho mỗi lời gọi và hạn dài hơn cho nhập IoC, xem trước và áp dụng gói luật (longRPCs). Run và test
 // tích hợp cùng dùng, để test đi qua đúng các hạn của bản chạy thật.
 func DialDetectionEngine(addr string, id *mtls.Identity) (*grpc.ClientConn, error) {
 	return dialInternal(addr, id, mtls.DetectionEngine, ruleRPCTimeout)
@@ -161,6 +165,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		emailRules = alertsv1.NewEmailRuleServiceClient(alertConn)
 	}
 	var detection dev1.DetectionEngineServiceClient
+	var rulePackageClient dev1.RulePackageAdminServiceClient // Cùng cổng và danh tính với luật.
 	if cfg.DetectionEngineAddr != "" {
 		detectionConn, err := DialDetectionEngine(cfg.DetectionEngineAddr, identity)
 		if err != nil {
@@ -168,6 +173,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 		defer func() { _ = detectionConn.Close() }()
 		detection = dev1.NewDetectionEngineServiceClient(detectionConn)
+		rulePackageClient = dev1.NewRulePackageAdminServiceClient(detectionConn)
 	}
 	// Dựng kết nối không nối ngay, nên Integration Service chưa chạy không làm Gateway hỏng
 	// lúc khởi động; lời gọi đầu tiên mới nối và lỗi thì tuyến trả 503.
@@ -185,14 +191,27 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		emailAdminClient = integrationv1.NewEmailAdminServiceClient(integrationConn) // Cùng kết nối, cùng danh tính.
 		iocSourceClient = integrationv1.NewIocSourceServiceClient(integrationConn)   // Nguồn IoC.
 	}
+	// Như Integration Service: chưa nối ngay, nên Update Service dừng thì chỉ trang Gói cập
+	// nhật báo tạm thời không dùng được.
+	var packageClient updatev1.PackageAdminServiceClient
+	if cfg.UpdateServiceAddr != "" {
+		updateConn, err := dialInternal(cfg.UpdateServiceAddr, identity, mtls.UpdateService, packageRPCTimeout)
+		if err != nil {
+			return fmt.Errorf("tạo kết nối tới Update Service: %w", err)
+		}
+		defer func() { _ = updateConn.Close() }()
+		packageClient = updatev1.NewPackageAdminServiceClient(updateConn)
+	}
 	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
 		WithAgentCommands(am.NewAgentCommandServiceClient(adminConn)), // Cùng cổng, cùng danh tính với phần quản trị.
 		WithAgentPolicies(am.NewAgentPolicyServiceClient(adminConn)),  // Như trên.
 		WithAgentQuarantine(am.NewAgentQuarantineServiceClient(adminConn)),
 		WithAgentLifecycle(am.NewAgentLifecycleServiceClient(adminConn)),
-		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection),
+		WithAgentUpgrades(am.NewAgentUpgradeServiceClient(adminConn)),
+		WithContentRollout(am.NewAgentContentServiceClient(adminConn)), // Như trên.
+		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection), WithRulePackages(rulePackageClient),
 		WithIntegrationService(integrationClient), WithEmailRules(emailRules), WithEmailAdmin(emailAdminClient),
-		WithIocSourceAdmin(iocSourceClient))
+		WithIocSourceAdmin(iocSourceClient), WithUpdateService(packageClient))
 	if err != nil {
 		return err
 	}

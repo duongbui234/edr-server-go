@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiError, apiErrorMessage } from "../api";
 import { policyStateLabels, type GroupRef, type PolicyState } from "../groups/contracts";
 import { listLabels } from "../groups/list-policy";
 
@@ -46,6 +47,64 @@ const certificate = z.object({
   not_after: time,
   revoked_at: time.nullable(),
 });
+// Trạng thái nâng cấp Agent (06.21 mục 5.2), theo thứ tự hiện ở ô lọc. Tên trùng contract.UpgradeStates của Agent Management.
+export const upgradeStateLabels = {
+  on_target: "Đã lên",
+  waiting: "Đang chờ",
+  downloading: "Đang tải",
+  restarting: "Chờ khởi động lại",
+  failed: "Lỗi",
+  higher: "Cao hơn đích",
+  unsupported: "Agent chưa hỗ trợ",
+} as const;
+export type UpgradeState = keyof typeof upgradeStateLabels;
+const upgradeSchema = z.object({
+  state: z.enum(Object.keys(upgradeStateLabels) as [UpgradeState, ...UpgradeState[]]),
+  target: z.string(), // Phiên bản Agent đích của nhóm chứa Máy.
+  reason: z.string().nullable(), // Mã lý do khi Lỗi; câu ở upgradeFailureText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  blocked: z.string().nullable(), // Vì sao server chưa cho cài; câu ở upgradeBlockedText.
+  changed_at: time.nullable(), // null là Agent chưa bắt đầu việc nào với đích này.
+  retryable: z.boolean(), // Server sẽ nhận lần Thử lại; sai thì trang không có nút.
+  downgrade_confirmed_at: time.nullable(), // Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi Cao hơn đích.
+});
+export type MachineUpgrade = z.infer<typeof upgradeSchema>;
+// Tình trạng lớp bảo vệ: công cụ quét và phần chặn tệp độc (LLD 9.4 mục 21.3). state là lúc này; các trường còn lại nói về
+// lần cuối Agent có báo (last_state), nên khác state khi server không còn tin lời đó.
+const protectionSchema = z.object({
+  state: z.enum(["on", "off", "error", "unknown"]),
+  reason: z.string().nullable(), // Mã lý do của last_state; câu ở protectionReasonText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  since: time.nullable(), // Lúc bắt đầu last_state.
+  reported_at: time.nullable(), // Lần Agent báo gần nhất.
+  last_state: z.enum(["on", "off", "error"]).nullable(), // null là Agent chưa từng báo.
+});
+export type MachineProtection = z.infer<typeof protectionSchema>;
+
+// Bộ nhận diện của một Máy so với bản đang phát hành (06.20 mục 28), theo thứ tự hiện ở ô lọc. Tên trùng contract.ContentStates
+// của Agent Management.
+export const contentStateLabels = {
+  current: "Đang dùng bản đang phát hành",
+  ahead: "Cao hơn bản đang phát hành",
+  behind: "Bản cũ",
+  withdrawn: "Đang dùng bản đã bị rút",
+  failed: "Không nạp được bản mới",
+  unsupported: "Agent chưa hỗ trợ",
+  unknown: "Chưa biết",
+  none: "Chưa phát hành bộ nhận diện nào",
+} as const;
+export type ContentState = keyof typeof contentStateLabels;
+const contentSchema = z.object({
+  version: z.string().nullable(), // Bản đang chạy theo lần Máy báo gần nhất; null khi chưa có hoặc chưa biết.
+  state: z.enum(Object.keys(contentStateLabels) as [ContentState, ...ContentState[]]),
+  expected: z.string().nullable(), // Bản đem ra so; null khi chưa phát hành bản nào.
+  failure: z.string().nullable(), // Mã lý do không nạp được; câu ở contentFailureText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  overdue: z.boolean(), // Quá hạn lên bản để so; dành cho trang tổng quan.
+  in_trial: z.boolean(), // Máy đang được giao bản đang thử.
+  reported_at: time.nullable(), // null là Máy chưa báo lần nào.
+});
+export type MachineContent = z.infer<typeof contentSchema>;
 const policyState = z.enum(Object.keys(policyStateLabels) as [PolicyState, ...PolicyState[]]);
 // Máy chỉ còn lịch sử (bộ lọc Đã kết thúc) thì agent_id, connection và policy_state là null; lifecycle là của bản cài mới nhất
 // (LLD 9.7 mục 8.4).
@@ -61,6 +120,9 @@ const machineSchema = z.object({
   last_seen_at: time.nullable(),
   policy_state: policyState.nullable(), // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
+  upgrade: upgradeSchema.nullable().default(null), // null khi nhóm không có đích, Máy đã kết thúc hoặc server là bản cũ.
+  protection: protectionSchema.nullable().default(null), // null khi Máy đã kết thúc hoặc server là bản cũ.
+  content: contentSchema.nullable().default(null), // Bộ nhận diện; null khi Máy đã kết thúc hoặc server là bản cũ.
 });
 
 // Tình trạng một mục policy trên Agent hiện hành.
@@ -207,6 +269,45 @@ const policyFailures: Readonly<Record<string, string>> = {
 // Lý do Agent không áp được một mục. Mã chưa biết (server mới hơn Console) hiện nguyên để không bị che mất.
 export function policyFailureText(code: string): string {
   return policyFailures[code] ?? code;
+}
+
+const upgradeFailures: Readonly<Record<string, string>> = {
+  package_invalid: "Gói không qua được kiểm tra trên Máy",
+  storage: "Máy hết chỗ hoặc không ghi được đĩa",
+  install_failed: "Không cài được bản mới; bản cũ vẫn chạy",
+  start_failed: "Bản mới không chạy được, đã quay về bản cũ",
+  silent: "Quá 30 phút mà không nối lại sau khi khởi động lại",
+  other: "Máy không giữ được bản vừa cài, hoặc Agent báo một lỗi mà server chưa biết",
+};
+
+// Lý do Máy không lên được phiên bản đích (06.21 mục 15). Mã chưa biết hiện nguyên như policyFailureText.
+export function upgradeFailureText(code: string): string {
+  return upgradeFailures[code] ?? code;
+}
+
+const upgradeBlocks: Readonly<Record<string, string>> = {
+  halted: "Phiên bản đang ngừng",
+  package_missing: "Gói không còn trong kho",
+  restore_locked: "Đang khoá sau khi khôi phục database",
+};
+
+// Vì sao Máy đang chờ hay đang tải mà server chưa cho cài (06.21 mục 5.2). Mã chưa biết hiện nguyên.
+export function upgradeBlockedText(code: string): string {
+  return upgradeBlocks[code] ?? code;
+}
+
+// Vì sao Thử lại không được (06.21 mục 12.4). Nút chỉ hiện khi bấm được, nên các mã này nghĩa là trang vừa cũ đi; trang tự đọc
+// lại chi tiết Máy sau đó.
+const retryRefusals: Readonly<Record<string, string>> = {
+  UPGRADE_NOT_FAILED: "Máy không còn lỗi ở phiên bản này: có người vừa bấm Thử lại, hoặc phiên bản đích vừa đổi.",
+  AGENT_VERSION_UNAVAILABLE: "Gói của phiên bản này không còn trong kho. Nhập lại gói hoặc chọn phiên bản khác cho nhóm.",
+  NOT_FOUND: "Không tìm thấy bản cài này nữa, hoặc Máy đã sang nhóm ngoài phạm vi của bạn.",
+};
+
+// Đổi lỗi của lần Thử lại thành câu cho người dùng. Không biết server đã ghi hay chưa thì nói bấm lại vẫn an toàn.
+export function upgradeRetryError(error: unknown): string {
+  if (!(error instanceof ApiError) || error.status >= 500) return "Chưa biết đã ghi lần thử lại hay chưa. Bấm lại vẫn an toàn.";
+  return retryRefusals[error.code] ?? apiErrorMessage(error);
 }
 
 // Nhóm đã đặt lịch đang có hiệu lực. Nhóm ngoài phạm vi thì không có tên để hiện (Đ13).

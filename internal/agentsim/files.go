@@ -51,6 +51,8 @@ type fileGuard struct {
 	clock   Clock        // Giờ Máy, tiêm vào.
 	log     *slog.Logger // Nơi ghi việc chưa làm được và sẽ thử lại.
 	changed func()       // Đánh thức bên chạy lệnh khi có việc hẹn giờ mới; nil khi không có ai chạy.
+	// held: gọi sau mỗi tệp vừa vào khu cách ly, với số tệp; nil khi không ai đếm. Đặt trước khi dùng.
+	held func(context.Context, uint32)
 
 	// moves: mỗi lúc chỉ một tệp được chuyển vào hoặc ra khu cách ly. Lần quét và người dùng mở cùng một tệp thì bên
 	// sau thấy tệp đã đi, thay vì có hai mục cho một tệp. Chỉ giữ trong lúc chuyển một tệp, nên lệnh khôi phục không

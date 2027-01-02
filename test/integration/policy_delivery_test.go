@@ -192,7 +192,9 @@ func TestPolicyRPCsRefuseOtherSessions(t *testing.T) {
 		requireCommandError(t, err, code, reason)
 		a.requireState(t, "pending")
 		var applied []byte
-		require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `SELECT applied_digest FROM agent_policy WHERE agent_id = $1`, a.id.AgentID).Scan(&applied))
+		// Phải lọc theo mục: Agent không khai mục content vẫn có thêm một dòng 'content' với applied_digest NULL, và
+		// không có điều kiện này thì PostgreSQL trả dòng nào là tuỳ cách nó quét bảng.
+		require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `SELECT applied_digest FROM agent_policy WHERE agent_id = $1 AND section = 'scan_schedule'`, a.id.AgentID).Scan(&applied))
 		require.Equal(t, digestOf(""), applied, "không gì bị xoá hay ghi đè")
 	}
 	refuse(a.instance, old, codes.PermissionDenied, "REPLACED")

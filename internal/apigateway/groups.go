@@ -28,6 +28,8 @@ type groupNodeJSON struct {
 	Machines     uint32           `json:"machines"`       // Máy có Agent hiện hành.
 	Policy       policyCountsJSON `json:"policy"`         // Số Máy đó chia theo trạng thái áp dụng.
 	HasOwnPolicy bool             `json:"has_own_policy"` // Nhóm có giá trị riêng hoặc đang khoá.
+
+	Upgrade *upgradeCountsJSON `json:"upgrade"` // Số Máy theo trạng thái nâng cấp; null khi nhóm không có đích hoặc không có Máy.
 }
 
 // policyCountsJSON là số Máy theo bốn trạng thái áp dụng (LLD 9.3 mục 21).
@@ -61,6 +63,7 @@ func (g *gateway) getGroupTree(w http.ResponseWriter, r *http.Request, session *
 	for _, node := range out.GetGroups() {
 		tree.Groups = append(tree.Groups, groupNodeJSON{
 			groupJSON: toGroupJSON(node.GetGroup()), Machines: node.GetMachines(), HasOwnPolicy: node.GetHasOwnPolicy(),
+			Upgrade: toUpgradeCountsJSON(node.GetUpgrade()),
 			Policy: policyCountsJSON{
 				Applied: node.GetApplied(), Pending: node.GetPending(), Slow: node.GetSlow(),
 				Failed: node.GetFailed(), Unsupported: node.GetUnsupported(),
@@ -185,6 +188,8 @@ func writePolicyError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusConflict, reason, "Tên nhóm đã được dùng.")
 	case code == codes.FailedPrecondition && reason == contract.GroupNotEmpty:
 		writeGroupNotEmpty(w, id, rpcerr.Metadata(err))
+	case code == codes.InvalidArgument && reason == contract.ConfirmDowngradeNotAllowed:
+		writeError(w, id, http.StatusBadRequest, reason, "Lần lưu này không xác nhận hạ được: phải chọn một số phiên bản.")
 	case code == codes.InvalidArgument && reason == contract.PolicyEntryInvalid:
 		writeRefusalList[contract.PolicyEntryError](w, id, http.StatusBadRequest, reason, "Có mục sai trong danh sách.",
 			contract.PolicyErrorEntries, rpcerr.Metadata(err)[contract.PolicyErrorEntries])

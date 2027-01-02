@@ -70,10 +70,14 @@ func NewStatusRecordErrors() *prometheus.CounterVec {
 //     hạn thử lại; nil thì không đếm.
 //   - invalid:  đếm tin bị bỏ theo mã lỗi (NewStatusRecordErrors); nil thì
 //     không đếm.
+//   - content:  đếm phần bộ nhận diện bất thường trong Status; nil thì không
+//     đếm.
+//   - protection: số đo tình trạng lớp bảo vệ (NewProtectionMetrics); nil
+//     thì không đo.
 //   - log:      logger của tiến trình.
 //
 // Hàm chạy đến khi ctx huỷ; phía gọi đóng client sau khi chờ worker.
-func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now func() time.Time, rejected, skipped prometheus.Counter, invalid *prometheus.CounterVec, log *slog.Logger) {
+func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now func() time.Time, rejected, skipped prometheus.Counter, invalid *prometheus.CounterVec, content *ContentMetrics, protection *ProtectionMetrics, log *slog.Logger) {
 	for ctx.Err() == nil {
 		fetches := client.PollRecords(ctx, 64)
 		for _, fetchErr := range fetches.Errors() {
@@ -88,7 +92,7 @@ func RunStatusConsumer(ctx context.Context, db *sql.DB, client *kgo.Client, now 
 			case agentpresencecontract.KindPhase1Presence, agentpresencecontract.KindPresence:
 				code, detail = applyPresenceRecord(ctx, db, now, rejected, skipped, record, log)
 			case agentpresencecontract.KindStatus:
-				code, detail = applyStatusRecord(ctx, db, skipped, record, log)
+				code, detail = applyStatusRecord(ctx, db, skipped, content, protection, record, log)
 			}
 			if ctx.Err() != nil {
 				// Dừng mà không đánh dấu offset: lần chạy sau đọc lại tin
@@ -162,7 +166,7 @@ func applyPresenceRecord(ctx context.Context, db *sql.DB, now func() time.Time, 
 // hàng đợi đã nghỉ, số đã áp) hoặc đã bỏ sau lỗi dữ liệu (đếm skipped), kể
 // cả khi ctx bị huỷ giữa chừng. Trả INVALID_PAYLOAD hoặc INVALID_KEY kèm lý
 // do khi tin sai dạng.
-func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Counter, record *kgo.Record, log *slog.Logger) (string, error) {
+func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Counter, content *ContentMetrics, protection *ProtectionMetrics, record *kgo.Record, log *slog.Logger) (string, error) {
 	status := &amv1.AgentStatus{}
 	err := proto.Unmarshal(record.Value, status)
 	if err == nil {
@@ -177,7 +181,7 @@ func applyStatusRecord(ctx context.Context, db *sql.DB, skipped prometheus.Count
 		return agentpresencecontract.ErrorInvalidKey, errors.New("key khác agent_id")
 	}
 	err = applyWithRetry(ctx, func() error {
-		err := applyStatus(ctx, db, status)
+		err := applyStatus(ctx, db, status, content, protection)
 		if err != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "lưu Status của Agent", "offset", record.Offset, "err", err)
 		}
@@ -334,8 +338,9 @@ func applyConnectionIP(ctx context.Context, tx *sql.Tx, gatewayID, agentID strin
 }
 
 // applyStatus ghi một Status đã kiểm khuôn dạng (06.1 "Phân loại trên bus",
-// Q41): Status mới nhất của bản cài cùng giờ nhận, và tên Máy khi Status có
-// tên. Khoá Agent trước, cùng thứ tự với OpenSession và thu hồi.
+// Q41): Status mới nhất của bản cài cùng giờ nhận, tên Máy khi Status có
+// tên, và cộng dồn tình trạng lớp bảo vệ (LLD 9.4 mục 20). Khoá Agent trước,
+// cùng thứ tự với OpenSession và thu hồi.
 //
 // Bỏ qua (trả nil, không ghi gì) khi: Agent không còn active hay lost, hoặc
 // install_id không phải bản cài của Agent (bản cài đã bị thay); hàng đợi của
@@ -348,10 +353,12 @@ func applyConnectionIP(ctx context.Context, tx *sql.Tx, gatewayID, agentID strin
 //   - ctx:    huỷ thì rollback.
 //   - db:     PostgreSQL của Agent Management.
 //   - status: Status đã qua ValidateStatus.
+//   - content: đếm phần bất thường của bộ nhận diện trong Status; nil thì không đếm.
+//   - protection: số đo lớp bảo vệ; nil thì không đo.
 //
 // Trả lỗi giao dịch để thử lại đúng offset; lỗi dữ liệu PostgreSQL (lớp 22,
 // 23) là vĩnh viễn và phía gọi bỏ tin.
-func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) error {
+func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus, content *ContentMetrics, protection *ProtectionMetrics) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -415,7 +422,20 @@ func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) erro
 			return fmt.Errorf("đổi tên Máy: %w", err)
 		}
 	}
-	return tx.Commit()
+	ignored, err := applyContentStatus(ctx, tx, agentID, status.GetStatus().GetContent(), time.UnixMilli(status.GetReceivedAtUnixMs()))
+	if err != nil {
+		return err
+	}
+	// Sau khi đổi tên: cảnh báo, nếu có, chép tên mới nhất của Máy. Đứng sau phần bộ nhận diện vì nó có thể lấy khoá tư vấn
+	// chung của cả tổ chức (LLD 9.4 mục 22.1), giữ tới lúc commit.
+	if err := applyProtection(ctx, tx, status, protection); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	content.ignore(ignored...) // Sau commit: Status phải áp lại thì chưa đếm.
+	return nil
 }
 
 // clampInt64 đổi số đếm uint64 của Agent sang bigint của PostgreSQL; số vượt

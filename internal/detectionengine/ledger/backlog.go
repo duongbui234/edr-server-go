@@ -34,13 +34,17 @@ type Backlog struct {
 	// RetroTasks là số việc đối chiếu lùi của IoC đang chờ hay chạy (06.17 mục 22, 28). Nguồn kéo hằng giờ phải nối
 	// vào việc đang chờ, nên số này tăng mãi là dấu hiệu việc lùi không kịp.
 	RetroTasks int
+	// Packages đếm gói luật đang giữ theo tình trạng; tình trạng không có gói nào thì vắng.
+	Packages map[string]int
+	// Untrusted là số gói đang dùng mà không khoá ký nào còn được tin (06.16 mục 27).
+	Untrusted int
 }
 
 // Backlog đọc phần việc còn tồn. Trả lỗi khi PostgreSQL không trả lời; khi đó không
 // số nào dùng được.
 func (l *Ledger) Backlog(ctx context.Context) (Backlog, error) {
 	var (
-		b      = Backlog{Gaps: make(map[GapKind]int), Iocs: make(map[string]int)}
+		b      = Backlog{Gaps: make(map[GapKind]int), Iocs: make(map[string]int), Packages: make(map[string]int)}
 		due    sql.NullTime
 		oldest float64 // Giây.
 	)
@@ -92,5 +96,20 @@ func (l *Ledger) Backlog(ctx context.Context) (Backlog, error) {
 		return Backlog{}, fmt.Errorf("cộng phần còn lại của đối chiếu lùi: %w", err)
 	}
 	b.Retro = time.Duration(retro * float64(time.Second))
+	if err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var (
+			state        string
+			n, untrusted int
+		)
+		if err := rows.Scan(&state, &n, &untrusted); err != nil {
+			return err
+		}
+		b.Packages[state] = n
+		b.Untrusted += untrusted // Chỉ dòng "applied" khác 0.
+		return nil
+	}, `SELECT p.state, count(*), count(*) FILTER (WHERE p.state = 'applied' AND NOT p.key_ids && trust.key_ids)
+		FROM rule_package p CROSS JOIN rule_package_trust trust GROUP BY p.state`); err != nil {
+		return Backlog{}, fmt.Errorf("đếm gói luật: %w", err)
+	}
 	return b, nil
 }

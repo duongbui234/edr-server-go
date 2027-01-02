@@ -339,7 +339,8 @@ type Rule struct {
 	// Đã chốt (người dùng, 24/12/2026): chế độ trước khi tạm dừng (Chạy thử hoặc
 	// Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
 	// tạm dừng.
-	ResumeMode    RuleMode `protobuf:"varint,9,opt,name=resume_mode,json=resumeMode,proto3,enum=edr.internal.detectionengine.v1.RuleMode" json:"resume_mode,omitempty"`
+	ResumeMode    RuleMode         `protobuf:"varint,9,opt,name=resume_mode,json=resumeMode,proto3,enum=edr.internal.detectionengine.v1.RuleMode" json:"resume_mode,omitempty"`
+	Package       *RulePackageLink `protobuf:"bytes,10,opt,name=package,proto3" json:"package,omitempty"` // Vắng mặt với luật không thuộc gói nào.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -437,6 +438,99 @@ func (x *Rule) GetResumeMode() RuleMode {
 	return RuleMode_RULE_MODE_UNSPECIFIED
 }
 
+func (x *Rule) GetPackage() *RulePackageLink {
+	if x != nil {
+		return x.Package
+	}
+	return nil
+}
+
+// Gói mà một luật thuộc về, đọc cho trang Luật (06.16 mục 24.2).
+type RulePackageLink struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`                                // Tên gói.
+	RuleKey    string                 `protobuf:"bytes,2,opt,name=rule_key,json=ruleKey,proto3" json:"rule_key,omitempty"`           // Mã của luật trong gói.
+	Version    string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`                          // Số của bản gói cuối cùng chứa luật.
+	Present    bool                   `protobuf:"varint,4,opt,name=present,proto3" json:"present,omitempty"`                         // Bản đang dùng còn chứa luật.
+	KeyRemoved bool                   `protobuf:"varint,5,opt,name=key_removed,json=keyRemoved,proto3" json:"key_removed,omitempty"` // Gói đang dùng nhưng khoá ký đã bị gỡ; luật vẫn chạy.
+	// Gói tạm dừng luật và chưa ai đổi từ đó: vì hết chỗ khi present, vì luật không còn trong gói khi không.
+	PausedByPackage bool `protobuf:"varint,6,opt,name=paused_by_package,json=pausedByPackage,proto3" json:"paused_by_package,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RulePackageLink) Reset() {
+	*x = RulePackageLink{}
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RulePackageLink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RulePackageLink) ProtoMessage() {}
+
+func (x *RulePackageLink) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RulePackageLink.ProtoReflect.Descriptor instead.
+func (*RulePackageLink) Descriptor() ([]byte, []int) {
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *RulePackageLink) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RulePackageLink) GetRuleKey() string {
+	if x != nil {
+		return x.RuleKey
+	}
+	return ""
+}
+
+func (x *RulePackageLink) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *RulePackageLink) GetPresent() bool {
+	if x != nil {
+		return x.Present
+	}
+	return false
+}
+
+func (x *RulePackageLink) GetKeyRemoved() bool {
+	if x != nil {
+		return x.KeyRemoved
+	}
+	return false
+}
+
+func (x *RulePackageLink) GetPausedByPackage() bool {
+	if x != nil {
+		return x.PausedByPackage
+	}
+	return false
+}
+
 // Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
 type RuleHealth struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -459,7 +553,7 @@ type RuleHealth struct {
 
 func (x *RuleHealth) Reset() {
 	*x = RuleHealth{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[2]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +565,7 @@ func (x *RuleHealth) String() string {
 func (*RuleHealth) ProtoMessage() {}
 
 func (x *RuleHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[2]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +578,7 @@ func (x *RuleHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleHealth.ProtoReflect.Descriptor instead.
 func (*RuleHealth) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{2}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RuleHealth) GetLastOkAt() *timestamppb.Timestamp {
@@ -536,17 +630,25 @@ func (x *RuleHealth) GetUnscannedSeconds() uint64 {
 	return 0
 }
 
-// Yêu cầu danh sách luật.
+// Yêu cầu danh sách luật. Các trường từ 2 trở đi do trang Luật gửi (06.16 mục 24.2); để trống cả là đọc như bản
+// API Gateway cũ: mọi luật trong một lượt.
 type ListRulesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"` // Người gọi đã qua Check.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Actor        *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                   // Người gọi đã qua Check.
+	PageSize     uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`            // Số luật một trang, 1 đến 100. 0 là mọi luật.
+	PageToken    string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`          // next_page_token của trang trước; rỗng là trang đầu.
+	PackageName  string                 `protobuf:"bytes,4,opt,name=package_name,json=packageName,proto3" json:"package_name,omitempty"`    // Chỉ luật của gói này, kể cả gói đã gỡ. Rỗng là không lọc.
+	NameContains string                 `protobuf:"bytes,5,opt,name=name_contains,json=nameContains,proto3" json:"name_contains,omitempty"` // Đoạn chữ có trong tên luật, không phân biệt hoa thường, tối đa 200 ký tự.
+	// Liệt kê cả luật Nháp không còn trong gói. Không xét khi package_name có giá trị hoặc page_size bằng 0: khi đó
+	// chúng luôn được liệt kê.
+	WithDroppedDrafts bool `protobuf:"varint,6,opt,name=with_dropped_drafts,json=withDroppedDrafts,proto3" json:"with_dropped_drafts,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ListRulesRequest) Reset() {
 	*x = ListRulesRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[3]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +660,7 @@ func (x *ListRulesRequest) String() string {
 func (*ListRulesRequest) ProtoMessage() {}
 
 func (x *ListRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[3]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +673,7 @@ func (x *ListRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRulesRequest.ProtoReflect.Descriptor instead.
 func (*ListRulesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{3}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListRulesRequest) GetActor() *v1.AdminActor {
@@ -581,17 +683,58 @@ func (x *ListRulesRequest) GetActor() *v1.AdminActor {
 	return nil
 }
 
+func (x *ListRulesRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListRulesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListRulesRequest) GetPackageName() string {
+	if x != nil {
+		return x.PackageName
+	}
+	return ""
+}
+
+func (x *ListRulesRequest) GetNameContains() string {
+	if x != nil {
+		return x.NameContains
+	}
+	return ""
+}
+
+func (x *ListRulesRequest) GetWithDroppedDrafts() bool {
+	if x != nil {
+		return x.WithDroppedDrafts
+	}
+	return false
+}
+
 // Danh sách luật.
 type ListRulesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Rules         []*Rule                `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"` // Sắp theo tên.
+	Rules         []*Rule                `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`                                        // page_size 0: sắp theo tên. Có trang: luật lỗi, luật chậm, rồi theo tên.
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"` // Rỗng ở trang cuối.
+	Total         uint32                 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`                                       // Số luật của cả bộ lọc, qua mọi trang.
+	Failing       uint32                 `protobuf:"varint,4,opt,name=failing,proto3" json:"failing,omitempty"`                                   // Số luật đang lỗi trong đó; luật tạm dừng không tính.
+	Behind        uint32                 `protobuf:"varint,5,opt,name=behind,proto3" json:"behind,omitempty"`                                     // Số luật đang chậm trong đó; luật đã tính là lỗi không tính thêm.
+	PackageNames  []string               `protobuf:"bytes,6,rep,name=package_names,json=packageNames,proto3" json:"package_names,omitempty"`      // Mọi tên gói đang có luật, kể cả gói đã gỡ, để chọn bộ lọc.
+	DroppedDrafts uint32                 `protobuf:"varint,7,opt,name=dropped_drafts,json=droppedDrafts,proto3" json:"dropped_drafts,omitempty"`  // Số luật Nháp không còn trong gói đang không được liệt kê.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListRulesResponse) Reset() {
 	*x = ListRulesResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[4]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -603,7 +746,7 @@ func (x *ListRulesResponse) String() string {
 func (*ListRulesResponse) ProtoMessage() {}
 
 func (x *ListRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[4]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -616,7 +759,7 @@ func (x *ListRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRulesResponse.ProtoReflect.Descriptor instead.
 func (*ListRulesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{4}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListRulesResponse) GetRules() []*Rule {
@@ -624,6 +767,48 @@ func (x *ListRulesResponse) GetRules() []*Rule {
 		return x.Rules
 	}
 	return nil
+}
+
+func (x *ListRulesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+func (x *ListRulesResponse) GetTotal() uint32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *ListRulesResponse) GetFailing() uint32 {
+	if x != nil {
+		return x.Failing
+	}
+	return 0
+}
+
+func (x *ListRulesResponse) GetBehind() uint32 {
+	if x != nil {
+		return x.Behind
+	}
+	return 0
+}
+
+func (x *ListRulesResponse) GetPackageNames() []string {
+	if x != nil {
+		return x.PackageNames
+	}
+	return nil
+}
+
+func (x *ListRulesResponse) GetDroppedDrafts() uint32 {
+	if x != nil {
+		return x.DroppedDrafts
+	}
+	return 0
 }
 
 // Yêu cầu chi tiết một luật.
@@ -637,7 +822,7 @@ type GetRuleRequest struct {
 
 func (x *GetRuleRequest) Reset() {
 	*x = GetRuleRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[5]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -649,7 +834,7 @@ func (x *GetRuleRequest) String() string {
 func (*GetRuleRequest) ProtoMessage() {}
 
 func (x *GetRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[5]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -662,7 +847,7 @@ func (x *GetRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRuleRequest.ProtoReflect.Descriptor instead.
 func (*GetRuleRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{5}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetRuleRequest) GetActor() *v1.AdminActor {
@@ -690,7 +875,7 @@ type GetRuleResponse struct {
 
 func (x *GetRuleResponse) Reset() {
 	*x = GetRuleResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[6]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -702,7 +887,7 @@ func (x *GetRuleResponse) String() string {
 func (*GetRuleResponse) ProtoMessage() {}
 
 func (x *GetRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[6]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -715,7 +900,7 @@ func (x *GetRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRuleResponse.ProtoReflect.Descriptor instead.
 func (*GetRuleResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{6}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetRuleResponse) GetRule() *Rule {
@@ -734,18 +919,19 @@ func (x *GetRuleResponse) GetVersions() []*RuleVersion {
 
 // Một phiên bản trong lịch sử.
 type RuleVersion struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                     // Tăng từ 1.
-	Content       *RuleContent           `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`                      // Không đổi sau khi tạo.
-	CreatedBy     string                 `protobuf:"bytes,3,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"` // user_id, hoặc system.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // Giờ tạo.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Version        uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                                    // Tăng từ 1.
+	Content        *RuleContent           `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`                                     // Không đổi sau khi tạo.
+	CreatedBy      string                 `protobuf:"bytes,3,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`                // user_id, hoặc system.
+	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`                // Giờ tạo.
+	PackageVersion string                 `protobuf:"bytes,5,opt,name=package_version,json=packageVersion,proto3" json:"package_version,omitempty"` // Bản gói đem phiên bản này tới; rỗng với luật không thuộc gói.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RuleVersion) Reset() {
 	*x = RuleVersion{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[7]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +943,7 @@ func (x *RuleVersion) String() string {
 func (*RuleVersion) ProtoMessage() {}
 
 func (x *RuleVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[7]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +956,7 @@ func (x *RuleVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleVersion.ProtoReflect.Descriptor instead.
 func (*RuleVersion) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{7}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RuleVersion) GetVersion() uint32 {
@@ -801,6 +987,13 @@ func (x *RuleVersion) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *RuleVersion) GetPackageVersion() string {
+	if x != nil {
+		return x.PackageVersion
+	}
+	return ""
+}
+
 // Tạo luật SOC.
 type CreateRuleRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -812,7 +1005,7 @@ type CreateRuleRequest struct {
 
 func (x *CreateRuleRequest) Reset() {
 	*x = CreateRuleRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[8]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -824,7 +1017,7 @@ func (x *CreateRuleRequest) String() string {
 func (*CreateRuleRequest) ProtoMessage() {}
 
 func (x *CreateRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[8]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -837,7 +1030,7 @@ func (x *CreateRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRuleRequest.ProtoReflect.Descriptor instead.
 func (*CreateRuleRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{8}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateRuleRequest) GetActor() *v1.AdminActor {
@@ -864,7 +1057,7 @@ type CreateRuleResponse struct {
 
 func (x *CreateRuleResponse) Reset() {
 	*x = CreateRuleResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[9]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +1069,7 @@ func (x *CreateRuleResponse) String() string {
 func (*CreateRuleResponse) ProtoMessage() {}
 
 func (x *CreateRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[9]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +1082,7 @@ func (x *CreateRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRuleResponse.ProtoReflect.Descriptor instead.
 func (*CreateRuleResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{9}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateRuleResponse) GetRule() *Rule {
@@ -912,7 +1105,7 @@ type AddRuleVersionRequest struct {
 
 func (x *AddRuleVersionRequest) Reset() {
 	*x = AddRuleVersionRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[10]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -924,7 +1117,7 @@ func (x *AddRuleVersionRequest) String() string {
 func (*AddRuleVersionRequest) ProtoMessage() {}
 
 func (x *AddRuleVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[10]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,7 +1130,7 @@ func (x *AddRuleVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRuleVersionRequest.ProtoReflect.Descriptor instead.
 func (*AddRuleVersionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{10}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AddRuleVersionRequest) GetActor() *v1.AdminActor {
@@ -978,7 +1171,7 @@ type AddRuleVersionResponse struct {
 
 func (x *AddRuleVersionResponse) Reset() {
 	*x = AddRuleVersionResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[11]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1183,7 @@ func (x *AddRuleVersionResponse) String() string {
 func (*AddRuleVersionResponse) ProtoMessage() {}
 
 func (x *AddRuleVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[11]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1196,7 @@ func (x *AddRuleVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRuleVersionResponse.ProtoReflect.Descriptor instead.
 func (*AddRuleVersionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{11}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AddRuleVersionResponse) GetRule() *Rule {
@@ -1024,7 +1217,7 @@ type CheckQueryRequest struct {
 
 func (x *CheckQueryRequest) Reset() {
 	*x = CheckQueryRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[12]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1036,7 +1229,7 @@ func (x *CheckQueryRequest) String() string {
 func (*CheckQueryRequest) ProtoMessage() {}
 
 func (x *CheckQueryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[12]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1049,7 +1242,7 @@ func (x *CheckQueryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckQueryRequest.ProtoReflect.Descriptor instead.
 func (*CheckQueryRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{12}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CheckQueryRequest) GetActor() *v1.AdminActor {
@@ -1076,7 +1269,7 @@ type CheckQueryResponse struct {
 
 func (x *CheckQueryResponse) Reset() {
 	*x = CheckQueryResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[13]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1281,7 @@ func (x *CheckQueryResponse) String() string {
 func (*CheckQueryResponse) ProtoMessage() {}
 
 func (x *CheckQueryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[13]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1294,7 @@ func (x *CheckQueryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckQueryResponse.ProtoReflect.Descriptor instead.
 func (*CheckQueryResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{13}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CheckQueryResponse) GetProblems() []*QueryProblem {
@@ -1124,7 +1317,7 @@ type QueryProblem struct {
 
 func (x *QueryProblem) Reset() {
 	*x = QueryProblem{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[14]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1329,7 @@ func (x *QueryProblem) String() string {
 func (*QueryProblem) ProtoMessage() {}
 
 func (x *QueryProblem) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[14]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1342,7 @@ func (x *QueryProblem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryProblem.ProtoReflect.Descriptor instead.
 func (*QueryProblem) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{14}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *QueryProblem) GetReason() string {
@@ -1194,7 +1387,7 @@ type SetRuleModeRequest struct {
 
 func (x *SetRuleModeRequest) Reset() {
 	*x = SetRuleModeRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[15]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1206,7 +1399,7 @@ func (x *SetRuleModeRequest) String() string {
 func (*SetRuleModeRequest) ProtoMessage() {}
 
 func (x *SetRuleModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[15]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1219,7 +1412,7 @@ func (x *SetRuleModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRuleModeRequest.ProtoReflect.Descriptor instead.
 func (*SetRuleModeRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{15}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetRuleModeRequest) GetActor() *v1.AdminActor {
@@ -1267,7 +1460,7 @@ type SetRuleModeResponse struct {
 
 func (x *SetRuleModeResponse) Reset() {
 	*x = SetRuleModeResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[16]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1279,7 +1472,7 @@ func (x *SetRuleModeResponse) String() string {
 func (*SetRuleModeResponse) ProtoMessage() {}
 
 func (x *SetRuleModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[16]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1292,7 +1485,7 @@ func (x *SetRuleModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRuleModeResponse.ProtoReflect.Descriptor instead.
 func (*SetRuleModeResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{16}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetRuleModeResponse) GetRule() *Rule {
@@ -1315,7 +1508,7 @@ type StartPreviewRequest struct {
 
 func (x *StartPreviewRequest) Reset() {
 	*x = StartPreviewRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[17]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1327,7 +1520,7 @@ func (x *StartPreviewRequest) String() string {
 func (*StartPreviewRequest) ProtoMessage() {}
 
 func (x *StartPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[17]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1340,7 +1533,7 @@ func (x *StartPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPreviewRequest.ProtoReflect.Descriptor instead.
 func (*StartPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{17}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StartPreviewRequest) GetActor() *v1.AdminActor {
@@ -1381,7 +1574,7 @@ type StartPreviewResponse struct {
 
 func (x *StartPreviewResponse) Reset() {
 	*x = StartPreviewResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[18]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1393,7 +1586,7 @@ func (x *StartPreviewResponse) String() string {
 func (*StartPreviewResponse) ProtoMessage() {}
 
 func (x *StartPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[18]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1406,7 +1599,7 @@ func (x *StartPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPreviewResponse.ProtoReflect.Descriptor instead.
 func (*StartPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{18}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StartPreviewResponse) GetScanId() string {
@@ -1427,7 +1620,7 @@ type ListScansRequest struct {
 
 func (x *ListScansRequest) Reset() {
 	*x = ListScansRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[19]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +1632,7 @@ func (x *ListScansRequest) String() string {
 func (*ListScansRequest) ProtoMessage() {}
 
 func (x *ListScansRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[19]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +1645,7 @@ func (x *ListScansRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScansRequest.ProtoReflect.Descriptor instead.
 func (*ListScansRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{19}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListScansRequest) GetActor() *v1.AdminActor {
@@ -1480,7 +1673,7 @@ type ListScansResponse struct {
 
 func (x *ListScansResponse) Reset() {
 	*x = ListScansResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[20]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1492,7 +1685,7 @@ func (x *ListScansResponse) String() string {
 func (*ListScansResponse) ProtoMessage() {}
 
 func (x *ListScansResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[20]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1505,7 +1698,7 @@ func (x *ListScansResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScansResponse.ProtoReflect.Descriptor instead.
 func (*ListScansResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{20}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListScansResponse) GetScans() []*Scan {
@@ -1548,7 +1741,7 @@ type Scan struct {
 
 func (x *Scan) Reset() {
 	*x = Scan{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[21]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1560,7 +1753,7 @@ func (x *Scan) String() string {
 func (*Scan) ProtoMessage() {}
 
 func (x *Scan) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[21]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1573,7 +1766,7 @@ func (x *Scan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Scan.ProtoReflect.Descriptor instead.
 func (*Scan) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{21}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Scan) GetScanId() string {
@@ -1707,7 +1900,7 @@ type ListMatchesRequest struct {
 
 func (x *ListMatchesRequest) Reset() {
 	*x = ListMatchesRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[22]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1719,7 +1912,7 @@ func (x *ListMatchesRequest) String() string {
 func (*ListMatchesRequest) ProtoMessage() {}
 
 func (x *ListMatchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[22]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1732,7 +1925,7 @@ func (x *ListMatchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMatchesRequest.ProtoReflect.Descriptor instead.
 func (*ListMatchesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{22}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListMatchesRequest) GetActor() *v1.AdminActor {
@@ -1838,7 +2031,7 @@ type ListMatchesResponse struct {
 
 func (x *ListMatchesResponse) Reset() {
 	*x = ListMatchesResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[23]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1850,7 +2043,7 @@ func (x *ListMatchesResponse) String() string {
 func (*ListMatchesResponse) ProtoMessage() {}
 
 func (x *ListMatchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[23]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +2056,7 @@ func (x *ListMatchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMatchesResponse.ProtoReflect.Descriptor instead.
 func (*ListMatchesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{23}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListMatchesResponse) GetMatches() []*Match {
@@ -1899,7 +2092,7 @@ type Match struct {
 
 func (x *Match) Reset() {
 	*x = Match{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[24]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1911,7 +2104,7 @@ func (x *Match) String() string {
 func (*Match) ProtoMessage() {}
 
 func (x *Match) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[24]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1924,7 +2117,7 @@ func (x *Match) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Match.ProtoReflect.Descriptor instead.
 func (*Match) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{24}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Match) GetRuleId() string {
@@ -2008,7 +2201,7 @@ type CancelPreviewRequest struct {
 
 func (x *CancelPreviewRequest) Reset() {
 	*x = CancelPreviewRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[25]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2020,7 +2213,7 @@ func (x *CancelPreviewRequest) String() string {
 func (*CancelPreviewRequest) ProtoMessage() {}
 
 func (x *CancelPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[25]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2033,7 +2226,7 @@ func (x *CancelPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelPreviewRequest.ProtoReflect.Descriptor instead.
 func (*CancelPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{25}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CancelPreviewRequest) GetActor() *v1.AdminActor {
@@ -2059,7 +2252,7 @@ type CancelPreviewResponse struct {
 
 func (x *CancelPreviewResponse) Reset() {
 	*x = CancelPreviewResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[26]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2071,7 +2264,7 @@ func (x *CancelPreviewResponse) String() string {
 func (*CancelPreviewResponse) ProtoMessage() {}
 
 func (x *CancelPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[26]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2084,7 +2277,7 @@ func (x *CancelPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelPreviewResponse.ProtoReflect.Descriptor instead.
 func (*CancelPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{26}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{27}
 }
 
 // Quyết định cho một khoảng trống đang chờ.
@@ -2105,7 +2298,7 @@ type ResolveGapRequest struct {
 
 func (x *ResolveGapRequest) Reset() {
 	*x = ResolveGapRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[27]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2117,7 +2310,7 @@ func (x *ResolveGapRequest) String() string {
 func (*ResolveGapRequest) ProtoMessage() {}
 
 func (x *ResolveGapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[27]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2130,7 +2323,7 @@ func (x *ResolveGapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveGapRequest.ProtoReflect.Descriptor instead.
 func (*ResolveGapRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{27}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ResolveGapRequest) GetActor() *v1.AdminActor {
@@ -2185,7 +2378,7 @@ type ResolveGapResponse struct {
 
 func (x *ResolveGapResponse) Reset() {
 	*x = ResolveGapResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[28]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2197,7 +2390,7 @@ func (x *ResolveGapResponse) String() string {
 func (*ResolveGapResponse) ProtoMessage() {}
 
 func (x *ResolveGapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[28]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2210,7 +2403,7 @@ func (x *ResolveGapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveGapResponse.ProtoReflect.Descriptor instead.
 func (*ResolveGapResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{28}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ResolveGapResponse) GetScan() *Scan {
@@ -2233,7 +2426,7 @@ type StartRescanRequest struct {
 
 func (x *StartRescanRequest) Reset() {
 	*x = StartRescanRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[29]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2245,7 +2438,7 @@ func (x *StartRescanRequest) String() string {
 func (*StartRescanRequest) ProtoMessage() {}
 
 func (x *StartRescanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[29]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2258,7 +2451,7 @@ func (x *StartRescanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRescanRequest.ProtoReflect.Descriptor instead.
 func (*StartRescanRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{29}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StartRescanRequest) GetActor() *v1.AdminActor {
@@ -2299,7 +2492,7 @@ type StartRescanResponse struct {
 
 func (x *StartRescanResponse) Reset() {
 	*x = StartRescanResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[30]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2311,7 +2504,7 @@ func (x *StartRescanResponse) String() string {
 func (*StartRescanResponse) ProtoMessage() {}
 
 func (x *StartRescanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[30]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2324,7 +2517,7 @@ func (x *StartRescanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRescanResponse.ProtoReflect.Descriptor instead.
 func (*StartRescanResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{30}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *StartRescanResponse) GetScan() *Scan {
@@ -2341,7 +2534,7 @@ type ImportIocListRequest struct {
 	RequestId        string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`                              // Nối bản ghi kiểm toán với lượt HTTP.
 	ListName         string                 `protobuf:"bytes,3,opt,name=list_name,json=listName,proto3" json:"list_name,omitempty"`                                 // 1 đến 100 ký tự; không phân biệt hoa thường.
 	FileName         string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`                                 // Tối đa 255 ký tự.
-	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                                   // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
+	Content          []byte                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`                                                   // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 21 MiB).
 	ExpectedRevision int32                  `protobuf:"varint,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`        // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
 	DryRun           bool                   `protobuf:"varint,7,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`                                      // true: chỉ kiểm, không ghi gì.
 	Format           IocFileFormat          `protobuf:"varint,8,opt,name=format,proto3,enum=edr.internal.detectionengine.v1.IocFileFormat" json:"format,omitempty"` // Cách đọc content.
@@ -2351,7 +2544,7 @@ type ImportIocListRequest struct {
 
 func (x *ImportIocListRequest) Reset() {
 	*x = ImportIocListRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[31]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2363,7 +2556,7 @@ func (x *ImportIocListRequest) String() string {
 func (*ImportIocListRequest) ProtoMessage() {}
 
 func (x *ImportIocListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[31]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2376,7 +2569,7 @@ func (x *ImportIocListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportIocListRequest.ProtoReflect.Descriptor instead.
 func (*ImportIocListRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{31}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ImportIocListRequest) GetActor() *v1.AdminActor {
@@ -2453,7 +2646,7 @@ type ImportIocListResponse struct {
 
 func (x *ImportIocListResponse) Reset() {
 	*x = ImportIocListResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[32]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2465,7 +2658,7 @@ func (x *ImportIocListResponse) String() string {
 func (*ImportIocListResponse) ProtoMessage() {}
 
 func (x *ImportIocListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[32]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2478,7 +2671,7 @@ func (x *ImportIocListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportIocListResponse.ProtoReflect.Descriptor instead.
 func (*ImportIocListResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{32}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ImportIocListResponse) GetCommitted() bool {
@@ -2543,7 +2736,7 @@ type IocFileError struct {
 
 func (x *IocFileError) Reset() {
 	*x = IocFileError{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[33]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2555,7 +2748,7 @@ func (x *IocFileError) String() string {
 func (*IocFileError) ProtoMessage() {}
 
 func (x *IocFileError) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[33]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2568,7 +2761,7 @@ func (x *IocFileError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocFileError.ProtoReflect.Descriptor instead.
 func (*IocFileError) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{33}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *IocFileError) GetLine() int32 {
@@ -2620,7 +2813,7 @@ type IocImportSummary struct {
 
 func (x *IocImportSummary) Reset() {
 	*x = IocImportSummary{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[34]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2632,7 +2825,7 @@ func (x *IocImportSummary) String() string {
 func (*IocImportSummary) ProtoMessage() {}
 
 func (x *IocImportSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[34]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2645,7 +2838,7 @@ func (x *IocImportSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocImportSummary.ProtoReflect.Descriptor instead.
 func (*IocImportSummary) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{34}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *IocImportSummary) GetAdded() int32 {
@@ -2743,7 +2936,7 @@ type IocSkipCount struct {
 
 func (x *IocSkipCount) Reset() {
 	*x = IocSkipCount{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2755,7 +2948,7 @@ func (x *IocSkipCount) String() string {
 func (*IocSkipCount) ProtoMessage() {}
 
 func (x *IocSkipCount) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[35]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2768,7 +2961,7 @@ func (x *IocSkipCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocSkipCount.ProtoReflect.Descriptor instead.
 func (*IocSkipCount) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{35}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *IocSkipCount) GetCode() string {
@@ -2795,7 +2988,7 @@ type ListIocListsRequest struct {
 
 func (x *ListIocListsRequest) Reset() {
 	*x = ListIocListsRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2807,7 +3000,7 @@ func (x *ListIocListsRequest) String() string {
 func (*ListIocListsRequest) ProtoMessage() {}
 
 func (x *ListIocListsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[36]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2820,7 +3013,7 @@ func (x *ListIocListsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocListsRequest.ProtoReflect.Descriptor instead.
 func (*ListIocListsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{36}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListIocListsRequest) GetActor() *v1.AdminActor {
@@ -2840,7 +3033,7 @@ type ListIocListsResponse struct {
 
 func (x *ListIocListsResponse) Reset() {
 	*x = ListIocListsResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2852,7 +3045,7 @@ func (x *ListIocListsResponse) String() string {
 func (*ListIocListsResponse) ProtoMessage() {}
 
 func (x *ListIocListsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[37]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2865,7 +3058,7 @@ func (x *ListIocListsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocListsResponse.ProtoReflect.Descriptor instead.
 func (*ListIocListsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{37}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListIocListsResponse) GetLists() []*IocList {
@@ -2900,7 +3093,7 @@ type IocList struct {
 
 func (x *IocList) Reset() {
 	*x = IocList{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2912,7 +3105,7 @@ func (x *IocList) String() string {
 func (*IocList) ProtoMessage() {}
 
 func (x *IocList) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[38]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2925,7 +3118,7 @@ func (x *IocList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocList.ProtoReflect.Descriptor instead.
 func (*IocList) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{38}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *IocList) GetListId() string {
@@ -3036,7 +3229,7 @@ type ListIocEntriesRequest struct {
 
 func (x *ListIocEntriesRequest) Reset() {
 	*x = ListIocEntriesRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3048,7 +3241,7 @@ func (x *ListIocEntriesRequest) String() string {
 func (*ListIocEntriesRequest) ProtoMessage() {}
 
 func (x *ListIocEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[39]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3061,7 +3254,7 @@ func (x *ListIocEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ListIocEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{39}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListIocEntriesRequest) GetActor() *v1.AdminActor {
@@ -3131,7 +3324,7 @@ type ListIocEntriesResponse struct {
 
 func (x *ListIocEntriesResponse) Reset() {
 	*x = ListIocEntriesResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3143,7 +3336,7 @@ func (x *ListIocEntriesResponse) String() string {
 func (*ListIocEntriesResponse) ProtoMessage() {}
 
 func (x *ListIocEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[40]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3156,7 +3349,7 @@ func (x *ListIocEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ListIocEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{40}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListIocEntriesResponse) GetEntries() []*IocEntry {
@@ -3200,7 +3393,7 @@ type IocEntry struct {
 
 func (x *IocEntry) Reset() {
 	*x = IocEntry{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3212,7 +3405,7 @@ func (x *IocEntry) String() string {
 func (*IocEntry) ProtoMessage() {}
 
 func (x *IocEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[41]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3225,7 +3418,7 @@ func (x *IocEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocEntry.ProtoReflect.Descriptor instead.
 func (*IocEntry) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{41}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *IocEntry) GetListId() string {
@@ -3342,7 +3535,7 @@ type RevokeIocRequest struct {
 
 func (x *RevokeIocRequest) Reset() {
 	*x = RevokeIocRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3354,7 +3547,7 @@ func (x *RevokeIocRequest) String() string {
 func (*RevokeIocRequest) ProtoMessage() {}
 
 func (x *RevokeIocRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[42]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3367,7 +3560,7 @@ func (x *RevokeIocRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeIocRequest.ProtoReflect.Descriptor instead.
 func (*RevokeIocRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{42}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RevokeIocRequest) GetActor() *v1.AdminActor {
@@ -3415,7 +3608,7 @@ type RevokeIocResponse struct {
 
 func (x *RevokeIocResponse) Reset() {
 	*x = RevokeIocResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3427,7 +3620,7 @@ func (x *RevokeIocResponse) String() string {
 func (*RevokeIocResponse) ProtoMessage() {}
 
 func (x *RevokeIocResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[43]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3440,7 +3633,7 @@ func (x *RevokeIocResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeIocResponse.ProtoReflect.Descriptor instead.
 func (*RevokeIocResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{43}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RevokeIocResponse) GetLists() int32 {
@@ -3462,7 +3655,7 @@ type ListIocExclusionsRequest struct {
 
 func (x *ListIocExclusionsRequest) Reset() {
 	*x = ListIocExclusionsRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3474,7 +3667,7 @@ func (x *ListIocExclusionsRequest) String() string {
 func (*ListIocExclusionsRequest) ProtoMessage() {}
 
 func (x *ListIocExclusionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[44]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3487,7 +3680,7 @@ func (x *ListIocExclusionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocExclusionsRequest.ProtoReflect.Descriptor instead.
 func (*ListIocExclusionsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{44}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListIocExclusionsRequest) GetActor() *v1.AdminActor {
@@ -3522,7 +3715,7 @@ type ListIocExclusionsResponse struct {
 
 func (x *ListIocExclusionsResponse) Reset() {
 	*x = ListIocExclusionsResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3534,7 +3727,7 @@ func (x *ListIocExclusionsResponse) String() string {
 func (*ListIocExclusionsResponse) ProtoMessage() {}
 
 func (x *ListIocExclusionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[45]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3547,7 +3740,7 @@ func (x *ListIocExclusionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIocExclusionsResponse.ProtoReflect.Descriptor instead.
 func (*ListIocExclusionsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{45}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListIocExclusionsResponse) GetExclusions() []*IocExclusion {
@@ -3578,7 +3771,7 @@ type IocExclusion struct {
 
 func (x *IocExclusion) Reset() {
 	*x = IocExclusion{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3590,7 +3783,7 @@ func (x *IocExclusion) String() string {
 func (*IocExclusion) ProtoMessage() {}
 
 func (x *IocExclusion) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[46]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3603,7 +3796,7 @@ func (x *IocExclusion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IocExclusion.ProtoReflect.Descriptor instead.
 func (*IocExclusion) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{46}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *IocExclusion) GetValue() string {
@@ -3654,7 +3847,7 @@ type AddIocExclusionRequest struct {
 
 func (x *AddIocExclusionRequest) Reset() {
 	*x = AddIocExclusionRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3666,7 +3859,7 @@ func (x *AddIocExclusionRequest) String() string {
 func (*AddIocExclusionRequest) ProtoMessage() {}
 
 func (x *AddIocExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[47]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3679,7 +3872,7 @@ func (x *AddIocExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddIocExclusionRequest.ProtoReflect.Descriptor instead.
 func (*AddIocExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{47}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *AddIocExclusionRequest) GetActor() *v1.AdminActor {
@@ -3720,7 +3913,7 @@ type AddIocExclusionResponse struct {
 
 func (x *AddIocExclusionResponse) Reset() {
 	*x = AddIocExclusionResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3732,7 +3925,7 @@ func (x *AddIocExclusionResponse) String() string {
 func (*AddIocExclusionResponse) ProtoMessage() {}
 
 func (x *AddIocExclusionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[48]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3745,7 +3938,7 @@ func (x *AddIocExclusionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddIocExclusionResponse.ProtoReflect.Descriptor instead.
 func (*AddIocExclusionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{48}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *AddIocExclusionResponse) GetExclusion() *IocExclusion {
@@ -3768,7 +3961,7 @@ type RemoveIocExclusionRequest struct {
 
 func (x *RemoveIocExclusionRequest) Reset() {
 	*x = RemoveIocExclusionRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3780,7 +3973,7 @@ func (x *RemoveIocExclusionRequest) String() string {
 func (*RemoveIocExclusionRequest) ProtoMessage() {}
 
 func (x *RemoveIocExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[49]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3793,7 +3986,7 @@ func (x *RemoveIocExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveIocExclusionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveIocExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{49}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RemoveIocExclusionRequest) GetActor() *v1.AdminActor {
@@ -3834,7 +4027,7 @@ type RemoveIocExclusionResponse struct {
 
 func (x *RemoveIocExclusionResponse) Reset() {
 	*x = RemoveIocExclusionResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3846,7 +4039,7 @@ func (x *RemoveIocExclusionResponse) String() string {
 func (*RemoveIocExclusionResponse) ProtoMessage() {}
 
 func (x *RemoveIocExclusionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[50]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3859,7 +4052,7 @@ func (x *RemoveIocExclusionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveIocExclusionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveIocExclusionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{50}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *RemoveIocExclusionResponse) GetScanId() string {
@@ -3883,7 +4076,7 @@ type DeleteIocListRequest struct {
 
 func (x *DeleteIocListRequest) Reset() {
 	*x = DeleteIocListRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3895,7 +4088,7 @@ func (x *DeleteIocListRequest) String() string {
 func (*DeleteIocListRequest) ProtoMessage() {}
 
 func (x *DeleteIocListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[51]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3908,7 +4101,7 @@ func (x *DeleteIocListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIocListRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIocListRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{51}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *DeleteIocListRequest) GetActor() *v1.AdminActor {
@@ -3955,7 +4148,7 @@ type DeleteIocListResponse struct {
 
 func (x *DeleteIocListResponse) Reset() {
 	*x = DeleteIocListResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3967,7 +4160,7 @@ func (x *DeleteIocListResponse) String() string {
 func (*DeleteIocListResponse) ProtoMessage() {}
 
 func (x *DeleteIocListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[52]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3980,7 +4173,7 @@ func (x *DeleteIocListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIocListResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIocListResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{52}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{53}
 }
 
 // Một mảnh của lần giao danh sách nguồn: tin đầu là header, các tin sau là chunk.
@@ -3997,7 +4190,7 @@ type ApplySourceIocListRequest struct {
 
 func (x *ApplySourceIocListRequest) Reset() {
 	*x = ApplySourceIocListRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4009,7 +4202,7 @@ func (x *ApplySourceIocListRequest) String() string {
 func (*ApplySourceIocListRequest) ProtoMessage() {}
 
 func (x *ApplySourceIocListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4022,7 +4215,7 @@ func (x *ApplySourceIocListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySourceIocListRequest.ProtoReflect.Descriptor instead.
 func (*ApplySourceIocListRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{53}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ApplySourceIocListRequest) GetPart() isApplySourceIocListRequest_Part {
@@ -4085,7 +4278,7 @@ type SourceIocHeader struct {
 
 func (x *SourceIocHeader) Reset() {
 	*x = SourceIocHeader{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4097,7 +4290,7 @@ func (x *SourceIocHeader) String() string {
 func (*SourceIocHeader) ProtoMessage() {}
 
 func (x *SourceIocHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4110,7 +4303,7 @@ func (x *SourceIocHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceIocHeader.ProtoReflect.Descriptor instead.
 func (*SourceIocHeader) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{54}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *SourceIocHeader) GetSourceId() string {
@@ -4179,7 +4372,7 @@ type SourceIocChunk struct {
 
 func (x *SourceIocChunk) Reset() {
 	*x = SourceIocChunk{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4191,7 +4384,7 @@ func (x *SourceIocChunk) String() string {
 func (*SourceIocChunk) ProtoMessage() {}
 
 func (x *SourceIocChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[55]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4204,7 +4397,7 @@ func (x *SourceIocChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceIocChunk.ProtoReflect.Descriptor instead.
 func (*SourceIocChunk) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{55}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *SourceIocChunk) GetValues() []*SourceIoc {
@@ -4232,7 +4425,7 @@ type SourceIoc struct {
 
 func (x *SourceIoc) Reset() {
 	*x = SourceIoc{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4244,7 +4437,7 @@ func (x *SourceIoc) String() string {
 func (*SourceIoc) ProtoMessage() {}
 
 func (x *SourceIoc) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[56]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4257,7 +4450,7 @@ func (x *SourceIoc) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceIoc.ProtoReflect.Descriptor instead.
 func (*SourceIoc) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{56}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SourceIoc) GetValue() string {
@@ -4326,7 +4519,7 @@ type ApplySourceIocListResponse struct {
 
 func (x *ApplySourceIocListResponse) Reset() {
 	*x = ApplySourceIocListResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4338,7 +4531,7 @@ func (x *ApplySourceIocListResponse) String() string {
 func (*ApplySourceIocListResponse) ProtoMessage() {}
 
 func (x *ApplySourceIocListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[57]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4351,7 +4544,7 @@ func (x *ApplySourceIocListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySourceIocListResponse.ProtoReflect.Descriptor instead.
 func (*ApplySourceIocListResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{57}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ApplySourceIocListResponse) GetHeld() bool {
@@ -4422,7 +4615,7 @@ type DeleteSourceIocListRequest struct {
 
 func (x *DeleteSourceIocListRequest) Reset() {
 	*x = DeleteSourceIocListRequest{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4434,7 +4627,7 @@ func (x *DeleteSourceIocListRequest) String() string {
 func (*DeleteSourceIocListRequest) ProtoMessage() {}
 
 func (x *DeleteSourceIocListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[58]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4447,7 +4640,7 @@ func (x *DeleteSourceIocListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceIocListRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSourceIocListRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{58}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *DeleteSourceIocListRequest) GetSourceId() string {
@@ -4481,7 +4674,7 @@ type DeleteSourceIocListResponse struct {
 
 func (x *DeleteSourceIocListResponse) Reset() {
 	*x = DeleteSourceIocListResponse{}
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4493,7 +4686,7 @@ func (x *DeleteSourceIocListResponse) String() string {
 func (*DeleteSourceIocListResponse) ProtoMessage() {}
 
 func (x *DeleteSourceIocListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[59]
+	mi := &file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4506,7 +4699,7 @@ func (x *DeleteSourceIocListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceIocListResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSourceIocListResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{59}
+	return file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *DeleteSourceIocListResponse) GetRemoved() uint32 {
@@ -4536,7 +4729,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x06attack\x18\n" +
 	" \x03(\tR\x06attack\x12\x12\n" +
 	"\x04name\x18\v \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\f \x01(\tR\vdescription\"\xad\x03\n" +
+	"\vdescription\x18\f \x01(\tR\vdescription\"\xf9\x03\n" +
 	"\x04Rule\x12\x17\n" +
 	"\arule_id\x18\x01 \x01(\tR\x06ruleId\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12=\n" +
@@ -4548,7 +4741,17 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x06health\x18\a \x01(\v2+.edr.internal.detectionengine.v1.RuleHealthR\x06health\x12#\n" +
 	"\rmatches_today\x18\b \x01(\x04R\fmatchesToday\x12J\n" +
 	"\vresume_mode\x18\t \x01(\x0e2).edr.internal.detectionengine.v1.RuleModeR\n" +
-	"resumeMode\"\x9e\x02\n" +
+	"resumeMode\x12J\n" +
+	"\apackage\x18\n" +
+	" \x01(\v20.edr.internal.detectionengine.v1.RulePackageLinkR\apackage\"\xc1\x01\n" +
+	"\x0fRulePackageLink\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\brule_key\x18\x02 \x01(\tR\aruleKey\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x18\n" +
+	"\apresent\x18\x04 \x01(\bR\apresent\x12\x1f\n" +
+	"\vkey_removed\x18\x05 \x01(\bR\n" +
+	"keyRemoved\x12*\n" +
+	"\x11paused_by_package\x18\x06 \x01(\bR\x0fpausedByPackage\"\x9e\x02\n" +
 	"\n" +
 	"RuleHealth\x128\n" +
 	"\n" +
@@ -4560,24 +4763,37 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"last_error\x18\x04 \x01(\tR\tlastError\x12\x1b\n" +
 	"\topen_gaps\x18\x05 \x01(\rR\bopenGaps\x12\x16\n" +
 	"\x06behind\x18\x06 \x01(\bR\x06behind\x12+\n" +
-	"\x11unscanned_seconds\x18\a \x01(\x04R\x10unscannedSeconds\"U\n" +
+	"\x11unscanned_seconds\x18\a \x01(\x04R\x10unscannedSeconds\"\x89\x02\n" +
 	"\x10ListRulesRequest\x12A\n" +
-	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"P\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12!\n" +
+	"\fpackage_name\x18\x04 \x01(\tR\vpackageName\x12#\n" +
+	"\rname_contains\x18\x05 \x01(\tR\fnameContains\x12.\n" +
+	"\x13with_dropped_drafts\x18\x06 \x01(\bR\x11withDroppedDrafts\"\x8c\x02\n" +
 	"\x11ListRulesResponse\x12;\n" +
-	"\x05rules\x18\x01 \x03(\v2%.edr.internal.detectionengine.v1.RuleR\x05rules\"l\n" +
+	"\x05rules\x18\x01 \x03(\v2%.edr.internal.detectionengine.v1.RuleR\x05rules\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\rR\x05total\x12\x18\n" +
+	"\afailing\x18\x04 \x01(\rR\afailing\x12\x16\n" +
+	"\x06behind\x18\x05 \x01(\rR\x06behind\x12#\n" +
+	"\rpackage_names\x18\x06 \x03(\tR\fpackageNames\x12%\n" +
+	"\x0edropped_drafts\x18\a \x01(\rR\rdroppedDrafts\"l\n" +
 	"\x0eGetRuleRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
 	"\arule_id\x18\x02 \x01(\tR\x06ruleId\"\x96\x01\n" +
 	"\x0fGetRuleResponse\x129\n" +
 	"\x04rule\x18\x01 \x01(\v2%.edr.internal.detectionengine.v1.RuleR\x04rule\x12H\n" +
-	"\bversions\x18\x02 \x03(\v2,.edr.internal.detectionengine.v1.RuleVersionR\bversions\"\xc9\x01\n" +
+	"\bversions\x18\x02 \x03(\v2,.edr.internal.detectionengine.v1.RuleVersionR\bversions\"\xf2\x01\n" +
 	"\vRuleVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12F\n" +
 	"\acontent\x18\x02 \x01(\v2,.edr.internal.detectionengine.v1.RuleContentR\acontent\x12\x1d\n" +
 	"\n" +
 	"created_by\x18\x03 \x01(\tR\tcreatedBy\x129\n" +
 	"\n" +
-	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x9e\x01\n" +
+	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12'\n" +
+	"\x0fpackage_version\x18\x05 \x01(\tR\x0epackageVersion\"\x9e\x01\n" +
 	"\x11CreateRuleRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12F\n" +
 	"\acontent\x18\x02 \x01(\v2,.edr.internal.detectionengine.v1.RuleContentR\acontent\"O\n" +
@@ -4939,202 +5155,204 @@ func file_edr_internal_detectionengine_v1_detection_engine_proto_rawDescGZIP() [
 }
 
 var file_edr_internal_detectionengine_v1_detection_engine_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
+var file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_edr_internal_detectionengine_v1_detection_engine_proto_goTypes = []any{
 	(RuleMode)(0),                       // 0: edr.internal.detectionengine.v1.RuleMode
 	(IocFileFormat)(0),                  // 1: edr.internal.detectionengine.v1.IocFileFormat
 	(IocState)(0),                       // 2: edr.internal.detectionengine.v1.IocState
 	(*RuleContent)(nil),                 // 3: edr.internal.detectionengine.v1.RuleContent
 	(*Rule)(nil),                        // 4: edr.internal.detectionengine.v1.Rule
-	(*RuleHealth)(nil),                  // 5: edr.internal.detectionengine.v1.RuleHealth
-	(*ListRulesRequest)(nil),            // 6: edr.internal.detectionengine.v1.ListRulesRequest
-	(*ListRulesResponse)(nil),           // 7: edr.internal.detectionengine.v1.ListRulesResponse
-	(*GetRuleRequest)(nil),              // 8: edr.internal.detectionengine.v1.GetRuleRequest
-	(*GetRuleResponse)(nil),             // 9: edr.internal.detectionengine.v1.GetRuleResponse
-	(*RuleVersion)(nil),                 // 10: edr.internal.detectionengine.v1.RuleVersion
-	(*CreateRuleRequest)(nil),           // 11: edr.internal.detectionengine.v1.CreateRuleRequest
-	(*CreateRuleResponse)(nil),          // 12: edr.internal.detectionengine.v1.CreateRuleResponse
-	(*AddRuleVersionRequest)(nil),       // 13: edr.internal.detectionengine.v1.AddRuleVersionRequest
-	(*AddRuleVersionResponse)(nil),      // 14: edr.internal.detectionengine.v1.AddRuleVersionResponse
-	(*CheckQueryRequest)(nil),           // 15: edr.internal.detectionengine.v1.CheckQueryRequest
-	(*CheckQueryResponse)(nil),          // 16: edr.internal.detectionengine.v1.CheckQueryResponse
-	(*QueryProblem)(nil),                // 17: edr.internal.detectionengine.v1.QueryProblem
-	(*SetRuleModeRequest)(nil),          // 18: edr.internal.detectionengine.v1.SetRuleModeRequest
-	(*SetRuleModeResponse)(nil),         // 19: edr.internal.detectionengine.v1.SetRuleModeResponse
-	(*StartPreviewRequest)(nil),         // 20: edr.internal.detectionengine.v1.StartPreviewRequest
-	(*StartPreviewResponse)(nil),        // 21: edr.internal.detectionengine.v1.StartPreviewResponse
-	(*ListScansRequest)(nil),            // 22: edr.internal.detectionengine.v1.ListScansRequest
-	(*ListScansResponse)(nil),           // 23: edr.internal.detectionengine.v1.ListScansResponse
-	(*Scan)(nil),                        // 24: edr.internal.detectionengine.v1.Scan
-	(*ListMatchesRequest)(nil),          // 25: edr.internal.detectionengine.v1.ListMatchesRequest
-	(*ListMatchesResponse)(nil),         // 26: edr.internal.detectionengine.v1.ListMatchesResponse
-	(*Match)(nil),                       // 27: edr.internal.detectionengine.v1.Match
-	(*CancelPreviewRequest)(nil),        // 28: edr.internal.detectionengine.v1.CancelPreviewRequest
-	(*CancelPreviewResponse)(nil),       // 29: edr.internal.detectionengine.v1.CancelPreviewResponse
-	(*ResolveGapRequest)(nil),           // 30: edr.internal.detectionengine.v1.ResolveGapRequest
-	(*ResolveGapResponse)(nil),          // 31: edr.internal.detectionengine.v1.ResolveGapResponse
-	(*StartRescanRequest)(nil),          // 32: edr.internal.detectionengine.v1.StartRescanRequest
-	(*StartRescanResponse)(nil),         // 33: edr.internal.detectionengine.v1.StartRescanResponse
-	(*ImportIocListRequest)(nil),        // 34: edr.internal.detectionengine.v1.ImportIocListRequest
-	(*ImportIocListResponse)(nil),       // 35: edr.internal.detectionengine.v1.ImportIocListResponse
-	(*IocFileError)(nil),                // 36: edr.internal.detectionengine.v1.IocFileError
-	(*IocImportSummary)(nil),            // 37: edr.internal.detectionengine.v1.IocImportSummary
-	(*IocSkipCount)(nil),                // 38: edr.internal.detectionengine.v1.IocSkipCount
-	(*ListIocListsRequest)(nil),         // 39: edr.internal.detectionengine.v1.ListIocListsRequest
-	(*ListIocListsResponse)(nil),        // 40: edr.internal.detectionengine.v1.ListIocListsResponse
-	(*IocList)(nil),                     // 41: edr.internal.detectionengine.v1.IocList
-	(*ListIocEntriesRequest)(nil),       // 42: edr.internal.detectionengine.v1.ListIocEntriesRequest
-	(*ListIocEntriesResponse)(nil),      // 43: edr.internal.detectionengine.v1.ListIocEntriesResponse
-	(*IocEntry)(nil),                    // 44: edr.internal.detectionengine.v1.IocEntry
-	(*RevokeIocRequest)(nil),            // 45: edr.internal.detectionengine.v1.RevokeIocRequest
-	(*RevokeIocResponse)(nil),           // 46: edr.internal.detectionengine.v1.RevokeIocResponse
-	(*ListIocExclusionsRequest)(nil),    // 47: edr.internal.detectionengine.v1.ListIocExclusionsRequest
-	(*ListIocExclusionsResponse)(nil),   // 48: edr.internal.detectionengine.v1.ListIocExclusionsResponse
-	(*IocExclusion)(nil),                // 49: edr.internal.detectionengine.v1.IocExclusion
-	(*AddIocExclusionRequest)(nil),      // 50: edr.internal.detectionengine.v1.AddIocExclusionRequest
-	(*AddIocExclusionResponse)(nil),     // 51: edr.internal.detectionengine.v1.AddIocExclusionResponse
-	(*RemoveIocExclusionRequest)(nil),   // 52: edr.internal.detectionengine.v1.RemoveIocExclusionRequest
-	(*RemoveIocExclusionResponse)(nil),  // 53: edr.internal.detectionengine.v1.RemoveIocExclusionResponse
-	(*DeleteIocListRequest)(nil),        // 54: edr.internal.detectionengine.v1.DeleteIocListRequest
-	(*DeleteIocListResponse)(nil),       // 55: edr.internal.detectionengine.v1.DeleteIocListResponse
-	(*ApplySourceIocListRequest)(nil),   // 56: edr.internal.detectionengine.v1.ApplySourceIocListRequest
-	(*SourceIocHeader)(nil),             // 57: edr.internal.detectionengine.v1.SourceIocHeader
-	(*SourceIocChunk)(nil),              // 58: edr.internal.detectionengine.v1.SourceIocChunk
-	(*SourceIoc)(nil),                   // 59: edr.internal.detectionengine.v1.SourceIoc
-	(*ApplySourceIocListResponse)(nil),  // 60: edr.internal.detectionengine.v1.ApplySourceIocListResponse
-	(*DeleteSourceIocListRequest)(nil),  // 61: edr.internal.detectionengine.v1.DeleteSourceIocListRequest
-	(*DeleteSourceIocListResponse)(nil), // 62: edr.internal.detectionengine.v1.DeleteSourceIocListResponse
-	(*timestamppb.Timestamp)(nil),       // 63: google.protobuf.Timestamp
-	(*v1.AdminActor)(nil),               // 64: edr.internal.agentmanagement.v1.AdminActor
+	(*RulePackageLink)(nil),             // 5: edr.internal.detectionengine.v1.RulePackageLink
+	(*RuleHealth)(nil),                  // 6: edr.internal.detectionengine.v1.RuleHealth
+	(*ListRulesRequest)(nil),            // 7: edr.internal.detectionengine.v1.ListRulesRequest
+	(*ListRulesResponse)(nil),           // 8: edr.internal.detectionengine.v1.ListRulesResponse
+	(*GetRuleRequest)(nil),              // 9: edr.internal.detectionengine.v1.GetRuleRequest
+	(*GetRuleResponse)(nil),             // 10: edr.internal.detectionengine.v1.GetRuleResponse
+	(*RuleVersion)(nil),                 // 11: edr.internal.detectionengine.v1.RuleVersion
+	(*CreateRuleRequest)(nil),           // 12: edr.internal.detectionengine.v1.CreateRuleRequest
+	(*CreateRuleResponse)(nil),          // 13: edr.internal.detectionengine.v1.CreateRuleResponse
+	(*AddRuleVersionRequest)(nil),       // 14: edr.internal.detectionengine.v1.AddRuleVersionRequest
+	(*AddRuleVersionResponse)(nil),      // 15: edr.internal.detectionengine.v1.AddRuleVersionResponse
+	(*CheckQueryRequest)(nil),           // 16: edr.internal.detectionengine.v1.CheckQueryRequest
+	(*CheckQueryResponse)(nil),          // 17: edr.internal.detectionengine.v1.CheckQueryResponse
+	(*QueryProblem)(nil),                // 18: edr.internal.detectionengine.v1.QueryProblem
+	(*SetRuleModeRequest)(nil),          // 19: edr.internal.detectionengine.v1.SetRuleModeRequest
+	(*SetRuleModeResponse)(nil),         // 20: edr.internal.detectionengine.v1.SetRuleModeResponse
+	(*StartPreviewRequest)(nil),         // 21: edr.internal.detectionengine.v1.StartPreviewRequest
+	(*StartPreviewResponse)(nil),        // 22: edr.internal.detectionengine.v1.StartPreviewResponse
+	(*ListScansRequest)(nil),            // 23: edr.internal.detectionengine.v1.ListScansRequest
+	(*ListScansResponse)(nil),           // 24: edr.internal.detectionengine.v1.ListScansResponse
+	(*Scan)(nil),                        // 25: edr.internal.detectionengine.v1.Scan
+	(*ListMatchesRequest)(nil),          // 26: edr.internal.detectionengine.v1.ListMatchesRequest
+	(*ListMatchesResponse)(nil),         // 27: edr.internal.detectionengine.v1.ListMatchesResponse
+	(*Match)(nil),                       // 28: edr.internal.detectionengine.v1.Match
+	(*CancelPreviewRequest)(nil),        // 29: edr.internal.detectionengine.v1.CancelPreviewRequest
+	(*CancelPreviewResponse)(nil),       // 30: edr.internal.detectionengine.v1.CancelPreviewResponse
+	(*ResolveGapRequest)(nil),           // 31: edr.internal.detectionengine.v1.ResolveGapRequest
+	(*ResolveGapResponse)(nil),          // 32: edr.internal.detectionengine.v1.ResolveGapResponse
+	(*StartRescanRequest)(nil),          // 33: edr.internal.detectionengine.v1.StartRescanRequest
+	(*StartRescanResponse)(nil),         // 34: edr.internal.detectionengine.v1.StartRescanResponse
+	(*ImportIocListRequest)(nil),        // 35: edr.internal.detectionengine.v1.ImportIocListRequest
+	(*ImportIocListResponse)(nil),       // 36: edr.internal.detectionengine.v1.ImportIocListResponse
+	(*IocFileError)(nil),                // 37: edr.internal.detectionengine.v1.IocFileError
+	(*IocImportSummary)(nil),            // 38: edr.internal.detectionengine.v1.IocImportSummary
+	(*IocSkipCount)(nil),                // 39: edr.internal.detectionengine.v1.IocSkipCount
+	(*ListIocListsRequest)(nil),         // 40: edr.internal.detectionengine.v1.ListIocListsRequest
+	(*ListIocListsResponse)(nil),        // 41: edr.internal.detectionengine.v1.ListIocListsResponse
+	(*IocList)(nil),                     // 42: edr.internal.detectionengine.v1.IocList
+	(*ListIocEntriesRequest)(nil),       // 43: edr.internal.detectionengine.v1.ListIocEntriesRequest
+	(*ListIocEntriesResponse)(nil),      // 44: edr.internal.detectionengine.v1.ListIocEntriesResponse
+	(*IocEntry)(nil),                    // 45: edr.internal.detectionengine.v1.IocEntry
+	(*RevokeIocRequest)(nil),            // 46: edr.internal.detectionengine.v1.RevokeIocRequest
+	(*RevokeIocResponse)(nil),           // 47: edr.internal.detectionengine.v1.RevokeIocResponse
+	(*ListIocExclusionsRequest)(nil),    // 48: edr.internal.detectionengine.v1.ListIocExclusionsRequest
+	(*ListIocExclusionsResponse)(nil),   // 49: edr.internal.detectionengine.v1.ListIocExclusionsResponse
+	(*IocExclusion)(nil),                // 50: edr.internal.detectionengine.v1.IocExclusion
+	(*AddIocExclusionRequest)(nil),      // 51: edr.internal.detectionengine.v1.AddIocExclusionRequest
+	(*AddIocExclusionResponse)(nil),     // 52: edr.internal.detectionengine.v1.AddIocExclusionResponse
+	(*RemoveIocExclusionRequest)(nil),   // 53: edr.internal.detectionengine.v1.RemoveIocExclusionRequest
+	(*RemoveIocExclusionResponse)(nil),  // 54: edr.internal.detectionengine.v1.RemoveIocExclusionResponse
+	(*DeleteIocListRequest)(nil),        // 55: edr.internal.detectionengine.v1.DeleteIocListRequest
+	(*DeleteIocListResponse)(nil),       // 56: edr.internal.detectionengine.v1.DeleteIocListResponse
+	(*ApplySourceIocListRequest)(nil),   // 57: edr.internal.detectionengine.v1.ApplySourceIocListRequest
+	(*SourceIocHeader)(nil),             // 58: edr.internal.detectionengine.v1.SourceIocHeader
+	(*SourceIocChunk)(nil),              // 59: edr.internal.detectionengine.v1.SourceIocChunk
+	(*SourceIoc)(nil),                   // 60: edr.internal.detectionengine.v1.SourceIoc
+	(*ApplySourceIocListResponse)(nil),  // 61: edr.internal.detectionengine.v1.ApplySourceIocListResponse
+	(*DeleteSourceIocListRequest)(nil),  // 62: edr.internal.detectionengine.v1.DeleteSourceIocListRequest
+	(*DeleteSourceIocListResponse)(nil), // 63: edr.internal.detectionengine.v1.DeleteSourceIocListResponse
+	(*timestamppb.Timestamp)(nil),       // 64: google.protobuf.Timestamp
+	(*v1.AdminActor)(nil),               // 65: edr.internal.agentmanagement.v1.AdminActor
 }
 var file_edr_internal_detectionengine_v1_detection_engine_proto_depIdxs = []int32{
 	0,   // 0: edr.internal.detectionengine.v1.Rule.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
 	3,   // 1: edr.internal.detectionengine.v1.Rule.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	5,   // 2: edr.internal.detectionengine.v1.Rule.health:type_name -> edr.internal.detectionengine.v1.RuleHealth
+	6,   // 2: edr.internal.detectionengine.v1.Rule.health:type_name -> edr.internal.detectionengine.v1.RuleHealth
 	0,   // 3: edr.internal.detectionengine.v1.Rule.resume_mode:type_name -> edr.internal.detectionengine.v1.RuleMode
-	63,  // 4: edr.internal.detectionengine.v1.RuleHealth.last_ok_at:type_name -> google.protobuf.Timestamp
-	63,  // 5: edr.internal.detectionengine.v1.RuleHealth.scanned_to:type_name -> google.protobuf.Timestamp
-	64,  // 6: edr.internal.detectionengine.v1.ListRulesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,   // 7: edr.internal.detectionengine.v1.ListRulesResponse.rules:type_name -> edr.internal.detectionengine.v1.Rule
-	64,  // 8: edr.internal.detectionengine.v1.GetRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	4,   // 9: edr.internal.detectionengine.v1.GetRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	10,  // 10: edr.internal.detectionengine.v1.GetRuleResponse.versions:type_name -> edr.internal.detectionengine.v1.RuleVersion
-	3,   // 11: edr.internal.detectionengine.v1.RuleVersion.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	63,  // 12: edr.internal.detectionengine.v1.RuleVersion.created_at:type_name -> google.protobuf.Timestamp
-	64,  // 13: edr.internal.detectionengine.v1.CreateRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,   // 14: edr.internal.detectionengine.v1.CreateRuleRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	4,   // 15: edr.internal.detectionengine.v1.CreateRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	64,  // 16: edr.internal.detectionengine.v1.AddRuleVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,   // 17: edr.internal.detectionengine.v1.AddRuleVersionRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	4,   // 18: edr.internal.detectionengine.v1.AddRuleVersionResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	64,  // 19: edr.internal.detectionengine.v1.CheckQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,   // 20: edr.internal.detectionengine.v1.CheckQueryRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
-	17,  // 21: edr.internal.detectionengine.v1.CheckQueryResponse.problems:type_name -> edr.internal.detectionengine.v1.QueryProblem
-	64,  // 22: edr.internal.detectionengine.v1.SetRuleModeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	0,   // 23: edr.internal.detectionengine.v1.SetRuleModeRequest.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
-	4,   // 24: edr.internal.detectionengine.v1.SetRuleModeResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
-	64,  // 25: edr.internal.detectionengine.v1.StartPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	64,  // 26: edr.internal.detectionengine.v1.ListScansRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	24,  // 27: edr.internal.detectionengine.v1.ListScansResponse.scans:type_name -> edr.internal.detectionengine.v1.Scan
-	63,  // 28: edr.internal.detectionengine.v1.Scan.from:type_name -> google.protobuf.Timestamp
-	63,  // 29: edr.internal.detectionengine.v1.Scan.to:type_name -> google.protobuf.Timestamp
-	63,  // 30: edr.internal.detectionengine.v1.Scan.range_from:type_name -> google.protobuf.Timestamp
-	64,  // 31: edr.internal.detectionengine.v1.ListMatchesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	27,  // 32: edr.internal.detectionengine.v1.ListMatchesResponse.matches:type_name -> edr.internal.detectionengine.v1.Match
-	63,  // 33: edr.internal.detectionengine.v1.Match.event_time:type_name -> google.protobuf.Timestamp
-	63,  // 34: edr.internal.detectionengine.v1.Match.matched_at:type_name -> google.protobuf.Timestamp
-	63,  // 35: edr.internal.detectionengine.v1.Match.event_expires_at:type_name -> google.protobuf.Timestamp
-	64,  // 36: edr.internal.detectionengine.v1.CancelPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	64,  // 37: edr.internal.detectionengine.v1.ResolveGapRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	63,  // 38: edr.internal.detectionengine.v1.ResolveGapRequest.from:type_name -> google.protobuf.Timestamp
-	63,  // 39: edr.internal.detectionengine.v1.ResolveGapRequest.to:type_name -> google.protobuf.Timestamp
-	24,  // 40: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	64,  // 41: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	63,  // 42: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
-	63,  // 43: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
-	24,  // 44: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	64,  // 45: edr.internal.detectionengine.v1.ImportIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	1,   // 46: edr.internal.detectionengine.v1.ImportIocListRequest.format:type_name -> edr.internal.detectionengine.v1.IocFileFormat
-	36,  // 47: edr.internal.detectionengine.v1.ImportIocListResponse.errors:type_name -> edr.internal.detectionengine.v1.IocFileError
-	37,  // 48: edr.internal.detectionengine.v1.ImportIocListResponse.summary:type_name -> edr.internal.detectionengine.v1.IocImportSummary
-	36,  // 49: edr.internal.detectionengine.v1.ImportIocListResponse.skipped_examples:type_name -> edr.internal.detectionengine.v1.IocFileError
-	38,  // 50: edr.internal.detectionengine.v1.IocImportSummary.skipped:type_name -> edr.internal.detectionengine.v1.IocSkipCount
-	64,  // 51: edr.internal.detectionengine.v1.ListIocListsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	41,  // 52: edr.internal.detectionengine.v1.ListIocListsResponse.lists:type_name -> edr.internal.detectionengine.v1.IocList
-	63,  // 53: edr.internal.detectionengine.v1.IocList.imported_at:type_name -> google.protobuf.Timestamp
-	64,  // 54: edr.internal.detectionengine.v1.ListIocEntriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,   // 55: edr.internal.detectionengine.v1.ListIocEntriesRequest.state:type_name -> edr.internal.detectionengine.v1.IocState
-	44,  // 56: edr.internal.detectionengine.v1.ListIocEntriesResponse.entries:type_name -> edr.internal.detectionengine.v1.IocEntry
-	63,  // 57: edr.internal.detectionengine.v1.IocEntry.expires_at:type_name -> google.protobuf.Timestamp
-	63,  // 58: edr.internal.detectionengine.v1.IocEntry.added_at:type_name -> google.protobuf.Timestamp
-	2,   // 59: edr.internal.detectionengine.v1.IocEntry.state:type_name -> edr.internal.detectionengine.v1.IocState
-	63,  // 60: edr.internal.detectionengine.v1.IocEntry.revoked_at:type_name -> google.protobuf.Timestamp
-	63,  // 61: edr.internal.detectionengine.v1.IocEntry.last_match_at:type_name -> google.protobuf.Timestamp
-	64,  // 62: edr.internal.detectionengine.v1.RevokeIocRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	64,  // 63: edr.internal.detectionengine.v1.ListIocExclusionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	49,  // 64: edr.internal.detectionengine.v1.ListIocExclusionsResponse.exclusions:type_name -> edr.internal.detectionengine.v1.IocExclusion
-	63,  // 65: edr.internal.detectionengine.v1.IocExclusion.created_at:type_name -> google.protobuf.Timestamp
-	64,  // 66: edr.internal.detectionengine.v1.AddIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	49,  // 67: edr.internal.detectionengine.v1.AddIocExclusionResponse.exclusion:type_name -> edr.internal.detectionengine.v1.IocExclusion
-	64,  // 68: edr.internal.detectionengine.v1.RemoveIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	64,  // 69: edr.internal.detectionengine.v1.DeleteIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	57,  // 70: edr.internal.detectionengine.v1.ApplySourceIocListRequest.header:type_name -> edr.internal.detectionengine.v1.SourceIocHeader
-	58,  // 71: edr.internal.detectionengine.v1.ApplySourceIocListRequest.chunk:type_name -> edr.internal.detectionengine.v1.SourceIocChunk
-	64,  // 72: edr.internal.detectionengine.v1.SourceIocHeader.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	59,  // 73: edr.internal.detectionengine.v1.SourceIocChunk.values:type_name -> edr.internal.detectionengine.v1.SourceIoc
-	63,  // 74: edr.internal.detectionengine.v1.SourceIoc.expires_at:type_name -> google.protobuf.Timestamp
-	63,  // 75: edr.internal.detectionengine.v1.SourceIoc.source_version:type_name -> google.protobuf.Timestamp
-	63,  // 76: edr.internal.detectionengine.v1.SourceIoc.live_version:type_name -> google.protobuf.Timestamp
-	64,  // 77: edr.internal.detectionengine.v1.DeleteSourceIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	6,   // 78: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
-	8,   // 79: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
-	11,  // 80: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
-	13,  // 81: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
-	15,  // 82: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
-	18,  // 83: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
-	20,  // 84: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
-	22,  // 85: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
-	25,  // 86: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
-	28,  // 87: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
-	30,  // 88: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
-	32,  // 89: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
-	34,  // 90: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:input_type -> edr.internal.detectionengine.v1.ImportIocListRequest
-	39,  // 91: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:input_type -> edr.internal.detectionengine.v1.ListIocListsRequest
-	42,  // 92: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:input_type -> edr.internal.detectionengine.v1.ListIocEntriesRequest
-	45,  // 93: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:input_type -> edr.internal.detectionengine.v1.RevokeIocRequest
-	47,  // 94: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:input_type -> edr.internal.detectionengine.v1.ListIocExclusionsRequest
-	50,  // 95: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:input_type -> edr.internal.detectionengine.v1.AddIocExclusionRequest
-	52,  // 96: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:input_type -> edr.internal.detectionengine.v1.RemoveIocExclusionRequest
-	54,  // 97: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:input_type -> edr.internal.detectionengine.v1.DeleteIocListRequest
-	56,  // 98: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:input_type -> edr.internal.detectionengine.v1.ApplySourceIocListRequest
-	61,  // 99: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:input_type -> edr.internal.detectionengine.v1.DeleteSourceIocListRequest
-	7,   // 100: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
-	9,   // 101: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
-	12,  // 102: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
-	14,  // 103: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
-	16,  // 104: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
-	19,  // 105: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
-	21,  // 106: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
-	23,  // 107: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
-	26,  // 108: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
-	29,  // 109: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
-	31,  // 110: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
-	33,  // 111: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
-	35,  // 112: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:output_type -> edr.internal.detectionengine.v1.ImportIocListResponse
-	40,  // 113: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:output_type -> edr.internal.detectionengine.v1.ListIocListsResponse
-	43,  // 114: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:output_type -> edr.internal.detectionengine.v1.ListIocEntriesResponse
-	46,  // 115: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:output_type -> edr.internal.detectionengine.v1.RevokeIocResponse
-	48,  // 116: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:output_type -> edr.internal.detectionengine.v1.ListIocExclusionsResponse
-	51,  // 117: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:output_type -> edr.internal.detectionengine.v1.AddIocExclusionResponse
-	53,  // 118: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:output_type -> edr.internal.detectionengine.v1.RemoveIocExclusionResponse
-	55,  // 119: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:output_type -> edr.internal.detectionengine.v1.DeleteIocListResponse
-	60,  // 120: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:output_type -> edr.internal.detectionengine.v1.ApplySourceIocListResponse
-	62,  // 121: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:output_type -> edr.internal.detectionengine.v1.DeleteSourceIocListResponse
-	100, // [100:122] is the sub-list for method output_type
-	78,  // [78:100] is the sub-list for method input_type
-	78,  // [78:78] is the sub-list for extension type_name
-	78,  // [78:78] is the sub-list for extension extendee
-	0,   // [0:78] is the sub-list for field type_name
+	5,   // 4: edr.internal.detectionengine.v1.Rule.package:type_name -> edr.internal.detectionengine.v1.RulePackageLink
+	64,  // 5: edr.internal.detectionengine.v1.RuleHealth.last_ok_at:type_name -> google.protobuf.Timestamp
+	64,  // 6: edr.internal.detectionengine.v1.RuleHealth.scanned_to:type_name -> google.protobuf.Timestamp
+	65,  // 7: edr.internal.detectionengine.v1.ListRulesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	4,   // 8: edr.internal.detectionengine.v1.ListRulesResponse.rules:type_name -> edr.internal.detectionengine.v1.Rule
+	65,  // 9: edr.internal.detectionengine.v1.GetRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	4,   // 10: edr.internal.detectionengine.v1.GetRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	11,  // 11: edr.internal.detectionengine.v1.GetRuleResponse.versions:type_name -> edr.internal.detectionengine.v1.RuleVersion
+	3,   // 12: edr.internal.detectionengine.v1.RuleVersion.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	64,  // 13: edr.internal.detectionengine.v1.RuleVersion.created_at:type_name -> google.protobuf.Timestamp
+	65,  // 14: edr.internal.detectionengine.v1.CreateRuleRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 15: edr.internal.detectionengine.v1.CreateRuleRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	4,   // 16: edr.internal.detectionengine.v1.CreateRuleResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	65,  // 17: edr.internal.detectionengine.v1.AddRuleVersionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 18: edr.internal.detectionengine.v1.AddRuleVersionRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	4,   // 19: edr.internal.detectionengine.v1.AddRuleVersionResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	65,  // 20: edr.internal.detectionengine.v1.CheckQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,   // 21: edr.internal.detectionengine.v1.CheckQueryRequest.content:type_name -> edr.internal.detectionengine.v1.RuleContent
+	18,  // 22: edr.internal.detectionengine.v1.CheckQueryResponse.problems:type_name -> edr.internal.detectionengine.v1.QueryProblem
+	65,  // 23: edr.internal.detectionengine.v1.SetRuleModeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	0,   // 24: edr.internal.detectionengine.v1.SetRuleModeRequest.mode:type_name -> edr.internal.detectionengine.v1.RuleMode
+	4,   // 25: edr.internal.detectionengine.v1.SetRuleModeResponse.rule:type_name -> edr.internal.detectionengine.v1.Rule
+	65,  // 26: edr.internal.detectionengine.v1.StartPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	65,  // 27: edr.internal.detectionengine.v1.ListScansRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	25,  // 28: edr.internal.detectionengine.v1.ListScansResponse.scans:type_name -> edr.internal.detectionengine.v1.Scan
+	64,  // 29: edr.internal.detectionengine.v1.Scan.from:type_name -> google.protobuf.Timestamp
+	64,  // 30: edr.internal.detectionengine.v1.Scan.to:type_name -> google.protobuf.Timestamp
+	64,  // 31: edr.internal.detectionengine.v1.Scan.range_from:type_name -> google.protobuf.Timestamp
+	65,  // 32: edr.internal.detectionengine.v1.ListMatchesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	28,  // 33: edr.internal.detectionengine.v1.ListMatchesResponse.matches:type_name -> edr.internal.detectionengine.v1.Match
+	64,  // 34: edr.internal.detectionengine.v1.Match.event_time:type_name -> google.protobuf.Timestamp
+	64,  // 35: edr.internal.detectionengine.v1.Match.matched_at:type_name -> google.protobuf.Timestamp
+	64,  // 36: edr.internal.detectionengine.v1.Match.event_expires_at:type_name -> google.protobuf.Timestamp
+	65,  // 37: edr.internal.detectionengine.v1.CancelPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	65,  // 38: edr.internal.detectionengine.v1.ResolveGapRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 39: edr.internal.detectionengine.v1.ResolveGapRequest.from:type_name -> google.protobuf.Timestamp
+	64,  // 40: edr.internal.detectionengine.v1.ResolveGapRequest.to:type_name -> google.protobuf.Timestamp
+	25,  // 41: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	65,  // 42: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	64,  // 43: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
+	64,  // 44: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
+	25,  // 45: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	65,  // 46: edr.internal.detectionengine.v1.ImportIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	1,   // 47: edr.internal.detectionengine.v1.ImportIocListRequest.format:type_name -> edr.internal.detectionengine.v1.IocFileFormat
+	37,  // 48: edr.internal.detectionengine.v1.ImportIocListResponse.errors:type_name -> edr.internal.detectionengine.v1.IocFileError
+	38,  // 49: edr.internal.detectionengine.v1.ImportIocListResponse.summary:type_name -> edr.internal.detectionengine.v1.IocImportSummary
+	37,  // 50: edr.internal.detectionengine.v1.ImportIocListResponse.skipped_examples:type_name -> edr.internal.detectionengine.v1.IocFileError
+	39,  // 51: edr.internal.detectionengine.v1.IocImportSummary.skipped:type_name -> edr.internal.detectionengine.v1.IocSkipCount
+	65,  // 52: edr.internal.detectionengine.v1.ListIocListsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	42,  // 53: edr.internal.detectionengine.v1.ListIocListsResponse.lists:type_name -> edr.internal.detectionengine.v1.IocList
+	64,  // 54: edr.internal.detectionengine.v1.IocList.imported_at:type_name -> google.protobuf.Timestamp
+	65,  // 55: edr.internal.detectionengine.v1.ListIocEntriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	2,   // 56: edr.internal.detectionengine.v1.ListIocEntriesRequest.state:type_name -> edr.internal.detectionengine.v1.IocState
+	45,  // 57: edr.internal.detectionengine.v1.ListIocEntriesResponse.entries:type_name -> edr.internal.detectionengine.v1.IocEntry
+	64,  // 58: edr.internal.detectionengine.v1.IocEntry.expires_at:type_name -> google.protobuf.Timestamp
+	64,  // 59: edr.internal.detectionengine.v1.IocEntry.added_at:type_name -> google.protobuf.Timestamp
+	2,   // 60: edr.internal.detectionengine.v1.IocEntry.state:type_name -> edr.internal.detectionengine.v1.IocState
+	64,  // 61: edr.internal.detectionengine.v1.IocEntry.revoked_at:type_name -> google.protobuf.Timestamp
+	64,  // 62: edr.internal.detectionengine.v1.IocEntry.last_match_at:type_name -> google.protobuf.Timestamp
+	65,  // 63: edr.internal.detectionengine.v1.RevokeIocRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	65,  // 64: edr.internal.detectionengine.v1.ListIocExclusionsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	50,  // 65: edr.internal.detectionengine.v1.ListIocExclusionsResponse.exclusions:type_name -> edr.internal.detectionengine.v1.IocExclusion
+	64,  // 66: edr.internal.detectionengine.v1.IocExclusion.created_at:type_name -> google.protobuf.Timestamp
+	65,  // 67: edr.internal.detectionengine.v1.AddIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	50,  // 68: edr.internal.detectionengine.v1.AddIocExclusionResponse.exclusion:type_name -> edr.internal.detectionengine.v1.IocExclusion
+	65,  // 69: edr.internal.detectionengine.v1.RemoveIocExclusionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	65,  // 70: edr.internal.detectionengine.v1.DeleteIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	58,  // 71: edr.internal.detectionengine.v1.ApplySourceIocListRequest.header:type_name -> edr.internal.detectionengine.v1.SourceIocHeader
+	59,  // 72: edr.internal.detectionengine.v1.ApplySourceIocListRequest.chunk:type_name -> edr.internal.detectionengine.v1.SourceIocChunk
+	65,  // 73: edr.internal.detectionengine.v1.SourceIocHeader.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	60,  // 74: edr.internal.detectionengine.v1.SourceIocChunk.values:type_name -> edr.internal.detectionengine.v1.SourceIoc
+	64,  // 75: edr.internal.detectionengine.v1.SourceIoc.expires_at:type_name -> google.protobuf.Timestamp
+	64,  // 76: edr.internal.detectionengine.v1.SourceIoc.source_version:type_name -> google.protobuf.Timestamp
+	64,  // 77: edr.internal.detectionengine.v1.SourceIoc.live_version:type_name -> google.protobuf.Timestamp
+	65,  // 78: edr.internal.detectionengine.v1.DeleteSourceIocListRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	7,   // 79: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
+	9,   // 80: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
+	12,  // 81: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
+	14,  // 82: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
+	16,  // 83: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
+	19,  // 84: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
+	21,  // 85: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
+	23,  // 86: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
+	26,  // 87: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
+	29,  // 88: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
+	31,  // 89: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
+	33,  // 90: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
+	35,  // 91: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:input_type -> edr.internal.detectionengine.v1.ImportIocListRequest
+	40,  // 92: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:input_type -> edr.internal.detectionengine.v1.ListIocListsRequest
+	43,  // 93: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:input_type -> edr.internal.detectionengine.v1.ListIocEntriesRequest
+	46,  // 94: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:input_type -> edr.internal.detectionengine.v1.RevokeIocRequest
+	48,  // 95: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:input_type -> edr.internal.detectionengine.v1.ListIocExclusionsRequest
+	51,  // 96: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:input_type -> edr.internal.detectionengine.v1.AddIocExclusionRequest
+	53,  // 97: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:input_type -> edr.internal.detectionengine.v1.RemoveIocExclusionRequest
+	55,  // 98: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:input_type -> edr.internal.detectionengine.v1.DeleteIocListRequest
+	57,  // 99: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:input_type -> edr.internal.detectionengine.v1.ApplySourceIocListRequest
+	62,  // 100: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:input_type -> edr.internal.detectionengine.v1.DeleteSourceIocListRequest
+	8,   // 101: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
+	10,  // 102: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
+	13,  // 103: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
+	15,  // 104: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
+	17,  // 105: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
+	20,  // 106: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
+	22,  // 107: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
+	24,  // 108: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
+	27,  // 109: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
+	30,  // 110: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
+	32,  // 111: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
+	34,  // 112: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
+	36,  // 113: edr.internal.detectionengine.v1.DetectionEngineService.ImportIocList:output_type -> edr.internal.detectionengine.v1.ImportIocListResponse
+	41,  // 114: edr.internal.detectionengine.v1.DetectionEngineService.ListIocLists:output_type -> edr.internal.detectionengine.v1.ListIocListsResponse
+	44,  // 115: edr.internal.detectionengine.v1.DetectionEngineService.ListIocEntries:output_type -> edr.internal.detectionengine.v1.ListIocEntriesResponse
+	47,  // 116: edr.internal.detectionengine.v1.DetectionEngineService.RevokeIoc:output_type -> edr.internal.detectionengine.v1.RevokeIocResponse
+	49,  // 117: edr.internal.detectionengine.v1.DetectionEngineService.ListIocExclusions:output_type -> edr.internal.detectionengine.v1.ListIocExclusionsResponse
+	52,  // 118: edr.internal.detectionengine.v1.DetectionEngineService.AddIocExclusion:output_type -> edr.internal.detectionengine.v1.AddIocExclusionResponse
+	54,  // 119: edr.internal.detectionengine.v1.DetectionEngineService.RemoveIocExclusion:output_type -> edr.internal.detectionengine.v1.RemoveIocExclusionResponse
+	56,  // 120: edr.internal.detectionengine.v1.DetectionEngineService.DeleteIocList:output_type -> edr.internal.detectionengine.v1.DeleteIocListResponse
+	61,  // 121: edr.internal.detectionengine.v1.DetectionEngineService.ApplySourceIocList:output_type -> edr.internal.detectionengine.v1.ApplySourceIocListResponse
+	63,  // 122: edr.internal.detectionengine.v1.DetectionEngineService.DeleteSourceIocList:output_type -> edr.internal.detectionengine.v1.DeleteSourceIocListResponse
+	101, // [101:123] is the sub-list for method output_type
+	79,  // [79:101] is the sub-list for method input_type
+	79,  // [79:79] is the sub-list for extension type_name
+	79,  // [79:79] is the sub-list for extension extendee
+	0,   // [0:79] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_detectionengine_v1_detection_engine_proto_init() }
@@ -5142,13 +5360,13 @@ func file_edr_internal_detectionengine_v1_detection_engine_proto_init() {
 	if File_edr_internal_detectionengine_v1_detection_engine_proto != nil {
 		return
 	}
-	file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[22].OneofWrappers = []any{
+	file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[23].OneofWrappers = []any{
 		(*ListMatchesRequest_RuleId)(nil),
 		(*ListMatchesRequest_ScanId)(nil),
 		(*ListMatchesRequest_AlertId)(nil),
 		(*ListMatchesRequest_EventId)(nil),
 	}
-	file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[53].OneofWrappers = []any{
+	file_edr_internal_detectionengine_v1_detection_engine_proto_msgTypes[54].OneofWrappers = []any{
 		(*ApplySourceIocListRequest_Header)(nil),
 		(*ApplySourceIocListRequest_Chunk)(nil),
 	}
@@ -5158,7 +5376,7 @@ func file_edr_internal_detectionengine_v1_detection_engine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc), len(file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   60,
+			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

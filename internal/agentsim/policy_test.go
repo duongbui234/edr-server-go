@@ -492,9 +492,11 @@ func TestHoldRefusesPolicyWithoutScanner(t *testing.T) {
 func TestSessionCommandReportsPolicy(t *testing.T) {
 	content := scheduleContent(t, "12:30", weekdays)
 	for _, tt := range []struct {
-		name, commands, files string
-		supported             int // Số mục Agent khai trong Hello.
-	}{{"mặc định", "on", "on", 4}, {"Agent Đợt 2", "on", "off", 1}, {"Agent bản cũ", "off", "on", 0}} {
+		name, commands, files, upgrade, content string
+		supported                               int // Số mục Agent khai trong Hello.
+	}{{"mặc định", "on", "on", "true", "true", 6}, {"Agent chưa nạp bộ nhận diện", "on", "on", "true", "false", 5},
+		{"Agent chưa tự nâng cấp", "on", "on", "false", "false", 4}, {"Agent Đợt 2", "on", "off", "false", "false", 1},
+		{"Agent bản cũ", "off", "on", "true", "true", 0}} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newSessionGateway(t, nil)
 			hellos, reports := make(chan *uplinkv1.Hello, 1), make(chan *uplinkv1.PolicyReport, 1)
@@ -525,6 +527,8 @@ func TestSessionCommandReportsPolicy(t *testing.T) {
 			t.Setenv("EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET", "false")
 			t.Setenv("EDR_AGENT_SIM_COMMANDS", tt.commands)
 			t.Setenv("EDR_AGENT_SIM_FILES", tt.files)
+			t.Setenv("EDR_AGENT_SIM_SUPPORTS_UPGRADE", tt.upgrade)
+			t.Setenv("EDR_AGENT_SIM_SUPPORTS_CONTENT", tt.content)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -537,6 +541,7 @@ func TestSessionCommandReportsPolicy(t *testing.T) {
 			}()
 			go func() { done <- Main(ctx, []string{"session"}, stdout) }()
 			require.Len(t, receive(t, hellos).GetPolicySections(), tt.supported)
+			require.Equal(t, "program version=1.0.0 slot=a trial=false", receive(t, lines))
 			seen := []string{receive(t, lines)}
 			if tt.supported > 0 {
 				require.EqualValues(t, 7, receive(t, reports).GetUpdateSeq())

@@ -204,9 +204,11 @@ func TestLosingTheSendLockHandsOverToTheOtherInstance(t *testing.T) {
 			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
 			AND classid = x'4544524d'::int::oid AND objid = x'41494c01'::int::oid`)
 	}
-	// Bản đầu giãn việc giành lại rất dài, để bản kia chắc chắn được khoá.
+	// Bản đầu giãn việc giành lại rất dài, để bản kia chắc chắn được khoá. Nó cũng không tự thăm
+	// dò mà chỉ gửi khi được đánh thức: trong quãng đã mất khoá mà chưa biết, nó có thể giành lại
+	// đúng thư vừa được nhả rồi bỏ dở, và lượt như vậy 30 giây sau mới được trả về, quá waitLimit.
 	e.start(t, func(o *integrationservice.EmailSenderOptions) {
-		o.Ping, o.Recover = 100*time.Millisecond, time.Minute
+		o.Ping, o.Recover, o.Poll = 100*time.Millisecond, time.Minute, time.Minute
 	})
 	first := e.sender.Load()
 	eventually(t, func() bool { return lockHolders() == 1 }, "bản đầu giữ khoá")

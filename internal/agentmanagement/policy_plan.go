@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,13 +17,15 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
-// groupSections là các mục policy đặt theo nhóm. Ngoại lệ tệp không có ở đây: nó thuộc từng bản cài.
-var groupSections = append([]string{contract.PolicySectionScanSchedule}, listSections[:]...)
+// groupSections là các mục policy đặt theo nhóm, mục nào cũng kế thừa, ghi đè và khoá như nhau. Ngoại lệ tệp không có
+// ở đây: nó thuộc từng bản cài.
+var groupSections = append(append([]string{contract.PolicySectionScanSchedule}, listSections[:]...), contract.PolicySectionAgentVersion)
 
 // groupSetting là phần policy của riêng một nhóm, gồm mọi mục trong groupSections. Giá trị rỗng là kế thừa tất cả.
 type groupSetting struct {
 	scan  scanSetting            // Lịch quét.
 	lists [listCount]listSetting // Theo thứ tự listSections.
+	agent agentVersionSetting    // Phiên bản Agent đích (06.21 mục 4.1).
 }
 
 // isSet báo nhóm có giá trị riêng hoặc khoá riêng ở ít nhất một mục.
@@ -35,6 +38,9 @@ func (s groupSetting) isSetAt(section string) bool {
 	if i := slices.Index(listSections[:], section); i >= 0 {
 		return s.lists[i].isSet()
 	}
+	if section == contract.PolicySectionAgentVersion {
+		return s.agent.isSet()
+	}
 	return s.scan.isSet()
 }
 
@@ -42,6 +48,9 @@ func (s groupSetting) isSetAt(section string) bool {
 func (s groupSetting) isLockedAt(section string) bool {
 	if i := slices.Index(listSections[:], section); i >= 0 {
 		return s.lists[i].locked
+	}
+	if section == contract.PolicySectionAgentVersion {
+		return s.agent.locked
 	}
 	return s.scan.locked
 }
@@ -56,6 +65,9 @@ func (s groupSetting) equalAt(o groupSetting, section string) bool {
 	if i := slices.Index(listSections[:], section); i >= 0 {
 		return s.lists[i].equal(o.lists[i])
 	}
+	if section == contract.PolicySectionAgentVersion {
+		return s.agent == o.agent
+	}
 	return s.scan.equal(o.scan)
 }
 
@@ -63,6 +75,10 @@ func (s groupSetting) equalAt(o groupSetting, section string) bool {
 func (s *groupSetting) take(section string, to *groupSetting) {
 	if i := slices.Index(listSections[:], section); i >= 0 {
 		to.lists[i], s.lists[i] = s.lists[i], listSetting{}
+		return
+	}
+	if section == contract.PolicySectionAgentVersion {
+		to.agent, s.agent = s.agent, agentVersionSetting{}
 		return
 	}
 	to.scan, s.scan = s.scan, scanSetting{}
@@ -75,6 +91,10 @@ type policyEdit struct {
 	origin       string       // contract.PolicyOrigin*.
 	restoredFrom int32        // Phiên bản được quay về; 0 khi origin không phải restore.
 	cause        uuid.UUID    // Nhóm đang khoá; uuid.Nil khi không mất gì vì khoá.
+	// Yêu cầu nêu một số phiên bản làm đích của nhóm, kể cả khi trùng thiết đặt đang có. Điều kiện để xác nhận hạ, và để bản
+	// xem trước đếm Máy dù thiết đặt không đổi.
+	namesVersion      bool
+	confirmsDowngrade bool // Lần lưu này kèm xác nhận hạ; ghi vào cột downgrade_confirmed, chỉ để xem lại.
 }
 
 // policyLoss là một nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng ở một hay nhiều mục.
@@ -87,20 +107,21 @@ type policyLoss struct {
 
 // policyPlan là hậu quả đã tính của một thay đổi cây hoặc policy, chưa ghi gì.
 type policyPlan struct {
-	tree    groupTree                  // Cây sau thay đổi, đã bỏ phần các nhóm bị mất.
-	losses  []policyLoss               // Theo thứ tự ID.
-	digest  string                     // Dấu vân tay của losses; rỗng khi losses rỗng.
-	targets map[uuid.UUID]policyTarget // Policy đích mới của mọi nhóm ở mục lịch quét.
-	lists   *listMerger                // Policy đích mới của mọi nhóm ở hai danh sách.
-	over    map[uuid.UUID]bool         // Các nhóm vượt trần từ trước: policy đích của hai danh sách giữ bản cũ.
-	changed []uuid.UUID                // Các nhóm có nội dung policy đích đổi, theo thứ tự ID.
-	due     []dueSection               // Từng mục đổi của các nhóm trong changed.
+	tree     groupTree                     // Cây sau thay đổi, đã bỏ phần các nhóm bị mất.
+	losses   []policyLoss                  // Theo thứ tự ID.
+	digest   string                        // Dấu vân tay của losses; rỗng khi losses rỗng.
+	targets  map[uuid.UUID]policyTarget    // Policy đích mới của mọi nhóm ở mục lịch quét.
+	versions map[uuid.UUID]versionDecision // Phiên bản Agent đích mới của mọi nhóm.
+	lists    *listMerger                   // Policy đích mới của mọi nhóm ở hai danh sách.
+	over     map[uuid.UUID]bool            // Các nhóm vượt trần từ trước: policy đích của hai danh sách giữ bản cũ.
+	changed  []uuid.UUID                   // Các nhóm có nội dung gửi xuống Agent đổi, theo thứ tự ID.
+	due      []dueSection                  // Từng mục đổi của các nhóm trong changed, trừ phiên bản đích.
 }
 
-// dueSection là một mục mà Agent của một nhóm phải nhận bản mới.
+// dueSection là một mục mà Agent của một nhóm phải nhận bản mới và được tính vào trạng thái áp dụng.
 type dueSection struct {
 	group   uuid.UUID
-	section string // Một phần tử của groupSections.
+	section string // Lịch quét hoặc một phần tử của listSections. Phiên bản đích không tính trạng thái (06.21 mục 4.3).
 }
 
 // plan tính hậu quả sau khi bên gọi đã sửa cây trong bộ nhớ: nhóm nào mất giá trị vì vừa rơi vào dưới một nhóm khoá,
@@ -112,7 +133,7 @@ type dueSection struct {
 // Trả POLICY_TOO_MANY_ENTRIES hoặc POLICY_TOO_LARGE như overLimit, và lỗi khi không tuần tự hoá được nội dung.
 func (t groupTree) plan() (policyPlan, error) {
 	before := t.loaded()
-	out := policyPlan{tree: t, targets: make(map[uuid.UUID]policyTarget, len(t))}
+	out := policyPlan{tree: t, targets: make(map[uuid.UUID]policyTarget, len(t)), versions: make(map[uuid.UUID]versionDecision, len(t))}
 	ids := t.sortedIDs()
 	for _, id := range ids {
 		node := t[id]
@@ -146,6 +167,7 @@ func (t groupTree) plan() (policyPlan, error) {
 			return policyPlan{}, err
 		}
 		out.targets[id] = target
+		out.versions[id] = t.effectiveVersion(id)
 		if node.stale(target) {
 			out.due = append(out.due, dueSection{id, contract.PolicySectionScanSchedule})
 		}
@@ -160,7 +182,8 @@ func (t groupTree) plan() (policyPlan, error) {
 				}
 			}
 		}
-		if len(out.due) > had {
+		// Đổi phiên bản đích cũng phải báo Agent ngay, dù mục đó không nằm trong due.
+		if len(out.due) > had || out.versions[id].target != node.versionStored.target {
 			out.changed = append(out.changed, id)
 		}
 	}
@@ -181,6 +204,7 @@ func lossesDigest(losses []policyLoss) string {
 		for _, list := range loss.lost.lists {
 			_, _ = fmt.Fprintf(sum, " %q %t", list.entries, list.locked) // %q bọc nháy từng chuỗi nên hai danh sách khác nhau không ra cùng dòng.
 		}
+		_, _ = fmt.Fprintf(sum, " %q %t", loss.lost.agent.target, loss.lost.agent.locked)
 		_, _ = fmt.Fprintln(sum)
 	}
 	return hex.EncodeToString(sum.Sum(nil))
@@ -209,6 +233,9 @@ func (p policyPlan) impact(ctx context.Context, db treeReader) (*am.PolicyImpact
 		item := &am.PolicyLoss{GroupId: loss.group.String(), Name: loss.name}
 		if loss.lost.scan.isSet() {
 			item.ScanSchedule = settingProto(loss.lost.scan)
+		}
+		if loss.lost.agent.isSet() {
+			item.AgentVersion = loss.lost.agent.proto(false)
 		}
 		for i, list := range loss.lost.lists {
 			if list.isSet() {
@@ -258,9 +285,10 @@ type policyAuthor struct {
 //   - edits:      phiên bản mới do chính thao tác này tạo; thường có một, rỗng khi chỉ dời nhóm.
 //   - lossOrigin: contract.PolicyOriginParentLock hoặc PolicyOriginGroupMove, cho các nhóm mất giá trị.
 //   - by:         người thao tác.
+//   - jitter:     khoảng chờ ngẫu nhiên đưa xuống Agent cùng phiên bản đích.
 //
 // Cập nhật version trên cây trong bộ nhớ. Trả lỗi database; bên gọi rollback.
-func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, lossOrigin string, by policyAuthor) error {
+func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, lossOrigin string, by policyAuthor, jitter time.Duration) error {
 	for _, loss := range p.losses {
 		// own đã bỏ đúng các mục bị khoá; phiên bản mới chép nguyên các mục còn lại (LLD 9.4 mục 4.2).
 		edits = append(edits, policyEdit{group: loss.group, setting: p.tree[loss.group].own, origin: lossOrigin, cause: loss.cause})
@@ -268,7 +296,7 @@ func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, l
 	if err := p.tree.saveVersions(ctx, tx, edits, by); err != nil {
 		return err
 	}
-	return p.writeTargets(ctx, tx)
+	return p.writeTargets(ctx, tx, jitter)
 }
 
 // versionRow là một phiên bản trong tham số JSON của saveVersions. Tên trường là tên cột của câu SQL.
@@ -282,6 +310,10 @@ type versionRow struct {
 	RestoredFrom *int32        `json:"restored_from"`  // null khi không phải quay về.
 	CauseGroupID *uuid.UUID    `json:"cause_group_id"` // null khi không mất gì vì khoá.
 	Lists        []versionList `json:"lists"`          // Luôn đủ hai phần tử, kể cả khi trống.
+	AgentTarget  *string       `json:"agent_target"`   // Phiên bản đích: null là kế thừa, "keep" hoặc ba số.
+	AgentLocked  bool          `json:"agent_locked"`   // Khoá mục phiên bản đích.
+	// Lần lưu này kèm xác nhận hạ. Chỉ để xem lại, không bao giờ được dùng lại (06.21 Đ7).
+	AgentConfirmed bool `json:"agent_confirmed"`
 }
 
 // versionList là phần của một danh sách trong một phiên bản.
@@ -291,9 +323,9 @@ type versionList struct {
 	Locked  bool          `json:"locked"`
 }
 
-// saveVersions thêm một phiên bản cho mỗi nhóm trong edits rồi trỏ nhóm tới nó, cả policy_version lẫn list_version. Mọi
-// phiên bản có đủ hai dòng danh sách, để về sau phân biệt được "trống" với "bản cũ lưu, không biết danh sách" (LLD 9.4
-// mục 4.1).
+// saveVersions thêm một phiên bản cho mỗi nhóm trong edits rồi trỏ nhóm tới nó, cả policy_version, list_version lẫn
+// agent_version_rev. Mọi phiên bản có đủ hai dòng danh sách và một dòng phiên bản đích, để về sau phân biệt được "trống"
+// hay "kế thừa" với "bản cũ lưu, không biết" (LLD 9.4 mục 4.1, 06.21 mục 6.3).
 //
 // Cả danh sách đi trong một câu: khoá một mục ở nhóm gốc có thể làm gần 1.000 nhóm mất giá trị, và ghi từng nhóm từng
 // mất 3 giây khi máy nặng tải, trong khi yêu cầu của API Gateway chỉ có 5 giây.
@@ -322,6 +354,11 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 		if edit.cause != uuid.Nil {
 			row.CauseGroupID = &edit.cause
 		}
+		if target := edit.setting.agent.target; target != "" {
+			row.AgentTarget = &target
+		}
+		row.AgentLocked = edit.setting.agent.locked
+		row.AgentConfirmed = edit.confirmsDowngrade
 		for j, list := range edit.setting.lists {
 			row.Lists = append(row.Lists, versionList{Section: listSections[j], Entries: append([]policyEntry{}, list.entries...), Locked: list.locked})
 		}
@@ -335,7 +372,8 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 		WITH new AS (
 		  SELECT r.*, 1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id)) AS version
 		  FROM jsonb_to_recordset($1::jsonb) AS r(group_id uuid, scan_mode text, scan_days smallint[], scan_minute smallint, scan_locked boolean,
-		                                          origin text, restored_from integer, cause_group_id uuid, lists jsonb)
+		                                          origin text, restored_from integer, cause_group_id uuid, lists jsonb,
+		                                          agent_target text, agent_locked boolean, agent_confirmed boolean)
 		  JOIN agent_group g USING (group_id)
 		), policies AS (
 		  INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
@@ -345,8 +383,11 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 		  INSERT INTO agent_group_policy_list (group_id, version, section, entries, locked)
 		  SELECT new.group_id, new.version, l.section, l.entries, l.locked
 		  FROM new CROSS JOIN LATERAL jsonb_to_recordset(new.lists) AS l(section text, entries jsonb, locked boolean)
+		), agent_versions AS (
+		  INSERT INTO agent_group_policy_agent_version (group_id, version, target, locked, downgrade_confirmed)
+		  SELECT group_id, version, agent_target, agent_locked, agent_confirmed FROM new
 		)
-		UPDATE agent_group g SET policy_version = new.version, list_version = new.version
+		UPDATE agent_group g SET policy_version = new.version, list_version = new.version, agent_version_rev = new.version
 		FROM new WHERE g.group_id = new.group_id
 		RETURNING g.group_id, g.policy_version`, string(raw), by.id, by.name)
 	if err != nil {
@@ -370,9 +411,13 @@ func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyE
 }
 
 // writeTargets ghi policy đích của mọi mục khác với bản đang lưu, và thêm dòng còn thiếu. Cây đang đúng thì không ghi
-// gì. Trả lỗi database.
-func (p policyPlan) writeTargets(ctx context.Context, tx *sql.Tx) error {
+// gì. jitter là khoảng chờ ngẫu nhiên đang cấu hình: đổi nó thì lượt ghi kế tiếp ghi lại nội dung phiên bản đích của
+// mọi nhóm có đích. Trả lỗi database.
+func (p policyPlan) writeTargets(ctx context.Context, tx *sql.Tx, jitter time.Duration) error {
 	if err := p.writeSchedules(ctx, tx); err != nil {
+		return err
+	}
+	if err := p.writeVersions(ctx, tx, jitter); err != nil {
 		return err
 	}
 	return p.writeLists(ctx, tx)

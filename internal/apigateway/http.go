@@ -34,6 +34,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	integrationv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/integrationservice/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -50,10 +51,18 @@ type gateway struct {
 	emailAdmin integrationv1.EmailAdminServiceClient
 	// iocSources là phần nguồn IoC của cùng dịch vụ đó, vắng khi chưa cấu hình.
 	iocSources integrationv1.IocSourceServiceClient
+	// rulePackages là phần gói luật của Detection engine, vắng khi chưa cấu hình.
+	rulePackages dev1.RulePackageAdminServiceClient
+	// packages là Update Service (kho gói cập nhật), vắng khi chưa cấu hình.
+	packages updatev1.PackageAdminServiceClient
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
 	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
 	policies am.AgentPolicyServiceClient
+	// upgrades là đường phiên bản Agent của Agent Management (06.21 mục 12.3), vắng khi chưa gắn.
+	upgrades am.AgentUpgradeServiceClient
+	// contents là đường phát hành bộ nhận diện mã độc của Agent Management (06.20 mục 25.3), vắng khi chưa gắn.
+	contents am.AgentContentServiceClient
 	// quarantine là đường tệp cách ly và ngoại lệ tệp của Agent Management, vắng khi chưa gắn.
 	quarantine am.AgentQuarantineServiceClient
 	// lifecycle là đường huỷ đăng ký, mã gỡ và cấp lại bí mật của Agent Management, vắng khi chưa gắn.
@@ -78,6 +87,9 @@ type gateway struct {
 
 	// stixUpload bật khi một yêu cầu đang giữ thân tệp STIX (tối đa 16 MiB); lượt khác nhận 429.
 	stixUpload atomic.Bool
+
+	// packagePart bật khi một yêu cầu đang giữ một phần của gói cập nhật (tối đa 4 MiB); phần khác nhận 429.
+	packagePart atomic.Bool
 }
 
 const (
@@ -153,6 +165,9 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerEmailIntegration()
 	g.registerIocSources()
 	g.registerEmailHistory()
+	g.registerPackages()
+	g.registerContentRollout()
+	g.registerRulePackages()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

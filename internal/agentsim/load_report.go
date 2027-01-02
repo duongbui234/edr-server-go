@@ -169,6 +169,10 @@ type loadReportInput struct {
 	detection detectionInput
 	// policy: changes.tsv và policies.csv, chỉ đọc ở bài policy.
 	policy policyInput
+	// download: downloads.csv và gateway-downloads.tsv, chỉ có ở bài download.
+	download downloadInput
+	// rollout: content.csv, content-rollout.tsv và gateway-downloads.tsv, chỉ có ở bài content.
+	rollout rolloutInput
 }
 
 // reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
@@ -184,11 +188,13 @@ type loadWindow struct {
 	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string // Tên bài: steady, network, clickhouse, detection hoặc policy.
+	test       string // Tên bài: steady, network, clickhouse, detection, policy, download hoặc content.
 }
 
 // steadyLoad cho biết bài phát tải đều suốt, không có sự cố: các bài steady,
-// detection và policy, cùng chịu ngưỡng Ack, tra cứu và trang của Q31–Q32.
+// detection và policy, cùng chịu ngưỡng Ack, tra cứu và trang của Q31–Q32. Bài
+// download không ở đây: Q35 so Ack lúc tải gói với lúc tải đều trong cùng lượt,
+// không so với một số cố định.
 func (w loadWindow) steadyLoad() bool {
 	return w.test == "steady" || w.test == testDetection || w.test == testPolicy
 }
@@ -240,8 +246,8 @@ const (
 // meta.env, mỗi tiến trình tải một thư mục con có agents.csv, acks.csv,
 // samples.csv, pages.csv; store.tsv, stats.tsv, host.tsv, disk.tsv,
 // parts.tsv, api-check.tsv; bài detection thêm lag.tsv, matches.tsv,
-// detection-metrics.txt; bài policy thêm changes.tsv và policies.csv), tính số đo và các phép kiểm, rồi ghi report.md vào
-// dir.
+// detection-metrics.txt; bài policy thêm changes.tsv và policies.csv; bài download thêm downloads.csv và
+// gateway-downloads.tsv), tính số đo và các phép kiểm, rồi ghi report.md vào dir.
 //
 // Percentile theo hạng gần nhất: sắp tăng dần, lấy phần tử thứ ⌈p·n⌉. Mẫu
 // không tra được và trang lỗi tính là chậm vô hạn, không bị bỏ ra.
@@ -334,6 +340,16 @@ func readLoadReport(dir string) (loadReportInput, error) {
 			return in, err
 		}
 	}
+	if in.meta["TEST"] == testDownload {
+		if err := readTable(filepath.Join(dir, "gateway-downloads.tsv"), '\t', 4, false, in.addGatewayDownloads); err != nil {
+			return in, err
+		}
+	}
+	if in.meta["TEST"] == testContent {
+		if err := readRollout(dir, &in); err != nil {
+			return in, err
+		}
+	}
 	return in, nil
 }
 
@@ -389,8 +405,8 @@ func fmtBytes(v float64) string {
 	return fmt.Sprintf("%.1f MiB", v/(1<<20))
 }
 
-// readRun đọc năm tệp CSV của một tiến trình tải: agents.csv, acks.csv,
-// samples.csv, policies.csv và pages.csv, cột theo thứ tự writeLoadFiles (load.go) ghi.
+// readRun đọc sáu tệp CSV của một tiến trình tải: agents.csv, acks.csv,
+// samples.csv, policies.csv, downloads.csv và pages.csv, cột theo thứ tự writeLoadFiles (load.go) ghi.
 //
 // Tham số:
 //   - dir: thư mục con của tiến trình.
@@ -469,6 +485,9 @@ func (in *loadReportInput) readRun(dir, run string) error {
 		return err
 	}
 	if err := readTable(filepath.Join(dir, "policies.csv"), ',', 6, true, in.addPolicyApply); err != nil {
+		return err
+	}
+	if err := readTable(filepath.Join(dir, "downloads.csv"), ',', 9, true, in.addDownload); err != nil {
 		return err
 	}
 	return readTable(filepath.Join(dir, "pages.csv"), ',', 4, true, func(f []string) error {
@@ -713,6 +732,10 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		title = "Thử tải phát hiện (Phase 3)"
 	case testPolicy:
 		title = "Thử tải đổi policy (Phase 4)"
+	case testDownload:
+		title = "Thử tải cả nhóm cùng tải gói (Phase 6)"
+	case testContent:
+		title = "Thử tải phát hành bộ nhận diện (Phase 6)"
 	}
 	fmt.Fprintf(&b, "# %s: %s\n\n", title, w.test)
 	fmt.Fprintf(&b, "Commit `%s`, project `%s`. Bắt đầu %s UTC, phát %s, %s Agent × %s sự kiện/giây.",
@@ -910,12 +933,16 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	}
 	add(checkNameAPI, strings.Join(apiParts, "; "), apiOK)
 
-	var special string // Phần báo cáo riêng của bài detection và policy; rỗng ở bài khác.
+	var special string // Phần báo cáo riêng của bài detection, policy và download; rỗng ở bài khác.
 	switch w.test {
 	case testDetection:
 		special = analyzeDetection(in, w, add)
 	case testPolicy:
 		special = analyzePolicy(in, w, add)
+	case testDownload:
+		special = analyzeDownload(in, w, add)
+	case testContent:
+		special = analyzeRollout(in, w, add)
 	}
 
 	var catchUp catchUpResult

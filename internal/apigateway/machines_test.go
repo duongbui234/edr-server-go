@@ -86,6 +86,134 @@ func TestListMachinesPolicyFilterAndFields(t *testing.T) {
 	require.Nil(t, client.list, "yêu cầu sai không tới Agent Management")
 }
 
+// TestMachineUpgradeFieldsAndFilter kiểm phần nâng cấp của danh sách và chi tiết Máy (06.21 mục 12.4): đủ mọi trường, vắng
+// thì null, và bộ lọc tới Agent Management nguyên vẹn.
+func TestMachineUpgradeFieldsAndFilter(t *testing.T) {
+	changed := timestamppb.New(time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC))
+	for _, tt := range []struct {
+		name    string
+		upgrade *am.MachineUpgrade
+		want    string
+	}{
+		{"lỗi kèm lời của Agent", &am.MachineUpgrade{State: "failed", Target: "1.1.0", Reason: "storage", Detail: "<b>đĩa đầy</b>", ChangedAt: changed, Retryable: true},
+			`{"state":"failed","target":"1.1.0","reason":"storage","detail":"<b>đĩa đầy</b>","blocked":null,"changed_at":"2026-12-30T09:15:00Z","retryable":true,"downgrade_confirmed_at":null}`},
+		{"đang chờ vì gói không còn", &am.MachineUpgrade{State: "waiting", Target: "1.1.0", Blocked: "package_missing"},
+			`{"state":"waiting","target":"1.1.0","reason":null,"detail":null,"blocked":"package_missing","changed_at":null,"retryable":false,"downgrade_confirmed_at":null}`},
+		{"cao hơn đích, đã xác nhận hạ", &am.MachineUpgrade{State: "higher", Target: "1.0.0", DowngradeConfirmedAt: changed},
+			`{"state":"higher","target":"1.0.0","reason":null,"detail":null,"blocked":null,"changed_at":null,"retryable":false,"downgrade_confirmed_at":"2026-12-30T09:15:00Z"}`},
+		{"nhóm không có đích", nil, `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			machine := &am.Machine{MachineId: sampleMachineID, Upgrade: tt.upgrade}
+			client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{machine}}, machine: &am.GetMachineResponse{Machine: machine}}
+			get := alertGateway(t, "machines.read", nil, client)
+
+			w := get("/api/v1/machines?upgrade_state=failed")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, "failed", client.list.GetUpgradeState())
+			var page struct {
+				Items []struct {
+					Upgrade json.RawMessage `json:"upgrade"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.JSONEq(t, tt.want, string(page.Items[0].Upgrade))
+
+			w = get("/api/v1/machines/" + sampleMachineID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var detail struct {
+				Upgrade json.RawMessage `json:"upgrade"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+			require.JSONEq(t, tt.want, string(detail.Upgrade))
+		})
+	}
+}
+
+// TestMachineContentFieldsAndFilter kiểm bộ nhận diện ở danh sách và chi tiết Máy (06.20 mục 25.3, 28): đủ mọi trường, vắng thì
+// null, và bộ lọc tới Agent Management nguyên vẹn.
+func TestMachineContentFieldsAndFilter(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		content *am.MachineContent
+		want    string
+	}{
+		{"không nạp được bản mới", &am.MachineContent{Version: "1.0.0", State: "failed", Expected: "2.0.0", Failure: "engine", Detail: "<b>tệp hỏng</b>",
+			Overdue: true, InTrial: true, ReportedAt: timestamppb.New(time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC))},
+			`{"version":"1.0.0","state":"failed","expected":"2.0.0","failure":"engine","detail":"<b>tệp hỏng</b>","overdue":true,"in_trial":true,"reported_at":"2026-12-30T09:15:00Z"}`},
+		{"chưa phát hành bản nào", &am.MachineContent{State: "none"},
+			`{"version":null,"state":"none","expected":null,"failure":null,"detail":null,"overdue":false,"in_trial":false,"reported_at":null}`},
+		{"Agent Management bản cũ", nil, `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			machine := &am.Machine{MachineId: sampleMachineID, Content: tt.content}
+			client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{machine}}, machine: &am.GetMachineResponse{Machine: machine}}
+			get := alertGateway(t, "machines.read", nil, client)
+
+			w := get("/api/v1/machines?content_state=behind")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, "behind", client.list.GetContentState())
+			var page struct {
+				Items []struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.JSONEq(t, tt.want, string(page.Items[0].Content))
+
+			w = get("/api/v1/machines/" + sampleMachineID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var detail struct {
+				Content json.RawMessage `json:"content"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+			require.JSONEq(t, tt.want, string(detail.Content))
+		})
+	}
+}
+
+// TestMachineProtectionFieldsAndFilter kiểm phần lớp bảo vệ của danh sách và chi tiết Máy (LLD 9.4 mục 21.2): trường vắng
+// thì null, Máy chỉ còn lịch sử thì cả khối null, lời của Agent giữ nguyên chữ, và bộ lọc tới Agent Management nguyên vẹn.
+func TestMachineProtectionFieldsAndFilter(t *testing.T) {
+	at := timestamppb.New(time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC))
+	for _, tt := range []struct {
+		name       string
+		protection *am.MachineProtection
+		want       string
+	}{
+		{"bị tắt kèm lời của Agent", &am.MachineProtection{State: "off", Reason: "turned_off", Detail: "<b>tắt</b>", Since: at, ReportedAt: at, LastState: "off"},
+			`{"state":"off","reason":"turned_off","detail":"<b>tắt</b>","since":"2026-12-30T09:15:00Z","reported_at":"2026-12-30T09:15:00Z","last_state":"off"}`},
+		{"chưa từng báo", &am.MachineProtection{State: "unknown"},
+			`{"state":"unknown","reason":null,"detail":null,"since":null,"reported_at":null,"last_state":null}`},
+		{"chỉ còn lịch sử", nil, `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			machine := &am.Machine{MachineId: sampleMachineID, Protection: tt.protection}
+			client := &machineClient{page: &am.ListMachinesResponse{Items: []*am.Machine{machine}}, machine: &am.GetMachineResponse{Machine: machine}}
+			get := alertGateway(t, "machines.read", nil, client)
+
+			w := get("/api/v1/machines?protection_state=not_on")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, "not_on", client.list.GetProtectionState())
+			var page struct {
+				Items []struct {
+					Protection json.RawMessage `json:"protection"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.JSONEq(t, tt.want, string(page.Items[0].Protection))
+
+			w = get("/api/v1/machines/" + sampleMachineID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var detail struct {
+				Protection json.RawMessage `json:"protection"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+			require.JSONEq(t, tt.want, string(detail.Protection))
+		})
+	}
+}
+
 // TestGetMachinePolicySections kiểm phần policy của chi tiết Máy: lỗi kèm lý do, mục chưa có báo cáo, và Máy
 // chỉ còn lịch sử có mảng rỗng chứ không phải null.
 func TestGetMachinePolicySections(t *testing.T) {

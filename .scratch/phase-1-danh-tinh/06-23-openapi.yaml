@@ -647,25 +647,49 @@ paths:
   /rules:
     get:
       summary: Danh sách luật phát hiện kèm tình trạng chạy
-      description: Mọi luật chưa xoá, sắp theo tên, không phân trang và không nhận tham số nào. Luật chạy trên mọi
-        nhóm máy nên không lọc theo phạm vi nhóm.
+      description: Một trang 100 luật chưa xoá, luật đang lỗi và chậm lịch đứng đầu rồi theo tên. Luật chạy trên mọi
+        nhóm máy nên không lọc theo phạm vi nhóm. Tham số lạ hay viết hai lần bị từ chối; giá trị rỗng là không lọc.
       operationId: listRules
       x-internal-rpc: ListRules
       x-edr-action: rules.read
       x-edr-activity: none
+      parameters:
+      - name: package
+        in: query
+        description: Chỉ luật của gói này, kể cả gói đã gỡ.
+        schema: {type: string}
+      - name: name
+        in: query
+        description: Đoạn chữ có trong tên luật, không phân biệt hoa thường.
+        schema: {type: string, maxLength: 200}
+      - name: dropped_drafts
+        in: query
+        description: true là liệt kê cả luật Nháp không còn trong gói. Lọc theo gói thì luôn liệt kê.
+        schema: {type: string, enum: ['true', 'false']}
+      - name: page_token
+        in: query
+        description: next_page_token của trang trước; vắng là trang đầu.
+        schema: {type: string, maxLength: 4096}
       responses:
         '200':
-          description: Mọi luật.
+          description: Một trang luật cùng số đếm của cả bộ lọc.
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, next_page_token, total, failing, behind, package_names, dropped_drafts]
                 properties:
                   items:
                     type: array
+                    maxItems: 100
                     items:
                       $ref: '#/components/schemas/Rule'
+                  next_page_token: {type: string, description: Rỗng ở trang cuối.}
+                  total: {type: integer, minimum: 0}
+                  failing: {type: integer, minimum: 0, description: Số luật đang lỗi trong bộ lọc.}
+                  behind: {type: integer, minimum: 0, description: Số luật chậm lịch trong bộ lọc.}
+                  package_names: {type: array, items: {type: string}, description: Mọi tên gói đang có luật.}
+                  dropped_drafts: {type: integer, minimum: 0, description: Số luật Nháp không còn trong gói đang bị ẩn.}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -743,6 +767,8 @@ paths:
                             version: {type: integer, minimum: 1}
                             created_by: {type: string, description: user_id, hoặc system.}
                             created_at: {type: string, format: date-time}
+                            package_version: {type: string, description: Phiên bản gói đem nội dung này tới; vắng với bản
+                                không đến từ gói.}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1917,7 +1943,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: GROUP_CHANGED; GROUP_ROOT_FIXED; GROUP_NOT_EMPTY kèm ba con số của những gì còn lại.
+          description: GROUP_CHANGED; GROUP_ROOT_FIXED; GROUP_NOT_EMPTY kèm ba con số của những gì còn lại; TRIAL_GROUP_IN_USE khi nhóm đang là nhóm thử bộ nhận diện.
           content:
             application/json:
               schema:
@@ -1992,6 +2018,21 @@ paths:
                   description: Như scan_exclusions.
                   allOf:
                   - $ref: '#/components/schemas/PolicyList'
+                agent_version:
+                  description: Phiên bản Agent đích (06.21 mục 6.1). Vắng cả mục là giữ nguyên; null là yêu cầu sai.
+                  allOf:
+                  - $ref: '#/components/schemas/AgentVersionSetting'
+                confirm_downgrade:
+                  type: boolean
+                  default: false
+                  description: Xác nhận hạ về đúng phiên bản ở agent_version, cho mọi nhóm lấy đích từ nhóm này (06.21 mục 6.1). Gửi được cả
+                    khi đích không đổi.
+                confirm_downgrade_machines:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: impact.upgrade.machines mà người dùng đã thấy ở bản xem trước. Chỉ xét ở lần lưu thật có
+                    confirm_downgrade; tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED.
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -1999,7 +2040,7 @@ paths:
       responses:
         '200':
           description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
-            trả 200, version giữ nguyên.
+            trả 200, version giữ nguyên, trừ khi có confirm_downgrade, vì lần xác nhận luôn thành một phiên bản mới.
           content:
             application/json:
               schema:
@@ -2010,7 +2051,8 @@ paths:
                   impact:
                     $ref: '#/components/schemas/PolicyImpact'
         '400':
-          description: INVALID_REQUEST, hoặc POLICY_ENTRY_INVALID kèm các mục sai. Policy giữ nguyên.
+          description: INVALID_REQUEST, hoặc POLICY_ENTRY_INVALID kèm các mục sai, hoặc CONFIRM_DOWNGRADE_NOT_ALLOWED khi
+            confirm_downgrade không đi với một phiên bản ở agent_version. Policy giữ nguyên.
           content:
             application/json:
               schema:
@@ -2030,7 +2072,9 @@ paths:
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
-            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng;
+            DOWNGRADE_COUNT_CHANGED khi nhóm đã có thêm Máy so với lúc người dùng xem.
           content:
             application/json:
               schema:
@@ -2105,7 +2149,7 @@ paths:
                 - $ref: '#/components/schemas/PolicyVersion'
                 - type: object
                   required: [scan_schedule, previous_scan_schedule, scan_exclusions, app_blocks, previous_scan_exclusions,
-                    previous_app_blocks]
+                    previous_app_blocks, agent_version, previous_agent_version]
                   properties:
                     scan_schedule:
                       $ref: '#/components/schemas/ScanScheduleSetting'
@@ -2127,6 +2171,16 @@ paths:
                       description: Như previous_scan_exclusions.
                       oneOf:
                       - $ref: '#/components/schemas/PolicyList'
+                      - type: 'null'
+                    agent_version:
+                      description: null khi phiên bản do Agent Management bản cũ lưu.
+                      oneOf:
+                      - $ref: '#/components/schemas/AgentVersionSetting'
+                      - type: 'null'
+                    previous_agent_version:
+                      description: Của phiên bản gần nhất trước đó có mục này; null khi không có.
+                      oneOf:
+                      - $ref: '#/components/schemas/AgentVersionSetting'
                       - type: 'null'
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -2167,6 +2221,22 @@ paths:
               additionalProperties: false
               properties:
                 expected_version: {type: integer, minimum: 1, description: Phiên bản đang xem.}
+                includes_agent_version:
+                  type: boolean
+                  default: false
+                  description: Bên gọi đã cho người dùng xem phiên bản Agent đích của bản này. false thì giữ nguyên đích đang đặt
+                    (06.21 mục 6.3).
+                confirm_downgrade:
+                  type: boolean
+                  default: false
+                  description: Xác nhận hạ về phiên bản đích của bản được chép. Chỉ đi cùng includes_agent_version và một bản đặt số phiên
+                    bản; xác nhận cũ ghi ở bản đó không được mang theo (06.21 mục 6.3).
+                confirm_downgrade_machines:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: impact.upgrade.machines mà người dùng đã thấy ở bản xem trước. Chỉ xét ở lần lưu thật có
+                    confirm_downgrade; tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED.
                 dry_run:
                   $ref: '#/components/schemas/DryRun'
                 confirmed_losses:
@@ -2174,7 +2244,7 @@ paths:
       responses:
         '200':
           description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
-            trả 200, version giữ nguyên.
+            trả 200, version giữ nguyên, trừ khi có confirm_downgrade, vì lần xác nhận luôn thành một phiên bản mới.
           content:
             application/json:
               schema:
@@ -2185,7 +2255,12 @@ paths:
                   impact:
                     $ref: '#/components/schemas/PolicyImpact'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: INVALID_REQUEST, hoặc CONFIRM_DOWNGRADE_NOT_ALLOWED khi confirm_downgrade đi với một bản không đặt số
+            phiên bản, hoặc thiếu includes_agent_version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2199,7 +2274,9 @@ paths:
         '409':
           description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
             POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận;
-            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB.
+            POLICY_TOO_MANY_ENTRIES kèm các nhóm quá 500 mục; POLICY_TOO_LARGE khi nội dung gửi xuống của cả cây quá 32 MiB;
+            AGENT_VERSION_UNAVAILABLE khi phiên bản đích mới không còn trong kho gói; AGENT_VERSION_HALTED khi nó đang ngừng;
+            DOWNGRADE_COUNT_CHANGED khi nhóm đã có thêm Máy so với lúc người dùng xem.
           content:
             application/json:
               schema:
@@ -2231,6 +2308,15 @@ paths:
         in: query
         description: Chỉ Máy online quá 5 phút mà chưa áp policy mới. Thiếu là không lọc.
         schema: {type: boolean, enum: [true]}
+      - name: upgrade_state
+        in: query
+        description: Lọc theo trạng thái nâng cấp Agent (06.21 mục 5.2). Phase 6. Giá trị lạ là 400.
+        schema:
+          $ref: '#/components/schemas/UpgradeState'
+      - name: protection_state
+        in: query
+        description: Lọc theo lớp bảo vệ (LLD 9.4 mục 24). not_on là tắt hoặc lỗi. Phase 6. Giá trị lạ là 400.
+        schema: {type: string, enum: [on, off, error, unknown, not_on]}
       - name: lifecycle
         in: query
         description: Thiếu là mọi Máy còn Agent hiện hành. ended là Máy chỉ còn bản cài đã huỷ đăng ký hoặc đã gỡ; unenrolled và
@@ -2238,8 +2324,8 @@ paths:
         schema: {type: string, enum: [active, lost, ended, unenrolled, uninstalled]}
       responses:
         '200':
-          description: MachinePage. Mỗi phần tử của items có thêm policy_state và policy_slow. Máy đã kết thúc có agent_id,
-            connection và policy_state là null, và lifecycle của bản cài mới nhất.
+          description: MachinePage. Mỗi phần tử của items có thêm policy_state, policy_slow, upgrade và protection. Máy đã kết thúc
+            có agent_id, connection, policy_state, upgrade và protection là null, và lifecycle của bản cài mới nhất.
           content:
             application/json:
               schema:
@@ -2250,7 +2336,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [agent_id, connection, lifecycle, policy_state, policy_slow]
+                      required: [agent_id, connection, lifecycle, policy_state, policy_slow, upgrade, protection]
                       properties:
                         agent_id: {type: [string, 'null'], format: uuid, description: null khi Máy đã kết thúc.}
                         connection:
@@ -2264,6 +2350,10 @@ paths:
                           - $ref: '#/components/schemas/PolicyState'
                           - type: 'null'
                         policy_slow: {type: boolean, description: 'Đã nằm trong pending.'}
+                        upgrade:
+                          $ref: '#/components/schemas/NullableMachineUpgrade'
+                        protection:
+                          $ref: '#/components/schemas/NullableMachineProtection'
                   next_cursor: {type: [string, 'null'], description: Gắn với đúng bộ lọc.}
                   groups:
                     type: array
@@ -2351,8 +2441,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [policy, supports_scan, last_scan, lifecycle, installations]
+                required: [policy, supports_scan, last_scan, lifecycle, installations, upgrade, protection]
                 properties:
+                  upgrade:
+                    $ref: '#/components/schemas/NullableMachineUpgrade'
+                  protection:
+                    $ref: '#/components/schemas/NullableMachineProtection'
                   lifecycle:
                     type: [string, 'null']
                     enum: [active, lost, replaced, unenrolled, uninstalled, null]
@@ -2460,6 +2554,56 @@ paths:
                 - $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/LifecycleUnavailable'
+  /machines/{machine_id}/agents/{agent_id}/retry-upgrade:
+    post:
+      summary: Thử lại việc nâng cấp Agent trên một Máy
+      description: Phase 6. 06.21 mục 9.4, 12.4. Chỉ Máy này tải lại; dùng được cả khi server đang ngừng phiên bản đó.
+      operationId: retryUpgrade
+      x-internal-rpc: RetryUpgrade
+      x-edr-action: agents.retry_upgrade
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/MachinePathID'
+      - $ref: '#/components/parameters/InstallationPathID'
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              additionalProperties: false
+              properties:
+                version: {type: string, description: Phiên bản Agent đích đang hiện ở trang Máy.}
+      responses:
+        '204':
+          description: Đã ghi lần thử lại. Máy về Đang chờ và tự tải theo giờ của nó.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có cặp Máy và bản cài này, bản cài đã kết thúc, hoặc Máy ở ngoài phạm vi nhóm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            UPGRADE_NOT_FAILED khi Máy không lỗi ở phiên bản này, hoặc phiên bản này không còn là đích;
+            AGENT_VERSION_UNAVAILABLE khi gói không còn trong kho.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /machines/{machine_id}/agents/{agent_id}/uninstall-codes:
     post:
       summary: Lấy một mã gỡ
@@ -3556,6 +3700,906 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/EmailUnavailable'
+  /agent-versions:
+    get:
+      summary: Các phiên bản Agent chọn được làm đích và các phiên bản đang ngừng, cao nhất trước
+      description: 06.21 mục 12.4.
+      operationId: listAgentVersions
+      x-internal-rpc: ListAgentVersions
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Cả ba vai trò. Không nhận tham số nào.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  lock:
+                    description: Phase 6, 06.21 mục 10.1. Chỉ có khi việc nâng cấp đang khoá sau khôi phục database.
+                    $ref: '#/components/schemas/AgentUpgradeLock'
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, available, groups, counts, recent_failed, recent_tried, halt, resumed_at, resumed_by_name]
+                      properties:
+                        version: {type: string, description: Ba số.}
+                        available: {type: boolean, description: 'Còn trong danh mục, tức chọn làm đích được.'}
+                        groups: {type: integer, minimum: 0, description: Số nhóm trong phạm vi đang lấy phiên bản này làm đích.}
+                        counts:
+                          description: Máy trong phạm vi có đích là phiên bản này, theo trạng thái; null khi không Máy nào.
+                          oneOf:
+                          - $ref: '#/components/schemas/UpgradeCounts'
+                          - type: 'null'
+                        recent_failed: {type: integer, minimum: 0, description: 'Số lỗi trong 24 giờ mà bộ đếm tự ngừng đang thấy, trên mọi nhóm.'}
+                        recent_tried: {type: integer, minimum: 0, description: 'Số Máy đã có kết quả trong 24 giờ, trên mọi nhóm.'}
+                        resumed_at: {type: [string, 'null'], format: date-time, description: Lần cho chạy tiếp gần nhất.}
+                        resumed_by_name: {type: [string, 'null'], description: Người cho chạy tiếp lần đó.}
+                        halt:
+                          description: Lần ngừng đang mở; null khi không đang ngừng.
+                          oneOf:
+                          - type: object
+                            required: [halt_id, halted_at, failed, tried]
+                            properties:
+                              halt_id: {type: string, format: uuid}
+                              halted_at: {type: string, format: date-time}
+                              failed: {type: integer, minimum: 0}
+                              tried: {type: integer, minimum: 0}
+                          - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-versions/{version}/failures:
+    get:
+      summary: Các Máy đang lỗi ở một phiên bản Agent
+      description: Phase 6. 06.21 mục 12.4, 13. Mới nhất trước. Tên Máy chỉ trong phạm vi nhóm; ngoài phạm vi chỉ có số.
+      operationId: listVersionFailures
+      x-internal-rpc: ListVersionFailures
+      x-edr-action: packages.read
+      x-edr-activity: none
+      security:
+      - UserSession: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        description: Phiên bản Agent, ba số.
+        schema: {type: string}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Cả ba vai trò.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, outside_scope]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [machine_id, agent_id, hostname, group, from_version, reason, detail, failed_at, retryable]
+                      properties:
+                        machine_id: {type: string, format: uuid}
+                        agent_id: {type: string, format: uuid}
+                        hostname: {type: string}
+                        group:
+                          $ref: '#/components/schemas/GroupRef'
+                        from_version: {type: [string, 'null'], description: null khi không biết.}
+                        reason: {type: string, description: Mã lý do ở 06.21 mục 7.2.}
+                        detail: {type: [string, 'null'], description: Lời của Agent.}
+                        failed_at: {type: string, format: date-time}
+                        retryable: {type: boolean, description: Nút Thử lại dùng được.}
+                  next_cursor: {type: [string, 'null']}
+                  outside_scope: {type: integer, minimum: 0, description: Số Máy lỗi ngoài phạm vi của người xem.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-versions/{version}/resume:
+    post:
+      summary: Cho một phiên bản đang ngừng chạy tiếp
+      description: Phase 6. 06.21 mục 9.3, 12.4. Đếm lại từ đầu; Máy đã lỗi không tự thử lại.
+      operationId: resumeAgentVersion
+      x-internal-rpc: ResumeAgentVersion
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        description: Phiên bản Agent, ba số.
+        schema: {type: string}
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [halt_id]
+              additionalProperties: false
+              properties:
+                halt_id: {type: string, format: uuid, description: Lần ngừng người bấm đang thấy trên trang.}
+      responses:
+        '204':
+          description: Đã cho chạy tiếp.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: VERSION_NOT_HALTED. Lần ngừng đó không còn mở; đọc lại rồi xem.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-upgrades/unlock:
+    post:
+      summary: Mở khoá nâng cấp Agent sau khi khôi phục database
+      description: >-
+        Phase 6. 06.21 mục 10.1, 12.4. Gửi lại lock_id và targets_digest đã đọc ở GET /agent-versions, để không mở một bộ
+        đích chưa ai xem.
+      operationId: unlockAgentUpgrades
+      x-internal-rpc: UnlockAgentUpgrades
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 4 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lock_id, targets_digest]
+              additionalProperties: false
+              properties:
+                lock_id: {type: string, format: uuid}
+                targets_digest: {type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 của bộ đích, viết bằng hex.}
+      responses:
+        '204':
+          description: Đã mở khoá.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            UPGRADES_NOT_LOCKED khi khoá đó đã mở hoặc đã được thay; UPGRADE_TARGETS_CHANGED khi đích, xác nhận hạ hay việc
+            ngừng đã khác với lúc xem.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /packages:
+    get:
+      summary: Kho gói cập nhật
+      description: Khuôn theo 06.20 mục 9.5.
+      operationId: listPackages
+      x-internal-rpc: ListPackages
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Gói trong kho, khoá đang tin và chỗ trống.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /content-rollout/trial:
+    put:
+      summary: Chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 27.1. Bản đang thử giữ nguyên nhóm và số giờ lúc bấm. Cần phạm vi toàn bộ nhóm, Agent
+        Management kiểm.
+      operationId: setContentTrial
+      x-internal-rpc: SetContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, hours, revision]
+              additionalProperties: false
+              properties:
+                group_id: {type: string, description: 'UUID của nhóm thử, gồm cả nhóm con; chuỗi rỗng là không thử. Không được là nhóm gốc.'}
+                hours: {type: integer, minimum: 1, maximum: 72}
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: ROLLOUT_CHANGED. Tình hình đã đổi từ lúc trang tải.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/continue:
+    post:
+      summary: Cho bản đang thử bị giữ lại đi tiếp
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 26.5. Ba số là thứ người bấm đang thấy; tình hình xấu hơn thì trả ROLLOUT_CHANGED. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: continueContentTrial
+      x-internal-rpc: ContinueContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id của bản đang thử.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, failures_seen, files_seen, lost_seen]
+              additionalProperties: false
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                failures_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_failures đang hiện.}
+                files_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_files đang hiện.}
+                lost_seen: {type: integer, minimum: 0, description: ContentRelease.unreviewed_lost đang hiện.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/drop:
+    post:
+      summary: Bỏ bản đang thử
+      description: >-
+        Phase 6. 06.20 mục 25.3 và 27.1. Bản bị đánh dấu lỗi và Máy đã nạp nhận lệnh rút. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: dropContentTrial
+      x-internal-rpc: DropContentTrial
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id của bản đang thử.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                reason: {type: string, maxLength: 500, description: Lời để lại, một dòng.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/pause:
+    post:
+      summary: Tạm dừng một bản bộ nhận diện
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Máy chưa nhận thì thôi nhận; không xét revision. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: pauseContentRelease
+      x-internal-rpc: PauseContentRelease
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/resume:
+    post:
+      summary: Chạy tiếp bản đang tạm dừng
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Không gỡ được việc bị giữ lại. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: resumeContentRelease
+      x-internal-rpc: ResumeContentRelease
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED hoặc RELEASE_ENDED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /content-releases/{release_id}/return:
+    post:
+      summary: Quay lại bản trước
+      description: >-
+        Phase 6. 06.20 mục 25.3, 26.5 và 27.2. Bản đang phát hành bị đánh dấu lỗi và Máy nhận lệnh rút. Cần phạm vi toàn bộ nhóm, Agent Management kiểm.
+      operationId: returnToPreviousContent
+      x-internal-rpc: ReturnToPreviousContent
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+      - name: release_id
+        in: path
+        required: true
+        description: ContentRelease.release_id người bấm đang xem.
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, reason]
+              properties:
+                revision: {type: integer, format: int64, description: revision của tình hình đang xem.}
+                reason: {type: string, minLength: 10, maxLength: 500, description: 'Lý do, một dòng.'}
+      responses:
+        '200':
+          description: Tình hình phát hành mới, cùng khuôn với GET /content-rollout (06.20 mục 25.2).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ROLLOUT_CHANGED, RELEASE_ENDED, NO_PREVIOUS_CONTENT hoặc CONTENT_UNAVAILABLE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /packages/{package_id}:
+    delete:
+      summary: Xoá một gói khỏi kho
+      description: >-
+        Agent Management quyết gói có đang được dùng không. Chưa có câu trả lời sau 5 giây thì trả 202, việc xoá tự làm
+        tiếp và kết quả nằm ở state và remove_error của danh sách gói. Cần phạm vi toàn bộ nhóm, Update Service kiểm.
+      operationId: removePackage
+      x-internal-rpc: RemovePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      responses:
+        '202':
+          description: Còn chờ Agent Management trả lời.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: {type: string, enum: [removing]}
+        '204':
+          description: Đã xoá xong; Agent tải gói này nhận 404.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_IN_USE, CATALOG_REJECTED, hoặc PACKAGE_REMOVE_UNSUPPORTED với gói luật mà Detection engine đang giữ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads:
+    post:
+      summary: Mở lượt nhập gói cập nhật
+      description: Cả hệ thống mỗi lúc một lượt. Cần phạm vi toàn bộ nhóm, Update Service kiểm.
+      operationId: beginPackageUpload
+      x-internal-rpc: BeginUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file_name, size_bytes]
+              properties:
+                file_name: {type: string, minLength: 1, maxLength: 255}
+                size_bytes: {type: integer, minimum: 1, maximum: 1074004341}
+      responses:
+        '201':
+          description: Lượt vừa mở và cỡ mỗi phần.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload, part_bytes]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+                  part_bytes: {type: integer, minimum: 1}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: PACKAGE_UPLOAD_ACTIVE khi đang có lượt khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PACKAGE_TOO_LARGE khi cỡ vượt gói lớn nhất.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}:
+    get:
+      summary: Tiến độ một lượt nhập gói
+      operationId: getPackageUpload
+      x-internal-rpc: GetUpload
+      x-edr-action: packages.write
+      x-edr-activity: none
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+      responses:
+        '200':
+          description: Lượt hiện tại.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}/content:
+    put:
+      summary: Gửi một phần của gói
+      description: Chỉ người mở lượt gửi được. Gửi lại phần vừa nhận không ghi lần hai.
+      operationId: appendPackageUpload
+      x-internal-rpc: AppendUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+        - name: offset
+          in: query
+          required: true
+          description: Vị trí byte đầu của phần trong cả tệp, bằng received_bytes.
+          schema: {type: integer, minimum: 0}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary, description: Đúng 4 MiB trừ phần cuối.}
+      responses:
+        '200':
+          description: Lượt sau khi ghi. Gói bị từ chối cũng trả 200, với state là failed và error_code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          description: Yêu cầu sai dạng, hoặc PACKAGE_PART_SIZE khi phần không đúng cỡ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_UPLOAD_OFFSET kèm received_bytes, PACKAGE_UPLOAD_CLOSED hoặc PACKAGE_STORE_FULL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PACKAGE_TOO_LARGE khi phần quá 4 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: PACKAGE_UPLOAD_BUSY khi API Gateway đang nhận một phần khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /package-uploads/{upload_id}/cancel:
+    post:
+      summary: Huỷ lượt nhập đang nhận
+      operationId: cancelPackageUpload
+      x-internal-rpc: CancelUpload
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      parameters:
+        - $ref: '#/components/parameters/PackageUploadID'
+      responses:
+        '200':
+          description: Lượt đã huỷ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/PackageUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: PACKAGE_UPLOAD_CLOSED khi lượt đã kết thúc hoặc đang được kiểm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/PackageUnavailable'
+  /rule-packages:
+    get:
+      summary: Các gói luật Detection engine đang giữ
+      description: Khuôn theo 06.16 mục 24.3. Không nhận tham số nào.
+      operationId: listRulePackages
+      x-internal-rpc: ListRulePackages
+      x-edr-action: packages.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Gói đang dùng, đang chờ xem trước và bị từ chối.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packages]
+                properties:
+                  packages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RulePackage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/preview:
+    get:
+      summary: Việc sẽ xảy ra nếu áp dụng gói luật ngay bây giờ
+      description: Chỉ đọc, không ghi gì. Gói bị chặn áp dụng vẫn xem được, lý do ở package.blocked.
+      operationId: previewRulePackage
+      x-internal-rpc: PreviewRulePackage
+      x-edr-action: packages.read
+      x-edr-activity: none
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      responses:
+        '200':
+          description: Bản xem trước.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulePackagePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_CHANGED khi gói không còn chờ áp dụng, RULE_PACKAGE_INVALID khi bản server này không nhận một luật trong gói.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RULE_PACKAGE_PREVIEW_BUSY khi người này đang có một lượt xem trước khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/apply:
+    post:
+      summary: Áp dụng gói luật đúng như bản đã xem trước
+      description: >-
+        Tất cả hoặc không gì cả. Cần phạm vi toàn bộ nhóm, Detection engine kiểm. 503 không có nghĩa là chưa áp dụng:
+        câu trả lời có thể mất đúng lúc vừa ghi xong, nên phải đọc lại tình trạng gói.
+      operationId: applyRulePackage
+      x-internal-rpc: ApplyRulePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [preview_token]
+              properties:
+                preview_token: {type: string, description: Mã của bản xem trước vừa đọc., pattern: '^[0-9a-f]{64}$'}
+      responses:
+        '200':
+          description: Gói sau khi áp dụng.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [package]
+                properties:
+                  package:
+                    $ref: '#/components/schemas/RulePackage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_PREVIEW_STALE khi luật đã đổi từ lúc xem trước, RULE_PACKAGE_CHANGED, RULE_PACKAGE_KEY_REMOVED,
+            RULE_PACKAGE_NOT_NEWER hoặc RULE_PACKAGE_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rule-packages/{package_id}/remove:
+    post:
+      summary: Gỡ một gói luật
+      description: >-
+        Gói đang dùng thì mọi luật của nó đang chạy bị Tạm dừng; gói chờ hay bị từ chối thì không luật nào đổi. Cần
+        phạm vi toàn bộ nhóm, Detection engine kiểm. 503 không có nghĩa là chưa gỡ; gửi lại được, gói đã gỡ thì nhận
+        404.
+      operationId: removeRulePackage
+      x-internal-rpc: RemoveRulePackage
+      x-edr-action: packages.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+        - $ref: '#/components/parameters/PackageID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_state]
+              properties:
+                expected_state: {type: string, enum: [pending, rejected, applied], description: Tình trạng người bấm đang thấy.}
+      responses:
+        '200':
+          description: Đã gỡ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paused]
+                properties:
+                  paused: {type: integer, minimum: 0, description: Số luật vừa bị Tạm dừng.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_PACKAGE_NOT_FOUND. Gói đã bị gỡ, bị thay, hoặc vừa được nhập lại nên đổi mã.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_PACKAGE_CHANGED. Gói không còn ở tình trạng nêu trong expected_state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
   /integrations/smtp:
     get:
       summary: Cấu hình máy chủ email, không có mật khẩu
@@ -3971,7 +5015,188 @@ components:
       required: true
       description: Bản cài cần xem, không phải Máy.
       schema: {type: string, format: uuid}
+    PackageID:
+      name: package_id
+      in: path
+      required: true
+      description: Gói trong kho.
+      schema: {type: string, format: uuid}
+    PackageUploadID:
+      name: upload_id
+      in: path
+      required: true
+      description: Lượt nhập gói.
+      schema: {type: string, format: uuid}
   schemas:
+    PackageUpload:
+      type: object
+      required: [id, file_name, size_bytes, received_bytes, state, kind, name, version, released_at, file_count, package_id,
+        already_stored, signatures_added, error_code, error_detail, created_by, created_by_name, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        file_name: {type: string}
+        size_bytes: {type: integer, minimum: 1}
+        received_bytes: {type: integer, minimum: 0, description: Phần kế tiếp bắt đầu từ đây.}
+        state: {type: string, enum: [receiving, verifying, done, failed, cancelled, expired]}
+        kind: {type: string, enum: ['', agent, content, rules], description: Rỗng khi chưa đọc được gói.}
+        name: {type: string}
+        version: {type: string}
+        released_at: {type: [string, 'null'], format: date-time}
+        file_count: {type: integer, minimum: 0}
+        package_id: {type: string, description: Gói trong kho khi done; rỗng trước đó.}
+        already_stored: {type: boolean}
+        signatures_added: {type: boolean}
+        error_code: {type: string, description: Mã từ chối gói ở 06.20 mục 9.5 khi failed.}
+        error_detail: {type: string}
+        created_by: {type: string, format: uuid}
+        created_by_name: {type: string}
+        created_at: {type: [string, 'null'], format: date-time}
+        updated_at: {type: [string, 'null'], format: date-time}
+    PackageStore:
+      type: object
+      required: [server_version, free_bytes, min_free_bytes, trusted_keys, packages, uploads, rules_synced_at, rules_overdue,
+        catalog_synced_at, catalog_overdue]
+      properties:
+        server_version: {type: string}
+        free_bytes: {type: integer, minimum: 0}
+        min_free_bytes: {type: integer, minimum: 1}
+        trusted_keys:
+          type: array
+          description: Đủ ba loại. key_ids rỗng là chưa nhập được gói loại đó.
+          items:
+            type: object
+            required: [kind, key_ids, rejected_files]
+            properties:
+              kind: {type: string, enum: [agent, content, rules]}
+              key_ids:
+                type: array
+                items: {type: string, pattern: '^[0-9a-f]{16}$'}
+              rejected_files:
+                type: array
+                description: Tệp khoá bị bỏ qua, ví dụ agent/K2.pem.
+                items: {type: string}
+        packages:
+          type: array
+          items:
+            type: object
+            required: [id, kind, name, title, version, min_server_version, released_at, file_count, total_bytes, manifest_sha256,
+              key_ids, imported_by_name, imported_at, state, rule_review, rule_problems, rule_problem_count, uses, remove_error]
+            properties:
+              id: {type: string, format: uuid}
+              kind: {type: string, enum: [agent, content, rules]}
+              name: {type: string}
+              title: {type: string}
+              version: {type: string}
+              min_server_version: {type: string}
+              released_at: {type: [string, 'null'], format: date-time}
+              file_count: {type: integer, minimum: 1}
+              total_bytes: {type: integer, minimum: 1}
+              manifest_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+              key_ids:
+                type: array
+                items: {type: string, pattern: '^[0-9a-f]{16}$'}
+              imported_by_name: {type: string}
+              imported_at: {type: [string, 'null'], format: date-time}
+              state: {type: string, enum: [available, missing, locked, removing]}
+              rule_review:
+                type: string
+                description: Gói luật đang ở đâu bên Detection engine; rỗng với hai loại kia.
+                enum: ['', waiting, pending, rejected, applied]
+              rule_problems:
+                type: array
+                description: Các luật sai đầu tiên của gói bị từ chối.
+                items:
+                  $ref: '#/components/schemas/RulePackageProblem'
+              rule_problem_count: {type: integer, minimum: 0, description: Tổng số luật sai kể cả phần bị cắt.}
+              uses:
+                type: array
+                description: Gói đang được dùng vào việc gì, theo lượt báo gần nhất của Agent Management. unknown là việc bản này chưa biết.
+                items: {type: string, enum: [target, released, trial, previous, unknown]}
+              remove_error:
+                type: string
+                description: Vì sao lần xoá gần nhất không được, ví dụ PACKAGE_IN_USE; rỗng khi không có.
+        uploads:
+          type: array
+          description: Lượt đang chạy và 10 lượt gần nhất; rỗng với người không nhập được gói.
+          items:
+            $ref: '#/components/schemas/PackageUpload'
+        rules_synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần gần nhất Detection engine nhận danh sách gói luật; null khi chưa lần nào.
+        rules_overdue:
+          type: boolean
+          description: Đã quá 5 phút không báo được danh sách cho Detection engine.
+        catalog_synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần gần nhất Agent Management nhận danh sách gói; null khi chưa lần nào.
+        catalog_overdue:
+          type: boolean
+          description: Đã quá 5 phút không báo được danh sách cho Agent Management.
+    RulePackageProblem:
+      type: object
+      required: [rule_key, code, detail]
+      properties:
+        rule_key: {type: string, description: Mã luật trong gói; rỗng là lỗi của cả gói.}
+        code: {type: string, description: 'Mã lỗi ổn định, ví dụ QUERY_INVALID.'}
+        detail: {type: string, maxLength: 200}
+    RulePackage:
+      type: object
+      required: [package_id, name, title, version, released_at, imported_by_name, received_at, state, rule_count, blocked,
+        problems, problem_count, applied_at, applied_by_name, running_count]
+      properties:
+        package_id: {type: string, format: uuid, description: Lần nhập; nhập lại thì đổi mã.}
+        name: {type: string}
+        title: {type: string}
+        version: {type: string}
+        released_at: {type: [string, 'null'], format: date-time}
+        imported_by_name: {type: string, description: Rỗng khi gói được nhận lại từ kho.}
+        received_at: {type: [string, 'null'], format: date-time}
+        state: {type: string, enum: [pending, rejected, applied]}
+        rule_count: {type: integer, minimum: 0}
+        blocked:
+          type: string
+          description: Vì sao không áp dụng được. unknown là lý do bản này chưa biết, vẫn là bị chặn.
+          enum: [none, key_removed, not_newer, unknown]
+        problems:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RulePackageProblem'
+        problem_count: {type: integer, minimum: 0}
+        applied_at: {type: [string, 'null'], format: date-time}
+        applied_by_name: {type: string}
+        running_count: {type: integer, minimum: 0, description: Số luật của gói đang chạy.}
+    RulePackagePreview:
+      type: object
+      required: [package, preview_token, replaces_version, changes, unchanged, drops_versions]
+      properties:
+        package:
+          $ref: '#/components/schemas/RulePackage'
+        preview_token: {type: string, description: Gửi lại khi áp dụng.}
+        replaces_version: {type: string, description: Phiên bản đang dùng sẽ bị thay; rỗng khi áp dụng lần đầu.}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [kind, rule_key, rule_id, name, counting, mode_after, no_slot, rest_skipped]
+            properties:
+              kind: {type: string, enum: [added, changed, dropped]}
+              rule_key: {type: string}
+              rule_id: {type: string, format: uuid}
+              name: {type: string}
+              counting: {type: boolean, description: true là luật đếm.}
+              mode_before: {type: string, enum: [draft, trial, alert, paused], description: Vắng khi luật chưa có.}
+              mode_after: {type: string, enum: [draft, trial, alert, paused]}
+              no_slot: {type: boolean, description: Hết chỗ nên không chạy được.}
+              mode_remembered: {type: string, enum: [draft, trial, alert, paused], description: Chế độ trước lúc tạm dừng.}
+              rest_skipped: {type: boolean, description: Luật chạy lại và đoạn đã nghỉ được ghi là bỏ qua.}
+        unchanged: {type: integer, minimum: 0}
+        drops_versions:
+          type: array
+          description: Phiên bản nhỏ hơn đang chờ hay bị từ chối sẽ rời kho cùng lúc.
+          items: {type: string}
     SmtpStatus:
       type: object
       required: [state, last_success_at, last_error_code, last_error_at, failing_since, waiting_emails, oldest_waiting_at,
@@ -4428,7 +5653,7 @@ components:
             allOf:
             - $ref: '#/components/schemas/AgentGroup'
             - type: object
-              required: [machines, policy, has_own_policy]
+              required: [machines, policy, has_own_policy, upgrade]
               properties:
                 machines: {type: integer, minimum: 0, description: Máy có Agent hiện hành nằm thẳng trong nhóm.}
                 policy:
@@ -4442,6 +5667,11 @@ components:
                     failed: {type: integer, minimum: 0}
                     unsupported: {type: integer, minimum: 0}
                 has_own_policy: {type: boolean, description: Nhóm có giá trị riêng hoặc đang khoá.}
+                upgrade:
+                  description: Máy đó chia theo trạng thái nâng cấp (06.21 mục 5.2); null khi nhóm không có đích hoặc không có Máy.
+                  oneOf:
+                  - $ref: '#/components/schemas/UpgradeCounts'
+                  - type: 'null'
         deleted:
           type: array
           description: Nhóm xoá trong 460 ngày gần nhất, để dữ liệu cũ còn tên.
@@ -4642,7 +5872,7 @@ components:
     GroupPolicy:
       type: object
       required: [version, scan_schedule, effective, saved_at, saved_by_name, scan_exclusions, app_blocks, effective_exclusions,
-        effective_blocks, lists_over_limit]
+        effective_blocks, lists_over_limit, agent_version, effective_agent_version]
       properties:
         version: {type: integer, minimum: 0, description: 0 khi chưa từng đặt.}
         scan_schedule:
@@ -4677,6 +5907,25 @@ components:
         effective_blocks:
           $ref: '#/components/schemas/EffectivePolicyList'
         lists_over_limit: {type: boolean, description: Nhóm quá 500 mục nên Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).}
+        agent_version:
+          $ref: '#/components/schemas/AgentVersionSetting'
+        effective_agent_version:
+          type: object
+          required: [version, source, locked_by, available, halted]
+          properties:
+            version: {type: [string, 'null'], description: null là không có đích.}
+            source:
+              description: Nhóm đã đặt, kể cả khi đặt "giữ nguyên"; null khi chưa nhóm nào đặt.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+            locked_by:
+              description: Nhóm đang khoá; null khi không khoá.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+            available: {type: boolean, description: Gói còn trong danh mục; false thì Máy chưa nhận được đích.}
+            halted: {type: boolean, description: Server đang ngừng phiên bản này.}
     DryRun:
       type: boolean
       default: false
@@ -4684,10 +5933,120 @@ components:
     ConfirmedLosses:
       type: [string, 'null']
       description: impact.losses_digest của lần xem trước; null khi không nhóm nào mất giá trị.
+    AgentVersionSetting:
+      type: object
+      description: Phiên bản Agent đích của riêng một nhóm (06.21 mục 4.1).
+      required: [mode, locked]
+      additionalProperties: false
+      properties:
+        mode: {type: string, enum: [inherit, keep, version], description: 'Theo nhóm cha, giữ nguyên bản đang chạy, hoặc một phiên bản.'}
+        version: {type: [string, 'null'], description: Ba số; chỉ có khi mode là version.}
+        locked: {type: boolean, description: Nhóm bên dưới không đặt riêng được.}
+    UpgradeImpact:
+      type: object
+      required: [upgrade, downgrade, on_target, unsupported, download_bytes, machines]
+      properties:
+        upgrade: {type: integer, minimum: 0, description: Máy sẽ nâng cấp.}
+        downgrade: {type: integer, minimum: 0, description: Máy đang chạy bản cao hơn đích.}
+        on_target: {type: integer, minimum: 0, description: Máy đã ở đích.}
+        unsupported: {type: integer, minimum: 0, description: Máy có Agent chưa hỗ trợ.}
+        download_bytes: {type: integer, minimum: 0, description: Lượng tải ước tính.}
+        machines: {type: integer, minimum: 0, description: Tổng số Máy của các nhóm nhận đích.}
+    UpgradeState:
+      type: string
+      enum: [on_target, waiting, downloading, restarting, failed, higher, unsupported]
+      description: Trạng thái nâng cấp Agent của một Máy, xét theo thứ tự ở 06.21 mục 5.2.
+    NullableMachineUpgrade:
+      description: Việc nâng cấp của Agent hiện hành; null khi nhóm không có phiên bản Agent đích, Máy đã kết thúc hoặc Agent
+        Management là bản cũ.
+      oneOf:
+      - $ref: '#/components/schemas/MachineUpgrade'
+      - type: 'null'
+    MachineUpgrade:
+      type: object
+      required: [state, target, reason, detail, blocked, changed_at, retryable, downgrade_confirmed_at]
+      properties:
+        state:
+          $ref: '#/components/schemas/UpgradeState'
+        target: {type: string, description: Phiên bản Agent đích của nhóm chứa Máy.}
+        reason:
+          type: [string, 'null']
+          enum: [package_invalid, storage, install_failed, start_failed, silent, other, null]
+          description: Chỉ có khi state là failed.
+        detail: {type: [string, 'null'], description: Lời giải thích của Agent khi failed. Hiện như văn bản thường.}
+        blocked:
+          type: [string, 'null']
+          enum: [halted, package_missing, restore_locked, null]
+          description: Vì sao server chưa cho cài; chỉ có khi state là waiting hoặc downloading.
+        changed_at: {type: [string, 'null'], format: date-time, description: Lần đổi trạng thái gần nhất; null khi Agent chưa bắt đầu.}
+        retryable: {type: boolean, description: 'Tuyến retry-upgrade sẽ nhận: Máy đang lỗi, hoặc đang chờ sau một lần thử mà phiên bản bị ngừng; và gói còn trong kho.'}
+        downgrade_confirmed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Lần xác nhận hạ phiên bản mà Máy chưa nhận; chỉ có khi state là higher.
+    NullableMachineProtection:
+      description: Lớp bảo vệ của Máy (LLD 9.4 mục 21.3); null khi Máy đã kết thúc hoặc Agent Management là bản cũ.
+      oneOf:
+      - $ref: '#/components/schemas/MachineProtection'
+      - type: 'null'
+    MachineProtection:
+      type: object
+      required: [state, reason, detail, since, reported_at, last_state]
+      properties:
+        state: {type: string, enum: [on, off, error, unknown], description: 'Lúc này; unknown khi Agent không báo. Máy đã mất kết nối thì là trạng thái cuối đã chắc.'}
+        reason:
+          type: [string, 'null']
+          enum: [turned_off, service_stopped, engine, no_content, driver, other, null]
+          description: Của last_state; null khi đang bật hay chưa từng báo.
+        detail: {type: [string, 'null'], description: Lời của Agent, đã làm sạch. Hiện như văn bản thường.}
+        since: {type: [string, 'null'], format: date-time, description: Giờ nhận Status đầu tiên mang last_state; null khi chưa từng báo.}
+        reported_at: {type: [string, 'null'], format: date-time, description: Giờ nhận Status gần nhất; null khi chưa từng báo.}
+        last_state: {type: [string, 'null'], enum: [on, off, error, null], description: Lần cuối Agent có báo thì nói gì.}
+    UpgradeCounts:
+      type: object
+      required: [on_target, waiting, downloading, restarting, failed, higher, unsupported]
+      properties:
+        on_target: {type: integer, minimum: 0}
+        waiting: {type: integer, minimum: 0}
+        downloading: {type: integer, minimum: 0}
+        restarting: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        higher: {type: integer, minimum: 0}
+        unsupported: {type: integer, minimum: 0}
+    AgentUpgradeLock:
+      type: object
+      description: >-
+        Khoá sau khi khôi phục database (06.21 mục 10.1). targets và targets_digest chỉ có khi người xem mở được khoá.
+      required: [lock_id, locked_at]
+      properties:
+        lock_id: {type: string, format: uuid}
+        locked_at: {type: string, format: date-time}
+        targets_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        targets:
+          type: array
+          items:
+            type: object
+            required: [version, groups, upgrade, downgrade, unseen, failed, blocked]
+            properties:
+              version: {type: string}
+              groups:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupRef'
+              upgrade: {type: integer, minimum: 0, description: Máy sẽ nâng cấp.}
+              downgrade: {type: integer, minimum: 0, description: Máy sẽ hạ.}
+              unseen: {type: integer, minimum: 0, description: Máy chưa nối lại từ lúc khoá.}
+              failed: {type: integer, minimum: 0, description: Máy đang lỗi ở phiên bản này.}
+              blocked: {type: [string, 'null'], enum: [halted, package_missing, null]}
     PolicyImpact:
       type: object
-      required: [groups, machines, unsupported_machines, losses, losses_digest]
+      required: [groups, machines, unsupported_machines, losses, losses_digest, upgrade]
       properties:
+        upgrade:
+          description: Số Máy bị ảnh hưởng khi lần lưu đổi phiên bản Agent đích (06.21 mục 6.2); null khi không đụng mục đó.
+          oneOf:
+          - $ref: '#/components/schemas/UpgradeImpact'
+          - type: 'null'
         groups: {type: integer, minimum: 0, description: Số nhóm có policy đích đổi.}
         machines: {type: integer, minimum: 0, description: Số Máy hiện hành trong các nhóm đó.}
         unsupported_machines: {type: integer, minimum: 0, description: 'Trong đó, số Máy có Agent chưa hỗ trợ.'}
@@ -4696,10 +6055,15 @@ components:
           description: Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
           items:
             type: object
-            required: [group_id, name, scan_schedule, lists]
+            required: [group_id, name, scan_schedule, lists, agent_version]
             properties:
               group_id: {type: string, format: uuid}
               name: {type: string}
+              agent_version:
+                description: Phiên bản Agent đích sẽ mất; null khi không mất mục này.
+                oneOf:
+                - $ref: '#/components/schemas/AgentVersionSetting'
+                - type: 'null'
               scan_schedule:
                 description: Lịch sẽ mất; null khi nhóm đó không mất lịch.
                 oneOf:
@@ -4998,6 +6362,17 @@ components:
           change_seq: {type: integer, minimum: 0}
           matches_today: {type: integer, minimum: 0, description: Trong ngày phát hiện, theo chế độ hiện tại.}
           resume_mode: {type: string, enum: [trial, alert], description: Chế độ trước khi tạm dừng; vắng mặt khi không tạm dừng.}
+          package:
+            type: object
+            description: Gói mà luật thuộc về; vắng với luật không đến từ gói.
+            required: [name, rule_key, version, present, key_removed, paused_by_package]
+            properties:
+              name: {type: string}
+              rule_key: {type: string, description: Mã của luật trong gói.}
+              version: {type: string, description: Phiên bản gói cuối cùng chứa luật.}
+              present: {type: boolean, description: false là luật không còn trong gói.}
+              key_removed: {type: boolean, description: Khoá ký của gói đang dùng đã bị gỡ.}
+              paused_by_package: {type: boolean, description: Gói đang tạm dừng luật.}
           health:
             type: [object, 'null']
             description: null với luật Nháp và luật không quét kho.
@@ -5376,6 +6751,12 @@ components:
       - allowed_admin_cidrs
       additionalProperties: false
   responses:
+    PackageUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Update Service, database hay kho gói của nó không sẵn sàng.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     EmailUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Alert Management, Integration Service hay database của chúng không sẵn
         sàng, hoặc không ghi được kiểm toán.

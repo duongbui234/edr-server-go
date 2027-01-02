@@ -44,6 +44,7 @@ func TestStateMetrics(t *testing.T) {
 		Gaps:    map[ledger.GapKind]int{{Reason: "failed", State: "active"}: 2, {Reason: "released", State: "waiting"}: 1},
 		Waiting: 3, Oldest: 12 * time.Second,
 		Iocs: map[string]int{"ip": 5, "sha256": 2}, Retro: 90 * time.Minute, RetroTasks: 2,
+		Packages: map[string]int{"rejected": 1, "applied": 2}, Untrusted: 1,
 	}
 	bounded := func(ctx context.Context) {
 		deadline, ok := ctx.Deadline()
@@ -67,6 +68,9 @@ func TestStateMetrics(t *testing.T) {
 		"edr_ioc_active ip": 5, "edr_ioc_active sha256": 2, "edr_ioc_active sha1": 0, "edr_ioc_active md5": 0,
 		"edr_ioc_retro_remaining_seconds": 5400,
 		"edr_ioc_retro_tasks":             2,
+		// Đủ ba tình trạng, kể cả tình trạng chưa có gói nào.
+		"edr_detection_rule_packages pending": 0, "edr_detection_rule_packages rejected": 1, "edr_detection_rule_packages applied": 2,
+		"edr_detection_rule_packages_untrusted": 1,
 	}
 	merge := func(sets ...map[string]float64) map[string]float64 {
 		out := make(map[string]float64)

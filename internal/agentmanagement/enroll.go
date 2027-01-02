@@ -72,6 +72,23 @@ type ServerOptions struct {
 	// PolicyMetrics đếm báo cáo policy sai và đo thời gian Agent áp policy; lab
 	// dựng gRPC riêng có thể để nil.
 	PolicyMetrics *PolicyMetrics
+	// UpgradeMetrics đếm kết quả nâng cấp Agent và báo cáo nâng cấp sai khuôn; lab dựng gRPC riêng có thể để nil.
+	UpgradeMetrics *UpgradeMetrics
+	// GatewayContact ghi mỗi lần trả lời được danh sách thu hồi cho Agent Gateway; UpgradeSweeper của cùng tiến trình đọc.
+	// nil khi không chạy vòng quét đó.
+	GatewayContact *GatewayContact
+	// PackageUses cho biết phiên bản nào trong kho gói đang được dùng, nên không xoá được (06.20 mục 8.2).
+	// nil là đọc phiên bản đang làm đích của các nhóm (06.21 mục 6.4) và bộ nhận diện đang thử, đang phát hành hay đang giữ
+	// để quay lại (06.20 mục 29). Test của phép đua truyền hàm riêng.
+	PackageUses PackageUses
+	// UpgradeJitter là khoảng chờ ngẫu nhiên ghi vào nội dung phiên bản đích (06.21 mục 17); 0 là Agent tải ngay. Phải
+	// bằng giá trị đã đưa cho RepairGroupTree, nếu không thì mỗi lần sửa cây lại đổi nội dung của mọi nhóm.
+	UpgradeJitter time.Duration
+	// ContentJitter là khoảng chờ ngẫu nhiên ghi vào nội dung mỗi lần phát hành bộ nhận diện (06.20 mục 35); 0 là Agent tải
+	// ngay. Đổi thì chỉ các lần phát hành sau dùng giá trị mới.
+	ContentJitter time.Duration
+	// ContentMetrics đếm lần xin nạp bị từ chối và phần Status bất thường của bộ nhận diện; lab dựng gRPC riêng có thể để nil.
+	ContentMetrics *ContentMetrics
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -92,6 +109,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	if opts.LostAfter == 0 {
 		opts.LostAfter = 30 * 24 * time.Hour
 	}
+	if opts.PackageUses == nil {
+		opts.PackageUses = packageUsesNow
+	}
 	if opts.Audit == nil {
 		// Lab tích hợp dựng gRPC riêng bằng logger, ngoài khung chạy app.
 		opts.Audit = audit.New("agent-management", opts.Log, prometheus.NewRegistry())
@@ -99,7 +119,8 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
 	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway. Detection
 	// engine và Event Search (worker xuất tệp) chỉ được gọi đúng một RPC đọc phạm vi
-	// bị chặn; Alert Management chỉ được đọc danh sách nhóm.
+	// bị chặn; Alert Management chỉ được đọc danh sách nhóm; Update Service chỉ được
+	// báo danh mục gói và xin xoá một phiên bản.
 	policy := mtls.RPCPolicy{
 		amv1.AgentAdministrationService_GetUplinkHolds_FullMethodName:             {mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch}, // Bên đọc kho cần ảnh chụp trước mỗi lượt.
 		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
@@ -152,10 +173,30 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentLifecycleService_IssueUninstallCode_FullMethodName:              {mtls.APIGateway},
 		amv1.AgentLifecycleService_RotateUninstallSecret_FullMethodName:           {mtls.APIGateway},
 		amv1.GroupDirectoryService_GetGroupDirectory_FullMethodName:               {mtls.AlertManagement}, // Bản chép cây nhóm cho quy tắc email (06.19 mục 20).
+		amv1.PackageCatalogService_SyncPackages_FullMethodName:                    {mtls.UpdateService},   // Danh mục gói (06.20 mục 9.3).
+		amv1.PackageCatalogService_RetirePackage_FullMethodName:                   {mtls.UpdateService},
+		amv1.AgentUpgradeService_ReportUpgrade_FullMethodName:                     {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được báo tiến độ (06.21 mục 12.3).
+		amv1.AgentUpgradeService_ListAgentVersions_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentUpgradeService_RetryUpgrade_FullMethodName:                      {mtls.APIGateway},
+		amv1.AgentContentService_RequestContentLoad_FullMethodName:                {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được xin nạp (06.20 mục 26.1).
+		amv1.AgentContentService_GetContentRollout_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentContentService_ListContentReleases_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentContentService_ListContentLoads_FullMethodName:                  {mtls.APIGateway},
+		amv1.AgentContentService_StartContentRelease_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentContentService_ReleaseContentNow_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentContentService_SetContentTrial_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentContentService_ContinueContentTrial_FullMethodName:              {mtls.APIGateway}, // Cho đi tiếp bản bị giữ; quyền người bấm kiểm trong RPC.
+		amv1.AgentContentService_DropContentTrial_FullMethodName:                  {mtls.APIGateway}, // Bỏ bản đang thử; như trên.
+		amv1.AgentContentService_PauseContentRelease_FullMethodName:               {mtls.APIGateway}, // Tạm dừng; quyền người bấm kiểm trong RPC.
+		amv1.AgentContentService_ResumeContentRelease_FullMethodName:              {mtls.APIGateway}, // Chạy tiếp; như trên.
+		amv1.AgentContentService_ReturnToPreviousContent_FullMethodName:           {mtls.APIGateway}, // Quay lại bản trước; như trên.
+		amv1.AgentUpgradeService_ListVersionFailures_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentUpgradeService_ResumeAgentVersion_FullMethodName:                {mtls.APIGateway}, // Cần phạm vi toàn bộ, kiểm lại trong RPC.
+		amv1.AgentUpgradeService_UnlockAgentUpgrades_FullMethodName:               {mtls.APIGateway}, // Như trên (06.21 mục 10.1).
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch, mtls.AlertManagement))),
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway, mtls.DetectionEngine, mtls.EventSearch, mtls.AlertManagement, mtls.UpdateService))),
 		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm quyền trước khi RPC một lượt chạy.
 		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
 	)
@@ -169,6 +210,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
 		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
 		gate:               gate,
+		jitter:             opts.UpgradeJitter, // Tạo nhóm ghi dòng phiên bản đích của nhóm mới.
 	})
 	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
 		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
@@ -186,8 +228,25 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		metrics:   opts.PolicyMetrics,
 		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
 		lostAfter: opts.LostAfter,
+		jitter:    opts.UpgradeJitter, // Lưu, quay về và dời nhóm ghi lại phiên bản đích.
+	})
+	amv1.RegisterAgentUpgradeServiceServer(srv, &agentUpgradeService{
+		db: db, audit: opts.Audit, // Thử lại, cho chạy tiếp, mở khoá và kiểm toán của chúng nằm trong một giao dịch.
+		downlink: opts.Downlink,      // Gợi ý "policy đổi" cho đúng Agent vừa được thử lại.
+		notices:  opts.PolicyNotices, // Gợi ý cho các nhóm có đích sau khi cho chạy tiếp hay mở khoá.
+		gate:     gate,               // Mở khoá xếp hàng cùng các lần sửa cây nhóm.
+		log:      opts.Log,           // Chi tiết lỗi kho chỉ nằm ở đây.
+		metrics:  opts.UpgradeMetrics,
+	})
+	amv1.RegisterAgentContentServiceServer(srv, &contentService{
+		db: db, audit: opts.Audit, // Mỗi lần phát hành và kiểm toán của nó nằm trong một giao dịch.
+		log:     opts.Log,           // Chi tiết lỗi kho chỉ nằm ở đây.
+		notices: opts.PolicyNotices, // Gợi ý "policy đổi" sau commit.
+		metrics: opts.ContentMetrics,
+		jitter:  opts.ContentJitter,
 	})
 	amv1.RegisterGroupDirectoryServiceServer(srv, &directoryService{db: db, log: opts.Log})
+	amv1.RegisterPackageCatalogServiceServer(srv, &catalogService{db: db, log: opts.Log, uses: opts.PackageUses})
 	amv1.RegisterAgentQuarantineServiceServer(srv, &quarantineService{
 		db: db, audit: opts.Audit, // Lệnh khôi phục, ngoại lệ và kiểm toán nằm trong một giao dịch.
 		downlink:  opts.Downlink, // Gợi ý "policy đổi" và "có lệnh mới" sau commit.
@@ -613,8 +672,12 @@ func (s *service) issueAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO agent (agent_id, machine_id, install_id, public_key_sha256, group_id, enrolled_with_token_id,
 		                   machine_guid, hostname, os_version, agent_version, enroll_response,
-		                   uninstall_secret_enc, uninstall_secret_key_version, enrolled_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		                   uninstall_secret_enc, uninstall_secret_key_version, enrolled_at, group_changed_at)
+		-- group_changed_at thường để NULL: câu gửi policy dùng enrolled_at. Chỉ ghi khi dấu xác nhận hạ của nhóm muộn hơn
+		-- enrolled_at, tức đồng hồ PostgreSQL vừa lùi, để bản cài vào sau lần xác nhận vẫn không hạ (06.21 mục 4.1). Câu này chạy
+		-- sau lockLiveGroup nên thấy lần xác nhận vừa commit.
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		        (SELECT downgrade_confirmed_at FROM agent_group_version_target WHERE group_id = $5 AND downgrade_confirmed_at > $14))`,
 		agentID, machineID, in.installID, in.pubHash, token.group, token.id,
 		host.GetMachineGuid(), host.GetHostname(), host.GetOsVersion(), host.GetAgentVersion(), stored, secret, keyVersion, token.now); err != nil {
 		return nil, fmt.Errorf("ghi Agent: %w", err)

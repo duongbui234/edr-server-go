@@ -9,6 +9,7 @@ import (
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	integrations "github.com/duongbui234/edr-server-go/internal/contract/integrationservicecontract"
+	packages "github.com/duongbui234/edr-server-go/internal/contract/updateservicecontract"
 )
 
 // routeActions là bảng phương thức + mẫu tuyến → hành động của 06.23 mục 1.1.
@@ -75,6 +76,10 @@ var routeActions = map[string]string{
 	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
 	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
 	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
+	"GET " + am.AgentVersionsPath:             packages.PackagesRead,  // Phiên bản Agent chọn được làm đích; ba vai trò (06.21 mục 13).
+	"GET " + am.VersionFailuresPath:           packages.PackagesRead,  // Máy lỗi ở một phiên bản; Agent Management lọc tên Máy theo phạm vi.
+	"POST " + am.ResumeVersionPath:            packages.PackagesWrite, // Hiệu lực với mọi nhóm, nên Agent Management còn đòi phạm vi toàn bộ.
+	"POST " + am.UnlockUpgradesPath:           packages.PackagesWrite, // Mở khoá sau khôi phục; cũng đòi phạm vi toàn bộ.
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
@@ -89,6 +94,7 @@ var routeActions = map[string]string{
 	"POST " + am.UnenrollAgentPath:            am.UnenrollAction,       // Huỷ đăng ký một bản cài (LLD 9.7 mục 3.2).
 	"POST " + am.UninstallCodesPath:           am.UninstallCodesAction, // Lấy mã gỡ; là POST vì mỗi lần lấy ghi một hồ sơ và mã chỉ trả một lần.
 	"POST " + am.RotateUninstallSecretPath:    am.UninstallCodesAction, // Cấp lại bí mật: ai lấy được mã thì cũng huỷ được mã.
+	"POST " + am.RetryUpgradePath:             am.RetryUpgradeAction,   // Thử lại một Máy nâng cấp lỗi (06.21 mục 9.4).
 	"GET " + contract.SessionPath:             contract.SessionReadAction,
 	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
 	"POST " + contract.LogoutPath:             contract.SessionLogoutAction,
@@ -135,6 +141,32 @@ var routeActions = map[string]string{
 	"POST " + integrations.IocSourceEnablePath:  integrations.IntegrationsWrite, // Bật.
 	"POST " + integrations.IocSourceDisablePath: integrations.IntegrationsWrite, // Tắt.
 	"POST " + integrations.IocSourcePullPath:    integrations.IntegrationsWrite, // Áp hoặc bỏ bản kéo chờ xác nhận.
+	// Kho gói cập nhật (06.20 mục 9.5). Update Service còn đòi phạm vi toàn bộ nhóm ở các tuyến packages.write.
+	"GET " + packages.PackagesPath:             packages.PackagesRead,  // Danh sách gói, khoá đang tin, chỗ trống.
+	"DELETE " + packages.PackagePath:           packages.PackagesWrite, // Xoá một gói; Agent Management quyết có xoá được không.
+	"POST " + packages.PackageUploadsPath:      packages.PackagesWrite, // Mở lượt nhập gói; tuyến ghi nên Check đòi Origin và CSRF.
+	"PUT " + packages.PackageUploadContentPath: packages.PackagesWrite, // Gửi một phần; cũng dời hạn không hoạt động của phiên.
+	"GET " + packages.PackageUploadPath:        packages.PackagesWrite, // Tiến độ một lượt: có tên người và tên tệp nên không cho người chỉ xem.
+	"POST " + packages.PackageUploadCancelPath: packages.PackagesWrite, // Huỷ lượt đang nhận.
+	// Phát hành bộ nhận diện mã độc (06.20 mục 25.3), cùng hai hành động với kho gói. Agent Management còn đòi phạm vi toàn bộ
+	// nhóm ở hai tuyến ghi.
+	"GET " + am.ContentRolloutPath:         packages.PackagesRead,  // Bản đang phát hành, bản trước, bản đang thử.
+	"GET " + am.ContentReleasesPath:        packages.PackagesRead,  // Mọi lần phát hành.
+	"GET " + am.ContentReleaseMachinesPath: packages.PackagesRead,  // Máy của một lần phát hành; Agent Management lọc theo nhóm được cấp.
+	"POST " + am.ReleaseContentPath:        packages.PackagesWrite, // Phát hành; tuyến ghi nên Check đòi Origin và CSRF.
+	"POST " + am.ReleaseContentNowPath:     packages.PackagesWrite, // Phát hành ngay, không qua nhóm thử.
+	"PUT " + am.ContentTrialPath:           packages.PackagesWrite, // Chọn nhóm thử và số giờ thử; đòi Origin và CSRF.
+	"POST " + am.ContinueContentPath:       packages.PackagesWrite, // Cho bản bị giữ đi tiếp; đòi Origin và CSRF.
+	"POST " + am.DropContentPath:           packages.PackagesWrite, // Bỏ bản đang thử; đòi Origin và CSRF.
+	"POST " + am.PauseContentPath:          packages.PackagesWrite, // Tạm dừng; đòi Origin và CSRF.
+	"POST " + am.ResumeContentPath:         packages.PackagesWrite, // Chạy tiếp bản đang tạm dừng; đòi Origin và CSRF.
+	"POST " + am.ReturnContentPath:         packages.PackagesWrite, // Quay lại bản trước; đòi Origin và CSRF.
+	// Gói luật ở Detection engine (06.16 mục 24.3), cùng hai hành động với kho gói. Áp dụng và gỡ còn đòi phạm vi toàn
+	// bộ nhóm.
+	"GET " + rules.RulePackagesPath:       packages.PackagesRead,  // Các gói đang giữ, và gói nào đang dùng.
+	"GET " + rules.RulePackagePreviewPath: packages.PackagesRead,  // Việc sẽ làm nếu áp dụng; không ghi gì.
+	"POST " + rules.RulePackageApplyPath:  packages.PackagesWrite, // Áp dụng đúng bản đã xem trước; đòi Origin và CSRF.
+	"POST " + rules.RulePackageRemovePath: packages.PackagesWrite, // Gỡ một gói; đòi Origin và CSRF.
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
@@ -170,6 +202,7 @@ var actionRoles = map[string][]string{
 	am.QuarantineWriteAction:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không khôi phục, không gỡ.
 	am.UnenrollAction:                  {contract.RoleAdministrator},                          // SOC Analyst chỉ xem ai đã huỷ và vì sao (LLD 9.7 mục 9).
 	am.UninstallCodesAction:            {contract.RoleAdministrator},                          // Như trên: thấy hồ sơ cấp mã, không lấy được mã.
+	am.RetryUpgradeAction:              {contract.RoleAdministrator},                          // Người đặt đích là Administrator (06.21 mục 13).
 	contract.SessionReadAction:         everyRole,
 	contract.SessionActivityAction:     everyRole,
 	contract.SessionLogoutAction:       everyRole,
@@ -189,6 +222,8 @@ var actionRoles = map[string][]string{
 	integrations.IntegrationsRead:      everyRole,                    // Ba vai trò xem SIEM đang thế nào (06.22 mục 10).
 	integrations.IntegrationsWrite:     {contract.RoleAdministrator}, // Cấu hình quyết định cảnh báo đi tới đâu.
 	integrations.EmailRulesWrite:       {contract.RoleAdministrator}, // Quy tắc email của Đợt 2.
+	packages.PackagesRead:              everyRole,                    // Ba vai trò xem kho đang có gói nào (06.20 mục 10).
+	packages.PackagesWrite:             {contract.RoleAdministrator}, // Gói nhập vào sẽ chạy trên mọi Máy.
 }
 
 // restrictedActions là các hành động phiên hạn chế (mật khẩu tạm hoặc hết

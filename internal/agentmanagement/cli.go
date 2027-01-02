@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -244,7 +245,8 @@ func cliActorID() string {
 }
 
 // groupCreateCommand chuẩn bị nhóm trước khi cấp token qua CLI. args chứa
-// cờ --name, stdout in ID nhóm. Trả lỗi cờ, cấu hình hoặc giao dịch/kiểm toán.
+// cờ --name, stdout in ID nhóm. Trả lỗi cờ, cấu hình (gồm EDR_AGENT_MANAGEMENT_UPGRADE_JITTER) hoặc giao
+// dịch/kiểm toán.
 func groupCreateCommand(ctx context.Context, args []string, stdout io.Writer) error {
 	fl := flag.NewFlagSet("group create", flag.ContinueOnError)
 	name := fl.String("name", "lab", "tên nhóm Máy")
@@ -254,12 +256,21 @@ func groupCreateCommand(ctx context.Context, args []string, stdout io.Writer) er
 	if fl.NArg() != 0 {
 		return adminInvalid()
 	}
+	// Tạo nhóm ghi lại cây, nên lệnh phải dùng đúng khoảng chờ mà service đang dùng; giá trị khác sẽ đổi nội dung phiên
+	// bản đích của mọi nhóm.
+	upgrade, err := env.ParseAs[UpgradeConfig]()
+	if err != nil {
+		return fmt.Errorf("đọc cấu hình nâng cấp: %w", err)
+	}
+	if err := upgrade.check(); err != nil {
+		return err
+	}
 	db, err := postgres.OpenFromEnv(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	s := administrationService{db: db, gate: newTreeGate(), audit: audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry())}
+	s := administrationService{db: db, gate: newTreeGate(), audit: audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry()), jitter: upgrade.UpgradeJitter}
 	group, err := s.createGroup(ctx, *name, rootGroupID, operatorEvent(cliActorID()), true)
 	if err != nil {
 		return err

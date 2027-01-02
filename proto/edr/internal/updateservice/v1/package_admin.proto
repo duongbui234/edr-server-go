@@ -1,0 +1,210 @@
+// Hợp đồng nội bộ API Gateway ↔ Update Service (06.20 mục 9.2). API Gateway đã kiểm phiên và
+// quyền qua Identity & Access; Update Service kiểm lại vai trò và phạm vi của actor.
+syntax = "proto3";
+
+package edr.internal.updateservice.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+service PackageAdminService {
+  // ListPackages trả kho gói, lượt tải lên gần đây, khoá đang tin và chỗ trống. Cả ba vai trò.
+  // Lỗi: PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi không đọc được kho.
+  rpc ListPackages(ListPackagesRequest) returns (ListPackagesResponse);
+  // BeginUpload mở một lượt tải lên. Administrator có phạm vi toàn bộ. Lỗi: INVALID_ARGUMENT
+  // (tên tệp hay cỡ sai; quá cỡ thì reason PACKAGE_TOO_LARGE), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_ACTIVE).
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // AppendUpload ghi một phần. Gói bị từ chối vẫn trả OK với state FAILED và error_code. Lỗi:
+  // NOT_FOUND, INVALID_ARGUMENT (PACKAGE_PART_SIZE), ABORTED (PACKAGE_UPLOAD_OFFSET, số byte
+  // đã nhận nằm ở metadata received_bytes của ErrorInfo), FAILED_PRECONDITION
+  // (PACKAGE_UPLOAD_CLOSED, PACKAGE_STORE_FULL), PERMISSION_DENIED khi không phải người bắt đầu.
+  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
+  // GetUpload trả tiến độ một lượt. Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND.
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  // CancelUpload huỷ lượt đang nhận. Mọi Administrator có phạm vi toàn bộ. Lỗi: NOT_FOUND,
+  // FAILED_PRECONDITION (PACKAGE_UPLOAD_CLOSED: đã kết thúc hoặc đang kiểm).
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
+  // RemovePackage xoá một gói Agent hoặc bộ nhận diện, và chờ kết quả tối đa 5 giây. Administrator có
+  // phạm vi toàn bộ. Gọi lại khi đang xoá thì chờ tiếp. Lỗi: NOT_FOUND, FAILED_PRECONDITION
+  // (PACKAGE_IN_USE, CATALOG_REJECTED, PACKAGE_REMOVE_UNSUPPORTED với gói luật).
+  rpc RemovePackage(RemovePackageRequest) returns (RemovePackageResponse);
+}
+
+// Loại gói, cùng nghĩa với edr.lab.updatepackage.v1.PackageKind.
+enum StoredPackageKind {
+  STORED_PACKAGE_KIND_UNSPECIFIED = 0; // Không dùng.
+  STORED_PACKAGE_KIND_AGENT = 1; // Gói Agent.
+  STORED_PACKAGE_KIND_CONTENT = 2; // Bộ nhận diện mã độc.
+  STORED_PACKAGE_KIND_RULES = 3; // Gói luật.
+}
+
+// Tình trạng của gói trong kho (mục 7.1). Gói đã xoá không được trả.
+enum PackageState {
+  PACKAGE_STATE_UNSPECIFIED = 0; // Không dùng.
+  PACKAGE_STATE_AVAILABLE = 1; // Dùng được.
+  PACKAGE_STATE_MISSING = 2; // Thiếu tệp trong kho.
+  PACKAGE_STATE_LOCKED = 3; // Khoá ký đã bị gỡ khỏi server.
+  PACKAGE_STATE_REMOVING = 4; // Đang xoá, chờ Agent Management; gói luật thì chờ Detection engine.
+}
+
+// Tình trạng của lượt tải lên (mục 6).
+enum UploadState {
+  UPLOAD_STATE_UNSPECIFIED = 0; // Không dùng.
+  UPLOAD_STATE_RECEIVING = 1; // Đang chờ phần kế tiếp.
+  UPLOAD_STATE_VERIFYING = 2; // Đang kiểm mã băm. Với gói đã có sẵn mà tệp trong kho hỏng thì trở về RECEIVING.
+  UPLOAD_STATE_DONE = 3; // Gói đã ở trong kho.
+  UPLOAD_STATE_FAILED = 4; // Bị từ chối; error_code nói vì sao.
+  UPLOAD_STATE_CANCELLED = 5; // Có người huỷ.
+  UPLOAD_STATE_EXPIRED = 6; // Quá 2 giờ không có phần mới.
+}
+
+// Gói đang được Agent Management dùng vào việc gì.
+enum PackageUseKind {
+  PACKAGE_USE_KIND_UNSPECIFIED = 0; // Việc mà bản này chưa biết.
+  PACKAGE_USE_KIND_TARGET = 1; // Phiên bản Agent đích của ít nhất một nhóm.
+  PACKAGE_USE_KIND_RELEASED = 2; // Bộ nhận diện đang phát hành.
+  PACKAGE_USE_KIND_TRIAL = 3; // Đang thử ở nhóm thử, hoặc đang bị giữ lại chờ quyết.
+  PACKAGE_USE_KIND_PREVIOUS = 4; // Bản trước, để quay lại.
+}
+
+// Tình trạng gói luật ở Detection engine (mục 8.3).
+enum RulePackageReview {
+  RULE_PACKAGE_REVIEW_UNSPECIFIED = 0; // Không phải gói luật.
+  RULE_PACKAGE_REVIEW_WAITING = 1; // Chưa giao được cho Detection engine.
+  RULE_PACKAGE_REVIEW_PENDING = 2; // Đã giao, chờ người xem trước.
+  RULE_PACKAGE_REVIEW_REJECTED = 3; // Có luật sai, không dùng được.
+  RULE_PACKAGE_REVIEW_APPLIED = 4; // Đang dùng.
+}
+
+// Một gói trong kho.
+message StoredPackage {
+  string package_id = 1; // UUID của lần nhập.
+  StoredPackageKind kind = 2; // Loại gói.
+  string name = 3; // Tên gói luật; rỗng ở hai loại kia.
+  string title = 4; // Tên gói luật cho người đọc.
+  string version = 5; // Ba số.
+  string min_server_version = 6; // Phiên bản server tối thiểu.
+  google.protobuf.Timestamp released_at = 7; // Giờ phát hành ghi trong manifest.
+  uint32 file_count = 8; // Số tệp.
+  uint64 total_bytes = 9; // Tổng cỡ các tệp.
+  string manifest_sha256 = 10; // Mã nội dung, 64 ký tự hex, để đối chiếu với bên phát hành.
+  repeated string key_ids = 11; // Mã khoá của các chữ ký số đã kiểm đúng, 16 ký tự hex.
+  string imported_by_name = 12; // Người nhập; "Hệ thống" khi nhận lại từ kho.
+  google.protobuf.Timestamp imported_at = 13; // Giờ vào kho.
+  PackageState state = 14; // Tình trạng trong kho.
+  repeated PackageUseKind uses = 15; // Theo lần báo gần nhất; rỗng là không ai dùng.
+  RulePackageReview rule_review = 16; // Chỉ có ở gói luật.
+  repeated RulePackageProblem rule_problems = 17; // Khi bị từ chối; tối đa 100 dòng và 32 KiB. Đi cùng WAITING là Detection engine không nhận gói.
+  uint32 rule_problem_count = 18; // Tổng số luật sai, kể cả phần bị cắt ở trên.
+  string remove_error = 19; // Vì sao lần xoá gần nhất không được: PACKAGE_IN_USE, CATALOG_REJECTED hoặc PACKAGE_REMOVE_UNSUPPORTED. Rỗng khi chưa có.
+}
+
+// Một luật sai trong gói luật.
+message RulePackageProblem {
+  string rule_key = 1; // Mã luật trong gói; rỗng là cả gói.
+  string code = 2; // Mã lỗi ổn định, Console đổi thành câu.
+  string detail = 3; // Chi tiết đã làm sạch, tối đa 200 ký tự.
+}
+
+// Một lượt tải lên.
+message PackageUpload {
+  string upload_id = 1; // UUID.
+  string file_name = 2; // Tên tệp người dùng chọn; để nhận ra khi gửi tiếp.
+  uint64 size_bytes = 3; // Cỡ cả tệp.
+  uint64 received_bytes = 4; // Đã nhận tới đâu; phần kế tiếp bắt đầu ở đây.
+  UploadState state = 5; // Tình trạng.
+  string error_code = 6; // Mã ở mục 9.5 khi FAILED.
+  string error_detail = 7; // Tên tệp sai, phiên bản server cần có… tuỳ mã.
+  string created_by = 8; // UUID người bắt đầu; chỉ người này gửi tiếp được.
+  string created_by_name = 9; // Tên đăng nhập của người đó.
+  google.protobuf.Timestamp created_at = 10; // Giờ bắt đầu.
+  google.protobuf.Timestamp updated_at = 11; // Lần nhận gần nhất.
+  StoredPackageKind kind = 12; // Biết sau phần đầu tiên.
+  string name = 13; // Như trên; chỉ gói luật.
+  string version = 14; // Như trên.
+  string package_id = 15; // Gói trong kho khi DONE.
+  bool already_stored = 16; // Lúc DONE: kho đã có sẵn đúng gói này. received_bytes bằng size_bytes thì server đã nhận trọn gói: tệp trong kho vừa được kiểm lại là tốt, hoặc gói cũ đã được thay bằng bản vừa gửi.
+  bool signatures_added = 17; // Đi cùng already_stored: đã thêm chữ ký số mới vào gói trong kho.
+  google.protobuf.Timestamp released_at = 18; // Giờ phát hành trong manifest; vắng tới khi phần đầu tiên được kiểm.
+  uint32 file_count = 19; // Số tệp trong gói; 0 tới khi phần đầu tiên được kiểm.
+}
+
+// Khoá công khai server đang tin cho một loại gói.
+message TrustedKeys {
+  StoredPackageKind kind = 1; // Loại gói.
+  repeated string key_ids = 2; // Rỗng là chưa nhập được gói loại này.
+  repeated string rejected_files = 3; // Tệp khoá bị bỏ qua vì hỏng hoặc nằm ở hai loại (mục 5): đường dẫn trong thư mục khoá, ví dụ agent/K2.pem. Chỉ có tên loại là cả thư mục con không đọc được.
+}
+
+message ListPackagesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string request_id = 2; // Nối log với lượt HTTP.
+}
+
+message ListPackagesResponse {
+  repeated StoredPackage packages = 1; // Mọi gói chưa xoá; theo loại, tên, rồi phiên bản mới trước.
+  repeated PackageUpload uploads = 2; // Lượt đang chạy, rồi 10 lượt kết thúc gần nhất. Rỗng khi actor không có packages.write với phạm vi toàn bộ.
+  repeated TrustedKeys trusted_keys = 3; // Đủ ba loại.
+  uint64 free_bytes = 4; // Chỗ trống của volume.
+  uint64 min_free_bytes = 5; // Phải còn trống ít nhất chừng này sau khi nhập.
+  google.protobuf.Timestamp catalog_synced_at = 6; // Lần gần nhất Agent Management nhận danh sách; vắng là chưa lần nào.
+  google.protobuf.Timestamp rules_synced_at = 7; // Như trên, với Detection engine.
+  string server_version = 8; // Để người dùng đối chiếu với min_server_version.
+  bool catalog_overdue = 9; // Quá 5 phút chưa báo được Agent Management (mục 8.4).
+  bool rules_overdue = 10; // Như trên, với Detection engine.
+}
+
+message BeginUploadRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string file_name = 3; // 1 tới 255 ký tự, chỉ để hiện.
+  uint64 size_bytes = 4; // Cỡ cả tệp.
+}
+
+message BeginUploadResponse {
+  PackageUpload upload = 1; // Lượt vừa mở.
+  uint32 part_bytes = 2; // Cỡ mỗi phần; phần cuối được nhỏ hơn.
+}
+
+message AppendUploadRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đã bắt đầu lượt.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string upload_id = 3; // Lượt đang nhận.
+  uint64 offset = 4; // Vị trí của byte đầu trong cả tệp.
+  bytes data = 5; // Đúng part_bytes, trừ phần cuối.
+}
+
+message AppendUploadResponse {
+  PackageUpload upload = 1; // Sau khi ghi.
+}
+
+message GetUploadRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
+  string request_id = 2; // Nối log với lượt HTTP.
+  string upload_id = 3; // Lượt cần xem.
+}
+
+message GetUploadResponse {
+  PackageUpload upload = 1; // Tiến độ hiện tại.
+}
+
+message CancelUploadRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator bất kỳ.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string upload_id = 3; // Lượt cần huỷ.
+}
+
+message CancelUploadResponse {
+  PackageUpload upload = 1; // Đã CANCELLED.
+}
+
+message RemovePackageRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Administrator.
+  string request_id = 2; // Nối kiểm toán với lượt HTTP.
+  string package_id = 3; // Gói cần xoá.
+}
+
+message RemovePackageResponse {
+  bool pending = 1; // true: bên nhận chưa trả lời, việc xoá tự làm tiếp.
+}

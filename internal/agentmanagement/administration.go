@@ -31,6 +31,7 @@ type administrationService struct {
 	lostAfter          time.Duration          // Ngưỡng offline để chiếu vòng đời lost.
 	revocationEvidence *prometheus.CounterVec // Đếm các lần dùng bằng chứng thay cho kiểm toán.
 	gate               treeGate               // Hàng chờ sửa cây nhóm, chung với policyService.
+	jitter             time.Duration          // Khoảng chờ ngẫu nhiên ghi vào phiên bản đích của nhóm mới.
 }
 
 type adminScope struct {

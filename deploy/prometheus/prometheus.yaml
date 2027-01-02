@@ -66,9 +66,10 @@ scrape_configs:
       # thái áp dụng, số Máy chậm, thời gian áp, báo cáo sai) và tệp cách ly (LLD 9.4
       # mục 12: mục bị bỏ, số Agent có bản kê quá 48 giờ) và vòng đời Agent (LLD
       # 9.7 mục 12: tin gỡ, tin gỡ thiếu kiểm toán, bí mật mã gỡ chờ giao, phiên
-      # server không nhận ra); các số đo nội bộ khác của service không cần lưu ở đây.
+      # server không nhận ra) và nâng cấp Agent (06.21 mục 17: kết quả từng lần, báo cáo
+      # sai khuôn), và lớp bảo vệ (LLD 9.4 mục 26); các số đo nội bộ khác của service không cần lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy|quarantine)_.*|edr_agent_uninstall_reports_total|edr_agent_uninstall_unaudited_total|edr_agent_secret_rotations_waiting|edr_agent_unrecognized_sessions_total
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_management_upgrade_.*|edr_agent_(command|policy|quarantine)_.*|edr_agent_uninstall_reports_total|edr_agent_uninstall_unaudited_total|edr_agent_secret_rotations_waiting|edr_agent_unrecognized_sessions_total|edr_agent_management_protection_.*
         action: keep
   # Agent Gateway (LLD 9.3 mục 11): số lô kết quả lệnh bị hẹn lại vì một Agent
   # gửi quá 600 bản ghi mỗi phút. Số này cũng tăng ở Agent bình thường khi
@@ -78,14 +79,16 @@ scrape_configs:
   # agent_id, tìm Agent đó trong log mức debug. Số lô SCAN bị hẹn lại (LLD 9.4 mục
   # 5.4) đọc giống hệt. Cùng cách đọc cho số báo cáo policy
   # bị bỏ vì một Agent gửi quá 60 báo cáo mỗi phút (mục 23.1); số này không tăng
-  # theo sự cố nào của server.
+  # theo sự cố nào của server. Báo cáo nâng cấp có trần và cách đọc như báo cáo policy
+  # (06.21 mục 12.2). Hai số đo tải gói (06.21 mục 11 và 17): số lượt đang chạy, và số
+  # yêu cầu bị trả 503 theo reason (full, turn_over).
   - job_name: agent-gateway
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:
       - targets: ['agent-gateway:9090']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: edr_agent_gateway_(command_result|scan|policy_report)_throttled_total
+        regex: edr_agent_gateway_(command_result|scan|policy_report|upgrade_report)_throttled_total|edr_agent_gateway_downloads_(running|rejected_total)
         action: keep
   # Alert Management (LLD 06.19 mục 12): bản ghi hỏng đang chờ, độ trễ nhận,
   # số lần thử lại và các lần lệch vị trí đọc topic alert.
@@ -106,6 +109,19 @@ scrape_configs:
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: edr_integration_.*|edr_ioc_source_.*
+        action: keep
+  # Update Service (LLD 06.20 mục 14): chỗ trống của kho gói, cùng "up" cho biết service còn
+  # sống. Dưới 10 GB trống là cần dọn đĩa. edr_update_unowned_dirs khác 0 quá một giờ là có
+  # thư mục không thuộc gói nào: xem log của service để biết đường dẫn. edr_update_sync_age_seconds
+  # quá 300 là chưa báo được danh sách gói cho bên nhận ở nhãn receiver. agent_management: gói mới
+  # nhập chưa chọn được; detection_engine: gói luật mới nhập chưa xem trước được.
+  - job_name: update-service
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['update-service:9090']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_update_.*
         action: keep
   # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn và của từng luật,
   # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi; số IoC đang hiệu lực

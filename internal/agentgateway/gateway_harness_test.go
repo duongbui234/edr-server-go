@@ -57,6 +57,8 @@ type fakeManagement struct {
 	am.UnimplementedAgentManagementServiceServer
 	am.UnimplementedAgentCommandServiceServer
 	am.UnimplementedAgentPolicyServiceServer
+	am.UnimplementedAgentUpgradeServiceServer
+	am.UnimplementedAgentContentServiceServer
 
 	mu sync.Mutex
 	// openWaiting, checkWaiting: commands_waiting của OpenSession và CheckSessions.
@@ -85,6 +87,14 @@ type fakeManagement struct {
 	reportFail error
 	// reportWaiting: báo cáo policy vừa làm một lệnh gửi được (commands_waiting).
 	reportWaiting bool
+	// noUpgrades: đóng vai Agent Management bản cũ, không biết gì về nâng cấp.
+	noUpgrades bool
+	// answerUpgrade trả lời ReportUpgrade; nil thì luôn cho phép.
+	answerUpgrade func(context.Context) (*am.ReportUpgradeResponse, error)
+	// noContent: đóng vai Agent Management bản cũ, không biết gì về phát hành bộ nhận diện.
+	noContent bool
+	// answerLoad trả lời RequestContentLoad; nil thì luôn cho phép.
+	answerLoad func(context.Context) (*am.RequestContentLoadResponse, error)
 
 	opens   []*am.OpenSessionRequest   // Mọi yêu cầu mở phiên, theo thứ tự.
 	checks  int                        // Số lần gọi CheckSessions.
@@ -92,6 +102,10 @@ type fakeManagement struct {
 	commits int                        // Số lần xác nhận lô.
 	asks    []*am.FetchPolicyRequest   // Mọi lần hỏi policy, theo thứ tự.
 	reports []*am.ReportPolicyRequest  // Mọi báo cáo policy Gateway đã chuyển, theo thứ tự.
+	// upgrades: mọi báo cáo nâng cấp Gateway đã chuyển, theo thứ tự.
+	upgrades []*am.ReportUpgradeRequest
+	// loads: mọi lời xin nạp bộ nhận diện Gateway đã chuyển, theo thứ tự.
+	loads []*am.RequestContentLoadRequest
 
 	secretAsks    []*am.GetUninstallSecretRequest    // Mọi lần hỏi bí mật mã gỡ, theo thứ tự.
 	secretReports []*am.ReportUninstallSecretRequest // Mọi báo cáo về bí mật Gateway đã chuyển, theo thứ tự.
@@ -133,7 +147,8 @@ func (f *fakeManagement) OpenSession(_ context.Context, req *am.OpenSessionReque
 	if f.openFail != nil {
 		return nil, f.openFail
 	}
-	resp := &am.OpenSessionResponse{SessionId: uuid.NewString(), CommandsWaiting: f.openWaiting, PolicyWaiting: f.openPolicy}
+	resp := &am.OpenSessionResponse{SessionId: uuid.NewString(), CommandsWaiting: f.openWaiting, PolicyWaiting: f.openPolicy,
+		AcceptsUpgradeReport: !f.noUpgrades, AcceptsContentLoad: !f.noContent}
 	for _, stream := range uplinkcontract.ReceiveStreams {
 		resp.Received = append(resp.Received, &uplink.Cursor{Stream: stream})
 	}
@@ -254,6 +269,50 @@ func (f *fakeManagement) ReportPolicy(_ context.Context, req *am.ReportPolicyReq
 	return &am.ReportPolicyResponse{CommandsWaiting: f.reportWaiting}, f.reportFail
 }
 
+// ReportUpgrade ghi lại báo cáo rồi trả lời theo f.answerUpgrade; bản cũ (noUpgrades) thì như không có RPC này.
+func (f *fakeManagement) ReportUpgrade(ctx context.Context, req *am.ReportUpgradeRequest) (*am.ReportUpgradeResponse, error) {
+	f.mu.Lock()
+	f.upgrades = append(f.upgrades, req)
+	answer, missing := f.answerUpgrade, f.noUpgrades
+	f.mu.Unlock()
+	switch {
+	case missing:
+		return nil, status.Error(codes.Unimplemented, "bản giả không có ReportUpgrade")
+	case answer != nil:
+		return answer(ctx)
+	}
+	return &am.ReportUpgradeResponse{Proceed: true}, nil
+}
+
+// upgradeCalls trả các báo cáo nâng cấp đã nhận.
+func (f *fakeManagement) upgradeCalls() []*am.ReportUpgradeRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*am.ReportUpgradeRequest(nil), f.upgrades...)
+}
+
+// RequestContentLoad ghi lại lời xin rồi trả lời theo f.answerLoad; bản cũ (noContent) thì như không có RPC này.
+func (f *fakeManagement) RequestContentLoad(ctx context.Context, req *am.RequestContentLoadRequest) (*am.RequestContentLoadResponse, error) {
+	f.mu.Lock()
+	f.loads = append(f.loads, req)
+	answer, missing := f.answerLoad, f.noContent
+	f.mu.Unlock()
+	switch {
+	case missing:
+		return nil, status.Error(codes.Unimplemented, "bản giả không có RequestContentLoad")
+	case answer != nil:
+		return answer(ctx)
+	}
+	return &am.RequestContentLoadResponse{Proceed: true}, nil
+}
+
+// loadCalls trả các lời xin nạp đã nhận.
+func (f *fakeManagement) loadCalls() []*am.RequestContentLoadRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*am.RequestContentLoadRequest(nil), f.loads...)
+}
+
 // discardWriter nhận mọi lô sự kiện; các bài ở đây không nhìn luồng sự kiện.
 type discardWriter struct{}
 
@@ -316,6 +375,8 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 	am.RegisterAgentManagementServiceServer(rpc, management)
 	am.RegisterAgentCommandServiceServer(rpc, management)
 	am.RegisterAgentPolicyServiceServer(rpc, management)
+	am.RegisterAgentUpgradeServiceServer(rpc, management)
+	am.RegisterAgentContentServiceServer(rpc, management)
 	go func() { _ = rpc.Serve(internal) }()
 	conn, err := grpc.NewClient("passthrough:///agent-management",
 		grpc.WithTransportCredentials(insecure.NewCredentials()), // Chỉ trong bộ nhớ của test.
@@ -335,6 +396,7 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 		RawWriter:              discardWriter{},
 		BusWriteTimeout:        5 * time.Second,
 		MaxConcurrentBatches:   64,
+		MaxDownloads:           32, // Mặc định của cấu hình.
 		Metrics:                h.metrics,
 		Log:                    log,
 	}

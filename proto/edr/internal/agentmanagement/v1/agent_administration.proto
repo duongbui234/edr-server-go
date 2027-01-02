@@ -99,6 +99,43 @@ message Machine {
   google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
+  MachineUpgrade upgrade = 12; // Vắng khi nhóm không có đích (06.21).
+  MachineContent content = 13; // Vắng khi Máy chỉ còn lịch sử (06.20 mục 28).
+  MachineProtection protection = 14; // Vắng khi Máy chỉ còn lịch sử (LLD 9.4 mục 21.2).
+}
+
+// Lớp bảo vệ của một Máy (LLD 9.4 mục 24).
+message MachineProtection {
+  string state = 1; // Lúc này: on, off, error, hoặc unknown khi Agent không báo. Máy đã mất kết nối thì là trạng thái cuối đã chắc: vừa nói tắt vài giây rồi mất kết nối vẫn là on.
+  string reason = 2; // Của last_state: turned_off, service_stopped, engine, no_content, driver hoặc other; rỗng khi last_state là on.
+  string detail = 3; // Lời của Agent, đã làm sạch.
+  google.protobuf.Timestamp since = 4; // Giờ nhận Status đầu tiên mang last_state; Agent khởi động lại không làm nó tính lại. Vắng khi Agent chưa từng báo.
+  google.protobuf.Timestamp reported_at = 5; // Giờ nhận Status gần nhất, để trang nói Agent ngừng báo từ lúc nào.
+  string last_state = 6; // Lần cuối Agent có báo thì nói gì: on, off hoặc error; rỗng khi chưa từng báo. Khác state khi không còn tin được lời đó: đã ngừng báo, hoặc là lời vài giây trước khi tắt máy.
+}
+
+// Bộ nhận diện của một Máy.
+message MachineContent {
+  string version = 1; // Bản đang chạy theo Status gần nhất; rỗng khi chưa có hoặc chưa biết.
+  string state = 2; // none, current, ahead, behind, withdrawn, failed, unsupported hoặc unknown (mục 28).
+  string expected = 3; // Bản để so; rỗng khi chưa phát hành bản nào.
+  string failure = 4; // Như ContentLoad.failure, của bản đang giao cho Máy; rỗng khi không lỗi.
+  string detail = 5; // Lời của Agent, đã làm sạch.
+  bool overdue = 6; // Quá 3 ngày chưa lên bản để so: Máy không đạt (Q24).
+  bool in_trial = 7; // Máy đang được giao bản đang thử.
+  google.protobuf.Timestamp reported_at = 8; // Giờ nhận Status gần nhất; vắng khi chưa có.
+}
+
+// Việc nâng cấp của một Máy.
+message MachineUpgrade {
+  string state = 1; // on_target, waiting, downloading, restarting, failed, higher hoặc unsupported.
+  string target = 2; // Phiên bản đích.
+  string reason = 3; // package_invalid, storage, install_failed, start_failed, silent hoặc other; rỗng khi không lỗi.
+  string detail = 4; // Lời của Agent, đã làm sạch.
+  string blocked = 5; // halted, package_missing hoặc restore_locked khi server chưa cho cài; rỗng khi không bị chặn.
+  google.protobuf.Timestamp changed_at = 6; // Lần đổi trạng thái gần nhất; vắng khi Agent chưa bắt đầu.
+  bool retryable = 7; // Có thể bấm Thử lại (06.21 mục 9.4).
+  google.protobuf.Timestamp downgrade_confirmed_at = 8; // Lần xác nhận hạ của nhóm khi Máy vẫn là higher; vắng khi chưa ai xác nhận.
 }
 
 // Metadata công khai của chứng chỉ, không chứa nội dung chứng chỉ hay khoá.
@@ -206,6 +243,9 @@ message ListMachinesRequest {
   string lifecycle = 7; // Trống để lấy mọi Máy còn Agent hiện hành; ended là Máy chỉ còn bản cài đã huỷ hoặc đã gỡ.
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
+  string upgrade_state = 10; // Lọc theo MachineUpgrade.state; rỗng là không lọc.
+  string content_state = 11; // Lọc theo MachineContent.state; rỗng là không lọc.
+  string protection_state = 12; // on, off, error, unknown, hoặc not_on (tắt hoặc lỗi); rỗng là không lọc.
 }
 
 message ListMachinesResponse {

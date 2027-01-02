@@ -95,6 +95,12 @@ type Config struct {
 	// tới Agent Management và broker; nhỏ quá thì Agent nhận RETRY_LATER cả
 	// khi hệ thống còn sức. Phải dương.
 	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
+	// MaxDownloads: số lượt tải gói tối đa cùng lúc trên bản Gateway này, chung cho
+	// gói Agent và bộ nhận diện (06.21 mục 11). Lượt tới khi hết chỗ nhận 503 kèm
+	// Retry-After 10–30 giây. Lớn quá thì cả nhóm Máy cùng tải giành đĩa và đường ra
+	// với luồng sự kiện; nhỏ quá thì đường truyền có lúc trống trong khi Agent đang
+	// chờ. Phải dương.
+	MaxDownloads int `env:"EDR_AGENT_GATEWAY_MAX_DOWNLOADS" envDefault:"32"`
 	// AgentManagementTimeout: hạn chờ mỗi lời gọi tới Agent Management của
 	// phiên: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối soát
 	// phiên, lấy lệnh, lấy policy, chuyển báo cáo policy và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
@@ -120,9 +126,9 @@ type Config struct {
 	// RevocationCallTimeout: hạn chờ mỗi lần gọi ListRevokedCertificates.
 	// Thiếu thì một lần Agent Management treo làm vòng làm mới dừng mãi.
 	RevocationCallTimeout time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_CALL_TIMEOUT" envDefault:"5s"`
-	// PackageDir: thư mục gói cho GET /pkg/agent/{version}/{file}, xếp theo
-	// agent/<version>/<file>; trong lab là thư mục mount chỉ đọc. Bắt buộc:
-	// thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
+	// PackageDir: kho gói cho GET /pkg/<loại gói>/{version}/{file}, là volume
+	// package-store do Update Service ghi và Gateway gắn chỉ đọc (06.20 mục 3).
+	// Bắt buộc: thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
 	PackageDir string `env:"EDR_AGENT_GATEWAY_PACKAGE_DIR,required"`
 	// InstanceID: tiền tố tuỳ chọn của ID tiến trình Gateway. UUID sinh lúc
 	// khởi động giúp lần chạy mới có ID riêng cả khi dùng lại tiền tố.
@@ -180,6 +186,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// 64, nên báo lỗi cấu hình thay vì chạy với giá trị khác giá trị đã đặt.
 	if cfg.MaxConcurrentBatches <= 0 {
 		return fmt.Errorf("EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES = %d, phải dương", cfg.MaxConcurrentBatches)
+	}
+	// 0 hay âm nghĩa là không Agent nào tải được gói, không phải "không giới hạn".
+	if cfg.MaxDownloads <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_MAX_DOWNLOADS = %d, phải dương", cfg.MaxDownloads)
 	}
 	// Hạn 0 hay âm làm mọi lời gọi tới Agent Management hết hạn ngay: không
 	// phiên nào mở được, không lô nào được giữ chỗ.
@@ -343,6 +353,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		CommandResultWriter:    rawWriter,                // Kết quả lệnh lên agent.cmdresult, cùng producer.
 		BusWriteTimeout:        cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
 		MaxConcurrentBatches:   cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
+		MaxDownloads:           cfg.MaxDownloads,         // Trần lượt tải gói cùng lúc, quá thì 503.
 		// Xuất bộ đếm lỗi trái hợp đồng qua /metrics của service.
 		Metrics: rt.Metrics,
 		Log:     rt.Log,

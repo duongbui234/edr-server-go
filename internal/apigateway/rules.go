@@ -8,6 +8,7 @@ import (
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	updatev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/updateservice/v1"
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
@@ -23,7 +24,12 @@ const iocImportRPCTimeout = 20 * time.Second
 // longRPCs là các RPC được hạn khác với hạn chung của kết nối nội bộ, theo tên đầy đủ của
 // method. Context con không nới được hạn của context cha, nên phải chọn ngay ở interceptor.
 var longRPCs = map[string]time.Duration{
-	dev1.DetectionEngineService_ImportIocList_FullMethodName: iocImportRPCTimeout,
+	dev1.DetectionEngineService_ImportIocList_FullMethodName:       iocImportRPCTimeout,
+	dev1.RulePackageAdminService_PreviewRulePackage_FullMethodName: rules.PreviewRulePackageTimeout,
+	dev1.RulePackageAdminService_ApplyRulePackage_FullMethodName:   rules.ApplyRulePackageTimeout,
+	dev1.RulePackageAdminService_RemoveRulePackage_FullMethodName:  rules.RemoveRulePackageTimeout,
+	updatev1.PackageAdminService_AppendUpload_FullMethodName:       packagePartRPCTimeout,
+	updatev1.PackageAdminService_RemovePackage_FullMethodName:      packageRemoveRPCTimeout,
 }
 
 // rpcTimeout trả hạn của một lời gọi nội bộ. method là tên đầy đủ do gRPC đưa vào
@@ -73,29 +79,6 @@ func (g *gateway) withRules(next protectedHandler) protectedHandler {
 	}
 }
 
-// listRules trả mọi luật kèm tình trạng chạy. Tuyến này không nhận tham số nào;
-// Detection engine không trả lời được thì trả 503.
-//
-// Tham số:
-//   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
-//   - actor:   danh tính do Check trả, không lấy gì từ trình duyệt.
-func (g *gateway) listRules(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	if r.URL.RawQuery != "" {
-		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
-		return
-	}
-	out, err := g.rules.ListRules(r.Context(), &dev1.ListRulesRequest{Actor: adminActor(actor)})
-	if err != nil {
-		writeRuleError(w, session.GetRequestId(), err)
-		return
-	}
-	list := ruleListJSON{Items: make([]ruleJSON, 0, len(out.GetRules()))} // make thay vì nil để JSON là [] chứ không phải null.
-	for _, r := range out.GetRules() {
-		list.Items = append(list.Items, publicRule(r))
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
 // getRule trả một luật và mọi phiên bản của nó. ID sai khuôn trả 400; không có
 // hoặc đã xoá trả 404. Tham số như listRules.
 func (g *gateway) getRule(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
@@ -116,15 +99,11 @@ func (g *gateway) getRule(w http.ResponseWriter, r *http.Request, session *iam.S
 			Version:         v.GetVersion(),                    // Số phiên bản; cảnh báo cũ ghi số này.
 			CreatedBy:       v.GetCreatedBy(),                  // Ai tạo, để lịch sử trả lời được ai đã đổi luật.
 			CreatedAt:       eventTime(v.GetCreatedAt()),       // Cùng khuôn giờ với mọi tuyến khác.
+			PackageVersion:  v.GetPackageVersion(),             // Bản gói đem phiên bản này tới, nếu có.
 			ruleContentJSON: publicRuleContent(v.GetContent()), // Truy vấn và cách gộp đúng của phiên bản đó.
 		})
 	}
 	writeJSON(w, http.StatusOK, detail)
-}
-
-// ruleListJSON là danh sách luật. Số luật nhỏ nên không phân trang.
-type ruleListJSON struct {
-	Items []ruleJSON `json:"items"` // Sắp theo tên.
 }
 
 // ruleContentJSON là nội dung một phiên bản luật.
@@ -146,15 +125,26 @@ type ruleContentJSON struct {
 // ruleJSON là một luật trong danh sách, cũng là phần đầu của chi tiết. Nội dung
 // của phiên bản đang chạy nằm cùng cấp.
 type ruleJSON struct {
-	RuleID       string          `json:"rule_id"`               // UUID ổn định.
-	Source       string          `json:"source"`                // system, vendor hoặc soc.
-	Mode         string          `json:"mode"`                  // draft, trial, alert hoặc paused.
-	ResumeMode   string          `json:"resume_mode,omitempty"` // Chế độ trước khi tạm dừng, cho nút "Chạy lại"; vắng mặt khi không tạm dừng.
-	Version      uint32          `json:"version"`               // Phiên bản đang chạy.
-	ChangeSeq    int64           `json:"change_seq"`            // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
-	MatchesToday uint64          `json:"matches_today"`         // Số khớp trong ngày phát hiện.
-	Health       *ruleHealthJSON `json:"health"`                // null: luật Nháp hoặc không quét kho.
+	RuleID       string               `json:"rule_id"`               // UUID ổn định.
+	Source       string               `json:"source"`                // system, vendor hoặc soc.
+	Mode         string               `json:"mode"`                  // draft, trial, alert hoặc paused.
+	ResumeMode   string               `json:"resume_mode,omitempty"` // Chế độ trước khi tạm dừng, cho nút "Chạy lại"; vắng mặt khi không tạm dừng.
+	Version      uint32               `json:"version"`               // Phiên bản đang chạy.
+	ChangeSeq    int64                `json:"change_seq"`            // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
+	MatchesToday uint64               `json:"matches_today"`         // Số khớp trong ngày phát hiện.
+	Health       *ruleHealthJSON      `json:"health"`                // null: luật Nháp hoặc không quét kho.
+	Package      *rulePackageLinkJSON `json:"package,omitempty"`     // Gói chứa luật; vắng mặt khi luật không thuộc gói nào.
 	ruleContentJSON
+}
+
+// rulePackageLinkJSON là gói mà một luật thuộc về.
+type rulePackageLinkJSON struct {
+	Name            string `json:"name"`              // Tên gói.
+	RuleKey         string `json:"rule_key"`          // Mã của luật trong gói.
+	Version         string `json:"version"`           // Số của bản gói cuối cùng chứa luật.
+	Present         bool   `json:"present"`           // Bản đang dùng còn chứa luật.
+	KeyRemoved      bool   `json:"key_removed"`       // Gói đang dùng nhưng khoá ký đã bị gỡ.
+	PausedByPackage bool   `json:"paused_by_package"` // Gói tạm dừng luật và chưa ai đổi từ đó.
 }
 
 // ruleHealthJSON là tình trạng chạy của một luật.
@@ -180,6 +170,8 @@ type ruleVersionJSON struct {
 	Version   uint32 `json:"version"`    // Tăng từ 1.
 	CreatedBy string `json:"created_by"` // user_id, hoặc system.
 	CreatedAt string `json:"created_at"` // Giờ tạo, UTC ba chữ số mili giây.
+	// PackageVersion là bản gói đã mang nội dung này tới; vắng mặt với phiên bản không đến từ gói.
+	PackageVersion string `json:"package_version,omitempty"`
 	ruleContentJSON
 }
 
@@ -194,6 +186,11 @@ func publicRule(r *dev1.Rule) ruleJSON {
 		ChangeSeq:       r.GetChangeSeq(),                  // Thiếu nó thì hai người sửa sẽ ghi đè nhau.
 		MatchesToday:    r.GetMatchesToday(),               // Để thấy luật có đang khớp gì không.
 		ruleContentJSON: publicRuleContent(r.GetContent()), // Nội dung của phiên bản đang chạy.
+	}
+	if p := r.GetPackage(); p != nil {
+		// Từng trường như chú thích ở rulePackageLinkJSON.
+		out.Package = &rulePackageLinkJSON{Name: p.GetName(), RuleKey: p.GetRuleKey(), Version: p.GetVersion(), Present: p.GetPresent(),
+			KeyRemoved: p.GetKeyRemoved(), PausedByPackage: p.GetPausedByPackage()}
 	}
 	if h := r.GetHealth(); h != nil {
 		out.Health = &ruleHealthJSON{ // LastOKAt điền bên dưới, vì luật chưa chạy lần nào phải ra null.

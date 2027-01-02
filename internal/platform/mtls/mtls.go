@@ -24,12 +24,17 @@ const (
 	// thư, nguồn IoC). API Gateway gọi nó để đọc và sửa cấu hình (06.22 mục 3), Alert
 	// Management gọi để giao cảnh báo cần gửi email (06.19 mục 21).
 	IntegrationService = "integration-service"
+	// UpdateService là danh tính của kho gói cập nhật (06.20). Chỉ API Gateway gọi nó; nó gọi
+	// Agent Management để báo danh mục gói và xin xoá một phiên bản, và Detection engine để giao
+	// gói luật.
+	UpdateService = "update-service"
 
 	// ServerPairDir là thư mục con giữ cặp khoá nhận lời gọi của dịch vụ vừa
 	// gọi vừa nhận mà gốc volume là cặp để gọi (Detection engine).
 	ServerPairDir = "server"
 	// ClientPairDir là thư mục con giữ cặp khoá để gọi của dịch vụ mà gốc volume là
-	// cặp nhận lời gọi (Event Search, LLD 9.9 mục 8.1; Alert Management, 06.19 mục 23).
+	// cặp nhận lời gọi (Event Search, LLD 9.9 mục 8.1; Alert Management, 06.19 mục 23;
+	// Integration Service, 06.22 mục 39.4; Update Service, 06.20 mục 8.4).
 	ClientPairDir = "client"
 
 	// RenewBefore là ngưỡng cảnh báo và cấp lại chứng chỉ nội bộ khi dựng lab.

@@ -4,13 +4,13 @@ import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { savedPolicySchema, type GroupPolicy, type ListSection } from "./contracts";
+import { savedPolicySchema, type GroupPolicy, type Impact, type ListSection } from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
 import { groupErrorMessage, savedBy, savedMoment, unchangedText } from "./text";
 
-// Phần chung của ba biểu mẫu policy trên trang Nhóm: lịch quét, loại trừ quét, chặn ứng dụng (LLD 9.3 mục 26, LLD 9.4
-// mục 10). Ba mục dùng chung một số phiên bản nhưng lưu riêng: mỗi lần lưu chỉ gửi mục của biểu mẫu đó, server giữ nguyên
-// hai mục kia.
+// Phần chung của các biểu mẫu policy trên trang Nhóm: lịch quét, loại trừ quét, chặn ứng dụng (LLD 9.3 mục 26, LLD 9.4
+// mục 10) và phiên bản Agent đích (06.21 mục 15). Các mục dùng chung một số phiên bản nhưng lưu riêng: mỗi lần lưu chỉ
+// gửi mục của biểu mẫu đó, server giữ nguyên các mục kia.
 //
 // Biểu mẫu nhớ bản mà người dùng đang sửa dựa trên đó (base) và gửi phiên bản của nó, nên có người lưu chen vào thì server
 // từ chối. Khi có bản mới hơn:
@@ -19,7 +19,7 @@ import { groupErrorMessage, savedBy, savedMoment, unchangedText } from "./text";
 //   - bản mới đổi đúng mục này, hoặc làm mất chữ đang gõ dở: giữ phần đang nhập và hỏi.
 // Server chỉ tăng số phiên bản, nên policy có số nhỏ hơn base là bản đọc cũ.
 
-// Việc mà nơi vẽ cần từ trang, giống nhau ở ba biểu mẫu.
+// Việc mà nơi vẽ cần từ trang, giống nhau ở mọi biểu mẫu.
 //
 // - policy:    bản đọc gần nhất; trang tự đọc lại nên có thể đổi trong lúc người dùng đang sửa.
 // - onReload:  đọc lại policy, trả bản vừa đọc; undefined khi đọc lỗi.
@@ -44,7 +44,7 @@ export type SectionProps = {
 // - unfinished: còn chữ đang gõ mà chưa nằm trong current; rời trang cũng mất.
 // - wouldLose:  đưa bản này lên biểu mẫu thì chữ đang gõ có mất không; vắng là không bao giờ.
 // - onRefused:  server vừa từ chối một lần lưu; biểu mẫu chỉ ra chỗ sai của mình. Câu báo chung đã có ở messages.
-export function useSectionEditor<S extends "scan_schedule" | ListSection>({
+export function useSectionEditor<S extends "scan_schedule" | "agent_version" | ListSection>({
   section, label, current, same, load, locked, unfinished = false, wouldLose, onRefused, groupID, policy, onReload, onSaved, onEditing,
 }: Omit<SectionProps, "name" | "canEdit"> & {
   section: S;
@@ -59,7 +59,8 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
 }) {
   const { request } = useAuth();
   const [base, setBase] = useState(policy);
-  const [confirming, setConfirming] = useState<{ setting: GroupPolicy[S]; version: number } | null>(null);
+  // downgradeOnly là hộp chỉ để xác nhận hạ với thiết đặt đang có (06.21 mục 15, nút "Hạ các Máy này").
+  const [confirming, setConfirming] = useState<{ setting: GroupPolicy[S]; version: number; downgradeOnly: boolean } | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null); // Lỗi của lần lưu vừa bị từ chối.
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const changed = !same(current, base[section]);
@@ -140,7 +141,13 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
     confirm: (setting: GroupPolicy[S]) => {
       setNotice(null);
       setRefusal(null);
-      setConfirming({ setting, version: base.version });
+      setConfirming({ setting, version: base.version, downgradeOnly: false });
+    },
+    // Mở hộp xác nhận hạ cho thiết đặt đang lưu của nhóm, không đổi gì khác.
+    confirmDowngrade: () => {
+      setNotice(null);
+      setRefusal(null);
+      setConfirming({ setting: base[section], version: base.version, downgradeOnly: true });
     },
     // Lời báo và lỗi, đặt trên biểu mẫu.
     messages: <>
@@ -153,9 +160,16 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
         </div>}
       </div>}
     </>,
-    // Hộp xác nhận. subject là phần sẽ đổi trong câu ảnh hưởng, children nói nội dung sẽ áp dụng.
-    dialog: (title: string, subject: string, children: (setting: GroupPolicy[S]) => ReactNode) => confirming && <ImpactDialog
-      title={title} submit="Lưu" subject={subject} onRefused={refused} onClose={() => setConfirming(null)}
+    // Hộp xác nhận. subject là phần sẽ đổi trong câu ảnh hưởng, children nói nội dung sẽ áp dụng; summary thay câu ảnh
+    // hưởng mặc định khi mục cần nói thêm. downgrade cho mục xác nhận hạ được: phiên bản sẽ hạ về (null là thiết đặt này
+    // không hạ được) và câu hỏi của hộp khi chỉ xác nhận hạ.
+    dialog: (title: string, subject: string, children: (setting: GroupPolicy[S]) => ReactNode,
+      summary?: (impact: Impact, setting: GroupPolicy[S], downgrading: boolean) => string,
+      downgrade?: (setting: GroupPolicy[S]) => { version: string; title: string } | null) => confirming && <ImpactDialog
+      title={confirming.downgradeOnly ? downgrade?.(confirming.setting)?.title ?? title : title}
+      submit={confirming.downgradeOnly ? "Xác nhận hạ" : "Lưu"} subject={subject} onRefused={refused} onClose={() => setConfirming(null)}
+      summary={summary && ((impact, downgrading) => summary(impact, confirming.setting, downgrading))}
+      downgrade={downgradeOf(downgrade?.(confirming.setting), confirming.downgradeOnly)}
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(`/agent-groups/${groupID}/policy`, {
         method: "PUT", body: { expected_version: confirming.version, [section]: confirming.setting, ...options }, signal,
       }))}
@@ -171,6 +185,11 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
       {children(confirming.setting)}
     </ImpactDialog>,
   };
+}
+
+// Phần xác nhận hạ của hộp; undefined khi thiết đặt đang lưu không hạ về phiên bản nào.
+function downgradeOf(of: { version: string } | null | undefined, required: boolean) {
+  return of ? { version: of.version, required } : undefined;
 }
 
 // "lan vừa lưu phiên bản 4 lúc 14:32", không có dấu chấm cuối.

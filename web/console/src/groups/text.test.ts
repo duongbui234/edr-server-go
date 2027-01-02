@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import { rootGroupID, type GroupPolicy, type GroupRef, type GroupTree, type Impact, type PolicyLoss, type PolicyVersion } from "./contracts";
 import {
-  effectiveText, groupErrorMessage, impactText, isLockedAbove, lockText, lockedSectionsText, lossText, originText, remainingInGroup, savedMoment,
-  settingText, treePollInterval,
+  rootGroupID, type AgentVersionSetting, type EffectiveAgentVersion, type GroupPolicy, type GroupRef, type GroupTree, type Impact, type PolicyLoss,
+  type PolicyVersion,
+} from "./contracts";
+import {
+  agentVersionText, downgradeText, effectiveText, effectiveVersionText, groupErrorMessage, impactText, isLockedAbove, isVersionLockedAbove, lockedSectionsText, lockText,
+  lossText, moveImpactText, originText, remainingInGroup, savedMoment, settingText, treePollInterval, upgradeProgressText, upgradeText, upgradeTotal, versionImpactText,
+  versionLockText,
 } from "./text";
 
 const accounting = "6f1d1c58-4b4e-4c7e-9a3e-000000000001";
@@ -15,7 +19,7 @@ const policy = (effective: Partial<GroupPolicy["effective"]>): GroupPolicy => ({
   version: 1, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null, ...effective },
   scan_exclusions: { entries: [], locked: false }, app_blocks: { entries: [], locked: false },
   effective_exclusions: { entries: [], locked_by: null }, effective_blocks: { entries: [], locked_by: null }, lists_over_limit: false,
-  saved_at: "2026-12-28T07:32:25Z", saved_by_name: "hoa",
+  saved_at: "2026-12-28T07:32:25Z", saved_by_name: "hoa", agent_version: null, effective_agent_version: null,
 });
 
 describe("lịch đang có hiệu lực và nguồn", () => {
@@ -42,7 +46,9 @@ describe("lịch đang có hiệu lực và nguồn", () => {
 });
 
 describe("ảnh hưởng của một thay đổi", () => {
-  const impact = (change: Partial<Impact>): Impact => ({ groups: 2, machines: 1042, unsupported_machines: 0, losses: [], losses_digest: null, ...change });
+  const impact = (change: Partial<Impact>): Impact => ({
+    groups: 2, machines: 1042, unsupported_machines: 0, losses: [], losses_digest: null, upgrade: null, ...change,
+  });
   it.each([
     [impact({}), "2 nhóm, 1.042 Máy sẽ đổi lịch."],
     [impact({ machines: 42, unsupported_machines: 3 }), "2 nhóm, 42 Máy sẽ đổi lịch. 3 Máy có Agent chưa hỗ trợ nên không đổi."],
@@ -54,7 +60,9 @@ describe("ảnh hưởng của một thay đổi", () => {
     expect(impactText(impact({ groups: 0 }), "policy")).toBe("Không nhóm nào đổi policy.");
   });
 
-  const loss = (change: Partial<PolicyLoss>): PolicyLoss => ({ group_id: accounting, name: "Kế toán", scan_schedule: null, lists: [], ...change });
+  const loss = (change: Partial<PolicyLoss>): PolicyLoss => ({
+    group_id: accounting, name: "Kế toán", scan_schedule: null, lists: [], agent_version: null, ...change,
+  });
   it.each([
     [loss({ scan_schedule: { value: lunch, locked: false } }), "sẽ mất lịch riêng: quét nhanh, thứ Hai–thứ Sáu, 12:30"],
     [loss({ scan_schedule: { value: null, locked: true } }), "sẽ mất khoá riêng"],
@@ -65,6 +73,88 @@ describe("ảnh hưởng của một thay đổi", () => {
     [loss({ scan_schedule: { value: lunch, locked: false }, lists: [{ section: "scan_exclusions", entries: 3, locked: false }, { section: "app_blocks", entries: 2, locked: true }] }),
       "sẽ mất 3 mục loại trừ quét; khoá riêng và 2 mục chặn ứng dụng; lịch riêng: quét nhanh, thứ Hai–thứ Sáu, 12:30"],
   ])("giá trị sẽ mất %#", (given, text) => expect(lossText(given)).toBe(text));
+});
+
+describe("phiên bản Agent đích", () => {
+  const effective = (change: Partial<EffectiveAgentVersion>): EffectiveAgentVersion => ({
+    version: null, source: null, locked_by: null, available: false, halted: false, ...change,
+  });
+  it.each([
+    [effective({}), "Chưa đặt đích, Máy giữ bản đang chạy."],
+    [effective({ source: ref(warehouse, "Kế toán kho") }), "Giữ nguyên bản đang chạy. Đặt riêng cho nhóm này."],
+    [effective({ version: "1.1.0", source: ref(accounting, "Kế toán") }), "Phiên bản 1.1.0. Kế thừa từ Kế toán."],
+  ])("đích có hiệu lực %#", (given, text) => expect(effectiveVersionText(given, warehouse)).toBe(text));
+
+  it("chỉ nhóm phía trên khoá mới chặn sửa", () => {
+    const locked = (locked_by: GroupRef | null) => ({ ...policy({}), effective_agent_version: effective({ locked_by }) });
+    expect(versionLockText(locked(ref(rootGroupID, "Toàn tổ chức")), warehouse)).toBe("Toàn tổ chức đang khoá phiên bản Agent đích.");
+    expect(isVersionLockedAbove(locked(ref(rootGroupID, "Toàn tổ chức")), warehouse)).toBe(true);
+    expect(versionLockText(locked(ref(warehouse, "Kế toán kho")), warehouse)).toBe("Nhóm này đang khoá phiên bản Agent đích cho các nhóm bên dưới.");
+    expect(isVersionLockedAbove(locked(ref(warehouse, "Kế toán kho")), warehouse)).toBe(false);
+    expect(versionLockText(locked(null), warehouse)).toBeNull();
+    expect(isVersionLockedAbove(policy({}), warehouse)).toBe(false); // Agent Management bản cũ không trả trường này.
+    expect(lockedSectionsText(locked(hidden), warehouse)).toBe("Nhóm phía trên đang khoá phiên bản Agent đích.");
+  });
+
+  it.each([
+    [{ mode: "inherit", version: null, locked: false }, accounting, "Kế thừa nhóm cha"],
+    [{ mode: "inherit", version: null, locked: false }, rootGroupID, "Chưa đặt đích"],
+    [{ mode: "keep", version: null, locked: false }, accounting, "Giữ nguyên bản đang chạy"],
+    [{ mode: "version", version: "1.1.0", locked: true }, accounting, "Phiên bản 1.1.0, khoá cho các nhóm bên dưới"],
+  ] as const)("thiết đặt của riêng nhóm %#", (given, groupID, text) => expect(agentVersionText(given, groupID)).toBe(text));
+
+  it("đích sẽ mất được nói sau tên nhóm", () => {
+    const lost = (agent_version: AgentVersionSetting) => lossText({ group_id: accounting, name: "Kế toán", scan_schedule: null, lists: [], agent_version });
+    expect(lost({ mode: "version", version: "1.0.0", locked: false })).toBe("sẽ mất phiên bản Agent đích riêng: 1.0.0");
+    expect(lost({ mode: "keep", version: null, locked: true })).toBe("sẽ mất khoá riêng và phiên bản Agent đích riêng: giữ nguyên bản đang chạy");
+    expect(lost({ mode: "inherit", version: null, locked: true })).toBe("sẽ mất khoá riêng ở phiên bản Agent đích");
+  });
+
+  it("tiến độ chỉ kể những số khác 0", () => {
+    const counts = { on_target: 17, waiting: 2, downloading: 0, restarting: 0, failed: 0, higher: 0, unsupported: 0 };
+    expect(upgradeTotal(counts)).toBe(19);
+    expect(upgradeProgressText(counts)).toBe("Gồm nhóm con: 17/19 Máy đã lên đích.");
+    expect(upgradeProgressText({ ...counts, failed: 1, higher: 2, unsupported: 3 }))
+      .toBe("Gồm nhóm con: 17/25 Máy đã lên đích, 1 Máy lỗi, 2 Máy đang chạy bản cao hơn đích, 3 Máy có Agent chưa hỗ trợ.");
+  });
+
+  const upgrade = { upgrade: 19, downgrade: 0, on_target: 0, unsupported: 1, download_bytes: 19 * 100 * 1024 ** 2, machines: 20 };
+  const impact = (change: Partial<Impact>): Impact => ({
+    groups: 1, machines: 20, unsupported_machines: 1, losses: [], losses_digest: null, upgrade, ...change,
+  });
+  it("câu trước khi lưu: số Máy sẽ nâng cấp, lượng tải, Máy chưa hỗ trợ", () => {
+    expect(versionImpactText(impact({}), "1.1.0")).toBe(
+      "1 nhóm, 20 Máy sẽ đổi phiên bản Agent đích. 19 Máy sẽ nâng cấp lên 1.1.0, tải khoảng 1,9 GB. 1 Máy có Agent chưa hỗ trợ nên không đổi.");
+    expect(versionImpactText(impact({ groups: 0 }), "1.1.0")).toBe("Không nhóm nào đổi phiên bản Agent đích.");
+  });
+
+  it("Máy chạy bản cao hơn thì nói là giữ nguyên, vì hạ phiên bản phải xác nhận riêng", () => {
+    expect(upgradeText({ ...upgrade, upgrade: 0, downgrade: 17, download_bytes: 0 }, "1.0.0"))
+      .toBe("Không Máy nào sẽ nâng cấp. 17 Máy đang chạy bản cao hơn giữ nguyên.");
+    expect(upgradeText({ ...upgrade, upgrade: 2, download_bytes: 1024 ** 3 }, null)).toBe("2 Máy sẽ nâng cấp, tải khoảng 1 GB.");
+  });
+
+  it("đã đánh dấu ô hạ thì nói số Máy sẽ hạ, lượng tải tính chung", () => {
+    const lower = { ...upgrade, upgrade: 0, downgrade: 17, machines: 22, download_bytes: 17 * 100 * 1024 ** 2 };
+    expect(downgradeText(lower, "1.0.0")).toBe("17 trên 22 Máy đang chạy bản cao hơn 1.0.0.");
+    expect(upgradeText(lower, "1.0.0", true)).toBe("17 Máy sẽ hạ về 1.0.0. Tải khoảng 1,7 GB.");
+    expect(upgradeText({ ...upgrade, upgrade: 2, downgrade: 1, download_bytes: 1024 ** 3 }, "1.0.0", true))
+      .toBe("2 Máy sẽ nâng cấp lên 1.0.0. 1 Máy sẽ hạ về 1.0.0. Tải khoảng 1 GB.");
+    // Không còn Máy nào cao hơn thì dấu chọn không đổi câu.
+    expect(upgradeText(upgrade, "1.1.0", true)).toBe(upgradeText(upgrade, "1.1.0"));
+  });
+
+  it("chỉ xác nhận hạ thì đích không đổi nhưng vẫn kể số Máy", () => {
+    const only = impact({ groups: 0, unsupported_machines: 0, upgrade: { ...upgrade, upgrade: 0, downgrade: 17, unsupported: 0, download_bytes: 0 } });
+    expect(versionImpactText(only, "1.0.0")).toBe("Đích không đổi. Không Máy nào sẽ nâng cấp. 17 Máy đang chạy bản cao hơn giữ nguyên.");
+  });
+
+  // 06.21 việc mở 5: dời nhóm là một cách đổi đích của cả nhánh.
+  it("dời nhóm nói thêm số Máy sẽ nâng cấp khi đích của nhánh đổi", () => {
+    expect(moveImpactText(impact({ groups: 2, unsupported_machines: 0, upgrade: { ...upgrade, downgrade: 1 } }))).toBe(
+      "2 nhóm, 20 Máy sẽ đổi policy. 19 Máy sẽ nâng cấp, tải khoảng 1,9 GB. 1 Máy đang chạy bản cao hơn giữ nguyên.");
+    expect(moveImpactText(impact({ upgrade: null }))).toBe("1 nhóm, 20 Máy sẽ đổi policy. 1 Máy có Agent chưa hỗ trợ nên không đổi.");
+  });
 });
 
 describe("lịch sử", () => {
@@ -97,7 +187,7 @@ describe("lịch sử", () => {
 describe("nhịp hỏi lại", () => {
   const tree = (pending: number): GroupTree => ({ deleted: [], groups: [{
     group_id: accounting, name: "Kế toán", parent_id: null, revision: 1, created_at: "2026-12-25T07:35:10Z", machines: 9, has_own_policy: true,
-    policy: { applied: 9 - pending, pending, slow: 0, failed: 0, unsupported: 0 },
+    policy: { applied: 9 - pending, pending, slow: 0, failed: 0, unsupported: 0 }, upgrade: null,
   }] });
   it.each([
     ["vừa lưu, còn Máy đang chờ", 119_999, tree(1), 3_000],

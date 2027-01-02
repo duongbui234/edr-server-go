@@ -52,12 +52,18 @@ type sessionServer struct {
 	// policies: client của đường policy, cùng kết nối với am; chỉ gọi FetchPolicy
 	// và ReportPolicy (deliverPolicy, forwardPolicyReport).
 	policies amv1.AgentPolicyServiceClient
+	// upgrades: client của đường nâng cấp Agent, cùng kết nối với am; chỉ gọi
+	// ReportUpgrade (answerUpgradeReport).
+	upgrades amv1.AgentUpgradeServiceClient
+	// contents: client của đường phát hành bộ nhận diện, cùng kết nối với am; chỉ gọi RequestContentLoad
+	// (answerContentLoad).
+	contents amv1.AgentContentServiceClient
 	// heartbeat: chu kỳ heartbeat báo cho agent trong HelloResult; Gateway
 	// đóng phiên sau missedHeartbeats chu kỳ không nhận frame nào.
 	heartbeat time.Duration
 	// amTimeout: hạn chờ mỗi lời gọi tới Agent Management của phiên:
 	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands,
-	// FetchPolicy, ReportPolicy và các RPC mã gỡ (Options.AgentManagementTimeout).
+	// FetchPolicy, ReportPolicy, ReportUpgrade, RequestContentLoad và các RPC mã gỡ (Options.AgentManagementTimeout).
 	// Thiếu thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent Management
 	// treo. Riêng đường lệnh và policy quá hạn chỉ ghi log, lần đối chiếu sau hỏi
 	// lại (deliverCommands, deliverPolicy).
@@ -100,6 +106,14 @@ type sessionServer struct {
 	// policyReportThrottled: bộ đếm edr_agent_gateway_policy_report_throttled_total,
 	// tăng mỗi báo cáo bị bỏ vì quá trần đó.
 	policyReportThrottled prometheus.Counter
+	// upgradeReportLimit, upgradeReportThrottled: như hai trường trên, cho UpgradeReport (06.21 mục 12.2);
+	// bộ đếm là edr_agent_gateway_upgrade_report_throttled_total.
+	upgradeReportLimit     *agentLimiter
+	upgradeReportThrottled prometheus.Counter
+	// contentLoadLimit, contentLoadThrottled: như trên, cho ContentLoadRequest (06.20 mục 25.1); bộ đếm là
+	// edr_agent_gateway_content_load_throttled_total.
+	contentLoadLimit     *agentLimiter
+	contentLoadThrottled prometheus.Counter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
 	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
@@ -153,7 +167,8 @@ func (in inbound) read() (*uplinkv1.AgentFrame, int64, error) {
 // Management (trả cả mốc từng luồng) → HelloResult → vòng nhận lô (giữ chỗ và
 // xác nhận ở Agent Management), heartbeat, đẩy lệnh khi có (LLD 9.3 mục 3), đẩy
 // policy khi lệch và chuyển báo cáo policy (LLD 9.3 mục 19), giao bí mật mã gỡ
-// được cấp lại và trả lời báo cáo về nó (LLD 9.7 mục 6.2).
+// được cấp lại và trả lời báo cáo về nó (LLD 9.7 mục 6.2), hỏi Agent Management
+// thay Agent trước khi nâng cấp (06.21 mục 7.1).
 //
 // Tham số:
 //   - stream: stream hai chiều do thư viện gRPC cấp; Context() mang TLS của kết nối.
@@ -308,6 +323,11 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		// Agent đang gỡ chỉ xếp tin gỡ khi thấy trường này: Gateway bản cũ trả INVALID_BATCH cho
 		// lô có loại sự kiện nó chưa biết (LLD 9.7 mục 8.1).
 		AcceptsUninstallEvent: true,
+		// Agent chỉ hỏi về nâng cấp khi thấy trường này. Chép của Agent Management: bản cũ không có
+		// ReportUpgrade nên để vắng, và Agent giữ bản đang chạy (06.21 mục 12.5).
+		AcceptsUpgradeReport: opened.GetAcceptsUpgradeReport(),
+		// Như trên, cho ContentLoadRequest: vắng thì Agent biết server chưa trả lời lời xin nạp, và xử theo mục 25.4 của 06.20.
+		AcceptsContentLoad: opened.GetAcceptsContentLoad(),
 	}}}); err != nil {
 		// Gửi HelloResult lỗi thì offer không bao giờ được truyền: xoá bí mật
 		// khỏi bộ nhớ như mọi nhánh thoát khác sau khi đã nhận offer.
@@ -449,6 +469,14 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			if s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log) && acceptsCommands(hello) {
 				checked.wakeCommands()
 			}
+		case *uplinkv1.AgentFrame_UpgradeReport:
+			if err := s.answerUpgradeReport(ctx, stream, ref, body.UpgradeReport, log); err != nil {
+				return err
+			}
+		case *uplinkv1.AgentFrame_ContentLoadRequest:
+			if err := s.answerContentLoad(ctx, stream, ref, body.ContentLoadRequest, log); err != nil {
+				return err
+			}
 		default:
 			// Hello lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
 			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
@@ -555,6 +583,10 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 		// Luôn có mặt, kể cả 0: vắng nghĩa là Gateway bản cũ và Agent Management giữ giá trị đang lưu, nên Agent
 		// đã lùi về bản không biết kiểm mã vẫn được cấp mã nó không hiểu (LLD 9.7 mục 8.2).
 		UninstallCodeVersion: proto.Uint32(hello.GetUninstallCodeVersion()),
+		Upgrade:              hello.GetUpgrade(), // Chép nguyên; Agent Management làm sạch (06.21 mục 7.3).
+		// Gateway này có chép Hello.upgrade, nên vắng nó nghĩa là Agent không nhớ việc nào. Thiếu cờ thì Agent
+		// Management không bao giờ nhận ra Máy đã quên lần cài dở, và Máy đó tải lại sau mỗi lần bật.
+		ReadsUpgrade: true,
 	})
 	if err == nil {
 		// Thiếu mốc nào thì HelloResult không đủ để Agent bỏ bản ghi đã nhận:

@@ -5,10 +5,25 @@ import { ancestors, flattenTree, groupNames, moveTargets, nestRows, scheduleText
 const id = (n: number) => `6f1d1c58-4b4e-4c7e-9a3e-${String(n).padStart(12, "0")}`;
 const node = (group_id: string, name: string, parent_id: string | null, machines: number, failed = 0): GroupNode => ({
   group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines,
-  policy: { applied: machines - failed, pending: 0, slow: 0, failed, unsupported: 0 }, has_own_policy: false,
+  policy: { applied: machines - failed, pending: 0, slow: 0, failed, unsupported: 0 }, has_own_policy: false, upgrade: null,
+});
+const counts = (on_target: number, waiting: number) => ({
+  on_target, waiting, downloading: 0, restarting: 0, failed: 0, higher: 0, unsupported: 0,
 });
 
 describe("cây nhóm", () => {
+  it("cộng số Máy theo trạng thái nâng cấp của nhóm con, và không sửa số của chính nhóm con", () => {
+    const rows = flattenTree([
+      { ...node(rootGroupID, "Toàn tổ chức", null, 3), upgrade: null },
+      { ...node(id(1), "Kế toán", rootGroupID, 5), upgrade: counts(3, 2) },
+      { ...node(id(3), "Kế toán kho", id(1), 4), upgrade: counts(1, 3) },
+      node(id(2), "Nhân sự", rootGroupID, 2), // Không có đích: không đóng góp số nào.
+    ]);
+    expect(rows.map((row) => [row.node.name, row.upgrade?.on_target ?? null, row.upgrade?.waiting ?? null])).toEqual([
+      ["Toàn tổ chức", 4, 5], ["Kế toán", 4, 5], ["Kế toán kho", 1, 3], ["Nhân sự", null, null],
+    ]);
+  });
+
   it("xếp cha trước con, theo tên, và cộng Máy của nhóm con", () => {
     const rows = flattenTree([
       node(id(3), "Kế toán kho", id(1), 4, 1), node(id(2), "Nhân sự", rootGroupID, 12),

@@ -263,8 +263,8 @@ test("lịch riêng thiếu ngày hoặc giờ thì báo ở đúng ô và chưa
 });
 
 const twoLosses = impact({ groups: 4, machines: 54, losses_digest: digest("a"), losses: [
-  { group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [] },
-  { group_id: people, name: "Nhân sự", scan_schedule: { value: { mode: "off" }, locked: true }, lists: [] },
+  { group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [], agent_version: null },
+  { group_id: people, name: "Nhân sự", scan_schedule: { value: { mode: "off" }, locked: true }, lists: [], agent_version: null },
 ] });
 
 test("khoá ở nhóm gốc liệt kê nhóm mất giá trị; danh sách đổi giữa chừng thì hiện danh sách mới và hỏi lại", async ({ page }) => {
@@ -293,7 +293,7 @@ test("khoá ở nhóm gốc liệt kê nhóm mất giá trị; danh sách đổi
   ]);
 
   // Có người vừa đặt lịch cho Kế toán kho.
-  current = { ...twoLosses, losses_digest: digest("b"), losses: [...twoLosses.losses, { group_id: warehouse, name: "Kế toán kho", scan_schedule: { value: sunday, locked: false }, lists: [] }] };
+  current = { ...twoLosses, losses_digest: digest("b"), losses: [...twoLosses.losses, { group_id: warehouse, name: "Kế toán kho", scan_schedule: { value: sunday, locked: false }, lists: [], agent_version: null }] };
   await dialog.getByRole("button", { name: "Lưu" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Danh sách nhóm mất giá trị riêng vừa đổi, chưa lưu gì. Xem lại rồi xác nhận.");
   await expect(losses).toHaveCount(3);
@@ -647,7 +647,7 @@ test("lịch sử nói ai, lúc nào, vì sao, trước và sau; quay về có b
   await expect(history(page).getByText("Đã quay về bản 2, lưu thành phiên bản 4.")).toBeFocused();
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toContainText("Bản 4 (đang dùng): Quay về bản 2");
-  expect(server.sent).toEqual([true, false].map((dry_run) => ({ method: "POST", path: `/${accounting}/policy/versions/2/restore`, body: { expected_version: 3, dry_run, confirmed_losses: null } })));
+  expect(server.sent).toEqual([true, false].map((dry_run) => ({ method: "POST", path: `/${accounting}/policy/versions/2/restore`, body: { expected_version: 3, includes_agent_version: true, dry_run, confirmed_losses: null } })));
 });
 
 test("quay về bị từ chối khi có người vừa lưu, hoặc nhóm phía trên đang khoá", async ({ page }) => {
@@ -795,7 +795,7 @@ test("lịch sử dài thì tải thêm bằng số phiên bản", async ({ page
 
 test("dời nhóm: không mời chính nhánh của nó, bị từ chối thì chọn lại, có nhóm mất giá trị thì xác nhận", async ({ page }) => {
   const server = await open(page);
-  const lost = impact({ losses_digest: digest("c"), losses: [{ group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [] }] });
+  const lost = impact({ losses_digest: digest("c"), losses: [{ group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [], agent_version: null }] });
   let refused = true;
   server.write = ({ body }) => {
     if (refused) return problem(409, "GROUP_TOO_DEEP");
@@ -978,4 +978,17 @@ test("hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang
   const slow = reads();
   await page.clock.runFor(20_000);
   expect(reads()).toBe(slow);
+});
+
+// 06.20 mục 33: nhóm đang dùng để thử bộ nhận diện có nhãn trong cây, kể cả nhóm của bản đang thử khi người dùng đã chọn nhóm khác.
+test("cây gắn nhãn nhóm thử bộ nhận diện", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  await page.route("**/api/v1/content-rollout", (route) => route.fulfill({ json: {
+    revision: 1, trial: null, released: null, previous: null, trial_group: { group_id: warehouse, name: "Kế toán kho" }, trial_hours: 4,
+    trial_group_machines: 4, newest_version: null, newest_imported_at: null, import_overdue: false,
+  } }));
+  await page.goto("/groups");
+  const labelled = tree(page).getByRole("listitem").filter({ hasText: "Nhóm thử bộ nhận diện" });
+  await expect(labelled.last()).toContainText("Kế toán kho");
+  await expect(tree(page).getByText("Nhóm thử bộ nhận diện", { exact: true })).toHaveCount(1);
 });

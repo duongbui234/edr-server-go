@@ -24,8 +24,8 @@ import (
 // EDR_AGENT_SIM_LOAD_* (LoadCLIConfig).
 type LoadConfig struct {
 	// Dir: thư mục chứa tệp SQLite của từng Agent (agent-NNN.db) và tệp kết
-	// quả thô (agents.csv, acks.csv, samples.csv, pages.csv, policies.csv)
-	// cho load-report.
+	// quả thô (agents.csv, acks.csv, samples.csv, pages.csv, policies.csv,
+	// downloads.csv) cho load-report.
 	Dir string
 	// GatewayAddrs: các Agent Gateway để chia phiên, Agent thứ i nối vào địa
 	// chỉ i mod n; rỗng thì mọi Agent nối vào Config.GatewayAddr. Đăng ký luôn
@@ -36,6 +36,11 @@ type LoadConfig struct {
 	// PolicyUpdate, ghi policies.csv. Không quét theo lịch, không đụng tệp nào:
 	// bài thử chỉ đo đường phân phối.
 	Policy bool
+	// Download: cả nhóm cùng tải một gói giữa bài, ghi downloads.csv; nil thì
+	// không tải gì.
+	Download *LoadDownload
+	// Content: mọi Agent nhận và nạp bộ nhận diện như Agent thật, ghi content.csv; nil thì Agent không khai hỗ trợ.
+	Content *LoadRollout
 	// Agents: số Agent trong tiến trình, dương.
 	Agents int
 	// FirstIndex: chỉ số của Agent đầu; Agent i có tên Máy LOAD-NNN và tệp
@@ -130,6 +135,8 @@ type LoadSummary struct {
 	Acks, Samples, Pages int
 	// Policies: số lần một Agent xử lý xong một mục policy.
 	Policies int
+	// Downloads: số Agent đã tải xong gói, đúng mã băm.
+	Downloads int
 }
 
 // ackRow là một Ack telemetry, một dòng của acks.csv.
@@ -173,10 +180,12 @@ type loadAgent struct {
 
 // loadRun gom quan sát của mọi Agent trong một RunLoad.
 type loadRun struct {
-	// mu giữ acks và policies.
-	mu       sync.Mutex
-	acks     []ackRow
-	policies []policyRow
+	// mu giữ acks, policies và downloads.
+	mu        sync.Mutex
+	acks      []ackRow
+	policies  []policyRow
+	downloads []downloadRow // Mỗi Agent một dòng khi bài có Download.
+	contents  []contentRow  // Sự kiện bộ nhận diện của mọi Agent khi bài có Content.
 	// prober: vòng hỏi mẫu; nil khi không hỏi Event Search.
 	prober *sampleProber
 }
@@ -235,6 +244,13 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 			a.cfg.Files = &FileSupport{} // Để khai thêm ba mục về tệp; vòng gửi của bài tải không chạy khu cách ly.
 			a.cfg.policy = newPolicyAgent(a.cfg, a.st, newMachineTime(clock, a.cfg.Policy), nil)
 		}
+		if lc.Content != nil {
+			// Trước OpenSession: phiên đọc cfg.content và cfg.policy để khai hỗ trợ và nhận nội dung.
+			if err := run.openContent(ctx, a, *lc.Content, clock); err != nil {
+				return LoadSummary{}, fmt.Errorf("%s: mở bộ nhận diện: %w", a.hostname, err)
+			}
+			defer a.cfg.content.close() // Chạy sau stopContent bên dưới, vì defer đi ngược.
+		}
 		a.cfg.Hostname = a.hostname // Status cập nhật tên Máy theo Agent.
 		a.cfg.OnAck = run.onAck(a)
 		if watcher != nil {
@@ -242,6 +258,9 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		}
 		a.sender = newUplinkSender(a.cfg, a.id, a.st)
 	}
+	// Bộ nhận diện chạy từ trước khi mở phiên tới sau lần gửi cuối: bản cũ phải được nạp xong trong quãng làm nền.
+	stopContent := startContent(ctx, agents)
+	defer stopContent()
 	// Mở phiên đầu (gửi phần hàng đợi còn sót và một Status) trước giờ bắt
 	// đầu, để bắt tay TLS của mọi Agent không rơi vào thời gian đo.
 	if err := forEachLimited(ctx, agents, orDefault(lc.EnrollConcurrency, 16), func(a *loadAgent) error {
@@ -280,6 +299,15 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 				a.fail(fmt.Errorf("gửi: %w", err))
 			}
 		}()
+		if lc.Download != nil {
+			wg.Go(func() {
+				// Lỗi nằm trong row, không gọi a.fail: tải hỏng không có nghĩa là mất sự kiện.
+				row := a.download(sendCtx, clock, start, *lc.Download)
+				run.mu.Lock()
+				defer run.mu.Unlock()
+				run.downloads = append(run.downloads, row)
+			})
+		}
 	}
 	probeDone := make(chan struct{})
 	stopProbe := make(chan struct{})
@@ -303,6 +331,7 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 	wg.Wait()
 	close(stopProbe)
 	<-probeDone
+	stopContent() // Trước khi đọc run.contents.
 
 	summary := LoadSummary{StartedAt: start, Pages: len(pages)}
 	var samples []probeSample
@@ -318,10 +347,18 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		summary.Agents = append(summary.Agents, res)
 	}
 	run.mu.Lock()
-	acks, policies := run.acks, run.policies
+	acks, policies, downloads, contents := run.acks, run.policies, run.downloads, run.contents
 	run.mu.Unlock()
 	summary.Acks, summary.Policies = len(acks), len(policies)
-	if err := writeLoadFiles(lc.Dir, summary.Agents, acks, samples, pages, policies); err != nil {
+	for _, row := range downloads {
+		if row.err == nil {
+			summary.Downloads++
+		}
+	}
+	if err := writeLoadFiles(lc.Dir, summary.Agents, acks, samples, pages, policies, downloads); err != nil {
+		return summary, err
+	}
+	if err := writeContentEvents(lc.Dir, contents); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -367,6 +404,8 @@ func (lc LoadConfig) validate() error {
 	// Hai điều kiện tách riêng để thông báo chỉ nêu đúng biến bị sai.
 	case lc.SampleEvery < 0:
 		return fmt.Errorf("EDR_AGENT_SIM_LOAD_SAMPLE_EVERY = %d, không được âm", lc.SampleEvery)
+	case lc.Download != nil && (lc.Download.After < 0 || lc.Download.Spread < 0):
+		return errors.New("EDR_AGENT_SIM_LOAD_DOWNLOAD_AFTER và EDR_AGENT_SIM_LOAD_DOWNLOAD_SPREAD không được âm")
 	case lc.PageEvery < 0:
 		return fmt.Errorf("EDR_AGENT_SIM_LOAD_PAGE_INTERVAL = %s, không được âm", lc.PageEvery)
 	case lc.APIURL != "" && (lc.APIOrigin == "" || lc.APIUser == "" || lc.APIPassword == ""):
@@ -630,15 +669,17 @@ func (a *loadAgent) enqueue(ctx context.Context, items [][]byte, times []time.Ti
 func (a *loadAgent) deliver(ctx context.Context, clock Clock, genDone <-chan struct{}, statusEvery time.Duration) error {
 	lastStatus := clock.Now() // Phiên đầu vừa gửi một Status.
 	for {
-		final := false
+		final, contentChanged := false, false
 		select {
+		case <-a.cfg.content.changes(): // Vừa nạp xong: gửi Status ngay như Hold. nil khi bài không có Content.
+			contentChanged = true
 		case <-a.notify:
 		case <-genDone:
 			final = true
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		withStatus := statusEvery > 0 && clock.Now().Sub(lastStatus) >= statusEvery
+		withStatus := contentChanged || (statusEvery > 0 && clock.Now().Sub(lastStatus) >= statusEvery)
 		if err := a.sender.send(ctx, withStatus); err != nil {
 			return err
 		}
@@ -777,9 +818,10 @@ func orDefaultDuration(v, def time.Duration) time.Duration {
 //   - samples:  mẫu Event Search → samples.csv.
 //   - pages:    lần đọc trang → pages.csv.
 //   - policies: lần áp policy → policies.csv.
+//   - downloads: lần tải gói → downloads.csv.
 //
 // Trả lỗi ghi tệp đầu tiên.
-func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples []probeSample, pages []pageSample, policies []policyRow) error {
+func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples []probeSample, pages []pageSample, policies []policyRow, downloads []downloadRow) error {
 	ms := func(t time.Time) string {
 		if t.IsZero() {
 			return ""
@@ -794,6 +836,8 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		"pages.csv":   {{"started_ms", "elapsed_ms", "items", "error"}},
 		// result và reported như dòng "policy" của lệnh session; at_ms là giờ gửi báo cáo.
 		"policies.csv": {{"agent", "gateway", "digest", "result", "reported", "at_ms"}},
+		// finished_ms rỗng khi Agent chưa tải xong; busy là số lần nhận 503.
+		"downloads.csv": {{"agent", "started_ms", "finished_ms", "bytes", "attempts", "busy", "busy_wait_ms", "broken", "error"}},
 	}
 	for _, a := range agents {
 		tables["agents.csv"] = append(tables["agents.csv"], []string{
@@ -829,6 +873,16 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		tables["policies.csv"] = append(tables["policies.csv"], []string{
 			strconv.Itoa(p.agent), p.gateway, hex.EncodeToString(p.event.Digest), p.event.Result,
 			strconv.FormatBool(p.event.Reported), ms(p.event.At),
+		})
+	}
+	for _, d := range downloads {
+		var failure string
+		if d.err != nil {
+			failure = d.err.Error()
+		}
+		tables["downloads.csv"] = append(tables["downloads.csv"], []string{
+			strconv.Itoa(d.agent), ms(d.started), ms(d.finished), strconv.FormatInt(d.bytes, 10), strconv.Itoa(d.attempts),
+			strconv.Itoa(d.busy), strconv.FormatInt(d.busyWait.Milliseconds(), 10), strconv.Itoa(d.broken), failure,
 		})
 	}
 	for name, rows := range tables {

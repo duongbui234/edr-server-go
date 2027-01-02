@@ -60,8 +60,8 @@ func (s *policyService) RenameAgentGroup(ctx context.Context, req *am.RenameAgen
 }
 
 // MoveAgentGroup dời cả nhánh sang nhóm cha mới, tính lại policy đích của nhánh như lúc lưu policy (LLD
-// 9.3 mục 22.2). dry_run thì chỉ trả ảnh hưởng. Đã nằm đúng chỗ thì thành công mà không ghi gì. Dời không
-// đổi ai được xem gì (Đ13).
+// 9.3 mục 22.2). dry_run thì chỉ trả ảnh hưởng, gồm số Máy sẽ nâng cấp khi chỗ mới có đích khác (06.21 mục 6.2). Đã nằm
+// đúng chỗ thì thành công mà không ghi gì. Dời không đổi ai được xem gì (Đ13).
 //
 // Thêm lỗi FAILED_PRECONDITION: GROUP_CYCLE khi nhóm cha mới nằm trong chính nhánh; GROUP_TOO_DEEP khi
 // nhánh sau khi dời quá 5 tầng; POLICY_TOO_MANY_ENTRIES, POLICY_TOO_LARGE khi chỗ mới làm vượt trần, như overLimit;
@@ -97,7 +97,11 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 			if err != nil {
 				return err
 			}
-			if out.Impact, err = plan.impact(ctx, tx); err != nil || editor.dryRun {
+			if out.Impact, err = plan.impact(ctx, tx); err != nil {
+				return err
+			}
+			// Nhánh vừa rơi vào dưới một đích khác thì Máy trong đó tự nâng cấp, nên người dời phải thấy số Máy trước.
+			if out.Impact.Upgrade, err = plan.movedUpgradeImpact(ctx, tx); err != nil || editor.dryRun {
 				return err
 			}
 			if err := plan.confirmed(req.GetConfirmedLosses()); err != nil {
@@ -106,12 +110,16 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 			if err := node.update(ctx, tx, node.name, parent); err != nil {
 				return err
 			}
-			if err := plan.write(ctx, tx, nil, contract.PolicyOriginGroupMove, editor.by); err != nil {
+			if err := plan.write(ctx, tx, nil, contract.PolicyOriginGroupMove, editor.by, s.jitter); err != nil {
 				return err
 			}
-			if err := writeTreeAudit(ctx, tx, s.audit, editor.event, treeAuditDetails{
+			details := treeAuditDetails{
 				ParentBefore: before.String(), ParentAfter: parent.String(), Groups: &out.Impact.Groups, Machines: &out.Impact.Machines,
-			}); err != nil {
+			}
+			if up := out.Impact.Upgrade; up != nil {
+				details.UpgradeMachines, details.DowngradeMachines = &up.Upgrade, &up.Downgrade
+			}
+			if err := writeTreeAudit(ctx, tx, s.audit, editor.event, details); err != nil {
 				return err
 			}
 			if err := s.auditLosses(ctx, tx, editor.event, plan.losses); err != nil {
@@ -161,6 +169,9 @@ func (s *policyService) DeleteAgentGroup(ctx context.Context, req *am.DeleteAgen
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_list_target WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("xoá policy đích của hai danh sách: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_version_target WHERE group_id = $1`, node.id); err != nil {
+			return fmt.Errorf("xoá phiên bản đích của nhóm: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = statement_timestamp() WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("đánh dấu nhóm đã xoá: %w", err)
 		}
@@ -205,7 +216,7 @@ func (n *groupNode) update(ctx context.Context, tx *sql.Tx, name string, parent 
 	return nil
 }
 
-// refuseInUse trả GROUP_NOT_EMPTY khi nhóm còn Máy hiện hành, nhóm con hoặc token còn hiệu lực; nil khi
+// refuseInUse trả TRIAL_GROUP_IN_USE khi nhóm đang là nhóm thử bộ nhận diện, và GROUP_NOT_EMPTY khi nhóm còn Máy hiện hành, nhóm con hoặc token còn hiệu lực; nil khi
 // xoá được.
 //
 // Khoá dòng nhóm bằng FOR UPDATE trước rồi mới đếm bằng câu riêng: các lượt đăng ký đang chạy vào nhóm
@@ -214,6 +225,17 @@ func (n *groupNode) update(ctx context.Context, tx *sql.Tx, name string, parent 
 func refuseInUse(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM agent_group WHERE group_id = $1 FOR UPDATE`, id); err != nil {
 		return fmt.Errorf("khoá nhóm sẽ xoá: %w", err)
+	}
+	// Nhóm chọn cho lần phát hành kế tiếp, hay đang thử một bản (06.20 mục 27.1). Bản đã ra mọi Máy thì nhóm đó xoá được. Đọc
+	// sau khi có khoá: lần chọn nhóm thử đang chạy giữ FOR KEY SHARE, nên phép đọc này thấy nó.
+	var trial bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM content_rollout WHERE trial_group_id = $1)
+		    OR EXISTS (SELECT 1 FROM content_release WHERE stage = 'trial' AND trial_group_id = $1)`, id).Scan(&trial); err != nil {
+		return fmt.Errorf("xem nhóm có đang dùng để thử: %w", err)
+	}
+	if trial {
+		return groupRefused(contract.TrialGroupInUse, "Nhóm này đang dùng để thử bộ nhận diện. Chọn nhóm thử khác trước.")
 	}
 	var machines, children, tokens int
 	if err := tx.QueryRowContext(ctx, `

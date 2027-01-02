@@ -74,6 +74,14 @@ x-integration-service-build: &integration-service-build
   args:
     SERVICE: edr-integration-service
 
+# Cùng binary cho dịch vụ và job migration của Update Service.
+x-update-service-build: &update-service-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-update-service
+  args:
+    SERVICE: edr-update-service
+
 # Cùng binary cho dịch vụ và job migration của Detection engine.
 x-detection-engine-build: &detection-engine-build
   context: ../..
@@ -144,6 +152,8 @@ services:
       EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD: ${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD: ${EDR_INTEGRATION_SERVICE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD: ${EDR_INTEGRATION_SERVICE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_UPDATE_SERVICE_DB_MIGRATION_PASSWORD: ${EDR_UPDATE_SERVICE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_UPDATE_SERVICE_DB_RUNTIME_PASSWORD: ${EDR_UPDATE_SERVICE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -302,6 +312,7 @@ services:
       EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_DETECTION_ENGINE_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD: ${EDR_KAFKA_INTEGRATION_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_UPDATE_SERVICE_PASSWORD: ${EDR_KAFKA_UPDATE_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_EVENT_SEARCH_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
@@ -595,6 +606,7 @@ services:
       - alert-management-internal-tls:/etc/edr/internal/alert-management
       - detection-engine-internal-tls:/etc/edr/internal/detection-engine
       - integration-service-internal-tls:/etc/edr/internal/integration-service
+      - update-service-internal-tls:/etc/edr/internal/update-service
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -631,6 +643,10 @@ services:
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_AGENT_MANAGEMENT_LOST_AFTER: ${EDR_AGENT_MANAGEMENT_LOST_AFTER:-720h}
+      # Khoảng chờ ngẫu nhiên trước khi Agent bắt đầu nâng cấp (06.21 mục 17). Sản phẩm mặc định 30 phút; lab đặt 5 giây.
+      EDR_AGENT_MANAGEMENT_UPGRADE_JITTER: ${EDR_AGENT_MANAGEMENT_UPGRADE_JITTER:-5s}
+      # Khoảng chờ ngẫu nhiên trước khi Agent tải bộ nhận diện vừa phát hành (06.20 mục 35). Sản phẩm mặc định 5 phút; lab đặt 5 giây.
+      EDR_AGENT_MANAGEMENT_CONTENT_JITTER: ${EDR_AGENT_MANAGEMENT_CONTENT_JITTER:-5s}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       - *store-ca
@@ -679,8 +695,10 @@ services:
       EDR_KAFKA_USER: agent-gateway
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_GATEWAY_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
-      # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
+      # Kho gói cho GET /pkg/<loại gói>/{version}/{file} (volume package-store).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
+      # Số lượt tải gói cùng lúc (06.21 mục 11); scripts/lab-load.sh đổi số này để đo.
+      EDR_AGENT_GATEWAY_MAX_DOWNLOADS: ${EDR_AGENT_GATEWAY_MAX_DOWNLOADS:-32}
       # Không có EDR_AGENT_GATEWAY_DATABASE_URL: từ Phase 2 mốc nhận thuộc Agent
       # Management (ADR 0010); Gateway runtime không mở database của mình.
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
@@ -692,8 +710,9 @@ services:
       - gateway-tls:/etc/edr/gateway-tls:ro
       # Cặp khoá dùng để gọi RPC, độc lập với cặp nhận Agent trên 8443.
       - agent-gateway-internal-tls:/etc/edr/internal-tls:ro
-      # Gói lab, chỉ đọc: Gateway phục vụ chứ không ghi gói.
-      - ./packages:/srv/edr/packages:ro
+      # Kho gói cập nhật, chỉ đọc: Update Service ghi, Gateway đọc thẳng volume nên Agent vẫn
+      # tải được khi Update Service dừng (LLD 06.20 mục 3).
+      - package-store:/srv/edr/packages:ro
     depends_on:
       ca-gateway-cert:
         condition: service_completed_successfully
@@ -996,6 +1015,88 @@ services:
     # cho Prometheus; external: mạng của tổ chức, nơi SIEM nằm.
     networks: [backend, data, external]
 
+  # Tạo bảng gói cập nhật và kiểm toán (LLD 06.20 mục 11.1), bằng role migration như
+  # integration-service-migrate.
+  update-service-migrate:
+    build: *update-service-build
+    image: edr-update-service:dev
+    command: ["migrate"]
+    environment:
+      EDR_UPDATE_SERVICE_DATABASE_URL: postgres://update_service_migration:${EDR_UPDATE_SERVICE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_update_service?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    # Job chạy một lần rồi thoát: tắt healthcheck /readyz của image.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Update Service: giữ kho gói cập nhật và khoá công khai để kiểm gói (04.3 mục 8.1;
+  # LLD 06.20). Chỉ API Gateway gọi được, trên cổng 8080 trong mạng backend, qua mTLS nội
+  # bộ. Không service nào depends_on nó: nó dừng thì chỉ trang Gói cập nhật báo tạm thời
+  # không dùng được.
+  update-service:
+    build: *update-service-build
+    image: edr-update-service:dev
+    environment:
+      EDR_UPDATE_SERVICE_DATABASE_URL: postgres://update_service_runtime:${EDR_UPDATE_SERVICE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_update_service?sslmode=disable
+      EDR_UPDATE_SERVICE_KAFKA_BROKERS: redpanda:9092
+      # Danh tính SCRAM riêng; chỉ được ghi topic audit (LLD 06.20 mục 3).
+      EDR_KAFKA_USER: update-service
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_UPDATE_SERVICE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_UPDATE_SERVICE_STORE_DIR: /srv/edr/packages
+      EDR_UPDATE_SERVICE_TRUSTED_KEYS_DIR: /etc/edr/package-keys
+      # Nơi nhận danh mục gói và quyết có được xoá một gói không (LLD 06.20 mục 8). Dừng thì gói mới nhập chưa chọn
+      # được và gói đang xoá phải chờ; mọi việc khác của Update Service vẫn chạy, nên không có trong depends_on.
+      EDR_UPDATE_SERVICE_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      # Chỗ phải còn trống sau khi nhập gói, kiểm ở mỗi phần gửi lên: 1 GiB, thấp hơn mặc
+      # định 5 GB vì máy chạy lab thường ít đĩa trống.
+      EDR_UPDATE_SERVICE_MIN_FREE_BYTES: "1073741824"
+      # Nơi nhận gói luật (LLD 06.20 mục 8.3). Nó dừng thì gói luật đứng ở "đang chờ", phần khác vẫn chạy, nên
+      # không có trong depends_on.
+      EDR_UPDATE_SERVICE_DETECTION_ENGINE_ADDR: detection-engine:8080
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      update-service-migrate:
+        condition: service_completed_successfully
+      redpanda-config:
+        condition: service_completed_successfully
+      # Chứng chỉ mTLS phải có trước khi dịch vụ mở cổng gRPC; cấp lại thì khởi động lại để
+      # đọc bản mới.
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+    volumes:
+      - *store-ca
+      # Hai danh tính mTLS của riêng Update Service, không có khoá ký CA: cặp ở gốc để nhận lời gọi của API
+      # Gateway, cặp ở client/ để gọi Agent Management và Detection engine.
+      - update-service-internal-tls:/etc/edr/internal-tls:ro
+      # Kho gói. Dịch vụ này là nơi duy nhất ghi.
+      - package-store:/srv/edr/packages
+      # Khoá công khai kiểm gói, do lab-env.sh sinh cạnh store-tls. Chỉ gắn thư mục public:
+      # khoá bí mật ở package-keys/private không vào container nào của server (ADR 0018).
+      # create_host_path: false để thiếu thư mục thì Compose báo lỗi, thay vì tự tạo thư mục
+      # rỗng và dịch vụ chạy mà không tin khoá nào.
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/public
+        target: /etc/edr/package-keys
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
+    stop_grace_period: 20s
+    # backend: PostgreSQL, gRPC cho API Gateway và Detection engine; data: Redpanda và cổng số đo cho
+    # Prometheus.
+    networks: [backend, data]
+
   # Bộ nhận SIEM giả (LLD 06.22 mục 13): Filebeat đóng vai SIEM của tổ chức, nhận
   # syslog TLS tên siem.lab:6514, đòi chứng chỉ phía EDR và tự đọc CEF. Cấu hình ở
   # siem-receiver/filebeat.yml; chứng chỉ do make lab-env sinh.
@@ -1245,6 +1346,8 @@ services:
       EDR_API_GATEWAY_DETECTION_ENGINE_ADDR: detection-engine:8080
       # Trống, hoặc dịch vụ dừng, thì /api/v1/integrations trả 503, các trang khác vẫn chạy.
       EDR_API_GATEWAY_INTEGRATION_SERVICE_ADDR: integration-service:8080
+      # Như trên, với /api/v1/packages.
+      EDR_API_GATEWAY_UPDATE_SERVICE_ADDR: update-service:8080
       EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
       EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
       EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
@@ -1283,7 +1386,13 @@ services:
   # Agent giả lập, chạy theo yêu cầu (profile "tools" nên "up" không dựng):
   #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN=<token> agent-sim enroll
   #   scripts/compose.sh run --rm agent-sim kt05            (kịch bản KT-05, nhận Ack)
-  #   scripts/compose.sh run --rm agent-sim fetch-package   (tải gói lab, có Range)
+  #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_PACKAGE_VERSION=<phiên bản> agent-sim fetch-package
+  #                                                         (tải và kiểm một gói trong kho)
+  #   scripts/compose.sh run --rm agent-sim session         (giữ phiên; tự lên phiên bản Agent mà nhóm đặt)
+  #   scripts/compose.sh run --rm agent-sim upgrade-state   (in phiên bản đang chạy và việc nâng cấp dở, dạng JSON)
+  #   scripts/compose.sh run --rm agent-sim content-state   (in bộ nhận diện đang chạy, bản giữ lại và lần lỗi gần nhất, dạng JSON)
+  # Máy mới chạy phiên bản 1.0.0; đổi bằng -e EDR_AGENT_SIM_VERSION=<phiên bản>. Máy đã có ngăn chương trình thì chạy bản
+  # trong ngăn. Bản vừa cài chạy thử 10 phút như Agent thật; -e EDR_AGENT_SIM_TRIAL_PERIOD=20s rút ngắn cho lab.
   agent-sim:
     build:
       context: ../..
@@ -1301,10 +1410,65 @@ services:
       - ca-public:/etc/edr/ca-public:ro
       # Trạng thái máy giả lập, giữ qua các lần chạy.
       - agent-sim-data:/var/lib/edr-agent-sim
+      # Khoá công khai mà Agent thật mang sẵn trong bộ cài, để kiểm chữ ký số của gói. Cùng
+      # thư mục và cùng lý do cho create_host_path với update-service.
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/public
+        target: /etc/edr/package-keys
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
+
+  # Công cụ đóng gói và ký gói cập nhật (LLD 06.20 mục 4.5), đóng vai máy của bên phát hành:
+  #   scripts/compose.sh run --rm -u "$(id -u):$(id -g)" -v "$PWD/goi:/work" package-tool \
+  #     build --kind agent --version 1.1.0 --min-server 0.6.0 --key /keys/agent.key --out agent-1.1.0.edrpkg agent.exe
+  #   scripts/compose.sh run --rm -u "$(id -u):$(id -g)" -v "$PWD/goi:/work" package-tool \
+  #     verify --keys /etc/edr/package-keys agent-1.1.0.edrpkg
+  # Tệp vào và gói ra nằm ở thư mục gắn vào /work; -u là người chạy, để công cụ ghi được vào thư mục đó. Nhập gói thì
+  # qua trang Gói cập nhật hoặc API, như bên vận hành thật.
+  package-tool:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/service.Dockerfile
+      target: edr-package
+      args:
+        SERVICE: edr-package
+    image: edr-package:dev
+    profiles: [tools]
+    volumes:
+      # Đây là container duy nhất gắn khoá bí mật ký gói (ADR 0018). Gắn từng tệp, vì thư mục private chỉ chủ máy mở
+      # được. create_host_path: false để thiếu khoá thì Compose báo lỗi, thay vì tự tạo thư mục trùng tên tệp khoá.
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/private/agent.key
+        target: /keys/agent.key
+        read_only: true
+        bind: &package-key-bind
+          create_host_path: false
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/private/content.key
+        target: /keys/content.key
+        read_only: true
+        bind: *package-key-bind
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/private/rules.key
+        target: /keys/rules.key
+        read_only: true
+        bind: *package-key-bind
+      # Khoá công khai, đúng thư mục mà update-service tin, để "verify" kiểm như server.
+      - type: bind
+        source: ${EDR_STORE_TLS_DIR:-./store-tls}/../package-keys/public
+        target: /etc/edr/package-keys
+        read_only: true
+        bind: *package-key-bind
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Công cụ giữ khoá bí mật và không gọi ai, nên không có mạng.
+    network_mode: none
 
   # Công cụ vận hành DLQ (04.3 mục 11.4 "Topic lỗi"), chạy theo yêu cầu của
   # người vận hành, không qua Web Console:
@@ -1445,6 +1609,9 @@ volumes:
   alert-management-internal-tls: {}
   detection-engine-internal-tls: {}
   integration-service-internal-tls: {}
+  update-service-internal-tls: {}
+  # Kho gói cập nhật (LLD 06.20 mục 3). Mất volume này thì nhập lại các tệp gói gốc.
+  package-store: {}
   # Khoá mã hoá bí mật kết nối ra ngoài. Mất volume này thì phải nạp lại bí mật.
   integration-key: {}
   # Registry và sự kiện mà bộ nhận SIEM giả đã đọc.

@@ -23,6 +23,7 @@ type policyService struct {
 	metrics   *PolicyMetrics   // Đếm báo cáo và đo thời gian áp; nil thì không đo.
 	now       func() time.Time // Đồng hồ Agent Management, cho phép tính online và hạn của lệnh.
 	lostAfter time.Duration    // Tham số của phép tính online dùng chung với trang Máy.
+	jitter    time.Duration    // Khoảng chờ ngẫu nhiên ghi vào phiên bản đích của các nhóm.
 }
 
 // unavailable ghi lỗi kho vào log rồi trả UNAVAILABLE không kèm chi tiết. doing nói việc đang làm dở, để

@@ -32,10 +32,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// agentVersion: phiên bản gửi trong HostInfo (Enroll) và Hello (phiên), để
-// console và log phía server phân biệt máy giả lập với EDR Agent thật.
-const agentVersion = "0.0.0-sim"
-
 // enrollTimeout: hạn chờ một lần Enroll. Dài hơn hạn 5 giây Gateway chờ
 // Agent Management, để agent nhận được SERVER_UNAVAILABLE thay vì tự bỏ trước.
 const enrollTimeout = 30 * time.Second
@@ -97,6 +93,9 @@ type Config struct {
 	// hàng chục phút. 0 nghĩa là không giới hạn, như các lệnh một lần trước
 	// Phase 2B.
 	ReplyTimeout time.Duration
+	// StatusEvery: chu kỳ gửi Status của phiên giữ lâu (Hold), cả lúc đang gửi bù. 0 là một phút như EDR Agent thật (LLD 9.4
+	// mục 21.1); lab và test rút ngắn để không chờ. Dài hơn 3 phút thì trang Máy ghi "Chưa biết" giữa hai lần.
+	StatusEvery time.Duration
 	// OnAck: nếu khác nil, được gọi một lần cho mỗi lô telemetry hoặc Status
 	// nhận Ack hợp lệ, ngay sau khi mốc mới đã lưu, với thời gian từ lúc gửi
 	// lô tới lúc nhận Ack đo bằng Config.Clock (đồng hồ đơn điệu với đồng hồ
@@ -120,11 +119,38 @@ type Config struct {
 	// (LLD 9.4). nil là Agent Đợt 2: không khai ba mục policy đó và lệnh khôi
 	// phục, không gửi bản kê. Cần Commands và Policy đi kèm.
 	Files *FileSupport
+	// Version: phiên bản Agent khai trong HostInfo và Hello, dạng ba số. Rỗng thì là DefaultVersion. Program.Hold đặt trường này
+	// theo ngăn đang dùng.
+	Version string
+	// Upgrade: cách máy giả lập tự nâng cấp (06.21). nil là Agent bản cũ: không khai mục phiên bản Agent của policy nên trang
+	// Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nâng cấp, và cần Policy đi kèm vì đích đi qua policy.
+	Upgrade *UpgradeSupport
+	// Content: cách máy giả lập nhận và nạp bộ nhận diện mã độc (06.20 mục 24). nil là Agent bản cũ: không khai mục đó của
+	// policy nên trang Máy ghi "Agent chưa hỗ trợ". Chỉ Hold nạp, và cần Policy đi kèm.
+	Content *ContentSupport
+	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt; 0 là 10 phút (06.21 mục 8.4). Chỉ rút ngắn trong lab.
+	TrialPeriod time.Duration
 
 	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	runner *commandRunner
 	// policy: bên nhận policy mà Hold hoặc chế độ tải gắn vào; nil ở nơi khác.
 	policy *policyAgent
+	// upgrader: bên tự nâng cấp mà Hold gắn vào các phiên của nó; nil ở nơi khác.
+	upgrader *upgrader
+	// content: bên giữ bộ nhận diện mà Hold gắn vào các phiên của nó; nil ở nơi khác.
+	content *contentAgent
+	// trial: bên canh bản mới, Program.supervise gắn vào khi đang chạy thử; nil ở nơi khác, khi đó mọi tin bị bỏ qua.
+	trial *trialWatch
+	// greeted: gọi ở mỗi HelloResult, trên goroutine đọc frame; Program.Hold dùng để hẹn giờ hỏng của các gói late_*.
+	greeted func()
+}
+
+// version trả phiên bản Agent phải khai.
+func (c Config) version() string {
+	if c.Version == "" {
+		return DefaultVersion
+	}
+	return c.Version
 }
 
 // uninstallCodeVersion trả phiên bản mã gỡ khai trong Hello; 0 là Agent chưa biết kiểm mã.
@@ -366,7 +392,7 @@ func requestCertificate(ctx context.Context, cfg Config, st *State, slot install
 			MachineGuid:  stored.machineGUID,
 			Hostname:     cfg.Hostname,
 			OsVersion:    "EDR Agent giả lập",
-			AgentVersion: agentVersion,
+			AgentVersion: cfg.version(),
 		},
 	})
 	if err != nil {
@@ -376,6 +402,12 @@ func requestCertificate(ctx context.Context, cfg Config, st *State, slot install
 		return Identity{}, err
 	}
 	stored.agentID, stored.certificate = resp.GetAgentId(), resp.GetCertificateDer()
+	if cfg.Content != nil {
+		// Trước khi lưu danh tính: chết ở giữa thì lần sau đăng ký lại và ghi đè tệp này.
+		if err := recordContentServer(st.path, stored.agentID, resp.GetCaChainDer()); err != nil {
+			return Identity{}, err
+		}
+	}
 	if err := st.saveEnrollment(ctx, slot, stored); err != nil {
 		return Identity{}, err
 	}

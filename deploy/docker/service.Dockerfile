@@ -76,15 +76,18 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 #   /var/lib/edr-agent-sim  trạng thái SQLite của agent giả lập
 #   /etc/edr/console-tls    chứng chỉ và khoá HTTPS của Web Console
 #   /etc/edr/integration-key  khoá AES-256 cho bí mật kết nối ra ngoài (khoá riêng phía EDR)
+#   /srv/edr/packages       kho gói cập nhật (0755: Agent Gateway cũng đọc kho này)
 RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/edr/uninstall-key && \
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
       /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
       /out/fs/etc/edr/internal/event-search /out/fs/etc/edr/internal/alert-management \
-      /out/fs/etc/edr/internal/detection-engine /out/fs/etc/edr/internal/integration-service && \
+      /out/fs/etc/edr/internal/detection-engine /out/fs/etc/edr/internal/integration-service \
+      /out/fs/etc/edr/internal/update-service && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
-    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls /out/fs/etc/edr/integration-key
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls /out/fs/etc/edr/integration-key && \
+    install -d -m 0755 -o 65532 -g 65532 /out/fs/srv/edr/packages
 
 # ---- Tầng chạy chung: distroless static, không shell, không trình quản lý gói. ----
 # Ít thành phần thì ít lỗ hổng phải vá; không có shell thì kẻ tấn công chiếm
@@ -117,6 +120,10 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
 ENTRYPOINT ["/app/edr-agent-management"]
 
 FROM runtime AS edr-agent-gateway
+# Gốc của kho gói (xem tầng build). Gateway chỉ đọc kho, nhưng Docker lấy quyền của volume
+# mới từ image gắn đầu tiên: Gateway thường lên trước Update Service, và thiếu thư mục này
+# thì volume package-store thuộc root nên Update Service không ghi được.
+COPY --from=build --chown=nonroot:nonroot /out/fs/srv/edr/packages /srv/edr/packages
 # Cổng agent TLS (EDR_AGENT_GATEWAY_LISTEN_ADDR), cổng duy nhất công bố ra ngoài.
 EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
@@ -168,6 +175,18 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-integration-service", "healthcheck"]
 ENTRYPOINT ["/app/edr-integration-service"]
 
+# Update Service giữ kho gói cập nhật và phục vụ gRPC nội bộ cho API Gateway.
+FROM runtime AS edr-update-service
+# Gốc của kho gói (xem tầng build). Docker lấy quyền của volume mới từ image gắn đầu tiên:
+# thiếu thư mục này thì volume package-store thuộc root và dịch vụ không khởi động được.
+COPY --from=build --chown=nonroot:nonroot /out/fs/srv/edr/packages /srv/edr/packages
+# Cổng gRPC mTLS nội bộ (EDR_UPDATE_SERVICE_GRPC_ADDR).
+EXPOSE 8080
+# Image không có curl, nên binary tự gọi /readyz của chính nó.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-update-service", "healthcheck"]
+ENTRYPOINT ["/app/edr-update-service"]
+
 # Detection engine chỉ gọi ra ngoài, chưa mở cổng nào ngoài cổng quản trị.
 FROM runtime AS edr-detection-engine
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
@@ -183,6 +202,13 @@ ENTRYPOINT ["/app/edr-agent-sim"]
 # không phải service của EDR, nên không có HEALTHCHECK.
 FROM runtime AS edr-taxii-sim
 ENTRYPOINT ["/app/edr-taxii-sim"]
+
+# Công cụ đóng gói và ký gói cập nhật của bên phát hành (LLD 06.20 mục 4.5). Lab dùng image này để tạo gói; không có
+# trong image nào chạy trên server (ADR 0018). Chạy một lệnh rồi thoát nên không có HEALTHCHECK.
+FROM runtime AS edr-package
+# Người chạy gắn thư mục chứa tệp vào và gói ra ở đây, nên tên tệp trong lệnh không cần đường dẫn.
+WORKDIR /work
+ENTRYPOINT ["/app/edr-package"]
 
 # Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
 # nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán

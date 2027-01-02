@@ -1,0 +1,65 @@
+// Hợp đồng nội bộ Update Service → Agent Management (06.20 mục 8.1, 8.2). Chỉ danh tính
+// update-service được gọi.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service PackageCatalogService {
+  // SyncPackages thay cả danh mục bằng danh sách gửi tới. Gọi lại nhiều lần vô hại. Lỗi:
+  // INVALID_ARGUMENT khi trùng loại và phiên bản hoặc quá 200 gói, UNAVAILABLE.
+  rpc SyncPackages(SyncPackagesRequest) returns (SyncPackagesResponse);
+  // RetirePackage xin xoá một phiên bản. OK là không ai đang dùng và từ nay không ai chọn được
+  // nó nữa; gọi lại vẫn OK. Lỗi: FAILED_PRECONDITION (PACKAGE_IN_USE), INVALID_ARGUMENT,
+  // UNAVAILABLE.
+  rpc RetirePackage(RetirePackageRequest) returns (RetirePackageResponse);
+}
+
+// Loại gói mà Agent tải. Gói luật không vào danh mục này.
+enum CatalogPackageKind {
+  CATALOG_PACKAGE_KIND_UNSPECIFIED = 0; // Không hợp lệ.
+  CATALOG_PACKAGE_KIND_AGENT = 1; // Gói Agent.
+  CATALOG_PACKAGE_KIND_CONTENT = 2; // Bộ nhận diện mã độc.
+}
+
+// Gói đang được dùng vào việc gì.
+enum CatalogPackageUse {
+  CATALOG_PACKAGE_USE_UNSPECIFIED = 0; // Không dùng.
+  CATALOG_PACKAGE_USE_TARGET = 1; // Phiên bản Agent đích của ít nhất một nhóm.
+  CATALOG_PACKAGE_USE_RELEASED = 2; // Bộ nhận diện đang phát hành.
+  CATALOG_PACKAGE_USE_TRIAL = 3; // Đang thử hoặc đang bị giữ lại.
+  CATALOG_PACKAGE_USE_PREVIOUS = 4; // Bản trước.
+}
+
+// Một gói dùng được trong kho.
+message CatalogPackage {
+  CatalogPackageKind kind = 1; // Loại gói; cùng version tạo thành khoá.
+  string version = 2; // Ba số.
+  bytes manifest_sha256 = 3; // Mã nội dung, 32 byte; Agent Management gửi kèm xuống Agent.
+  uint64 total_bytes = 4; // Tổng cỡ, để Console ước lượng lượng tải.
+  google.protobuf.Timestamp released_at = 5; // Giờ phát hành.
+  google.protobuf.Timestamp imported_at = 6; // Giờ vào kho; phần bộ nhận diện dùng để cập nhật mốc của lời nhắc 7 ngày (Q28).
+}
+
+message SyncPackagesRequest {
+  repeated CatalogPackage packages = 1; // Toàn bộ gói dùng được. Rỗng là kho không có gói nào.
+}
+
+message SyncPackagesResponse {
+  repeated CatalogPackageStatus statuses = 1; // Một phần tử cho mỗi gói đã gửi, và cho mỗi phiên bản đang được dùng mà không có trong danh sách (gói thiếu tệp hay bị khoá). Tối đa 400.
+}
+
+message CatalogPackageStatus {
+  CatalogPackageKind kind = 1; // Loại gói.
+  string version = 2; // Như trên.
+  repeated CatalogPackageUse uses = 3; // Rỗng là không ai dùng.
+  bool superseded = 4; // Bộ nhận diện từng phát hành mà nay không còn ai cần: được tự xoá.
+}
+
+message RetirePackageRequest {
+  CatalogPackageKind kind = 1; // Gói cần xoá.
+  string version = 2; // Như trên.
+}
+
+message RetirePackageResponse {}

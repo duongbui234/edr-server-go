@@ -24,8 +24,9 @@ source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 # Service mà lab cũ chưa có thì tệp override của thư viện không đổi tên image cho: không khai riêng thì bài thử ghi đè
 # image :dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
 printf 'services:\n' >"$tmp/override-new.yaml"
-for name in integration-service integration-service-migrate integration-key-init taxii-server; do
+for name in integration-service integration-service-migrate integration-key-init taxii-server update-service update-service-migrate; do
   image=edr-integration-service
+  if [[ "$name" == update-service* ]]; then image=edr-update-service; fi
   if [[ "$name" == taxii-server ]]; then image=edr-taxii-sim; fi
   # shellcheck disable=SC2016 # Compose thay biến, không phải bash.
   printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/%s:${UPGRADE_PHASE}\n' "$name" "$image"
@@ -134,6 +135,9 @@ server_up() {
   new_job internal-ca-init >/dev/null
   new_job integration-key-init >/dev/null
   # 2. Agent Management: RPC chép cây nhóm cho quy tắc email.
+  # Lúc bài này được viết, Agent Management chưa có migration mới. Bản hiện tại (Phase 6) thì có, và dừng ngay khi khởi
+  # động nếu thiếu bảng; new_up chạy --no-deps nên job migration phải gọi ở đây.
+  new_job agent-management-migrate >/dev/null
   new_up agent-management
   # 3. Identity & Access: nhận bản ghi kiểm toán của Integration Service và các tuyến mới.
   new_job identity-access-migrate >/dev/null

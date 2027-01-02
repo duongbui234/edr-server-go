@@ -1,6 +1,10 @@
 // Các câu chữ của trang Nhóm (LLD 9.3 mục 26) và phép tính nhịp tự làm mới. Hàm thuần, không đụng tới trang.
 import { ApiError, apiErrorMessage, type GroupCounts } from "../api";
-import { listSections, rootGroupID, type GroupPolicy, type GroupTree, type Impact, type PolicyLoss, type PolicyVersion, type Setting } from "./contracts";
+import { sizeText } from "../packages/contracts";
+import {
+  listSections, rootGroupID, type AgentVersionSetting, type EffectiveAgentVersion, type GroupPolicy, type GroupTree, type Impact, type PolicyLoss,
+  type PolicyVersion, type Setting, type UpgradeCounts, type UpgradeImpact,
+} from "./contracts";
 import { listLabels, listLockedAbove, maxEntries } from "./list-policy";
 import { lowerFirst, refName, upperFirst } from "./ref-name";
 import { scheduleText } from "./tree";
@@ -26,11 +30,100 @@ export function lockText(policy: GroupPolicy, groupID: string): string | null {
   return isLockedAbove(policy, groupID) ? `${upperFirst(refName(locked_by))} đang khoá lịch quét.` : "Nhóm này đang khoá lịch quét cho các nhóm bên dưới.";
 }
 
+// Đích đang có hiệu lực ở nhóm groupID và nơi đặt nó (06.21 mục 4.1). source vắng là chưa nhóm nào đặt, khác với một
+// nhóm đặt "Giữ nguyên bản đang chạy": cả hai đều không có version.
+export function effectiveVersionText({ version, source }: EffectiveAgentVersion, groupID: string): string {
+  if (!source) return "Chưa đặt đích, Máy giữ bản đang chạy.";
+  const target = version === null ? "Giữ nguyên bản đang chạy." : `Phiên bản ${version}.`;
+  return `${target} ${source.group_id === groupID ? "Đặt riêng cho nhóm này." : `Kế thừa từ ${refName(source)}.`}`;
+}
+
+// Nhóm phía trên có đang khoá phiên bản Agent đích không. Nhóm tự khoá thì vẫn sửa được chính nó.
+export function isVersionLockedAbove({ effective_agent_version }: GroupPolicy, groupID: string): boolean {
+  const locked_by = effective_agent_version?.locked_by;
+  return Boolean(locked_by) && locked_by!.group_id !== groupID;
+}
+
+// Câu nói ai đang khoá phiên bản Agent đích của nhóm groupID; null khi không khoá.
+export function versionLockText(policy: GroupPolicy, groupID: string): string | null {
+  const locked_by = policy.effective_agent_version?.locked_by;
+  if (!locked_by) return null;
+  return isVersionLockedAbove(policy, groupID) ? `${upperFirst(refName(locked_by))} đang khoá phiên bản Agent đích.`
+    : "Nhóm này đang khoá phiên bản Agent đích cho các nhóm bên dưới.";
+}
+
+// Phần đích của riêng một nhóm ở một phiên bản policy. Nhóm gốc không có nhóm cha để kế thừa.
+export function agentVersionText({ mode, version, locked }: AgentVersionSetting, groupID: string): string {
+  const target = mode === "version" ? `Phiên bản ${version}`
+    : mode === "keep" ? "Giữ nguyên bản đang chạy"
+      : groupID === rootGroupID ? "Chưa đặt đích" : "Kế thừa nhóm cha";
+  return locked ? `${target}, khoá cho các nhóm bên dưới` : target;
+}
+
+// Tổng số Máy có đích của một nhóm: cộng mọi trạng thái nâng cấp.
+export function upgradeTotal({ on_target, waiting, downloading, restarting, failed, higher, unsupported }: UpgradeCounts): number {
+  return on_target + waiting + downloading + restarting + failed + higher + unsupported;
+}
+
+// Tiến độ của một nhóm, gồm nhóm con. Số bằng 0 thì không nhắc.
+export function upgradeProgressText(counts: UpgradeCounts): string {
+  const { on_target, failed, higher, unsupported } = counts;
+  const parts = [`${number.format(on_target)}/${number.format(upgradeTotal(counts))} Máy đã lên đích`];
+  if (failed > 0) parts.push(`${number.format(failed)} Máy lỗi`);
+  if (higher > 0) parts.push(`${number.format(higher)} Máy đang chạy bản cao hơn đích`);
+  if (unsupported > 0) parts.push(`${number.format(unsupported)} Máy có Agent chưa hỗ trợ`);
+  return `Gồm nhóm con: ${parts.join(", ")}.`;
+}
+
+// Câu trong hộp "Đây là hạ phiên bản": bao nhiêu Máy của các nhóm nhận đích đang chạy bản cao hơn (06.21 mục 15).
+export function downgradeText({ downgrade, machines }: UpgradeImpact, version: string): string {
+  return `${number.format(downgrade)} trên ${number.format(machines)} Máy đang chạy bản cao hơn ${version}.`;
+}
+
+// Số Máy sẽ nâng cấp của một lần đổi đích (06.21 mục 6.2 và 15). target là phiên bản sẽ đặt, null khi trang không biết
+// (kế thừa nhóm cha) hoặc không có đích. downgrading là người dùng đã đánh dấu ô hạ; chưa đánh dấu thì Máy đang chạy bản
+// cao hơn giữ nguyên, vì hạ phiên bản cần xác nhận riêng.
+export function upgradeText({ upgrade, downgrade, download_bytes }: UpgradeImpact, target: string | null, downgrading = false): string {
+  const to = target ? ` lên ${target}` : "";
+  if (downgrading && downgrade > 0) {
+    const sentences = upgrade > 0 ? [`${number.format(upgrade)} Máy sẽ nâng cấp${to}.`] : [];
+    // Lượng tải của bản xem trước đã gồm cả Máy sẽ hạ, nên đứng thành một câu chung.
+    sentences.push(`${number.format(downgrade)} Máy sẽ hạ${target ? ` về ${target}` : ""}.`, `Tải khoảng ${sizeText(download_bytes)}.`);
+    return sentences.join(" ");
+  }
+  const sentences = [upgrade > 0 ? `${number.format(upgrade)} Máy sẽ nâng cấp${to}, tải khoảng ${sizeText(download_bytes)}.`
+    : "Không Máy nào sẽ nâng cấp."];
+  if (downgrade > 0) sentences.push(`${number.format(downgrade)} Máy đang chạy bản cao hơn giữ nguyên.`);
+  return sentences.join(" ");
+}
+
+// Câu ảnh hưởng của mục "Phiên bản Agent đích". Số "Agent chưa hỗ trợ" lấy từ impact.upgrade, không lấy
+// unsupported_machines: số sau đếm cả Máy đã ở đích.
+export function versionImpactText({ groups, machines, upgrade }: Impact, target: string | null, downgrading = false): string {
+  // Xác nhận hạ mà đích không đổi thì không nhóm nào đổi đích, nhưng vẫn có việc xảy ra với Máy.
+  if (groups === 0 && !(upgrade && upgrade.downgrade > 0)) return "Không nhóm nào đổi phiên bản Agent đích.";
+  const sentences = [groups === 0 ? "Đích không đổi."
+    : `${number.format(groups)} nhóm, ${number.format(machines)} Máy sẽ đổi phiên bản Agent đích.`];
+  if (upgrade) {
+    sentences.push(upgradeText(upgrade, target, downgrading));
+    if (upgrade.unsupported > 0) sentences.push(`${number.format(upgrade.unsupported)} Máy có Agent chưa hỗ trợ nên không đổi.`);
+  }
+  return sentences.join(" ");
+}
+
+// Câu ảnh hưởng của lần dời nhóm (06.21 mục 6.2). Mỗi nhóm trong nhánh có thể nhận một đích khác nhau nên câu không nêu
+// phiên bản. upgrade vắng là không nhóm nào đổi đích, hoặc Agent Management là bản cũ.
+export function moveImpactText(impact: Impact): string {
+  const changed = impactText(impact, "policy");
+  return impact.upgrade ? `${changed} ${upgradeText(impact.upgrade, null)}` : changed;
+}
+
 // Những mục policy mà nhóm phía trên đang khoá, cho lần quay về bị từ chối: server không nói mục nào. null khi bản vừa đọc
 // không còn mục nào bị khoá.
 export function lockedSectionsText(policy: GroupPolicy, groupID: string): string | null {
   const names = [isLockedAbove(policy, groupID) && "lịch quét", ...listSections.map((section) =>
-    listLockedAbove(policy, section, groupID) && lowerFirst(listLabels[section]))].filter(Boolean);
+    listLockedAbove(policy, section, groupID) && lowerFirst(listLabels[section])),
+  isVersionLockedAbove(policy, groupID) && "phiên bản Agent đích"].filter(Boolean);
   return names.length === 0 ? null : `Nhóm phía trên đang khoá ${names.join(names.length > 2 ? ", " : " và ")}.`;
 }
 
@@ -48,7 +141,7 @@ export function impactText({ groups, machines, unsupported_machines }: Impact, s
 }
 
 // Thứ một nhóm bên dưới sẽ mất, đặt ngay sau tên nhóm. Danh sách chỉ nêu số mục (LLD 9.4 mục 4.2).
-export function lossText({ scan_schedule, lists }: PolicyLoss): string {
+export function lossText({ scan_schedule, lists, agent_version }: PolicyLoss): string {
   const parts = lists.map(({ section, entries, locked }) => {
     const name = lowerFirst(listLabels[section]);
     if (entries === 0) return `khoá riêng ở ${name}`;
@@ -57,6 +150,11 @@ export function lossText({ scan_schedule, lists }: PolicyLoss): string {
   if (scan_schedule) {
     const { value, locked } = scan_schedule;
     parts.push([locked && "khoá riêng", value && `lịch riêng: ${lowerFirst(scheduleText(value))}`].filter(Boolean).join(" và "));
+  }
+  if (agent_version) {
+    const { mode, version, locked } = agent_version;
+    parts.push(mode === "inherit" ? "khoá riêng ở phiên bản Agent đích"
+      : `${locked ? "khoá riêng và " : ""}phiên bản Agent đích riêng: ${mode === "keep" ? "giữ nguyên bản đang chạy" : version}`);
   }
   return `sẽ mất ${parts.join("; ")}`;
 }
@@ -110,7 +208,12 @@ const refusals: Readonly<Record<string, string>> = {
   GROUP_LIMIT: "Đã chạm số nhóm tối đa: 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày gần nhất.",
   GROUP_ROOT_FIXED: "Không đổi tên, dời hay xoá được nhóm gốc.",
   GROUP_NOT_EMPTY: "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
+  TRIAL_GROUP_IN_USE: "Nhóm này đang dùng để thử bộ nhận diện. Chọn nhóm thử khác trước.",
   POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá mục policy này.",
+  AGENT_VERSION_UNAVAILABLE: "Phiên bản này không còn trong kho gói. Chọn bản khác.",
+  AGENT_VERSION_HALTED: "Server đang ngừng phiên bản này nên chưa đặt làm đích được.",
+  CONFIRM_DOWNGRADE_NOT_ALLOWED: "Lần lưu này không xác nhận hạ được: phải chọn một số phiên bản.",
+  DOWNGRADE_COUNT_CHANGED: "Nhóm vừa có thêm Máy, xem lại trước khi hạ.",
   POLICY_VERSION_CONFLICT: "Có người vừa lưu policy của nhóm này.",
   POLICY_TOO_LARGE: "Các danh sách của cả cây nhóm quá 32 MiB khi gửi xuống Máy. Bớt mục, nhất là mục ở nhóm có nhiều nhóm con.",
   INVALID_REQUEST: "Server không nhận nội dung này. Kiểm lại các ô rồi thử lại.",

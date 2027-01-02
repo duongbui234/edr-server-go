@@ -158,15 +158,16 @@ Trang **Dashboard** trả lời bốn câu hỏi trong một màn hình: Máy n�
 - Trạng thái theo từng Máy: Đang chờ, Đang tải, Chờ khởi động lại, Đã lên, Lỗi; thêm "Cao hơn đích" và "Agent chưa hỗ trợ". **Đã lên** dựa trên phiên bản Agent thật sự khai khi mở phiên, không dựa trên việc đã nhận mục policy.
 - Agent chờ ngẫu nhiên trong khoảng server đưa xuống, mặc định 30 phút, lab chỉnh được.
 - Hạ phiên bản cần một dấu xác nhận nằm trong chính mục policy của nhóm, gắn với đúng phiên bản được xác nhận. Thiếu dấu đó thì Agent bỏ qua đích thấp hơn bản đang chạy (Q18, Q30).
-- Lỗi thì Agent quay về bản cũ và nhớ phiên bản đã lỗi, không tự thử lại. Thử lại là thao tác của Administrator (Q20).
+- Lỗi thì Agent quay về bản cũ và nhớ phiên bản đã lỗi, không tự thử lại. Thử lại là thao tác của Administrator (Q20). Riêng khi chưa chắc do bản mới thì Máy được tự thử lại (Q36).
 - Tự ngừng: tính theo phiên bản, trên mọi nhóm, trong cửa sổ 24 giờ, khi có từ 5 Máy lỗi **và** quá 20% số Máy đã có kết quả. Chạy tiếp thì bộ đếm tính lại từ đầu (Q20).
-- Máy bắt đầu cài rồi không nối lại trong 30 phút được đếm là lỗi. Một bản làm Máy không khởi động nổi thì không báo lỗi được, và đó là trường hợp cần ngừng nhất. Máy nối lại thì sửa theo kết quả thật.
+- Máy bắt đầu cài rồi không nối lại trong 30 phút được đếm là lỗi; không Máy nào khác nối mới vào được thì đợi tới 2 giờ (Q38). Một bản làm Máy không khởi động nổi thì không báo lỗi được, và đó là trường hợp cần ngừng nhất. Máy nối lại thì sửa theo kết quả thật.
+- Sau khi khôi phục database, mọi việc nâng cấp bị khoá tới khi Administrator xác nhận (Q37).
 
 ### Bộ nhận diện
 
 - Vòng đời một bản: trong kho → đang thử → đang phát hành → bản trước. Thêm hai trạng thái rẽ nhánh: bị giữ lại (chờ người quyết) và bị đánh dấu lỗi (đã quay lui, không tự phát hành).
 - Thời gian thử tính từ lúc Máy đầu tiên của nhóm thử báo đã nạp, mặc định 4 giờ, chỉnh 1–72 giờ (Q21). Tính bằng đồng hồ của database, không bằng đồng hồ Máy.
-- Bị giữ lại khi: 24 giờ sau phát hành chưa Máy nào nạp; có Máy báo nạp lỗi; nhóm thử có quá 10 tệp bị cách ly tính theo giờ nhận trong thời gian thử (Q21).
+- Bị giữ lại khi: 24 giờ sau phát hành chưa Máy nào nạp; có Máy báo nạp lỗi; nhóm thử có quá 10 tệp bị cách ly tính theo giờ nhận trong thời gian thử (Q21). Máy thử đã nạp rồi im lặng thì đợi thêm tối đa 24 giờ rồi cũng giữ lại (Q39).
 - Nhóm thử gồm cả nhóm con. Phát hành bản mới khi bản khác đang thử thì bản mới thay chỗ và tính giờ lại (Q33).
 - Quay lại bản trước đưa mọi Máy về bản đó, kể cả nhóm thử. Tệp bị cách ly nhầm không tự trả về (Q22).
 - Phát hành ngay bỏ qua nhóm thử, bắt buộc có lý do (Q31).
@@ -184,6 +185,8 @@ Trang **Dashboard** trả lời bốn câu hỏi trong một màn hình: Máy n�
 
 - Sáu tiêu chí ở bảng Q24 của kế hoạch. Mỗi tiêu chí cho một trong ba kết quả: đạt, vi phạm, chưa biết. Máy là **không đạt** khi có tiêu chí vi phạm, **chưa biết** khi không vi phạm gì nhưng có tiêu chí chưa biết, còn lại là **đạt**.
 - Tiêu chí không áp dụng thì tính là đạt: nhóm không đặt phiên bản đích, tổ chức chưa phát hành bộ nhận diện nào.
+- Hạn của tiêu chí policy, bộ nhận diện và phiên bản Agent đếm từ lúc Máy bắt đầu đi sau, không đếm lại khi có bản mới, và chỉ tính tới lần cuối server thấy Máy (Q45).
+- Server chặn cập nhật thì hạn của món bị chặn đứng lại, và Máy tạm không hiện Không đạt vì món đó; hết chặn thì đếm tiếp và hiện lại ngay (Q47). Chuyển nhóm không đếm lại món còn nợ (Q48).
 - Một định nghĩa duy nhất, dùng cho dashboard, bộ lọc trang Máy, số liệu theo ngày và báo cáo.
 - Chỉ đếm Máy còn Agent hiện hành, trong phạm vi nhóm của người xem.
 - Số liệu theo ngày ghi lúc 03:00 giờ Việt Nam, cho từng nhóm, cả số riêng và số gồm nhóm con theo cây lúc đó (Q29). Service ngừng lúc 03:00 thì ghi bù khi chạy lại trong cùng ngày; hết ngày mà chưa ghi thì ngày đó để trống.
@@ -215,10 +218,12 @@ Trang **Dashboard** trả lời bốn câu hỏi trong một màn hình: Máy n�
 | Tình huống | Mức |
 | --- | --- |
 | Lớp bảo vệ của một Máy tắt hoặc lỗi quá 15 phút (Q28) | Cao |
-| Quá 20 Máy tắt bảo vệ trong một giờ: một cảnh báo chung thay cho từng Máy (Q28) | Cao |
+| Quá 20 Máy tắt bảo vệ trong một giờ: một cảnh báo chung thay cho từng Máy; cảnh báo riêng đã gửi thì giữ (Q28, Q41) | Cao |
 | Server tự ngừng một phiên bản Agent (Q20) | Cao |
 | Bản bộ nhận diện bị giữ lại (Q21) | Trung bình |
 | Quá 7 ngày không nhập bộ nhận diện mới, tính từ lần nhập đầu tiên (Q28, Q33) | Trung bình |
+
+15 phút được cộng dồn, và chỉ tính lại từ đầu khi lớp bảo vệ bật liền đủ 5 phút (Q42). Máy mất kết nối sau khi đã báo đang tắt được khoảng 1 phút vẫn bị cảnh báo (Q40).
 
 Mức của "bản bị giữ lại" là đề xuất của người viết. Các cảnh báo này tự đi tới SIEM và email theo quy tắc của Phase 5.
 
@@ -256,7 +261,7 @@ Unit test cho quy tắc thuần: đọc và kiểm gói (có fuzz, vì tệp đ�
 | Agent | KT-05 từ 1.0 lên 1.1 | Đủ các trạng thái, danh tính và hàng đợi gửi giữ nguyên, không mất sự kiện |
 | Agent | 100 Agent cùng tải gói 100 MB | Xong trong 10 phút; `Ack` p95 không chậm hơn bài tải đều quá 20% |
 | Agent | Giết Gateway giữa lúc tải | Tải tiếp phần còn lại, mã băm đúng |
-| Agent | Bản mới không khởi động được; bản mới làm Máy im lặng luôn | Quay về bản cũ và báo lỗi; tính là lỗi sau 30 phút |
+| Agent | Bản mới không khởi động được; bản mới làm Máy im lặng luôn | Quay về bản cũ và báo lỗi; tính là lỗi sau 30 phút, hoặc 2 giờ khi không Máy nào khác nối được (Q38) |
 | Agent | 20 Máy, 5 Máy lỗi | Ngừng trong 1 phút, Máy chưa nâng không nhận, có cảnh báo; chạy tiếp được |
 | Agent | Chuyển Máy đang chạy 1.1 về nhóm có đích 1.0; khôi phục database về lúc đích còn là 1.0 | Không hạ, hiện "Cao hơn đích", vẫn đạt |
 | Agent | Xác nhận hạ một nhóm về 1.0 | Nhóm đó về 1.0, nhóm khác không đổi |

@@ -6,6 +6,7 @@ import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
+import { AgentVersionSection } from "./agent-version";
 import { listSections, policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from "./contracts";
 import { PolicyHistory } from "./history";
 import { overLimitText } from "./list-policy";
@@ -37,7 +38,8 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
   return <Link to={groupMachinesPath(groupID, state)} className="text-primary underline">{number.format(count)}<span className="sr-only"> {context}</span></Link>;
 }
 
-// Bên phải trang Nhóm: tên và nút thao tác, tình trạng áp dụng, ba mục policy, lịch sử (LLD 9.3 mục 26, LLD 9.4 mục 10).
+// Bên phải trang Nhóm: tên và nút thao tác, tình trạng áp dụng, ba mục policy, phiên bản Agent đích, lịch sử (LLD 9.3
+// mục 26, LLD 9.4 mục 10, 06.21 mục 15).
 //
 // - row:       nhóm đang xem, số liệu đã gồm nhóm con.
 // - rows:      cả cây, để biết nhóm phía trên và mời chọn khi dời.
@@ -136,6 +138,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
       {shown.lists_over_limit && <p className="flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2.5 text-sm">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600" />{overLimitText(shown)}</p>}
       {listSections.map((section) => <PolicyListSection key={section} section={section} {...sectionProps} policy={shown} />)}
+      <AgentVersionSection {...sectionProps} policy={shown} upgrade={row.upgrade} />
       <PolicyHistory groupID={node.group_id} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} />
     </>}
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -54,18 +55,37 @@ type CLIConfig struct {
 	// ClockOffset: đồng hồ của Máy lệch bao nhiêu, ví dụ "-120h" là Máy bị lùi năm ngày. Chỉ ảnh hưởng việc xét hạn mã gỡ
 	// và giờ ghi trong tin gỡ.
 	ClockOffset time.Duration `env:"EDR_AGENT_SIM_CLOCK_OFFSET"`
+	// Version: phiên bản Agent của bộ cài, tức của ngăn chương trình đầu tiên. Máy đã có ngăn thì không dùng tới: phiên bản
+	// đọc từ ngăn đang chạy. Dạng a.b.c.
+	Version string `env:"EDR_AGENT_SIM_VERSION" envDefault:"1.0.0"`
+	// SupportsUpgrade: lệnh session khai nhận mục phiên bản Agent và tự nâng cấp; tắt để đóng vai Agent bản cũ, mà trang Máy ghi
+	// "Agent chưa hỗ trợ". Cần cả Commands và Policy khác off; thiếu thì phần này cũng tắt theo.
+	SupportsUpgrade bool `env:"EDR_AGENT_SIM_SUPPORTS_UPGRADE" envDefault:"true"`
+	// SupportsContent: lệnh session nhận và nạp bộ nhận diện mã độc; tắt để đóng vai Agent bản cũ, như SupportsUpgrade.
+	SupportsContent bool `env:"EDR_AGENT_SIM_SUPPORTS_CONTENT" envDefault:"true"`
+	// ContentLoadTime: công cụ quét giả nạp một bộ nhận diện trong bao lâu.
+	ContentLoadTime time.Duration `env:"EDR_AGENT_SIM_CONTENT_LOAD_TIME" envDefault:"1s"`
+	// TrialPeriod: bản vừa cài phải ở trong phiên bao lâu thì mới được chốt. Mặc định 10 phút như Agent thật; lab rút ngắn để
+	// không chờ. Phải dương.
+	TrialPeriod time.Duration `env:"EDR_AGENT_SIM_TRIAL_PERIOD" envDefault:"10m"`
 	// Seed: hạt giống sinh bản ghi của kịch bản KT-05 và mã băm tệp của run-file;
 	// cùng seed cho cùng dữ liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
-	// PackageVersion, PackageFile: gói lệnh fetch-package tải. Mặc định là
-	// gói lab Compose mount vào Gateway (deploy/compose/packages).
-	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION" envDefault:"0.0.0-lab"`
-	PackageFile    string `env:"EDR_AGENT_SIM_PACKAGE_FILE" envDefault:"edr-agent-lab.bin"`
-	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab.
-	// Tệp đang tải dở nằm ở đây với đuôi .part, để lần chạy sau tải tiếp.
+	// PackageKind, PackageVersion: gói lệnh fetch-package tải, như server giao cho Agent:
+	// loại "agent" (phần mềm Agent) hoặc "content" (bộ nhận diện), và phiên bản như
+	// "1.1.0". Phiên bản không có mặc định vì kho chỉ có gói người vận hành đã nhập.
+	PackageKind    string `env:"EDR_AGENT_SIM_PACKAGE_KIND" envDefault:"agent"`
+	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION"`
+	// PackageKeysDir: thư mục khoá công khai kiểm chữ ký số của gói, mỗi loại gói một thư
+	// mục con; cho lệnh fetch-package, việc tự nâng cấp và bộ nhận diện. Đóng vai khoá có sẵn trong bộ cài Agent; lab gắn cùng thư mục với Update
+	// Service.
+	PackageKeysDir string `env:"EDR_AGENT_SIM_PACKAGE_KEYS_DIR" envDefault:"/etc/edr/package-keys"`
+	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab. Gói nằm ở
+	// <loại>/<phiên bản>/, tệp đang tải dở cũng ở đó để lần chạy sau tải tiếp.
 	DownloadDir string `env:"EDR_AGENT_SIM_DOWNLOAD_DIR" envDefault:"/var/lib/edr-agent-sim/downloads"`
-	// DeliverTimeout: hạn của phần gửi trong lệnh kt05. Lệnh gửi theo lịch
-	// thử lại Q34 như Agent thật; không có hạn thì Gateway hỏng hẳn làm lệnh
+	// DeliverTimeout: hạn của phần gửi trong lệnh kt05 và phần tải trong lệnh
+	// fetch-package. Cả hai theo lịch thử lại Q34 như Agent thật; không có hạn
+	// thì Gateway hỏng hẳn làm lệnh
 	// (và smoke đang chờ nó) treo mãi. Mặc định 2 phút: đủ cho các bước 1, 2,
 	// 4… giây đầu của lịch khi lab vừa khởi động. Phải dương.
 	DeliverTimeout time.Duration `env:"EDR_AGENT_SIM_DELIVER_TIMEOUT" envDefault:"2m"`
@@ -122,6 +142,15 @@ type CLIConfig struct {
 	LinkTarget string `env:"EDR_AGENT_SIM_LINK_TARGET"`
 	// RunTimes: số lần run-program chạy chương trình, liền nhau. Phải dương.
 	RunTimes int `env:"EDR_AGENT_SIM_RUN_TIMES" envDefault:"1"`
+	// Protection, ProtectionReason, ProtectionDetail: lệnh protection-set đặt lớp bảo vệ của Máy (on, off, error, omit), lý do
+	// (turned_off, service_stopped, engine, no_content, driver hoặc rỗng) và lời giải thích.
+	Protection       ProtectionMode `env:"EDR_AGENT_SIM_PROTECTION" envDefault:"on"`
+	ProtectionReason string         `env:"EDR_AGENT_SIM_PROTECTION_REASON"`
+	ProtectionDetail string         `env:"EDR_AGENT_SIM_PROTECTION_DETAIL"`
+	// ProtectionWrong: lệnh protection-stop, protection-sleep, protection-wake đóng vai Agent làm sai Đ22.
+	ProtectionWrong bool `env:"EDR_AGENT_SIM_PROTECTION_WRONG"`
+	// StatusEvery: chu kỳ Status của lệnh session. Mặc định 1 phút như Agent thật; lab rút ngắn để không chờ. Phải dương.
+	StatusEvery time.Duration `env:"EDR_AGENT_SIM_STATUS_EVERY" envDefault:"1m"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -170,11 +199,20 @@ const (
 	cmdReenroll = "reenroll"
 	// cmdInstallState: in tình trạng bản cài đang lưu trên đĩa, không nối Gateway.
 	cmdInstallState = "install-state"
+	// cmdUpgradeState: in phiên bản đang chạy và tiến độ nâng cấp trên đĩa, không nối Gateway.
+	cmdUpgradeState = "upgrade-state"
+	// cmdProtectionSet, cmdProtectionStop, cmdProtectionSleep, cmdProtectionWake: đổi lớp bảo vệ của Máy (protection_layer.go).
+	cmdProtectionSet   = "protection-set"
+	cmdProtectionStop  = "protection-stop"
+	cmdProtectionSleep = "protection-sleep"
+	cmdProtectionWake  = "protection-wake"
+	// cmdContentState: in bộ nhận diện đang chạy và sổ của nó trên đĩa, không nối Gateway.
+	cmdContentState = "content-state"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
 		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdPolicyLists +
 		" | " + cmdDiskPut + " | " + cmdDiskLink + " | " + cmdDiskRemove + " | " + cmdDiskList + " | " + cmdQuarantineList +
-		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdProtectionSet + " | " + cmdProtectionStop + " | " + cmdProtectionSleep + " | " + cmdProtectionWake + " | " + cmdUninstall + " | " + cmdReenroll + " | " + cmdInstallState + " | " + cmdUpgradeState + " | " + cmdContentState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -183,7 +221,9 @@ type cliEnv struct {
 	cfg CLIConfig
 	// sim: cấu hình nối Gateway dựng từ cfg (CA đã đọc).
 	sim Config
-	// st: trạng thái của máy giả lập (định danh, hàng đợi), Main đóng khi xong.
+	// first: phiên bản của bộ cài (EDR_AGENT_SIM_VERSION), đã kiểm khuôn.
+	first packagecontract.Version
+	// st: trạng thái của máy giả lập (định danh, hàng đợi), do withState mở và đóng.
 	st *State
 	// stdout: nơi in một dòng kết quả.
 	stdout io.Writer
@@ -191,7 +231,29 @@ type cliEnv struct {
 	stdin io.Reader
 }
 
-// commands ánh xạ tên lệnh con dùng tệp trạng thái đơn sang hàm chạy nó.
+// withState mở tệp trạng thái, chạy run với env.st trỏ tới nó, rồi đóng.
+//
+// Trả lỗi của run; lỗi khi không mở được tệp hay EDR_AGENT_SIM_QUEUE_LIMIT_BYTES quá lớn.
+func (env cliEnv) withState(ctx context.Context, run func(context.Context, cliEnv) error) error {
+	st, err := OpenState(ctx, env.cfg.StateFile)
+	if err != nil {
+		return err
+	}
+	return env.useState(ctx, st, run)
+}
+
+// useState chạy run với env.st là st rồi đóng st. Trả lỗi như withState, trừ lỗi mở tệp.
+func (env cliEnv) useState(ctx context.Context, st *State, run func(context.Context, cliEnv) error) error {
+	defer func() { _ = st.Close() }() // Mọi lần ghi đã commit; lệnh uninstall đã đóng trước rồi cũng không sao.
+	// Trần áp cho mọi lần xếp hàng của lệnh; quá 1 TiB thì báo lỗi cấu hình.
+	if err := st.SetQueueLimit(env.cfg.QueueLimitBytes); err != nil {
+		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES: %w", err)
+	}
+	env.st = st
+	return run(ctx, env)
+}
+
+// commands ánh xạ tên lệnh con dùng tệp trạng thái đơn sang hàm chạy nó. Main mở tệp trạng thái cho mọi lệnh, trừ session.
 // Thêm lệnh con loại này cần một dòng ở đây và một mục ở usage; lệnh của
 // chế độ tải (cấu hình riêng) đăng ký ở loadCommands (load_cli.go) và cũng
 // cần một mục ở usage.
@@ -221,6 +283,14 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdUninstall:    runUninstallCommand,
 	cmdReenroll:     runReenrollCommand,
 	cmdInstallState: runInstallStateCommand,
+	cmdUpgradeState: runUpgradeStateCommand,
+
+	cmdProtectionSet:   runProtectionSetCommand,
+	cmdProtectionStop:  runProtectionStopCommand,
+	cmdProtectionSleep: runProtectionStopCommand, // Ngủ xử như dừng (LLD 9.4 Đ22).
+	cmdProtectionWake:  runProtectionWakeCommand,
+
+	cmdContentState: runContentStateCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -239,9 +309,11 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	hello    mở phiên bằng định danh đã lưu, in mốc telemetry server báo
 //	         trong HelloResult rồi đóng, không gửi lô.
 //	fetch-package
-//	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
-//	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
-//	         trước đứt thì tải tiếp.
+//	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_KIND /
+//	         EDR_AGENT_SIM_PACKAGE_VERSION về EDR_AGENT_SIM_DOWNLOAD_DIR, kiểm
+//	         chữ ký số bằng khoá trong EDR_AGENT_SIM_PACKAGE_KEYS_DIR và mã băm
+//	         từng tệp (06.20 mục 4.3). Đứt thì tải tiếp tới khi hết
+//	         EDR_AGENT_SIM_DELIVER_TIMEOUT; lần chạy sau cũng tải tiếp.
 //	queue-full
 //	         trên tệp trạng thái mới: gửi tới mốc 41, xếp 42–1000 khi mất
 //	         kết nối, làm đầy hàng đợi để bỏ 42–1000, rồi nối lại gửi
@@ -268,6 +340,16 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	uninstall, reenroll, install-state
 //	         gỡ bằng mã, đăng ký lại và xem tình trạng bản cài; xem "Gỡ và
 //	         đăng ký lại" dưới đây.
+//	protection-set, protection-stop, protection-sleep, protection-wake
+//	         đổi lớp bảo vệ của Máy; xem "Lớp bảo vệ" dưới đây. Không nối Gateway.
+//	upgrade-state
+//	         in phiên bản đang chạy và tiến độ nâng cấp trên đĩa (UpgradeState)
+//	         thành một dòng JSON; xem "Nâng cấp" dưới đây. Chạy được cả khi
+//	         lệnh session đang chạy.
+//	content-state
+//	         in bộ nhận diện đang chạy và sổ của nó trên đĩa (ContentState)
+//	         thành một dòng JSON; xem "Bộ nhận diện" dưới đây. Chạy được cả
+//	         khi lệnh session đang chạy.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -312,8 +394,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // đang chạy hay dừng Agent giữa lúc quét.
 //
 // EDR_AGENT_SIM_POLICY_FAIL làm riêng từng mục lỗi, ví dụ "app_blocks:engine";
-// tên mục là scan_schedule, scan_exclusions, app_blocks, file_exceptions, lý do là
-// storage, engine, invalid_content.
+// tên mục là scan_schedule, scan_exclusions, app_blocks, file_exceptions,
+// agent_version, lý do là storage, engine, invalid_content.
 //
 // # Tệp, cách ly và chặn ứng dụng (LLD 9.4)
 //
@@ -346,6 +428,22 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // isolate-moved hay restore-renamed (hằng FileStep); chạy lại không đặt biến này để
 // xem Agent làm tiếp.
 //
+// # Lớp bảo vệ (LLD 9.4 mục 21.1)
+//
+// Mỗi Status của Máy giả lập mang lớp bảo vệ: công cụ quét và phần chặn đang bật, bị tắt hay lỗi. Lệnh session gửi Status mỗi
+// EDR_AGENT_SIM_STATUS_EVERY (mặc định 1m), và ngay khi trạng thái đổi, không dày hơn 10 giây. Các lệnh dưới đây chạy được cả
+// khi lệnh session đang chạy trên cùng tệp trạng thái:
+//
+//	protection-set    đặt EDR_AGENT_SIM_PROTECTION (on, off, error, omit là Agent bản cũ),
+//	                  _REASON (turned_off, service_stopped, engine, no_content, driver) và _DETAIL
+//	protection-stop   Windows bắt đầu tắt, hoặc Agent được yêu cầu dừng: công cụ quét dừng mà Status
+//	                  còn mang trạng thái trước đó trong 5 phút
+//	protection-sleep  Windows sắp ngủ: như protection-stop
+//	protection-wake   Máy vừa thức dậy: Status để trống trường này tới khi công cụ quét chạy, 30 giây
+//
+// EDR_AGENT_SIM_PROTECTION_WRONG=true làm ba lệnh sau đóng vai Agent làm sai Đ22: báo "bị tắt" ngay lúc dừng, và báo "lỗi"
+// trong lúc công cụ quét chưa kịp chạy. Lệnh session khởi động lại thì công cụ quét chạy lại, ở trạng thái đã đặt.
+//
 // # Gỡ và đăng ký lại (LLD 9.7)
 //
 //	uninstall      kiểm mã gỡ rồi gỡ Agent. Mã ở EDR_AGENT_SIM_UNINSTALL_CODE,
@@ -368,6 +466,44 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // bị ngắt giữa chừng thì lệnh session hoặc uninstall kế tiếp gỡ tiếp, không hỏi mã; mọi
 // lệnh cần nối Gateway khác báo lỗi. Gỡ xong thì tệp trạng thái mất, kể cả đĩa giả.
 //
+// # Nâng cấp (LLD 06.21 mục 8)
+//
+// Chương trình của Agent nằm trong hai ngăn ở thư mục "<tệp trạng thái>-upgrade". Ngăn đầu tiên do bộ cài tạo, mang phiên bản
+// EDR_AGENT_SIM_VERSION. Lệnh session nhận đích qua policy, hỏi server, tải gói, kiểm bằng khoá công khai trong
+// EDR_AGENT_SIM_PACKAGE_KEYS_DIR, cài vào ngăn trống, rồi khởi động lại trong cùng tiến trình: bỏ mọi thứ trong bộ nhớ và nạp
+// lại từ đĩa. Danh tính, hàng đợi và mốc đã Ack nằm ngoài hai ngăn nên giữ nguyên. Các lệnh khác khai phiên bản của ngăn đang
+// dùng nhưng không tự nâng cấp.
+//
+// Mỗi lần chương trình bắt đầu, mỗi lần hỏi server và mỗi lượt tải in một dòng. Tin đang chờ gửi mà Hello kể thay (như bản đã
+// lỗi, sau khi khởi động lại) cũng in một dòng upgrade, với answer=none:
+//
+//	program version=1.0.0 slot=a trial=false
+//	upgrade version=1.1.0 state=waiting|downloading|restarting|failed|held failure=none|package_invalid|storage|install|start answer=proceed|refused|none detail="…"
+//	upgrade-download version=1.1.0 downloaded=<byte> resumed=<byte> err="…"
+//
+// Bản vừa cài chạy thử: ở trong phiên đủ EDR_AGENT_SIM_TRIAL_PERIOD (mặc định 10m) và nhận được đích thì mới được chốt; có dấu
+// hiệu hỏng thì lệnh session tự quay về ngăn cũ và báo server. Các mốc khác của lần chạy thử không đổi được.
+//
+// Gói lab mang tệp behavior.json {"behavior":"…"} để đóng vai một bản hỏng: ok (mặc định), crash, hang, late_crash, silent,
+// late_silent, no_upgrade (programBehavior). Bản crash và late_crash làm lệnh session thoát mã 3; bật lại là việc của phía gọi,
+// như Windows bật lại dịch vụ, và lần bật thứ tư thì chạy bản cũ.
+//
+// # Bộ nhận diện (LLD 06.20 mục 24)
+//
+// Các gói và sổ nằm trong thư mục "<tệp trạng thái>-content". Lệnh session nhận bản được giao qua policy, tải các tệp đã đổi, xin
+// phép server rồi nạp; tự về bản trước khi bản đang chạy bị rút hay làm Agent chết ba lần. Mỗi việc in một dòng; version rỗng ở
+// content-running là không còn bản nào:
+//
+//	content-download version=1.1.0 files=<số tệp phải tải> downloaded=<byte> resumed=<byte> err="…"
+//	content-ask version=1.1.0 answer=proceed|refused|none no_usable=false
+//	content-running version=1.1.0
+//	content-failed version=1.1.0 failure=storage|package_invalid|engine|crash detail="…"
+//	content-crashed version=1.1.0
+//
+// Gói lab mang behavior.json để đóng vai bản hỏng: ok (mặc định), engine, hang, crash, early_crash, late_crash, crash_once, silent,
+// silent_early, quarantine:N (contentBehavior). Agent chết vì bộ nhận diện thì lệnh tự chạy lại chương trình sau vài giây, không
+// thoát.
+//
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
 //   - args:   os.Args[1:].
@@ -378,12 +514,13 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "not-installed" khi Máy không có Agent nào (uninstall);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
 //     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp và
-//     in thêm các dòng policy, schedule ở trên);
+//     in thêm các dòng policy, schedule, program, upgrade, content ở trên);
 //     "policy-state section=scan_schedule digest=… mode=… days=… time=… day=…
 //     starts=… done=…", hoặc "policy-state none" khi chưa nhận bản nào
 //     (policy-state);
 //     "hello agent_id=… telemetry=…" (hello);
-//     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
+//     "package kind=… version=… content=… files=… bytes=… downloaded=…
+//     resumed=… dir=…" khi gói đã đủ và đúng (fetch-package);
 //     "run-file agent_id=… sha256=… batches=… acked=… acked_seq=…" (run-file);
 //     "queue-full agent_id=… gap_first=… gap_last=… dropped=… level=…
 //     batches=… acked=… acked_seq=…" (queue-full);
@@ -400,10 +537,11 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, gồm EDR_AGENT_SIM_DELIVER_TIMEOUT,
 // EDR_AGENT_SIM_QUEUE_LIMIT_BYTES hay EDR_AGENT_SIM_PLAN_UNTIL không dương,
-// hoặc biến của chế độ tải sai (LoadConfig.validate); CA hay tệp trạng thái
-// đọc không được; Enroll thất bại; với kt05, kt05-plan, queue-full,
-// new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi tên
-// tệp gói không hợp lệ, không tạo được thư mục tải, hay tải gói lỗi (xem
+// EDR_AGENT_SIM_TRIAL_PERIOD không dương, EDR_AGENT_SIM_VERSION sai dạng, hoặc biến của chế độ tải sai
+// (LoadConfig.validate); CA, tệp trạng thái hay ngăn chương trình đọc không
+// được; Enroll thất bại; với kt05, kt05-plan, queue-full,
+// new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi cấu
+// hình gói sai, không có khoá công khai, hay gói bị từ chối hoặc tải lỗi (xem
 // DownloadPackage); với load khi đăng ký hay bài thử lỗi (RunLoad); với
 // load-report khi không đọc được kết quả thô hoặc có phép kiểm không đạt.
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
@@ -415,7 +553,8 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if run := loadCommands[args[0]]; run != nil {
 		return run(ctx, stdout)
 	}
-	if commands[args[0]] == nil {
+	run := commands[args[0]]
+	if run == nil {
 		return errors.New(usage)
 	}
 	var cfg CLIConfig
@@ -426,6 +565,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// hình trước khi mở tệp trạng thái hay kết nối.
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
+	if cfg.TrialPeriod <= 0 { // 0 mà hiểu là mặc định thì người chạy tưởng đã tắt được lần chạy thử.
+		return fmt.Errorf("EDR_AGENT_SIM_TRIAL_PERIOD = %s, phải dương", cfg.TrialPeriod)
 	}
 	if cfg.ScanDuration < 0 { // 0 là quét xong ngay, dùng khi đo thời gian.
 		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
@@ -445,8 +587,14 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if (noPolicy || cfg.Files == FilesOff) && cfg.FilesCrashAt != "" {
 		return fmt.Errorf("EDR_AGENT_SIM_FILES_CRASH_AT = %s cần Agent có khu cách ly: EDR_AGENT_SIM_FILES khác off", cfg.FilesCrashAt)
 	}
+	if cfg.ContentLoadTime < 0 { // 0 là nạp xong ngay.
+		return fmt.Errorf("EDR_AGENT_SIM_CONTENT_LOAD_TIME = %s, không được âm", cfg.ContentLoadTime)
+	}
 	if cfg.RunTimes <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_RUN_TIMES = %d, phải dương", cfg.RunTimes)
+	}
+	if cfg.StatusEvery <= 0 { // 0 mà hiểu là mặc định thì người chạy tưởng đã tắt được Status.
+		return fmt.Errorf("EDR_AGENT_SIM_STATUS_EVERY = %s, phải dương", cfg.StatusEvery)
 	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
@@ -456,6 +604,10 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// "không xếp gì".
 	if cfg.PlanUntil <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_PLAN_UNTIL = %d, phải dương", cfg.PlanUntil)
+	}
+	first, err := packagecontract.ParseVersion(cfg.Version)
+	if err != nil {
+		return fmt.Errorf("EDR_AGENT_SIM_VERSION: %w", err)
 	}
 	if cfg.ProxyURL != "" {
 		// Báo cấu hình sai trước khi mở tệp trạng thái hoặc kết nối.
@@ -479,17 +631,7 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return fmt.Errorf("%s không có chứng chỉ PEM nào", cfg.CAFile)
 	}
-	st, err := OpenState(ctx, cfg.StateFile)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = st.Close() }()
-	// Trần áp cho mọi lần xếp hàng của lệnh; quá 1 TiB thì báo lỗi cấu hình.
-	if err := st.SetQueueLimit(cfg.QueueLimitBytes); err != nil {
-		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES: %w", err)
-	}
-
-	return commands[args[0]](ctx, cliEnv{
+	env := cliEnv{
 		cfg: cfg,
 		sim: Config{
 			GatewayAddr: cfg.GatewayAddr,
@@ -503,12 +645,29 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret,
 			SupportsUninstallCode:   cfg.SupportsUninstallCode,
 			ClockOffset:             cfg.ClockOffset,
+			TrialPeriod:             cfg.TrialPeriod,    // Chỉ lệnh session dùng.
+			StatusEvery:             cfg.StatusEvery,    // Chỉ lệnh session dùng.
 			DeliverTimeout:          cfg.DeliverTimeout, // Lệnh kt05 không treo khi Gateway hỏng hẳn.
 		},
-		st:     st,
+		first:  first,
 		stdout: stdout,
 		stdin:  os.Stdin,
-	})
+	}
+	if cfg.SupportsContent {
+		env.sim.Content = &ContentSupport{} // Để mọi lệnh có đăng ký đều ghi lại server đã cấp danh tính; lệnh session đặt lại đủ trường.
+	}
+	if args[0] == cmdSession {
+		return run(ctx, env) // Tự mở tệp trạng thái: mỗi lần nâng cấp là một lần nạp lại từ đĩa.
+	}
+	installed, err := InstalledVersion(cfg.StateFile, first)
+	if err != nil {
+		if args[0] != cmdUninstall {
+			return err
+		}
+		installed = first // Máy có ngăn hỏng vẫn phải gỡ được.
+	}
+	env.sim.Version = installed.String()
+	return env.withState(ctx, run)
 }
 
 // sessionReplyTimeout: hạn chờ trả lời của lệnh session. Lệnh giữ phiên lâu
@@ -516,21 +675,41 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 // của chế độ tải: lâu hơn nhiều so với một Ack bình thường.
 const sessionReplyTimeout = 30 * time.Second
 
-// runSessionCommand là lệnh con session: giữ phiên lâu dài (Hold) để Console
-// quan sát kết nối. In một dòng sau khi gửi hết phần hàng đợi có sẵn, rồi tiếp
-// tục giữ phiên và nối lại khi mất kết nối.
+// runSessionCommand là lệnh con session: chạy chương trình trong ngăn đang dùng, và chạy lại từ đầu sau mỗi lần nâng cấp
+// (RunPrograms). Khác các lệnh khác, env.st là nil: mỗi chương trình tự mở tệp trạng thái, như một tiến trình mới.
 //
 // Tham số:
 //   - ctx: huỷ khi nhận tín hiệu dừng.
-//   - env: cấu hình, trạng thái và stdout do Main dựng.
+//   - env: cấu hình và stdout do Main dựng.
+//
+// Trả lỗi như runSessionProgram, và lỗi của bộ khởi động.
+func runSessionCommand(ctx context.Context, env cliEnv) error {
+	return RunPrograms(ctx, env.cfg.StateFile, env.first, func(ctx context.Context, program *Program) error {
+		st, err := program.OpenState(ctx, env.cfg.StateFile)
+		if err != nil {
+			return program.HoldUnreadable(ctx, env.sim, err)
+		}
+		return env.useState(ctx, st, func(ctx context.Context, env cliEnv) error { return runSessionProgram(ctx, env, program) })
+	})
+}
+
+// runSessionProgram giữ phiên lâu dài (Program.Hold) để Console quan sát kết
+// nối. In một dòng sau khi gửi hết phần hàng đợi có sẵn, rồi tiếp tục giữ phiên
+// và nối lại khi mất kết nối.
+//
+// Tham số:
+//   - ctx:     huỷ khi nhận tín hiệu dừng.
+//   - env:     cấu hình, trạng thái và stdout.
+//   - program: chương trình trong ngăn đang dùng.
 //
 // Máy đang gỡ Agent dở thì lệnh chỉ làm một việc là gỡ nốt, không hỏi mã. Lệnh
 // uninstall bắt đầu trong lúc phiên đang chạy thì phiên tự dừng để nhường.
 //
 // Trả nil khi được yêu cầu dừng hoặc khi nhường cho lệnh uninstall; lỗi đăng ký,
-// lỗi in kết quả, lỗi của lần gỡ nốt, hoặc lý do Gateway đóng phiên mà Agent
-// không được nối lại.
-func runSessionCommand(ctx context.Context, env cliEnv) error {
+// lỗi in kết quả, lỗi của lần gỡ nốt, lý do Gateway đóng phiên mà Agent không
+// được nối lại, ErrRestartToUpgrade, hoặc ErrProgramDied.
+func runSessionProgram(ctx context.Context, env cliEnv, program *Program) error {
+	env.sim.Version = program.Version.String()
 	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
 	if errors.Is(err, ErrUninstalling) {
 		u, err := NewUninstaller(ctx, env.sim, env.st)
@@ -542,11 +721,15 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	if err != nil {
 		return err
 	}
+	// Dòng session in từ vòng gửi, các dòng khác in từ những goroutine khác.
+	out := &lineWriter{w: env.stdout}
+	if _, err := fmt.Fprintf(out, "program version=%s slot=%s trial=%t\n", program.Version, program.Slot(), program.OnTrial()); err != nil {
+		return err
+	}
 	cfg := env.sim
+	cfg.Content = nil
 	cfg.ReplyTimeout = sessionReplyTimeout
 	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
-	// Dòng session in từ vòng gửi, dòng policy và schedule in từ hai goroutine khác.
-	out := &lineWriter{w: env.stdout}
 	crash := func() { os.Exit(crashExitCode) } // Thoát thẳng, không dọn gì: đúng như tiến trình bị giết.
 	if cfg.Commands != nil {
 		cfg.Policy = SimulatedPolicy(env.cfg.Policy, env.cfg.Timezone.location(), out, crash)
@@ -554,8 +737,10 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	if cfg.Policy != nil {
 		env.cfg.PolicyFail.apply(cfg.Policy)
 		cfg.Files = SimulatedFiles(env.cfg.Files, env.cfg.FilesCrashAt, crash)
+		cfg.Upgrade = env.upgradeSupport(ctx, program, out)
+		cfg.Content = env.contentSupport(ctx, out)
 	}
-	err = Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
+	err = program.Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
 		_, err := fmt.Fprintf(out, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
 		return err
 	})
@@ -565,8 +750,21 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	return err
 }
 
+// ExitCode đổi kết quả của Main thành mã thoát của lệnh: 0 khi xong, crashExitCode khi chương trình trong ngăn tự tắt, 1 với mọi
+// lỗi khác.
+func ExitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, ErrProgramDied):
+		return crashExitCode
+	default:
+		return 1
+	}
+}
+
 // crashExitCode là mã thoát của các vai chết giữa chừng (áp policy, cách ly, khôi
-// phục), để script phân biệt với lỗi thường (mã 1).
+// phục, gói cập nhật tự tắt), để script phân biệt với lỗi thường (mã 1).
 const crashExitCode = 3
 
 // lineWriter cho nhiều goroutine cùng in vào w; mỗi lần Write là một dòng trọn.
@@ -696,38 +894,69 @@ func runRunFileCommand(ctx context.Context, env cliEnv) error {
 	return err
 }
 
-// runFetchPackage là lệnh con fetch-package: đăng ký nếu chưa, tải gói đã
-// cấu hình, tải tiếp nếu lần trước đứt.
+// runFetchPackage là lệnh con fetch-package: đăng ký nếu chưa, tải và kiểm gói
+// đã cấu hình, tải tiếp nếu bị đứt.
 //
 // Tham số:
-//   - ctx: huỷ khi nhận tín hiệu dừng; phần đã tải giữ ở tệp .part.
-//   - env: cấu hình (gói, thư mục tải), trạng thái và stdout do Main dựng.
+//   - ctx: huỷ khi nhận tín hiệu dừng; phần đã tải còn lại cho lần sau.
+//   - env: cấu hình (gói, khoá công khai, thư mục tải), trạng thái và stdout do
+//     Main dựng.
 //
-// Trả lỗi khi tên tệp gói không phải một tên tệp đơn, Enroll thất bại,
-// không tạo được thư mục tải, tải gói lỗi, hay in không được.
+// Trả lỗi khi cấu hình gói sai, không có khoá nào cho loại gói, Enroll thất bại,
+// DownloadPackage lỗi hay hết DeliverTimeout, hoặc in không được. Bản cài đã bị
+// thu hồi chứng chỉ thì được dọn trước khi trả (rememberEnd).
 func runFetchPackage(ctx context.Context, env cliEnv) error {
-	ref := packagecontract.Ref{Version: env.cfg.PackageVersion, File: env.cfg.PackageFile}
-	// Tên tệp gói cũng là tên tệp đích: phải là một tên đơn, không "..",
-	// không "/", để không ghi ra ngoài thư mục tải.
-	if !filepath.IsLocal(ref.File) || filepath.Base(ref.File) != ref.File {
-		return fmt.Errorf("EDR_AGENT_SIM_PACKAGE_FILE %q không phải một tên tệp", ref.File)
+	// Báo cấu hình sai trước khi Enroll tiêu một lượt của token.
+	req, err := packageRequest(env.cfg)
+	if err != nil {
+		return err
 	}
 	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
 	if err != nil {
 		return err
 	}
-	// 0o700: thư mục chứa gói chưa kiểm chữ ký, chỉ tiến trình agent được
-	// đọc ghi, như thư mục dữ liệu của agent thật (04.2).
-	if err := os.MkdirAll(env.cfg.DownloadDir, 0o700); err != nil {
-		return fmt.Errorf("tạo thư mục tải: %w", err)
-	}
-	res, err := DownloadPackage(ctx, env.sim, id, ref, filepath.Join(env.cfg.DownloadDir, ref.File))
+	// Tính từ sau Enroll, vốn có thể chờ duyệt lâu.
+	downloadCtx, cancel := context.WithTimeout(ctx, env.cfg.DeliverTimeout)
+	defer cancel()
+	got, err := DownloadPackage(downloadCtx, env.sim, id, req)
 	if err != nil {
 		return rememberEnd(ctx, env.st, id.AgentID, err)
 	}
-	_, err = fmt.Fprintf(env.stdout, "package path=%s bytes=%d resumed_from=%d sha256=%s\n",
-		res.Path, res.Bytes, res.ResumedFrom, res.SHA256)
+	manifest := got.Package.Manifest
+	_, err = fmt.Fprintf(env.stdout, "package kind=%s version=%s content=%x files=%d bytes=%d downloaded=%d resumed=%d dir=%s\n",
+		manifest.Kind, manifest.Version, got.Package.Header.ContentID(), len(manifest.Files), manifest.ContentSize(),
+		got.Downloaded, got.Resumed, req.Dir)
 	return err
+}
+
+// packageRequest đổi cấu hình của lệnh fetch-package thành yêu cầu tải.
+//
+// cfg: cấu hình đọc từ biến môi trường.
+//
+// Trả lỗi khi loại gói không tải được từ Gateway, phiên bản thiếu hay sai dạng, không
+// đọc được thư mục khoá, hoặc không có khoá nào tin được cho loại gói đó: thiếu khoá thì
+// mọi gói đều bị từ chối vì chữ ký số, và người chạy không biết lỗi ở máy mình.
+func packageRequest(cfg CLIConfig) (PackageRequest, error) {
+	kind := packagecontract.Kind(cfg.PackageKind)
+	if !slices.Contains(packagecontract.ServedKinds(), kind) {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_KIND = %q, phải là một trong %v", cfg.PackageKind, packagecontract.ServedKinds())
+	}
+	version, err := packagecontract.ParseVersion(cfg.PackageVersion)
+	if err != nil {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_VERSION: %w", err)
+	}
+	keys, err := packagecontract.LoadTrustedKeys(cfg.PackageKeysDir)
+	if err != nil {
+		return PackageRequest{}, fmt.Errorf("EDR_AGENT_SIM_PACKAGE_KEYS_DIR: %w", err)
+	}
+	if len(keys.For(kind)) == 0 {
+		return PackageRequest{}, fmt.Errorf("%s không có khoá công khai nào dùng được cho gói loại %s (tệp bị bỏ qua: %v)",
+			cfg.PackageKeysDir, kind, keys.Ignored())
+	}
+	return PackageRequest{
+		Kind: kind, Version: version, Keys: keys,
+		Dir: filepath.Join(cfg.DownloadDir, string(kind), version.String()), // Hai đoạn sau đã kiểm nên không thoát ra ngoài.
+	}, nil
 }
 
 // runQueueFullCommand là lệnh con queue-full: chạy ca "Hàng đợi đầy" của

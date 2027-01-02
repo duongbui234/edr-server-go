@@ -18,6 +18,7 @@ import (
 	_ "modernc.org/sqlite" // đăng ký driver "sqlite" (Go thuần, không cần cgo)
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // migrationFiles nhúng schema SQLite của agent giả lập vào binary.
@@ -49,9 +50,14 @@ type State struct {
 	// nhiều lần xếp hàng dồn lại chỉ cần một tín hiệu, và Enqueue không bao
 	// giờ phải chờ khi không có Hold nào nghe.
 	queued chan struct{}
+	// statusChanged: lớp bảo vệ vừa đổi (protectionWatch), để Hold gửi Status ngay. Sức chứa 1, như queued.
+	statusChanged chan struct{}
 	// renewed: NewQueue vừa tạo hàng đợi mới mà bản kê cách ly chưa được xếp lại.
 	renewed atomic.Bool
 }
+
+// errStateLayout: khuôn của tệp trạng thái trên đĩa không phải khuôn bản này ghi được, và bản này không được đổi nó.
+var errStateLayout = errors.New("khuôn của tệp trạng thái không phải khuôn bản này ghi được")
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
 //
@@ -61,7 +67,13 @@ type State struct {
 //
 // Trả State đã sẵn sàng; phía gọi gọi Close khi xong. Lỗi khi không mở,
 // không migrate được.
-func OpenState(ctx context.Context, path string) (*State, error) {
+func OpenState(ctx context.Context, path string) (*State, error) { return openState(ctx, path, true) }
+
+// openState là thân của OpenState.
+//
+// Tham số ctx, path như OpenState; migrate là false khi chương trình đang chạy thử: khi đó tệp phải đang ở đúng khuôn mới nhất
+// bản này biết, nếu không thì trả errStateLayout và không đổi gì (06.21 mục 8.1).
+func openState(ctx context.Context, path string, migrate bool) (*State, error) {
 	// SQLite chép quyền tệp chính sang WAL mới. Thu hẹp các tệp Phase 0
 	// đã có trước khi ghi bí mật theo hợp đồng Phase 1.
 	if err := protectStateFiles(path); err != nil {
@@ -102,7 +114,11 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 	}
 	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err == nil {
-		_, err = p.Up(ctx)
+		if migrate {
+			_, err = p.Up(ctx)
+		} else {
+			err = checkLayout(ctx, p)
+		}
 	}
 	if err != nil {
 		_ = db.Close()
@@ -113,7 +129,37 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("xem trạng thái %s: %w", path, err)
 	}
-	return &State{db: db, path: path, file: file, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1)}, nil
+	return &State{db: db, path: path, file: file, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1), statusChanged: make(chan struct{}, 1)}, nil
+}
+
+// checkLayout so khuôn của tệp với khuôn mới nhất trong binary mà không đổi khuôn. Trả errStateLayout khi khác, kể cả khi tệp
+// mới hơn binary; lỗi của tệp khi không đọc được.
+func checkLayout(ctx context.Context, p *goose.Provider) error {
+	current, latest, err := p.GetVersions(ctx)
+	if err != nil {
+		return err
+	}
+	if current != latest {
+		return fmt.Errorf("%w: tệp ở phiên bản %d, bản này ghi phiên bản %d", errStateLayout, current, latest)
+	}
+	return nil
+}
+
+// readable thử đọc danh tính và hàng đợi gửi, hai thứ bản mới phải đọc được thì mới chạy tiếp (06.21 mục 8.4). Trả lỗi khi tệp
+// hỏng, sai khuôn, hoặc Máy không có danh tính.
+func (s *State) readable(ctx context.Context) error {
+	id, found, err := s.loadIdentity(ctx, currentInstall)
+	if err != nil {
+		return err
+	}
+	if !found || id.agentID == "" {
+		return errors.New("tệp trạng thái không có danh tính")
+	}
+	if _, err := s.QueueUsage(ctx); err != nil {
+		return err
+	}
+	_, err = s.pending(ctx, uplinkv1.Stream_STREAM_TELEMETRY, 1, uplinkcontract.MaxBatchPayloadBytes)
+	return err
 }
 
 // SetClock thay đồng hồ ghi giờ xếp hàng và tính tuổi trong Status (đồng
@@ -169,8 +215,20 @@ func protectStateFiles(path string) error {
 // Tham số:
 //   - path: tệp trạng thái (EDR_AGENT_SIM_STATE_FILE).
 //
-// Trả lỗi khi một tệp có mà không xoá được; tệp không có thì bỏ qua.
+// Trả lỗi khi một tệp, thư mục nâng cấp hay thư mục bộ nhận diện có mà không xoá được; không có thì bỏ qua.
 func RemoveState(path string) error {
+	// Thư mục nâng cấp đi trước, và active đi đầu tiên: chết giữa chừng thì dấu "đang gỡ" trong tệp trạng thái còn đó để gỡ
+	// tiếp, và bộ khởi động không gặp một ngăn mất nửa. Xoá sau thì bản cài mới chạy tiếp chương trình của bản cài cũ.
+	upgrade := path + upgradeDirSuffix
+	if err := os.Remove(filepath.Join(upgrade, activeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
+	}
+	if err := os.RemoveAll(upgrade); err != nil {
+		return fmt.Errorf("xoá thư mục nâng cấp: %w", err)
+	}
+	if err := os.RemoveAll(path + contentDirSuffix); err != nil {
+		return fmt.Errorf("xoá thư mục bộ nhận diện: %w", err)
+	}
 	for _, suffix := range stateFileSuffixes {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("xoá trạng thái: %w", err)

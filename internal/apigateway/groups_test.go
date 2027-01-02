@@ -236,9 +236,9 @@ func TestGroupTreeJSON(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"groups":[
 		{"group_id":"`+sampleRoot+`","name":"Toàn tổ chức","parent_id":null,"revision":1,"created_at":"2026-12-25T07:00:00Z","machines":0,
-		 "policy":{"applied":0,"pending":0,"slow":0,"failed":0,"unsupported":0},"has_own_policy":false},
+		 "policy":{"applied":0,"pending":0,"slow":0,"failed":0,"unsupported":0},"has_own_policy":false,"upgrade":null},
 		{"group_id":"`+sampleGroup+`","name":"Kế toán","parent_id":"`+sampleRoot+`","revision":1,"created_at":"2026-12-25T07:35:10Z","machines":38,
-		 "policy":{"applied":31,"pending":4,"slow":1,"failed":0,"unsupported":3},"has_own_policy":true}],
+		 "policy":{"applied":31,"pending":4,"slow":1,"failed":0,"unsupported":3},"has_own_policy":true,"upgrade":null}],
 		"deleted":[{"group_id":"`+sampleMachineID+`","name":"Kho cũ","deleted_at":"2026-12-20T02:00:00Z"}]}`, w.Body.String())
 
 	w = policyDo(t, &policyClient{}, http.MethodGet, groupsPath+"/tree", "groups.read", "")
@@ -256,9 +256,9 @@ func TestGroupEditJSON(t *testing.T) {
 	move := `{"new_parent_id":"` + sampleRoot + `","expected_revision":2}`
 	w = policyDo(t, &policyClient{out: &am.MoveAgentGroupResponse{Group: group, Impact: &am.PolicyImpact{Groups: 1, Machines: 4}}}, http.MethodPost, groupPath+"/move", "groups.write", move)
 	require.Equal(t, http.StatusOK, w.Code)
-	require.JSONEq(t, `{"group":`+groupBody+`,"impact":{"groups":1,"machines":4,"unsupported_machines":0,"losses":[],"losses_digest":null}}`, w.Body.String())
+	require.JSONEq(t, `{"group":`+groupBody+`,"impact":{"groups":1,"machines":4,"unsupported_machines":0,"losses":[],"losses_digest":null,"upgrade":null}}`, w.Body.String())
 	w = policyDo(t, &policyClient{out: &am.MoveAgentGroupResponse{Impact: &am.PolicyImpact{}}}, http.MethodPost, groupPath+"/move", "groups.write", move)
-	require.JSONEq(t, `{"group":null,"impact":{"groups":0,"machines":0,"unsupported_machines":0,"losses":[],"losses_digest":null}}`, w.Body.String())
+	require.JSONEq(t, `{"group":null,"impact":{"groups":0,"machines":0,"unsupported_machines":0,"losses":[],"losses_digest":null,"upgrade":null}}`, w.Body.String())
 
 	w = policyDo(t, &policyClient{}, http.MethodPost, groupPath+"/delete", "groups.write", `{"expected_revision":2}`)
 	require.Equal(t, http.StatusNoContent, w.Code)

@@ -26,6 +26,18 @@ export type Setting = z.infer<typeof settingSchema>;
 const policyCountsSchema = z.object({ applied: count, pending: count, slow: count, failed: count, unsupported: count });
 export type PolicyCounts = z.infer<typeof policyCountsSchema>;
 
+// Số Máy của một nhóm theo trạng thái nâng cấp (06.21 mục 5.2). API Gateway dựng ở internal/apigateway/agent_versions.go.
+export const upgradeCountsSchema = z.object({
+  on_target: count, // Đã lên.
+  waiting: count, // Đang chờ.
+  downloading: count, // Đang tải.
+  restarting: count, // Chờ khởi động lại.
+  failed: count, // Lỗi.
+  higher: count, // Đang chạy bản cao hơn đích.
+  unsupported: count, // Agent chưa hỗ trợ.
+});
+export type UpgradeCounts = z.infer<typeof upgradeCountsSchema>;
+
 const groupNodeSchema = z.object({
   group_id: z.uuid(),
   name: z.string(),
@@ -34,7 +46,8 @@ const groupNodeSchema = z.object({
   created_at: time,
   machines: count, // Máy nằm thẳng trong nhóm, chưa tính nhóm con.
   policy: policyCountsSchema,
-  has_own_policy: z.boolean(), // Có lịch riêng, danh sách riêng hoặc đang khoá một mục.
+  has_own_policy: z.boolean(), // Có lịch riêng, danh sách riêng, đích riêng hoặc đang khoá một mục.
+  upgrade: upgradeCountsSchema.nullable(), // Máy nằm thẳng trong nhóm; null khi nhóm không có đích hoặc không có Máy.
 });
 export type GroupNode = z.infer<typeof groupNodeSchema>;
 
@@ -74,6 +87,66 @@ const effectiveListSchema = z.object({
 });
 export type EffectiveEntry = z.infer<typeof effectiveListSchema>["entries"][number];
 
+// Phiên bản Agent đích của riêng một nhóm (06.21 mục 4.1). "keep" là giữ nguyên bản đang chạy, khác với "inherit" là theo
+// nhóm cha; version chỉ có khi mode là "version".
+export const agentVersionSettingSchema = z.object({
+  mode: z.enum(["inherit", "keep", "version"]),
+  version: z.string().nullable(), // Ba số, ví dụ "1.1.0".
+  locked: z.boolean(), // Nhóm bên dưới không đặt riêng được.
+});
+export type AgentVersionSetting = z.infer<typeof agentVersionSettingSchema>;
+
+// Lần ngừng đang mở của một phiên bản Agent (06.21 mục 9.2).
+export const agentVersionHaltSchema = z.object({
+  halt_id: z.uuid(), // Gửi lại khi cho chạy tiếp.
+  halted_at: time, // Lúc ngừng.
+  failed: count, // Số Máy lỗi lúc ngừng.
+  tried: count, // Số Máy đã có kết quả lúc ngừng.
+});
+
+// Đích đang có hiệu lực ở một nhóm.
+const effectiveAgentVersionSchema = z.object({
+  version: z.string().nullable(), // null là không có đích: chưa nhóm nào đặt, hoặc đang đặt giữ nguyên.
+  source: groupRefSchema.nullable(), // Nhóm đã đặt; null khi chưa nhóm nào đặt.
+  locked_by: groupRefSchema.nullable(), // Nhóm đang khoá; null khi không khoá.
+  available: z.boolean(), // Gói còn trong kho; false thì Máy chưa nhận được đích.
+  halted: z.boolean(), // Server đang ngừng phiên bản này.
+});
+export type EffectiveAgentVersion = z.infer<typeof effectiveAgentVersionSchema>;
+
+// Việc sẽ xảy ra với một phiên bản đích nếu mở khoá lúc này (06.21 mục 10.1).
+const unlockTargetSchema = z.object({
+  version: z.string(), // Đích đang ghi.
+  groups: z.array(groupRefSchema), // Các nhóm tự đặt phiên bản này.
+  upgrade: count, // Máy sẽ nâng cấp.
+  downgrade: count, // Máy sẽ hạ, theo một xác nhận có sau lần khôi phục.
+  unseen: count, // Máy chưa nối lại từ lúc khoá, chưa biết đang chạy bản nào.
+  failed: count, // Máy đang lỗi ở phiên bản này.
+  blocked: z.string().nullable(), // "halted" hoặc "package_missing": mở khoá rồi phiên bản này vẫn chưa đi.
+});
+export type UnlockTarget = z.infer<typeof unlockTargetSchema>;
+
+// Khoá mọi việc nâng cấp Agent sau khi khôi phục database. Hai trường cuối chỉ có khi người xem mở được khoá, nên trang
+// dựa vào chúng để hiện nút, không tự đoán phạm vi.
+export const upgradeLockSchema = z.object({
+  lock_id: z.uuid(), // Gửi lại khi mở.
+  locked_at: time, // Lúc chạy command restored.
+  targets: z.array(unlockTargetSchema).optional(), // Rỗng khi không nhóm nào có đích.
+  targets_digest: z.string().regex(/^[0-9a-f]{64}$/).optional(), // Gửi lại khi mở, để không mở bộ đích chưa ai xem.
+});
+export type UpgradeLock = z.infer<typeof upgradeLockSchema>;
+
+// Phản hồi của GET /api/v1/agent-versions: phiên bản chọn được và phiên bản đang ngừng, cao nhất trước, và khoá nếu đang khoá.
+export const agentVersionsSchema = z.object({
+  versions: z.array(z.object({
+    version: z.string(),
+    available: z.boolean(), // Còn trong kho, tức chọn làm đích được.
+    halt: agentVersionHaltSchema.nullable(), // null khi không đang ngừng.
+  })),
+  lock: upgradeLockSchema.optional(), // Chỉ có khi đang khoá.
+});
+export type AgentVersion = z.infer<typeof agentVersionsSchema>["versions"][number];
+
 // Phản hồi của GET /api/v1/agent-groups/{group_id}/policy.
 export const groupPolicySchema = z.object({
   version: count, // 0 là chưa từng đặt gì. Gửi lại ở expected_version khi lưu.
@@ -86,8 +159,22 @@ export const groupPolicySchema = z.object({
   lists_over_limit: z.boolean(), // Nhóm vượt trần nên Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
   saved_at: time.nullable(),
   saved_by_name: z.string().nullable(),
+  // Phiên bản Agent đích: phần của riêng nhóm, rồi phần đang có hiệu lực. null khi Agent Management bản cũ không trả.
+  agent_version: agentVersionSettingSchema.nullable(),
+  effective_agent_version: effectiveAgentVersionSchema.nullable(),
 });
 export type GroupPolicy = z.infer<typeof groupPolicySchema>;
+
+// Số Máy bị ảnh hưởng khi đổi đích (06.21 mục 6.2).
+const upgradeImpactSchema = z.object({
+  upgrade: count, // Sẽ nâng cấp.
+  downgrade: count, // Đang chạy bản cao hơn đích.
+  on_target: count, // Đã ở đích.
+  unsupported: count, // Chưa ở đích và Agent chưa hỗ trợ.
+  download_bytes: z.number().nonnegative(), // Lượng tải ước tính.
+  machines: count, // Tổng số Máy của các nhóm nhận đích.
+});
+export type UpgradeImpact = z.infer<typeof upgradeImpactSchema>;
 
 // Ảnh hưởng của lưu, khoá, quay về và dời nhóm. losses_digest gửi lại nguyên ở confirmed_losses.
 export const impactSchema = z.object({
@@ -99,8 +186,10 @@ export const impactSchema = z.object({
     name: z.string(),
     scan_schedule: settingSchema.nullable(), // null khi nhóm không mất lịch.
     lists: z.array(z.object({ section: z.enum(listSections), entries: count, locked: z.boolean() })), // Chỉ có danh sách sẽ mất, và chỉ nêu số mục.
+    agent_version: agentVersionSettingSchema.nullable(), // Phiên bản Agent đích sẽ mất; null khi không mất mục này.
   })),
   losses_digest: z.string().nullable(),
+  upgrade: upgradeImpactSchema.nullable(), // null khi thao tác không đụng phiên bản Agent đích.
 });
 export type Impact = z.infer<typeof impactSchema>;
 export type PolicyLoss = Impact["losses"][number];
@@ -127,6 +216,9 @@ export const policyVersionSchema = versionSchema.extend({
   // Của phiên bản gần nhất trước đó CÓ danh sách; null khi không có bản nào như vậy.
   previous_scan_exclusions: listSettingSchema.nullable(),
   previous_app_blocks: listSettingSchema.nullable(),
+  // null khi phiên bản do Agent Management bản cũ lưu: quay về nó giữ nguyên đích đang đặt (06.21 mục 6.3).
+  agent_version: agentVersionSettingSchema.nullable(),
+  previous_agent_version: agentVersionSettingSchema.nullable(), // Của phiên bản gần nhất trước đó có mục này.
 });
 export type PolicyVersionDetail = z.infer<typeof policyVersionSchema>;
 

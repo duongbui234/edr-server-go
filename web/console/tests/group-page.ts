@@ -4,7 +4,7 @@ import { expect, type Page } from "@playwright/test";
 import {
   rootGroupID, type GroupNode, type GroupPolicy, type GroupTree, type Impact, type PolicyVersion, type PolicyVersionDetail, type Setting,
 } from "../src/groups/contracts";
-import { emptyLists } from "./groups";
+import { emptyLists, noAgentVersion } from "./groups";
 
 export const id = (n: number) => `6f1d1c58-4b4e-4c7e-9a3e-${String(n).padStart(12, "0")}`;
 export const accounting = id(1), warehouse = id(2), people = id(3), oldStore = id(9);
@@ -21,7 +21,7 @@ export const root = ref(rootGroupID, "Toàn tổ chức");
 
 export const group = (group_id: string, name: string, parent_id: string | null, machines: number, policy: Partial<GroupNode["policy"]> = {}, has_own_policy = false): GroupNode => ({
   group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines, has_own_policy,
-  policy: { applied: machines, pending: 0, slow: 0, failed: 0, unsupported: 0, ...policy },
+  policy: { applied: machines, pending: 0, slow: 0, failed: 0, unsupported: 0, ...policy }, upgrade: null,
 });
 export const deletedGroups = [{ group_id: oldStore, name: "Kho cũ", deleted_at: "2026-12-20T02:00:00Z" }];
 // Cây của ví dụ ở LLD 9.3 mục 18.
@@ -33,7 +33,8 @@ export const exampleTree = (): GroupTree => ({ deleted: deletedGroups, groups: [
 ] });
 
 export const policy = (change: Partial<GroupPolicy> = {}): GroupPolicy => ({
-  version: 0, scan_schedule: inherit, effective: { value: null, source: null, locked_by: null }, ...emptyLists, saved_at: null, saved_by_name: null, ...change,
+  version: 0, scan_schedule: inherit, effective: { value: null, source: null, locked_by: null }, ...emptyLists, ...noAgentVersion,
+  saved_at: null, saved_by_name: null, ...change,
 });
 export const inherited = policy({ effective: { value: lunch, source: ref(accounting, "Kế toán"), locked_by: null } });
 export const own = (group_id: string, name: string, change: Partial<GroupPolicy> = {}) => policy({
@@ -45,7 +46,9 @@ export type Reply = { status?: number; json: unknown } | "mất mạng";
 export type Sent = { method: string; path: string; body: Record<string, unknown> };
 export const problem = (status: number, code: string, details: Record<string, unknown> = {}): Reply => ({ status, json: { code, message: "Fixture", request_id: "fixture", ...details } });
 export const unavailable = problem(503, "TEMPORARILY_UNAVAILABLE");
-export const impact = (change: Partial<Impact> = {}): Impact => ({ groups: 2, machines: 42, unsupported_machines: 3, losses: [], losses_digest: null, ...change });
+export const impact = (change: Partial<Impact> = {}): Impact => ({
+  groups: 2, machines: 42, unsupported_machines: 3, losses: [], losses_digest: null, upgrade: null, ...change,
+});
 export const outcome = (version: number, change: Partial<Impact> = {}): Reply => ({ json: { version, impact: impact(change) } });
 
 // Mở Console với vai trò role. server là trạng thái của API giả, bài thử sửa trực tiếp được giữa chừng:
@@ -71,6 +74,8 @@ export async function open(page: Page, { role = "administrator", tree = exampleT
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+  // Trang Nhóm đọc khoá nâng cấp ngay khi mở (06.21 mục 15). Bài cần khác thì đăng ký route của mình sau lời gọi này.
+  await page.route("**/api/v1/agent-versions", (route) => route.fulfill({ json: { versions: [] } }));
   await page.route("**/api/v1/agent-groups**", (route) => route.fallback());
   await page.route(/\/api\/v1\/agent-groups/, (route) => {
     const request = route.request();
@@ -92,6 +97,7 @@ export async function open(page: Page, { role = "administrator", tree = exampleT
     if (version) return answer({ json: {
       // Mặc định là phiên bản do bản cũ lưu: không nói gì về hai danh sách.
       scan_exclusions: null, app_blocks: null, previous_scan_exclusions: null, previous_app_blocks: null,
+      agent_version: null, previous_agent_version: null,
       ...server.versions.find((item) => item.version === Number(version)), ...server.details[Number(version)],
     } });
     if (path.endsWith("/versions")) {

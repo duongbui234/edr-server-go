@@ -96,6 +96,8 @@ type commandRunner struct {
 	policy *policyAgent
 	// files: đĩa giả và khu cách ly; nil thì Agent không làm được lệnh khôi phục.
 	files *fileGuard
+	// saved: gọi khi kết quả một lần quét đã xuống đĩa, để việc nâng cấp đang chờ quét xong đi tiếp; nil thì không ai chờ.
+	saved func()
 }
 
 // newCommandRunner dựng runner từ cấu hình, kèm bên nhận policy khi có
@@ -110,6 +112,13 @@ func newCommandRunner(cfg Config, st *State) *commandRunner {
 	}
 	if cfg.Files != nil {
 		r.files = newFileGuard(cfg, st, r.notify)
+	}
+	if cfg.upgrader != nil {
+		r.saved = cfg.upgrader.wake
+	}
+	if cfg.content != nil && r.files != nil {
+		r.files.held = cfg.content.quarantined
+		cfg.content.attach(r.files)
 	}
 	return r
 }
@@ -203,6 +212,9 @@ func (r *commandRunner) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		if unsaved != nil && unsaved(ctx) {
 			unsaved = nil
+			if r.saved != nil {
+				r.saved()
+			}
 		}
 		if err := errors.Join(r.st.queueOwedSnapshots(ctx, r.reportFor), r.st.queueOwedRecords(ctx)); err != nil && ctx.Err() == nil {
 			r.log.WarnContext(ctx, "chưa xếp được kết quả quét", "err", err)

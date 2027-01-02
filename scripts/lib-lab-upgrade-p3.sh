@@ -23,9 +23,14 @@ new=("${base[@]}" -f "$root/deploy/compose/compose.yaml" -f "$tmp/override.yaml"
 
 # cleanup dọn đúng project này và image do bài thử đặt tên riêng. Khi hỏng,
 # in log của cấu hình đang chạy để CI thấy bước nào lỗi.
+#
+# Log container dài hàng nghìn dòng, còn trang CI thường chỉ cho đọc phần cuối, nên chỗ hỏng được in lại sau cùng:
+# câu của assert_equal, login hay logout nếu có (biến failure), không thì lệnh làm script dừng. BASH_COMMAND là chữ của
+# lệnh trước khi thay biến, nên không lộ mật khẩu.
 active=old
+failure=""
 cleanup() {
-  local status=$?
+  local status=$? stopped_at="$BASH_COMMAND"
   if [[ -f "$env_file" && -f "$tmp/override.yaml" ]]; then
     local -n compose="$active"
     if ((status != 0)); then
@@ -37,13 +42,17 @@ cleanup() {
       xargs -r docker image rm >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
+  if ((status != 0)); then
+    echo "✘ $(basename "$0") hỏng: ${failure:-lệnh dừng: $stopped_at}" >&2
+  fi
 }
 trap cleanup EXIT
 
 # assert_equal so kết quả ($2) với giá trị mong đợi ($3). $1 mô tả điểm kiểm.
 assert_equal() {
   if [[ "$2" != "$3" ]]; then
-    echo "✘ $1: nhận '$2', cần '$3'" >&2
+    failure="$1: nhận '$2', cần '$3'"
+    echo "✘ $failure" >&2
     exit 1
   fi
   echo "✔ $1"
@@ -98,7 +107,8 @@ login() {
     --data-binary @- "$upgrade_origin/api/v1/auth/login" <<<"{\"username\":\"upgrade-admin\",\"password\":\"$admin_password\"}")"
   csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$reply")"
   if [[ -z "$csrf" ]]; then
-    echo "✘ đăng nhập Administrator của bài thử: $reply" >&2
+    failure="đăng nhập Administrator của bài thử: $reply"
+    echo "✘ $failure" >&2
     exit 1
   fi
 }
@@ -111,7 +121,8 @@ logout() {
   status="$(curl -sk --max-time 15 -b "$tmp/jar" -o /dev/null -w '%{http_code}' -X POST \
     -H "Origin: $upgrade_origin" -H "X-CSRF-Token: $csrf" "$upgrade_origin/api/v1/auth/logout")"
   if [[ "$status" != 204 ]]; then
-    echo "✘ đăng xuất Administrator của bài thử: HTTP $status" >&2
+    failure="đăng xuất Administrator của bài thử: HTTP $status"
+    echo "✘ $failure" >&2
     exit 1
   fi
 }

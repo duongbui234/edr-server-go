@@ -74,6 +74,18 @@ func newSourceApplyDuration() prometheus.Histogram {
 	})
 }
 
+// newPackageApplyDuration tạo edr_detection_rule_package_apply_seconds: thời gian một lần áp dụng gói luật, kể cả lần
+// không xong (06.16 mục 27). Gói 2.000 luật mất khoảng một giây; API Gateway bỏ ở giây 45, nên hai khoang cuối là 30 và 45.
+//
+// Cảnh báo: sum(increase(edr_detection_rule_package_apply_seconds_count[1h])) - sum(increase(edr_detection_rule_package_apply_seconds_bucket{le="30"}[1h])) > 0.
+func newPackageApplyDuration() prometheus.Histogram {
+	return prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "edr_detection_rule_package_apply_seconds",
+		Help:    "Time to apply one rule package, including attempts that did not finish.",
+		Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 45},
+	})
+}
+
 // stateCollector xuất các số đo tính lúc scrape (LLD 06.16 mục 12): độ chậm của mốc
 // an toàn và của luật, khoảng trống phát hiện, outbox. Hỏi kho và sổ khớp mỗi lần
 // scrape thay vì lấy số của vòng quét, vì các số này phải có cả khi vòng quét đứng.
@@ -84,12 +96,14 @@ func newSourceApplyDuration() prometheus.Histogram {
 //	max(edr_detection_scan_lag_seconds) > 60        có luật chậm lịch
 //	max(edr_detection_outbox_oldest_seconds) > 60   Redpanda không nhận bản tin
 //	max(edr_detection_gaps{reason="failed"}) > 0 or max(edr_detection_gaps{state="lost"}) > 0
+//	max(edr_detection_rule_packages{state="rejected"}) > 0   có gói luật bị từ chối
+//	max(edr_detection_rule_packages_untrusted) > 0           đang dùng gói luật mà khoá ký đã bị gỡ
 type stateCollector struct {
 	horizon func(context.Context) (eventread.Horizon, error) // Store.Horizon.
 	backlog func(context.Context) (ledger.Backlog, error)    // Ledger.Backlog.
 	log     *slog.Logger                                     // Báo lỗi đọc.
 
-	horizonLag, scanLag, gaps, waiting, oldest, iocs, retro, retroTasks *prometheus.Desc // Mô tả từng số đo.
+	horizonLag, scanLag, gaps, waiting, oldest, iocs, retro, retroTasks, packages, untrusted *prometheus.Desc // Mô tả từng số đo.
 }
 
 // newStateCollector tạo collector hỏi kho bằng horizon, hỏi sổ khớp bằng backlog và
@@ -111,12 +125,14 @@ func newStateCollector(horizon func(context.Context) (eventread.Horizon, error),
 			"Stored time span still to be searched for newly imported indicators.", nil, nil),
 		retroTasks: prometheus.NewDesc("edr_ioc_retro_tasks",
 			"Indicator retro matching tasks waiting or running.", nil, nil),
+		packages:  desc("rule_packages", "Rule packages held, by state.", "state"),
+		untrusted: desc("rule_packages_untrusted", "Applied rule packages with no trusted signing key left."),
 	}
 }
 
 // Describe gửi mô tả các số đo cho registry.
 func (c *stateCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs, c.retro, c.retroTasks} {
+	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs, c.retro, c.retroTasks, c.packages, c.untrusted} {
 		ch <- d
 	}
 }
@@ -149,6 +165,10 @@ func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	gauge(c.retro, b.Retro.Seconds())
 	gauge(c.retroTasks, float64(b.RetroTasks))
+	for _, state := range ledger.PackageStates() {
+		gauge(c.packages, float64(b.Packages[state]), state)
+	}
+	gauge(c.untrusted, float64(b.Untrusted))
 	gauge(c.waiting, float64(b.Waiting))
 	gauge(c.oldest, b.Oldest.Seconds())
 	if storeErr == nil && !b.Due.IsZero() {

@@ -774,8 +774,10 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 //   - r:             luật và việc đang ghi. Khoảng mới mang theo only_ranges và
 //     context_to của việc đó, để phần còn lại của một lượt quét bù sau gỡ chặn
 //     vẫn chỉ xét phần vừa gỡ.
-//   - reason, state: lý do và trạng thái đầu (mục 7). Khoảng 'lost' không còn gì để
-//     làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
+//   - reason, state: lý do và trạng thái đầu (mục 7). Khoảng 'lost' và 'skipped' không
+//     còn gì để làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
+//     Khoảng 'skipped' (mục 21.2 dòng 7) luôn là một dòng riêng, không nối vào khoảng
+//     có sẵn: khoảng có sẵn là quyết định của một người về đúng đoạn họ đã thấy.
 //   - slice:         đoạn chưa được quét đủ.
 //
 // Đoạn sinh ra khi luật đang Bật cảnh báo (r.mode) được đánh dấu alert_only: chỉ quét khi
@@ -794,7 +796,7 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		  SELECT g.task_id FROM scan_task g JOIN scan_task s ON s.task_id = $1
 		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to BETWEEN $6 AND $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
-		    AND g.alert_only = $7
+		    AND g.alert_only = $7 AND g.state <> 'skipped'
 		    -- Khoảng của đối chiếu lùi mang tập giá trị phải tìm (ioc_retro): chỉ nối vào khoảng
 		    -- cùng tập, không thì quét bù bỏ sót giá trị. Việc của luật thường không có dòng nào.
 		    AND NOT EXISTS (SELECT value FROM ioc_retro WHERE task_id = g.task_id EXCEPT SELECT value FROM ioc_retro WHERE task_id = s.task_id)
@@ -811,7 +813,7 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 	if _, err := tx.ExecContext(ctx, `
 		WITH gap AS (
 		  INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at, alert_only)
-		  SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END, $7
+		  SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text IN ('lost', 'skipped') THEN clock_timestamp() END, $7
 		  FROM scan_task WHERE task_id = $1
 		  RETURNING task_id)
 		INSERT INTO ioc_retro (task_id, value) SELECT gap.task_id, r.value FROM gap, ioc_retro AS r WHERE r.task_id = $1`,

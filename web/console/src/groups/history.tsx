@@ -11,11 +11,14 @@ import {
   listSections, policyVersionSchema, policyVersionsSchema, savedPolicySchema, type GroupPolicy, type ListSection, type ListSetting,
   type PolicyVersion, type PolicyVersionDetail,
 } from "./contracts";
+import { sameAgentVersion } from "./agent-version-form";
 import { ImpactDialog } from "./impact-dialog";
 import { EntryList, ListChangesView } from "./list-changes";
 import { listLabels, sameList } from "./list-policy";
 import { sameSetting } from "./schedule-form";
-import { groupErrorMessage, lockedSectionsText, originText, savedMoment, settingText, unchangedText } from "./text";
+import {
+  agentVersionText, groupErrorMessage, impactText, lockedSectionsText, originText, savedMoment, settingText, unchangedText, upgradeText,
+} from "./text";
 import { policyVersionsKey } from "./use-group-policy";
 
 // Phiên bản cũ có thể đã bị xoá theo hạn lưu 365 ngày trong lúc trang còn hiện nó.
@@ -25,10 +28,14 @@ const versionErrorMessage = (error: unknown) => error instanceof ApiError && err
 // Phiên bản do Agent Management bản cũ lưu không nói gì về hai danh sách (LLD 9.4 mục 4.4).
 const silentText = "Phiên bản này có từ trước khi có hai danh sách, nên không nói gì về chúng.";
 
-// Nội dung đang dùng của nhóm có trùng một phiên bản không. Danh sách mà phiên bản không nói gì thì bỏ qua: quay về nó giữ
-// nguyên danh sách.
+// Cũng vậy với phiên bản Agent đích: quay về bản đó thì giữ nguyên đích đang đặt (06.21 mục 6.3).
+const silentVersionText = "Phiên bản này không nói gì về phiên bản Agent đích, nên đích đang đặt giữ nguyên.";
+
+// Nội dung đang dùng của nhóm có trùng một phiên bản không. Danh sách hay đích mà phiên bản không nói gì thì bỏ qua: quay
+// về nó giữ nguyên phần đó.
 const matchesVersion = (policy: GroupPolicy, version: PolicyVersionDetail) => sameSetting(policy.scan_schedule, version.scan_schedule)
-  && listSections.every((section) => version[section] === null || sameList(policy[section], version[section]));
+  && listSections.every((section) => version[section] === null || sameList(policy[section], version[section]))
+  && (version.agent_version === null || sameAgentVersion(policy.agent_version, version.agent_version));
 
 // Thay đổi của một danh sách ở một phiên bản.
 //
@@ -57,7 +64,7 @@ function VersionDetail({ groupID, version, onRestore }: { groupID: string; versi
     <FormAlert>{versionErrorMessage(detail.error) ?? apiErrorMessage(detail.error)}</FormAlert>
     {showsOldData(detail.error) && <Button variant="outline" onClick={() => void detail.refetch()}>Thử lại bản {version}</Button>}
   </div>;
-  const { scan_schedule, previous_scan_schedule } = detail.data;
+  const { scan_schedule, previous_scan_schedule, agent_version, previous_agent_version } = detail.data;
   const lists = listSections.flatMap((section) => {
     const after = detail.data[section];
     return after ? [{ section, before: detail.data[`previous_${section}`], after }] : [];
@@ -80,6 +87,20 @@ function VersionDetail({ groupID, version, onRestore }: { groupID: string; versi
       <h4 className="font-semibold">{listLabels[section]}</h4>
       <VersionList section={section} before={version === 1 ? { entries: [], locked: false } : before} after={after} />
     </div>)}
+    {agent_version && <div className="space-y-1.5">
+      <h4 className="font-semibold">Phiên bản Agent đích</h4>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <dt className="text-xs font-semibold text-muted-foreground">Trước</dt>
+          <dd>{previous_agent_version ? agentVersionText(previous_agent_version, groupID)
+            : version === 1 ? "Chưa đặt gì" : "Không có bản trước để so"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-semibold text-muted-foreground">Sau</dt>
+          <dd>{agentVersionText(agent_version, groupID)}</dd>
+        </div>
+      </dl>
+    </div>}
     {onRestore && <Button variant="outline" onClick={() => onRestore(detail.data)}>Quay về bản này</Button>}
   </div>;
 }
@@ -169,9 +190,15 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
     {history.hasNextPage && !history.isError && <Button variant="outline" disabled={history.isFetching} onClick={() => readMore(history.fetchNextPage)}>
       {history.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}</Button>}
     {restoring && <ImpactDialog title={`Quay về bản ${restoring.content.version}?`} submit="Quay về" onRefused={refused} onClose={() => setRestoring(null)}
+      // Quay về cũng là đặt đích, nên muốn hạ thì xác nhận lại ở đây (06.21 mục 6.3): bản được chép không mang theo lần cũ.
+      downgrade={restoring.content.agent_version?.version ? { version: restoring.content.agent_version.version, required: false } : undefined}
+      summary={(impact, downgrading) => impact.upgrade
+        ? `${impactText(impact, "policy")} ${upgradeText(impact.upgrade, restoring.content.agent_version?.version ?? null, downgrading)}`
+        : impactText(impact, "policy")}
+      // includes_agent_version: hộp này có cho xem đích của bản cũ, nên server được đặt lại nó (06.21 mục 6.3).
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(
         `/agent-groups/${groupID}/policy/versions/${restoring.content.version}/restore`,
-        { method: "POST", body: { expected_version: restoring.from, ...options }, signal }))}
+        { method: "POST", body: { expected_version: restoring.from, includes_agent_version: true, ...options }, signal }))}
       onDone={async ({ version }) => {
         await onSaved();
         setRestoring(null);
@@ -189,6 +216,8 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
         </div>;
       })}
       {listSections.every((section) => restoring.content[section] === null) && <p>{silentText} Hai danh sách giữ nguyên.</p>}
+      {restoring.content.agent_version ? <p>Phiên bản Agent đích sẽ là: {agentVersionText(restoring.content.agent_version, groupID)}.</p>
+        : <p>{silentVersionText}</p>}
     </ImpactDialog>}
   </section>;
 }

@@ -20,6 +20,15 @@ new_phase=p5d2 # Nhãn image sau nâng cấp.
 # shellcheck source=scripts/lib-lab-upgrade-p3.sh
 source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 
+# Update Service (Phase 6) chưa có ở lab cũ, nên tệp override của thư viện không đổi tên image cho: không khai riêng thì
+# bài thử ghi đè image edr-update-service:dev của lab làm việc và không dọn nó. Tệp này chỉ đi với compose mới.
+printf 'services:\n' >"$tmp/override-new.yaml"
+for name in update-service update-service-migrate; do
+  # shellcheck disable=SC2016 # Compose thay biến, không phải bash.
+  printf '  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/edr-update-service:${UPGRADE_PHASE}\n' "$name"
+done >>"$tmp/override-new.yaml"
+new+=(-f "$tmp/override-new.yaml")
+
 certutil_rule="6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301" # Luật mẫu certutil, ID cố định.
 
 # api in thân của GET $1 bằng phiên đang giữ.
@@ -127,6 +136,9 @@ server_up() {
   # 1. Internal CA cấp cặp khoá gọi của Alert Management. new_up chạy --no-deps nên job này phải gọi ở đây.
   new_job internal-ca-init >/dev/null
   # 2. Agent Management: RPC chép cây nhóm.
+  # Lúc bài này được viết, Agent Management chưa có migration mới. Bản hiện tại (Phase 6) thì có, và dừng ngay khi khởi
+  # động nếu thiếu bảng; new_up chạy --no-deps nên job migration phải gọi ở đây.
+  new_job agent-management-migrate >/dev/null
   new_up agent-management
   # 3. Integration Service: migration 00002.
   new_job integration-service-migrate >/dev/null

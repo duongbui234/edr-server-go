@@ -83,7 +83,12 @@ override="$tmp/override.yaml"
 sim_log="$tmp/sim.log"
 compose=(docker compose -p "$project" --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" -f "$override")
 failed=0
+failures=() # Mô tả các kiểm tra hỏng, để cleanup in lại ở cuối log.
+died_at=""  # Dòng và câu lệnh lỗi gần nhất, cho trường hợp "set -e" dừng script ngoài một kiểm tra.
 started=$SECONDS
+# ERR ghi lại chỗ lỗi; -E để bẫy chạy cả trong hàm. BASH_COMMAND là câu lệnh chưa thay biến, nên không lộ token hay mật khẩu.
+set -E
+trap 'died_at="dòng $LINENO: $BASH_COMMAND"' ERR
 
 # cleanup dọn đúng project tạm, kể cả container one-off của compose run và
 # volume agent-sim-data mà "down -v" bỏ sót. Lỗi thì in log trước khi dọn.
@@ -93,6 +98,13 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --tail 80 --no-color >&2 || true
       [[ -f "$sim_log" ]] && tail -n 40 "$sim_log" >&2
+      # In sau mọi log: trang CI và công cụ đọc log chỉ cho xem phần đuôi, mà đuôi là log container ở trên.
+      if ((${#failures[@]})); then
+        printf 'Kiểm tra hỏng:\n' >&2
+        printf '  ✘ %s\n' "${failures[@]}" >&2
+      else
+        echo "Không kiểm tra nào hỏng; script dừng vì một lệnh lỗi ($died_at)" >&2
+      fi
     fi
     local -a oneoffs=()
     mapfile -t oneoffs < <(docker ps -aq --filter "label=com.docker.compose.project=$project" \
@@ -115,6 +127,7 @@ check() {
   else
     echo "  ✘ $desc"
     failed=$((failed + 1))
+    failures+=("$desc")
   fi
 }
 
@@ -123,6 +136,7 @@ require() {
   local desc="$1"; shift
   if ! "$@" >/dev/null 2>&1; then
     echo "  ✘ $desc (dừng: các ca sau phụ thuộc bước này)"
+    failures+=("$desc (dừng)")
     exit 1
   fi
   echo "  ✔ $desc"
@@ -206,7 +220,7 @@ rewind() {
 wait_ready() {
   local deadline=$((SECONDS + 90)) svc
   for svc in agent-management agent-gateway identity-access event-search alert-management detection-engine \
-    integration-service api-gateway; do
+    integration-service update-service api-gateway; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || return 1
       sleep 1

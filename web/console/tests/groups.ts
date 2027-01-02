@@ -6,7 +6,7 @@ import { rootGroupID, type GroupNode, type GroupPolicy, type GroupTree } from ".
 // groupNode dựng một nhóm. parent_id mặc định là nhóm gốc.
 export const groupNode = (group_id: string, name: string, parent_id: string | null = rootGroupID): GroupNode => ({
   group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines: 0,
-  policy: { applied: 0, pending: 0, slow: 0, failed: 0, unsupported: 0 }, has_own_policy: false,
+  policy: { applied: 0, pending: 0, slow: 0, failed: 0, unsupported: 0 }, has_own_policy: false, upgrade: null,
 });
 export const rootGroup = groupNode(rootGroupID, "Toàn tổ chức", null);
 export const deletedGroup = { group_id: "7a2e0c11-0b1d-4a53-8d0f-2f6f8f1c9b22", name: "Kho cũ", deleted_at: "2026-12-20T02:00:00Z" };
@@ -15,6 +15,12 @@ export const deletedGroup = { group_id: "7a2e0c11-0b1d-4a53-8d0f-2f6f8f1c9b22", 
 export const emptyLists: Pick<GroupPolicy, "scan_exclusions" | "app_blocks" | "effective_exclusions" | "effective_blocks" | "lists_over_limit"> = {
   scan_exclusions: { entries: [], locked: false }, app_blocks: { entries: [], locked: false },
   effective_exclusions: { entries: [], locked_by: null }, effective_blocks: { entries: [], locked_by: null }, lists_over_limit: false,
+};
+
+// Phần phiên bản Agent đích của policy khi chưa nhóm nào đặt (06.21 mục 12.4).
+export const noAgentVersion: Pick<GroupPolicy, "agent_version" | "effective_agent_version"> = {
+  agent_version: { mode: "inherit", version: null, locked: false },
+  effective_agent_version: { version: null, source: null, locked_by: null, available: false, halted: false },
 };
 
 // serveTree trả cây cho mọi lượt đọc. Đổi tree của kết quả để đổi câu trả lời kế tiếp; null là 503. reads đếm số lượt.

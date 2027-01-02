@@ -116,8 +116,9 @@ test-unit:
 	go test -race -count=1 $$(go list ./... | grep -v /test/integration)
 
 # Một phần của "make test", để CI chạy các phần trên nhiều máy cùng lúc:
-# SHARD=K/N là phần K trong N phần của gói test/integration, SHARD=rest là mọi
-# gói còn lại.
+# SHARD=K/N là phần K trong N phần của gói test/integration, SHARD=<tên> là một
+# gói con nặng của nó (scripts/test-shard.sh liệt kê), SHARD=rest là mọi gói còn
+# lại.
 test-shard:
 	scripts/test-shard.sh $(SHARD)
 
@@ -141,7 +142,7 @@ build:
 
 # Mỗi binary một image; tên image = tên binary
 # = target trong Dockerfile.
-SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-event-search edr-alert-management edr-detection-engine edr-integration-service edr-agent-sim edr-taxii-sim edr-dlq
+SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-event-search edr-alert-management edr-detection-engine edr-integration-service edr-update-service edr-agent-sim edr-taxii-sim edr-package edr-dlq
 
 # Image Vector của Event normalize: không có binary Go, build từ cùng
 # Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).

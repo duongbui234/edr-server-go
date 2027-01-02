@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Command, CommandTarget } from "../src/commands/contracts";
 import type { CurrentMachine as Machine, MachineDetail } from "../src/machines/contracts";
-import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
+import { deletedGroup, emptyLists, groupNode, noAgentVersion, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-25T07:35:10Z";
 const group = { group_id: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", name: "Kế toán", created_at: created };
@@ -17,6 +17,7 @@ const machine: Machine = {
   last_seen_at: created,
   policy_state: "applied",
   policy_slow: false,
+  upgrade: null, content: null, protection: null,
 };
 const tree = [rootGroup, groupNode(group.group_id, group.name), groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", group.group_id)];
 const certificate = { serial_hex: "1a2b", not_before: created, not_after: "2030-12-25T00:00:00Z", revoked_at: null };
@@ -55,7 +56,7 @@ async function open(page: Page, { role = "soc_analyst", machineDetail = detail, 
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
   await serveTree(page, tree, [deletedGroup]);
   await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: {
-    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, saved_at: null, saved_by_name: null,
+    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, ...noAgentVersion, saved_at: null, saved_by_name: null,
   } }));
   await serveQuarantine(page);
   await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: machineDetail }));
@@ -825,11 +826,11 @@ test("thanh điều hướng của Administrator vẫn nằm trên một dòng t
   await serveList(page, () => listed([]));
   await page.goto("/commands");
   const links = page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link");
-  await expect(links).toHaveCount(12); // Ba mục của Administrator và chín mục chung.
+  await expect(links).toHaveCount(13); // Ba mục của Administrator và mười mục chung.
   // Phông rộng nhất hay gặp trên Linux, cũng là phông của máy CI. Ghim ở đây để máy nào chạy cũng ra một kết quả.
   await page.evaluate(() => { document.body.style.fontFamily = '"DejaVu Sans"'; });
-  // 1536 và 1680 là hai ngưỡng của header.tsx: hiện icon, rồi hiện chữ vai trò.
-  for (const width of [1280, 1366, 1440, 1535, 1536, 1600, 1679, 1680, 1920]) {
+  // 1400 và 1500 là hai ngưỡng của header.tsx: hiện chữ EDR EDR, rồi hiện chữ vai trò.
+  for (const width of [1280, 1366, 1399, 1400, 1440, 1499, 1500, 1536, 1600, 1680, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     const tops = await links.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
     expect.soft(new Set(tops).size, `số dòng ở màn ${width}px`).toBe(1);

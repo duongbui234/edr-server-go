@@ -16,8 +16,11 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 // Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
 // của actor.
 service DetectionEngineService {
-  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
-  // PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+  // ListRules trả các luật chưa xoá kèm tình trạng chạy, cho trang Luật. page_size 0
+  // trả mọi luật, sắp theo tên; page_size 1 đến 100 trả một trang, sắp luật lỗi trước,
+  // rồi luật chậm, rồi theo tên (06.16 mục 24.2). Lỗi: PERMISSION_DENIED khi actor
+  // thiếu hoặc sai; INVALID_ARGUMENT khi page_size quá 100, page_token không phải do
+  // next_page_token trả, hoặc name_contains quá 200 ký tự; UNAVAILABLE khi PostgreSQL
   // không trả lời.
   rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
   // GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm
@@ -195,6 +198,18 @@ message Rule {
   // Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
   // tạm dừng.
   RuleMode resume_mode = 9;
+  RulePackageLink package = 10; // Vắng mặt với luật không thuộc gói nào.
+}
+
+// Gói mà một luật thuộc về, đọc cho trang Luật (06.16 mục 24.2).
+message RulePackageLink {
+  string name = 1; // Tên gói.
+  string rule_key = 2; // Mã của luật trong gói.
+  string version = 3; // Số của bản gói cuối cùng chứa luật.
+  bool present = 4; // Bản đang dùng còn chứa luật.
+  bool key_removed = 5; // Gói đang dùng nhưng khoá ký đã bị gỡ; luật vẫn chạy.
+  // Gói tạm dừng luật và chưa ai đổi từ đó: vì hết chỗ khi present, vì luật không còn trong gói khi không.
+  bool paused_by_package = 6;
 }
 
 // Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
@@ -214,14 +229,28 @@ message RuleHealth {
   uint64 unscanned_seconds = 7;
 }
 
-// Yêu cầu danh sách luật.
+// Yêu cầu danh sách luật. Các trường từ 2 trở đi do trang Luật gửi (06.16 mục 24.2); để trống cả là đọc như bản
+// API Gateway cũ: mọi luật trong một lượt.
 message ListRulesRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  uint32 page_size = 2; // Số luật một trang, 1 đến 100. 0 là mọi luật.
+  string page_token = 3; // next_page_token của trang trước; rỗng là trang đầu.
+  string package_name = 4; // Chỉ luật của gói này, kể cả gói đã gỡ. Rỗng là không lọc.
+  string name_contains = 5; // Đoạn chữ có trong tên luật, không phân biệt hoa thường, tối đa 200 ký tự.
+  // Liệt kê cả luật Nháp không còn trong gói. Không xét khi package_name có giá trị hoặc page_size bằng 0: khi đó
+  // chúng luôn được liệt kê.
+  bool with_dropped_drafts = 6;
 }
 
 // Danh sách luật.
 message ListRulesResponse {
-  repeated Rule rules = 1; // Sắp theo tên.
+  repeated Rule rules = 1; // page_size 0: sắp theo tên. Có trang: luật lỗi, luật chậm, rồi theo tên.
+  string next_page_token = 2; // Rỗng ở trang cuối.
+  uint32 total = 3; // Số luật của cả bộ lọc, qua mọi trang.
+  uint32 failing = 4; // Số luật đang lỗi trong đó; luật tạm dừng không tính.
+  uint32 behind = 5; // Số luật đang chậm trong đó; luật đã tính là lỗi không tính thêm.
+  repeated string package_names = 6; // Mọi tên gói đang có luật, kể cả gói đã gỡ, để chọn bộ lọc.
+  uint32 dropped_drafts = 7; // Số luật Nháp không còn trong gói đang không được liệt kê.
 }
 
 // Yêu cầu chi tiết một luật.
@@ -242,6 +271,7 @@ message RuleVersion {
   RuleContent content = 2; // Không đổi sau khi tạo.
   string created_by = 3; // user_id, hoặc system.
   google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+  string package_version = 5; // Bản gói đem phiên bản này tới; rỗng với luật không thuộc gói.
 }
 
 // Tạo luật SOC.
@@ -432,7 +462,7 @@ message ImportIocListRequest {
   string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
   string list_name = 3; // 1 đến 100 ký tự; không phân biệt hoa thường.
   string file_name = 4; // Tối đa 255 ký tự.
-  bytes content = 5; // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 17 MiB).
+  bytes content = 5; // Nguyên tệp: CSV tối đa 3 MiB, STIX tối đa 16 MiB (server nhận 21 MiB).
   int32 expected_revision = 6; // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
   bool dry_run = 7; // true: chỉ kiểm, không ghi gì.
   IocFileFormat format = 8; // Cách đọc content.

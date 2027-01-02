@@ -134,6 +134,42 @@
 
 **Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6): thêm quyền cho gói cập nhật, dashboard và báo cáo. Sửa theo: mục 1.2. Chưa sửa theo: tên hành động và tuyến REST, chốt ở LLD của Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): giữ tên `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Update Service. Bảng quyền ở mục 1.2 đã đúng. Chưa sửa theo: tuyến REST của gói ở mục 3 và OpenAPI nháp, nơi gửi kiểm toán thứ sáu ở mục 8, sửa cùng mã của ticket 03 và 04; tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Theo [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 21): xem, xem trước, áp dụng và gỡ gói luật dùng `packages.read` và `packages.write`; phạm vi toàn bộ nhóm kiểm ở Detection engine. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến gói luật và tham số mới của `GET /rules` ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 22 và 24.
+
+**Thay đổi 30/12/2026** Ticket 03 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5 và 10](20-update-service.md#10-quyền-và-kiểm-toán)). (1) Thêm tuyến `GET /packages` với `packages.read`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. (2) Update Service là nơi thứ sáu gửi bản sao kiểm toán và mốc đầy đủ; Identity & Access phải nâng cấp trước nó. Sửa theo: mục 8.2, 8.3, 8.5, 8.9 và khối Protobuf ở mục 3. Hai mục của dòng ở trên về việc này đã xong, trừ các tuyến ghi. Chưa sửa theo: các tuyến ghi của gói (ticket 04, 07); tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Theo [06.21 mục 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026; ticket 08): thêm thao tác `agents.retry_upgrade`. Sửa theo: mục 1.2. Chưa sửa theo: bốn tuyến REST của việc nâng cấp ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 09, 12 và 13 của Phase 6.
+
+**Thay đổi 30/12/2026** Theo [06.21 mục 10.1 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán) (tự duyệt, 30/12/2026): mở khoá nâng cấp Agent sau khi khôi phục database dùng `packages.write`. Sửa theo: mục 1.2. Chưa sửa theo: tuyến `POST /agent-upgrades/unlock` ở mục 3 và OpenAPI nháp, sửa cùng mã của ticket 13.
+
+**Thay đổi 30/12/2026** Ticket 04 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 9.5](20-update-service.md#95-rest)): thêm bốn tuyến nhập gói với `packages.write`; `GET /packages` trả thêm `uploads`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến xoá gói (ticket 07); tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 07 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 7.2 và 9.5](20-update-service.md#72-xoá)): thêm tuyến `DELETE /packages/{package_id}` với `packages.write`; `GET /packages` trả thêm gói đang được dùng vào việc gì, lý do lần xoá gần nhất không được, và giờ Agent Management nhận danh sách gần nhất. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến xoá mà các dòng của ticket 03 và 04 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 22 của Phase 6 (tự duyệt, 30/12/2026, [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán)): thêm ba tuyến gói luật: xem danh sách và xem trước với `packages.read`, áp dụng với `packages.write`; `GET /packages` trả thêm tình trạng của gói luật ở Detection engine. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết ba trong bốn tuyến mà dòng của ticket 21 để lại. Chưa sửa theo: tuyến gỡ gói luật và tham số mới của `GET /rules` (ticket 24); tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 24 của Phase 6 (tự duyệt, 30/12/2026, [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán)): thêm tuyến gỡ gói luật với `packages.write`; `GET /rules` nhận tham số lọc và phân trang. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến gỡ và tham số của `GET /rules` mà dòng của ticket 22 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 09 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán)): thêm tuyến `GET /agent-versions` với `packages.read`; các tuyến xem, lưu và quay về policy nhận và trả thêm phiên bản Agent đích, vẫn với `policies.read` và `policies.write`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến lỗi theo phiên bản, cho chạy tiếp, thử lại và mở khoá (ticket 12, 13); tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4](21-nang-cap-agent.md#124-rest-của-api-gateway)): `GET /machines` và `GET /machines/{machine_id}` trả thêm `upgrade`, danh sách lọc được theo `upgrade_state`; dời nhóm trả thêm `impact.upgrade`. Quyền không đổi. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp. Chưa sửa theo: các tuyến mà dòng của ticket 09 để lại cho ticket 12 và 13; tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6 (tự duyệt, 30/12/2026, [LLD 9.4 mục 21.3](09-04-ket-qua-bao-ve-tai-may.md#213-rest-và-bản-cũ-gặp-bản-mới)): `GET /machines` và `GET /machines/{machine_id}` trả thêm `protection`, danh sách lọc được theo `protection_state`. Quyền không đổi. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 12 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán)): thêm tuyến Thử lại việc nâng cấp với `agents.retry_upgrade`. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng quyền và bảng tuyến của Identity & Access trong mã. Chưa sửa theo: tuyến lỗi theo phiên bản, cho chạy tiếp và mở khoá (ticket 13); tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 13 của Phase 6 (tự duyệt, 30/12/2026, [06.21 mục 12.4 và 13](21-nang-cap-agent.md#13-quyền-và-kiểm-toán)): thêm tuyến Máy lỗi theo phiên bản với `packages.read`, Cho chạy tiếp và mở khoá nâng cấp với `packages.write`; `GET /agent-versions` trả thêm số Máy, việc ngừng và khoá. Sửa theo: mục 3 (Phần bổ sung Phase 6), OpenAPI nháp, bảng tuyến của Identity & Access trong mã. Dòng này giải quyết phần tuyến nâng cấp mà các dòng của ticket 08, 09, 12 và dòng về 06.21 mục 10.1 để lại. Chưa sửa theo: tên hành động của dashboard và báo cáo.
+
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6 (tự duyệt, 30/12/2026, [06.20 mục 25.3 và 31](20-update-service.md#31-quyền-và-kiểm-toán)): thêm năm tuyến phát hành bộ nhận diện với `packages.read` và `packages.write`; `GET /machines` và `GET /machines/{machine_id}` trả thêm `content`, danh sách lọc được theo `content_state`. Quyền không đổi. Hai hành động kiểm toán mới `content.release` và `content.release_now`, `object_type` là `content_release`. Sửa theo: mục 3 (Phần bổ sung Phase 6). Chưa sửa theo: OpenAPI nháp; các tuyến của nhóm thử, tạm dừng và quay lại (ticket 17 tới 19).
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 18 của Phase 6): hai tuyến Cho đi tiếp và Bỏ của [06.20 mục 25.3](20-update-service.md#253-rest) đã có mã, cùng ba hành động kiểm toán `content.hold`, `content.continue`, `content.drop`. Sửa theo: bảng tuyến. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 19 của Phase 6): ba tuyến Tạm dừng, Chạy tiếp và Quay lại của [06.20 mục 25.3](20-update-service.md#253-rest) đã có mã, cùng ba hành động kiểm toán `content.pause`, `content.resume`, `content.return`. Quyền không đổi. Sửa theo: bảng tuyến. Chưa sửa theo: không.
+
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). (1) Bỏ hai tên từng đề xuất, `dashboard.read` và `protection_criteria.write`; chưa mã nào dùng chúng. Dashboard không có quyền riêng: hai khối về Máy đòi `machines.read`, hai khối về cảnh báo đòi `alerts.read`, vì bấm vào số là mở đúng hai danh sách đó. Đổi mốc đánh giá Máy là `compliance_thresholds.write`. Cột vai trò không đổi. (2) Thêm sáu tuyến và tham số mới của hai danh sách. Sửa theo: mục 1.2, 3. Chưa sửa theo: [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), ticket 26 tới 29 sửa phần của mình cùng mã.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -214,15 +250,16 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 5 · Xem tình trạng và lỗi gần nhất của SIEM, máy chủ email, nguồn IoC | `integrations.read` | Có | Có | Có |
 | Phase 5 · Xem và sửa cấu hình SIEM, SMTP, nguồn IoC; gửi bản thử, gửi lại sang SIEM, kéo thử, xác nhận bản kéo | `integrations.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 5 · Xem và sửa quy tắc email, xem lịch sử gửi (có địa chỉ người nhận) | `email_rules.write` | Có, cần phạm vi toàn bộ | Không | Không |
-| Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp | `packages.read` | Có | Có | Có |
-| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng gói luật; cho chạy tiếp phiên bản bị ngừng | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Xem gói cập nhật, bản đang phát hành, tiến độ nâng cấp; xem và xem trước gói luật | `packages.read` | Có | Có | Có |
+| Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng; mở khoá nâng cấp Agent sau khi khôi phục database | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
-| Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |
-| Phase 6 · Sửa tiêu chí Máy không đạt | `protection_criteria.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Thử lại việc nâng cấp Agent trên một Máy | `agents.retry_upgrade` | Có, Máy trong phạm vi | Không | Không |
+| Phase 6 · Xem dashboard và mốc đánh giá Máy | `machines.read`; khối về cảnh báo cần `alerts.read` | Có | Có | Có |
+| Phase 6 · Đổi mốc đánh giá Máy | `compliance_thresholds.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Xem báo cáo trên màn hình | `reports.read` | Có | Có | Có |
 | Phase 6 · Tạo, tải báo cáo, xoá báo cáo của mình | `reports.write` | Có, xoá được của mọi người | Có | Không |
 
-Cột vai trò của các dòng Phase 6 **đã chốt** (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6). Tên hành động và điều kiện phạm vi toàn bộ là đề xuất của người viết, chưa chốt. SOC Analyst đổi chế độ của luật trong gói bằng `rules.write` như luật khác.
+Cột vai trò của các dòng Phase 6 **đã chốt** (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6). Hai dòng về dashboard và mốc đánh giá, gồm tên hành động: **đã chốt** (tự duyệt, 02/01/2027, [LLD 9.14 mục 10](09-14-dashboard-va-so-lieu-theo-ngay.md#10-quyền-và-kiểm-toán)). Tên hành động và điều kiện phạm vi toàn bộ của các dòng còn lại là đề xuất của người viết, chưa chốt ở trang này; LLD của từng phần chốt. SOC Analyst đổi chế độ của luật trong gói bằng `rules.write` như luật khác.
 
 Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)). `email_rules.write` cũng đòi phạm vi toàn bộ, vì quy tắc và lịch sử gửi chạm cảnh báo của mọi nhóm (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi) Đ30). Phạm vi được kiểm ở service giữ dữ liệu, Identity & Access không đổi.
 
@@ -1080,9 +1117,9 @@ message AuditSource {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
   string next_cursor = 2;                       // Rỗng khi hết.
-  repeated AuditSource sources = 3;             // Năm nơi gửi mốc, theo thứ tự tên.
+  repeated AuditSource sources = 3;             // Mỗi service gửi mốc một dòng, theo thứ tự tên.
   int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
-  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của các nơi đó; vắng khi còn nơi chưa gửi mốc.
 }
 
 message ExportAuditRecordsRequest {
@@ -1114,6 +1151,48 @@ Tuyến tích hợp và email theo [06.19 mục 22.3](19-alert-management.md#223
 | `POST /email-history/search` | `email_rules.write` | Lịch sử gửi 30 ngày. Dùng `POST` để địa chỉ người nhận không nằm trong URL. |
 | `GET /email-history/{entry_id}` | `email_rules.write` | Cảnh báo của một thư, 100 mục một trang. |
 | `GET /email-history/rule-health` | `email_rules.write` | Số thư chờ, hỏng và bị từ chối theo quy tắc. |
+
+### Phần bổ sung Phase 6
+
+Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Mã lỗi của từng tuyến và mã từ chối gói ở [06.20 mục 9.5](20-update-service.md#95-rest). `packages.write` chỉ Administrator có; Update Service, và Detection engine với gói luật, kiểm lại vai trò và đòi phạm vi toàn bộ nhóm. Mọi tuyến `POST`, `PUT` và `DELETE` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
+| --- | --- | --- |
+| `GET /packages` | `packages.read` (ba vai trò) | Gói trong kho và gói nào đang được dùng, mã khoá công khai server đang tin, tệp khoá bị bỏ qua, chỗ trống của kho và phiên bản EDR Server. `uploads` là lượt nhập đang chạy và 10 lượt gần nhất, rỗng với người không nhập được gói. Không nhận tham số nào. |
+| `POST /package-uploads` | `packages.write` | Mở lượt nhập, thân `{file_name, size_bytes}`, trả 201 `{upload, part_bytes}`. Cả hệ thống mỗi lúc một lượt. |
+| `PUT /package-uploads/{upload_id}/content` | `packages.write` | Gửi một phần, thân `application/octet-stream` đúng 4 MiB trừ phần cuối, vị trí ở `?offset=`. Chỉ người mở lượt gửi được. API Gateway nhận mỗi lúc một phần. Gói bị từ chối vẫn trả 200, với `state` là `failed` và `error_code`. |
+| `GET /package-uploads/{upload_id}` | `packages.write` | Tiến độ của lượt. |
+| `POST /package-uploads/{upload_id}/cancel` | `packages.write` | Huỷ lượt đang nhận, của bất kỳ ai. Không huỷ được khi server đã bắt đầu kiểm. |
+| `DELETE /packages/{package_id}` | `packages.write` | Xoá gói Agent hoặc bộ nhận diện khi Agent Management xác nhận không ai dùng. 204 khi đã xoá, 202 `{"state":"removing"}` khi Agent Management chưa trả lời trong 5 giây; server tự làm nốt. |
+| `GET /agent-versions` | `packages.read` | Các phiên bản Agent có trong kho hoặc đang ngừng, để chọn đích cho nhóm. Tối đa 10 bản trong kho. Mỗi bản kèm số nhóm đang lấy làm đích, số Máy trong phạm vi theo trạng thái, số lỗi và số đã thử trong 24 giờ, lần ngừng đang mở; `lock` khi việc nâng cấp đang khoá sau khôi phục database, gồm danh sách đích và chuỗi băm chỉ cho người mở được khoá. Không nhận tham số nào. |
+| `GET /machines`, `GET /machines/{machine_id}` | `machines.read` | Thêm `upgrade`: trạng thái nâng cấp Agent, phiên bản đích, lý do lỗi; `null` khi nhóm không có đích. Danh sách thêm tham số `upgrade_state`. |
+| `GET /machines`, `GET /machines/{machine_id}` | `machines.read` | Thêm `protection`: lớp bảo vệ lúc này, lý do và từ lúc nào; `null` khi Máy chỉ còn lịch sử hay Agent Management là bản cũ. Danh sách thêm tham số `protection_state` (`on`, `off`, `error`, `unknown`, `not_on` là tắt hoặc lỗi); giá trị lạ nhận 400 ([LLD 9.4 mục 24](09-04-ket-qua-bao-ve-tai-may.md#24-trang-bộ-lọc-quyền-máy-không-đạt)). |
+| `POST /machines/{machine_id}/agents/{agent_id}/retry-upgrade` | `agents.retry_upgrade` | Cho một Máy thử lại phiên bản đã lỗi, thân `{version}` là phiên bản người bấm đang thấy. Trả 204. Máy ngoài phạm vi nhận 404. Máy không còn lỗi ở phiên bản đó thì 409 `UPGRADE_NOT_FAILED`, gói không còn trong kho thì 409 `AGENT_VERSION_UNAVAILABLE`. |
+| `GET /agent-versions/{version}/failures` | `packages.read` | Một trang các Máy đang lỗi ở phiên bản này, mới nhất trước. `limit` từ 1 tới 100, mặc định 50, và `cursor`. Tên Máy chỉ trong phạm vi; `outside_scope` là số Máy lỗi ngoài phạm vi. |
+| `POST /agent-versions/{version}/resume` | `packages.write` | Cho chạy tiếp phiên bản đang ngừng, thân `{halt_id}` là lần ngừng người bấm đang thấy. Trả 204. Lần ngừng đó không còn mở thì 409 `VERSION_NOT_HALTED`. Agent Management đòi phạm vi toàn bộ. |
+| `POST /agent-upgrades/unlock` | `packages.write` | Mở khoá sau khôi phục database, thân `{lock_id, targets_digest}` của khoá người bấm đang xem, chuỗi băm viết bằng hex. Trả 204. 409 `UPGRADES_NOT_LOCKED` khi khoá đó đã mở hoặc đã được thay, `UPGRADE_TARGETS_CHANGED` khi đích, xác nhận hạ hay việc ngừng đã đổi. Agent Management đòi phạm vi toàn bộ. |
+| `GET /rule-packages` | `packages.read` | Gói luật mà Detection engine đang giữ: chờ xem trước, bị từ chối kèm các luật sai, đang dùng. Không nhận tham số nào. |
+| `GET /rule-packages/{package_id}/preview` | `packages.read` | Luật nào thêm, đổi, bỏ, luật nào hết chỗ, và `preview_token` để áp dụng đúng bản đã xem. Không ghi gì. Mỗi người một lượt một lúc, lượt thứ hai nhận 429. |
+| `POST /rule-packages/{package_id}/apply` | `packages.write` | Áp dụng bản đã xem trước, thân `{preview_token}`. Tất cả hoặc không gì cả. Luật đã đổi từ lúc xem thì 409 và phải xem lại. Mã lỗi ở [06.16 mục 24.3](16-detection-engine-va-luat.md#243-rest-quyền-và-kiểm-toán). |
+| `POST /rule-packages/{package_id}/remove` | `packages.write` | Gỡ một gói, thân `{expected_state}` là tình trạng người bấm đang thấy (`pending`, `rejected`, `applied`). Trả `{paused}`, số luật vừa Tạm dừng. Gói đã đổi tình trạng thì 409. |
+| `GET /content-rollout` | `packages.read` | Bản bộ nhận diện đang phát hành, bản trước, bản đang thử, số Máy được giao, đã nạp và lỗi, và `revision` mà mọi thao tác ghi phải gửi lại. Không nhận tham số nào. |
+| `GET /content-releases` | `packages.read` | Lịch sử phát hành, mới nhất trước, phân trang bằng `cursor`. |
+| `GET /content-releases/{release_id}/machines` | `packages.read` | Máy của một lần phát hành, lọc bằng `state`. Tên Máy chỉ trong phạm vi nhóm, ngoài phạm vi chỉ có số. |
+| `POST /content-rollout/release` | `packages.write` | Phát hành một phiên bản trong kho, thân `{version, revision, confirm_bad}`. Mã lỗi ở [06.20 mục 25.3](20-update-service.md#253-rest). |
+| `POST /content-rollout/release-now` | `packages.write` | Như trên, thêm `reason` dài 10 tới 500 ký tự. |
+| `PUT /content-rollout/trial` | `packages.write` | Chọn nhóm thử và số giờ thử cho lần phát hành kế tiếp, thân `{group_id, hours, revision}`; `group_id` rỗng là không thử. 400 khi chọn nhóm gốc hay giờ ngoài 1–72, 404 khi không có nhóm, 409 `ROLLOUT_CHANGED`. |
+| `POST /content-releases/{release_id}/continue` | `packages.write` | Cho bản đang thử bị giữ đi tiếp, thân `{revision, failures_seen, files_seen, lost_seen}`. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`. Kiểm toán `content.continue`. |
+| `POST /content-releases/{release_id}/drop` | `packages.write` | Bỏ bản đang thử, thân `{revision, reason}`, `reason` không bắt buộc, tối đa 500 ký tự. 409 như trên. Kiểm toán `content.drop`. Server tự giữ lại thì ghi `content.hold`. |
+| `POST /content-releases/{release_id}/pause` | `packages.write` | Tạm dừng bản đang thử hoặc đang phát hành, thân `{}`. Không xét `revision`. 409 `RELEASE_ENDED`. Kiểm toán `content.pause`. |
+| `POST /content-releases/{release_id}/resume` | `packages.write` | Chạy tiếp một bản đang tạm dừng, thân `{revision}`. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`. Kiểm toán `content.resume`. |
+| `POST /content-releases/{release_id}/return` | `packages.write` | Quay lại bản trước, thân `{revision, reason}`, `reason` dài 10 tới 500 ký tự. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`, `NO_PREVIOUS_CONTENT`, `CONTENT_UNAVAILABLE`. Kiểm toán `content.return`. |
+| `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
+| `GET /dashboard/machines`, `GET /dashboard/trend` (**chưa có mã**, ticket 27 và 29) | `machines.read` | Số Máy theo kết quả, tiêu chí, kết nối, phiên bản, nâng cấp, bộ nhận diện; và số liệu từng ngày. Tham số `group_id`, `days` từ 1 tới 365. Quá tải thì 503 `DASHBOARD_BUSY` ([LLD 9.14 mục 9.3](09-14-dashboard-va-so-lieu-theo-ngay.md#93-rest)). |
+| `GET /dashboard/objects`, `GET /dashboard/alerts` (**chưa có mã**, ticket 28) | `alerts.read` | Mười đối tượng ở nhiều Máy nhất; cảnh báo theo mức độ và trạng thái, và năm cảnh báo Mới chờ lâu nhất. Tham số `group_id`, `hours` là 24, 168 hoặc 720. |
+| `GET /compliance-thresholds` (**chưa có mã**, ticket 26) | `machines.read` | Năm mốc đánh giá Máy của cả tổ chức và `revision`. |
+| `PUT /compliance-thresholds` (**chưa có mã**, ticket 26) | `compliance_thresholds.write` | Đổi năm mốc, mang `revision` đã xem; có người đổi trước thì 409 `COMPLIANCE_THRESHOLDS_CHANGED`. Agent Management đòi phạm vi toàn bộ. Kiểm toán `compliance_thresholds.update`. |
+| `GET /machines`, `GET /machines/{machine_id}` (**chưa có mã**, ticket 26) | `machines.read` | Thêm `compliance`: đạt, không đạt hay chưa biết, và sáu tiêu chí. Danh sách thêm tham số `compliance`, `rule`, `agent_version` và giá trị `upgrade_state=none`. |
+| `GET /alerts` (**chưa có mã**, ticket 28) | `alerts.read` | Thêm tham số `object_type` (`hash`, `ip`, `account`) và `object`, đi cùng nhau. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 
@@ -1228,7 +1307,7 @@ Topic `audit` có 1 partition, giữ 7 ngày, `segment.ms` 1 ngày như `alert`.
 
 `details` đi theo bản sao. Hiện nó chỉ giữ ID, mã, trạng thái, số đếm, khoảng và bộ lọc đã kiểm, không có nội dung sự kiện. Đợt 5 thêm câu truy vấn vào bộ lọc thì xét lại điểm này. `operation_reason` có thể là chữ người dùng gõ (lý do bỏ qua một khoảng trống phát hiện), nên tệp CSV chặn công thức (mục 8.7).
 
-Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không phải UUID, thiếu trường bắt buộc, hoặc `service` ngoài năm service gửi (Agent Management, Detection engine, Alert Management, Event Search, Integration Service) và `edr-dlq`. `identity-access` cũng bị từ chối: nó không gửi qua topic, nên bản tin mang tên đó là giả. Khoá JSON lạ được bỏ qua. Thêm cột ở bảng gốc thì nâng cấp kho gom trước.
+Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không phải UUID, thiếu trường bắt buộc, hoặc `service` ngoài sáu service gửi (Agent Management, Detection engine, Alert Management, Event Search, Integration Service, Update Service) và `edr-dlq`. `identity-access` cũng bị từ chối: nó không gửi qua topic, nên bản tin mang tên đó là giả. Khoá JSON lạ được bỏ qua. Thêm cột ở bảng gốc thì nâng cấp kho gom trước.
 
 Tên topic, header và khuôn nằm ở `internal/contract/auditcontract`. Vòng gửi dùng chung nằm ở `internal/platform/audit` và nhận hàm dựng bản ghi từ bên gọi, vì `depguard` cấm `platform` import `contract`.
 
@@ -1247,7 +1326,7 @@ Hai loại đầu cách trần rất xa. Đối soát từ khoảng 9.100 khoả
 
 ### 8.3. Lược đồ ở nơi gửi
 
-Năm database nguồn (Agent Management, Detection engine, Alert Management, Event Search, DLQ) thêm cùng một migration; tên role runtime đổi theo service. Database của Integration Service (Phase 5) có hàng chờ này ngay từ migration `00001` ([06.22 mục 5](22-integration-service.md#5-dữ-liệu)).
+Năm database nguồn (Agent Management, Detection engine, Alert Management, Event Search, DLQ) thêm cùng một migration; tên role runtime đổi theo service. Database của Integration Service (Phase 5) và Update Service (Phase 6) có hàng chờ này ngay từ migration `00001` ([06.22 mục 5](22-integration-service.md#5-dữ-liệu), [06.20 mục 11.1](20-update-service.md#111-update-service)).
 
 ```sql
 -- Hàng chờ gửi bản sao kiểm toán lên topic audit. Gửi xong thì xoá; bản gốc vẫn ở audit_events.
@@ -1302,7 +1381,7 @@ Event Search chỉ chạy vòng gửi khi bật kiểm toán; tắt thì dòng �
 
 ### 8.5. Dữ liệu đầy đủ tới lúc nào
 
-Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của năm service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
+Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của sáu service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
 
 ```sql
 -- 1. as_of.
@@ -1318,7 +1397,7 @@ Ba câu chạy riêng, đúng thứ tự này, mỗi câu một snapshot. Gộp 
 
 Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên giao dịch của role khác (lệnh phục hồi sau khôi phục) không tính; bản ghi của nó hiện ra khi đã gửi. Mốc được tính sau khi lô trước đã commit, và topic có một partition, nên mọi bản ghi xếp hàng trước mốc đứng trước bản tin mốc trên topic. Lượt gửi lỗi thì không có mốc.
 
-Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của năm service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
+Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của sáu service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
 
 Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau. Bản ghi cũ chép lúc nâng cấp mang giờ xếp hàng bằng `occurred_at` (mục 8.3), nên tới khi gửi bù xong, nơi đó hiện đang trễ với mốc bằng giờ của bản ghi cũ nhất chưa gửi. **Đề xuất của người viết, chưa chốt** (ticket 28).
 
@@ -1519,9 +1598,9 @@ message ListAuditRecordsRequest {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1;
   string next_cursor = 2;            // Rỗng khi hết.
-  repeated AuditSource sources = 3;  // Năm nơi gửi mốc.
+  repeated AuditSource sources = 3;  // Mỗi service gửi mốc một dòng.
   int64 rejected_count = 4;          // Số bản tin kho gom đã từ chối.
-  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của năm nơi; vắng khi còn nơi chưa gửi mốc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của các nơi đó; vắng khi còn nơi chưa gửi mốc.
 }
 
 message ExportAuditRecordsRequest {
@@ -1578,6 +1657,7 @@ Thứ tự: `make lab-env` (thêm `EDR_KAFKA_EVENT_SEARCH_PASSWORD`), `redpanda-
 | `dlq-rewind`, `alert-management` | ghi `audit`, `idempotentwrite` |
 | `event-search` (mới) | ghi `audit`, `idempotentwrite` |
 | `integration-service` (Phase 5) | ghi `audit`, `idempotentwrite` |
+| `update-service` (Phase 6) | ghi `audit`, `idempotentwrite`; không có quyền nào khác trên bus |
 | `identity-access` | đọc `audit` và group `edr-identity-access-audit-v1` |
 
 Event Search thêm `EDR_EVENT_SEARCH_KAFKA_BROKERS`, `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE`; nó đã ở mạng `data`. Redpanda dừng không làm Event Search ngừng trả kết quả tra cứu.

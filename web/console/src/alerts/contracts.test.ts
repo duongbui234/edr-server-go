@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
+import { machineTime } from "../machines/contracts";
 import {
   alertCount, alertEntity, alertErrorMessage, alertListPath, alertMachine, dispositionLabel, nextStatuses, pulseBuckets, sinceClosed,
   statusChangeSchema, type Alert,
@@ -41,6 +42,11 @@ describe("thực thể", () => {
     const group = { ...alert, entity_fields: ["edr.group_id"], entity_value: groupID };
     expect(alertEntity(group, groups)).toEqual({ label: "Nhóm", value: "Kế toán" });
     expect(alertEntity(group, new Map())).toEqual({ label: "Nhóm", value: groupID });
+  });
+
+  it("hiện giờ thấy đầu tiên thay cho mã của đợt mất lớp bảo vệ", () => {
+    const burst = { ...alert, entity_fields: ["edr.protection_burst"], entity_value: agentID };
+    expect(alertEntity(burst, groups)).toEqual({ label: "Đợt mất bảo vệ", value: machineTime(alert.first_seen_at) });
   });
 });
 

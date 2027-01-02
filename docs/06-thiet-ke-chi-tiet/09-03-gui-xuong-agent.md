@@ -44,6 +44,18 @@
 
 **Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: mọi điểm ở các dòng trên còn ghi "chờ người dùng xem ở PR Đợt 1" hoặc "PR Đợt 2". Đợt 1 là hai dòng: ticket 02 và 03; sau review cả đợt (ticket 12). Đợt 2 là chín dòng ngày 26/12/2026, từ dòng phần trang Nhóm của Console tới dòng sửa lỗi sau review phần Console; riêng điểm (4) của dòng ticket 25 đã được quyết định 460 ngày ở trên thay. Dòng này giải quyết phần "chờ người dùng xem" của các dòng đó. Sửa theo: dòng cùng ngày ở [06.11](11-dang-ky-agent.md) và [06.19](19-alert-management.md), nơi ghi lại ba trong các điểm này. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** Theo [06.21](21-nang-cap-agent.md) (tự duyệt, 30/12/2026; ticket 08 của Phase 6); chưa có mã. (1) Thêm mục policy thứ năm, phiên bản Agent đích. Nó đi qua đường gửi ở mục 22–24 nhưng không tham gia trạng thái policy chung của Máy. (2) Lệnh `command restored` làm thêm ba việc: xoá mọi dấu xác nhận hạ phiên bản, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ", và bỏ các kết quả nâng cấp cũ khỏi bộ đếm tự ngừng. (3) Chuyển Máy sang nhóm khác thì `group_changed_at` không sớm hơn lần xác nhận hạ của nhóm đích. Sửa theo: phần khôi phục database, bước 4. Chưa sửa theo: khối Protobuf ở mục 23.2 và danh sách mục policy ở mục 21, 22, 24, cùng câu ghi `group_changed_at` khi chuyển Máy, sửa cùng mã của ticket 09 và 14 của Phase 6.
+
+**Thay đổi 30/12/2026** Theo [06.21 mục 10.1](21-nang-cap-agent.md#101-khoá-nâng-cấp-sau-khi-khôi-phục-database) (có khoá: người dùng, 30/12/2026, Q37 của Phase 6; cách làm: tự duyệt, 30/12/2026); chưa có mã. Lệnh `command restored` làm thêm việc thứ tư: khoá mọi việc nâng cấp Agent tới khi Administrator mở. Sửa theo: phần khôi phục database, bước 4. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào ở mục 1. (1) Mục phiên bản Agent đích đã có mã: các trường đọc, lưu, quay về, ảnh hưởng và cây nhóm trong `agent_policy.proto`, cùng nội dung gửi xuống ở [06.21 mục 4.2](21-nang-cap-agent.md#42-nội-dung-gửi-xuống). Mục này không tính vào trạng thái policy chung của Máy. Sửa theo: mục 21, 23.2; dòng này giải quyết phần "khối Protobuf ở mục 23.2 và danh sách mục policy ở mục 21, 22, 24" của dòng cùng ngày ở trên, trừ `confirm_downgrade`. Chưa sửa theo: `confirm_downgrade` ở mục 23.2 và câu ghi `group_changed_at` khi chuyển Máy, ở ticket 14 của Phase 6.
+
+**Thay đổi 30/12/2026** Theo [06.20 mục 27.3](20-update-service.md#273-khôi-phục-database) và [LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. `command restored` làm thêm hai việc: giữ và tạm dừng việc phát hành bộ nhận diện, và quên các lần tắt lớp bảo vệ chưa cảnh báo. Sửa theo: mục 10.3 bước 4. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 14 của Phase 6, không đổi quyết định nào ở mục 1. (1) Đã có mã xác nhận hạ phiên bản: hai trường mới của lưu và quay về policy, và `group_changed_at` không sớm hơn lần xác nhận của nhóm đích. Sửa theo: mục 22.4, 23.2; dòng này giải quyết phần "Chưa sửa theo" của dòng ticket 09 cùng ngày ở trên. Chưa sửa theo: không.
+
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). (1) Khôi phục database thì bỏ hết mốc "bắt đầu đi sau" của mọi Máy. (2) `ReportPolicy` và `OpenSession` xoá mốc của món Máy vừa đi kịp; tiêu chí policy có phép nối riêng. (3) Trang Cảnh báo sẽ bung cây nhóm bằng bản chép ở Alert Management, để không hỏng theo Agent Management. Chuyển nhóm không đổi gì (Q48, người dùng, 02/01/2027). Sửa theo: mục 10.3, 21, 23.4. Chưa sửa theo: không có; phần mã thuộc ticket 26 và 28.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -864,7 +876,7 @@ Chọn trước để script chạy một mạch tới cuối. Nếu dừng gi�
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
 2. **Migration và phạm vi chặn** như hiện nay.
 3. **Đưa hai group mới về đầu topic** bằng `rpk group seek <group> --to start --topics <topic> --allow-new-topics`, dùng danh tính của `redpanda-config`. Trước đó chờ group không còn thành viên, tối đa 60 giây. Sau đó đọc lại: mọi partition phải có CURRENT-OFFSET bằng LOG-START-OFFSET, sai thì dừng. Không dựa vào mã thoát, vì `rpk` thoát 0 cả khi từ chối.
-4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán.
+4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán. Từ ticket 26, lệnh này cũng bỏ mốc "bắt đầu đi sau" của mọi Máy trong cùng giao dịch (câu 5, [LLD 9.14 mục 3.6](09-14-dashboard-va-so-lieu-theo-ngay.md#36-ghi-mốc)): bản sao không biết Máy đã làm gì sau lúc sao lưu. Từ Phase 6, lệnh này còn khoá mọi việc nâng cấp Agent tới khi Administrator mở, xoá mọi dấu xác nhận hạ phiên bản Agent, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ" và bỏ kết quả cũ khỏi bộ đếm tự ngừng ([06.21 mục 10](21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)); bỏ qua nó thì có Máy tự hạ, hoặc tự lên lại một bản vừa bị bỏ. Nó cũng giữ lại bản bộ nhận diện đang thử và tạm dừng bản đang phát hành tới khi Administrator xem ([06.20 mục 27.3](20-update-service.md#273-khôi-phục-database)), và quên những lần lớp bảo vệ bị tắt chưa kịp cảnh báo có trong bản sao ([LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút)); hai việc này chưa có mã, làm ở ticket 19 và 20.
 5. **Mở lại cả bốn dịch vụ.** Consumer đọc lại 7 ngày kết quả lệnh và 72 giờ báo cáo quét. Phần đã áp giữ nguyên trạng thái và số liệu, phần database đã quên được ghi lại.
 
 | Lúc sao lưu, lệnh ở | Từ đó tới lúc sự cố | Sau khi khôi phục |
@@ -1408,7 +1420,7 @@ CROSS JOIN LATERAL (SELECT CASE
 WHERE a.lifecycle IN ('active', 'lost');
 ```
 
-Từ Đợt 3 một Máy có nhiều mục. Trạng thái chung của Máy khi đó là mục xấu nhất, theo thứ tự Lỗi, Đang chờ, Agent chưa hỗ trợ, Đã áp dụng; ngăn chi tiết vẫn hiện từng mục.
+Từ Đợt 3 một Máy có nhiều mục. Trạng thái chung của Máy khi đó là mục xấu nhất, theo thứ tự Lỗi, Đang chờ, Agent chưa hỗ trợ, Đã áp dụng; ngăn chi tiết vẫn hiện từng mục. Mục phiên bản Agent đích đi qua đường gửi ở dưới nhưng không nằm trong phép tính này: tiến độ nâng cấp có trạng thái riêng ([06.21 mục 4.3](21-nang-cap-agent.md#43-tách-khỏi-trạng-thái-policy-chung)).
 
 **Điều phải luôn đúng:** `applied_digest` hay `failed_digest` khác NULL nghĩa là Agent đã báo như vậy, **và từ lúc ấy server chưa đẩy gì thêm**. Vì vậy `FetchPolicy` xoá cả hai trước khi trả nội dung, commit rồi mới trả, như lệnh chuyển sang Đã gửi. Thiếu bước này thì có lúc trang nói sai mà không ai biết: Agent vừa áp bản 2, báo cáo bị mất, Administrator quay về bản 1 trong vòng một phút; server còn nhớ "đang dùng bản 1" nên ghi Đã áp dụng và không gửi gì, còn Agent chạy bản 2 tới lần mở phiên sau.
 
@@ -1455,6 +1467,8 @@ UPDATE agent_policy SET supported = false WHERE agent_id = $1 AND supported AND 
 Trang Máy chỉ hiện lý do và lời giải thích khi trạng thái là Lỗi: khi policy đích đã đổi, lỗi của bản cũ không nói gì về bản đang chờ.
 
 Agent tự khai mình đang dùng bản nào, server không kiểm chứng được. Agent bị chiếm quyền có thể nói dối là đã áp dụng.
+
+**Máy không đạt vì policy** (ticket 26) không suy từ trạng thái chung ở bảng trên: trạng thái chung chỉ nói mục xấu nhất, còn hạn 24 giờ thì đếm riêng từng mục. Tiêu chí đọc phép nối `policyDutyJoin` ở [LLD 9.14 mục 3.4](09-14-dashboard-va-so-lieu-theo-ngay.md#34-sáu-tiêu-chí). Cuối `ReportPolicy` và `OpenSession`, sau khi đã ghi mọi mục, chạy câu 4 rồi câu 3 ở [mục 3.6](09-14-dashboard-va-so-lieu-theo-ngay.md#36-ghi-mốc) của nó để xoá mốc của mục vừa đi kịp.
 
 ## 22. Thao tác trên cây nhóm
 
@@ -1503,8 +1517,12 @@ Tối đa 100 Máy một lần, trong một giao dịch. Mỗi Máy gửi `agent
 SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHARE; -- Nhóm đích còn dùng.
 SELECT agent_id FROM agent WHERE agent_id = ANY($1::uuid[]) ORDER BY agent_id FOR NO KEY UPDATE; -- Cùng thứ tự với tạo lệnh.
 SELECT agent_id, machine_id, hostname, group_id, lifecycle FROM agent WHERE agent_id = ANY($1::uuid[]); -- Đọc sau khi đã giữ khoá.
-UPDATE agent SET group_id = $1, group_changed_at = statement_timestamp() WHERE agent_id = ANY($2::uuid[]);
+UPDATE agent SET group_id = $1, group_changed_at = GREATEST(statement_timestamp(), -- Không sớm hơn lần xác nhận hạ của nhóm đích.
+    (SELECT downgrade_confirmed_at FROM agent_group_version_target WHERE group_id = $1))
+  WHERE agent_id = ANY($2::uuid[]);
 ```
+
+Máy vào nhóm sau một lần xác nhận hạ phiên bản không được nhận dấu đó. Chỉ ghi giờ hiện tại thì chưa đủ, vì đồng hồ PostgreSQL có thể vừa lùi ([06.21 mục 4.1](21-nang-cap-agent.md#41-đích-của-nhóm)). Đăng ký vào nhóm chỉ ghi cột này khi dấu của nhóm muộn hơn `enrolled_at`.
 
 | Kết quả từng Máy | Khi nào |
 | --- | --- |
@@ -1668,6 +1686,7 @@ message GroupNode {
   uint32 failed = 6; // Lỗi.
   uint32 unsupported = 7; // Agent chưa hỗ trợ.
   bool has_own_policy = 8; // Nhóm có giá trị riêng hoặc đang khoá, để đánh dấu trên cây.
+  UpgradeCounts upgrade = 9; // Máy nằm thẳng trong nhóm (06.21 mục 5.2).
 }
 
 message ResolveGroupFilterRequest {
@@ -1764,6 +1783,8 @@ message GetGroupPolicyResponse {
   EffectiveList effective_exclusions = 8; // Loại trừ quét đang có hiệu lực, gồm phần của các nhóm phía trên.
   EffectiveList effective_blocks = 9; // Chặn ứng dụng đang có hiệu lực.
   bool lists_over_limit = 10; // Nhóm vượt trần do bản cũ dời nhóm; Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
+  AgentVersionSetting agent_version = 11; // Phiên bản Agent đích của riêng nhóm này.
+  EffectiveAgentVersion effective_agent_version = 12; // Đích đang có hiệu lực.
 }
 
 // Lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -1789,6 +1810,13 @@ message SaveGroupPolicyRequest {
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
   PolicyListSetting scan_exclusions = 7; // Vắng là giữ nguyên.
   PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
+  AgentVersionSetting agent_version = 9; // Vắng là giữ nguyên.
+  // Xác nhận hạ phiên bản cho mọi nhóm lấy đích từ nhóm này. Chỉ đi cùng agent_version ở mode VERSION, kể cả khi thiết đặt không
+  // đổi; thiếu thì CONFIRM_DOWNGRADE_NOT_ALLOWED. Lưu đích thấp hơn mà không xác nhận thì không Máy nào hạ.
+  bool confirm_downgrade = 10;
+  // Tổng số Máy của các nhóm đó mà người dùng đã thấy ở bản xem trước, tức upgrade.machines. Chỉ xét khi confirm_downgrade và
+  // không dry_run: tổng lúc lưu lớn hơn thì DOWNGRADE_COUNT_CHANGED. Vắng là 0.
+  uint32 confirm_downgrade_machines = 11;
 }
 
 message SaveGroupPolicyResponse {
@@ -1803,6 +1831,7 @@ message PolicyImpact {
   uint32 unsupported_machines = 3; // Trong đó, số Máy đã mở phiên mà Agent chưa hỗ trợ.
   repeated PolicyLoss losses = 4; // Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng, theo thứ tự ID.
   string losses_digest = 5; // SHA-256 hex của losses; rỗng khi losses rỗng. Gửi lại nguyên khi xác nhận.
+  UpgradeImpact upgrade = 6; // Vắng khi lần lưu không đụng phiên bản Agent đích.
 }
 
 message PolicyLoss {
@@ -1810,6 +1839,7 @@ message PolicyLoss {
   string name = 2; // Tên nhóm.
   ScanScheduleSetting scan_schedule = 3; // Giá trị sẽ mất.
   repeated PolicyListLoss lists = 4; // Hai danh sách sẽ mất; vắng mục nào là không mất mục đó.
+  AgentVersionSetting agent_version = 5; // Giá trị sẽ mất; vắng khi không mất mục này.
 }
 
 message ListPolicyVersionsRequest {
@@ -1849,6 +1879,8 @@ message GetPolicyVersionResponse {
   // Của phiên bản gần nhất trước đó CÓ danh sách, để so; vắng khi không có.
   PolicyListSetting previous_scan_exclusions = 6;
   PolicyListSetting previous_app_blocks = 7;
+  AgentVersionSetting agent_version = 8; // Vắng khi phiên bản do bản cũ lưu.
+  AgentVersionSetting previous_agent_version = 9; // Của phiên bản gần nhất trước đó có mục này.
 }
 
 message RestorePolicyVersionRequest {
@@ -1858,6 +1890,12 @@ message RestorePolicyVersionRequest {
   int32 expected_version = 4; // Phiên bản đang xem.
   bool dry_run = 5; // true: chỉ tính ảnh hưởng.
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+  // Như SaveGroupPolicyRequest. Chỉ đi cùng includes_agent_version và một phiên bản cũ có đích là một số phiên bản; dấu
+  // "đã xác nhận hạ" ghi ở phiên bản cũ không được mang theo (06.21 Đ7).
+  bool confirm_downgrade = 7;
+  // false (Console bản cũ): giữ nguyên thiết đặt đích hiện tại. true: bên gọi đã cho người dùng xem và quay về cả đích.
+  bool includes_agent_version = 8;
+  uint32 confirm_downgrade_machines = 9; // Như SaveGroupPolicyRequest.
 }
 
 message RestorePolicyVersionResponse {
@@ -1894,6 +1932,53 @@ message PolicyListLoss {
   string section = 1; // scan_exclusions hoặc app_blocks.
   uint32 entries = 2; // Số mục sẽ mất.
   bool locked = 3; // Mất cả khoá riêng.
+}
+
+// Nhóm nói gì về phiên bản Agent đích (06.21 mục 4.1).
+enum AgentVersionMode {
+  AGENT_VERSION_MODE_UNSPECIFIED = 0; // Không hợp lệ: INVALID_ARGUMENT.
+  AGENT_VERSION_MODE_INHERIT = 1; // Theo nhóm cha.
+  AGENT_VERSION_MODE_KEEP = 2; // Giữ nguyên bản đang chạy, dù nhóm cha có đích.
+  AGENT_VERSION_MODE_VERSION = 3; // Đúng phiên bản ở trường version.
+}
+
+// Phần của riêng một nhóm.
+message AgentVersionSetting {
+  AgentVersionMode mode = 1; // Ba lựa chọn của 06.21 mục 4.1.
+  string version = 2; // Chỉ có khi mode là VERSION.
+  bool locked = 3; // Nhóm bên dưới không đặt riêng được.
+  bool downgrade_confirmed = 4; // Chỉ chiều trả về: lần lưu đó có kèm xác nhận hạ. Server bỏ qua ở chiều gửi lên.
+}
+
+// Đích đang có hiệu lực ở một nhóm.
+message EffectiveAgentVersion {
+  string version = 1; // Rỗng là không có đích.
+  GroupRef source = 2; // Nhóm đã đặt; vắng khi chưa nhóm nào đặt.
+  GroupRef locked_by = 3; // Nhóm đang khoá; vắng khi không khoá.
+  bool available = 4; // Gói còn trong danh mục. false thì trang nói Máy chưa nhận được.
+  bool halted = 5; // Phiên bản đang ngừng.
+  google.protobuf.Timestamp downgrade_confirmed_at = 6; // Lần xác nhận hạ còn hiệu lực; vắng khi không có.
+}
+
+// Số Máy theo trạng thái nâng cấp (06.21 mục 5.2). Máy của nhóm không có đích không nằm trong số nào.
+message UpgradeCounts {
+  uint32 on_target = 1; // Đã lên.
+  uint32 waiting = 2; // Đang chờ.
+  uint32 downloading = 3; // Đang tải.
+  uint32 restarting = 4; // Chờ khởi động lại.
+  uint32 failed = 5; // Lỗi.
+  uint32 higher = 6; // Cao hơn đích.
+  uint32 unsupported = 7; // Agent chưa hỗ trợ.
+}
+
+// Ảnh hưởng của một lần đặt đích, tính trên mọi nhóm lấy đích từ nhóm đang lưu (06.21 mục 6.2).
+message UpgradeImpact {
+  uint32 upgrade = 1; // Máy sẽ nâng cấp.
+  uint32 downgrade = 2; // Máy đang chạy bản cao hơn; chỉ hạ khi có xác nhận.
+  uint32 on_target = 3; // Máy đã ở đích.
+  uint32 unsupported = 4; // Máy có Agent chưa hỗ trợ.
+  int64 download_bytes = 5; // Lượng tải ước tính.
+  uint32 machines = 6; // Tổng số Máy hiện hành của các nhóm đó.
 }
 ```
 
@@ -2007,7 +2092,7 @@ ORDER BY group_id;
 | Trang | Lọc theo nhóm nào | Ai bung cây |
 | --- | --- | --- |
 | Máy, Lệnh | Nhóm **hiện tại** của Máy | Agent Management, ngay trong câu đọc |
-| Cảnh báo, Sự kiện | Nhóm **lúc nhận** | API Gateway gọi `ResolveGroupFilter`, rồi gửi danh sách ID |
+| Cảnh báo, Sự kiện | Nhóm **lúc nhận** | API Gateway gọi `ResolveGroupFilter`, rồi gửi danh sách ID. Từ ticket 28, riêng trang Cảnh báo do Alert Management tự bung bằng bản chép cây nhóm của nó ([LLD 9.14 mục 6.1](09-14-dashboard-va-so-lieu-theo-ngay.md#61-nhóm-đang-chọn)): Agent Management dừng thì trang này vẫn lọc được |
 
 - Gồm cả nhóm xoá trong 460 ngày gần nhất, nên sự kiện cũ của một nhóm con đã xoá vẫn tìm được qua nhóm cha. Sự kiện giữ tối đa 90 ngày, quét lại một luật trên sự kiện cũ có thể sinh cảnh báo mới, và cảnh báo giữ 365 ngày. Cộng lại là 455 ngày, nên nhóm xoá lâu hơn không còn gì để tìm. Danh sách vì vậy không quá 2.000 nhóm.
 - Chọn nhóm gốc là không lọc theo nhóm. Câu đọc giống hệt lúc không lọc nên không chậm thêm, và không bỏ sót dữ liệu của nhóm đã mất sau khi khôi phục database.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -116,6 +117,42 @@ func TestHoldKeepsSendingAcrossReconnect(t *testing.T) {
 	stop()
 	require.NoError(t, receive(t, done))
 	requireNoAgentGoroutines(t)
+}
+
+// Agent bị bảo dừng đúng lúc đang đọc số để báo "đã gửi hết hàng đợi": coi là dừng êm, không phải lỗi. Lỗi thật khi đọc
+// tệp trạng thái và lỗi của phía gọi thì vẫn phải trả ra.
+func TestAnnounceReadyTreatsStopAsClean(t *testing.T) {
+	refused := errors.New("phía gọi không nhận")
+	for name, tc := range map[string]struct {
+		stopped bool  // Agent đã bị bảo dừng trước khi đọc.
+		broken  bool  // Tệp trạng thái không đọc được.
+		answer  error // Câu trả lời của phía gọi.
+		calls   int   // Số lần phía gọi được báo.
+		check   func(*testing.T, error)
+	}{
+		"đang chạy thì báo một lần":     {calls: 1, check: func(t *testing.T, err error) { require.NoError(t, err) }},
+		"bị bảo dừng thì không báo gì":  {stopped: true, check: func(t *testing.T, err error) { require.NoError(t, err) }},
+		"phía gọi từ chối":              {answer: refused, calls: 1, check: func(t *testing.T, err error) { require.ErrorIs(t, err, refused) }},
+		"tệp trạng thái không đọc được": {broken: true, check: func(t *testing.T, err error) { require.Error(t, err) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, id, st := sessionAgent(t, func(int, uplinkv1.AgentSession_ConnectServer) error { return nil })
+			sender := newUplinkSender(cfg, id, st)
+			defer sender.close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.stopped {
+				cancel()
+			}
+			if tc.broken {
+				require.NoError(t, st.Close())
+			}
+			calls := 0
+			err := announceReady(ctx, sender, func(DeliverReport) error { calls++; return tc.answer })
+			tc.check(t, err)
+			require.Equal(t, tc.calls, calls)
+		})
+	}
 }
 
 // Gateway đóng phiên lúc Agent không gửi gì, với lý do Agent không được nối
@@ -250,7 +287,9 @@ func TestHoldNoticesCloseWhileWaitingToResend(t *testing.T) {
 		closeSession()
 		clock.await(t, 50*time.Second) // Phần còn lại của 60 giây, không phải 5 giây của lần đóng.
 		clock.advance(50 * time.Second)
-		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 1, 2}, receive(t, batches))
+		// Status cũ đi một mình, rồi ngay sau đó một Status mới: mỗi lúc nhiều nhất một Status chờ Ack (LLD 9.4 mục 21.1).
+		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 1, 1}, receive(t, batches))
+		require.Equal(t, holdBatch{2, uplinkv1.Stream_STREAM_STATUS, 2, 1}, receive(t, batches))
 		stop()
 		require.NoError(t, receive(t, done))
 	})
@@ -293,7 +332,8 @@ func TestHoldReconnectsWhenStatusGetsNoReply(t *testing.T) {
 	clock.advance(replyTimeout)
 	clock.await(t, time.Second) // Bước đầu của lịch Q34.
 	clock.advance(time.Second)
-	require.Equal(t, holdBatch{2, status, 2, 2}, receive(t, batches), "gửi lại Status cũ kèm Status mới")
+	require.Equal(t, holdBatch{2, status, 2, 1}, receive(t, batches), "gửi nốt Status cũ")
+	require.Equal(t, holdBatch{2, status, 3, 1}, receive(t, batches), "rồi một Status mới")
 
 	stop()
 	require.NoError(t, receive(t, done))
@@ -405,6 +445,8 @@ func TestHoldReportsCommandsBeforeBacklog(t *testing.T) {
 	report()
 	stop, done := startHold(t, cfg, id, st)
 	require.Equal(t, holdBatch{1, results, 1, 1}, receive(t, batches), "có sẵn kết quả thì gửi trước")
+	// Hàng đợi dài hơn một lô: Status đi trước phần gửi bù (LLD 9.4 mục 21.1).
+	require.Equal(t, holdBatch{1, uplinkv1.Stream_STREAM_STATUS, 1, 1}, receive(t, batches))
 	require.Equal(t, holdBatch{1, telemetry, 1, 256}, receive(t, batches))
 
 	pace := 2560 * time.Millisecond // Nhịp của một lô 256 bản ghi.
@@ -549,9 +591,12 @@ func TestSessionCommandReportsThenHolds(t *testing.T) {
 	stdout, printed := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- Main(ctx, []string{cmdSession}, printed) }()
-	line, err := bufio.NewReader(stdout).ReadString('\n')
-	require.NoError(t, err)
-	require.Regexp(t, `^session agent_id=[0-9a-f-]{36} acked=3 acked_seq=3\n$`, line)
+	lines := bufio.NewReader(stdout)
+	for _, want := range []string{`^program version=1\.0\.0 slot=a trial=false\n$`, `^session agent_id=[0-9a-f-]{36} acked=3 acked_seq=3\n$`} {
+		line, err := lines.ReadString('\n')
+		require.NoError(t, err)
+		require.Regexp(t, want, line)
+	}
 	require.Empty(t, done, "in xong vẫn giữ phiên")
 
 	stop()

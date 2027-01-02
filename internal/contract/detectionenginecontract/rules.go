@@ -43,6 +43,13 @@ const (
 	// MaxRuleBody: trần byte của thân yêu cầu ghi luật. Truy vấn 8.192 ký tự và mô tả
 	// 2.000 ký tự tiếng Việt, dạng JSON, còn cách trần này xa.
 	MaxRuleBody = 64 << 10
+	// RulesPageSize: số luật một trang của trang Luật, cũng là số lớn nhất ListRules nhận ở page_size (06.16 mục
+	// 24.2). API Gateway luôn hỏi đúng con số này.
+	RulesPageSize = 100
+	// MaxRuleNameFilter: số ký tự nhiều nhất của ô tìm theo tên.
+	MaxRuleNameFilter = 200
+	// MaxRulePageToken: trần byte của page_token. Token chứa tên của luật cuối trang, nên dài nhất chừng 2 KiB.
+	MaxRulePageToken = 4 << 10
 
 	// Domain: domain của ErrorInfo trong lỗi Detection engine trả API Gateway.
 	Domain = "detection-engine.edr"

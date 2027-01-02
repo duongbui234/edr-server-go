@@ -40,7 +40,7 @@ make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase
 make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) và nhận cảnh báo Phase 3 trong project Compose tạm
 make lab-siem    # đo độ trễ tới SIEM, rồi SIEM hỏng rồi chạy lại không sót dòng nào: 10.000 cảnh báo tồn, giết bộ nhận và Integration Service, trong project Compose tạm
 make lab-ioc     # một nguồn TAXII 20.000 IoC có hiệu lực trong 5 phút, bản kéo mất hơn một nửa phải chờ xác nhận, khôi phục ba database rồi nguồn tự kéo lại, trong project Compose tạm
-make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check
+make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check; EDR_LOAD_TESTS=download để đo lúc cả nhóm tải gói
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
 
@@ -55,7 +55,7 @@ scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enr
 scripts/compose.sh run --rm agent-sim enroll                                          # chạy lại: "reused agent_id=…"
 scripts/compose.sh run --rm agent-sim kt05                                            # KT-05: gửi ba lần đăng nhập sai, nhận Ack; bị tắt giữa chừng thì lần sau gửi tiếp
 scripts/compose.sh run --rm agent-sim certutil                                        # Word → cmd → ba lần certutil -urlcache: một cảnh báo số lần 3, mở được cây tiến trình
-scripts/compose.sh run --rm agent-sim fetch-package                                   # tải gói lab qua GET /pkg/…, có Range
+scripts/compose.sh run --rm -e EDR_AGENT_SIM_PACKAGE_VERSION=<phiên bản> agent-sim fetch-package   # tải một gói trong kho qua GET /pkg/…, kiểm chữ ký số và mã băm; đứt thì tải tiếp
 ```
 
 Tệp trạng thái của agent giả lập (khoá, chứng chỉ, `agent_id`, `queue_epoch`, bản ghi chưa nhận `Ack`) nằm trong volume `agent-sim-data` và còn nguyên khi tiến trình bị tắt hay bị giết giữa chừng. Xoá volume đó là cài mới: phải có token để Enroll lại, ra `agent_id` mới, số thứ tự bắt đầu lại từ 1.

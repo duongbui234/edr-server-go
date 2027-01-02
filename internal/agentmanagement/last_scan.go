@@ -183,6 +183,9 @@ func (s *scanRecords) store(ctx context.Context, batch scanBatch) (skipped []str
 			return nil, err
 		}
 	}
+	if err := saveTrialFiles(ctx, tx, batch.agentID, batch.receivedAt, writer.quarantined); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit lô quét: %w", err)
 	}

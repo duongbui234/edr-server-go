@@ -101,9 +101,9 @@ jobs:
           go-version-file: go.mod
       - run: make lint
 
-  # "make test" chia ra năm máy: bốn phần của gói test/integration (gói này
-  # chiếm gần hết thời gian) và mọi gói còn lại. scripts/test-shard.sh bảo đảm
-  # mỗi test nằm trong đúng một phần.
+  # "make test" chia ra tám máy: bốn phần của gói test/integration, ba gói con
+  # nặng của nó và mọi gói còn lại. scripts/test-shard.sh bảo đảm mỗi test nằm
+  # trong đúng một phần, và đỏ nếu dòng "shard" dưới đây thiếu một gói nặng.
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -112,7 +112,7 @@ jobs:
       # Một phần đỏ thì các phần khác vẫn chạy hết, để thấy đủ lỗi trong một lượt.
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4, rest]
+        shard: [1/4, 2/4, 3/4, 4/4, detectionengine, integrationservice, updateservice, rest]
     # go test tự dừng ở 30 phút (scripts/test-shard.sh, kèm stack goroutine); hạn
     # job chừa thêm cho setup-go và kéo image của testcontainers.
     timeout-minutes: 40

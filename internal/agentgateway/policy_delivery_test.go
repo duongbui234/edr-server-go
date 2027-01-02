@@ -60,14 +60,20 @@ func (a *agentConn) report(t *testing.T, seq uint32, detail string) {
 // throttledReports đọc số báo cáo policy bị bỏ vì quá trần từ registry của Gateway.
 func (h *harness) throttledReports(t *testing.T) float64 {
 	t.Helper()
+	return h.counter(t, "edr_agent_gateway_policy_report_throttled_total")
+}
+
+// counter đọc bộ đếm không nhãn name từ registry của Gateway.
+func (h *harness) counter(t *testing.T, name string) float64 {
+	t.Helper()
 	families, err := h.metrics.Gather()
 	require.NoError(t, err)
 	for _, family := range families {
-		if family.GetName() == "edr_agent_gateway_policy_report_throttled_total" {
+		if family.GetName() == name {
 			return family.GetMetric()[0].GetCounter().GetValue()
 		}
 	}
-	t.Fatal("thiếu số đo báo cáo bị chặn")
+	t.Fatalf("thiếu số đo %s", name)
 	return 0
 }
 

@@ -25,7 +25,7 @@ import (
 // server chưa đẩy gì thêm. Mọi câu ghi agent_policy đều chạy khi đang giữ khoá dòng agent, nên không chen nhau.
 
 // policyOutdated là định nghĩa duy nhất của "mục cần gửi" (LLD 9.3 mục 19, LLD 9.4 mục 4.3), xét trên từng dòng của
-// policyTargets: Agent có khai hỗ trợ, server có nội dung để gửi, và bản đang dùng khác policy đích. OpenSession,
+// sendTargets: Agent có khai hỗ trợ, server có nội dung để gửi, và bản đang dùng khác policy đích. OpenSession,
 // CheckSessions và FetchPolicy cùng dùng nó; lệch nhau thì Gateway hoặc bỏ sót policy, hoặc hỏi mãi mà không nhận được
 // gì. Nhóm vượt trần vẫn được gửi bản cũ đang giữ, để Máy vừa chuyển vào có policy mà dùng.
 const policyOutdated = `ap.supported AND pt.digest IS NOT NULL AND ap.applied_digest IS DISTINCT FROM pt.digest`
@@ -37,6 +37,8 @@ var policySectionNames = map[uplink.PolicySection]string{
 	uplink.PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS: contract.PolicySectionScanExclusions,
 	uplink.PolicySection_POLICY_SECTION_APP_BLOCKS:      contract.PolicySectionAppBlocks,
 	uplink.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS: contract.PolicySectionFileExceptions,
+	uplink.PolicySection_POLICY_SECTION_AGENT_VERSION:   contract.PolicySectionAgentVersion,
+	uplink.PolicySection_POLICY_SECTION_CONTENT:         contract.PolicySectionContent,
 }
 
 // policyStatus là tình trạng một mục do Agent báo, đã làm sạch nên ghi thẳng được vào agent_policy.
@@ -132,8 +134,13 @@ func openPolicySections(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, sect
 		agentID, names); err != nil {
 		return false, fmt.Errorf("bỏ các mục policy Agent thôi khai: %w", err)
 	}
+	if !slices.Contains(names, contract.PolicySectionContent) {
+		if err := markContentUnsupported(ctx, tx, agentID); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM agent a`+policyTargets+`
+		SELECT EXISTS (SELECT 1 FROM agent a`+sendTargets+`
 		               WHERE a.agent_id = $1 AND `+policyOutdated+`)`, agentID).Scan(&waiting); err != nil {
 		return false, fmt.Errorf("tìm policy cần gửi: %w", err)
 	}
@@ -193,7 +200,7 @@ func takePolicy(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) ([]*uplink.P
 	rows, err := tx.QueryContext(ctx, `
 		WITH due AS (
 			SELECT pt.section, pt.digest, COALESCE(pt.content, c.content) AS content -- Khoá ngoại giữ nội dung của mọi danh sách đang trỏ tới.
-			FROM agent a`+policyTargets+`
+			FROM agent a`+sendTargets+`
 			LEFT JOIN agent_policy_content c ON c.digest = pt.digest
 			WHERE a.agent_id = $1 AND `+policyOutdated+`)
 		UPDATE agent_policy p SET applied_digest = NULL, failed_digest = NULL, failure = NULL, detail = NULL

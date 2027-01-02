@@ -76,7 +76,21 @@ type policySection struct {
 	// prepare kiểm và giải mã nội dung, không ghi gì. Trả hàm ghi phần riêng của mục trong giao dịch
 	// lưu nội dung; lỗi thì mục báo INVALID_CONTENT.
 	prepare func(content []byte) (save func(context.Context, *sql.Tx) error, err error)
+
+	// Ba trường sau dành cho mục giữ nội dung ở nơi khác thay cho tệp SQLite (phiên bản Agent, 06.21 mục 8.1). Có store thì
+	// không dùng prepare.
+
+	// store kiểm rồi ghi nội dung; beforeCommit chạy khi đã kiểm mà chưa ghi, lỗi của nó bỏ lần ghi. Trả lỗi bọc
+	// errInvalidContent khi nội dung sai khuôn; lỗi khác báo STORAGE.
+	store func(ctx context.Context, content []byte, beforeCommit func() error) error
+	// digest trả chuỗi băm của nội dung đang dùng; nil khi chưa có.
+	digest func() []byte
+	// reported được gọi khi báo cáo nói mục này đã áp xong đã giao cho kết nối.
+	reported func()
 }
+
+// errInvalidContent: policySection.store không đọc được nội dung server gửi.
+var errInvalidContent = errors.New("nội dung policy sai khuôn")
 
 // policyAgent nhận policy cho một máy giả lập. Sống qua nhiều phiên: mỗi phiên có một goroutine gọi
 // handle, và hai phiên không bao giờ chồng nhau (Session.Close chờ goroutine đó).
@@ -115,7 +129,27 @@ func newPolicyAgent(cfg Config, st *State, at *machineTime, changed func()) *pol
 		p.sections[uplinkv1.PolicySection_POLICY_SECTION_APP_BLOCKS] = policySection{prepare: prepareFileSection(parseBlocks)}
 		p.sections[uplinkv1.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS] = policySection{prepare: prepareFileSection(parseExceptions)}
 	}
+	if cfg.upgrader != nil { // Agent không biết tự nâng cấp thì không khai mục này, và server ghi "Agent chưa hỗ trợ".
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_AGENT_VERSION] = cfg.upgrader.section()
+	}
+	if cfg.content != nil { // Như trên, với bộ nhận diện.
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_CONTENT] = cfg.content.section()
+	}
 	return p
+}
+
+// digests đọc chuỗi băm của mọi mục đang dùng, từ tệp trạng thái và từ các mục tự giữ nội dung. Trả lỗi khi đọc tệp lỗi.
+func (p *policyAgent) digests(ctx context.Context) (map[uplinkv1.PolicySection][]byte, error) {
+	using, err := p.st.policyDigests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for section, handling := range p.sections {
+		if handling.digest != nil {
+			using[section] = handling.digest()
+		}
+	}
+	return using, nil
 }
 
 // prepareSchedule là policySection.prepare của lịch quét: ghi kèm kỳ gần nhất đã qua là đã xử lý, nên
@@ -134,7 +168,7 @@ func (p *policyAgent) prepareSchedule(content []byte) (func(context.Context, *sq
 // statuses trả tình trạng mọi mục Agent hỗ trợ, cho Hello và PolicyReport. Chuỗi băm đọc từ đĩa, nên
 // nói đúng bản sẽ dùng sau khi khởi động lại. Trả lỗi khi đọc tệp lỗi.
 func (p *policyAgent) statuses(ctx context.Context) ([]*uplinkv1.PolicySectionStatus, error) {
-	applied, err := p.st.policyDigests(ctx)
+	applied, err := p.digests(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +211,11 @@ func (p *policyAgent) handle(ctx context.Context, update *uplinkv1.PolicyUpdate,
 		})
 	}
 	reported := p.report(ctx, update.GetUpdateSeq(), send)
+	for _, event := range events {
+		if told := p.sections[event.Section].reported; told != nil && reported && event.Result != policyFailed {
+			told()
+		}
+	}
 	if p.support.OnPolicy == nil {
 		return
 	}
@@ -201,12 +240,16 @@ func (p *policyAgent) apply(ctx context.Context, content *uplinkv1.PolicySection
 	if sum := sha256.Sum256(content.GetContent()); !bytes.Equal(sum[:], content.GetDigest()) {
 		return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_INVALID_CONTENT, errors.New("chuỗi băm không khớp nội dung")
 	}
-	save, err := p.sections[content.GetSection()].prepare(content.GetContent())
-	if err != nil {
-		return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_INVALID_CONTENT, err
+	section := p.sections[content.GetSection()]
+	var save func(context.Context, *sql.Tx) error
+	if section.store == nil {
+		var err error
+		if save, err = section.prepare(content.GetContent()); err != nil {
+			return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_INVALID_CONTENT, err
+		}
 	}
 	p.step(PolicyChecked)
-	using, err := p.st.policyDigests(ctx)
+	using, err := p.digests(ctx)
 	if err != nil {
 		return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_STORAGE, err
 	}
@@ -215,7 +258,7 @@ func (p *policyAgent) apply(ctx context.Context, content *uplinkv1.PolicySection
 		return policyUnchanged, uplinkv1.PolicyFailure_POLICY_FAILURE_UNSPECIFIED, nil
 	}
 	played := uplinkv1.PolicyFailure_POLICY_FAILURE_UNSPECIFIED // Lý do của vai lỗi, nếu Agent đang đóng vai.
-	err = p.st.savePolicySection(ctx, content, save, func() error {
+	beforeCommit := func() error {
 		p.step(PolicyWritten)
 		if p.support.Fail != nil {
 			played = p.support.Fail(content.GetSection())
@@ -224,10 +267,17 @@ func (p *policyAgent) apply(ctx context.Context, content *uplinkv1.PolicySection
 			return fmt.Errorf("máy giả lập đóng vai lỗi %s", played)
 		}
 		return nil
-	})
+	}
+	if section.store != nil {
+		err = section.store(ctx, content.GetContent(), beforeCommit)
+	} else {
+		err = p.st.savePolicySection(ctx, content, save, beforeCommit)
+	}
 	switch {
 	case played != uplinkv1.PolicyFailure_POLICY_FAILURE_UNSPECIFIED:
 		return policyFailed, played, err
+	case errors.Is(err, errInvalidContent):
+		return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_INVALID_CONTENT, err
 	case err != nil:
 		return policyFailed, uplinkv1.PolicyFailure_POLICY_FAILURE_STORAGE, err
 	}

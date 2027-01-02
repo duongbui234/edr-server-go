@@ -17,14 +17,16 @@ import (
 // từ đây cho hồ sơ Máy và chặng Agent của tình trạng thu thập (LLD 9.1 mục
 // 5.2).
 //
-// Số đo chụp trước khi xếp Status, nên không tính chính Status này (Status
-// cũ chưa Ack thì vẫn tính). Gửi cả Status cũ còn trong hàng đợi trước, theo
-// thứ tự số, vì mỗi luồng chỉ một lô chờ Ack.
+// Status cũ còn chờ Ack (lần trước mất mạng) được gửi nốt trước, rồi mới lập cái
+// mới: mỗi lúc nhiều nhất một Status chưa được Ack, và cái mới mang trạng thái
+// lúc này (LLD 9.4 mục 21.1). Số đo chụp trước khi xếp Status, nên không tính
+// chính Status này.
 //
 // Tham số:
 //   - ctx: huỷ thì dừng; Status chưa Ack vẫn ở hàng đợi cho lần sau.
 //
-// Trả mốc luồng STATUS sau khi gửi. Lỗi: *StreamStoppedError khi luồng STATUS
+// Trả mốc luồng STATUS sau khi gửi; 0 khi Gateway của phiên này không nhận
+// Status và luồng đang được giữ tới phiên sau. Lỗi: *StreamStoppedError khi luồng STATUS
 // đã dừng để đối soát từ trước (không xếp Status nào); *RecordTooLargeError hoặc
 // *QueueFullError khi không xếp được Status (Status không bao giờ lớn tới
 // vậy, nhưng hàng đợi chỉ còn cảnh báo tại máy thì có thể đầy); lỗi như
@@ -35,9 +37,22 @@ func (s *Session) ReportStatus(ctx context.Context) (int64, error) {
 	if err := s.st.checkRunning(ctx, uplinkv1.Stream_STREAM_STATUS); err != nil {
 		return 0, err
 	}
+	if s.held[uplinkv1.Stream_STREAM_STATUS] {
+		return 0, nil // Bản đang chạy thử gặp Gateway không nhận Status: cũng không xếp thêm.
+	}
+	old, err := s.flushStream(ctx, uplinkv1.Stream_STREAM_STATUS, uplinkcontract.StatusPayloadV1)
+	if err != nil {
+		return old.AckedSeq, err
+	}
+	if s.held[uplinkv1.Stream_STREAM_STATUS] {
+		return 0, nil // Lần gửi nốt vừa rồi mới phát hiện Gateway không nhận Status.
+	}
 	status, err := s.st.statusSnapshot(ctx, s.hostname)
 	if err != nil {
 		return 0, err
+	}
+	if s.content != nil {
+		status.Content = s.content.status()
 	}
 	item, err := proto.Marshal(status)
 	if err != nil {
@@ -47,6 +62,9 @@ func (s *Session) ReportStatus(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	res, err := s.flushStream(ctx, uplinkv1.Stream_STREAM_STATUS, uplinkcontract.StatusPayloadV1)
+	if err == nil && s.content != nil && !s.held[uplinkv1.Stream_STREAM_STATUS] { // Luồng bị giữ thì server chưa nhận gì.
+		s.content.acked(ctx, status.Content) // Mọi Status đã được Ack, gồm chính Status này.
+	}
 	return res.AckedSeq, err
 }
 
@@ -59,7 +77,8 @@ var rejectReasons = map[RecordRejectReason]uplinkv1.StatusRejectReason{
 
 // statusSnapshot đọc tệp trạng thái thành một StatusV1: tên Máy, số bản ghi
 // và byte payload chưa Ack của mọi luồng, tuổi bản ghi chờ lâu nhất theo
-// đồng hồ của State, và bộ đếm bản ghi bị từ chối trước khi cấp số.
+// đồng hồ của State, bộ đếm bản ghi bị từ chối trước khi cấp số, và lớp bảo
+// vệ (protectionStatus).
 //
 // Tuổi lấy từ giờ xếp hàng ghi trong tệp (cột enqueued_at_ms). EDR Agent
 // thật dùng đồng hồ đơn điệu của máy; simulator dùng đồng hồ của State vì
@@ -119,7 +138,12 @@ func (s *State) statusSnapshot(ctx context.Context, hostname string) (*uplinkv1.
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("đọc bộ đếm bản ghi bị từ chối: %w", err)
 	}
-	return &uplinkv1.StatusV1{Hostname: proto.String(hostname), Queue: queue}, nil
+	protection, err := s.protectionStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Protection nil (Agent bản cũ hay vừa thức dậy) thì trường vắng mặt trong Status.
+	return &uplinkv1.StatusV1{Hostname: proto.String(hostname), Queue: queue, Protection: protection}, nil
 }
 
 // isStatusStopped cho biết err là lỗi làm luồng STATUS dừng để đối soát:

@@ -60,6 +60,24 @@
 
 **Thay đổi 29/12/2026** Theo vòng hỏi Phase 6 (người dùng, 29/12/2026, Q9, Q16, Q19 Phase 6). (1) Không có `PackageNotice`: phiên bản Agent đích và bộ nhận diện cần có là hai mục mới của `PolicyUpdate` ([ADR 0019](../adr/0019-ban-cap-nhat-di-qua-duong-policy.md)). (2) Gateway giới hạn số lượt tải gói cùng lúc. (3) Agent báo thêm tình trạng lớp bảo vệ. Sửa theo: việc mở 6 và 11. Chưa sửa theo: khối protobuf và chú thích `reserved 13 to 19`, viết ở LLD của Phase 6.
 
+**Thay đổi 30/12/2026** Theo [06.20](20-update-service.md) (tự duyệt, 30/12/2026). (1) Thêm đường tải bộ nhận diện `/pkg/content/…` và tệp `package.manifest`. (2) Chốt đường dẫn, mã trả và cách tải tiếp; không dùng `ETag`. Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", việc mở 11. Chưa sửa theo: con số giới hạn lượt tải cùng lúc, viết ở LLD nâng cấp Agent.
+
+**Thay đổi 30/12/2026** Theo [06.21](21-nang-cap-agent.md) (tự duyệt, 30/12/2026; ticket 08 của Phase 6); chưa có mã. (1) Gateway cho tối đa 32 lượt tải cùng lúc; dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", việc mở 11. (2) Thêm `UpgradeReport`, `UpgradeAck`, `Hello.upgrade`, `HelloResult.accepts_upgrade_report` và mục policy `POLICY_SECTION_AGENT_VERSION`. Chưa sửa theo: các khối Protobuf, sửa cùng mã của ticket 09 và 10 của Phase 6.
+
+**Thay đổi 30/12/2026** Theo [06.20](20-update-service.md) (tự duyệt, 30/12/2026, khi làm ticket 37). (1) `If-Range` mang giờ phát hành đã ký thay cho `Last-Modified` mà Agent tự lưu; hai giá trị này bằng nhau với mọi tệp của kho. (2) Phiên bản trong URL phải viết đúng dạng ba số. Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói". Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 09 của Phase 6, không đổi quyết định nào. `POLICY_SECTION_AGENT_VERSION = 5` và `AgentVersionV1` đã vào khối proto lab theo [06.21 mục 12.1](21-nang-cap-agent.md#121-với-agent-uplinkproto). Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: `UpgradeReport`, `UpgradeAck`, `Hello.upgrade` và `HelloResult.accepts_upgrade_report`, ở ticket 10 của Phase 6.
+
+**Thay đổi 30/12/2026** Ticket 10 của Phase 6, không đổi quyết định nào. `UpgradeReport`, `UpgradeAck`, `UpgradeStatus`, `Hello.upgrade` và `HelloResult.accepts_upgrade_report` đã vào khối proto lab theo [06.21 mục 12.1](21-nang-cap-agent.md#121-với-agent-uplinkproto); dải `reserved` của `AgentFrame` và `GatewayFrame` thu lại tương ứng. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên và của dòng ticket 08. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Theo [06.20 mục 25.1](20-update-service.md#251-với-agent-uplinkproto) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. (1) Agent phải gửi `Status` mỗi phút; trước đây chỉ `agent-sim` tự làm vậy. (2) `Hello.content_version` không dùng; bản bộ nhận diện đang chạy nằm trong `Status`. Sửa theo: đoạn "Nhịp `Status`" ở mục "Protobuf: trạng thái kết nối Agent". (3) Thêm `ContentLoadRequest`, `ContentLoadAnswer`, `ContentStatus`, `HelloResult.accepts_content_load` và mục policy `POLICY_SECTION_CONTENT`. Chưa sửa theo: khối "Protobuf tối thiểu cho lab", gồm chú thích của `content_version`, sửa cùng mã của ticket 16.
+
+**Thay đổi 30/12/2026** Theo [LLD 9.4 mục 21.1](09-04-ket-qua-bao-ve-tai-may.md#211-với-agent-uplinkproto) (tự duyệt, 30/12/2026; ticket 15 của Phase 6); chưa có mã. (1) Thứ tự gửi `Status` so với telemetry, số `Status` chưa được Ack, và `Status` lúc Agent dừng hay Máy ngủ. Sửa theo: đoạn "Nhịp `Status`". (2) `Status` mang thêm tình trạng lớp bảo vệ. Chưa sửa theo: khối "Protobuf tối thiểu cho lab", sửa cùng mã của ticket 20.
+
+**Thay đổi 30/12/2026** Ticket 16 của Phase 6, không đổi quyết định nào. `ContentTargetV1`, `ContentWithdrawal`, `ContentStatus`, `ContentLoadRequest`, `ContentLoadAnswer`, `ContentFailure`, `HelloResult.accepts_content_load`, `StatusV1.content` và `POLICY_SECTION_CONTENT` đã vào khối proto lab theo [06.20 mục 25.1](20-update-service.md#251-với-agent-uplinkproto); hai dải `reserved` thu lại tương ứng, và chú thích của `content_version` nói trường này không dùng. Dòng này giải quyết phần "Chưa sửa theo" của dòng theo 06.20 mục 25.1 ở trên. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/edr/lab/uplink/v1/uplink.proto`, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
+
+**Thay đổi 30/12/2026** Ticket 20 của Phase 6, không đổi quyết định nào. `agent-sim` báo tình trạng lớp bảo vệ và làm ba luật ở đoạn "Nhịp `Status`"; luật "gửi `Status` trước" áp khi telemetry đang chờ dài hơn một lô, vì một lô đi ngay trong một lượt. Sửa theo: khối "Protobuf tối thiểu cho lab", `lab/mtls/uplink.proto`. Giải quyết phần "Chưa sửa theo" của dòng ticket 15 ở trên. Chưa sửa theo: không.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -157,7 +175,7 @@ message Hello {
   // Không dùng (LLD 9.3 Đ11): phiên bản policy là SHA-256 của nội dung, ở policy_sections.
   // Agent để trống, server không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   repeated PolicySectionVersion policy_versions = 5;
-  // Phiên bản gói nội dung (chữ ký, luật) đang dùng.
+  // Không dùng: Agent để trống, server không đọc. Bộ nhận diện đang chạy nằm ở StatusV1.content, vì nó đổi giữa phiên.
   string content_version = 6;
   // Mốc agent thấy lần cuối cho từng luồng. Server đối chiếu với mốc của mình
   // để phát hiện mốc server lùi (06.1 mục "Mở phiên và đối chiếu mốc").
@@ -176,6 +194,8 @@ message Hello {
   // Phiên bản mã gỡ cao nhất Agent biết kiểm, 0 hoặc vắng là chưa biết (LLD 9.7 mục 8.1). Khai từ 1 thì Agent cũng nhận
   // được bí mật mã gỡ mới giữa phiên và tin UninstallSecretSession trong GatewayFrame.
   uint32 uninstall_code_version = 12;
+  // Lần nâng cấp gần nhất chưa kết thúc tốt đẹp mà Agent còn nhớ; vắng là không có (06.21 mục 7.3).
+  UpgradeStatus upgrade = 13;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -194,6 +214,10 @@ message HelloResult {
   // Gateway này nhận UninstallEvent trên luồng SCAN và trả lời mọi báo cáo về bí mật mã gỡ. Vắng thì Agent gỡ mà không
   // báo (LLD 9.7 mục 8.1).
   bool accepts_uninstall_event = 6;
+  // Server trả lời được UpgradeReport trong phiên này. Vắng thì Agent không gửi và không bắt đầu nâng cấp (06.21 mục 7.1).
+  bool accepts_upgrade_report = 7;
+  // Server trả lời được ContentLoadRequest trong phiên này. Vắng thì Agent không gửi và giữ nguyên bộ nhận diện đang dùng.
+  bool accepts_content_load = 8;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -369,9 +393,13 @@ message AgentFrame {
     UninstallSecretReport uninstall_secret_report = 5;
     // Trả lời một PolicyUpdate, chỉ trên chính stream đã nhận nó.
     PolicyReport policy_report = 10;
+    // Hỏi hoặc báo về việc nâng cấp. Chỉ gửi khi HelloResult.accepts_upgrade_report.
+    UpgradeReport upgrade_report = 11;
+    // Xin nạp một bộ nhận diện đã tải đủ. Chỉ gửi khi HelloResult.accepts_content_load.
+    ContentLoadRequest content_load_request = 12;
   }
-  // 11–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
-  reserved 11 to 19;
+  // 13–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 13 to 19;
 }
 
 // Frame từ Gateway xuống agent trong Connect.
@@ -395,10 +423,13 @@ message GatewayFrame {
     // Trạng thái bí mật mã gỡ sau một báo cáo của Agent hoặc sau khi hỏi lại. Chỉ gửi cho phiên khai
     // uninstall_code_version từ 1: Agent bản cũ gặp frame này thì ngừng gửi (LLD 9.7 mục 6.2).
     UninstallSecretSession uninstall_secret_session = 12;
+    // Trả lời một UpgradeReport của chính stream này.
+    UpgradeAck upgrade_ack = 13;
+    // Trả lời một ContentLoadRequest của chính stream này.
+    ContentLoadAnswer content_load_answer = 14;
   }
-  // 13–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
-  // (PackageNotice, thông báo thu hồi).
-  reserved 13 to 19;
+  // 15–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 15 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -657,6 +688,53 @@ message StatusV1 {
   optional string hostname = 1;
   // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
   StatusQueueV1 queue = 2;
+  // Lớp bảo vệ của Máy lúc lập Status (LLD 9.4 mục 21.1). Vắng: Agent bản cũ,
+  // hoặc vừa khởi động nên chưa biết; server hiện "Chưa biết" nhưng vẫn nhớ
+  // trạng thái và bộ đếm trước đó.
+  ProtectionStatus protection = 3;
+  // Bộ nhận diện đang chạy và lần nạp lỗi gần nhất. Vắng hẳn: Agent bản cũ, server hiện "Chưa biết".
+  ContentStatus content = 4;
+}
+
+// Lớp bảo vệ: công cụ quét khi có tệp mới, và phần chặn tệp độc.
+enum ProtectionState {
+  // Không hợp lệ: server coi như không khai.
+  PROTECTION_STATE_UNSPECIFIED = 0;
+  // Đang chạy: cả hai phần cùng chạy.
+  PROTECTION_STATE_ON = 1;
+  // Có người tắt.
+  PROTECTION_STATE_OFF = 2;
+  // Không ai tắt mà không chạy được.
+  PROTECTION_STATE_ERROR = 3;
+}
+
+// Vì sao lớp bảo vệ không chạy.
+enum ProtectionReason {
+  // Đang chạy, hoặc không rõ.
+  PROTECTION_REASON_UNSPECIFIED = 0;
+  // Tắt trong phần cài đặt của Agent hoặc của Windows.
+  PROTECTION_REASON_TURNED_OFF = 1;
+  // Dịch vụ quét bị dừng.
+  PROTECTION_REASON_SERVICE_STOPPED = 2;
+  // Công cụ quét báo lỗi.
+  PROTECTION_REASON_ENGINE = 3;
+  // Chưa có bộ nhận diện nào dùng được.
+  PROTECTION_REASON_NO_CONTENT = 4;
+  // Driver không nạp được hoặc bị gỡ.
+  PROTECTION_REASON_DRIVER = 5;
+}
+
+// Đi kèm mỗi Status, và Agent gửi ngay một Status khi trạng thái đổi. Lúc
+// Windows đang tắt hay sắp ngủ, hoặc Agent đang dừng, thì giữ trạng thái trước
+// đó, nhiều nhất 5 phút (Đ22).
+message ProtectionStatus {
+  // Đang bật, bị tắt hay lỗi.
+  ProtectionState state = 1;
+  // Chỉ có khi không bật; đang bật mà vẫn gửi thì server bỏ qua.
+  ProtectionReason reason = 2;
+  // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Là bytes
+  // chứ không phải string để byte sai không làm hỏng cả Status.
+  bytes detail = 3;
 }
 
 // Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
@@ -787,6 +865,8 @@ enum PolicySection {
   POLICY_SECTION_SCAN_EXCLUSIONS = 2; // Loại trừ quét, nội dung là ScanExclusionsV1.
   POLICY_SECTION_APP_BLOCKS = 3; // Chặn ứng dụng, nội dung là AppBlocksV1.
   POLICY_SECTION_FILE_EXCEPTIONS = 4; // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
+  POLICY_SECTION_AGENT_VERSION = 5; // Phiên bản Agent đích, nội dung là AgentVersionV1.
+  POLICY_SECTION_CONTENT = 6; // Bộ nhận diện phải dùng, nội dung là ContentTargetV1.
 }
 
 // Vì sao Agent không áp được một mục.
@@ -862,6 +942,109 @@ message AppBlocksV1 {
 message FileExceptionsV1 {
   repeated bytes sha256 = 1; // 32 byte, tăng dần, không trùng.
 }
+
+// Nội dung của POLICY_SECTION_AGENT_VERSION. Rỗng cả nội dung là nhóm chưa từng có quyết định nào.
+message AgentVersionV1 {
+  string version = 1; // Phiên bản phải chạy, ba số "1.1.0". Rỗng là không có việc gì; khi đó chỉ có decided_at_unix_ms.
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte: băm phần manifest bên trong package.manifest, không băm cả tệp.
+  uint32 jitter_seconds = 3; // Agent chọn giờ bắt đầu ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+  int64 decided_at_unix_ms = 4; // Lúc nhóm có đích này hoặc bỏ đích, giờ server. Agent nhớ giá trị lớn nhất từng thấy.
+  int64 downgrade_confirmed_at_unix_ms = 5; // Dấu xác nhận hạ về đúng version này; 0 là chưa ai xác nhận cho Agent này.
+  int64 retry_at_unix_ms = 6; // Lần Thử lại gần nhất của riêng Agent này; 0 là chưa có.
+}
+
+// Agent đang ở đâu trong một lần nâng cấp.
+enum UpgradeState {
+  UPGRADE_STATE_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua.
+  UPGRADE_STATE_WAITING = 1; // Vừa bỏ việc đang làm, chờ nội dung mới.
+  UPGRADE_STATE_DOWNLOADING = 2; // Xin tải, hoặc đang tải.
+  UPGRADE_STATE_RESTARTING = 3; // Đã kiểm xong gói, xin cài vào ngăn trống rồi khởi động lại.
+  UPGRADE_STATE_FAILED = 4; // Đã bỏ phiên bản này; failure nói vì sao.
+  UPGRADE_STATE_HELD = 5; // Đích thấp hơn bản đang chạy mà không có dấu xác nhận dùng được.
+}
+
+// Vì sao Agent bỏ một phiên bản. Lỗi mạng không nằm ở đây: Agent tự thử lại.
+enum UpgradeFailure {
+  UPGRADE_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  UPGRADE_FAILURE_PACKAGE_INVALID = 1; // Sai chữ ký số, sai mã băm hoặc không khớp manifest_sha256.
+  UPGRADE_FAILURE_STORAGE = 2; // Hết chỗ hoặc không ghi được đĩa.
+  UPGRADE_FAILURE_INSTALL = 3; // Không cài được vào ngăn trống.
+  UPGRADE_FAILURE_START = 4; // Bản mới không chạy tốt, đã quay về bản cũ.
+}
+
+// Một lần nâng cấp, như Agent thấy.
+message UpgradeStatus {
+  string version = 1; // Phiên bản đang nói tới, chép từ AgentVersionV1.
+  UpgradeState state = 2; // Đang ở bước nào.
+  UpgradeFailure failure = 3; // Chỉ có khi state là FAILED.
+  bytes detail = 4; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Kiểu bytes: một chuỗi sai UTF-8 làm Gateway không đọc được cả Hello, và Máy không mở phiên được nữa.
+  int64 retry_at_unix_ms = 5; // Chép từ AgentVersionV1 của lần này, để server nhận ra báo cáo cũ.
+}
+
+// Agent hỏi hoặc báo. Mỗi lúc chỉ có một tin chờ trả lời.
+message UpgradeReport {
+  uint32 seq = 1; // Agent đếm từ 1 trong mỗi stream.
+  UpgradeStatus status = 2; // Việc Agent muốn làm hoặc vừa làm.
+}
+
+// Server đã ghi báo cáo. Vắng tin này thì Agent coi như chưa được phép.
+message UpgradeAck {
+  uint32 seq = 1; // Chép từ UpgradeReport đang trả lời.
+  bool proceed = 2; // true: được làm bước vừa xin. Luôn false với WAITING, FAILED và HELD.
+}
+
+// Nội dung của POLICY_SECTION_CONTENT. version rỗng: không có bản nào để nạp; withdrawals thì vẫn phải chép vào sổ và làm theo.
+message ContentTargetV1 {
+  string version = 1; // Phiên bản phải dùng, ba số "1.2.0".
+  bytes manifest_sha256 = 2; // Mã nội dung của gói (06.20 mục 4.1), 32 byte.
+  int64 mark = 3; // Dấu của quyết định này (06.20 mục 23.1). Số lớn hơn là quyết định mới hơn. Không phải giờ để tính khoảng.
+  uint32 jitter_seconds = 4; // Agent chọn giờ bắt đầu tải ngẫu nhiên trong khoảng này; 0 là bắt đầu ngay.
+  repeated ContentWithdrawal withdrawals = 5; // Các lệnh rút còn hiệu lực, tối đa 16, mới nhất trước. Agent chép vào sổ và so mọi bản với chúng.
+}
+
+// Một lệnh rút, do một lần bấm Bỏ hoặc Quay lại sinh ra. Bản B mà Máy dùng theo dấu D là bị rút khi B cao hơn above_version và mark
+// lớn hơn D: không được chạy tiếp, không được tự về, không được nạp (06.20 mục 23.3).
+message ContentWithdrawal {
+  string above_version = 1; // Mọi bản cao hơn bản này; rỗng là mọi bản.
+  int64 mark = 2; // Dấu của lần bấm.
+}
+
+// Vì sao một bộ nhận diện không dùng được. Lỗi mạng không nằm ở đây: Agent tự tải lại.
+enum ContentFailure {
+  CONTENT_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  CONTENT_FAILURE_PACKAGE_INVALID = 1; // Sai chữ ký số, sai mã băm hoặc không khớp manifest_sha256.
+  CONTENT_FAILURE_STORAGE = 2; // Hết chỗ hoặc không ghi được đĩa.
+  CONTENT_FAILURE_ENGINE = 3; // Công cụ quét từ chối tệp mẫu, hoặc nạp quá 10 phút chưa xong.
+  CONTENT_FAILURE_CRASH = 4; // Windows, Agent hay công cụ quét chết đột ngột ba lần vì gói này trước khi nó chạy yên đủ 8 giờ (06.20 mục 24.4). Tắt máy bình thường không tính.
+}
+
+// Bộ nhận diện của Máy, đi kèm mỗi Status. Mỗi lần gửi là cả trạng thái, nên mất một tin thì tin sau sửa lại.
+message ContentStatus {
+  string loaded_version = 1; // Bản đang chạy thật; rỗng là chưa có bản nào.
+  int64 acted_mark = 2; // Dấu của bản đang chạy: dấu lớn nhất trong nội dung lúc được phép nạp nó, hoặc lúc được giao lại đúng nó; 0 là chưa có.
+  string failed_version = 3; // Bản không dùng được gần nhất; rỗng khi không có. Được phép nạp một bản thì xoá. Chưa có Status nào mang lỗi này được Ack thì Agent chưa xin nạp gì thêm.
+  int64 failed_mark = 4; // ContentTargetV1.mark lúc đó, để server nhận ra lỗi của lần trước. Bản đã làm Máy chết mà được giao lại thì là mark mới, dù Agent không thử.
+  ContentFailure failure = 5; // Lý do.
+  bytes detail = 6; // Lời giải thích UTF-8, tối đa 1.000 ký tự; server làm sạch và cắt. Kiểu bytes: chuỗi sai UTF-8 không được làm hỏng cả Status.
+  uint32 quarantined = 7; // Số tệp Agent đã cách ly từ lúc nạp bản đang chạy. Sống qua khởi động lại; đổi bản hay đăng ký lại thì về 0.
+  int64 seen_mark = 8; // Dấu lớn nhất Agent từng nhận trong một nội dung, kể cả dấu của lệnh rút. Không bao giờ giảm. Server thấy nó lớn hơn mọi dấu đã cấp thì biết database vừa về bản cũ.
+  uint32 crashes = 9; // Số lần chết trong sổ của đúng loaded_version, đọc từ sổ lúc dựng Status. Về 0 khi bản đó đã tin được (06.20 mục 24.1), không về 0 khi nạp lại. Lớn hơn 0 thì Máy chưa ổn (mục 26.4).
+}
+
+// Agent đã tải đủ và kiểm xong, xin thay bản đang chạy. Mỗi lúc chỉ có một tin chờ trả lời.
+message ContentLoadRequest {
+  uint32 seq = 1; // Agent đếm từ 1 trong mỗi stream.
+  string version = 2; // Chép từ ContentTargetV1.
+  int64 mark = 3; // Chép từ ContentTargetV1.
+  bytes run_id = 4; // 16 byte ngẫu nhiên, giữ trong sổ. Đổi sau mọi lần chết ghi vào sổ, kể cả khi chỉ công cụ quét chết còn Agent vẫn chạy; tắt máy bình thường thì giữ nguyên. Server đếm số run_id đã xin mà không có kết quả.
+  bool no_usable = 5; // Agent không có bản đang chạy, hoặc bản đang chạy đã bị rút theo sổ. Bản trước có trên đĩa mà cũng bị rút hay hỏng thì vẫn là true: bản trước còn dùng được thì Agent đã về nó (dòng 4 của bảng ở 06.20 mục 24.2) chứ không xin. Chỉ khi đó gói từng làm Máy này chết mới được thử lại, 24 giờ một lần.
+}
+
+// Server đã ghi lần xin này. Vắng tin này thì Agent coi như chưa được phép.
+message ContentLoadAnswer {
+  uint32 seq = 1; // Chép từ ContentLoadRequest đang trả lời.
+  bool proceed = 2; // true: được nạp, trong 10 phút và chỉ trong lần chạy này.
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
@@ -887,6 +1070,16 @@ Agent Gateway ghi quan sát về phiên trên `agent.status`. Từ 2B, `Status` 
 `STREAM_STATUS` đi qua giữ chỗ, ghi bus và xác nhận như lô sự kiện. Gateway xuất từng `Status` lên `agent.status` theo thứ tự, mang Agent, bản cài, phiên, epoch và số gốc. Không bọc `RawUplinkBatch`. Agent Management áp `Status` khi bản cài trong tin vẫn là bản cài hiện hành của Agent và epoch của tin chưa nghỉ. Không đòi phiên gửi tin còn hiệu lực lúc đọc, vì Gateway đã kiểm phiên khi giữ chỗ và commit, còn consumer có thể đọc chậm sau khi Agent đã nối phiên mới (Q19). Bỏ số đã áp dụng hoặc cũ hơn trong cùng epoch. Tin của epoch đã nghỉ bị bỏ qua vì Agent sẽ gửi `Status` mới trên hàng đợi hiện hành. `Status` không đặt phiên online. Tin quan sát phiên Phase 1 vẫn dùng đường phát riêng, không dời mốc uplink.
 
 **`Status` trong lab (ticket 16, đề xuất của người viết, chưa chốt).** Payload `STREAM_STATUS` v1 là `StatusBatchV1`. Gateway ghi `AgentStatus` bằng producer acks=all như lô sự kiện rồi mới xác nhận. `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu theo đồng hồ của nó, để consumer đọc chậm không làm số đo cũ trông như mới. Gateway chưa có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; Agent bỏ `Status` mà vẫn gửi sự kiện. Agent Management lưu `Status` mới nhất của mỗi bản cài cùng giờ nhận (bảng `agent_status_report`) và đổi tên Máy khi tin có trường tên. Tin bị bỏ vì lỗi phân loại, protobuf hay key được đếm ở `edr_agent_management_invalid_status_records_total` theo mã lỗi; log ghi topic, partition và offset.
+
+**Nhịp `Status` (Phase 6).** **Đã chốt** (tự duyệt, 30/12/2026, [06.20 mục 25.1](20-update-service.md#251-với-agent-uplinkproto)): Agent gửi `Status` **mỗi phút một lần**, và gửi ngay khi trạng thái đổi. Quá 5 phút không có tin thì server coi Máy đó là chưa ổn, và nhiều Máy thử như vậy thì bản bộ nhận diện đang thử không tự ra được; vì vậy gửi thưa hơn là sai hợp đồng, không chỉ là báo chậm. Mỗi tin mang cả trạng thái, nên mất một tin hay gửi trùng đều vô hại.
+
+Ba luật nữa, từ [LLD 9.4 mục 21.1](09-04-ket-qua-bao-ve-tai-may.md#211-với-agent-uplinkproto) (tự duyệt, 30/12/2026):
+
+- `Status` không xếp sau telemetry. Nối lại với hàng đợi đầy thì gửi `Status` trước, rồi cứ mỗi phút chen một cái vào giữa các lô sự kiện.
+- Mỗi lúc nhiều nhất một `Status` chưa được Ack. Nối lại thì gửi nốt cái cũ rồi lập ngay một cái mới.
+- Agent đang dừng hay Máy sắp ngủ thì `Status` giữ tình trạng lớp bảo vệ ngay trước đó, để tắt máy bình thường không trông như có người tắt lớp bảo vệ.
+
+`Hello.content_version` không dùng: chưa Agent nào điền và server không đọc. Bản bộ nhận diện đang chạy nằm trong `Status`, vì bản đó đổi giữa phiên.
 
 **IP kết nối của Máy (ticket 17 của Phase 3).** **Đã chốt** (người dùng, 22/12/2026, [06.19 việc mở 9](19-alert-management.md)): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console gọi nó là "IP kết nối". Phần còn lại là **đề xuất của người viết, chưa chốt**:
 
@@ -1195,8 +1388,8 @@ Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make prot
 
 - Gateway mở một listener TLS với `ClientAuth = VerifyClientCertIfGiven`, tin CA nội bộ. Sau bắt tay, Gateway tra serial của chứng chỉ trong danh sách thu hồi giữ ở bộ nhớ (04.3 mục 9.7 và 11.2). Chứng chỉ đã thu hồi vẫn qua bắt tay nhưng kết nối bị đánh dấu: `Connect` nhận `SessionClosed` `CERT_REVOKED`, `GET /pkg/…` nhận `403`, Enroll bị từ chối. Từ chối ngay trong `VerifyConnection` thì Go chỉ gửi cảnh báo TLS chung `bad_certificate`, agent không biết mình bị thu hồi để xử lý như lệnh huỷ đăng ký (04.3 mục 9.7 bước 4).
 - Một `http.Server` phân luồng theo request. Kết nối chưa có chứng chỉ agent chỉ được gọi phương thức Enroll (06.11). Có chứng chỉ thì được gọi `AgentSession/Connect` (gRPC trên HTTP/2) và `GET /pkg/…`. ALPN `h2` cho gRPC; tải gói đi `h2` hoặc `http/1.1`.
-- Đường dẫn và mã trả của tải gói, **đã đưa vào bản nháp, chưa chốt** (việc mở 11): `GET /pkg/agent/{version}/{file}`; kết nối không có chứng chỉ agent nhận `401`; tên phiên bản hay tệp có `..`, `/`, `\`, bắt đầu bằng dấu chấm, hoặc tệp không có, nhận `404`. Agent tải tiếp bằng `Range: bytes=<đã có>-` kèm `If-Range` mang `Last-Modified` của lần tải trước: gói đã đổi thì Gateway gửi cả tệp (`200`), agent không ghép byte của hai phiên bản.
-- Request gRPC chuyển cho `grpc.Server.ServeHTTP`. Tải gói dùng `http.ServeContent`, có sẵn `Range` cho tải tiếp. Quá giới hạn tải đồng thời thì trả `503` kèm `Retry-After`, ứng với "bận, thử lại sau N giây" ở 04.3 mục 9.5. [Go, `http.ServeContent`](https://pkg.go.dev/net/http#ServeContent)
+- Đường dẫn và mã trả của tải gói, **Đã chốt** (tự duyệt, 30/12/2026, [06.20 mục 9.6](20-update-service.md#96-tải-gói-trên-cổng-agent); việc mở 11): `GET /pkg/agent/{version}/{file}`, từ Phase 6 thêm `GET /pkg/content/{version}/{file}` cho bộ nhận diện mã độc. Tệp `package.manifest` là phần đầu có chữ ký số của gói, Agent tải và kiểm nó trước ([06.20 mục 4.3](20-update-service.md#43-agent-kiểm-gói-thế-nào)); kết nối không có chứng chỉ agent nhận `401`; phiên bản không đúng dạng ba số, tên tệp có `..`, `/`, `\` hay bắt đầu bằng dấu chấm, hoặc tệp không có, nhận `404`. Agent tải tiếp bằng `Range: bytes=<đã có>-` kèm `If-Range` mang giờ phát hành ghi trong `package.manifest`, cũng là `Last-Modified` của mọi tệp trong gói: tệp ở kho không phải của gói đó thì Gateway gửi cả tệp (`200`). Mã băm của cả tệp được kiểm sau khi ghép, nên byte của hai bản không bao giờ lọt vào một tệp dùng được.
+- Request gRPC chuyển cho `grpc.Server.ServeHTTP`. Tải gói dùng `http.ServeContent`, có sẵn `Range` cho tải tiếp. Quá giới hạn tải đồng thời (mặc định 32 lượt, [06.21 mục 11](21-nang-cap-agent.md#11-giới-hạn-lượt-tải-của-gateway)) thì trả `503` kèm `Retry-After`, ứng với "bận, thử lại sau N giây" ở 04.3 mục 9.5. [Go, `http.ServeContent`](https://pkg.go.dev/net/http#ServeContent)
 - grpc-go ghi `ServeHTTP` là API thử nghiệm, chạy trên HTTP/2 của thư viện chuẩn nên tính năng và hiệu năng khác `Serve`. R9 đo số kết nối và độ trễ `Ack` trên đường này. Nếu không đạt, tách cổng là thay đổi HLD (9.5 bước 7 ghi cùng cổng) nên phải trình đề xuất trước. [grpc-go, `Server.ServeHTTP`](https://pkg.go.dev/google.golang.org/grpc#Server.ServeHTTP)
 - Qua HTTP proxy, agent mở đường hầm `CONNECT` tới cổng này; TLS đi xuyên đường hầm nên Gateway xử lý như kết nối trực tiếp. Gateway chỉ thấy IP của proxy, nên giới hạn Enroll theo IP (04.3 mục 9.2 bước 3) dồn mọi máy sau cùng proxy vào một hạn mức. Ngưỡng cho trường hợp này chốt ở 06.11.
 
@@ -1264,7 +1457,7 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 8 | **Tên trong proto lab khác quy tắc STANDARD của `buf lint`.** Quy tắc STANDARD đòi service có hậu tố `Service` (`AgentSessionService`) và RPC dùng message `ConnectRequest`, `ConnectResponse`. 06.1 đặt `AgentSession`, `AgentFrame`, `GatewayFrame`, và các tên này đã dùng trong lab mTLS và tài liệu phía agent. **Đã đưa vào bản nháp, chưa chốt (09/12/2026)**: giữ tên, `buf.yaml` bỏ các quy tắc `SERVICE_SUFFIX`, `RPC_REQUEST_STANDARD_NAME`, `RPC_RESPONSE_STANDARD_NAME` cho `proto/edr/lab/uplink`; ghi trong comment đầu tệp proto. Phương án khác: đổi tên trước khi phát proto cho đội agent. Cùng vấn đề với 06.11 việc mở 9. | [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md) · [06.11, việc mở 9](11-dang-ky-agent.md) | Techlead | Trước khi phát proto cho đội agent |
 | 9 | **Mốc đã nhận nằm ở Agent Management hay Agent Gateway.** **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Chuyển mốc của Gateway sang Agent Management trong thời gian bảo trì theo ADR 0010. | Mục "Phạm vi và quyết định", "Tiến độ nhận PostgreSQL"; spec Phase 0 mục "Dữ liệu" | Backend, Techlead | Trước việc 2.1 |
 | 10 | **Chu kỳ heartbeat và cách đóng phiên im lặng.** **Đã chốt** cho lab từ Phase 1 (người dùng, 19/12/2026, [bổ sung 06.1 mục 3](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md)) mặc định 60 giây và ngắt sau 180 giây im lặng. Mã đóng phiên riêng và chu kỳ của Agent thật cần đối chiếu R9. | 04.3 mục 9.3; mục "Hợp đồng gửi và mở lại phiên" | Backend, nhóm agent | Trước Phase 2 |
-| 11 | **Đường dẫn, mã trả và cách tải tiếp gói.** 06.1 chỉ ghi `GET /pkg/…` và "bị từ chối". Lab dùng `/pkg/agent/{version}/{file}`, `401` khi không có chứng chỉ agent (`403` dành cho chứng chỉ đã thu hồi), `404` cho tên không hợp lệ hoặc tệp không có. Tải tiếp dùng `If-Range` theo `Last-Modified`, chính xác tới giây. Gói thật có chữ ký và băm (04.3 mục 9.5), nên có thể dùng `ETag` là băm của gói. Chưa code `503` kèm `Retry-After` khi quá giới hạn tải đồng thời, cũng chưa chốt giới hạn đó. **Đã đưa vào bản nháp, chưa chốt**: đường dẫn, `401`, `404` và `If-Range` theo `Last-Modified`. **Đã chốt** (người dùng, 29/12/2026, Q19 Phase 6): có giới hạn lượt tải cùng lúc, quá thì bảo thử lại sau; con số ở LLD nâng cấp Agent. | 04.3 mục 9.5 bước 7; mục "Một cổng cho đăng ký, phiên và tải gói" | Backend, nhóm agent | Trước Phase 6 (gói cập nhật thật) |
+| 11 | **Đường dẫn, mã trả và cách tải tiếp gói.** 06.1 chỉ ghi `GET /pkg/…` và "bị từ chối". Lab dùng `/pkg/agent/{version}/{file}`, `401` khi không có chứng chỉ agent (`403` dành cho chứng chỉ đã thu hồi), `404` cho tên không hợp lệ hoặc tệp không có. Tải tiếp dùng `If-Range` theo `Last-Modified`, chính xác tới giây. Gói thật có chữ ký và băm (04.3 mục 9.5), nên có thể dùng `ETag` là băm của gói. Chưa code `503` kèm `Retry-After` khi quá giới hạn tải đồng thời, cũng chưa chốt giới hạn đó. **Đã đưa vào bản nháp, chưa chốt**: đường dẫn, `401`, `404` và `If-Range` theo `Last-Modified`. **Đã chốt** (người dùng, 29/12/2026, Q19 Phase 6): có giới hạn lượt tải cùng lúc, quá thì bảo thử lại sau; con số ở LLD nâng cấp Agent. **Đã chốt** (tự duyệt, 30/12/2026, [06.20 mục 4.3](20-update-service.md#43-agent-kiểm-gói-thế-nào)): giữ đường dẫn, `401`, `404` và `If-Range` theo `Last-Modified`; không cần `ETag`, vì tệp của một phiên bản không bao giờ đổi và giờ sửa của tệp đặt bằng giờ phát hành. **Đã chốt** (tự duyệt, 30/12/2026, [06.21 mục 11](21-nang-cap-agent.md#11-giới-hạn-lượt-tải-của-gateway)): tối đa 32 lượt tải cùng lúc trên một Gateway; ticket 11 của Phase 6 đo lại bằng `lab-load`. | 04.3 mục 9.5 bước 7; mục "Một cổng cho đăng ký, phiên và tải gói" | Backend, nhóm agent | Trước Phase 6 (gói cập nhật thật) |
 | 12 | **Phần restart agent chưa kiểm được ở Phase 0.** (a) Agent gửi `last_seen_ack` đã lưu trong `Hello`, nhưng Gateway Phase 0 chưa đối chiếu mốc agent báo (mục "Mở phiên và đối chiếu mốc"), nên gửi sai vẫn không lộ. (b) "Server nhận mỗi bản ghi một lần" Phase 0 chỉ suy ra từ mốc đã nhận, vì chưa ghi bản ghi vào Redpanda. (c) Chưa có ca agent chia lại lô cho phần đã gửi mà chưa có `Ack`, vì Phase 0 chưa giữ chỗ (`pending_*`). **Đã đưa vào bản nháp, chưa chốt:** thêm các test này khi có đối chiếu mốc (Phase 2) và khi có Redpanda, giữ chỗ (việc 2.1). **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Kiểm `last_seen_ack`, chia lại lô và ID logic trên bus và kho. Còn chạy thử khi triển khai. **Cuối Phase 2 (ticket 20, 20/12/2026):** Đã chạy `TestPlanLostAckResendsOnlyUnconfirmed`, `TestLostCommitReplyClosesSessionAndAgentSendsOnlyUnconfirmed`, `TestEventSinkReplayInDifferentBatchesKeepsLogicalIDs` và ca 1–2 của `make lab-events` (ticket 14, 20). Phần chạy với EDR Agent thật chuyển sang lúc tích hợp Agent. | Ticket 09 của Phase 0; mục "Trình tự ghi lô" | Backend | Việc 2.1 và Phase 2 |
 | 13 | **Fingerprint của phần tử.** **Đã đưa vào bản nháp, chưa chốt** cách ghép phiên bản big-endian và byte protobuf gốc. Kiểm fixture khi chia lại lô và khôi phục. **Cuối Phase 2 (ticket 20, 20/12/2026):** Đã triển khai theo bản nháp (`uplinkcontract.Fingerprint`, fixture `TestKT05ElementFingerprints`) và kiểm khi chia lại lô, gửi lại sau khôi phục (`make lab-events` ca 1 và 6). Vẫn chờ Techlead chốt. | Mục “Trình tự ghi lô”, bước 1 | Techlead, backend | Trước việc 2.1 |
 | 14 | **Phân loại agent.status.** **Đã đưa vào bản nháp, chưa chốt** tên và giá trị hai header, schema Status và fixture tương thích Phase 1. Ticket 16 (20/12/2026) đưa vào mã lab hai header, `StatusBatchV1`, `AgentStatus` và bộ đếm theo mã lỗi; vẫn chờ Techlead và đội Agent chốt. **Cuối Phase 2 (ticket 20, 20/12/2026):** Mã lab chạy qua `make lab-events`, `make lab-console` và `make lab-upgrade`. Vẫn chờ Techlead và đội Agent chốt. | Mục “Protobuf: trạng thái kết nối Agent” | Techlead, backend | Trước việc 2.4 |

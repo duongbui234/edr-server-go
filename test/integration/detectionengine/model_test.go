@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -150,6 +151,7 @@ type model struct {
 	ctx      context.Context // Huỷ khi hết giai đoạn gây rối.
 	store    *fakeStore
 	rules    []uuid.UUID // Bốn luật lọc rồi hai luật đếm.
+	editable []uuid.UUID // Luật SOC được sửa nội dung; rỗng là mọi luật. Luật trong gói thì SOC không sửa được.
 	mu       sync.Mutex
 	problems map[string]int // Lỗi không được phép có, và số lần gặp.
 	// clock được giữ bởi việc nào sai khi đồng hồ kho lùi hoặc thẻ giữ việc đổi chủ
@@ -168,7 +170,9 @@ func (m *model) check(where string, err error) {
 	m.problems[where+": "+err.Error()]++
 }
 
-// change chạy work trong một giao dịch của role runtime, như trang Luật sẽ làm.
+// change chạy work trong một giao dịch của role runtime, như trang Luật sẽ làm: lấy khoá trần trước mọi khoá dòng, cùng
+// khoá mà SetMode, việc sửa luật và việc áp dụng gói lấy. Thiếu khoá đó thì mô phỏng đổi được chế độ giữa lúc áp dụng gói
+// đã đọc trạng thái và lúc nó ghi, điều server thật không cho xảy ra.
 func (m *model) change(where string, work func(tx *sql.Tx) error) {
 	tx, err := m.runtime.BeginTx(m.ctx, nil)
 	if err != nil {
@@ -176,7 +180,11 @@ func (m *model) change(where string, work func(tx *sql.Tx) error) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = work(tx); err == nil {
+	// Chuỗi khoá trùng capsLockSQL của gói ledger; khoá tự nhả khi giao dịch xong.
+	if _, err = tx.ExecContext(m.ctx, `SELECT pg_advisory_xact_lock(hashtext('edr.detection.rule_caps'))`); err == nil {
+		err = work(tx)
+	}
+	if err == nil {
 		err = tx.Commit()
 	}
 	m.check(where, err)
@@ -417,7 +425,11 @@ func (m *model) disturb(background *sync.WaitGroup) {
 		}
 	})
 	every(15*time.Millisecond, func(*rand.Rand) { _, err := m.FlushDue(m.ctx); m.check("gửi cooldown", err) })
-	every(12*time.Millisecond, func(random *rand.Rand) { m.edit(m.rules[random.IntN(len(m.rules))]) })
+	editable := m.editable
+	if editable == nil {
+		editable = m.rules
+	}
+	every(12*time.Millisecond, func(random *rand.Rand) { m.edit(editable[random.IntN(len(editable))]) })
 	every(70*time.Millisecond, func(random *rand.Rand) {
 		if rule := m.rules[random.IntN(2)]; random.IntN(2) == 0 {
 			m.pause(rule)
@@ -517,8 +529,14 @@ func TestModel(t *testing.T) {
 	}
 }
 
+// stalledFor là thời gian phần việc quét bù được phép không giảm trước khi coi là kẹt.
+const stalledFor = time.Minute
+
 // finish gỡ mọi chặn, cho mọi luật chạy lại, duyệt mọi khoảng trống đang chờ người
 // quyết, rồi quét tới khi hết việc và gửi hết phần đang chờ cooldown.
+//
+// Không đặt hạn cho cả lượt quét bù: gây rối càng lâu thì càng nhiều việc, mà máy chậm vừa gây rối lâu hơn vừa quét chậm
+// hơn. Thay vào đó phần dữ liệu còn phải đọc phải giảm đều; đứng yên quá stalledFor là kẹt.
 func (m *model) finish(t *testing.T) {
 	t.Helper()
 	m.store.held = 0
@@ -530,6 +548,8 @@ func (m *model) finish(t *testing.T) {
 	}
 	_, _, err := m.SyncHolds(m.ctx, m.store.fetch)
 	require.NoError(t, err)
+	// Luật trong gói bị bỏ rồi trở lại để đoạn đã nghỉ là "đã bỏ qua" (06.16 mục 21.2). Người trực quét bù nó bằng tay.
+	m.exec(t, `UPDATE scan_task SET state = 'active', finished_at = NULL WHERE kind = 'gap' AND state = 'skipped' AND reason = 'paused'`)
 	last := mark
 	for _, e := range m.store.events {
 		if e.ingest.After(last) {
@@ -537,20 +557,37 @@ func (m *model) finish(t *testing.T) {
 		}
 	}
 	noFault := func(int) bool { return false }
-	for deadline := time.Now().Add(2 * time.Minute); m.number(t, `SELECT count(*) FROM scan_task
-		WHERE kind = 'gap' AND state <> 'done' OR kind = 'live' AND scan_from <= $1`, last) > 0; {
-		require.True(t, time.Now().Before(deadline), "quét mãi không hết việc")
+	// left trả số việc còn lại và tổng số giây dữ liệu mà chúng còn phải đọc. Chỉ đếm việc thì không thấy một khoảng dài
+	// đang được đọc dần từng lát.
+	left := func() (tasks int, seconds float64) {
+		require.NoError(t, m.admin.QueryRowContext(m.ctx, `SELECT count(*), COALESCE(sum(extract(epoch FROM COALESCE(scan_to, $1::timestamptz) - scan_from)), 0)
+			FROM scan_task WHERE kind = 'gap' AND state <> 'done' OR kind = 'live' AND scan_from <= $1`, last).Scan(&tasks, &seconds))
+		return tasks, seconds
+	}
+	lanes := []ledger.Lane{ledger.Filters, ledger.Counts, ledger.Backfill, ledger.Backfill, ledger.Backfill, ledger.Backfill}
+	fewest, least, moved := math.MaxInt, math.Inf(1), time.Now() // Ít nhất từng thấy, và lúc thấy.
+	for tasks, seconds := left(); tasks > 0; tasks, seconds = left() {
+		if tasks < fewest || seconds < least {
+			fewest, least, moved = min(fewest, tasks), min(least, seconds), time.Now()
+		}
+		require.Less(t, time.Since(moved), stalledFor, "quét bù bị kẹt: còn %d việc, %.0f giây dữ liệu", tasks, seconds)
 		// Luật đã qua sự kiện cuối thì dừng: luật hết trần ngày mà chạy tiếp thì mỗi lát
 		// lại kéo dài khoảng trống, và vòng này không bao giờ xong.
 		m.exec(t, `UPDATE scan_task SET next_run_at = clock_timestamp() - interval '1 second', claim_id = NULL, claimed_until = NULL,
 			state = CASE WHEN state = 'waiting' THEN 'active' WHEN kind = 'live' AND scan_from > $1 THEN 'stopped' ELSE state END`, last)
-		for _, lane := range []ledger.Lane{ledger.Filters, ledger.Counts, ledger.Backfill} {
-			for range 50 {
-				if !m.turn(lane, noFault) {
-					break
+		// Nhiều bản quét cùng lúc như khi server chạy thật, để đợt quét bù dài không chiếm hết giờ của gói test. Mọi bản
+		// dừng rồi mới sang vòng sau, vì câu trên bỏ thẻ giữ việc của tất cả.
+		var workers sync.WaitGroup
+		for _, lane := range lanes {
+			workers.Go(func() {
+				for range 50 {
+					if !m.turn(lane, noFault) {
+						return
+					}
 				}
-			}
+			})
 		}
+		workers.Wait()
 	}
 	for m.passCooldown(t) > 0 {
 	}
