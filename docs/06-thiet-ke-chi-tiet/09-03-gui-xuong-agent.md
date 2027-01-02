@@ -54,6 +54,8 @@
 
 **Thay đổi 30/12/2026** Ticket 14 của Phase 6, không đổi quyết định nào ở mục 1. (1) Đã có mã xác nhận hạ phiên bản: hai trường mới của lưu và quay về policy, và `group_changed_at` không sớm hơn lần xác nhận của nhóm đích. Sửa theo: mục 22.4, 23.2; dòng này giải quyết phần "Chưa sửa theo" của dòng ticket 09 cùng ngày ở trên. Chưa sửa theo: không.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). (1) Khôi phục database thì bỏ hết mốc "bắt đầu đi sau" của mọi Máy. (2) `ReportPolicy` và `OpenSession` xoá mốc của món Máy vừa đi kịp; tiêu chí policy có phép nối riêng. (3) Trang Cảnh báo sẽ bung cây nhóm bằng bản chép ở Alert Management, để không hỏng theo Agent Management. Chuyển nhóm không đổi gì (Q48, người dùng, 02/01/2027). Sửa theo: mục 10.3, 21, 23.4. Chưa sửa theo: không có; phần mã thuộc ticket 26 và 28.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -874,7 +876,7 @@ Chọn trước để script chạy một mạch tới cuối. Nếu dừng gi�
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
 2. **Migration và phạm vi chặn** như hiện nay.
 3. **Đưa hai group mới về đầu topic** bằng `rpk group seek <group> --to start --topics <topic> --allow-new-topics`, dùng danh tính của `redpanda-config`. Trước đó chờ group không còn thành viên, tối đa 60 giây. Sau đó đọc lại: mọi partition phải có CURRENT-OFFSET bằng LOG-START-OFFSET, sai thì dừng. Không dựa vào mã thoát, vì `rpk` thoát 0 cả khi từ chối.
-4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán. Từ Phase 6, lệnh này còn khoá mọi việc nâng cấp Agent tới khi Administrator mở, xoá mọi dấu xác nhận hạ phiên bản Agent, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ" và bỏ kết quả cũ khỏi bộ đếm tự ngừng ([06.21 mục 10](21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)); bỏ qua nó thì có Máy tự hạ, hoặc tự lên lại một bản vừa bị bỏ. Nó cũng giữ lại bản bộ nhận diện đang thử và tạm dừng bản đang phát hành tới khi Administrator xem ([06.20 mục 27.3](20-update-service.md#273-khôi-phục-database)), và quên những lần lớp bảo vệ bị tắt chưa kịp cảnh báo có trong bản sao ([LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút)); hai việc này chưa có mã, làm ở ticket 19 và 20.
+4. **Xử lý lệnh đang chờ** bằng `edr-agent-management command restored keep|cancel` khi dịch vụ còn dừng. Lệnh in từng lệnh (mã, Máy, người tạo, giờ tạo, trạng thái mới) và ghi kiểm toán. Từ ticket 26, lệnh này cũng bỏ mốc "bắt đầu đi sau" của mọi Máy trong cùng giao dịch (câu 5, [LLD 9.14 mục 3.6](09-14-dashboard-va-so-lieu-theo-ngay.md#36-ghi-mốc)): bản sao không biết Máy đã làm gì sau lúc sao lưu. Từ Phase 6, lệnh này còn khoá mọi việc nâng cấp Agent tới khi Administrator mở, xoá mọi dấu xác nhận hạ phiên bản Agent, đưa các lần nâng cấp đang dở hay đã xong về "Đang chờ" và bỏ kết quả cũ khỏi bộ đếm tự ngừng ([06.21 mục 10](21-nang-cap-agent.md#10-hạ-phiên-bản-và-khôi-phục-database)); bỏ qua nó thì có Máy tự hạ, hoặc tự lên lại một bản vừa bị bỏ. Nó cũng giữ lại bản bộ nhận diện đang thử và tạm dừng bản đang phát hành tới khi Administrator xem ([06.20 mục 27.3](20-update-service.md#273-khôi-phục-database)), và quên những lần lớp bảo vệ bị tắt chưa kịp cảnh báo có trong bản sao ([LLD 9.4 mục 20](09-04-ket-qua-bao-ve-tai-may.md#20-cộng-dồn-15-phút)); hai việc này chưa có mã, làm ở ticket 19 và 20.
 5. **Mở lại cả bốn dịch vụ.** Consumer đọc lại 7 ngày kết quả lệnh và 72 giờ báo cáo quét. Phần đã áp giữ nguyên trạng thái và số liệu, phần database đã quên được ghi lại.
 
 | Lúc sao lưu, lệnh ở | Từ đó tới lúc sự cố | Sau khi khôi phục |
@@ -1465,6 +1467,8 @@ UPDATE agent_policy SET supported = false WHERE agent_id = $1 AND supported AND 
 Trang Máy chỉ hiện lý do và lời giải thích khi trạng thái là Lỗi: khi policy đích đã đổi, lỗi của bản cũ không nói gì về bản đang chờ.
 
 Agent tự khai mình đang dùng bản nào, server không kiểm chứng được. Agent bị chiếm quyền có thể nói dối là đã áp dụng.
+
+**Máy không đạt vì policy** (ticket 26) không suy từ trạng thái chung ở bảng trên: trạng thái chung chỉ nói mục xấu nhất, còn hạn 24 giờ thì đếm riêng từng mục. Tiêu chí đọc phép nối `policyDutyJoin` ở [LLD 9.14 mục 3.4](09-14-dashboard-va-so-lieu-theo-ngay.md#34-sáu-tiêu-chí). Cuối `ReportPolicy` và `OpenSession`, sau khi đã ghi mọi mục, chạy câu 4 rồi câu 3 ở [mục 3.6](09-14-dashboard-va-so-lieu-theo-ngay.md#36-ghi-mốc) của nó để xoá mốc của mục vừa đi kịp.
 
 ## 22. Thao tác trên cây nhóm
 
@@ -2088,7 +2092,7 @@ ORDER BY group_id;
 | Trang | Lọc theo nhóm nào | Ai bung cây |
 | --- | --- | --- |
 | Máy, Lệnh | Nhóm **hiện tại** của Máy | Agent Management, ngay trong câu đọc |
-| Cảnh báo, Sự kiện | Nhóm **lúc nhận** | API Gateway gọi `ResolveGroupFilter`, rồi gửi danh sách ID |
+| Cảnh báo, Sự kiện | Nhóm **lúc nhận** | API Gateway gọi `ResolveGroupFilter`, rồi gửi danh sách ID. Từ ticket 28, riêng trang Cảnh báo do Alert Management tự bung bằng bản chép cây nhóm của nó ([LLD 9.14 mục 6.1](09-14-dashboard-va-so-lieu-theo-ngay.md#61-nhóm-đang-chọn)): Agent Management dừng thì trang này vẫn lọc được |
 
 - Gồm cả nhóm xoá trong 460 ngày gần nhất, nên sự kiện cũ của một nhóm con đã xoá vẫn tìm được qua nhóm cha. Sự kiện giữ tối đa 90 ngày, quét lại một luật trên sự kiện cũ có thể sinh cảnh báo mới, và cảnh báo giữ 365 ngày. Cộng lại là 455 ngày, nên nhóm xoá lâu hơn không còn gì để tìm. Danh sách vì vậy không quá 2.000 nhóm.
 - Chọn nhóm gốc là không lọc theo nhóm. Câu đọc giống hệt lúc không lọc nên không chậm thêm, và không bỏ sót dữ liệu của nhóm đã mất sau khi khôi phục database.

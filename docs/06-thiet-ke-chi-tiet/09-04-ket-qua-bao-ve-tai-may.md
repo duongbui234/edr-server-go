@@ -30,6 +30,8 @@
 
 **Thay đổi 30/12/2026** Ticket 20 của Phase 6, bước 4: cảnh báo sau 4 giờ cho Máy chưa từng có bộ nhận diện đã có mã (Q43, người dùng, 30/12/2026; không đổi quyết định nào). (1) Câu "việc cần làm" của hàng thiếu bộ nhận diện dùng cho mọi cảnh báo riêng có lý do `no_content`, cả mốc 4 giờ lẫn mốc 15 phút của Máy có rồi mất, vì ở cả hai việc cần biết là Máy có tải được không (tự duyệt, 30/12/2026). Sửa theo: mục 22.2. Chưa sửa theo: không. Dòng này giải quyết việc còn lại của bước 4 mà dòng trên chưa làm.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). Bảng tiêu chí lớp bảo vệ do LLD đó giữ, nội dung không đổi. Từ ticket 26, `applyStatus` còn xoá mốc "bắt đầu đi sau" của bộ nhận diện khi Máy đi kịp. Sửa theo: mục 20, 24. Chưa sửa theo: không có; phần mã thuộc ticket 26.
+
 ## 1. Mục tiêu và ranh giới
 
 Bộ quét của Agent đôi khi nhầm. Nó cách ly một tệp của phần mềm kế toán, và hôm nay server chỉ có một dòng lịch sử: không ai biết tệp nào đang bị giữ và không trả lại được. LLD này thêm bốn thứ:
@@ -1232,6 +1234,8 @@ Một `Status` **không** có trường này đổi trang sang "Chưa biết", n
 
 Agent gửi `Status` mỗi phút, và gửi ngay khi trạng thái đổi. Server cộng quãng giữa hai `Status` liền nhau cho trạng thái ở **đầu** quãng.
 
+Từ ticket 26, cuối `applyStatus` có thêm một việc không liên quan tới 15 phút: bộ nhận diện hoặc dấu của nó khác lần trước thì chạy câu 4 rồi câu 3 ở [LLD 9.14 mục 3.6](09-14-dashboard-va-so-lieu-theo-ngay.md#36-ghi-mốc), để Máy vừa đi kịp hết bị đếm hạn ngay.
+
 ```sql
 -- $1 agent_id; $2 trạng thái: on, off, error, hoặc unknown khi Status không có trường này; $3 lý do; $4 lời của Agent;
 -- $5 giờ nhận Status; $6 mã phiên đã nhận nó; $7 server có bản nhận diện để giao cho Máy này không (câu thứ hai), chỉ cần hỏi khi lý do là no_content.
@@ -1721,7 +1725,7 @@ Bị tắt hoặc Lỗi thì có đường dẫn tới cảnh báo của Máy n�
 
 **Danh sách Máy** thêm cột **Lớp bảo vệ** và bộ lọc: Đang bật, Bị tắt, Lỗi, Tắt hoặc lỗi, Chưa biết. Bộ lọc dùng `protection.state` ở trên, nên cột và bộ lọc luôn khớp nhau, cùng điều kiện phạm vi nhóm với mọi bộ lọc khác. Trạng thái luôn có chữ, không chỉ có màu.
 
-**Máy không đạt** (ticket 26) và dashboard (ticket 25) đọc cùng phép nối này:
+**Máy không đạt** (ticket 26) và dashboard (ticket 27) đọc cùng phép nối này. Câu chấm điểm nằm ở [LLD 9.14 mục 3.4](09-14-dashboard-va-so-lieu-theo-ngay.md#34-sáu-tiêu-chí); hai nơi lệch nhau thì LLD 9.14 đúng:
 
 | `protection.state` | Tiêu chí lớp bảo vệ |
 | --- | --- |

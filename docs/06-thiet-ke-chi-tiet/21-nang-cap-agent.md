@@ -30,6 +30,8 @@
 
 **Thay đổi 02/01/2027** **Đã chốt** (người dùng, 02/01/2027, Q49). (1) Một lần lưu vừa khoá vừa xác nhận hạ thì hạ cả nhóm con đang đặt phiên bản riêng, như ticket 14 đã làm. Sửa theo: mục 6.1. Chưa sửa theo: không có.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). Thay cách đếm 7 ngày "chưa lên đích": đếm từ lúc Máy bắt đầu đi sau (Q45, người dùng, 30/12/2026), đứng lại khi phiên bản bị ngừng, gói rời kho hay đang khoá sau khôi phục (Q47, người dùng, 02/01/2027), không đếm lại khi chuyển nhóm (Q48). Sửa theo: mục 5.2. Chưa sửa theo: chú thích `upgrade_state` ở khối Protobuf mục 12.3, ticket 26 sửa cùng tệp `.proto`.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -237,7 +239,9 @@ Xét từ trên xuống, dừng ở dòng đúng đầu tiên. Phiên bản so t
 
 Đồng hồ sai làm một dấu xác nhận chưa dùng được thì Máy ở lại "Cao hơn đích", và trang ghi "đã xác nhận lúc …, chưa áp dụng cho Máy này" từ `MachineUpgrade.downgrade_confirmed_at`.
 
-Dashboard tính một Máy chưa lên đích quá 7 ngày (Q24) từ mốc muộn nhất trong `decided_at`, `group_changed_at` và `enrolled_at`.
+Hạn 7 ngày của Máy chưa lên đích (Q24) đếm từ lúc Máy bắt đầu đi sau, tới lần cuối server thấy Máy; đặt đích mới hay chuyển nhóm không đếm lại. Khi `allow.blocked` khác NULL thì hạn đứng lại, hết chặn thì đếm tiếp. Cách đếm ở [LLD 9.14 mục 3.5](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào) (Q45, Q47, Q48). `decided_at`, `group_changed_at` và `enrolled_at` không tham gia.
+
+Từ ticket 26, bộ lọc `upgrade_state` của trang Máy nhận thêm `none`: nhóm không đặt đích.
 
 ### 5.3 Một phiên bản bị ngừng
 

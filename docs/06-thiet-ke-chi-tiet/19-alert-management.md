@@ -96,6 +96,8 @@
 
 **Thay đổi 30/12/2026** Ticket 20 của Phase 6, theo [LLD 9.4 mục 22](09-04-ket-qua-bao-ve-tai-may.md#22-cảnh-báo) (tự duyệt, 30/12/2026). (1) Hai loại cảnh báo hệ thống `agent.protection_off` và `agent.protection_off_many`; `SystemAlert` thêm `Facts`, `Action`, `Agents`, `BurstID`, `GroupAt`; Console thêm nhãn cho `edr.protection_burst`. Sửa theo: mục 3.2. Chưa sửa theo: không.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). Nêu những gì ticket 28 đổi: lọc theo nhóm cha bằng bản chép cây nhóm của chính Alert Management, lọc theo đối tượng, hai RPC cho dashboard, cách đếm cho người bị giới hạn nhóm, một index, và `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` thành bắt buộc. Sửa theo: mục 6.2, 6.3, 9.1, 9.2, 12, 20, 25. Chưa sửa theo: khối Protobuf mục 9.1, ticket 28 sửa cùng tệp `.proto`.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -640,10 +642,13 @@ Sắp theo `last_received_at`, mới nhất trước. Không sắp theo giờ ph
 | `group_id` | Nhóm lúc nhận sự kiện, phải thuộc phạm vi, nếu không thì 403. Gồm cả nhóm con, xem đoạn dưới |
 | `time_basis`, `from`, `to` | `received` (mặc định): cảnh báo nhận bản tin trong khoảng. `event`: có sự kiện phát sinh trong khoảng. Cả hai tính theo phần giao nhau. Không truyền thì không giới hạn giờ |
 | `q` | Từ 2 tới 200 ký tự. Một phần tên luật hoặc tên Máy, hoặc **đúng cả** IP, hash, tài khoản, thực thể |
+| `object_type`, `object` (từ ticket 28) | Đi cùng nhau. Loại là `hash`, `ip` hoặc `account`; cảnh báo có đúng đối tượng đó. Dashboard dùng nó để số và danh sách khớp nhau ([LLD 9.14 mục 6.2](09-14-dashboard-va-so-lieu-theo-ngay.md#62-đối-tượng-nguy-hại)) |
 
 Cảnh báo phải khớp mọi bộ lọc được đặt. Bộ lọc chỉ thu hẹp phạm vi nhóm của người gọi: `machine_id`, `group_id` và phần tên Máy của `q` chỉ nhìn các dòng `alert_agent` thuộc phạm vi.
 
 **Lọc theo nhóm cha** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt). Chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi của người xem, gồm cả nhóm con đã xoá trong 460 ngày gần nhất. API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID, tối đa 2.000 nhóm; Alert Management lọc bằng `group_id = ANY (…)`, vẫn kèm điều kiện phạm vi. `AlertFilter.group_id` của API Gateway bản cũ được hiểu là danh sách một nhóm. Chọn nhóm gốc là không lọc theo nhóm.
+
+**Từ ticket 28**, API Gateway gửi thẳng nhóm đang chọn (`under_group_id`) và Alert Management tự bung bằng bảng `group_node` ([LLD 9.14 mục 6.1](09-14-dashboard-va-so-lieu-theo-ngay.md#61-nhóm-đang-chọn)). Agent Management dừng thì vẫn lọc được. Nghĩa của bộ lọc không đổi. Chưa chép cây được lần nào thì trả 503 `GROUP_TREE_NOT_READY`.
 
 Alert Management phải nâng cấp **trước** API Gateway, và lùi bản thì lùi **sau**. Bản cũ bỏ qua danh sách nhóm nó không biết và trả cảnh báo của mọi nhóm trong phạm vi, mà không ai biết là bộ lọc không chạy.
 
@@ -692,6 +697,12 @@ Tìm chậm nhất vẫn dưới một giây nên không thêm `pg_trgm`.
 ### 6.3 Đếm
 
 `CountAlerts` trả số cảnh báo theo từng cặp trạng thái và mức độ, cùng số cảnh báo đã xử lý nhưng còn tiếp diễn, trong khoảng giờ, nhóm và phạm vi của người gọi. Đây là số liệu "tình hình xử lý". Dashboard tổng quan đặt ở đâu vẫn theo 04.3 mục 17 việc mở 14; API này dùng được cho mọi cách bố trí.
+
+Từ ticket 28 của Phase 6 ([LLD 9.14 mục 6](09-14-dashboard-va-so-lieu-theo-ngay.md#6-hai-khối-về-cảnh-báo)):
+
+- Hai RPC mới, `ListTopObservables` và `GetHandlingSummary`, cho hai khối của dashboard. `GetHandlingSummary` dùng lại phép đếm của `CountAlerts` với khoảng giờ.
+- Người bị giới hạn nhóm thì đếm bằng hai vế cộng lại, thay cho điều kiện có chữ `OR` ([mục 6.4 của nó](09-14-dashboard-va-so-lieu-theo-ngay.md#64-đếm-cho-người-bị-giới-hạn-nhóm)). Kết quả như cũ, chỉ nhanh hơn.
+- Index `alert_new_oldest` cho danh sách "Mới chờ lâu nhất". Mọi giao dịch đọc đặt `plan_cache_mode = force_custom_plan`, vì kế hoạch dùng chung có thể bỏ qua index này.
 
 ### 6.4 Chi tiết và sự kiện
 
@@ -842,7 +853,7 @@ ADR 0001 cần thêm container `alertmanagement` vào `depguard`: chỉ import `
 
 ### 9.1 gRPC
 
-Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/alert_management.proto`. `make proto-sync` so khối này với tệp đó.
+Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/alert_management.proto`. `make proto-sync` so khối này với tệp đó. Ticket 28 thêm bộ lọc và hai RPC theo [LLD 9.14 mục 9.2](09-14-dashboard-va-so-lieu-theo-ngay.md#92-alert-management).
 
 ```proto
 // Hợp đồng nội bộ API Gateway ↔ Alert Management (06.19 mục 9). API Gateway
@@ -1122,6 +1133,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | --- | --- | --- | --- |
 | `GET /alerts` | `alerts.read` | Cả ba vai trò | Bộ lọc ở mục 6.2 |
 | `GET /alerts/summary` | `alerts.read` | Cả ba vai trò | `CountAlerts` |
+| `GET /dashboard/objects`, `GET /dashboard/alerts` (từ ticket 28) | `alerts.read` | Cả ba vai trò | Hai khối của dashboard, [LLD 9.14 mục 9.3](09-14-dashboard-va-so-lieu-theo-ngay.md#93-rest) |
 | `GET /alerts/{alert_id}` | `alerts.read` | Cả ba vai trò | Ngoài phạm vi trả 404 |
 | `GET /alerts/{alert_id}/events` | `events.read` | Cả ba vai trò | Mục 6.4. Event Search ghi kiểm toán đọc như hiện nay |
 | `GET /alerts/{alert_id}/matches` | `events.read` | Cả ba vai trò | Mọi sự kiện của cảnh báo, 50 dòng một trang. Detection engine dừng thì trả 503, tuyến trên vẫn chạy |
@@ -1198,6 +1210,7 @@ Khôi phục theo thứ tự: dừng Alert Management, khôi phục database, ch
 | `EDR_ALERT_MANAGEMENT_KAFKA_BROKERS` | bắt buộc | Redpanda. Tài khoản và CA theo `EDR_KAFKA_*` như dịch vụ khác |
 | `EDR_ALERT_MANAGEMENT_RETENTION` | `8760h` | Hạn lưu cảnh báo, ít nhất `240h` (10 ngày). Phải dài hơn thời gian sống của bản ghi trên topic (mục 3.2): nếu không, đọc lại topic sẽ dựng lại cảnh báo đã xoá thành cảnh báo mới. Nhiều nhất `9600h` (400 ngày), cao hơn thì dịch vụ không khởi động: cây nhóm chỉ nhớ nhóm đã xoá trong 460 ngày, giữ cảnh báo quá lâu thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì ([LLD 9.3 mục 28](09-03-gui-xuong-agent.md#28-cấu-hình-số-đo-triển-khai-của-phần-policy)). Kiểm biến này trước khi nâng cấp |
 | `EDR_ALERT_MANAGEMENT_GRPC_ADDR` | `:8080` | Cổng gRPC nội bộ, chỉ nhận danh tính API Gateway |
+| `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` | xem mục 25 | Nơi chép cây nhóm. Bắt buộc từ ticket 28 của Phase 6 |
 | `EDR_ALERT_MANAGEMENT_INTERNAL_CA_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_CERT_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_KEY_FILE` | `ca.crt`, `tls.crt`, `tls.key` trong `/etc/edr/internal-tls` | Chứng chỉ mTLS nội bộ do `internal-ca-init` cấp. Thiếu hoặc sai thì dịch vụ không khởi động |
 | `EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR` (ở API Gateway) | rỗng | Địa chỉ gRPC của Alert Management. Rỗng thì các tuyến cảnh báo trả 503, phần còn lại của Console vẫn chạy |
 
@@ -1699,7 +1712,7 @@ WHERE n.group_id = r.group_id AND NOT n.deleted AND NOT n.missing AND r.group_go
 
 Nhóm chỉ xoá được khi không còn Máy, nhóm con hay token ([LLD 9.3](09-03-gui-xuong-agent.md)), nên quy tắc trỏ tới nhóm đã xoá không còn gì để khớp ngoài sự kiện cũ còn đang đến. Quy tắc giữ nguyên, vẫn bật, và `notice_pending` làm vòng giao mang một email báo tới người nhận của nó (mục 21.1). Đổi quy tắc sang một nhóm còn dùng thì xoá `group_gone_at` và `notice_pending`; lưu mà không đổi nhóm thì giữ nguyên hai cột này.
 
-`EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` rỗng thì không đồng bộ: quy tắc "Mọi nhóm" vẫn chạy, quy tắc theo nhóm chờ, và sau 15 phút có cảnh báo hệ thống. Vòng 10 giây vẫn chạy, để dòng xét lại do lỗi và dòng quá 24 giờ được xử lý.
+`EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` rỗng thì không đồng bộ: quy tắc "Mọi nhóm" vẫn chạy, quy tắc theo nhóm chờ, và sau 15 phút có cảnh báo hệ thống. Vòng 10 giây vẫn chạy, để dòng xét lại do lỗi và dòng quá 24 giờ được xử lý. Từ ticket 28, biến này **bắt buộc**: rỗng thì service không khởi động, vì trang Cảnh báo cũng lọc theo bản chép này ([LLD 9.14 mục 13](09-14-dashboard-va-so-lieu-theo-ngay.md#13-cấu-hình-số-đo-triển-khai)).
 
 ## 21. Email: giao sang Integration Service
 
@@ -2147,7 +2160,7 @@ Khoá giữ trong giao dịch khi máy mất điện được PostgreSQL nhả k
 
 | Biến | Mặc định | Nghĩa |
 | --- | --- | --- |
-| `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` | rỗng | Địa chỉ gRPC của Agent Management, để chép cây nhóm. Rỗng: không đồng bộ (mục 20) |
+| `EDR_ALERT_MANAGEMENT_AGENT_MANAGEMENT_ADDR` | rỗng; bắt buộc từ ticket 28 của Phase 6 | Địa chỉ gRPC của Agent Management, để chép cây nhóm. Rỗng: không đồng bộ (mục 20) |
 | `EDR_ALERT_MANAGEMENT_INTEGRATION_SERVICE_ADDR` | rỗng | Địa chỉ gRPC của Integration Service. Rỗng: dòng khớp nằm chờ, sau 15 phút có cảnh báo |
 | `EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_CERT_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_CLIENT_KEY_FILE` | `client/tls.crt`, `client/tls.key` trong `/etc/edr/internal-tls` | Cặp khoá để gọi đi. Chứng chỉ hiện có của Alert Management chỉ dùng làm server, nên `ca provision-internal` cấp thêm cặp này, như Event Search. Chỉ bắt buộc khi một trong hai địa chỉ trên được khai |
 

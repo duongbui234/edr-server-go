@@ -56,6 +56,8 @@
 
 **Thay đổi 02/01/2027** Theo review độc lập vòng 5 của [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md#188-review-độc-lập-vòng-5) (tự duyệt, 02/01/2027): sửa một lỗi ở mục 28. Máy từng nạp hỏng một bản rồi chạy tốt một bản **cao hơn** không còn là `failed` khi bản để so lùi về đúng bản từng hỏng. Mã `contentStateJoin` của ticket 16 đang mang lỗi này, nên trang Máy có thể ghi sai "Không nạp được bản mới". Sửa theo: mục 28. Chưa sửa theo: mã, và một ca kiểm trên mã thật (ticket 26).
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào) đã duyệt (tự duyệt, 02/01/2027), từ Q45 (người dùng, 30/12/2026) và Q47 (người dùng, 02/01/2027). Hạn 3 ngày của bộ nhận diện đếm từ lúc Máy bắt đầu đi sau, không phải từ `effective_from`. Tạm dừng thì hạn đứng lại, Chạy tiếp thì **đếm tiếp**, không tính lại từ đầu. Sửa theo: mục 20.2 (dòng Q24), 20.3, 26.5, 28, 30, ca 67, việc mở 8. Chưa sửa theo: mã (`clate` trong `contentStateJoin`) và chú thích `overdue` ở khối Protobuf mục 25.2, ticket 26 sửa cùng lúc; tới khi đó mã còn tính lại 3 ngày sau mỗi lần Chạy tiếp.
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -1461,7 +1463,7 @@ Xong phần này, người dùng làm được:
 | 17 | Kho giữ bản đang phát hành, bản trước và bản đang thử | 29 |
 | 21 | Giờ thử tính từ lúc Máy đầu tiên của nhóm thử báo đã nạp, mặc định 4 giờ, chỉnh 1–72 giờ. Giữ lại kèm cảnh báo khi sau 24 giờ chưa Máy nào nạp, có Máy nạp lỗi, hoặc có quá 10 tệp bị cách ly trong thời gian thử | 26 |
 | 22 | Tạm dừng: Máy chưa nhận thì thôi, Máy đã nhận vẫn dùng. Quay lại bản trước: mọi Máy về bản trước, bản lỗi bị đánh dấu và không tự phát hành lại | 27 |
-| 24 | Máy không đạt khi sau 3 ngày chưa lên bản đang phát hành | 28 |
+| 24 | Máy không đạt khi sau 3 ngày chưa lên bản đang phát hành. Đếm thế nào: Q45, Q47 và [LLD 9.14 mục 3.5](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào) | 28 |
 | 28 | Quá 7 ngày không nhập bộ nhận diện mới thì cảnh báo mức Trung bình | 30 |
 | 33 | Nhóm thử gồm nhóm con. Phát hành bản khác lúc đang thử thì bản mới thay chỗ và tính giờ lại. Chỉ nhắc 7 ngày sau lần nhập đầu tiên | 26, 27.1, 30 |
 | 35 | 300 MB, đổi 2 trong 100 tệp, 100 Agent: xong trong 10 phút | 24.3 |
@@ -1532,7 +1534,7 @@ Cách làm ở mục 26.4: hết giờ thử, phải có ít nhất một Máy t
 | 22, 37 | Sau khi khôi phục database, bản đang thử bị giữ và bản đang phát hành tạm dừng tới khi có người bấm (Đ20) | Cùng nguyên tắc người dùng đã chọn cho phần mềm Agent ở Q37 |
 | 33 | Nhóm thử không được là nhóm gốc (Đ25) | Nhóm gốc là mọi Máy. Muốn ra thẳng thì bỏ chọn nhóm thử, như Q6 đã cho |
 | 28, 33 | "Bộ nhận diện mới" ở lời nhắc 7 ngày là phiên bản **cao hơn**; nhắc lại tối đa mỗi 7 ngày (Đ26) | Nhập lại bản cũ không làm Máy nào được bảo vệ tốt hơn |
-| 24 | Bản đang phát hành bị tạm dừng thì so Máy với bản trước; Chạy tiếp thì tính lại 3 ngày (mục 28) | Server đang không cho Máy lên bản đó, nên không chê Máy vì việc đó |
+| 24 | Bản đang phát hành bị tạm dừng thì so Máy với bản trước, và hạn 3 ngày đứng lại; Chạy tiếp thì đếm tiếp (Q47, mục 28) | Server đang không cho Máy lên bản đó, nên không chê Máy vì việc đó. Phần đã đếm trước lúc tạm dừng vẫn giữ, nên Máy kẹt không thoát hạn nhờ một lần Tạm dừng |
 | 22 | Sau Quay lại, trang dẫn tới Máy có tệp bị cách ly bằng hai đường: danh sách Máy của lần thử, và trang Sự kiện đã lọc (mục 33) | Chưa có trang danh sách cách ly cho cả tổ chức; hai đường này tới được đủ Máy |
 
 Phần này không còn câu nào chờ người dùng.
@@ -2782,7 +2784,7 @@ UPDATE content_release SET mark = $2, content = $3, effective_from = $1, paused_
 WHERE stage = 'released' AND paused_at IS NOT NULL -- Không đổi dòng nào thì trả RELEASE_ENDED.
 ```
 
-Câu (c) là chỗ duy nhất quyết định bản nào thành bản trước. Máy không đạt tính 3 ngày từ `effective_from`.
+Câu (c) là chỗ duy nhất quyết định bản nào thành bản trước. Hạn 3 ngày của Máy không đạt không đếm từ `effective_from`: nó đếm từ lúc Máy bắt đầu đi sau, đứng lại khi tạm dừng và đếm tiếp khi Chạy tiếp ([LLD 9.14 mục 3.5](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào), Q45, Q47).
 
 **Dấu trong mảnh và cột `mark` phải đi cùng nhau.** Cấp dấu mới, ghép nó vào mảnh mà quên cột `mark` thì server từ chối mọi lần xin nạp của bản đang phát hành, và bỏ qua cả lỗi Máy báo về, vì dấu Máy gửi lớn hơn dấu của dòng. Tạm dừng rồi Chạy tiếp cũng không gỡ được nếu câu (g) quên theo; chỉ còn cách phát hành một bản khác hoặc Quay lại.
 
@@ -3035,10 +3037,7 @@ CROSS JOIN LATERAL (SELECT CASE
   WHEN cs.content_version = '' OR string_to_array(cs.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
   ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
   OFFSET 0 -- Rào: không có nó, PostgreSQL chép cả biểu thức vào mọi chỗ đọc content.state và tính lại từng chỗ.
-) AS content
-CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
-  AND ref.paused_at IS NULL -- Bản để so đang tạm dừng: server không cho Máy lên, nên không chê Máy.
-  AND $1 > GREATEST(ref.effective_from, a.enrolled_at) + interval '3 days' AS overdue) AS late -- Tiêu chí của Máy không đạt (Q24).
+) AS content; -- Quá hạn hay chưa thì xét ở LLD 9.14 mục 3.5, không ở đây.
 ```
 
 | `content.state` | Chữ trên trang | Tiêu chí "bộ nhận diện" của Máy không đạt |
@@ -3046,19 +3045,19 @@ CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
 | `none` | Chưa phát hành bộ nhận diện nào. Chỉ có nghĩa đó: bản đang phát hành bị tạm dừng thì không phải `none` | Đạt (tiêu chí không áp dụng) |
 | `current` | Đang dùng bản đang phát hành | Đạt |
 | `ahead` | Cao hơn bản đang phát hành | Đạt |
-| `behind` | Bản cũ | Vi phạm khi `overdue`, còn lại là đạt |
+| `behind` | Bản cũ | Vi phạm khi quá hạn theo [LLD 9.14 mục 3.5](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào), còn lại là đạt |
 | `withdrawn` | Đang dùng bản đã bị rút | Như trên |
 | `failed` | Không nạp được bản mới | Như trên |
 | `unsupported` | Agent chưa hỗ trợ | Chưa biết |
 | `unknown` | Chưa biết | Chưa biết |
 
 - Bản để so là bản đang phát hành. Nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó: không ai bị chê vì một việc họ không làm được. Không có bản trước thì vẫn so với bản đang tạm dừng để trang nói đúng Máy nào đã có nó, và không Máy nào bị tính là quá hạn.
-- 3 ngày tính từ `effective_from` hoặc lúc đăng ký, lấy mốc muộn hơn. Phát hành bản mới mỗi ngày thì mốc này dời mỗi ngày, nên Máy tắt cả tuần chỉ thành không đạt ở tiêu chí kết nối. Đúng chữ của Q24; ticket 25 xét có cần thêm gì không.
+- Hạn 3 ngày đếm từ lúc Máy bắt đầu đi sau tới lần cuối server thấy Máy (Q45). Có bản mới hơn trong lúc đó thì không đếm lại. Bản đang phát hành bị tạm dừng, hay gói rời kho, thì hạn đứng lại rồi đếm tiếp (Q47). `effective_from` không tham gia.
 - **Đã bị rút** theo đúng phép so ở mục 23.3, với bản và dấu Máy báo lần cuối: còn một lệnh rút mà nó chưa làm theo. Máy sẽ tự rời khi nối được; trang ghi vậy thay vì "Cao hơn bản đang phát hành", nghe như không có việc gì. Xét **trước** `failed`: Máy đang chạy bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
 - `failed` tính cả lỗi mang dấu trước lần bấm gần nhất: Máy đã chết vì bản này không thử lại khi có dấu mới (Đ34), nên trang phải nói nó lỗi, không nói nó đang dùng bản cũ chờ nâng. Chỉ khi Máy đang chạy bản **thấp hơn** bản để so: nó đã lên một bản cao hơn thì lỗi cũ không còn nghĩa gì, kể cả khi bản để so lùi về đúng bản từng hỏng vì bản đang phát hành bị tạm dừng.
 - Máy đang thử mà bản thử tốt là `ahead`. Trang ghi thêm "Đang thử `2026.112.1`" từ `in_trial`.
 
-Ticket 26 dùng đúng câu này cho tiêu chí thứ tư, thay `interval '3 days'` bằng mốc Administrator chỉnh. Ticket 25 đếm bằng `GROUP BY` trên nó và dẫn tới `GET /machines?content_state=…`. Không chỗ nào viết lại phép so.
+Ticket 26 dùng đúng câu này cho tiêu chí thứ tư, với hạn do Administrator chỉnh. `MachineContent.overdue` khi đó lấy từ tiêu chí, để cột trên trang và tiêu chí không nói khác nhau. Ticket 25 đếm bằng `GROUP BY` trên nó và dẫn tới `GET /machines?content_state=…`. Không chỗ nào viết lại phép so.
 
 ## 29. Trả lời Update Service
 
@@ -3197,7 +3196,7 @@ CREATE TABLE content_release (
   paused_at       timestamptz, -- Lúc tạm dừng; NULL là đang chạy.
   paused_reason   text CHECK (paused_reason IN ('manual', 'restored')), -- Người bấm, hoặc database vừa khôi phục.
   released_at     timestamptz, -- Lúc ra mọi Máy; NULL là chưa.
-  effective_from  timestamptz, -- Mốc tính "sau 3 ngày chưa lên bản đang phát hành": lúc ra mọi Máy hoặc lần chạy tiếp gần nhất.
+  effective_from  timestamptz, -- Lúc ra mọi Máy hoặc lần chạy tiếp gần nhất. Từ ticket 26 không còn quyết định hạn của Máy (LLD 9.14 mục 3.5).
   bad_at          timestamptz, -- Lúc bị đánh dấu lỗi; NULL là không.
   ended_at        timestamptz, -- Lúc kết thúc.
   ended_reason    text CHECK (ended_reason IN ('replaced', 'superseded', 'dropped', 'returned', 'stopped')),
@@ -3445,7 +3444,7 @@ Số ca nối tiếp mục 15. "Tích hợp" là service với PostgreSQL thật
 | 64 | Đổi bộ nhận diện trong lúc nâng cấp Agent, theo hai thứ tự | Việc sau đợi việc trước xong | `agent-sim` |
 | 65 | Mục 6 không làm Máy thành "Đang chờ áp dụng" policy; nội dung được giao lại không làm trang quên bản đang chạy (Đ15) | Trạng thái policy chung không đổi; bản đang chạy còn nguyên | Tích hợp |
 | 66 | Từng dòng ở mục 25.4 | Như bảng | Tích hợp, `lab-upgrade` |
-| 67 | Tám trạng thái ở mục 28, và `overdue` ở đúng 3 ngày; Máy cài mới hôm qua; đang tạm dừng | Như bảng; chưa quá hạn; so với bản trước | Tích hợp |
+| 67 | Tám trạng thái ở mục 28; đang tạm dừng; Máy từng nạp hỏng bản để so mà đang chạy bản cao hơn. Hạn 3 ngày kiểm ở LLD 9.14 mục 14 | Như bảng; so với bản trước; `ahead`, không phải `failed` | Tích hợp |
 | 68 | Xoá và báo danh mục cho mỗi trạng thái ở mục 29; phát hành đua với xoá, 200 lượt; bộ nhận diện bị thay thế 1 giờ | Như bảng; đúng một bên thắng; tự rời kho | Tích hợp |
 | 69 | Chưa nhập lần nào; đúng 7 ngày; 7 ngày 1 giờ; 20 giờ kế tiếp; ngày thứ 15; nhập bản thấp hơn; gói rời kho; nhập lúc đồng hồ nhanh; nhập nhầm `9999.1.1` rồi xoá; phát hành rồi đánh dấu lỗi bản cao nhất, sau đó nhập một bản thật (Đ26) | Không; không; một cảnh báo; không thêm; thêm một; không tính là mới; vẫn nhắc; mốc được kéo về; hai ca cuối: bản thật được tính là mới, mốc không lùi | Tích hợp |
 | 70 | Cảnh báo giữ lại khi Redpanda dừng, khi gửi hai lần; hai lần giữ trong một ngày; tài khoản chỉ có một nhóm | Gửi bù; một cảnh báo; hai cảnh báo; thấy được | Tích hợp |
@@ -3559,7 +3558,7 @@ Ticket 16 đã phải viết `withdrawals` và **cả bảng ở mục 24.2** �
 | 5 | **Đã chốt** (người dùng, 30/12/2026, Q39): Máy thử im lặng sau khi báo đã nạp thì bản đó không tự ra mọi Máy; đợi thêm tối đa 24 giờ rồi giữ lại và báo (mục 20.3, 26.4) | Q21 chỉ có ba lý do giữ | Người dùng | Đã chốt |
 | 6 | Có tự ngừng một bản **sau khi** đã ra mọi Máy không, khi nhiều Máy báo lỗi. Hiện không: người trực thấy số lỗi trên trang | Q20 chỉ nói phần mềm Agent | Người dùng | Khi có số liệu thật |
 | 7 | Đối chiếu mục 24 với EDR Agent Windows: công cụ quét có giữ được bản cũ trong lúc nạp bản mới không, có biết lỗi là do bộ nhận diện không, có ghi được số lần chết vào sổ **trước** khi mở công cụ quét lúc khởi động không, có đo được giờ chạy yên và hạn nạp bằng đồng hồ không tính lúc ngủ không, có nhận được báo trước khi tắt máy để ghi dấu dừng trước khi công cụ quét bị dừng không (mục 24.4), nạp bản lớn nhất trên Máy yếu nhất có xong trong 10 phút không | Agent thật chưa có trong repo | Người dùng | Việc 7.4 |
-| 8 | Phát hành mỗi ngày thì mốc 3 ngày dời mỗi ngày (mục 28) | Q24 | Ticket 25 | LLD dashboard |
+| 8 | Phát hành mỗi ngày thì mốc 3 ngày dời mỗi ngày (mục 28). **Đã chốt** (người dùng, 30/12/2026, Q45; 02/01/2027, Q47): đếm từ lúc Máy bắt đầu đi sau, không dời theo bản mới, đứng lại lúc tạm dừng ([LLD 9.14 mục 3.5](09-14-dashboard-va-so-lieu-theo-ngay.md#35-máy-nợ-gì-từ-lúc-nào)) | Q24 | Ticket 25 | LLD dashboard |
 | 9 | Nhận ra hai kiểu khôi phục mà mục 27.3 còn bỏ sót khi quên `command restored`. Khôi phục theo thời điểm: timeline của PostgreSQL đổi. Chép ổ đĩa: từ 3 Máy trở lên **ngoài** nhóm thử báo `seen_mark` lớn hơn mọi dấu đã cấp; đòi nhiều Máy để một Máy bị chiếm quyền không tự chặn được mọi lần phát hành | Review vòng 4 đề xuất, chưa thử. Đ46 đã lo kiểu hay gặp nhất | Ticket 35 | Lúc làm phần khôi phục ở lab |
 | 10 | Cho phần tự nhận ra khôi phục ở mục 27.3 lo luôn các lệnh đang chờ (LLD 9.7) và khoá nâng cấp Agent (Q37). Hiện hai phần đó vẫn cần người chạy lệnh | Đ46 | Ticket 35 | Như trên |
 | 11 | Một bên đọc tuần tự của `Status` bận khoảng 65% ở 10.000 Máy sau khi thêm mục `content` (đầu trang, ticket 16). Đề xuất của người viết, chưa chốt: đo lại bằng bài tải, rồi chia partition và chạy nhiều bên đọc trước khi quá 80% | Đo ở ca 76 | Người viết LLD | Bài tải 10.000 Agent |

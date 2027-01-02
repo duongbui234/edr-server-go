@@ -168,6 +168,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, khi làm ticket 19 của Phase 6): ba tuyến Tạm dừng, Chạy tiếp và Quay lại của [06.20 mục 25.3](20-update-service.md#253-rest) đã có mã, cùng ba hành động kiểm toán `content.pause`, `content.resume`, `content.return`. Quyền không đổi. Sửa theo: bảng tuyến. Chưa sửa theo: không.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). (1) Bỏ hai tên từng đề xuất, `dashboard.read` và `protection_criteria.write`; chưa mã nào dùng chúng. Dashboard không có quyền riêng: hai khối về Máy đòi `machines.read`, hai khối về cảnh báo đòi `alerts.read`, vì bấm vào số là mở đúng hai danh sách đó. Đổi mốc đánh giá Máy là `compliance_thresholds.write`. Cột vai trò không đổi. (2) Thêm sáu tuyến và tham số mới của hai danh sách. Sửa theo: mục 1.2, 3. Chưa sửa theo: [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), ticket 26 tới 29 sửa phần của mình cùng mã.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -252,12 +254,12 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 6 · Nhập, xoá gói; phát hành, tạm dừng, quay lại bản trước; chọn nhóm thử; áp dụng, gỡ gói luật; cho chạy tiếp phiên bản bị ngừng; mở khoá nâng cấp Agent sau khi khôi phục database | `packages.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Đặt phiên bản Agent đích | `policies.write` | Có | Không | Không |
 | Phase 6 · Thử lại việc nâng cấp Agent trên một Máy | `agents.retry_upgrade` | Có, Máy trong phạm vi | Không | Không |
-| Phase 6 · Xem dashboard và tiêu chí Máy không đạt | `dashboard.read` | Có | Có | Có |
-| Phase 6 · Sửa tiêu chí Máy không đạt | `protection_criteria.write` | Có, cần phạm vi toàn bộ | Không | Không |
+| Phase 6 · Xem dashboard và mốc đánh giá Máy | `machines.read`; khối về cảnh báo cần `alerts.read` | Có | Có | Có |
+| Phase 6 · Đổi mốc đánh giá Máy | `compliance_thresholds.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | Phase 6 · Xem báo cáo trên màn hình | `reports.read` | Có | Có | Có |
 | Phase 6 · Tạo, tải báo cáo, xoá báo cáo của mình | `reports.write` | Có, xoá được của mọi người | Có | Không |
 
-Cột vai trò của các dòng Phase 6 **đã chốt** (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6). Tên hành động và điều kiện phạm vi toàn bộ là đề xuất của người viết, chưa chốt. SOC Analyst đổi chế độ của luật trong gói bằng `rules.write` như luật khác.
+Cột vai trò của các dòng Phase 6 **đã chốt** (người dùng, 29/12/2026, Q13, Q24, Q27 Phase 6). Hai dòng về dashboard và mốc đánh giá, gồm tên hành động: **đã chốt** (tự duyệt, 02/01/2027, [LLD 9.14 mục 10](09-14-dashboard-va-so-lieu-theo-ngay.md#10-quyền-và-kiểm-toán)). Tên hành động và điều kiện phạm vi toàn bộ của các dòng còn lại là đề xuất của người viết, chưa chốt ở trang này; LLD của từng phần chốt. SOC Analyst đổi chế độ của luật trong gói bằng `rules.write` như luật khác.
 
 Cột vai trò của các dòng Phase 5 **đã chốt** (người dùng, 27/12/2026, Q13 Phase 5). Tên `integrations.read`, `integrations.write` và `email_rules.write` **đã chốt** (tự duyệt, 28/12/2026, [06.22 mục 1.2](22-integration-service.md#12-các-điểm-duyệt-cùng-lld) Đ10). Nhập tệp STIX dùng `ioc.write` như tệp CSV. Đích SIEM, máy chủ email và nguồn IoC là cấu hình chung cho mọi nhóm, nên `integrations.write` đòi phạm vi toàn bộ như `groups.write` (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 10](22-integration-service.md#10-quyền-và-kiểm-toán)). `email_rules.write` cũng đòi phạm vi toàn bộ, vì quy tắc và lịch sử gửi chạm cảnh báo của mọi nhóm (**Đã chốt**, tự duyệt, 28/12/2026, [06.22 mục 19.2](22-integration-service.md#192-điểm-duyệt-của-phần-gửi) Đ30). Phạm vi được kiểm ở service giữ dữ liệu, Identity & Access không đổi.
 
@@ -1185,6 +1187,12 @@ Khuôn JSON ở [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.y
 | `POST /content-releases/{release_id}/resume` | `packages.write` | Chạy tiếp một bản đang tạm dừng, thân `{revision}`. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`. Kiểm toán `content.resume`. |
 | `POST /content-releases/{release_id}/return` | `packages.write` | Quay lại bản trước, thân `{revision, reason}`, `reason` dài 10 tới 500 ký tự. 409 `ROLLOUT_CHANGED`, `RELEASE_ENDED`, `NO_PREVIOUS_CONTENT`, `CONTENT_UNAVAILABLE`. Kiểm toán `content.return`. |
 | `GET /rules` | `rules.read` (ba vai trò) | Một trang 100 luật: luật lỗi, luật chậm lịch, rồi theo tên. Tham số `package`, `name` (tối đa 200 ký tự), `dropped_drafts` (`true` hoặc `false`) và `page_token`; tham số lạ hay viết hai lần nhận 400. Trả thêm `next_page_token`, `total`, `failing`, `behind`, `package_names`, `dropped_drafts`. |
+| `GET /dashboard/machines`, `GET /dashboard/trend` (**chưa có mã**, ticket 27 và 29) | `machines.read` | Số Máy theo kết quả, tiêu chí, kết nối, phiên bản, nâng cấp, bộ nhận diện; và số liệu từng ngày. Tham số `group_id`, `days` từ 1 tới 365. Quá tải thì 503 `DASHBOARD_BUSY` ([LLD 9.14 mục 9.3](09-14-dashboard-va-so-lieu-theo-ngay.md#93-rest)). |
+| `GET /dashboard/objects`, `GET /dashboard/alerts` (**chưa có mã**, ticket 28) | `alerts.read` | Mười đối tượng ở nhiều Máy nhất; cảnh báo theo mức độ và trạng thái, và năm cảnh báo Mới chờ lâu nhất. Tham số `group_id`, `hours` là 24, 168 hoặc 720. |
+| `GET /compliance-thresholds` (**chưa có mã**, ticket 26) | `machines.read` | Năm mốc đánh giá Máy của cả tổ chức và `revision`. |
+| `PUT /compliance-thresholds` (**chưa có mã**, ticket 26) | `compliance_thresholds.write` | Đổi năm mốc, mang `revision` đã xem; có người đổi trước thì 409 `COMPLIANCE_THRESHOLDS_CHANGED`. Agent Management đòi phạm vi toàn bộ. Kiểm toán `compliance_thresholds.update`. |
+| `GET /machines`, `GET /machines/{machine_id}` (**chưa có mã**, ticket 26) | `machines.read` | Thêm `compliance`: đạt, không đạt hay chưa biết, và sáu tiêu chí. Danh sách thêm tham số `compliance`, `rule`, `agent_version` và giá trị `upgrade_state=none`. |
+| `GET /alerts` (**chưa có mã**, ticket 28) | `alerts.read` | Thêm tham số `object_type` (`hash`, `ip`, `account`) và `object`, đi cùng nhau. |
 
 Ba mã quy ước khác bảng chung ở đầu mục: ô nhập sai của quy tắc email trả 400 `VALIDATION_FAILED` kèm `fields`, còn của máy chủ thư, địa chỉ nhận thử và ô lọc lịch sử trả 422 cùng mã đó; `INTEGRATION_VERSION_CONFLICT`, `VERSION_CONFLICT`, `EMAIL_RULE_NAME`, `EMAIL_RULE_LIMIT` và `GROUP_UNKNOWN` đều là 409.
 

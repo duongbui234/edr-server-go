@@ -42,8 +42,11 @@ func (s *contentService) PauseContentRelease(ctx context.Context, req *am.PauseC
 	return &am.PauseContentReleaseResponse{Rollout: rollout}, nil
 }
 
-// ResumeContentRelease là nút Chạy tiếp ở một bản đang tạm dừng (06.20 mục 26.5). Bản đang phát hành nhận dấu mới và mốc 3 ngày
-// tính lại từ lúc này; bản đang thử chạy tiếp đồng hồ từ chỗ đã đứng. Không gỡ được việc bị giữ lại.
+// ResumeContentRelease là nút Chạy tiếp ở một bản đang tạm dừng (06.20 mục 26.5). Bản đang phát hành nhận dấu mới; bản đang thử
+// chạy tiếp đồng hồ từ chỗ đã đứng. Không gỡ được việc bị giữ lại.
+//
+// Hạn 3 ngày của Máy phải đứng lại lúc tạm dừng rồi đếm tiếp (Q47, LLD 9.14 mục 3.5). Mã hiện chưa theo: clate trong
+// contentStateJoin còn đếm lại từ effective_from, là lúc bấm nút này. Ticket 26 của Phase 6 thay phép đếm đó.
 //
 // Lỗi: như PauseContentRelease, thêm ROLLOUT_CHANGED khi trang đã cũ; RELEASE_ENDED khi bản đó không tạm dừng hoặc đang bị giữ.
 func (s *contentService) ResumeContentRelease(ctx context.Context, req *am.ResumeContentReleaseRequest) (*am.ResumeContentReleaseResponse, error) {

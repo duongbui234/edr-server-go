@@ -54,6 +54,8 @@
 
 **Thay đổi 30/12/2026** Ticket 20 của Phase 6, theo [LLD 9.4 mục 21.2](09-04-ket-qua-bao-ve-tai-may.md#212-nội-bộ-agent-management) (tự duyệt, 30/12/2026). `Machine` có `protection`, `ListMachines` lọc được theo `protection_state`. Sửa theo: khối "Protobuf: quản trị Agent". Chưa sửa theo: không.
 
+**Thay đổi 02/01/2027** Theo [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027). Nêu phần ticket 26 sẽ thêm vào hợp đồng quản trị. Sửa theo: đoạn trước khối "Protobuf: quản trị Agent". Chưa sửa theo: chính khối đó, ticket 26 sửa cùng tệp `.proto` vì `make proto-sync` so hai bên.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -578,6 +580,8 @@ Sai bản cài với chứng chỉ còn hợp lệ trả `DUPLICATE_SESSION` sau
 ### Protobuf: quản trị Agent
 
 API Gateway truyền quyền đã kiểm của người dùng qua mTLS. Agent Management đối chiếu phạm vi nhóm với dữ liệu quản lý.
+
+Ticket 26 của Phase 6 thêm kết quả đánh giá vào `Machine` và ba bộ lọc vào `ListMachinesRequest`; số trường ở [LLD 9.14 mục 9.1](09-14-dashboard-va-so-lieu-theo-ngay.md#91-agent-management). Khối dưới là hợp đồng đang chạy.
 
 ```proto
 // 06.11: API Gateway chuyển danh tính đã được Identity & Access kiểm qua mTLS.
