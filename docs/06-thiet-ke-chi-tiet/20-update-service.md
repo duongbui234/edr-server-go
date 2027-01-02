@@ -54,6 +54,8 @@
 
 **Thay đổi 30/12/2026** (tự duyệt, 30/12/2026, đo cho ticket 16 của Phase 6): mốc "100 Agent lên bản mới trong 10 phút" của Q35 đã đo, đạt ở 300,5 giây. (1) Thay ước lượng bằng số đo và nêu phần bài đó không đo. Sửa theo: mục 24.3, 40.
 
+**Thay đổi 02/01/2027** Theo review độc lập vòng 5 của [LLD 9.14](09-14-dashboard-va-so-lieu-theo-ngay.md#188-review-độc-lập-vòng-5) (tự duyệt, 02/01/2027): sửa một lỗi ở mục 28. Máy từng nạp hỏng một bản rồi chạy tốt một bản **cao hơn** không còn là `failed` khi bản để so lùi về đúng bản từng hỏng. Mã `contentStateJoin` của ticket 16 đang mang lỗi này, nên trang Máy có thể ghi sai "Không nạp được bản mới". Sửa theo: mục 28. Chưa sửa theo: mã, và một ca kiểm trên mã thật (ticket 26).
+
 ## 1. Mục tiêu và ranh giới
 
 Xong phần này, người dùng làm được:
@@ -3027,7 +3029,9 @@ CROSS JOIN LATERAL (SELECT CASE
   WHEN cs.content_version IS NULL THEN CASE WHEN cp.supported IS FALSE THEN 'unsupported' ELSE 'unknown' END
   WHEN cs.content_version = ref.version THEN 'current'
   WHEN lag.withdrawn THEN 'withdrawn' -- Có lệnh rút mà Máy chưa làm theo. Xét trước 'failed': Máy ở bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
-  WHEN cl.agent_id IS NOT NULL THEN 'failed' -- Nạp bản này bị lỗi, vẫn dùng bản cũ.
+  -- Nạp bản này bị lỗi, vẫn dùng bản THẤP HƠN. Phải so phiên bản: Máy từng hỏng bản này rồi chạy tốt một bản cao hơn thì không còn gì để chê,
+  -- và lỗi cũ đó lại được đọc mỗi khi bản để so lùi về bản trước lúc tạm dừng. Bản rỗng thành mảng rỗng, thấp hơn mọi phiên bản.
+  WHEN cl.agent_id IS NOT NULL AND string_to_array(cs.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'failed'
   WHEN cs.content_version = '' OR string_to_array(cs.content_version, '.')::int[] < string_to_array(ref.version, '.')::int[] THEN 'behind'
   ELSE 'ahead' END AS state -- Cao hơn mà không ai bảo rời: đang thử, hoặc vừa rời nhóm thử.
   OFFSET 0 -- Rào: không có nó, PostgreSQL chép cả biểu thức vào mọi chỗ đọc content.state và tính lại từng chỗ.
@@ -3051,7 +3055,7 @@ CROSS JOIN LATERAL (SELECT content.state IN ('behind', 'withdrawn', 'failed')
 - Bản để so là bản đang phát hành. Nó đang tạm dừng thì so với bản trước, vì server không cho Máy lên nó: không ai bị chê vì một việc họ không làm được. Không có bản trước thì vẫn so với bản đang tạm dừng để trang nói đúng Máy nào đã có nó, và không Máy nào bị tính là quá hạn.
 - 3 ngày tính từ `effective_from` hoặc lúc đăng ký, lấy mốc muộn hơn. Phát hành bản mới mỗi ngày thì mốc này dời mỗi ngày, nên Máy tắt cả tuần chỉ thành không đạt ở tiêu chí kết nối. Đúng chữ của Q24; ticket 25 xét có cần thêm gì không.
 - **Đã bị rút** theo đúng phép so ở mục 23.3, với bản và dấu Máy báo lần cuối: còn một lệnh rút mà nó chưa làm theo. Máy sẽ tự rời khi nối được; trang ghi vậy thay vì "Cao hơn bản đang phát hành", nghe như không có việc gì. Xét **trước** `failed`: Máy đang chạy bản xấu là chuyện gấp hơn chuyện nó từng nạp hỏng bản khác.
-- `failed` tính cả lỗi mang dấu trước lần bấm gần nhất: Máy đã chết vì bản này không thử lại khi có dấu mới (Đ34), nên trang phải nói nó lỗi, không nói nó đang dùng bản cũ chờ nâng.
+- `failed` tính cả lỗi mang dấu trước lần bấm gần nhất: Máy đã chết vì bản này không thử lại khi có dấu mới (Đ34), nên trang phải nói nó lỗi, không nói nó đang dùng bản cũ chờ nâng. Chỉ khi Máy đang chạy bản **thấp hơn** bản để so: nó đã lên một bản cao hơn thì lỗi cũ không còn nghĩa gì, kể cả khi bản để so lùi về đúng bản từng hỏng vì bản đang phát hành bị tạm dừng.
 - Máy đang thử mà bản thử tốt là `ahead`. Trang ghi thêm "Đang thử `2026.112.1`" từ `in_trial`.
 
 Ticket 26 dùng đúng câu này cho tiêu chí thứ tư, thay `interval '3 days'` bằng mốc Administrator chỉnh. Ticket 25 đếm bằng `GROUP BY` trên nó và dẫn tới `GET /machines?content_state=…`. Không chỗ nào viết lại phép so.
