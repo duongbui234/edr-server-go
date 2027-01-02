@@ -149,6 +149,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 02/01/2027 (v1.68).** Theo bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) sau khi có Q47 và Q48 (người dùng, 02/01/2027): hạn của bộ nhận diện và phiên bản Agent đứng lại trong lúc server chặn cập nhật; chuyển nhóm không đếm lại. Dòng này giải quyết "còn hai câu chờ người dùng" của v1.61. LLD vẫn chưa duyệt, chờ review độc lập vòng 5; chưa có mã. Sửa theo: mục 9.14 bước 7. Chưa sửa theo: các mục đã nêu ở v1.61, chờ duyệt LLD.
 
+**Thay đổi 02/01/2027 (v1.69).** [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) đã duyệt (tự duyệt, 02/01/2027, sau năm vòng review độc lập), chưa có mã. Dòng này giải quyết "Chưa sửa theo" và "chưa duyệt" của v1.61 và v1.68. (1) Trình duyệt gọi bốn tuyến của dashboard, mỗi tuyến một service, thay cho API Gateway hỏi song song; ý của [ADR 0020](adr/0020-bao-cao-o-report-service-dashboard-khong-service-rieng.md) giữ nguyên. (2) Trang Cảnh báo lọc theo nhóm cha bằng bản chép cây nhóm của Alert Management, và lọc thêm theo đối tượng. (3) Không đổi container hay topic. Sửa theo: mục 9.12 bước 1 và 2, 9.14, 11.5, 12.2, 18. Chưa sửa theo: không có.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -563,8 +565,8 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Console → Alert Management | Danh sách, mới nhất trước. Đầu trang luôn hiện số cảnh báo đã xử lý mà còn tiếp diễn. Lọc theo thời gian, mức độ, trạng thái, nguồn, Máy, nhóm; tìm theo luật, tên máy, mã băm, IP. |
-| 2 | Alert Management | Đếm theo mức độ và trạng thái cho dashboard. |
+| 1 | Console → Alert Management | Danh sách, mới nhất trước. Đầu trang luôn hiện số cảnh báo đã xử lý mà còn tiếp diễn. Lọc theo thời gian, mức độ, trạng thái, nguồn, Máy, nhóm, và từ Phase 6 theo đối tượng (mã băm, IP, tài khoản); tìm theo luật, tên máy, mã băm, IP. |
+| 2 | Alert Management | Đếm theo mức độ và trạng thái cho dashboard. Từ Phase 6 thêm mười đối tượng ở nhiều Máy nhất và các cảnh báo Mới chờ lâu nhất (mục 9.14). |
 | 3 | Alert Management | Chi tiết: luật, mức độ, số lần, lần đầu, lần cuối, lịch sử trạng thái, các Máy kèm tên, IP, nhóm và người dùng. |
 | 4 | Console → Event Search | Mở tối đa 50 sự kiện của cảnh báo theo `event_id` kèm giờ phát sinh, xem cây tiến trình. |
 | 5 | Console → Alert Management | Đổi trạng thái một hoặc nhiều cảnh báo, tối đa 100, được cả hoặc không cái nào. Chọn "Cảnh báo sai" thì phải ghi lý do, "Đã xử lý" thì tuỳ. Lịch sử và kiểm toán ghi cùng giao dịch. |
@@ -592,13 +594,13 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.14 Dashboard và số liệu theo ngày
 
-**Hiện trạng:** chưa có mã; thiết kế đang là bản nháp ở [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Luồng này trả lời: bao nhiêu Máy đang được bảo vệ đúng quy định, thứ gì đang lan, việc nào bị bỏ quên.
+**Hiện trạng:** chưa có mã; thiết kế đã duyệt ở [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) (tự duyệt, 02/01/2027), làm ở ticket 26 tới 29 của Phase 6. Luồng này trả lời: bao nhiêu Máy đang được bảo vệ đúng quy định, thứ gì đang lan, việc nào bị bỏ quên.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
 | 1 | Console → API Gateway | Mở trang Dashboard. Mỗi khối hỏi một tuyến riêng, tự làm mới mỗi phút khi thẻ đang hiện. |
 | 2 | Agent Management | Chấm từng Máy theo sáu tiêu chí: lớp bảo vệ, kết nối, policy, bộ nhận diện, phiên bản Agent, lần quét. Kết quả là đạt, không đạt hoặc chưa biết. Chấm ngay lúc đọc, không lưu kết quả theo Máy; chỉ lưu lúc Máy bắt đầu đi sau (bước 7). |
-| 3 | Alert Management | Đếm cảnh báo theo mức độ và trạng thái, và mười đối tượng có ở nhiều Máy nhất. |
+| 3 | Alert Management | Đếm cảnh báo theo mức độ và trạng thái, mười đối tượng có ở nhiều Máy nhất, và năm cảnh báo Mới chờ lâu nhất. |
 | 4 | Console | Bấm vào một con số thì mở danh sách Máy hoặc cảnh báo với đúng bộ lọc của con số đó. |
 | 5 | Agent Management | 03:00 mỗi ngày (giờ Việt Nam) ghi số Máy theo kết quả của từng nhóm, kèm vị trí của nhóm trong cây hôm đó. Lỡ giờ thì ghi bù trong ngày; hết ngày thì để trống. Đồng hồ sai không làm ngày đã ghi thành trống. Giữ 365 ngày. |
 | 6 | Administrator → Agent Management | Đổi mốc của các tiêu chí, dùng chung cho cả tổ chức, có hiệu lực ngay. |
@@ -721,7 +723,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Identity & Access | Tài khoản nội bộ, Argon2id, ba vai trò, chính sách | Đã có |
 | Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách, chi tiết, trạng thái, xuất, quy tắc email cho mọi nhóm hay một nhóm và hàng chờ giao đã có |
 | Event Search | Tra cứu, Tình trạng thu thập | Đã có, gồm tìm và đếm bằng câu truy vấn, truy vấn đã lưu, xuất tệp và cây tiến trình |
-| Dashboard | Bốn khối: tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý. Agent Management và Alert Management tự đếm phần của mình, API Gateway hỏi song song; service nào dừng thì chỉ khối đó báo lỗi | Phase 6 |
+| Dashboard | Bốn khối: tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý. Agent Management và Alert Management tự đếm phần của mình, trình duyệt gọi song song mỗi khối một tuyến; service nào dừng thì chỉ khối đó báo lỗi ([LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md)) | Phase 6 |
 | Báo cáo | Report Service. Năm mẫu: tình trạng bảo vệ, Máy không đạt, phát hiện, phiên bản Agent, bộ nhận diện; xuất PDF và CSV | Phase 6 |
 
 SOC Analyst và Read-only có cùng quyền xem. Từ Phase 3, SOC Analyst được đổi trạng thái cảnh báo và xuất; từ Phase 4 thêm ra lệnh quét và khôi phục tệp. Read-only thì không. Chỉ Administrator sửa nhóm, policy, huỷ đăng ký và lấy mã gỡ.
@@ -802,6 +804,7 @@ Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agen
 | Kho tệp | Gói luật | Tới khi bị gỡ hoặc có bản mới hơn thay; tối đa 20 tên, mỗi tên 5 phiên bản (Phase 6) |
 | PostgreSQL của Update Service | Mọi phiên bản gói từng nhập, kể cả đã xoá | Không tự xoá, vì một số phiên bản chỉ được dùng cho một nội dung. Lượt tải lên: 30 ngày (Phase 6) |
 | PostgreSQL, số liệu theo ngày | Số Máy theo tình trạng của từng nhóm trong database của Agent Management | 365 ngày (Phase 6) |
+| PostgreSQL, đánh giá Máy (Phase 6) | Lúc từng bản cài bắt đầu đi sau policy, bộ nhận diện hay phiên bản Agent, và năm mốc đánh giá của tổ chức, ở database của Agent Management | Giữ mãi: mỗi bản cài một dòng, và một dòng chung |
 | PostgreSQL của Report Service | Báo cáo | 90 ngày (Phase 6) |
 | PostgreSQL của Event Search | Tệp xuất sự kiện (Phase 3) | 24 giờ |
 | Prometheus | Số đo | 7 ngày |
@@ -940,7 +943,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp: đã có mã. Tình trạng lớp bảo vệ: đã có mã | 9.3, 9.4 |
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
-| [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) | Dashboard, Máy không đạt, số liệu theo ngày. Bản nháp, chưa duyệt, chưa có mã | 9.14 |
+| [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) | Dashboard, Máy không đạt, số liệu theo ngày. Đã duyệt (tự duyệt, 02/01/2027), chưa có mã | 9.14 |
 
 Chưa viết, thuộc Phase 6: báo cáo.
 

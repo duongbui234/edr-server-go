@@ -275,7 +275,13 @@ Cặp khoá của bên phát hành, mỗi loại **gói cập nhật** một c�
 **Agent** báo phần bảo vệ trên **Máy** đang bật, bị tắt hay gặp lỗi. **Agent** không báo, hoặc đang nối mà đã ngừng báo, thì là chưa biết, không được coi là đang bật. **Máy** vừa tắt nguồn thì giữ trạng thái trước đó.
 
 **Máy không đạt**
-**Máy** vi phạm ít nhất một tiêu chí bảo vệ của tổ chức về lớp bảo vệ, kết nối, **policy**, **bộ nhận diện mã độc**, phiên bản **Agent** hoặc lần quét gần nhất. Tiêu chí nào **Agent** không báo thì **Máy** là chưa biết, không phải không đạt.
+**Máy** vi phạm ít nhất một tiêu chí bảo vệ của tổ chức về lớp bảo vệ, kết nối, **policy**, **bộ nhận diện mã độc**, phiên bản **Agent** hoặc lần quét gần nhất. Tiêu chí nào **Agent** không báo thì **Máy** là chưa biết, không phải không đạt. Ba tiêu chí về **policy**, **bộ nhận diện mã độc** và phiên bản **Agent** chỉ vi phạm khi **món nợ** quá hạn.
+
+**Mốc đánh giá Máy**
+Năm con số Administrator đặt cho cả tổ chức: không thấy **Agent** bao lâu, đi sau bao lâu, chưa quét bao lâu thì **Máy** thành **không đạt**. Đổi là có hiệu lực ngay; số liệu của ngày đã ghi giữ nguyên.
+
+**Món nợ**
+Thứ **Máy** phải cập nhật mà chưa xong: một mục **policy**, **bộ nhận diện mã độc** hoặc phiên bản **Agent**. Hạn đếm từ lúc **Máy** bắt đầu đi sau, có bản mới hơn cũng không đếm lại, và chỉ tính tới lần cuối server thấy **Máy**. Server đang chặn cập nhật thì hạn đứng lại, hết chặn thì đếm tiếp.
 
 **Tạm dừng phát hành**
 Ngừng đưa một bản **bộ nhận diện mã độc** tới những **Máy** chưa nhận. **Máy** đã nhận vẫn dùng bản đó. Khác với quay lại bản trước, là đưa mọi **Máy** về bản trước đó.
@@ -290,7 +296,7 @@ Quyết định gửi tới mọi **Agent** khi Administrator bỏ một bản �
 Bản **bộ nhận diện mã độc** mà một **lệnh rút** bảo **Agent** thôi dùng. **Agent** rời bản đó khi có bản khác dùng được, không tự quay về nó, và chỉ nạp lại khi Administrator phát hành lại.
 
 **Số liệu theo ngày**
-Số **Máy** của mỗi **nhóm Máy** theo từng tình trạng, EDR Server ghi lại mỗi ngày một lần để xem được xu hướng. Số tính theo cây nhóm của chính ngày đó, nên dời nhóm về sau không đổi số cũ. Phần của ngày đã qua mà chưa ghi thì không dựng lại được.
+Số **Máy** của mỗi **nhóm Máy** theo từng tình trạng, EDR Server ghi lại mỗi ngày một lần để xem được xu hướng. Mỗi nhóm ghi số riêng của nó, không gồm nhóm con, kèm đường đi từ nhóm gốc xuống nhóm đó trong chính ngày ấy. Số gồm nhóm con cộng lại theo đường đi đã ghi, nên dời nhóm về sau không đổi số cũ. Phần của ngày đã qua mà chưa ghi thì không dựng lại được.
 
 **Báo cáo**
 Bản tổng hợp số liệu theo một mẫu, một **nhóm Máy** và một khoảng thời gian, do người dùng bấm tạo. Số liệu trong báo cáo giữ nguyên như lúc tạo.
