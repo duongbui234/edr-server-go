@@ -147,6 +147,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 30/12/2026 (v1.67).** Theo ticket 19 của Phase 6: Administrator Tạm dừng, Chạy tiếp hoặc Quay lại bản trước của bộ nhận diện; khôi phục database thì server giữ bản đang thử và tạm dừng bản đang phát hành. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6. Chưa sửa theo: không.
 
+**Thay đổi 02/01/2027 (v1.68).** Theo bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) sau khi có Q47 và Q48 (người dùng, 02/01/2027): hạn của bộ nhận diện và phiên bản Agent đứng lại trong lúc server chặn cập nhật; chuyển nhóm không đếm lại. Dòng này giải quyết "còn hai câu chờ người dùng" của v1.61. LLD vẫn chưa duyệt, chờ review độc lập vòng 5; chưa có mã. Sửa theo: mục 9.14 bước 7. Chưa sửa theo: các mục đã nêu ở v1.61, chờ duyệt LLD.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -600,7 +602,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 | 4 | Console | Bấm vào một con số thì mở danh sách Máy hoặc cảnh báo với đúng bộ lọc của con số đó. |
 | 5 | Agent Management | 03:00 mỗi ngày (giờ Việt Nam) ghi số Máy theo kết quả của từng nhóm, kèm vị trí của nhóm trong cây hôm đó. Lỡ giờ thì ghi bù trong ngày; hết ngày thì để trống. Đồng hồ sai không làm ngày đã ghi thành trống. Giữ 365 ngày. |
 | 6 | Administrator → Agent Management | Đổi mốc của các tiêu chí, dùng chung cho cả tổ chức, có hiệu lực ngay. |
-| 7 | Agent Management | Mỗi phút ghi Máy nào bắt đầu đi sau policy, bộ nhận diện hay phiên bản Agent, từ lúc nào; Agent báo đã đi kịp thì xoá ngay. Hạn của ba tiêu chí đó đếm từ lúc này tới lần cuối server thấy Máy, không đếm lại khi có bản mới hơn (Q45). |
+| 7 | Agent Management | Mỗi phút ghi Máy nào bắt đầu đi sau policy, bộ nhận diện hay phiên bản Agent, từ lúc nào; Agent báo đã đi kịp thì xoá ngay. Hạn của ba tiêu chí đó đếm từ lúc này tới lần cuối server thấy Máy, không đếm lại khi có bản mới hơn (Q45) hay khi chuyển nhóm (Q48). Server chặn cập nhật (ngừng phiên bản, tạm dừng bộ nhận diện, gói rời kho, khoá sau khôi phục) thì hạn của món đó đứng lại và Máy không hiện không đạt vì nó; hết chặn thì đếm tiếp (Q47). |
 
 **Quy tắc.** Sáu tiêu chí chỉ được định nghĩa một chỗ; dashboard, trang Máy, số liệu theo ngày và báo cáo cùng dùng. Thiếu tin thì là chưa biết, không phải không đạt. Một service dừng thì chỉ khối của nó báo lỗi. Người xem chỉ thấy số của các nhóm được cấp.
 

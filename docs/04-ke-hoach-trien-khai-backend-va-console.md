@@ -116,6 +116,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 02/01/2027** **Đã chốt** (người dùng, 02/01/2027): ghi thành Q47–Q49. (1) Hạn của tiêu chí bộ nhận diện và phiên bản Agent đứng lại trong lúc server chặn cập nhật, Máy không hiện Không đạt vì món đang bị chặn; chuyển nhóm không đếm lại. Sửa theo: đoạn dưới bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25), ticket 26. (2) Một lần lưu vừa khoá vừa xác nhận hạ phiên bản thì hạ cả nhóm con đang đặt phiên bản riêng, như ticket 14 đã làm. Sửa theo: 06.21 mục 6.1. Chưa sửa theo: không có.
 
+**Thay đổi 02/01/2027** Đưa Q47 và Q48 vào bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) (ticket 25), mục 3.5 tới 3.7. Dòng này giải quyết phần "Chưa sửa theo: LLD 9.14" của dòng trên. Sửa theo: LLD 9.14, 04.3 mục 9.14. Chưa sửa theo: ticket 26, 06.20 mục 20.3 và 26.5, chờ duyệt LLD 9.14.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
