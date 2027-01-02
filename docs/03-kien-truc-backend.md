@@ -133,6 +133,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 30/12/2026 (v1.60).** Theo ticket 16 của Phase 6: Administrator phát hành bộ nhận diện khi chưa có nhóm thử, Agent giả lập tải, xin phép, nạp và báo, trang Máy hiện và lọc được bản đang dùng. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.6, đoạn khôi phục ở mục 16, dòng 06.20 ở mục 18. Chưa sửa theo: không.
 
+**Thay đổi 30/12/2026 (v1.61).** Theo bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) (ticket 25 của Phase 6), viết từ Q10, Q11, Q15, Q24, Q25, Q29, Q33, Q35 (người dùng, 29/12/2026) và Q45 (người dùng, 30/12/2026); đã sửa theo review độc lập vòng 1 tới 4, chưa duyệt vì còn hai câu chờ người dùng, chưa có mã. (1) Thêm luồng 9.14, dashboard và số liệu theo ngày. (2) Agent Management có thêm một vòng quét mỗi phút ghi mỗi Máy bắt đầu đi sau từ lúc nào (Q45). Không đổi container hay topic. Sửa theo: mục 9.14, 18. Chưa sửa theo: mục 9.12 bước 2, 11.5 (trình duyệt gọi bốn tuyến, không phải API Gateway hỏi song song) và 12.2, chờ duyệt LLD.
+
 **Thay đổi 30/12/2026 (v1.62).** Theo ticket 13 của Phase 6 (v1.60 và v1.61 dành cho ticket khác): Agent Management tự ngừng một phiên bản Agent khi nhiều Máy lỗi và gửi cảnh báo, Administrator xem Máy lỗi rồi cho chạy tiếp, và sau khi khôi phục database thì việc nâng cấp Agent bị khoá tới khi Administrator mở. Không đổi container, topic hay luồng: cảnh báo đi `alert.raw` như các cảnh báo hệ thống khác. Sửa theo: dòng Hiện trạng của mục 9.5 và bảng tài liệu chi tiết. Chưa sửa theo: không.
 
 **Thay đổi 30/12/2026 (v1.63).** Theo ticket 20 của Phase 6: Agent giả lập báo lớp bảo vệ, trang Máy và bộ lọc hiện, Agent Management cộng dồn và gửi cảnh báo riêng hay chung, gồm cảnh báo sau 4 giờ cho Máy chưa từng có bộ nhận diện. Không đổi container, topic hay luồng. Sửa theo: dòng Hiện trạng của mục 9.4, dòng LLD 9.4 ở mục 18. Chưa sửa theo: không.
@@ -586,6 +588,22 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 | Tải tệp | HTTPS `GET /pkg/…` | Kho tệp | Tải tiếp bằng `Range` |
 | Thao tác trên Console | REST, rồi gRPC | PostgreSQL của service | Người dùng thấy lỗi và làm lại |
 
+### 9.14 Dashboard và số liệu theo ngày
+
+**Hiện trạng:** chưa có mã; thiết kế đang là bản nháp ở [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md). Luồng này trả lời: bao nhiêu Máy đang được bảo vệ đúng quy định, thứ gì đang lan, việc nào bị bỏ quên.
+
+| Bước | Thành phần | Việc |
+| --- | --- | --- |
+| 1 | Console → API Gateway | Mở trang Dashboard. Mỗi khối hỏi một tuyến riêng, tự làm mới mỗi phút khi thẻ đang hiện. |
+| 2 | Agent Management | Chấm từng Máy theo sáu tiêu chí: lớp bảo vệ, kết nối, policy, bộ nhận diện, phiên bản Agent, lần quét. Kết quả là đạt, không đạt hoặc chưa biết. Chấm ngay lúc đọc, không lưu kết quả theo Máy; chỉ lưu lúc Máy bắt đầu đi sau (bước 7). |
+| 3 | Alert Management | Đếm cảnh báo theo mức độ và trạng thái, và mười đối tượng có ở nhiều Máy nhất. |
+| 4 | Console | Bấm vào một con số thì mở danh sách Máy hoặc cảnh báo với đúng bộ lọc của con số đó. |
+| 5 | Agent Management | 03:00 mỗi ngày (giờ Việt Nam) ghi số Máy theo kết quả của từng nhóm, kèm vị trí của nhóm trong cây hôm đó. Lỡ giờ thì ghi bù trong ngày; hết ngày thì để trống. Đồng hồ sai không làm ngày đã ghi thành trống. Giữ 365 ngày. |
+| 6 | Administrator → Agent Management | Đổi mốc của các tiêu chí, dùng chung cho cả tổ chức, có hiệu lực ngay. |
+| 7 | Agent Management | Mỗi phút ghi Máy nào bắt đầu đi sau policy, bộ nhận diện hay phiên bản Agent, từ lúc nào; Agent báo đã đi kịp thì xoá ngay. Hạn của ba tiêu chí đó đếm từ lúc này tới lần cuối server thấy Máy, không đếm lại khi có bản mới hơn (Q45). |
+
+**Quy tắc.** Sáu tiêu chí chỉ được định nghĩa một chỗ; dashboard, trang Máy, số liệu theo ngày và báo cáo cùng dùng. Thiếu tin thì là chưa biết, không phải không đạt. Một service dừng thì chỉ khối của nó báo lỗi. Người xem chỉ thấy số của các nhóm được cấp.
+
 ## 10. Triển khai
 
 Bản hiện tại chạy trên **một máy Linux, mỗi service một bản**, bằng Docker Compose. Compose dựng ảnh, tạo CA, cấp chứng chỉ nội bộ, chạy migration rồi mới khởi động service. Kubernetes để dành cho lúc cần nhiều máy.
@@ -920,8 +938,9 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) | Loại trừ quét, chặn ứng dụng, tệp cách ly, khôi phục và ngoại lệ tệp: đã có mã. Tình trạng lớp bảo vệ: đã có mã | 9.3, 9.4 |
 | [LLD 9.7](06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md) | Huỷ đăng ký, mã gỡ, xác nhận đã gỡ, cấp lại bí mật. Đã có mã | 9.7 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
+| [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) | Dashboard, Máy không đạt, số liệu theo ngày. Bản nháp, chưa duyệt, chưa có mã | 9.14 |
 
-Chưa viết, đều thuộc Phase 6: dashboard, báo cáo.
+Chưa viết, thuộc Phase 6: báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

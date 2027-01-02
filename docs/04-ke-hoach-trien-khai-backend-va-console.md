@@ -112,6 +112,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 30/12/2026** **Đã chốt** (người dùng, 30/12/2026): ghi thành Q45–Q46. (1) Hạn của ba tiêu chí Máy không đạt đếm từ lúc Máy bắt đầu đi sau, chỉ tính tới lần cuối server thấy Máy; thay cách đọc Q24 "sau N ngày kể từ bản đang phát hành". Sửa theo: bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25). (2) Nhận kết quả đo của ticket 11. Sửa theo: 06.21 việc mở 1, ticket 11, ticket 36. Chưa sửa theo: không có.
 
+**Thay đổi 30/12/2026** Đưa Q45 vào bản nháp [LLD 9.14](06-thiet-ke-chi-tiet/09-14-dashboard-va-so-lieu-theo-ngay.md) (ticket 25), mục 3.5 tới 3.7. Dòng này giải quyết phần "Chưa sửa theo: LLD 9.14" của dòng trên. Sửa theo: LLD 9.14, 04.3 mục 9.14. Chưa sửa theo: 06.20 mục 28 và việc mở 8, 06.21 mục 5.2, chờ duyệt LLD 9.14.
+
 **Thay đổi 02/01/2027** **Đã chốt** (người dùng, 02/01/2027): ghi thành Q47–Q49. (1) Hạn của tiêu chí bộ nhận diện và phiên bản Agent đứng lại trong lúc server chặn cập nhật, Máy không hiện Không đạt vì món đang bị chặn; chuyển nhóm không đếm lại. Sửa theo: đoạn dưới bảng Q24, spec của Phase 6. Chưa sửa theo: LLD 9.14 (ticket 25), ticket 26. (2) Một lần lưu vừa khoá vừa xác nhận hạ phiên bản thì hạ cả nhóm con đang đặt phiên bản riêng, như ticket 14 đã làm. Sửa theo: 06.21 mục 6.1. Chưa sửa theo: không có.
 
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
